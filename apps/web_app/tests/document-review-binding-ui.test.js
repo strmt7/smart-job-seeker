@@ -20,11 +20,13 @@ const ctx = vm.createContext({
   documentExtractionView: null,
   notify: message => errors.push(message),
   document: { querySelector: selector => nodes[selector] },
-  async followDocumentExtraction(task) { return { status: 'complete', text: task }; },
+  followDocumentRead: status => status(),
   beginDocumentReview() { return ++ctx.documentReviewGeneration; },
   setWorkspaceView(view) { views.push(view); },
   element: (_tag, text) => text,
-  api: (_route, { id }) => new Promise(resolve => requests.push({ id, resolve })),
+  api: (route, { id, task_id }) => route === '/api/documents/extract-status'
+    ? Promise.resolve({ status: 'complete', text: task_id })
+    : new Promise(resolve => requests.push({ id, resolve })),
   showDocument: document => shown.push(document),
 });
 vm.runInContext(source.slice(source.indexOf('function bindDocumentReview('), source.indexOf('function showDocument(')), ctx);

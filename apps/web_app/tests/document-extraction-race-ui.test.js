@@ -13,7 +13,7 @@ const ctx = vm.createContext({
   documentReviewGeneration: 0, documentExtractionIssued: 0, documentExtractionView: null,
   document: { querySelector: () => panel }, element: (_tag, text) => text,
   setWorkspaceView() {}, bindDocumentReview() {}, beginDocumentReview: () => ++ctx.documentReviewGeneration,
-  followDocumentExtraction: () => status, notify: message => notices.push(message),
+  followDocumentRead: () => status, notify: message => notices.push(message),
   showDocument: document => shown.push(document),
   async api(_path, { id }) {
     if (id === 'second') throw Error('Extraction awaiting collection');

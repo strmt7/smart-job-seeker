@@ -177,7 +177,7 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
     $reviewedExport = $null
     if ($WithCpuTools) {
         $documentProof = $restored.installed_cpu_tools.document
-        if (-not $documentProof.rendered -or $documentProof.preview_pages -ne 1 -or
+        if (-not $documentProof.rendered -or $documentProof.preview_pages -ne 1 -or -not $documentProof.preview_replayed -or
             ($documentProof.extraction_modes -join ',') -ne 'normal,layout' -or
             (-not $priorBundle -and -not $documentProof.unchanged_after_restore) -or
             -not $restored.installed_cpu_tools.browser_path_verified -or

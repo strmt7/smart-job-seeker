@@ -3273,7 +3273,26 @@ async function followConversion(id){
 function conversionError(error){if(error.message==='Conversion not found')sessionStorage.removeItem('waypoint-conversion');updateConversionControl();notify(`${error.message}${sessionStorage.getItem('waypoint-conversion')?' · Resume the pending conversion to retry.':''}`);}
 async function recoverPendingConversion(){if(conversionFollowing)return;const active=await api('/api/documents/convert-pdf-pending',{});if(active.active && typeof active.task_id==='string')sessionStorage.setItem('waypoint-conversion',active.task_id);updateConversionControl();const pending=sessionStorage.getItem('waypoint-conversion');if(pending)await followConversion(pending);}
 document.querySelector('#resume-conversion').addEventListener('click',()=>{const pending=sessionStorage.getItem('waypoint-conversion');if(pending)followConversion(pending).catch(conversionError);});
-async function followDocumentExtraction(task){let failures=0;for(;;){await new Promise(resolve=>setTimeout(resolve,500));let result;try{result=await api('/api/documents/extract-status',{task_id:task});failures=0;}catch(error){if(error.httpStatus || ++failures>2)throw error;continue;}if(result.status!=='running')return result;}}
+/**
+ * Collect a local document result, allowing two consecutive transport retries.
+ * @param {() => Promise<{status: string}>} readStatus Reads the same admitted task.
+ * @returns {Promise<object>} The first terminal response.
+ */
+async function followDocumentRead(readStatus) {
+  let failures = 0;
+  for (;;) {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    let result;
+    try {
+      result = await readStatus();
+      failures = 0;
+    } catch (error) {
+      if (error.httpStatus || ++failures > 2) throw error;
+      continue;
+    }
+    if (result.status !== 'running') return result;
+  }
+}
 let pdfPreviewBusy=false,documentReviewGeneration=0;
 let documentLibraryInitialized = false;
 let documentLibrarySequence = 0, documentLibraryTemplates = null;
@@ -3299,7 +3318,7 @@ async function reviewDocumentText(doc, button, { mode = 'normal', jobId } = {}) 
       panel.replaceChildren(element('h3', `Review text: ${doc.name}`), element('p', 'Extracting text locally…'));
       if (!document.querySelector('#documents-section').hidden) panel.scrollIntoView({ block: 'start' });
     }
-    const result = await followDocumentExtraction(started.task_id);
+    const result = await followDocumentRead(() => api('/api/documents/extract-status', { task_id: started.task_id }));
     if (generation !== documentReviewGeneration) return;
     if (result.status !== 'complete') throw new Error(result.error || 'Document extraction failed');
     showDocument({ id: doc.id, name: started.name, text: result.text, coverage: result.coverage, job_id: jobId }, false);
@@ -3319,21 +3338,73 @@ function openDocumentEvidencePanel(doc) {
   return document.querySelector('#document-review-task');
 }
 
-async function previewPdf(doc, page=0){setWorkspaceView('documents');
- if(pdfPreviewBusy){notify('A PDF preview is already running');return;}const generation=beginDocumentReview();pdfPreviewBusy=true;bindDocumentReview(doc.id);
- const panel=document.querySelector('#pdf-preview');panel.replaceChildren(element('h3',`PDF preview: ${doc.name}`),element('p','Rendering locally…'));
- try{
-  const started=await api('/api/documents/preview-start',{id:doc.id,page});let result;
-  do{await new Promise(resolve=>setTimeout(resolve,500));result=await api('/api/documents/preview-status',{task_id:started.task_id});}while(result.status==='running');
-  if(generation!==documentReviewGeneration)return;
-  if(result.status!=='complete')throw new Error(result.error || 'PDF preview failed');
-  const view=result.page;panel.replaceChildren(element('h3',`PDF preview: ${doc.name}`),element('p',`Page ${view.page+1} of ${view.pages}. Check every page, including text, spacing and clipping.`));
-  const image=document.createElement('img');image.alt=`Page ${view.page+1} of ${doc.name}`;image.src=`data:image/png;base64,${view.image}`;const frame=element('div','','pdf-page-frame');frame.append(image);panel.append(frame);
-  const controls=element('div','','pdf-controls');
-  for(const [label,index] of [['Previous page',view.page-1],['Next page',view.page+1]]){const button=element('button',label);button.type='button';button.disabled=index<0 || index>=view.pages;button.addEventListener('click',()=>previewPdf(doc,index));controls.append(button);}
-  const regionLabel=element('label','Transcription area'),regionSelect=document.createElement('select');regionSelect.setAttribute('aria-label','Transcription area');for(const [value,label] of [['full','Full page'],['top','Top half'],['bottom','Bottom half'],['left','Left half'],['right','Right half']]){const option=element('option',label);option.value=value;regionSelect.append(option);}regionLabel.append(regionSelect);controls.append(regionLabel);const transcribe=element('button','Transcribe selected area locally');transcribe.type='button';transcribe.addEventListener('click',()=>transcribePdfPage(doc,view.page,panel,generation,transcribe,regionSelect.value));controls.append(transcribe);
-  const close=element('button','Close preview');close.type='button';close.addEventListener('click',()=>{beginDocumentReview();panel.replaceChildren();});controls.append(close);panel.append(controls,element('p','Opposite halves overlap. Review both areas to cover the page; each transcription can miss or misread text.','footnote'));panel.scrollIntoView({behavior:'instant',block:'start'});
- }catch(error){if(generation===documentReviewGeneration)panel.replaceChildren(element('p',error.message,'review-label'));}finally{pdfPreviewBusy=false;}
+/**
+ * Render one saved PDF page in the current document panel.
+ * @param {{id: string, name: string}} doc Saved document identity and filename.
+ * @param {number} [page=0] Zero-based page index.
+ * @returns {Promise<void>} Settles after the page or a failure is ready.
+ */
+async function previewPdf(doc, page = 0) {
+  setWorkspaceView('documents');
+  if (pdfPreviewBusy) {
+    notify('A PDF preview is already running');
+    return;
+  }
+  const generation = beginDocumentReview();
+  pdfPreviewBusy = true;
+  bindDocumentReview(doc.id);
+  const panel = document.querySelector('#pdf-preview');
+  const heading = element('h3', `PDF preview: ${doc.name}`);
+  panel.replaceChildren(heading, element('p', 'Rendering locally…'));
+  try {
+    const started = await api('/api/documents/preview-start', { id: doc.id, page });
+    const result = await followDocumentRead(() => api('/api/documents/preview-status', { task_id: started.task_id }));
+    if (generation !== documentReviewGeneration) return;
+    if (result.status !== 'complete') throw new Error(result.error || 'PDF preview failed');
+    const view = result.page;
+    const pageNumber = view.page + 1;
+    panel.replaceChildren(heading, element('p', `Page ${pageNumber} of ${view.pages}. Check every page, including text, spacing and clipping.`));
+    const image = document.createElement('img');
+    image.alt = `Page ${pageNumber} of ${doc.name}`;
+    image.src = `data:image/png;base64,${view.image}`;
+    const frame = element('div', '', 'pdf-page-frame');
+    frame.append(image);
+    panel.append(frame);
+    const controls = element('div', '', 'pdf-controls');
+    for (const [label, index] of [['Previous page', view.page - 1], ['Next page', view.page + 1]]) {
+      const button = element('button', label);
+      button.type = 'button';
+      button.disabled = index < 0 || index >= view.pages;
+      button.addEventListener('click', () => previewPdf(doc, index));
+      controls.append(button);
+    }
+    const regionLabel = element('label', 'Transcription area');
+    const regionSelect = document.createElement('select');
+    regionSelect.setAttribute('aria-label', 'Transcription area');
+    for (const [value, label] of [['full', 'Full page'], ['top', 'Top half'], ['bottom', 'Bottom half'], ['left', 'Left half'], ['right', 'Right half']]) {
+      const option = element('option', label);
+      option.value = value;
+      regionSelect.append(option);
+    }
+    regionLabel.append(regionSelect);
+    controls.append(regionLabel);
+    const transcribe = element('button', 'Transcribe selected area locally');
+    transcribe.type = 'button';
+    transcribe.addEventListener('click', () => transcribePdfPage(doc, view.page, panel, generation, transcribe, regionSelect.value));
+    const close = element('button', 'Close preview');
+    close.type = 'button';
+    close.addEventListener('click', () => {
+      beginDocumentReview();
+      panel.replaceChildren();
+    });
+    controls.append(transcribe, close);
+    panel.append(controls, element('p', 'Opposite halves overlap. Review both areas to cover the page; each transcription can miss or misread text.', 'footnote'));
+    panel.scrollIntoView({ behavior: 'instant', block: 'start' });
+  } catch (error) {
+    if (generation === documentReviewGeneration) panel.replaceChildren(element('p', error.message, 'review-label'));
+  } finally {
+    pdfPreviewBusy = false;
+  }
 }
 async function transcribePdfPage(doc,page,panel,generation,button,region='full'){
  button.disabled=true;let pending=null;

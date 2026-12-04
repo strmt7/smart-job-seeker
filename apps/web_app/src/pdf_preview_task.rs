@@ -6,6 +6,11 @@ struct Task {
     outcome: Option<Result<Value, String>>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
+
+/// Starts rendering the zero-based `page` from the saved PDF `bytes` under `id`.
+///
+/// # Errors
+/// Rejects a new preview while the current renderer is running.
 pub fn start(id: String, bytes: Vec<u8>, page: usize) -> Result<(), String> {
     let mut task = TASK.lock().map_err(|_| "PDF preview unavailable")?;
     if task.as_ref().is_some_and(|t| t.outcome.is_none()) {
@@ -27,21 +32,46 @@ pub fn start(id: String, bytes: Vec<u8>, page: usize) -> Result<(), String> {
     });
     Ok(())
 }
+
+/// Returns the running or terminal preview for `id`. The latest result can
+/// be read again until another preview replaces it.
+///
+/// # Errors
+/// Returns an error if `id` no longer identifies the current task.
 pub fn poll(id: &str) -> Result<Value, String> {
-    let mut tasks = TASK.lock().map_err(|_| "PDF preview unavailable")?;
+    let tasks = TASK.lock().map_err(|_| "PDF preview unavailable")?;
     let task = tasks
-        .as_mut()
+        .as_ref()
         .filter(|t| t.id == id)
         .ok_or("PDF preview not found")?;
-    match task.outcome.take() {
+    match &task.outcome {
         None => Ok(json!({"status":"running"})),
-        Some(Ok(page)) => {
-            *tasks = None;
-            Ok(json!({"status":"complete","page":page}))
-        }
-        Some(Err(error)) => {
-            *tasks = None;
-            Ok(json!({"status":"failed","error":error}))
-        }
+        Some(Ok(page)) => Ok(json!({"status":"complete","page":page})),
+        Some(Err(error)) => Ok(json!({"status":"failed","error":error})),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn terminal_preview_replays_until_replaced() {
+        let page = crate::pdf_extract::PDF_MAX_PAGES;
+        start("first-preview".into(), Vec::new(), page).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let first = loop {
+            let result = poll("first-preview").unwrap();
+            if result["status"] != "running" {
+                break result;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(first["status"], "failed");
+        assert_eq!(first, poll("first-preview").unwrap());
+        start("second-preview".into(), Vec::new(), page).unwrap();
+        assert_eq!(poll("first-preview"), Err("PDF preview not found".into()));
     }
 }

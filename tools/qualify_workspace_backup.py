@@ -275,13 +275,15 @@ def verify_converted_document_reads(request, document_id, name):
             require(all(original[key] == extracted[key] for key in ("text", "coverage")),
                     "The two normal extraction endpoints returned different evidence")
     preview = request("/api/documents/preview-start", {**source, "page": 0})
-    result = wait_for_report(request, "/api/documents/preview-status", preview["task_id"])
+    status = "/api/documents/preview-status"
+    result = wait_for_report(request, status, preview["task_id"])
     require(result["status"] == "complete", result.get("error") or "PDF preview failed")
+    require(request(status, {"task_id": preview["task_id"]}) == result, "PDF preview terminal replay changed")
     page = result["page"]
     png = base64.b64decode(page["image"], validate=True)
     require(page["page"] == 0 and page["pages"] == 1 and png.startswith(b"\x89PNG\r\n\x1a\n"),
             "The saved PDF preview did not render its first page as PNG")
-    return {"extraction_modes": list(modes), "preview_pages": 1,
+    return {"extraction_modes": list(modes), "preview_pages": 1, "preview_replayed": True,
             "preview_png_sha256": hashlib.sha256(png).hexdigest()}
 
 
