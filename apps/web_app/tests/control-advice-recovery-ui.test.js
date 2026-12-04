@@ -1,0 +1,128 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
+const start = source.indexOf('const controlAdviceKey =');
+const end = source.indexOf('const linkRankKey =', start);
+assert.ok(start >= 0 && end > start);
+
+const key = 'waypoint-control-rank';
+const session = 'fictional-review';
+const receipt = {task: 'rank-task', session};
+const active = {active: true, task_id: receipt.task, session_id: session};
+const idle = {active: false};
+const complete = {status: 'complete', session_id: session, indices: [0],
+  controls: {incomplete: false, controls: [{label: 'Fictional next panel', disabled: false}]}};
+
+function fixture(replies) {
+  const saved = new Map();
+  const calls = [];
+  const context = vm.createContext({
+    sessionStorage: {
+      getItem: name => saved.get(name) ?? null,
+      setItem: (name, value) => saved.set(name, value),
+      removeItem: name => saved.delete(name)
+    },
+    setTimeout: resolve => resolve(),
+    async api(route, body) {
+      calls.push([route.replace('/api/form/', ''), {...body}]);
+      assert.ok(replies.length, route);
+      const next = replies.shift();
+      if (next instanceof Error) throw next;
+      return typeof next === 'function' ? next(saved) : next;
+    }
+  });
+  const collect = vm.runInContext(`${source.slice(start, end)}\ncollectControlAdvice`, context);
+  return {saved, calls, collect: (review = session, visible = () => true, ended = () => {}) => collect(review, visible, ended)};
+}
+
+const pendingCall = ['control-rank-pending', {}];
+const visionCall = ['control-vision-pending', {}];
+const startCall = ['control-rank-start', {session_id: session}];
+const statusCall = ['control-rank-status', {task_id: receipt.task}];
+
+test('recovers an accepted start from its existing owner after the reply is lost', async () => {
+  for (const ack of [{}, Error('Interrupted transport')]) {
+    const f = fixture([idle, idle, ack, active, saved => {
+      assert.deepEqual(JSON.parse(saved.get(key)), receipt);
+      return complete;
+    }]);
+    const result = await f.collect();
+    assert.equal(result.advice, complete);
+    assert.deepEqual(f.calls, [pendingCall, visionCall, startCall, pendingCall, statusCall]);
+    assert.equal(f.saved.has(key), false);
+  }
+});
+
+test('incomplete or foreign status keeps the original task and never nominates a different control', async () => {
+  for (const bad of [null, {...complete, session_id: 'other-review'}, {...complete, controls: null},
+    {...complete, indices: [1]}, {...complete, indices: [0.2]},
+    {...complete, controls: {incomplete: false, controls: [{label: 'Disabled', disabled: true}]}}]) {
+    const f = fixture([bad, complete]);
+    f.saved.set(key, JSON.stringify(receipt));
+    await assert.rejects(f.collect(), /did not match|incomplete/);
+    assert.deepEqual(JSON.parse(f.saved.get(key)), receipt);
+    assert.equal((await f.collect()).advice, complete);
+    assert.deepEqual(f.calls, [statusCall, statusCall]);
+    assert.equal(f.saved.has(key), false);
+  }
+});
+
+test('an unconfirmed pending lookup never admits a new ranking', async () => {
+  const f = fixture([{active: true}]);
+  await assert.rejects(f.collect(), /could not confirm/);
+  assert.deepEqual(f.calls, [pendingCall]);
+
+  const g = fixture([idle, null]);
+  await assert.rejects(g.collect(), /could not confirm/);
+  assert.deepEqual(g.calls, [pendingCall, visionCall]);
+});
+
+test('a focused review continues to use the exact ranking it came from', async () => {
+  const f = fixture([idle, {active: true, task_id: 'focused-task', rank_task_id: receipt.task, session_id: session}, complete]);
+  const result = await f.collect();
+  assert.equal(result.receipt.task, receipt.task);
+  assert.equal(result.receipt.session, session);
+  assert.deepEqual(f.calls, [pendingCall, visionCall, statusCall]);
+});
+
+test('another review can retire a completed receipt without displaying its controls', async () => {
+  const f = fixture([{status: 'running', session_id: session}, complete]);
+  f.saved.set(key, JSON.stringify(receipt));
+  await assert.rejects(f.collect('different-review'), /Another review/);
+  assert.deepEqual(JSON.parse(f.saved.get(key)), receipt);
+  await assert.rejects(f.collect('different-review'), /belongs to another review/);
+  assert.deepEqual(f.calls, [statusCall, statusCall]);
+  assert.equal(f.saved.has(key), false);
+});
+
+test('view replacement and missing tasks preserve any receipt held by another collector', async () => {
+  let visible = true;
+  const f = fixture([() => { visible = false; return complete; }, complete]);
+  f.saved.set(key, JSON.stringify(receipt));
+  assert.equal(await f.collect(session, () => visible), null);
+  assert.deepEqual(JSON.parse(f.saved.get(key)), receipt);
+  assert.equal((await f.collect()).advice, complete);
+  assert.deepEqual(f.calls, [statusCall, statusCall]);
+
+  const g = fixture([saved => {
+    saved.set(key, JSON.stringify({task: 'another-task', session}));
+    throw Object.assign(Error('Control advice not found'), {httpStatus: 400});
+  }]);
+  g.saved.set(key, JSON.stringify(receipt));
+  await assert.rejects(g.collect(), /not found/);
+  assert.equal(JSON.parse(g.saved.get(key)).task, 'another-task');
+});
+
+test('a bound terminal failure is collected after reporting a stopped session', async () => {
+  const f = fixture([{status: 'running', session_id: session, session_unavailable: true},
+    {status: 'failed', session_id: session, error: 'Review ended'}]);
+  f.saved.set(key, JSON.stringify(receipt));
+  let ended = 0;
+  await assert.rejects(f.collect(session, () => true, () => { ended++; }), /Review ended/);
+  assert.equal(ended, 1);
+  assert.equal(f.saved.has(key), false);
+  assert.deepEqual(f.calls, [statusCall, statusCall]);
+});
