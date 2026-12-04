@@ -27,7 +27,7 @@ function fixture(replies) {
     renderCompletedFormReview: async (_job, result, options) => { rendered.push({result, options}); },
   });
   vm.runInContext(`${statusCheck}\n${source.slice(pointerStart, pointerEnd)}\n${source.slice(statusStart, statusEnd)}`, context);
-  return {calls, values, rendered, follow: context.followFormNavigation, start: context.startFormNavigation,
+  return {calls, values, rendered, follow: context.followFormNavigation, start: context.startFormReview,
     pending: context.pendingFormNavigation, recover: context.recoverNavigationPointer};
 }
 
@@ -73,4 +73,18 @@ test('empty navigation identity is ignored by tab and owner recovery', () => {
   assert.equal(page.pending(), null);
   assert.equal(page.recover({active: false, navigation: {task, job: ' '}}), false);
   assert.equal(page.pending(), null);
+});
+
+test('inspection admission preserves a queued pointer until the owner returns a usable ID', async () => {
+  const page = fixture([{}, {task_id: 'confirmed-inspection'}]);
+  const inspectionKey = 'waypoint-form-inspection';
+  const pointer = {task: 'earlier-inspection', job, queued: true};
+  page.values.set(inspectionKey, JSON.stringify(pointer));
+  const body = {id: job, visible: false, queued_review: true};
+  await assert.rejects(() => page.start('/api/form/inspect-start', body, job), /inspection start reply was incomplete/);
+  assert.deepEqual(JSON.parse(page.values.get(inspectionKey)), pointer);
+  assert.deepEqual(page.calls, [{route: '/api/form/inspect-start', body}]);
+  const accepted = await page.start('/api/form/inspect-start', body, job);
+  assert.equal(accepted, 'confirmed-inspection');
+  assert.deepEqual(JSON.parse(page.values.get(inspectionKey)), {task: accepted, job, queued: true});
 });

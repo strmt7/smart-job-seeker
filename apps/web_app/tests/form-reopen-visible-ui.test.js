@@ -3,7 +3,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const helper = source.split('\n').find(line => line.startsWith('async function reopenVisibleFormReview('));
-assert.ok(helper);
+const startReview = source.match(/^async function startFormReview\([^]*?^}/m)?.[0];
+assert.ok(helper && startReview);
 const priorFillLine = source.split('\n').find(line => line.startsWith('function formMayHavePriorFill('));
 assert.ok(priorFillLine);
 const priorFill = vm.runInNewContext(`(${priorFillLine})`);
@@ -24,6 +25,7 @@ async function exercise(failure, sourceRoute = false) {
     followFormInspection: async (task, job) => { calls.push(['follow', task, job]); },
   };
   vm.createContext(context);
+  vm.runInContext(startReview, context);
   const reopen = vm.runInContext(`(${helper})`, context);
   try { await reopen('job', 'session', () => { closed = true; }, sourceRoute); }
   catch (error) { assert.equal(error.message, 'fixture failure'); }
