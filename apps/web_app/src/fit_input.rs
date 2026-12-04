@@ -193,6 +193,17 @@ struct FitDigestHeader<'a> {
     title: &'a str,
 }
 
+impl<'a> FitDigestHeader<'a> {
+    fn new(job: &'a waypoint_store::StoredJob, remote: Option<bool>) -> Self {
+        Self {
+            employer: &job.employer,
+            location: &job.location,
+            remote,
+            title: &job.title,
+        }
+    }
+}
+
 #[derive(serde::Serialize)]
 struct FitDigestRole<'a> {
     requisition: Option<&'a str>,
@@ -239,11 +250,7 @@ impl FitListingRead {
         } = fields;
         let full = fit_listing_text(&job, &description, remote);
         let total_chars = full.chars().count();
-        let header_omitted = total_chars > FIT_LISTING_LIMIT
-            && full[..full.len() - description.len()]
-                .chars()
-                .nth(FIT_LISTING_EDGE)
-                .is_some();
+        let header_omitted = listing_omits_header(&full, &description, total_chars);
         let (excerpt, used_chars) = fit_listing_excerpt_counted(&full, total_chars);
         Self {
             job,
@@ -292,12 +299,9 @@ impl FitListingRead {
             active_facts_digest: facts_digest,
             facts,
             full_description: &self.description,
-            full_header: self.header_omitted.then_some(FitDigestHeader {
-                employer: &self.job.employer,
-                location: &self.job.location,
-                remote: self.remote,
-                title: &self.job.title,
-            }),
+            full_header: self
+                .header_omitted
+                .then_some(FitDigestHeader::new(&self.job, self.remote)),
             full_instructions,
             instructions,
             listing: &self.excerpt,
@@ -424,6 +428,16 @@ const FIT_LISTING_LIMIT: usize = 8000;
 const FIT_LISTING_EDGE: usize = 1600;
 pub(crate) const FIT_LISTING_GAP: &str = "\n[Listing text omitted; inspect the full original.]\n";
 
+/// Checks whether sampling `full`, formatted with `description` at its end,
+/// omits part of the role header. `total` is the full character count.
+fn listing_omits_header(full: &str, description: &str, total: usize) -> bool {
+    total > FIT_LISTING_LIMIT
+        && full[..full.len() - description.len()]
+            .chars()
+            .nth(FIT_LISTING_EDGE)
+            .is_some()
+}
+
 /// Sample four evenly spaced passages without presenting gaps as source text.
 pub(crate) fn fit_listing_excerpt(full: &str) -> (String, usize) {
     fit_listing_excerpt_counted(full, full.chars().count())
@@ -516,23 +530,45 @@ fn fit_listing_digest(
     instructions: &str,
 ) -> Result<(Vec<String>, String, String), String> {
     let full_listing = full_job_listing(ws, job_id)?;
-    Ok(fit_listing_projection(&full_listing, facts, instructions))
+    let (listing, _) = fit_listing_excerpt(&full_listing);
+    Ok(fit_listing_projection(listing, facts, instructions, None))
 }
 
-/// Builds the bounded excerpt of `full_listing`, selects supporting `facts`,
-/// and returns their existing assessment binding with `instructions`.
-pub(crate) fn fit_listing_projection(
-    full_listing: &str,
+/// Returns the saved question's excerpt and freshness digest for `job`,
+/// its `description`, structured `remote` evidence, `facts` and `instructions`.
+/// If the excerpt omits role header fields, the digest binds their exact values.
+pub(crate) fn saved_question_listing(
+    job: &waypoint_store::StoredJob,
+    description: &str,
+    remote: Option<bool>,
     facts: &[String],
     instructions: &str,
+) -> (String, String) {
+    let full = fit_listing_text(job, description, remote);
+    let total = full.chars().count();
+    let (listing, _) = fit_listing_excerpt_counted(&full, total);
+    let full_header = listing_omits_header(&full, description, total)
+        .then_some(FitDigestHeader::new(job, remote));
+    let (_, listing, digest) = fit_listing_projection(listing, facts, instructions, full_header);
+    (listing, digest)
+}
+
+/// Binds the sampled `listing` and selected `facts` with the `instructions`,
+/// including `full_header` when supplied. Returns selected facts, the excerpt
+/// and the digest with the existing key order.
+fn fit_listing_projection(
+    listing: String,
+    facts: &[String],
+    instructions: &str,
+    full_header: Option<FitDigestHeader<'_>>,
 ) -> (Vec<String>, String, String) {
-    let (listing, _) = fit_listing_excerpt(full_listing);
     let selected = select_fit_facts(facts, &listing);
-    let digest = Sha256Digest::of(
-        &json!({"scoring_version":"criteria-v1","facts":selected,"instructions":instructions,"listing":listing}).to_string(),
-    )
-    .as_str()
-    .to_owned();
+    let mut binding = json!({"scoring_version":"criteria-v1","facts":selected,
+        "instructions":instructions,"listing":listing});
+    if let Some(header) = full_header {
+        binding["full_header"] = json!(header);
+    }
+    let digest = Sha256Digest::of(&binding.to_string()).as_str().to_owned();
     (selected, listing, digest)
 }
 
@@ -659,7 +695,7 @@ mod tests {
     }
 
     #[test]
-    fn assessment_keeps_the_legacy_digest_when_the_complete_header_is_sampled() {
+    fn complete_listing_headers_keep_the_legacy_assessment_and_advisory_digests() {
         let remote = Some(true);
         let mut job = saved_role();
         job.title.clear();
@@ -670,6 +706,8 @@ mod tests {
             ("a".repeat(3_200), "Fictional provider description".into()),
         ] {
             job.title = title;
+            let (advisory_excerpt, advisory_digest) =
+                saved_question_listing(&job, &description, remote, &[], "");
             let listing = FitListingRead::from_saved(FitListingFields {
                 job: job.clone(),
                 description,
@@ -678,6 +716,13 @@ mod tests {
             assert_eq!(
                 listing.digest(&[], "", "", "facts").unwrap().1,
                 legacy_digest(&listing)
+            );
+            let legacy_advisory = json!({"scoring_version":"criteria-v1","facts":[],
+                "instructions":"","listing":advisory_excerpt});
+            assert_eq!(advisory_excerpt, listing.excerpt);
+            assert_eq!(
+                advisory_digest,
+                Sha256Digest::of(&legacy_advisory.to_string()).as_str()
             );
         }
     }

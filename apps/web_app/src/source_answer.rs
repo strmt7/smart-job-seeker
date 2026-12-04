@@ -143,9 +143,13 @@ pub(crate) fn inputs_from_report(
             ))
         })?;
     let search_instructions: String = search_instructions.chars().take(2000).collect();
-    let full_listing = crate::fit_input::fit_listing_text(&selected, &description, remote);
-    let (_, listing, listing_digest) =
-        crate::fit_input::fit_listing_projection(&full_listing, &all_facts, &search_instructions);
+    let (listing, listing_digest) = crate::fit_input::saved_question_listing(
+        &selected,
+        &description,
+        remote,
+        &all_facts,
+        &search_instructions,
+    );
     let description_digest = Sha256Digest::of(&description);
     let instructions = profile["document_instructions"].as_str().unwrap_or("");
     if crate::answer_task::json_prefix(instructions, 1000) != instructions {
@@ -629,6 +633,33 @@ pub(crate) mod tests {
         rewrite(&ws, &job, &record);
         assert_ne!(third, inputs(&ws, &job, ATTEMPT, 1).unwrap().digest);
     }
+
+    #[test]
+    fn saved_question_refuses_a_preview_after_an_omitted_role_title_changes() {
+        let (_dir, mut ws, job, _) = fixture();
+        let mut role = ws.job(&job).unwrap().unwrap();
+        role.title = "a".repeat(12_000);
+        ws.import_job(role.clone()).unwrap();
+        let mut request = json!({"id": job, "attempt_id": ATTEMPT, "number": 1});
+        let original = inputs(&ws, &job, ATTEMPT, 1).unwrap();
+        let preview = post(&mut ws, "/api/job-source/question", &request).unwrap();
+        assert_eq!(preview["digest"], original.digest);
+
+        role.title.replace_range(1_750..1_751, "b");
+        ws.import_job(role).unwrap();
+        let current = inputs(&ws, &job, ATTEMPT, 1).unwrap();
+        assert_eq!(current.question, original.question);
+        assert_eq!(current.listing, original.listing);
+        assert_eq!(current.facts, original.facts);
+        assert_ne!(current.digest, original.digest);
+
+        request["digest"] = preview["digest"].clone();
+        assert_eq!(
+            post(&mut ws, "/api/job-source/answer-start", &request).unwrap_err(),
+            "Question or supporting information changed; review the question again"
+        );
+    }
+
     #[test]
     fn preparation_requires_shortlisting() {
         let (_dir, ws, job, _) = fixture_with_shortlist(false);
