@@ -709,6 +709,55 @@ async function captureFilledFieldViews(request,sessionId,selectors,onProgress,st
  }
  return {saved,total,more:total>limit,reason:total>limit?'Batch limit reached; continue with the next selected field.':null};
 }
+const singleFitStorageKey = 'waypoint-single-fit';
+
+/**
+ * Validates the job and task IDs in a manual assessment receipt.
+ * @param {unknown} job Saved job ID from the receipt.
+ * @param {unknown} task Assessment task ID from the receipt.
+ * @returns {{job: string, task: string}|null} The exact IDs when both are present.
+ */
+function singleFitTask(job, task) {
+ return typeof job === 'string' && job && typeof task === 'string' && task ? {job, task} : null;
+}
+
+/**
+ * Reads the current tab's saved assessment and clears an unusable receipt.
+ * @returns {{job: string, task: string}|null} The task available for collection.
+ */
+function readSingleFitTask() {
+ const raw = sessionStorage.getItem(singleFitStorageKey);
+ if (raw === null) return null;
+ let saved;
+ try { saved = JSON.parse(raw); } catch (_) {}
+ const task = singleFitTask(saved?.job, saved?.task);
+ if (!task) sessionStorage.removeItem(singleFitStorageKey);
+ return task;
+}
+
+/**
+ * Removes the tab receipt only if it still refers to the given assessment.
+ * @param {{job: string, task: string}} receipt Task whose collection or discard ended.
+ * @returns {void}
+ */
+function clearSingleFitTask(receipt) {
+ const saved = readSingleFitTask();
+ if (saved?.job === receipt.job && saved.task === receipt.task) sessionStorage.removeItem(singleFitStorageKey);
+}
+
+/**
+ * Looks up the assessment admitted by the local owner.
+ * @returns {Promise<{job: string, task: string}|null>} The active task, or null when the owner is idle.
+ * @throws {Error} The lookup failed or returned an incomplete receipt.
+ */
+async function lookupSingleFitTask() {
+ const current = await api('/api/fit/pending', {});
+ if (current?.active === false) return null;
+ const pending = singleFitTask(current?.job_id, current?.task_id);
+ if (current?.active !== true || !pending) throw new Error('Pending assessment receipt is incomplete');
+ return pending;
+}
+
 function fitTaskReferenceUnavailable(error){return error.message==='Assessment not found'||error.message==='This assessment belongs to another saved job';}
 function showAutomaticFit(job,result){if(attentionSnapshot)reviewedOrderChanged();const badge=fitBadges.get(job),score=result.assessment?.score;if(badge && Number.isInteger(score)){badge.dataset.updated='1';showFitBadge(badge,fitBadgeWithReview(fitBadgeLabel(score,result.assessment?.score_range,result.assessment?.preference_coverage,result.assessment?.requirement_coverage,result.assessment?.requirement_audit_incomplete,result.assessment?.qualification_coverage),result.user_review?.score,result.user_review?.score_range));}}
 function loadFitBadges(entries,generation){
@@ -773,7 +822,22 @@ function matchDetails(row,fitBadge){
  if(row.match_basis==='no_reviewed_qualifications')box.append(element('p','Add reviewed qualifications to calculate text overlap.'));else if(row.match_basis==='no_description')box.append(element('p','The saved listing has no description, so a text-overlap score is unavailable.'));else if(matches.length){box.append(element('p','Qualifications found in the saved job text:'));const list=document.createElement('ul');for(const fact of matches)list.append(element('li',fact));box.append(list);}else box.append(element('p','No complete qualification statement matched literally. Individual words or skills can still match; use the AI assessment and review the job for a fuller comparison.'));
  const assess=element('button','Assess with local AI'),output=element('div','','fit-output');
  function showAssessment(a,notice,userReview,reviewRevision,reviewHistory,historyOmitted){fitBadge.dataset.updated='1';showFitBadge(fitBadge,fitBadgeWithReview(fitBadgeLabel(a.score,a.score_range,a.preference_coverage,a.requirement_coverage,a.requirement_audit_incomplete,a.qualification_coverage),userReview?.score,userReview?.score_range));output.replaceChildren(element('p',fitAssessmentHeadline(a)),element('p',notice,'footnote'),element('p','This is a subjective estimate, not a probability. A qualification not shown in the supplied facts is unknown, not evidence that you lack it. Check the model explanation and the original job. The assessment uses a bounded mix of text matches and sampled qualifications from the first 500 reviewed facts. A local model selects up to 20 facts in at most six batches; details, unexamined facts, and failed batches can affect the result. Verify every statement and the full listing.','footnote'));if(a.dimensions){for(const [key,label] of [['job_requirements','Job criteria'],['user_preferences','Your preferences'],['required','Required criteria'],['preferred','Preferred criteria']]){const d=a.dimensions[key];if(d && Number.isInteger(d.criteria) && Number.isInteger(d.score) && Number.isInteger(d.score_range?.lower) && Number.isInteger(d.score_range?.upper))output.append(element('p',`${label}: ${d.score_range.lower===0&&d.score_range.upper===100?'insufficient evidence':`${d.score}% estimate`}; evidence range ${d.score_range.lower}–${d.score_range.upper}%, based on ${d.criteria} model-selected ${d.criteria===1?'criterion':'criteria'}.`,'footnote'));}output.append(element('p','These breakdowns describe the original rubric before temporary exclusions; they overlap and are not independent scores. Missing groups mean no criteria were identified, not that the group matches.','footnote'));}if(a.repeatability){const r=a.repeatability;const delta=r.score_change>0?`+${r.score_change}`:String(r.score_change);output.append(element('p',`Previous assessment on the same saved inputs and model name: ${r.previous_score}%; change ${delta} percentage points. ${repeatabilityRangeMessage(r.range_change)}${repeatabilityDimensionMessage(r)}${repeatabilityQualificationMessage(r)}${r.same_rubric?'The recorded criteria and judgments matched.':'The recorded criteria or judgments changed; review the current estimate and source material.'} ${Number.isInteger(r.added_criteria)?`Exact excerpt comparison: ${r.added_criteria} added, ${r.removed_criteria} removed, ${r.changed_judgments} with changed weight, judgment or cited evidence. Different wording is counted as a replacement, even when it means the same thing. `:''}${r.identity_basis==='digest_context_snapshots'?'The reported model digest and context matched at the start and end of each assessment; the runtime or model could still change between checks.':'This older comparison used the model name only and did not verify weights or context.'} This compares only the preceding assessment.`,'review-label'));}if(a.selection){const x=a.selection;output.append(element('p',`Qualification selection: ${x.examined} of ${x.pool} pooled facts evaluated${Number.isInteger(x.sampled_examined)?` (${x.sampled_examined} sampled beyond the lexical candidates)`:' '}, ${x.selected} used${x.method==='bounded_semantic_with_lexical_fallback'?` (${x.semantic_selected} model-selected, ${x.fallback_selected} fallback)`:''}; ${x.failed_batches} failed batches${x.budget_truncated?', batch limit reached':''}${x.selection_capped?', selection limit reached':''}${x.oversized_facts?`, ${x.oversized_facts} facts too large for selection`:''}${x.listing_truncated?', selection used separate job excerpts and omitted other text':''}${x.preferences_truncated?', preferences shortened for selection':''}. The pool came from ${x.available_bounded} bounded reviewed facts.`,'footnote'));}{const selectedFacts=selectedFactsDetails(a.selection);if(selectedFacts)output.append(selectedFacts);const check=factCrossCheckMessage(a.selection);if(check)output.append(element('p',check,'review-label'));}if(a.preference_audit && a.preference_audit.status!=='no_instructions'){const r=a.preference_audit;const status={completed:`completed; ${r.added} possible preferences added`,invalid:'returned invalid results; no preferences added',unavailable:'unavailable; no preferences added',input_limit:'skipped because the input exceeded the local limit',criterion_limit:'skipped because the criterion limit was reached'}[r.status] || 'status unavailable';output.append(element('p',`Additional preference check: ${status}${r.instructions_truncated?'; only part of the instructions was checked':''}${r.criterion_limit_reached?'; criterion limit reached':''}${r.audit_limit_reached?'; check reached its three-preference limit':''}. Model extraction can miss or misinterpret preferences; review all instructions and the rubric.`,'review-label'));}if(a.requirement_audit){const r=a.requirement_audit;const status={completed:`completed; ${r.added} possible requirements added`,invalid:'returned invalid results; no requirements added',unavailable:'unavailable; no requirements added',input_limit:'skipped because the input exceeded the local limit',criterion_limit:'skipped because the criterion limit was reached'}[r.status] || 'status unavailable';output.append(element('p',`Additional requirement check: ${status}${r.listing_truncated?'; only part of the listing was checked':''}${r.criterion_limit_reached?'; criterion limit reached':''}${r.audit_limit_reached?'; check reached its three-requirement limit':''}. The local model can miss or misinterpret requirements; review the full listing and rubric.`,'review-label'));}if(a.redundancy_review){const r=a.redundancy_review;if(r.status==='completed'){const excerpts=(r.possible_redundant_ids||[]).map(id=>a.rubric?.[id-1]?.excerpt).filter(Boolean);output.append(element('p',excerpts.length?`Possible overlapping criteria: ${excerpts.join('; ')}${r.listing_truncated?' (review used a shortened listing)':''}. Check the original listing; the model can be wrong. These criteria still count in the score, but you can exclude them temporarily below.`:`No possible duplicate criteria identified in this review${r.listing_truncated?' of the shortened listing':''}; duplicates can still be missed.`,'review-label'));}else if(r.status!=='not_needed')output.append(element('p',`Duplicate-criteria review ${r.status}; review the rubric for overlap.`,'review-label'));}if(a.unknown_qualification_search){const u=a.unknown_qualification_search;output.append(element('p',`Additional evidence search: ${u.status}; ${u.selected} of ${u.total} unknown requirements selected, ${u.proposed} possible facts proposed. Proposals are subject to the qualification cross-check.`,'footnote'));}if(a.qualification_check){const q=a.qualification_check;output.append(element('p',`Qualification cross-check: ${q.status}; ${q.checked} checked, ${q.downgraded} moved to unknown${q.reconciled?`, ${q.reconciled} supported after a tie-breaker`:""}. Model agreement is not proof; review the facts and requirements.`,'footnote'));}if(a.preference_comparison){const p=a.preference_comparison;output.append(element('p',`Preference comparison: ${p.status}; ${p.selected} of ${p.total} extracted preferences selected${p.listing_truncated?', listing excerpt shortened':''}. Review every judgment against the full listing.`,'footnote'));}if(a.source_coverage){const c=a.source_coverage;if(c.description_present===false)output.append(element('p','The saved job has no description. Add or refresh the listing before relying on its requirement assessment.','review-label'));if(Number.isInteger(c.reviewed_facts_total) && Number.isInteger(c.reviewed_facts_bounded) && (c.reviewed_facts_oversized>0 || c.reviewed_facts_over_limit>0))output.append(element('p',`Qualification input limit: ${c.reviewed_facts_bounded} of ${c.reviewed_facts_total} reviewed facts were available for selection; ${c.reviewed_facts_oversized} exceeded the per-fact size limit and ${c.reviewed_facts_over_limit} exceeded the inventory limit. Omitted qualifications were not assessed. Split long facts or review them manually.`, 'review-label'));else if(!Number.isInteger(c.reviewed_facts_total) || !Number.isInteger(c.reviewed_facts_bounded) || !Number.isInteger(c.reviewed_facts_oversized) || !Number.isInteger(c.reviewed_facts_over_limit))output.append(element('p','Qualification input coverage is unavailable for this assessment; reassess to check omitted facts.','review-label'));const coverageNotice=fitInputCoverageNotice(c);if(coverageNotice)output.append(element('p',coverageNotice,'review-label'));}if(['criteria-v1','criteria-v2'].includes(a.scoring_version)&&Number.isInteger(a.score)&&Number.isInteger(a.score_range?.lower)&&Number.isInteger(a.score_range?.upper)&&a.score_range.lower>=0&&a.score_range.upper<=100&&a.score_range.lower<=a.score&&a.score<=a.score_range.upper){output.append(element('p',`Rubric range: ${a.score_range.lower}–${a.score_range.upper}%. Required criteria weigh 3, preferred criteria weigh 1; unknown criteria span the range and contribute half in the displayed midpoint. Preferences without cited job-listing evidence remain unknown. A citation shows where the text appears but does not prove the model interpreted it correctly; review it against the original listing. This range covers only extracted criteria and does not include omitted facts, omitted requirements, or model mistakes.`,'footnote'));if(a.scoring_basis){const b=a.scoring_basis;output.append(element('p',`Scoring weights: ${b.supported_weight} supported, ${b.unknown_weight} unknown, ${b.contradicted_weight} contradicted, out of ${b.total_weight}. The largest single criterion accounts for ${b.largest_criterion_share_percent}% of the rubric weight. Different extracted criteria can still change the estimate.`, 'footnote'));}if(a.sensitivity && Number.isInteger(a.sensitivity.minimum) && Number.isInteger(a.sensitivity.maximum) && Number.isInteger(a.sensitivity.largest_change))output.append(element('p',`Removing one extracted criterion at a time gives ${a.sensitivity.minimum}–${a.sensitivity.maximum}%; the largest change is ${a.sensitivity.largest_change} percentage points. This is a sensitivity check, not a confidence interval, and does not account for missing criteria or incorrect judgments.`, 'footnote'));if(a.criteria_limit_reached||a.rubric?.length===12)output.append(element('p','The assessment reached the 12-criterion limit; additional requirements may be missing.','review-label'));for(const item of a.rubric){output.append(element('p',`${item.importance} · ${item.status} · ${item.source}: ${item.excerpt} — ${item.explanation}`,'footnote'));showPreferenceEvidence(output,item);}const controls=fitReviewControls(a.rubric,{jobId:row.job.id,review:userReview,revision:reviewRevision,onSaved:review=>{reviewedOrderChanged();showFitBadge(fitBadge,fitBadgeWithReview(fitBadgeLabel(a.score,a.score_range,a.preference_coverage,a.requirement_coverage,a.requirement_audit_incomplete,a.qualification_coverage),review.score,review.score_range));}});if(controls)output.append(controls);showFitReviewHistory(output,reviewHistory,historyOmitted);}for(const e of a.evidence){output.append(element('p',`${e.source==='preference'?'Job evidence':'Qualification'}: ${e.qualification}`),element('p',`${e.source==='preference'?'Preference':'Listing'} excerpt: ${e.job_excerpt}`),element('p',e.explanation,'footnote'));}for(const concern of a.concerns)output.append(element('p',`Check: ${concern}`,'review-label'));}
- let loaded=false;box.addEventListener('toggle',async()=>{if(!box.open || loaded)return;loaded=true;try{const result=await api('/api/fit/read',{id:row.job.id});if(result.status==='current')showAssessment(result.assessment,`Saved assessment · ${result.model}`,result.user_review,result.review_revision,result.review_history,result.review_history_omitted);else if(result.status==='stale')output.replaceChildren(element('p','Saved assessment is out of date. Assess the job again.','review-label'));}catch(e){loaded=false;output.replaceChildren(element('p',`${e.message} Close and reopen these details to retry loading the saved assessment.`,'review-label'));}});
+ let loaded = false, assessmentViewVersion = 0;
+ box.addEventListener('toggle',async()=>{
+  if(!box.open || loaded || assess.disabled)return;
+  loaded=true;
+  const version=assessmentViewVersion;
+  try{
+   const result=await api('/api/fit/read',{id:row.job.id});
+   if(version!==assessmentViewVersion)return;
+   if(result.status==='current')showAssessment(result.assessment,`Saved assessment · ${result.model}`,result.user_review,result.review_revision,result.review_history,result.review_history_omitted);
+   else if(result.status==='stale')output.replaceChildren(element('p','Saved assessment is out of date. Assess the job again.','review-label'));
+  }catch(error){
+   if(version!==assessmentViewVersion)return;
+   loaded=false;
+   output.replaceChildren(element('p',`${error.message} Close and reopen these details to retry loading the saved assessment.`,'review-label'));
+  }
+ });
  assess.type='button';
  const stop=element('button','Stop assessment','button-secondary');
  stop.type='button';stop.hidden=true;
@@ -791,23 +855,37 @@ function matchDetails(row,fitBadge){
   }
  });
  assess.addEventListener('click',async()=>{
+  if(assess.disabled)return;
   if(autoFitRunning){notify('Wait for the current automatic assessment to finish, or turn off automatic estimates.');return;}
+  assessmentViewVersion++;
+  loaded=false;
   assess.disabled=true;stopping=false;
   output.replaceChildren(element('p','Checking the local model…'));
+  let pending;
   try{
-   let pending;
-   try{pending=JSON.parse(sessionStorage.getItem('waypoint-single-fit') || 'null');}catch(_){sessionStorage.removeItem('waypoint-single-fit');}
+   pending=readSingleFitTask() || await lookupSingleFitTask();
    if(!pending){
-    const current=await api('/api/fit/pending',{});
-    if(current.active){pending={job:current.job_id,task:current.task_id};sessionStorage.setItem('waypoint-single-fit',JSON.stringify(pending));}
+    try{
+     const started=await api('/api/fit/start',{id:row.job.id});
+     pending=singleFitTask(row.job.id,started?.task_id);
+     if(!pending)throw new Error('Assessment start receipt is incomplete');
+    }catch(error){
+     pending=await lookupSingleFitTask().catch(()=>null);
+     if(!pending)throw error;
+    }
    }
-   if(pending && pending.job!==row.job.id){const job=state.jobs.find(item=>item.job.id===pending.job)?.job;throw new Error(`Resume the pending assessment for ${job?.title || 'the other job'} first.`);}
-   if(!pending){const started=await api('/api/fit/start',{id:row.job.id});pending={job:row.job.id,task:started.task_id};sessionStorage.setItem('waypoint-single-fit',JSON.stringify(pending));}
+   sessionStorage.setItem(singleFitStorageKey,JSON.stringify(pending));
+   if(pending.job!==row.job.id){const job=state.jobs.find(item=>item.job.id===pending.job)?.job;throw new Error(`Resume the pending assessment for ${job?.title || 'the other job'} first.`);}
    activeTask=pending.task;stop.hidden=false;stop.disabled=false;
    let result;
    do{
     await new Promise(resolve=>setTimeout(resolve,1000));
     result=await api('/api/fit/status',{task_id:pending.task,job_id:row.job.id});
+    if(!['running','complete','failed','stopped'].includes(result?.status)
+       || (result.status==='complete' && (result.saved!==true || !result.assessment
+          || typeof result.assessment!=='object' || Array.isArray(result.assessment)))){
+     throw new Error('Assessment status reply is incomplete');
+    }
     if(result.status==='running'){
      if(result.phase==='stopping'){stopping=true;stop.disabled=true;}
      const statusText=stopping?'Stopping assessment…':({
@@ -824,19 +902,23 @@ function matchDetails(row,fitBadge){
     }
    }while(result.status==='running');
    // Retire this UI identity before a late cancel response can replace a result.
-   activeTask=null;sessionStorage.removeItem('waypoint-single-fit');
+   activeTask=null;
+   if(result.status==='complete'){
+    if(attentionSnapshot)reviewedOrderChanged();
+    showAssessment(result.assessment,'Saved securely for this job.',result.user_review,result.review_revision,result.review_history,result.review_history_omitted);
+    loaded=true;
+   }
+   clearSingleFitTask(pending);
    if(result.status==='stopped'){output.replaceChildren(element('p','Assessment stopped. No new assessment was saved.','footnote'));return;}
-   if(result.status!=='complete')throw new Error(result.error || 'Assessment failed');
-   if(attentionSnapshot)reviewedOrderChanged();
-   showAssessment(result.assessment,'Saved securely for this job.',result.user_review,result.review_revision,result.review_history,result.review_history_omitted);
+   if(result.status==='failed')throw new Error(result.error || 'Assessment failed');
   }catch(e){
    activeTask=null;
-   if(fitTaskReferenceUnavailable(e))sessionStorage.removeItem('waypoint-single-fit');
-   output.replaceChildren(element('p',`${e.message}${sessionStorage.getItem('waypoint-single-fit')?' Select Assess again to retry the pending result.':''}`,'review-label'));
-   let pending;try{pending=JSON.parse(sessionStorage.getItem('waypoint-single-fit')||'null');}catch(_){}
-   if(pending?.job===row.job.id){
+   if(pending && fitTaskReferenceUnavailable(e))clearSingleFitTask(pending);
+   const retained=readSingleFitTask();
+   output.replaceChildren(element('p',`${e.message}${retained?.job===row.job.id?' Select Assess again to retry the pending result.':''}`,'review-label'));
+   if(retained?.job===row.job.id){
     const discard=element('button','Discard pending assessment');discard.type='button';
-    discard.addEventListener('click',async()=>{discard.disabled=true;try{await api('/api/fit/discard',{task_id:pending.task,job_id:row.job.id});sessionStorage.removeItem('waypoint-single-fit');output.replaceChildren(element('p','Pending assessment discarded.','footnote'));}catch(error){discard.disabled=false;notify(error.message);}});
+    discard.addEventListener('click',async()=>{discard.disabled=true;try{await api('/api/fit/discard',{task_id:retained.task,job_id:row.job.id});clearSingleFitTask(retained);output.replaceChildren(element('p','Pending assessment discarded.','footnote'));}catch(error){discard.disabled=false;notify(error.message);}});
     output.append(discard);
    }
   }finally{activeTask=null;stop.hidden=true;assess.disabled=false;scheduleAutomaticFit();}
@@ -5219,7 +5301,7 @@ function updateRankedAutomaticFitControl() {
   control.hidden = !rankedRecovery || !profileSummarySequence || !qualificationSequence
     || state.profile?.auto_assess_ai === 'off' || !automaticFitHasEvidence();
   control.textContent = autoFitRankedEnabled ? 'Stop after the current estimate' : 'Start estimates for ranked jobs';
-  control.disabled = !autoFitRankedEnabled && Boolean(fitBatch || sessionStorage.getItem('waypoint-single-fit'));
+  control.disabled = !autoFitRankedEnabled && Boolean(fitBatch || readSingleFitTask());
 }
 
 function scheduleAutomaticFit() {
@@ -5315,7 +5397,7 @@ async function runAutomaticFit() {
     return;
   }
   if (!hasPending && !intent && !automaticFitHasEvidence()) return;
-  if (fitBatch || sessionStorage.getItem('waypoint-single-fit')) return;
+  if (fitBatch || readSingleFitTask()) return;
   const ranked = rankedRecovery;
   const rankedIdle = 'Start automatic estimates for ranked jobs when ready.';
   if (ranked && !autoFitRankedEnabled && !hasPending && !intent) {
@@ -5324,7 +5406,7 @@ async function runAutomaticFit() {
   }
   const mayStart = () => rankedRecovery === ranked && (!ranked || autoFitRankedEnabled)
     && state.profile?.auto_assess_ai !== 'off' && automaticFitHasEvidence()
-    && !fitBatch && !sessionStorage.getItem('waypoint-single-fit');
+    && !fitBatch && !readSingleFitTask();
   const basis = JSON.stringify([state.facts.filter(fact => !fact.requires_review).map(fact => fact.text), state.profile?.instructions || '']);
   if (basis !== autoFitBasis) {
     autoFitBasis = basis;

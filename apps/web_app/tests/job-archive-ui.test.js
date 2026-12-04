@@ -217,7 +217,9 @@ test('automatic assessments collect pending results and skip roles outside the c
     },
   };
   const taskReference = source.split('\n').find(line => line.startsWith('function fitTaskReferenceUnavailable('));
-  vm.runInNewContext([...availability, taskReference, block('function automaticFitHasEvidence('),
+  const singleFitHelpers = source.slice(source.indexOf('const singleFitStorageKey'),
+    source.indexOf('function fitTaskReferenceUnavailable('));
+  vm.runInNewContext([...availability, taskReference, singleFitHelpers, block('function automaticFitHasEvidence('),
     block('function automaticFitEligible('), block('async function runAutomaticFit(')].join('\n'), context);
   await context.runAutomaticFit();
   assert.deepEqual(checked, ['archived-while-checking', 'excluded-while-checking', 'active', 'unconfirmed']);

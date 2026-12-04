@@ -4,6 +4,8 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
+const singleFitHelpers = source.slice(source.indexOf('const singleFitStorageKey'),
+  source.indexOf('function fitTaskReferenceUnavailable('));
 const block = signature => {
   const start = source.indexOf(`\n${signature}`) + 1;
   assert.ok(start > 0, signature);
@@ -94,7 +96,7 @@ function controller({start = true, entries, missing = [], inactive, stopBeforeSt
       return {status: 'complete', saved: true};
     },
   };
-  vm.runInNewContext([rankedPages, block('function automaticFitHasEvidence('),
+  vm.runInNewContext([rankedPages, singleFitHelpers, block('function automaticFitHasEvidence('),
     block('async function runAutomaticFit(')].join('\n'), context);
   return {context, checked, requested, started, collected, memory, nodes, history};
 }
