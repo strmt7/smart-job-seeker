@@ -659,7 +659,33 @@ function formAllowsFill(result){return Array.isArray(result.manual_review) && !r
 function preselectFormSuggestion(selector,repeated){return !Array.isArray(repeated) || !repeated.includes(selector);}
 function formRequiresVisibleBrowser(result){return result.visible===false && ((result.fields || []).some(field=>field.sensitive) || (result.manual_review || []).length>0);}
 function formMayHavePriorFill(result){return result.fill_attempted!==false;}
-async function reopenVisibleFormReview(jobId,sessionId,onClosed,sourceRoute=false){await api('/api/form/close',{session_id:sessionId});onClosed();const task=await startFormReview('/api/form/inspect-start',{id:jobId,visible:true,require_no_session:true,...(sourceRoute?{source_application:true}:{})},jobId);await followFormInspection(task,jobId);}
+
+/**
+ * Closes the exact review through its owner and verifies the acknowledgement.
+ * @param {string} sessionId Review the user chose to close.
+ * @returns {Promise<void>} Resolves after the owner acknowledges the close.
+ * @throws {Error} The request failed or its acknowledgement was incomplete.
+ */
+async function closeFormReviewSession(sessionId) {
+  const result = await api('/api/form/close', {session_id: sessionId});
+  if (result?.ok !== true) throw new Error('The form close reply was incomplete.');
+}
+
+/**
+ * Hands a closed review off to a new visible inspection for the same saved job.
+ * @param {string} jobId Saved job to inspect again.
+ * @param {string} sessionId Current review to close first.
+ * @param {() => void} onClosed Updates the current preview after the acknowledged close.
+ * @param {boolean} [sourceRoute=false] Preserve the publisher's application route.
+ * @returns {Promise<void>} Resolves after collecting the visible inspection.
+ */
+async function reopenVisibleFormReview(jobId, sessionId, onClosed, sourceRoute = false) {
+  await closeFormReviewSession(sessionId);
+  onClosed();
+  const task = await startFormReview('/api/form/inspect-start', {id: jobId, visible: true,
+    require_no_session: true, ...(sourceRoute ? {source_application: true} : {})}, jobId);
+  await followFormInspection(task, jobId);
+}
 function fitRubricScore(rubric){if(!Array.isArray(rubric)||!rubric.length||rubric.length>12)return null;let total=0,supported=0,unknown=0;for(const item of rubric){const weight=item.importance==='required'?3:item.importance==='preferred'?1:0;if(!weight||!['supported','unknown','contradicted'].includes(item.status))return null;total+=weight;if(item.status==='supported')supported+=weight;else if(item.status==='unknown')unknown+=weight;}const round=(n,d)=>Math.floor((n*100+Math.floor(d/2))/d);return {score:round(supported*2+unknown,total*2),lower:round(supported,total),upper:round(supported+unknown,total)};}
 function fitSplitItems(item,first,second){if(typeof item.excerpt!=="string"||typeof first!=="string"||typeof second!=="string")return null;first=first.trim();second=second.trim();if(!first||!second||first===second||!item.excerpt.includes(first)||!item.excerpt.includes(second))return null;const a=item.excerpt.indexOf(first),b=item.excerpt.lastIndexOf(second),c=item.excerpt.indexOf(second),d=item.excerpt.lastIndexOf(first);if(!(a+first.length<=b||c+second.length<=d))return null;return [first,second].map(excerpt=>({...item,excerpt,status:'unknown'}));}
 function fitSplitControls(item,update){const box=element('details','','fit-split'),summary=element('summary','Split this criterion for this calculation');box.append(summary,element('p','Enter two separate exact excerpts from this criterion. Each inherits its importance; choose a judgment for each. Closing this section restores the original criterion.','footnote'));const parts=[];for(let i=1;i<=2;i++){const label=element('label',`Part ${i} excerpt`),input=document.createElement('input'),statusLabel=element('label',`Part ${i} judgment`),select=document.createElement('select');input.setAttribute('type','text');input.setAttribute('aria-label',`Part ${i} excerpt for ${item.excerpt}`);input.maxLength=800;select.setAttribute('aria-label',`Part ${i} judgment for ${item.excerpt}`);for(const status of ['unknown','supported','contradicted']){const option=element('option',status);option.value=status;select.append(option);}select.value='unknown';label.append(input);statusLabel.append(select);box.append(label,statusLabel);input.addEventListener('input',update);select.addEventListener('change',update);parts.push({input,select});}box.addEventListener('toggle',update);return {box,items(){if(!box.open)return null;const result=fitSplitItems(item,parts[0].input.value,parts[1].input.value);if(!result)return false;return result.map((part,index)=>({...part,status:parts[index].select.value}));}};}
@@ -7950,7 +7976,33 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
  const navigationHelp = element('p', result.visible ? 'After moving to another section in the visible browser, inspect the current page again.' : 'Inspect the current page again to refresh its fields.', 'footnote');
  panel.insertBefore(navigationHelp, sessionAlert.nextSibling);
  panel.insertBefore(rescan, navigationHelp.nextSibling);
- const close=element('button','Close review session');close.type='button';close.addEventListener('click',async()=>{if(fillInProgress || visualButton.disabled){notify('Finish the current action before closing the browser.');return;}if(!window.confirm('Closing this review may discard unsaved site changes and unsent answers in this panel. Continue?'))return;close.disabled=true;try{await api('/api/form/close',{session_id:result.session_id});if(activeReviewSession===result.session_id)activeReviewSession=null;renderReviewQueue();if(panel.isConnected){panel.disabled=true;clearInterval(sessionTimer);const status=element('p','Review session closed. The displayed answers are retained for reference; start a new inspection to continue.','review-label');status.setAttribute('role','status');root.append(status);}}catch(e){close.disabled=false;notify(e.message);}});panel.append(close);
+ const close = element('button', 'Close review session');
+ close.type = 'button';
+ close.addEventListener('click', async () => {
+   if (fillInProgress || visualButton.disabled) {
+     notify('Finish the current action before closing the browser.');
+     return;
+   }
+   if (!window.confirm('Closing this review may discard unsaved site changes and unsent answers in this panel. Continue?')) return;
+   close.disabled = true;
+   try {
+     await closeFormReviewSession(result.session_id);
+     if (activeReviewSession === result.session_id) activeReviewSession = null;
+     renderReviewQueue();
+     if (panel.isConnected) {
+       panel.disabled = true;
+       clearInterval(sessionTimer);
+       const status = element('p', 'Review session closed. The displayed answers are retained for reference; start a new inspection to continue.', 'review-label');
+       status.setAttribute('role', 'status');
+       root.append(status);
+     }
+   } catch (error) {
+     notify(error.message);
+     if (activeReviewSession === result.session_id) await recoverReviewSession();
+     close.disabled = false;
+   }
+ });
+ panel.append(close);
  panel.dataset.sessionId = result.session_id;
 }
 let officePathRevision=0;
@@ -9593,8 +9645,12 @@ function hasReviewSessionStatus(result) {
     && (!recapture.active || hasId(recapture.session_id)));
 }
 
-/** @returns {Promise<void>} Restores controls for the latest review, inspection or navigation. */
-async function recoverReviewSession() {
+/**
+ * Restores controls from the latest review owner response.
+ * @param {object|null} [closing=null] Exact review whose close acknowledgement was interrupted.
+ * @returns {Promise<void>} Resolves after applying a current response or offering a retry.
+ */
+async function recoverReviewSession(closing = null) {
   const request = ++reviewRecoveryRequest;
   const latest = () => request === reviewRecoveryRequest;
   const previousSession = activeReviewSession;
@@ -9608,11 +9664,22 @@ async function recoverReviewSession() {
     if (!hasReviewSessionStatus(result)) throw new Error('The form session reply was incomplete.');
     statusApplied = true;
     reviewSessionChecked = true;
+    if (closing?.session_id === previousSession && result.active === false && result.inspection === null
+        && result.navigation === null && result.recapture?.active === false) {
+      settleFormReviewPointers(closing.job_id, closing, false);
+    }
     const recoveredNavigation = recoverNavigationPointer(result);
     recoverInspectionPointer(result);
+    const preview = document.querySelector('#form-preview .form-session-content');
     const alreadyVisible = result.active && activeReviewSession === result.session_id
-      && document.querySelector('#form-preview .form-session-content')?.dataset.sessionId === result.session_id;
+      && preview?.dataset.sessionId === result.session_id && !preview.disabled;
     activeReviewSession = result.active ? result.session_id : result.recapture?.active ? result.recapture.session_id : null;
+    if (preview?.dataset.sessionId && preview.dataset.sessionId !== activeReviewSession && !preview.disabled) {
+      preview.disabled = true;
+      const notice = element('p', 'This review is no longer open. The displayed answers are retained for reference.', 'review-label');
+      notice.setAttribute('role', 'status');
+      preview.after(notice);
+    }
     panel.replaceChildren();
     if (result.active) {
       if (alreadyVisible) {
@@ -9638,15 +9705,17 @@ async function recoverReviewSession() {
         close.addEventListener('click', async () => {
           resume.disabled = close.disabled = true;
           try {
-            await api('/api/form/close', {session_id: result.session_id});
+            await closeFormReviewSession(result.session_id);
             if (activeReviewSession !== result.session_id) return;
             settleFormReviewPointers(result.job_id, result, false);
             activeReviewSession = null;
             if (latest()) panel.replaceChildren();
             renderReviewQueue();
           } catch (error) {
-            if (latest()) panel.append(element('p', error.message, 'review-label'));
             resume.disabled = close.disabled = false;
+            if (!latest() || activeReviewSession !== result.session_id) return;
+            notify(error.message);
+            await recoverReviewSession(result);
           }
         });
         panel.append(resume, close);
@@ -9697,7 +9766,7 @@ async function recoverReviewSession() {
     panel.replaceChildren(element('p', `Could not check the current review session. ${error.message}`, 'review-label'));
     const retry = element('button', 'Retry session check');
     retry.type = 'button';
-    retry.addEventListener('click', recoverReviewSession);
+    retry.addEventListener('click', () => recoverReviewSession(closing));
     panel.append(retry);
     renderReviewQueue();
   }

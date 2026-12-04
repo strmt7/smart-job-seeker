@@ -6,9 +6,10 @@ const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const navigationPointer = source.match(/^function pendingFormNavigation\([^]*?^}/m)?.[0];
 const recoverNavigation = source.match(/^function recoverNavigationPointer\([^]*?^}/m)?.[0];
 const settle = source.match(/^function settleFormReviewPointers\([^]*?^}/m)?.[0];
+const closeReview = source.match(/^async function closeFormReviewSession\([^]*?^}/m)?.[0];
 const start = source.indexOf('let reviewRecoveryRequest =');
 const end = source.indexOf('\nvoid restorePendingReviewWork();', start);
-assert.ok(navigationPointer && recoverNavigation && settle && start >= 0 && end > start);
+assert.ok(navigationPointer && recoverNavigation && settle && closeReview && start >= 0 && end > start);
 
 const values = new Map();
 const sessionStorage = {
@@ -30,11 +31,12 @@ const panel = {
   replaceChildren(...children) { this.children = children; },
   append(...children) { this.children.push(...children); },
 };
-const preview = {dataset: {}};
+const previewNotices = [];
+const preview = {dataset: {}, after: node => previewNotices.push(node)};
 const resumed = [];
 const inspectionKey = 'waypoint-form-inspection';
 function element(tag, text) {
-  return {tag, text, addEventListener(_event, fn) { this.fn = fn; }, click() { this.fn(); }};
+  return {tag, text, setAttribute() {}, addEventListener(_event, fn) { this.fn = fn; }, click() { this.fn(); }};
 }
 values.clear();
 Object.assign(context, {
@@ -57,7 +59,7 @@ Object.assign(context, {
   reviewQueue: ['job', 'next'],
   saveReviewQueue() {},
 });
-const {run, startup} = vm.runInNewContext(`${settle}\n${source.slice(start, end)}\n({run: recoverReviewSession, startup: restorePendingReviewWork})`, context);
+const {run, startup} = vm.runInNewContext(`${settle}\n${closeReview}\n${source.slice(start, end)}\n({run: recoverReviewSession, startup: restorePendingReviewWork})`, context);
 
 (async () => {
   await run();
@@ -97,10 +99,46 @@ const {run, startup} = vm.runInNewContext(`${settle}\n${source.slice(start, end)
   values.set(inspectionKey, JSON.stringify(pending));
   values.set('waypoint-form-navigation', JSON.stringify(navigation));
   await run();
+  const status = context.api;
+  const failedClose = [];
+  context.notify = message => failedClose.push(message);
+  context.api = async route => route === '/api/form/close' ? {} : status();
+  await panel.children.find(node => node.text === 'Close current review').fn();
+  assert.equal(context.activeReviewSession, active.session_id);
+  assert.deepEqual(context.reviewQueue, ['job', 'next']);
+  assert.deepEqual(JSON.parse(values.get(inspectionKey)), pending);
+  assert.deepEqual(JSON.parse(values.get('waypoint-form-navigation')), navigation);
+  assert.ok(failedClose.some(message => message.includes('close reply was incomplete')));
+
+  context.api = async route => route === '/api/form/close' ? {ok: true} : status();
   await panel.children.find(node => node.text === 'Close current review').fn();
   assert.deepEqual(context.reviewQueue, ['job', 'next']);
   assert.equal(values.has(inspectionKey), false);
   assert.equal(values.has('waypoint-form-navigation'), false);
+
+  values.set(inspectionKey, JSON.stringify(pending));
+  values.set('waypoint-form-navigation', JSON.stringify(navigation));
+  context.api = status;
+  await run();
+  let closeAttempts = 0;
+  let closeStatusReads = 0;
+  context.api = async route => {
+    if (route === '/api/form/close') { closeAttempts++; return {}; }
+    if (++closeStatusReads === 1) throw Error('Interrupted status');
+    return {active: false, inspection: null, navigation: null, recapture: {active: false}};
+  };
+  await panel.children.find(node => node.text === 'Close current review').fn();
+  assert.equal(context.reviewSessionChecked, false);
+  assert.equal(context.activeReviewSession, active.session_id);
+  assert.deepEqual(JSON.parse(values.get(inspectionKey)), pending);
+  await panel.children.find(node => node.text === 'Retry session check').fn();
+  assert.equal(closeAttempts, 1);
+  assert.equal(closeStatusReads, 2);
+  assert.equal(context.activeReviewSession, null);
+  assert.deepEqual(context.reviewQueue, ['job', 'next']);
+  assert.equal(values.has(inspectionKey), false);
+  assert.equal(values.has('waypoint-form-navigation'), false);
+  assert.deepEqual(panel.children, []);
 
   const responses = [];
   context.api = () => new Promise(resolve => responses.push(resolve));
@@ -129,10 +167,14 @@ const {run, startup} = vm.runInNewContext(`${settle}\n${source.slice(start, end)
     assert.ok(panel.children.some(node => node.text.includes('session reply was incomplete')));
   }
 
+  preview.dataset.sessionId = context.activeReviewSession;
   context.api = async () => ({active: false, recapture: {active: false}});
   await run();
   assert.equal(context.reviewSessionChecked, true);
   assert.equal(context.activeReviewSession, null);
+  assert.equal(preview.disabled, true);
+  assert.equal(previewNotices.length, 1);
+  assert.ok(previewNotices[0].text.includes('no longer open'));
 
   values.set('waypoint-form-navigation', JSON.stringify(navigation));
   let sessionChecks = 0;

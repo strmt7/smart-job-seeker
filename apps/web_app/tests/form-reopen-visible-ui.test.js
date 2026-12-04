@@ -2,9 +2,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
-const helper = source.split('\n').find(line => line.startsWith('async function reopenVisibleFormReview('));
+const helper = source.match(/^async function reopenVisibleFormReview\([^]*?^}/m)?.[0];
 const startReview = source.match(/^async function startFormReview\([^]*?^}/m)?.[0];
-assert.ok(helper && startReview);
+const closeReview = source.match(/^async function closeFormReviewSession\([^]*?^}/m)?.[0];
+assert.ok(helper && startReview && closeReview);
 const priorFillLine = source.split('\n').find(line => line.startsWith('function formMayHavePriorFill('));
 assert.ok(priorFillLine);
 const priorFill = vm.runInNewContext(`(${priorFillLine})`);
@@ -12,28 +13,30 @@ assert.equal(priorFill({fill_attempted:false}),false);
 assert.equal(priorFill({fill_attempted:true}),true);
 assert.equal(priorFill({}),true);
 
-async function exercise(failure, sourceRoute = false) {
+async function exercise(failure, sourceRoute = false, closeReply = {ok: true}) {
   const calls = [], storage = new Map();
   let closed = false;
+  let message;
   const context = {
     api: async (path, body) => {
       calls.push([path, JSON.parse(JSON.stringify(body))]);
       if (path === failure) throw new Error('fixture failure');
-      return path.endsWith('inspect-start') ? {task_id: 'task'} : {};
+      return path.endsWith('inspect-start') ? {task_id: 'task'} : closeReply;
     },
     sessionStorage: {setItem: (key, value) => storage.set(key, value)},
     followFormInspection: async (task, job) => { calls.push(['follow', task, job]); },
   };
   vm.createContext(context);
-  vm.runInContext(startReview, context);
+  vm.runInContext(`${startReview}\n${closeReview}`, context);
   const reopen = vm.runInContext(`(${helper})`, context);
   try { await reopen('job', 'session', () => { closed = true; }, sourceRoute); }
-  catch (error) { assert.equal(error.message, 'fixture failure'); }
-  return {calls, storage, closed};
+  catch (error) { message = error.message; }
+  return {calls, storage, closed, message};
 }
 
 (async () => {
   const ok = await exercise(null);
+  assert.equal(ok.message, undefined);
   const sourceRoute = await exercise(null, true);
   assert.equal(sourceRoute.calls[1][1].source_application, true);
   assert.deepEqual(ok.calls, [
@@ -46,9 +49,16 @@ async function exercise(failure, sourceRoute = false) {
   const closeFailed = await exercise('/api/form/close');
   assert.equal(closeFailed.closed, false);
   assert.equal(closeFailed.calls.length, 1);
+  assert.equal(closeFailed.message, 'fixture failure');
+  const closeIncomplete = await exercise(null, false, {});
+  assert.equal(closeIncomplete.closed, false);
+  assert.equal(closeIncomplete.calls.length, 1);
+  assert.equal(closeIncomplete.storage.size, 0);
+  assert.match(closeIncomplete.message, /close reply was incomplete/);
   const startFailed = await exercise('/api/form/inspect-start');
   assert.equal(startFailed.closed, true);
   assert.equal(startFailed.storage.size, 0);
+  assert.equal(startFailed.message, 'fixture failure');
   assert.ok(source.includes('unsaved site changes and unsent answers in this panel may be lost'));
   assert.ok(source.includes('if(fillInProgress || visualButton.disabled)'));
   const start = source.indexOf('if(formRequiresVisibleBrowser(result)){');
@@ -95,8 +105,8 @@ async function exercise(failure, sourceRoute = false) {
   display.activeReviewSession = 'session';
   await display.click();
   assert.ok(nodes.some(item => item.textContent?.includes('Visible inspection did not complete')));
-  const closeLine = source.split('\n').find(line => line.startsWith(" const close=element('button','Close review session')"));
-  assert.ok(closeLine);
+  const closeListener = source.match(/^ const close = element\('button', 'Close review session'\);[^]*?^ panel\.append\(close\);/m)?.[0];
+  assert.ok(closeListener);
   const closeCalls = [];
   const closeContext = {
     element: (tag, text) => ({tag, text, setAttribute() {}, addEventListener: (_event, handler) => { if (tag === 'button') closeContext.click = handler; }}),
@@ -104,10 +114,11 @@ async function exercise(failure, sourceRoute = false) {
     fillInProgress: true, visualButton: {disabled: false}, activeReviewSession: 'session', sessionTimer: 7,
     notify: text => closeCalls.push(['notice', text]), renderReviewQueue() {}, clearInterval() {},
     window: {confirm: text => { closeCalls.push(['confirm', text]); return false; }},
-    api: async (...args) => { closeCalls.push(['api', ...args]); },
+    api: async (...args) => { closeCalls.push(['api', ...args]); return {ok: true}; },
+    recoverReviewSession: async () => { closeCalls.push(['recover']); },
   };
   vm.createContext(closeContext);
-  vm.runInContext(closeLine, closeContext);
+  vm.runInContext(`${closeReview}\n${closeListener}`, closeContext);
   await closeContext.click();
   assert.ok(!closeCalls.some(call => call[0] === 'confirm' || call[0] === 'api'));
   closeContext.fillInProgress = false;
@@ -118,5 +129,12 @@ async function exercise(failure, sourceRoute = false) {
   await closeContext.click();
   assert.ok(closeCalls.some(call => call[0] === 'api' && call[1] === '/api/form/close'));
   assert.equal(closeContext.activeReviewSession, null);
+  closeContext.activeReviewSession = 'session';
+  closeContext.panel.disabled = false;
+  closeContext.api = async () => ({});
+  await closeContext.click();
+  assert.equal(closeContext.activeReviewSession, 'session');
+  assert.equal(closeContext.panel.disabled, false);
+  assert.ok(closeCalls.some(call => call[0] === 'recover'));
   console.log('Visible form handoff checks passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
