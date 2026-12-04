@@ -9,20 +9,20 @@ assert.match(onlyInstructions,/shortened input: writing instructions/);assert.do
 const allShortened=format({method:'all_pool_facts',pool:1,examined:1,used_in_draft:1,job_truncated:true,instructions_truncated:true,template_truncated:true});
 assert.match(allShortened,/shortened input: job description or details, writing instructions, template text/);
 assert.match(format({method:'all_pool_facts',pool:3,examined:3,used_in_draft:3}),/All 3 pooled qualifications were supplied/);assert.match(format(null),/details are unavailable/);assert.ok(src.includes('draftSelectionSummary(draft.selection)'));console.log('Document selection UI checks passed.');
-const sampleLine=src.split('\n').find(x=>x.startsWith('function showTemplateStyleSample('));assert.ok(sampleLine);
+const controllers=src.slice(src.indexOf('async function startTemplateRedraft('), src.indexOf('\nfunction showLetter('));assert.ok(controllers.includes('function showTemplateStyleSample('));
 const make=(tag,text='',className='')=>({tag,textContent:text,className,children:[],append(...items){this.children.push(...items)}});
-const show=vm.runInNewContext(`(${sampleLine})`,{element:make});const panel=make('div');
+const show=vm.runInNewContext(`${controllers}; showTemplateStyleSample`,{element:make});const panel=make('div');
 show(panel,{template_style_sample:'<img src=x>\n[...]\nEnd',template_sampled_sections:true});
 assert.equal(panel.children[0].children[2].textContent,'<img src=x>\n[...]\nEnd');
 assert.match(panel.children[0].children[1].textContent,/did not receive the full template/);
 show(panel,{template_style_sample:'x'.repeat(701)});assert.equal(panel.children.length,1);
 assert.ok(src.includes('showTemplateStyleSample(panel,draft.selection,job,draft,draftId)'));
-let sent;const saved=[];
+let sent;
 const node=(tag,text='',className='')=>({tag,textContent:text,className,children:[],listeners:{},append(...items){this.children.push(...items)},setAttribute(){},addEventListener(event,handler){this.listeners[event]=handler}});
-const interactive=vm.runInNewContext(`(${sampleLine})`,{element:node,document:{createElement:tag=>node(tag)},draftPriorities:new Map(),api:async(_path,body)=>{sent=body;return {task_id:'task'}},sessionStorage:{setItem:(...args)=>saved.push(args)},followDraft:async()=>{},notify:()=>{}});
+const interactive=vm.runInNewContext(`${controllers}; showTemplateStyleSample`,{element:node,document:{createElement:tag=>node(tag)},draftPriorities:new Map(),startSelectedDraft:async(job,kind,priorities,options)=>{sent={job,kind,priorities,options}},notify:()=>{}});
 const interactivePanel=node('div');interactive(interactivePanel,{template_style_sample:'Fictional style',template_sampled_sections:true},{id:'job'},{kind:'cv'},'draft');
 const details=interactivePanel.children[0],label=details.children.find(item=>item.tag==='label'),button=details.children.find(item=>item.tag==='button');label.children[0].value='Exact passage';
-button.listeners.click().then(()=>{assert.equal(sent.template_style_focus,'Exact passage');assert.equal(sent.id,'job');assert.equal(saved.length,1);}).catch(error=>{console.error(error);process.exitCode=1;});
+button.listeners.click().then(()=>{assert.equal(sent.options.template_style_focus,'Exact passage');assert.equal(sent.options.template_draft_id,'draft');assert.equal(sent.job,'job');assert.equal(sent.kind,'cv');}).catch(error=>{console.error(error);process.exitCode=1;});
 
 const history=format({method:'all_pool_facts',pool:3,examined:3,used_in_draft:2,history_sources_available:2,history_sources_used:[{fact:2,record_id:'fictional'}]});
 assert.match(history,/1 of 2 checked career records supplied/);

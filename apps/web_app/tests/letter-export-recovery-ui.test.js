@@ -13,7 +13,7 @@ function checkDraftFraming(){
  const selected=source.split('\n').find(item=>item.startsWith('function selectedFactsDetails('));
  const factText=source.split('\n').find(item=>item.startsWith('function draftFactText('));
  const coverage=source.match(/^function pdfExtractionCoverageNotice\(coverage\) \{[\s\S]*?^\}/m)?.[0];
- const style=source.split('\n').find(item=>item.startsWith('function showTemplateStyleSample('));
+ const style=source.match(/^function showTemplateStyleSample\([^\n]*\n[\s\S]*?^}/m)?.[0];
  assert.ok(line);
  assert.ok(evidence && selection && selected && coverage && style);
  const children=[], panel={replaceChildren(...items){children.push(...items);},append(...items){children.push(...items);}};

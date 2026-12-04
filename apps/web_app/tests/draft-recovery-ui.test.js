@@ -11,7 +11,7 @@ assert.ok(start >= 0 && end > start && requestId);
 
 async function fixture(active, saved, outcome, duringPoll, onStart) {
   const storage = new Map(saved ? [['waypoint-draft', JSON.stringify(saved)]] : []);
-  const calls = [], shown = [], history = [];
+  const calls = [], shown = [], history = [], notifications = [];
   const context = {
     sessionStorage: {
       getItem: key => storage.get(key) || null,
@@ -29,13 +29,16 @@ async function fixture(active, saved, outcome, duringPoll, onStart) {
     },
     setTimeout: fn => fn(),
     crypto: webcrypto,
+    draftPriorities: new Map([['saved-job', new Set(['reviewed-qualification'])]]),
+    notify: message => notifications.push(message),
     showLetter: (job, draft, digest, task) => shown.push([job.title, draft, digest, task]),
     setWorkspaceView: view => assert.equal(view, 'applications'),
     document: { querySelector: () => ({ replaceChildren: (...nodes) => history.push(...nodes), append: node => history.push(node) }) },
     element: (_tag, text) => text,
   };
-  const {recover, begin} = vm.runInNewContext(`${requestId}\n${source.slice(start, end)}; ({recover: recoverPendingDraft, begin: startSelectedDraft})`, context);
-  return { recover, begin, calls, shown, history, storage };
+  const {recover, begin, redraft} = vm.runInNewContext(`${requestId}\n${source.slice(start, end)};
+    ({recover: recoverPendingDraft, begin: startSelectedDraft, redraft: startTemplateRedraft})`, context);
+  return { recover, begin, redraft, calls, shown, history, storage, notifications };
 }
 
 async function checkSaveRetry() {
@@ -144,6 +147,38 @@ async function checkSaveRetry() {
   assert.deepEqual(f.calls.map(call => call.path), ['/api/draft/start']);
   assert.equal(f.shown.length, 0);
   assert.equal(f.storage.size, 0);
+
+  const templateOptions = [
+    {template_style_focus: 'An exact passage'},
+    {reviewed_template_text: 'Checked page', template_reviewed: true},
+    {template_scan_page: 3},
+    {reviewed_template_text: 'Checked page', template_reviewed: true, retain_reviewed_pages: true, template_scan_page: 3},
+  ];
+  for (const options of templateOptions) {
+    const button = {disabled: false};
+    f = await fixture(active, null, current(saved.job), null, () => {
+      assert.equal(button.disabled, true);
+      throw new Error('Reply lost');
+    });
+    await f.redraft(button, saved.job, 'cv', 'source-draft', options);
+    assert.deepEqual(f.calls.map(call => call.path), ['/api/draft/start', '/api/draft/status']);
+    const {request_id: task, ...payload} = JSON.parse(JSON.stringify(f.calls[0].body));
+    assert.match(task, /^b-[a-f0-9]{32}$/);
+    assert.deepEqual(payload, {...options, template_draft_id: 'source-draft', id: saved.job,
+      kind: 'cv', priority_ids: ['reviewed-qualification']});
+    assert.equal(f.calls[1].body.task_id, task);
+    assert.equal(f.calls[1].body.job_id, saved.job);
+    assert.equal(f.shown.length, 1);
+    assert.equal(button.disabled, false);
+    assert.deepEqual(f.notifications, []);
+  }
+
+  f = await fixture(active, null, current(active.job_id), null, () => { throw busy; });
+  const refusedButton = {disabled: false};
+  await f.redraft(refusedButton, saved.job, 'cv', 'source-draft', templateOptions[0]);
+  assert.deepEqual(f.calls.map(call => call.path), ['/api/draft/start']);
+  assert.deepEqual(f.notifications, ['Another draft is running']);
+  assert.equal(refusedButton.disabled, false);
   await checkSaveRetry();
   console.log('Draft recovery preserves the selected job, revision, historical view and pending retries.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

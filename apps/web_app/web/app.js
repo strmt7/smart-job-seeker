@@ -3387,15 +3387,16 @@ function clearPendingDraft(task, jobId) {
  * @param {string} jobId Saved role that owns the draft.
  * @param {string} kind CV or cover-letter kind.
  * @param {string[]} priorityIds Reviewed qualifications selected for this draft.
+ * @param {object} [template] Optional reviewed-template fields for the start endpoint.
  * @returns {Promise<void>} The exact draft is displayed when available.
  * @throws {Error} An explicit admission refusal or a failed draft lookup.
  */
-async function startSelectedDraft(jobId, kind, priorityIds) {
+async function startSelectedDraft(jobId, kind, priorityIds, template = {}) {
   if (pendingDraft()) throw new Error('A draft is already pending.');
   const task = newDraftRequestId();
   sessionStorage.setItem('waypoint-draft', JSON.stringify({task, job: jobId}));
   try {
-    await api('/api/draft/start', {id: jobId, kind, priority_ids: priorityIds, request_id: task});
+    await api('/api/draft/start', {...template, id: jobId, kind, priority_ids: priorityIds, request_id: task});
   } catch (error) {
     if (error.httpStatus) {
       clearPendingDraft(task, jobId);
@@ -3579,8 +3580,172 @@ async function recoverPendingDraft() {
 function showDocumentEvidence(panel,draft){const framing=draft?.framing_check;if(framing){const status=framing.status;if(['neutral','needs_review','uncertain'].includes(status)&&typeof framing.explanation==='string')panel.append(element('p',`Opening and closing check: ${status} — ${framing.explanation}. Model judgments can be wrong; review both.`,'review-label'));else panel.append(element('p','Opening and closing check was unavailable or invalid. Review both manually.','review-label'));}const check=draft?.evidence_check;if(!check || !['completed','partial'].includes(check.status) || !Array.isArray(check.items)){panel.append(element('p','The local paragraph evidence check was unavailable or incomplete. Review every claim against the cited facts.','review-label'));return;}if(check.repair_used)panel.append(element('p','The first evidence response was incomplete; the check used one shorter retry.','footnote'));if(check.status==='partial')panel.append(element('p',`Some paragraphs could not be checked: ${(check.unchecked || []).map(item=>`${item.id} (${item.reason})`).join(', ') || 'details unavailable'}. Review every claim against the cited facts.`,'review-label'));panel.append(element('p','Local paragraph evidence check applies to the original generated paragraphs only, not later edits or the opening and closing. Model judgments can be wrong; review the entire document.','footnote'));for(const item of check.items)panel.append(element('p',`Paragraph ${item.id}: ${item.status} — ${item.explanation}`,'review-label'));}
 function draftFactText(fact){if(typeof fact!=='string'||fact.length>32000)return String(fact);try{const source=JSON.parse(fact),values=source.values;if(source.source_type!=='candidate_entered_history'||!['employment','education'].includes(source.record_type)||!values||Array.isArray(values)||typeof values!=='object')return fact;const fields=source.record_type==='employment'?[['title','Role'],['employer','Employer']]:[['qualification','Listed qualification'],['institution','Institution'],['field_of_study','Field of study']];fields.push(['location','Location'],['start_date','Start date'],['end_date','End date'],['description','Details']);const lines=[source.record_type==='employment'?'Employment history':'Education history'];for(const [key,label]of fields){const value=values[key];if(value!==null&&value!==undefined&&typeof value!=='string')return fact;if(value)lines.push(`${label}: ${value}`);else if(key==='start_date'||key==='end_date')lines.push(`${label}: not provided`);}lines.push(source.ongoing===true?'Ongoing: confirmed':source.ongoing===false?'End date recorded':'Ongoing status: not confirmed');lines.push('Candidate-entered details, checked for reuse; not independently verified.');if(source.record_type==='education')lines.push('Qualification completion is not verified by this record.');return lines.join('\n');}catch(_){return fact;}}
 function draftSelectionSummary(selection){if(!selection || !Number.isSafeInteger(selection.pool) || !Number.isSafeInteger(selection.examined) || !Number.isSafeInteger(selection.used_in_draft))return 'Qualification selection details are unavailable. Check the full profile for relevant experience.';let text=selection.method==='all_pool_facts'?`All ${selection.pool} pooled qualifications were supplied`:`The local model evaluated ${selection.examined} of ${selection.pool} pooled qualifications`;text+=`; ${selection.used_in_draft} qualifications were used`;if(selection.failed_batches)text+=`; ${selection.failed_batches} selection ${selection.failed_batches===1?'batch':'batches'} failed`;if(selection.fallback_selected)text+=`; ${selection.fallback_selected} fallback qualifications selected`;if(selection.cross_check?.status==='completed')text+=`; additional model check marked ${selection.cross_check.removed} facts unrelated${selection.cross_check.reintroduced?`, ${selection.cross_check.reintroduced} restored by fallback`:''}${selection.cross_check.removed_facts?.length?`: ${selection.cross_check.removed_facts.join('; ')}`:''}`;else if(selection.cross_check && selection.cross_check.status!=='not_needed')text+=`; additional model check ${selection.cross_check.status}`;if(selection.budget_truncated)text+='; selection budget reached';if(selection.selection_capped)text+='; selection limit reached';if(selection.draft_fact_budget_omitted)text+=`; ${selection.draft_fact_budget_omitted} selected qualifications omitted from the draft input`;if(selection.contact_omitted)text+=`; ${selection.contact_omitted} contact ${selection.contact_omitted===1?'detail':'details'} omitted from the draft input`;const shortened=[];if(selection.job_truncated)shortened.push('job description or details');if(selection.instructions_truncated)shortened.push('writing instructions');if(selection.template_truncated)shortened.push('template text');if(shortened.length)text+='; shortened input: '+shortened.join(', ');if(selection.template_sampled_sections)text+='; template style was sampled from different sections';if(Array.isArray(selection.template_sampled_scanned_pages)&&selection.template_sampled_scanned_pages.length)text+=`; scanned page excerpts: ${selection.template_sampled_scanned_pages.join(', ')}`;if(Number.isSafeInteger(selection.history_sources_available)&&selection.history_sources_available>0){const sources=Array.isArray(selection.history_sources_used)?selection.history_sources_used:null;text+=sources?`; ${sources.length} of ${selection.history_sources_available} checked career records supplied as drafting sources`:'; career-history source coverage is unavailable';text+='; these are candidate-entered details, not independently verified claims';}return `${text}. The pool includes up to the first 500 reviewed facts and checked career history. The model can miss relevant experience; review the full profile and document.`;}
-function showTemplateStyleSample(panel,selection,job,draft,draftId){const sample=selection?.template_style_sample;if(typeof sample!=='string'||!sample||sample.length>700)return;const details=element('details','','answer-draft'),summary=element('summary','Template text supplied for style'),note=element('p',selection.template_user_focused?'This includes the passage you selected and a short opening excerpt; it is not the full template.':selection.template_sampled_sections?'These are excerpts from different parts of the extracted template. The model did not receive the full template.':'This is the extracted template text supplied for style. Extraction may omit content.','footnote'),text=element('pre',sample,'template-style-sample');details.append(summary,note,text);if(job&&draft&&draftId){if(draft.template_vision&&!draft.template_vision.reviewed_text){details.append(element('p','Review and redraft the scanned transcription first before choosing a style passage.','review-label'));}else{const label=element('label','Choose an exact passage from the extracted template for style'),focus=document.createElement('textarea'),button=element('button','Redraft using this style passage');focus.rows=3;focus.maxLength=300;focus.setAttribute('aria-label','Exact template passage for style');label.append(focus);button.type='button';button.addEventListener('click',async()=>{if(!focus.value.trim()){notify('Enter an exact passage from the extracted template');return;}button.disabled=true;try{const request={id:job.id,kind:draft.kind,priority_ids:[...(draftPriorities.get(job.id)||[])],template_style_focus:focus.value};if(draft.template_vision?.reviewed_text){request.reviewed_template_text=draft.template_vision.reviewed_text;request.template_reviewed=true;request.template_draft_id=draftId;}const result=await api('/api/draft/start',request);sessionStorage.setItem('waypoint-draft',JSON.stringify({task:result.task_id,job:job.id}));await followDraft(result.task_id,job.id);}catch(error){notify(error.message);}finally{button.disabled=false;}});details.append(element('p','Copy a short exact passage from the extracted template. It guides style and is not independently verified as a qualification.','footnote'),label,button);}}panel.append(details);}
-function showTemplateVision(panel,v,job,draft,draftId){const details=element('details','','answer-draft');details.append(element('summary','Review scanned template transcription'),element('p',`The local model transcribed page ${v.page} of ${v.pages} for style guidance. This can invent, omit or misread text. Compare it with the original PDF and verify every draft claim. ${v.other_pages_not_transcribed} other pages were not transcribed.${v.uncertain?' The transcription has uncertainty.':''}`, 'review-label'));if(typeof v.image==='string' && v.image.length){const image=document.createElement('img');image.className='draft-template-image';image.alt=`Template page ${v.page} used for transcription`;image.src=`data:image/png;base64,${v.image}`;details.append(image);}else details.append(element('p','The transcription image is unavailable; open the original PDF to review it.','review-label'));const prior=Array.isArray(v.reviewed_pages)?v.reviewed_pages:[];for(const item of prior){if(Number.isInteger(item.page)&&typeof item.text==='string'){details.append(element('h4',`Previously reviewed page ${item.page}`),element('p',item.text,'footnote'),element('p','The earlier page image is not retained here; open the original PDF to inspect it again.','footnote'));}}const text=document.createElement('textarea');text.rows=8;text.setAttribute('aria-label','Review and correct scanned template transcription');text.value=v.reviewed_text || v.text;details.append(text);if(job && draft && draftId){const redo=element('button','Redraft with reviewed transcription');redo.type='button';redo.addEventListener('click',async()=>{const reviewed=text.value;if(!reviewed.trim() || new TextEncoder().encode(reviewed).length>12000){notify('The reviewed transcription must contain at most 12,000 bytes');return;}if(!window.confirm('Have you compared and corrected this transcription against the page image? It will be used as style guidance for a new draft.'))return;redo.disabled=true;try{const result=await api('/api/draft/start',{id:job.id,kind:draft.kind,priority_ids:[...(draftPriorities.get(job.id) || [])],reviewed_template_text:reviewed,template_reviewed:true,template_draft_id:draftId});sessionStorage.setItem('waypoint-draft',JSON.stringify({task:result.task_id,job:job.id}));await followDraft(result.task_id,job.id);}catch(error){notify(error.message);}finally{redo.disabled=false;}});details.append(redo);}if(job && draft && draftId){const coverage=draft.template_pdf_coverage,empty=coverage?.pages_without_selectable_text,blank=coverage?.structurally_blank_pages;if(Array.isArray(empty) && Array.isArray(blank)){const pages=empty.filter(page=>Number.isInteger(page)&&page>=1&&page<=50&&page!==v.page&&!blank.includes(page));if(pages.length){const label=element('label','Transcribe a different scanned page'),select=document.createElement('select');select.setAttribute('aria-label','Scanned template page');for(const page of pages){const option=element('option',`Page ${page}`);option.value=String(page);select.append(option);}label.append(select);const change=element('button','Redraft using selected page');change.type='button';change.addEventListener('click',async()=>{change.disabled=true;try{const result=await api('/api/draft/start',{id:job.id,kind:draft.kind,priority_ids:[...(draftPriorities.get(job.id) || [])],template_scan_page:Number(select.value),template_draft_id:draftId});sessionStorage.setItem('waypoint-draft',JSON.stringify({task:result.task_id,job:job.id}));await followDraft(result.task_id,job.id);}catch(error){notify(error.message);}finally{change.disabled=false;}});details.append(element('p','Replace the previous scanned text, or keep reviewed pages and add this page. At most three scanned pages are combined; other pages remain untranscribed.','footnote'),label,change);if(prior.length<2){const keep=element('button','Keep reviewed page and add selected page');keep.type='button';keep.addEventListener('click',async()=>{const reviewed=text.value,next=Number(select.value);if(!reviewed.trim() || new TextEncoder().encode(reviewed).length>12000){notify('The reviewed transcription must contain at most 12,000 bytes');return;}if(prior.some(item=>item.page===next)){notify('Choose a scanned page that has not already been retained');return;}if(!window.confirm('Have you compared and corrected this page against the image? The reviewed text will be kept as style guidance.'))return;keep.disabled=true;try{const result=await api('/api/draft/start',{id:job.id,kind:draft.kind,priority_ids:[...(draftPriorities.get(job.id) || [])],reviewed_template_text:reviewed,template_reviewed:true,retain_reviewed_pages:true,template_scan_page:next,template_draft_id:draftId});sessionStorage.setItem('waypoint-draft',JSON.stringify({task:result.task_id,job:job.id}));await followDraft(result.task_id,job.id);}catch(error){notify(error.message);}finally{keep.disabled=false;}});details.append(keep);}}}}panel.append(details);}
+/**
+ * Starts a template redraft from its review control and reports admission errors.
+ * @param {HTMLButtonElement} button The redraft control to disable while working.
+ * @param {string} jobId Saved role that owns the generated draft.
+ * @param {string} kind CV or cover-letter kind.
+ * @param {string} draftId Source draft that supplies the reviewed template.
+ * @param {object} options Exact style passage or scanned-page review fields.
+ * @returns {Promise<void>} The control is available again when the action finishes.
+ */
+async function startTemplateRedraft(button, jobId, kind, draftId, options) {
+  button.disabled = true;
+  try {
+    await startSelectedDraft(jobId, kind, [...(draftPriorities.get(jobId) || [])],
+      {template_draft_id: draftId, ...options});
+  } catch (error) {
+    notify(pendingDraft() ? `${error.message} Reload the page to recover the pending draft.` : error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+/**
+ * Displays the extracted style sample and offers to reuse an exact passage.
+ * @param {HTMLElement} panel Draft review area.
+ * @param {object} selection Source selection evidence returned with the draft.
+ * @param {object} [job] Saved role that owns the draft.
+ * @param {object} [draft] Generated draft providing template context.
+ * @param {string} [draftId] Stored source draft ID required to start a redraft.
+ */
+function showTemplateStyleSample(panel, selection, job, draft, draftId) {
+  const sample = selection?.template_style_sample;
+  if (typeof sample !== 'string' || !sample || sample.length > 700) return;
+  const details = element('details', '', 'answer-draft');
+  const summary = element('summary', 'Template text supplied for style');
+  const note = selection.template_user_focused
+    ? 'This includes the passage you selected and a short opening excerpt; it is not the full template.'
+    : selection.template_sampled_sections
+      ? 'These are excerpts from different parts of the extracted template. The model did not receive the full template.'
+      : 'This is the extracted template text supplied for style. Extraction may omit content.';
+  details.append(summary, element('p', note, 'footnote'), element('pre', sample, 'template-style-sample'));
+  if (job && draft && draftId) {
+    if (draft.template_vision && !draft.template_vision.reviewed_text) {
+      details.append(element('p', 'Review and redraft the scanned transcription first before choosing a style passage.', 'review-label'));
+    } else {
+      const label = element('label', 'Choose an exact passage from the extracted template for style');
+      const focus = document.createElement('textarea');
+      focus.rows = 3;
+      focus.maxLength = 300;
+      focus.setAttribute('aria-label', 'Exact template passage for style');
+      label.append(focus);
+      const button = element('button', 'Redraft using this style passage');
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        if (!focus.value.trim()) {
+          notify('Enter an exact passage from the extracted template');
+          return;
+        }
+        const options = {template_style_focus: focus.value};
+        if (draft.template_vision?.reviewed_text) {
+          options.reviewed_template_text = draft.template_vision.reviewed_text;
+          options.template_reviewed = true;
+        }
+        return startTemplateRedraft(button, job.id, draft.kind, draftId, options);
+      });
+      details.append(element('p', 'Copy a short exact passage from the extracted template. It guides style and is not independently verified as a qualification.', 'footnote'), label, button);
+    }
+  }
+  panel.append(details);
+}
+
+/**
+ * Displays a page transcription and the redraft actions available for its source.
+ * @param {HTMLElement} panel Draft review area.
+ * @param {object} vision Transcription, page image and previously reviewed pages.
+ * @param {object} [job] Saved role that owns the draft.
+ * @param {object} [draft] Generated draft with scanned-page coverage.
+ * @param {string} [draftId] Stored source draft ID required to start a redraft.
+ */
+function showTemplateVision(panel, vision, job, draft, draftId) {
+  const details = element('details', '', 'answer-draft');
+  details.append(element('summary', 'Review scanned template transcription'), element('p',
+    `The local model transcribed page ${vision.page} of ${vision.pages} for style guidance. This can invent, omit or misread text. Compare it with the original PDF and verify every draft claim. ${vision.other_pages_not_transcribed} other pages were not transcribed.${vision.uncertain ? ' The transcription has uncertainty.' : ''}`, 'review-label'));
+  if (typeof vision.image === 'string' && vision.image.length) {
+    const image = document.createElement('img');
+    image.className = 'draft-template-image';
+    image.alt = `Template page ${vision.page} used for transcription`;
+    image.src = `data:image/png;base64,${vision.image}`;
+    details.append(image);
+  } else {
+    details.append(element('p', 'The transcription image is unavailable; open the original PDF to review it.', 'review-label'));
+  }
+  const prior = Array.isArray(vision.reviewed_pages) ? vision.reviewed_pages : [];
+  for (const item of prior) {
+    if (Number.isInteger(item.page) && typeof item.text === 'string') {
+      details.append(element('h4', `Previously reviewed page ${item.page}`), element('p', item.text, 'footnote'),
+        element('p', 'The earlier page image is not retained here; open the original PDF to inspect it again.', 'footnote'));
+    }
+  }
+  const text = document.createElement('textarea');
+  text.rows = 8;
+  text.setAttribute('aria-label', 'Review and correct scanned template transcription');
+  text.value = vision.reviewed_text || vision.text;
+  details.append(text);
+  panel.append(details);
+  if (!job || !draft || !draftId) return;
+
+  const redo = element('button', 'Redraft with reviewed transcription');
+  redo.type = 'button';
+  redo.addEventListener('click', () => {
+    const reviewed = readReviewedTemplateText(text);
+    if (!reviewed || !window.confirm('Have you compared and corrected this transcription against the page image? It will be used as style guidance for a new draft.')) return;
+    return startTemplateRedraft(redo, job.id, draft.kind, draftId,
+      {reviewed_template_text: reviewed, template_reviewed: true});
+  });
+  details.append(redo);
+
+  const coverage = draft.template_pdf_coverage;
+  const empty = coverage?.pages_without_selectable_text;
+  const blank = coverage?.structurally_blank_pages;
+  if (!Array.isArray(empty) || !Array.isArray(blank)) return;
+  const pages = empty.filter(page => Number.isInteger(page) && page >= 1 && page <= 50 && page !== vision.page && !blank.includes(page));
+  if (!pages.length) return;
+  const label = element('label', 'Transcribe a different scanned page');
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', 'Scanned template page');
+  for (const page of pages) {
+    const option = element('option', `Page ${page}`);
+    option.value = String(page);
+    select.append(option);
+  }
+  label.append(select);
+  const change = element('button', 'Redraft using selected page');
+  change.type = 'button';
+  change.addEventListener('click', () => startTemplateRedraft(change, job.id, draft.kind, draftId,
+    {template_scan_page: Number(select.value)}));
+  details.append(element('p', 'Replace the previous scanned text, or keep reviewed pages and add this page. At most three scanned pages are combined; other pages remain untranscribed.', 'footnote'), label, change);
+  if (prior.length >= 2) return;
+
+  const keep = element('button', 'Keep reviewed page and add selected page');
+  keep.type = 'button';
+  keep.addEventListener('click', () => {
+    const reviewed = readReviewedTemplateText(text);
+    if (!reviewed) return;
+    const next = Number(select.value);
+    if (prior.some(item => item.page === next)) {
+      notify('Choose a scanned page that has not already been retained');
+      return;
+    }
+    if (!window.confirm('Have you compared and corrected this page against the image? The reviewed text will be kept as style guidance.')) return;
+    return startTemplateRedraft(keep, job.id, draft.kind, draftId,
+      {reviewed_template_text: reviewed, template_reviewed: true, retain_reviewed_pages: true, template_scan_page: next});
+  });
+  details.append(keep);
+}
+
+/**
+ * Validates the local transcription limit while preserving the original text.
+ * @param {HTMLTextAreaElement} editor Reviewed transcription input.
+ * @returns {string|null} Exact review text, or null after reporting invalid input.
+ */
+function readReviewedTemplateText(editor) {
+  const reviewed = editor.value;
+  if (reviewed.trim() && new TextEncoder().encode(reviewed).length <= 12000) return reviewed;
+  notify('The reviewed transcription must contain at most 12,000 bytes');
+  return null;
+}
 
 function showLetter(job,draft,contextDigest,draftId){setWorkspaceView('applications');const label=draft.kind==='cv'?'CV':'Cover letter';const panel=document.querySelector('#packet');panel.replaceChildren(element('h3',`${label} draft: ${job.title} · ${job.employer}`),element('p',draft.notice),element('p',draft.template_used?'Uses the saved template text for style guidance; original formatting is not preserved.':'No template was selected.'));const templateCoverageNotice=pdfExtractionCoverageNotice(draft.template_pdf_coverage);if(templateCoverageNotice)panel.append(element('p',`Template: ${templateCoverageNotice} ${draft.template_vision?`${1+(Array.isArray(draft.template_vision.reviewed_pages)?draft.template_vision.reviewed_pages.length:0)} scanned page(s) were included as style guidance.`:'The model used selectable text only.'}`, 'review-label'));if(draft.template_vision)showTemplateVision(panel,draft.template_vision,job,draft,draftId);if(draft.framing?.opening)panel.append(element('p',draft.framing.opening),element('p','Opening based on the job details; review before use.','footnote'));for(const paragraph of draft.paragraphs){panel.append(element('p',paragraph.text,'draft-paragraph-text'),element('p',`Cited qualifications: ${paragraph.facts.map(index=>index).join(', ')}`,'footnote'));}showDocumentEvidence(panel,draft);showTemplateStyleSample(panel,draft.selection,job,draft,draftId);if(draft.framing?.closing)panel.append(element('p',draft.framing.closing));if(draft.kind==='cover_letter'){if(draft.signature?.status==='available'){panel.append(element('p',draft.signature.text),element('p','Signature uses your saved profile name. Check the spelling before use.','footnote'));}else{panel.append(element('p',draft.signature?.status==='invalid'?'Your profile name could not be used. Correct it in Profile or add a signature in the editor.':'Add your name in Profile or include a signature in the editor before using this letter.','review-label'));}}panel.append(element('h4','Qualifications supplied'));draft.facts.forEach((fact,index)=>panel.append(element('p',`${index+1}. ${draftFactText(fact)}`,'draft-source-text')));const editable=document.createElement('textarea');editable.rows=12;editable.setAttribute('aria-label',`Editable ${label} draft`);editable.value=typeof draft.text==='string'?draft.text:[draft.framing?.opening,...draft.paragraphs.map(p=>p.text),draft.framing?.closing].filter(Boolean).join('\n\n');panel.append(element('p',draftSelectionSummary(draft.selection),'footnote'),element('p','Review and edit this text before using it. Export uses a simple layout and does not preserve your template formatting.'),editable);{const selectedFacts=selectedFactsDetails(draft.selection);if(selectedFacts)panel.append(selectedFacts);}panel.append(...letterExportControls(job.id,draft.kind,contextDigest,draftId,editable,label));}
 

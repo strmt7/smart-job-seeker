@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync('apps/web_app/web/app.js','utf8');
-const line=source.split('\n').find(line=>line.startsWith('function showTemplateVision('));
+const line=source.match(/^function showTemplateVision\([^\n]*\n[\s\S]*?^}/m)?.[0];
 assert.ok(line);
 function node(tag,text='',className=''){return {tag,text,className,children:[],append(...items){this.children.push(...items)},setAttribute(){},addEventListener(){}}}
 const render=vm.runInNewContext('('+line+')',{element:node,document:{createElement:node}});
