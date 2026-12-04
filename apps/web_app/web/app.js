@@ -3549,8 +3549,8 @@ function letterExportControls(job, kind, contextDigest, draftId, editor, label) 
     } catch (error) {
       if (request && error.httpStatus) request = null;
       if (error.terminal || error.message === 'Letter export not found') {
+        forgetLetterExport(task);
         task = null;
-        sessionStorage.removeItem('waypoint-letter-export');
       }
       status.replaceChildren(element('p', error.message, 'review-label'));
     } finally {
@@ -3561,29 +3561,140 @@ function letterExportControls(job, kind, contextDigest, draftId, editor, label) 
   });
   return [save, status];
 }
-async function followLetterExport(task){let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/letter/export-status',{task_id:task});}while(result.status==='running');sessionStorage.removeItem('waypoint-letter-export');if(result.status!=='complete'){const error=new Error(result.error || 'PDF export failed');error.terminal=true;throw error;}return result;}
+/**
+ * Polls the exact reviewed PDF export and clears only its matching session receipt.
+ * @param {string} task The task's admission ID.
+ * @returns {Promise<object>} The completed PDF and its reviewed-text result.
+ * @throws {Error} A transport failure or terminal conversion or publication error.
+ */
+async function followLetterExport(task) {
+  let result;
+  do {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    result = await api('/api/letter/export-status', {task_id: task});
+  } while (result.status === 'running');
+  forgetLetterExport(task);
+  if (result.status !== 'complete') {
+    const error = new Error(result.error || 'PDF export failed');
+    error.terminal = true;
+    throw error;
+  }
+  return result;
+}
 async function recheckExportText(result,output){output.textContent='Checking saved PDF text…';try{const started=await api('/api/documents/export-text-recheck-start',{job_id:result.job_id,document_id:result.id,...(result.attempt_id?{attempt_id:result.attempt_id}:{})});let check;const deadline=Date.now()+120000;do{if(Date.now()>deadline)throw new Error('The text check is still running; try again later');await new Promise(resolve=>setTimeout(resolve,1000));check=await api('/api/documents/export-text-recheck-status',{task_id:started.task_id});}while(check.status==='running');if(check.status!=='complete')throw new Error(check.error || 'Text recheck failed');const status=check.text_check?.status;output.textContent=(status==='matches'?'Selectable PDF text matched the reviewed draft when checked, after whitespace normalization.':status==='differs'?'Selectable PDF text differs from the reviewed draft.':'Selectable PDF text could not be checked.')+(check.record_saved===true?' The result was saved in the application record.':' The result could not be saved in the application record.')+' Review the visual layout separately.';}catch(error){output.textContent=`Text recheck unavailable: ${error.message}`;}}
 function emptyAttemptNotice(data){return data.truncated || data.unreadable?'No records were found in the portion checked. Some records may be missing.':'No saved preparation attempts found.';}
 function appendSavedExportRecheck(entry,job,record){if(typeof record.export_document_id!=='string'||!record.export_document_id)return;const button=element('button','Recheck saved PDF text'),output=element('p','','review-label');button.type='button';button.addEventListener('click',async()=>{button.disabled=true;try{await recheckExportText({job_id:job.id,id:record.export_document_id,attempt_id:record.attempt_id},output);}finally{button.disabled=false;}});entry.append(button,output);}
-function showExportedPdf(panel,result){setWorkspaceView('applications');panel.replaceChildren(element('p',`${result.name} saved under Documents. Review its layout before attaching.`));const textStatus=result.text_check?.status;if(textStatus==='matches')panel.append(element('p','Selectable PDF text matched the reviewed draft after whitespace normalization. Review the visual layout.','footnote'));else if(textStatus==='differs')panel.append(element('p','Selectable PDF text differs from the reviewed draft. Review the PDF and correct it before attaching.','review-label'));else if(result.text_check?.reason_code==='missing_pdf_tools')panel.append(element('p','Selectable PDF text could not be checked. Set up PDF tools in Settings > Local tools and setup, then use Recheck PDF text. Review the PDF manually before attaching.','review-label'));else panel.append(element('p','Selectable PDF text could not be checked against the reviewed draft. Review it manually before attaching.','review-label'));if(result.record_saved===true){panel.append(element('p','The reviewed text, PDF, and any selected template were saved in the job’s application records.','footnote'));if(result.draft_provenance_saved===true)panel.append(element('p','The original generated draft and its advisory evidence checks were also saved. They do not verify later edits.','footnote'));else if(result.draft_provenance_saved===false)panel.append(element('p','The generated draft evidence was unavailable and was not added to the application record.','review-label'));}else if(result.record_saved===false)panel.append(element('p',`The PDF was saved in Documents, but the application record could not be completed: ${result.record_error || 'unknown error'}`,'review-label'));const doc={id:result.id,name:result.name,job_id:result.job_id};if(result.record_saved===true){const recheck=element('button','Recheck PDF text'),recheckResult=element('p','','review-label');recheck.type='button';recheck.addEventListener('click',async()=>{recheck.disabled=true;try{await recheckExportText(result,recheckResult);}finally{recheck.disabled=false;}});panel.append(recheck,recheckResult);}const preview=element('button','Preview saved PDF'),visual=element('button','Review PDF visually');preview.type=visual.type='button';preview.addEventListener('click',()=>{previewPdf(doc);document.querySelector('#pdf-preview').scrollIntoView({behavior:'smooth',block:'start'});});visual.addEventListener('click',()=>showDocumentVisual(doc));panel.append(preview,visual);if(result.kind==='cv'){const ats=element('button','Check CV against job');ats.type='button';ats.addEventListener('click',()=>showAtsCheck(doc));panel.append(ats);}}
-let letterExportRecovering=false;
-async function recoverPendingLetterExport(panel){
- if(letterExportRecovering)return false;
- letterExportRecovering=true;
- try{
-  const active=await api('/api/letter/export-pending',{});
-  let pending=active.task_id?{task:active.task_id,job:active.job_id}:null;
-  if(!pending){try{pending=JSON.parse(sessionStorage.getItem('waypoint-letter-export') || 'null');}catch(_){sessionStorage.removeItem('waypoint-letter-export');}}
-  if(!pending || typeof pending.task!=='string')return false;
-  sessionStorage.setItem('waypoint-letter-export',JSON.stringify(pending));
-  panel.replaceChildren(element('p','Recovering PDF export…'));
-  const result=await followLetterExport(pending.task);
-  showExportedPdf(panel,result);
-  await refreshDocumentLibrary().catch(error=>notify(`Saved, but the document list could not refresh: ${error.message}`));
-  return true;
- }finally{letterExportRecovering=false;}
+/**
+ * Renders the saved PDF and the actions available for its review evidence.
+ * @param {HTMLElement} panel Status area for this completed export.
+ * @param {object} result PDF identity, text check and application record result.
+ */
+function showExportedPdf(panel, result) {
+  panel.replaceChildren(element('p', `${result.name} saved under Documents. Review its layout before attaching.`));
+  const textStatus = result.text_check?.status;
+  if (textStatus === 'matches') {
+    panel.append(element('p', 'Selectable PDF text matched the reviewed draft after whitespace normalization. Review the visual layout.', 'footnote'));
+  } else if (textStatus === 'differs') {
+    panel.append(element('p', 'Selectable PDF text differs from the reviewed draft. Review the PDF and correct it before attaching.', 'review-label'));
+  } else if (result.text_check?.reason_code === 'missing_pdf_tools') {
+    panel.append(element('p', 'Selectable PDF text could not be checked. Set up PDF tools in Settings > Local tools and setup, then use Recheck PDF text. Review the PDF manually before attaching.', 'review-label'));
+  } else {
+    panel.append(element('p', 'Selectable PDF text could not be checked against the reviewed draft. Review it manually before attaching.', 'review-label'));
+  }
+  if (result.record_saved === true) {
+    panel.append(element('p', 'The reviewed text, PDF, and any selected template were saved in the job’s application records.', 'footnote'));
+    if (result.draft_provenance_saved === true) {
+      panel.append(element('p', 'The original generated draft and its advisory evidence checks were also saved. They do not verify later edits.', 'footnote'));
+    } else if (result.draft_provenance_saved === false) {
+      panel.append(element('p', 'The generated draft evidence was unavailable and was not added to the application record.', 'review-label'));
+    }
+    const recheck = element('button', 'Recheck PDF text');
+    const recheckResult = element('p', '', 'review-label');
+    recheck.type = 'button';
+    recheck.addEventListener('click', async () => {
+      recheck.disabled = true;
+      try {
+        await recheckExportText(result, recheckResult);
+      } finally {
+        recheck.disabled = false;
+      }
+    });
+    panel.append(recheck, recheckResult);
+  } else if (result.record_saved === false) {
+    panel.append(element('p', `The PDF was saved in Documents, but the application record could not be completed: ${result.record_error || 'unknown error'}`, 'review-label'));
+  }
+  const doc = {id: result.id, name: result.name, job_id: result.job_id};
+  const preview = element('button', 'Preview saved PDF');
+  const visual = element('button', 'Review PDF visually');
+  preview.type = visual.type = 'button';
+  preview.addEventListener('click', () => {
+    previewPdf(doc);
+    document.querySelector('#pdf-preview').scrollIntoView({behavior: 'smooth', block: 'start'});
+  });
+  visual.addEventListener('click', () => showDocumentVisual(doc));
+  panel.append(preview, visual);
+  if (result.kind === 'cv') {
+    const ats = element('button', 'Check CV against job');
+    ats.type = 'button';
+    ats.addEventListener('click', () => showAtsCheck(doc));
+    panel.append(ats);
+  }
 }
-void recoverPendingLetterExport(document.querySelector('#packet')).catch(error=>{if(error.message==='Letter export not found')sessionStorage.removeItem('waypoint-letter-export');document.querySelector('#packet').append(element('p',`Could not recover PDF export: ${error.message}`,'review-label'));});
+
+/**
+ * Reads the exact pending PDF export already known in this browser session.
+ * @returns {object|null} The saved task and role, or null without a usable receipt.
+ */
+function pendingLetterExport() {
+  try {
+    const pending = JSON.parse(sessionStorage.getItem('waypoint-letter-export') || 'null');
+    return typeof pending?.task === 'string' && pending.task ? pending : null;
+  } catch (_) {
+    sessionStorage.removeItem('waypoint-letter-export');
+    return null;
+  }
+}
+
+/**
+ * Clears the saved export receipt only when it belongs to the given task.
+ * @param {string|null} task The task ID whose receipt may be cleared.
+ */
+function forgetLetterExport(task) {
+  if (task && pendingLetterExport()?.task === task) sessionStorage.removeItem('waypoint-letter-export');
+}
+
+/**
+ * Recovers a known export, or discovers an active export when the tab has no receipt.
+ * @param {HTMLElement} panel Dedicated recovery status beside the draft editor.
+ * @returns {Promise<boolean>} True when a recovered PDF was displayed.
+ */
+async function recoverPendingLetterExport(panel) {
+  let pending = pendingLetterExport();
+  if (!pending) {
+    const active = await api('/api/letter/export-pending', {});
+    if (typeof active?.task_id !== 'string' || !active.task_id) return false;
+    pending = {task: active.task_id, job: active.job_id};
+    if (!pendingLetterExport()) sessionStorage.setItem('waypoint-letter-export', JSON.stringify(pending));
+  }
+  panel.hidden = false;
+  panel.replaceChildren(element('p', 'Recovering PDF export…'));
+  let result;
+  try {
+    result = await followLetterExport(pending.task);
+  } catch (error) {
+    if (error.message === 'Letter export not found') forgetLetterExport(pending.task);
+    throw error;
+  }
+  showExportedPdf(panel, result);
+  await refreshDocumentLibrary().catch(error => notify(`Saved, but the document list could not refresh: ${error.message}`));
+  return true;
+}
+
+const letterExportRecovery = document.querySelector('#letter-export-recovery');
+void recoverPendingLetterExport(letterExportRecovery).catch(error => {
+  letterExportRecovery.hidden = false;
+  letterExportRecovery.replaceChildren(element('p', `Could not recover PDF export: ${error.message}`, 'review-label'));
+});
 
 function showPacket(job, packet){setWorkspaceView('applications');const panel=document.querySelector('#packet');panel.replaceChildren(element('h3',`${job.title} · ${job.employer}`),element('p',`Draft from profile revision ${packet.profile_revision}. Supported passages: ${packet.supported_spans}.`));if(packet.invalidated_at)panel.append(element('p','This draft is stale because a supporting fact changed.'));for(const issue of packet.unsupported)panel.append(element('p',issue));const text=element('pre',packet.body);panel.append(text);}
 /** @typedef {{id: string, name: string, size: number}} SavedDocument */
