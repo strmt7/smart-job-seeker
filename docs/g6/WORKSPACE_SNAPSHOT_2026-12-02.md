@@ -4327,6 +4327,11 @@ revision. The CLI then verified all 102 opening archives, produced
 the same release intake report bytes and recorded zero native scores.
 [Grader contract checkpoint](https://github.com/strmt7/smart-job-seeker/commit/4299a4bf3c2d1de61a1cc928774d013128980f47)
 
+The Windows tools job at `b7c5dc16` passed 210 tests with two skipped.
+It passed both publication regressions and the interrupted receipt
+identity regression.
+[Windows tools job](https://github.com/strmt7/smart-job-seeker/actions/runs/47425631809/job/145365272770)
+
 | Evidence | SHA-256 |
 | --- | --- |
 | Paired CLI replay | `32b48653d704c6730b203ddf1e3f32324363a552aea57cd06a374ca55c081262` |

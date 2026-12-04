@@ -205,8 +205,10 @@ retry. The successful report matched the previous command byte for byte,
 and a later run preserved it when asked to publish to the same path.
 At `4299a4bf`, the grader's argument and result contracts were expanded.
 The executable syntax tree and verified 102-archive release intake
-report matched the earlier checks.
-[Summary publication evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-a-complete-qualification-summary)
+report matched the earlier checks. The hosted Windows tools suite
+passed 210 tests with two skipped, including both publication cases
+and the interrupted receipt identity case.
+[Summary publication evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-a-complete-qualification-summary) · [Windows tools job](https://github.com/strmt7/smart-job-seeker/actions/runs/47425631809/job/145365272770)
 
 All five CI jobs passed on the `47e1067f` installation run. The Windows
 build job checked the reviewed form and export, 90 installed viewports, bundled PDF
