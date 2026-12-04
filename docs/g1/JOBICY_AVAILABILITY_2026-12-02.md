@@ -73,6 +73,30 @@ The timing sample excluded two explicit database-busy responses on the
 candidate build. At 500 other jobs, the median fell from 4.2 ms to 0.5 ms.
 All 16 app processes and listeners closed.
 
+### Recovering an interrupted local response
+
+If the start reply is interrupted, the browser repeats the local request once
+with the same request ID. The app can replay the most recent task admission
+while that task remains in memory. It verifies both the originating saved job
+and its current listing address before returning the same task ID and count.
+That replay leaves the provider request and hourly reservation alone. An
+interrupted poll resumes reading the same task within the existing wait.
+The provider's `checkedAt` and the saved observation remain the source of the
+displayed status after an app restart.
+
+In a compiled Linux browser comparison, the baseline stopped after the
+first interrupted start. The candidate, at 1,280 and 412 pixels, replayed the
+start with the same request ID, recovered one interrupted poll and displayed
+completion. A later hourly limit reply remained visible and was sent once.
+The browser used recorded responses and made zero public requests. Four
+owned listeners closed. Separately, a Rust fixture replayed the same
+admission before and after completion, rejected a different saved job and
+recorded exactly one provider callback. It verified that the three stored
+observations and the hourly reservation survived reopening.
+The compiled candidate executable SHA-256 was
+`2b685f94a8f0935899acc5a22b621aaa527e7c9d97b6bc59813d4a2643955b92`.
+[Task owner](../../apps/web_app/src/jobicy_status_task.rs) · [Jobicy's timestamp and status contract](https://jobicy.com/jobs-rss-feed#japi-status-check) · [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
+
 Extend the public routing cohort with independently labeled closed and
 inaccessible roles. The five live rows establish the current public format
 and an active sample. The closed and unknown cases above use controlled

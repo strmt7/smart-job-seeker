@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "33ffae6653864610619b9d088ff9364ac160d3ca",
+    "code_checkpoint": "c09d37ba18e5ad695f3a65022f475babd67fcefa",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,15 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "33ffae6653864610619b9d088ff9364ac160d3ca",
+    "rust_checkpoint": "c09d37ba18e5ad695f3a65022f475babd67fcefa",
     "linux_workspace": {"passed": 1574, "failed": 0, "ignored": 332, "sections": 43},
-    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "441eff5f0f7902eda5fac7c407121eeb8005e4e8"},
+    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "c09d37ba18e5ad695f3a65022f475babd67fcefa"},
     "linux_python_tools": {"passed": 176, "failed": 0, "skipped": 19, "python": "3.13.18", "source": "ba7685fb7f6f70a826a5c972a7f199feb3bf633f"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "441eff5f0f7902eda5fac7c407121eeb8005e4e8", "passed": 358, "failed": 0,
+      "source": "c09d37ba18e5ad695f3a65022f475babd67fcefa", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "a06754a8467ef6f2e82cd51f0dcdd7f0eb366c1b1662cf54b4135f0b7f95d750"
+      "executable_sha256": "2b685f94a8f0935899acc5a22b621aaa527e7c9d97b6bc59813d4a2643955b92"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -427,7 +427,10 @@
       "combined_context_and_attachment": {"source": "887f836d8e87c9b63efaaec9e9221ac0758b4155",
         "run": 47289431750, "build_job": 144893984651, "step": "success",
         "one_unreadable_filename": true, "same_job_profile_and_inspection": true,
-        "used_review_context_document_id_and_filename": true, "exact_staging_and_archive_verified": true},
+        "used_review_context_document_id_and_filename": true, "exact_staging_and_archive_verified": true,
+        "successful_jobs": 5, "previous_schema_restore": {"workspace_files": 14, "workspace_bytes": 36037256,
+          "restored_pdfs": 5, "verified_packet_files": 9, "draft_bytes": 14346385, "closed_listeners": 3,
+          "binary_sha256": "5fb309a78801d3650e7726c4d9568b3bb8f78c24c13febc86ef265c705deaff7"}},
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-selected-files-in-job-specific-document-tools"
     },
     "form_pdf_picker_reopen": {
@@ -458,6 +461,20 @@
         "source_sha256": "2e082a6aa34131b9c327c90ee949d748ea50c7052d922cdf623d2a96a7ec3a4e",
         "method_sha256": "2d724eb583a9c82fc7ee19789b087ea57f1271a24fae229741ed3f097613dfd8"},
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-form-review-and-finding-a-saved-pdf"
+    },
+    "jobicy_admission_recovery": {
+      "source": "c09d37ba18e5ad695f3a65022f475babd67fcefa",
+      "backend_provider_callbacks": 1, "saved_observations_reopened": 3,
+      "same_admission_replayed_before_and_after_completion": true, "unrelated_job_replay_refused": true,
+      "browser": {"widths_px": [1280, 412], "same_start_request_reused": true,
+        "poll_interruption_recovered": true, "explicit_hourly_refusal_preserved": true,
+        "baseline_recovered": false, "closed_listeners": 4, "external_requests": 0},
+      "layout_sha256": "7cbf036d78597a141c02c9fed05c11151048dbc8fc46e1a036f74b824e52f1e2",
+      "source_structure": {"first_party_files": 927, "lines": 284256, "functions": 13135,
+        "server_addresses": 245, "explicit_browser_calls": 307,
+        "source_sha256": "20e94b6451d7e9192f5c8de7b723be75f820a7e6669e0b0b049e21c2baf9a53f",
+        "method_sha256": "21cb831fefb13172dd2365956e5be5167d2687fce364255addc6669f5b010b7b"},
+      "evidence": "docs/g1/JOBICY_AVAILABILITY_2026-12-02.md#recovering-an-interrupted-local-response"
     },
     "offline_qualification_model_input": {
       "source": "afba2689cabcd980692216f2a5ca1413e6e36ba4", "reviewed_records": 22,

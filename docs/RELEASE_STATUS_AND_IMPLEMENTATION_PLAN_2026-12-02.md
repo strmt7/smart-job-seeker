@@ -11,16 +11,16 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU development checkpoint extends through `33ffae66`. The
+`acc24cee`. The CPU development checkpoint extends through `c09d37ba`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/33ffae6653864610619b9d088ff9364ac160d3ca) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/c09d37ba18e5ad695f3a65022f475babd67fcefa) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `33ffae66` covers 284,140 physical lines across
-927 first-party source, test and configuration files. It maps 13,120
+The December source map for `c09d37ba` covers 284,256 physical lines across
+927 first-party source, test and configuration files. It maps 13,135
 function and callback spans. The route inventory includes 245 server
-addresses and 306 explicit browser calls. The review resolved 28 indirect
+addresses and 307 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
 The recorded manual reviews cover 45
 whole files at an earlier revision and eight archive, installation and
@@ -33,7 +33,7 @@ a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
 The latest CPU checkpoint passed 1,574 Rust workspace tests. The compiled
-layout run at `441eff5f` passed all 358 layout and zoom checks and all three
+layout run at `c09d37ba` passed all 358 layout and zoom checks and all three
 keyboard dividers. The app exited cleanly. The JavaScript suite passed 227
 cases and the Python 3.13 tools passed 176. The local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
@@ -65,6 +65,13 @@ exact `bb456844` build. Later CPU changes have separate Linux receipts.
 Held-out model scoring remains open.
 [Exact Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979) · [Build and recovery](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979/job/144629810155) · [Browser cases](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979/job/144629809648)
 [Completed installed document checks](https://github.com/strmt7/smart-job-seeker/actions/runs/47236760457/job/144717811917) · [Completed installed edit qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47241155180/job/144732764225)
+
+All five Windows jobs also passed at `887f836d`. One fixture reopened a
+reviewed form beside an unreadable document entry and staged the exact PDF
+advertised by the review context. Another fixture restored 14 encrypted
+workspace files from the previous schema. It verified all five PDFs, nine
+packet members and the exact 14,346,385-byte unsent draft. Three owned
+listeners closed in the restore check. [Windows form and previous-schema restore](https://github.com/strmt7/smart-job-seeker/actions/runs/47289431750/job/144893984651)
 
 All five Windows jobs passed for `ca3e5961`, which includes application
 checkpoint `a11469e1`. The installed package verified the pending conversion
@@ -250,6 +257,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Fully remote filtering | Ashby and Lever fixtures used explicit workplace type to exclude hybrid and on-site roles from the fully remote constraint. Older positive Ashby flags need review until rechecked. [Workplace-mode evidence](g1/WORKPLACE_MODE_2026-12-02.md) |
 | Saved listing availability | The compiled Windows app imported 50 public Jobicy results and saved an open check and timestamp for each. All 50 listing records and observations reopened exactly. The earlier compiled Linux probe could not connect and saved zero observations. Fixtures covered closed and unknown, missing IDs, older replies and moved URLs. [Jobicy availability evidence](g1/JOBICY_AVAILABILITY_2026-12-02.md) · [Hosted Windows run](https://github.com/strmt7/smart-job-seeker/actions/runs/46899006610/job/143523119663) |
 | Availability check planning | With 50,000 other jobs and five saved Jobicy listings, the controlled compiled check reached the hourly limit response in a 6.8 ms median, down from 216.7 ms. The local reservation prevented a provider request. Two transient database-busy replies occurred during the candidate run. [Batch planning evidence](g1/JOBICY_AVAILABILITY_2026-12-02.md#planning-a-batch-in-a-large-workspace) |
+| Availability check recovery | Recorded browser responses interrupted both start and poll. At two widths the app reused the same admission and completed, then preserved a later hourly refusal. The backend fixture recorded one provider callback and reopened three observations. [Interrupted local response evidence](g1/JOBICY_AVAILABILITY_2026-12-02.md#recovering-an-interrupted-local-response) |
 | Saved-job comparison | The compiled workspace indexed 208 jobs across 104 independently labeled fictional pairs. Both decision types and an exact pre-existing draft survived restart. The new manual comparison covered all five missed pairs, with keyboard and restart checks at desktop and narrow widths. [CPU duplicate review](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md) |
 | Posting identifier comparison | In seven targeted fictional comparisons, the revised index removed one unsupported candidate and kept the other six with source-specific reasons. Every proposal in the original 104-pair cohort was unchanged. [Posting identifier comparison](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md#posting-identifiers-across-job-boards) |
 | JavaScript and Python | At `fbf3ab52` all 173 Linux UI scripts passed. Of 193 Python tool tests, 174 passed with 19 platform skips. An earlier hosted Windows run passed 180 Python tests with two skips, plus all 17 browser-worker and 89 recorded-replay checks. |
