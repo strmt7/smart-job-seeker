@@ -3620,6 +3620,11 @@ inspections and no models. All six workspace listeners closed. The Linux
 optimized build, 244 JavaScript tests and all 358 layout and zoom checks
 passed. [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/2d1413d62d170c0e274a5a1acf138934d577cdfa) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47386883076)
 
+Windows coverage passed 1,722 tests with 468 ignored. In the first
+Windows browser attempt, 143 selected cases passed. Navigation to two
+fictional radio fixtures timed out before the form assertions ran.
+[Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47386883022/job/145229507430) · [First Windows browser attempt](https://github.com/strmt7/smart-job-seeker/actions/runs/47386883076/job/145229457013)
+
 | Evidence | SHA-256 |
 | --- | --- |
 | Optimized executable | `7ed3127b46d7f0f9f2c04893e1ef9be4db11cd3886750ecdea15723f3d2dabb5` |
@@ -3656,3 +3661,32 @@ provider requests, and all six workspace listeners closed. Linux passed
 | Earlier browser receipt | `baa57b50543e5709c4a2fd59a80bfe5262cfb2fb233b1d7031098c79f9b77875` |
 | Candidate browser receipt | `69c6d8e0876331d904b6fa9a90aee6f315d8428321890dcef5021c2594227f98` |
 | Compiled layout matrix | `5042ea88f2f6bb0c1f09b00206095ad40fc32c06623a8e8ae557a59605c6354e` |
+
+## Keeping manual search text and newer phrase choices
+
+4 December 2026 · R07
+
+A suggested phrase waits for the planner to confirm its input revision.
+In the earlier compiled app, that delayed reply could overwrite manually
+typed text or a phrase chosen later for the same field. A late reply for
+an older batch action could also clear the replacement plan from the tab.
+The newer build lets the current field choice apply the phrase. Manual
+typing ends that choice. An action removed from the current plan panel
+leaves the replacement plan intact. The browser still verifies the
+planner revision before using an active phrase. [DOM connection state](https://developer.mozilla.org/en-US/docs/Web/API/Node/isConnected)
+
+The paired compiled browser verified manual typing, reversed reply order
+and plan replacement. The 1,280-pixel earlier case reproduced all three
+failures. The candidate kept the latest action at 1,280 and 412 pixels.
+The fixture simulated the planner replies and issued no provider requests
+or model starts. All three workspace listeners closed. Linux passed 245
+JavaScript tests and 358 compiled layout and zoom checks. The five
+focused suites also passed with CRLF browser source.
+[Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f98d8eb6bc43fc296d6e113d642ff99372577250)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized executable | `8312730b4c95aa1b27c2b351d86cc40c2f8ac75f1edbb5f67b471ba315d7251f` |
+| Earlier browser receipt | `bf4854f64c828c3550fc4564c8f8cbf1d40f44967291755dd2bbfdeb43862ba2` |
+| Candidate browser receipt | `93c8ecc0a9a3d406d97d13e572ef1fd91f960e022ac4f20240eaa139c1b76cb6` |
+| Compiled layout matrix | `981b9aaca1d696c7c2e1922372f1ed48be6d1e55c0f531a67bc7307f1794debd` |

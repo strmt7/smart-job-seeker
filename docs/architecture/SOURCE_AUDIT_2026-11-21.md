@@ -151,8 +151,15 @@ the workspace routes. The scoped checks cover tab reload with the same
 app process and mounted workspace.
 [Listing route owner](../../apps/web_app/src/listing_inspection_routes.rs) · [Application-check owner](../../apps/web_app/src/application_check.rs) · [Compiled listing recovery](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-interrupted-listing-inspection)
 
-The structural map at `b3f5b108` covers 935 first-party files, 289,817
-physical lines and 13,419 function and callback ranges. The parser reports
+The phrase picker verifies its bound digest through the planner owner.
+Each target input keeps its newest outstanding choice. Manual input
+retires that choice before removing the existing digest binding. The
+batch append checks that its control still belongs to the mounted plan
+before it writes to the editor or clears the old plan.
+[Planner route owner](../../apps/web_app/src/search_plan_routes.rs) · [Compiled phrase ordering](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-manual-search-text-and-newer-phrase-choices)
+
+The structural map at `f98d8eb6` covers 935 first-party files, 289,984
+physical lines and 13,430 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
 server addresses, 303 explicit browser calls and 28 indirect or unknown
 sites. The computed form snapshot call still expands to the documented
@@ -160,8 +167,8 @@ route options. The map locates remaining semantic review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `3a868c7875cfb53893a27cd5b5cdc906218446934ac6ae0c896d2d69830890f6` |
-| HTTP method ledger | `1759e1fa735e7bb3881c28478b9fa7486c8a44b8611b777624761502306e0dcf` |
+| Structural map | `883e18553b78702ef7af83861b40ebae23e3e78cec32f49bf96008be9999d3e4` |
+| HTTP method ledger | `b1e7c213b0034e0be524a38557868365f6813887ac300df4c7d60c6f88234480` |
 
 ### December 4 selected assessment batch review
 

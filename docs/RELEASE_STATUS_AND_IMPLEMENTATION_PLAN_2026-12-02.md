@@ -17,16 +17,16 @@ and `f8f5658e`. The saved-question checkpoint is `a13641ce`. The durable
 template edit archive retry ran at `dcacfa2b`. The PDF glyph comparison
 ran at `349053fd`. The browser archive queue passed at `09fbea8e`, draft
 batch eligibility at `c8875caa`, scoped assessment refreshes at
-`a2691945`, interrupted listing recovery at `2d1413d6`, and single search
-recovery at `b3f5b108`. Windows qualification
+`a2691945`, interrupted listing recovery at `2d1413d6`, single search
+recovery at `b3f5b108`, and phrase choice ordering at `f98d8eb6`. Windows qualification
 includes the CPU-bundle upgrade
 at `85cac3c5` and the installed-tool checks at `349053fd`. Each
 verification row records the source and workload it exercised. The queue
 retains all fourteen acceptance criteria and their historical evidence.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `b3f5b108` covers 289,817 physical lines across
-935 first-party source, test and configuration files. It maps 13,419
+The December source map for `f98d8eb6` covers 289,984 physical lines across
+935 first-party source, test and configuration files. It maps 13,430
 function and callback spans. The route inventory includes 245 server
 addresses and 303 explicit browser calls. The earlier targeted pass traced all 28
 flagged call sites and one computed form snapshot endpoint. Its 33 expanded
@@ -73,6 +73,12 @@ lookup fails. An incomplete result leaves the same task available through
 candidate at both tested widths after one start request and two status
 reads. Linux passed 245 JavaScript tests and 358 layout and zoom checks.
 [Single-search recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-results-from-a-single-web-search)
+
+At `f98d8eb6`, a pending search-plan check leaves newer text, choices and
+replacement plans in place. The compiled browser reproduced all three
+changes at 1,280 and 412 pixels. Linux passed 245 JavaScript tests and 358
+compiled layout and zoom checks. Five focused suites also passed with CRLF
+source. [Search phrase evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-manual-search-text-and-newer-phrase-choices)
 
 At `5bf5200f`, the CPU checkpoint passed 1,583 Rust workspace tests, with 332 ignored,
 and the compiled app passed 358 layout and zoom checks. The JavaScript
@@ -526,6 +532,12 @@ to a correct packet and count incorrect ready states.
    Chromium. Repeat on the installed candidate with the permitted loopback
    provider and compare its request counter to the saved URLs.
    [Single-search recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-results-from-a-single-web-search)
+   For suggested phrases, hold the revision reply while typing in the
+   target field, choose two suggestions and release the replies in reverse
+   order, then generate a fresh plan while the former batch action waits.
+   Confirm manual text, the latest selected phrase and the new stored
+   plan survive their respective delayed replies before starting a search.
+   [Search phrase evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-manual-search-text-and-newer-phrase-choices)
 2. Trace one accepted result through board import, job identity, current
    listing evidence, route observation and saved-contact preview. Repeat
    after a source failure, interrupted import and restart. Inject a changed

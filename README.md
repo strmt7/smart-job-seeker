@@ -36,6 +36,11 @@ runs in the Windows notification area. Use the tray menu to reopen it or exit.
    archived roles. Use the closed-workspace backup tool to preserve the wider
    workspace, including application records and documents.
 
+In **Find jobs**, use **Recover search results** if a web search result
+couldn't load. For one listing, use **Resume listing inspection** or
+**Recover previous inspection result**, then **Open saved job**. Use
+**Resume inspections** for the selected-listings queue.
+
 In **Documents**, search by filename or filter for PDFs, convertible files,
 or selected templates. Use **Previous page** and **Next page** to browse more
 matches while keeping the current preview open.

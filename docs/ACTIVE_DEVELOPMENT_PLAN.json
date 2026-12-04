@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "b3f5b108ae9c60416e5530f6995b837ecdc7fa55",
+    "code_checkpoint": "f98d8eb6bc43fc296d6e113d642ff99372577250",
     "contract_documentation_checkpoint": "fa1ac8db1fce62d972a497a026bfab1231215e32",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
@@ -21,6 +21,23 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "search_phrase_choice_order": {
+      "source": "f98d8eb6bc43fc296d6e113d642ff99372577250",
+      "baseline_source": "b3f5b108ae9c60416e5530f6995b837ecdc7fa55",
+      "javascript_tests": 245, "crlf_focused_test_files": 5, "compiled_layout_cases": 358,
+      "compiled_browser_widths_px": [1280, 412], "revision_checks_per_view": 4,
+      "manual_edit_preserved": true, "newer_phrase_choice_preserved": true,
+      "replacement_plan_preserved": true, "plan_responses_simulated": true,
+      "provider_fetches": 0, "model_starts": 0, "closed_listeners": 3,
+      "linux_executable_sha256": "8312730b4c95aa1b27c2b351d86cc40c2f8ac75f1edbb5f67b471ba315d7251f",
+      "baseline_browser_sha256": "bf4854f64c828c3550fc4564c8f8cbf1d40f44967291755dd2bbfdeb43862ba2",
+      "candidate_browser_sha256": "93c8ecc0a9a3d406d97d13e572ef1fd91f960e022ac4f20240eaa139c1b76cb6",
+      "compiled_layout_sha256": "981b9aaca1d696c7c2e1922372f1ed48be6d1e55c0f531a67bc7307f1794debd",
+      "source_structure": {"first_party_files": 935, "lines": 289984, "functions": 13430,
+        "server_addresses": 245, "explicit_browser_calls": 303, "indirect_sites": 28,
+        "inventory_sha256": "883e18553b78702ef7af83861b40ebae23e3e78cec32f49bf96008be9999d3e4",
+        "http_methods_sha256": "b1e7c213b0034e0be524a38557868365f6813887ac300df4c7d60c6f88234480"}
+    },
     "single_search_result_recovery": {
       "source": "b3f5b108ae9c60416e5530f6995b837ecdc7fa55",
       "baseline_source": "2d1413d62d170c0e274a5a1acf138934d577cdfa",
@@ -55,7 +72,12 @@
       "baseline_browser_sha256": "7d14128e7a541b95d972e7289e126414647c8e2cf9b95aeadf9058ddf5731d22",
       "candidate_browser_sha256": "122b234d44f2724571c3908fa246b15505db445a2561c1ba7ba0be77cc3215f8",
       "compiled_layout_sha256": "2f2755b846c96208a2827b40c505e814ac0f966a0125d914a768022b81871a68",
-      "windows_ci_run": 47386883076
+      "windows_ci_run": 47386883076,
+      "windows_coverage_run": 47386883022,
+      "windows_coverage": {"job": 145229507430, "workspace_tests": 1722, "workspace_ignored": 468,
+        "artifact_id": 15869981685, "artifact_archive_bytes": 957549},
+      "windows_browser_first_attempt": {"job": 145229457013, "passed": 143, "failed": 2,
+        "filtered": 4, "failure": "Page.navigate timed out for two fictional radio fixtures"}
     },
     "selected_assessment_batch_refresh": {
       "source": "a26919451e2ece59b5be797cee0d878be9521705",
