@@ -3807,6 +3807,14 @@ the corresponding files at `ea5a4be1`. The private listener closed. The
 asset comparison receipt SHA-256 was
 `663f9146bedcc91de3ddb2ebb7dc2c2668d8e385ecc45fc9a2baefe106f7e639`.
 
+All five CI jobs passed on `ea5a4be1`. Native Windows passed all 145
+selected Chromium cases with four filtered out. Coverage passed 1,722
+tests with 468 ignored. The optimized build passed 358 layout and zoom
+checks, restored 14 encrypted workspace files, and verified five PDFs,
+nine packet files, the exact 14,346,385-byte draft and the unchanged
+tracker. All three restore listeners closed.
+[Windows browser](https://github.com/strmt7/smart-job-seeker/actions/runs/47397881335/job/145268158399) · [Windows workspace coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47397881144/job/145268223486) · [Windows build and recovery](https://github.com/strmt7/smart-job-seeker/actions/runs/47397881335/job/145268158166)
+
 | Evidence | SHA-256 |
 | --- | --- |
 | Optimized executable | `96d9b4b62950bb7d553ba2abc40b436fd8c94170fafbff4e7f2d77ab2412b7f5` |

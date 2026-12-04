@@ -115,7 +115,10 @@ native cases.
 At `ce9b99d7`, a phrase result superseded by a profile or instructions
 change clears its saved task and asks for fresh phrases. Both compiled
 browser widths performed one status read and zero starts. The broader
-incomplete-reply path retains its retry. [Superseded plan evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#renewing-a-superseded-phrase-plan)
+incomplete-reply path retains its retry. All five CI jobs passed on
+`ea5a4be1`, which includes this code. Windows ran 145 selected browser cases,
+1,722 coverage tests, 358 layout checks and the encrypted packet restore.
+[Superseded plan evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#renewing-a-superseded-phrase-plan) · [Final Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47397881335) · [Final Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47397881144)
 
 All five CI jobs passed on the `47e1067f` installation run. The Windows
 build job checked the reviewed form and export, 90 installed viewports, bundled PDF
