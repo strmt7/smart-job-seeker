@@ -41,11 +41,13 @@ class PreparationPanelTests(unittest.TestCase):
                                        after_case=None, max_cases=None)
         self.flags = [self.root / name for name in ("package", "node", "playwright", "model")]
 
-    def run_segment(self, run_case):
+    def run_segment(self, run_case, source_states=None):
         inputs = (self.panel, self.corpus, self.cases, self.digest)
         with (patch.object(preparation, "REPO", self.repo),
               patch.object(preparation, "frozen_panel_inputs", return_value=inputs),
               patch.object(preparation, "verify_panel_inputs") as preflight,
+              patch.object(preparation, "preparation_source_state",
+                           return_value=({}, {}), side_effect=source_states),
               patch.object(preparation, "run_case", side_effect=run_case),
               redirect_stdout(StringIO())):
             result = preparation.run_panel(self.args, *self.flags)
@@ -55,10 +57,10 @@ class PreparationPanelTests(unittest.TestCase):
     def test_scored_failure_continues_and_segment_can_resume_after_last_case(self):
         launched = []
 
-        def case(folder, args, package, node, playwright, model, *, expected_binding):
+        def case(folder, args, package, node, playwright, model, *, expected_binding, execution):
             self.assertTrue(folder.is_dir())
             self.assertEqual(preparation.compiled_binding(self.cases[args.case_id], self.digest), expected_binding)
-            launched.append((args.case_id, folder, model))
+            launched.append((args.case_id, folder, model, execution))
             return args.case_id != "first"
 
         self.args.max_cases = 2
@@ -68,10 +70,12 @@ class PreparationPanelTests(unittest.TestCase):
         second = launched[1]
         self.assertEqual(first[2], self.flags[3])
         self.assertTrue(second[2].is_relative_to(first[1]))
+        self.assertIs(first[3], second[3])
         self.args.after_case = "second"
         self.assertTrue(self.run_segment(case))
         self.assertEqual(launched[-1][0], "third")
         self.assertNotEqual(first[1].parent, launched[-1][1].parent)
+        self.assertIsNot(first[3], launched[-1][3])
         self.assertEqual(len(list(self.root.glob("preparation-panel-*/panel-run.private.json"))), 2)
 
     def test_harness_failure_leaves_attempt_and_stops_before_next_case(self):
@@ -85,6 +89,89 @@ class PreparationPanelTests(unittest.TestCase):
         [directory] = self.root.glob("preparation-panel-*")
         self.assertTrue((preparation.panel_case_folder(directory, "first") / preparation.RECEIPT_NAME).is_file())
         self.assertFalse(preparation.panel_case_folder(directory, "second").exists())
+
+    def test_source_drift_between_cases_leaves_the_next_case_unallocated(self):
+        launched = []
+
+        def case(folder, args, *_flags, **_binding):
+            launched.append(args.case_id)
+            preparation.publish_case_receipt(folder, {"complete": True})
+            return True
+
+        initial = ({"Cargo.toml": "first"}, {"runner.py": "fixed"})
+        changed = ({"Cargo.toml": "second"}, {"runner.py": "fixed"})
+        with self.assertRaisesRegex(RuntimeError, "sources changed between panel cases"):
+            self.run_segment(case, [initial, changed])
+        self.assertEqual(launched, ["first"])
+        [directory] = self.root.glob("preparation-panel-*")
+        self.assertTrue((preparation.panel_case_folder(directory, "first") / preparation.RECEIPT_NAME).is_file())
+        self.assertFalse(preparation.panel_case_folder(directory, "second").exists())
+
+    def test_build_source_drift_is_detected_before_starting_ui(self):
+        work = self.root / "build-drift"
+        work.mkdir()
+        args = argparse.Namespace(fixture=None, interrupt=False)
+        stages = []
+
+        def run(_command, _environment, log, *_limits, **_reserve):
+            stages.append(log.name.split(".")[0])
+            return {"exit_code": 0, "seconds": 0.0}
+
+        with (patch.object(preparation, "source_snapshot", side_effect=[{"tracked": "old"}, {"tracked": "new"}]),
+              patch.object(preparation, "digest", return_value="a" * 64),
+              patch.object(preparation, "prepare_runtime", return_value=work / "browser"),
+              patch.object(preparation, "run", side_effect=run),
+              redirect_stdout(StringIO())):
+            with self.assertRaisesRegex(RuntimeError, "Qualification sources changed"):
+                preparation.run_case(work, args, *self.flags[:3], None)
+
+        self.assertEqual(stages, ["seed", "build"])
+        receipt = json.loads((work / preparation.RECEIPT_NAME).read_bytes())
+        self.assertFalse(receipt["complete"])
+        self.assertNotIn("evaluation", receipt)
+
+    def test_panel_executable_drift_is_detected_before_starting_ui(self):
+        args = argparse.Namespace(fixture=None, interrupt=False)
+        state = ({"tracked": "same"}, {})
+        original = ("a" * 64, "b" * 64)
+        execution = preparation.PanelExecution(state, original)
+        for component, observed in (("app", ("c" * 64, original[1])),
+                                    ("browser", (original[0], "c" * 64))):
+            with self.subTest(component=component):
+                work = self.root / component
+                work.mkdir()
+                with (patch.object(preparation, "preparation_source_state", return_value=state),
+                      patch.object(preparation, "digest", side_effect=observed),
+                      patch.object(preparation, "prepare_runtime", return_value=work / "browser"),
+                      patch.object(preparation, "run", return_value={"exit_code": 0, "seconds": 0.0}) as run,
+                      redirect_stdout(StringIO())):
+                    with self.assertRaisesRegex(RuntimeError, "app or browser changed between panel cases"):
+                        preparation.run_case(work, args, *self.flags[:3], None, execution=execution)
+                self.assertEqual(run.call_count, 2)
+                receipt = json.loads((work / preparation.RECEIPT_NAME).read_bytes())
+                self.assertEqual([step["name"] for step in receipt["steps"]], ["seed", "build"])
+                self.assertFalse(receipt["complete"])
+                self.assertEqual(execution.binaries, original)
+
+    def test_panel_executables_bind_on_first_case_and_match_the_next(self):
+        state = ({"tracked": "same"}, {})
+        execution = preparation.PanelExecution(state)
+        expected = ("a" * 64, "b" * 64)
+        args = argparse.Namespace(fixture=None, interrupt=False)
+        for label in ("first", "next"):
+            work = self.root / label
+            work.mkdir()
+            with (patch.object(preparation, "preparation_source_state", return_value=state),
+                  patch.object(preparation, "digest", side_effect=[*expected, *expected, "c" * 64]),
+                  patch.object(preparation, "prepare_runtime", return_value=work / "browser"),
+                  patch.object(preparation, "run", return_value={"exit_code": 0, "seconds": 0.0}) as run,
+                  redirect_stdout(StringIO())):
+                self.assertTrue(preparation.run_case(work, args, *self.flags[:3], None, execution=execution))
+            self.assertEqual(execution.binaries, expected)
+            self.assertEqual(run.call_count, 3)
+            receipt = json.loads((work / preparation.RECEIPT_NAME).read_bytes())
+            self.assertTrue(receipt["complete"])
+            self.assertEqual((receipt["app_sha256"], receipt["browser_sha256"]), expected)
 
     def test_collector_rejects_reordered_or_misbound_manifest(self):
         def case(folder, args, *_flags, **_binding):

@@ -1,5 +1,6 @@
 """Exercise a fictional saved preparation through the compiled Windows app."""
 import argparse
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -606,8 +607,41 @@ def selected_panel_cases(cases, partition, after_case, max_cases):
     return selected[:max_cases]
 
 
+def preparation_source_state() -> tuple[dict[str, str], dict[str, str]]:
+    """Return the build inputs and qualification tools used by a preparation case."""
+    sources = source_snapshot(REPO)
+    qualifier = {str(path.relative_to(REPO)): digest(path) for path in (
+        Path(__file__), REPO / "tools/qualify_model_preferences.py",
+        REPO / "tools/form_corpus.py", REPO / "apps/web_app/scripts/qualify-preparation-ui.cjs"
+    )}
+    return sources, qualifier
+
+
+@dataclass
+class PanelExecution:
+    """Bind the segment's cases to one source state and pair of executables."""
+
+    source_state: tuple[dict[str, str], dict[str, str]]
+    binaries: tuple[str, str] | None = None
+
+
 def run_panel(args, package, node, playwright, model_directory):
-    """Run a bounded case selection and retain each independent attempt."""
+    """Run a bounded case selection and retain each independent attempt.
+
+    Args:
+        args: Frozen corpus, partition and optional segment bounds.
+        package: Extracted verified Windows runtime package.
+        node: Node executable for the UI stage.
+        playwright: Local Playwright module.
+        model_directory: Reviewed model cache for the first case.
+
+    Returns:
+        Whether every attempted case met its independently graded outcome.
+
+    Raises:
+        RuntimeError: A stage failed or the segment's source or executable
+            identity changed.
+    """
     root, corpus, cases, corpus_digest = frozen_panel_inputs(args.run_panel, args.corpus)
     selected = selected_panel_cases(cases, args.partition, args.after_case, args.max_cases)
     verify_panel_inputs(root, corpus, cases, corpus_digest)
@@ -618,13 +652,20 @@ def run_panel(args, package, node, playwright, model_directory):
     print(f"Preparation panel qualification: {output}", flush=True)
     model_revision = json.loads(CATALOGUE.read_bytes())["revision"]
     unqualified = 0
+    execution = None
     for index, case_id in enumerate(selected, 1):
+        source_state = preparation_source_state()
+        if execution is None:
+            execution = PanelExecution(source_state)
+        elif execution.source_state != source_state:
+            raise RuntimeError("Qualification sources changed between panel cases")
         case_args = argparse.Namespace(interrupt=False, **panel_case_arguments(root, corpus, case_id))
         case_folder = panel_case_folder(output, case_id)
         case_folder.mkdir()
         print(f"{index}/{len(selected)} {case_id}: {case_folder}", flush=True)
         passed = run_case(case_folder, case_args, package, node, playwright, model_directory,
-                          expected_binding=compiled_binding(cases[case_id], corpus_digest))
+                          expected_binding=compiled_binding(cases[case_id], corpus_digest),
+                          execution=execution)
         unqualified += not passed
         # A first cross-volume copy is verified by staging. Subsequent cases
         # can hard-link that managed pair, with native verification on each load.
@@ -713,14 +754,27 @@ def main():
         parser.exit(130, "Qualification interrupted. Check the retained receipt for process teardown.\n")
 
 
-def run_case(root, args, package, node, playwright, model_directory, *, expected_binding=None):
-    """Stage and grade one compiled attempt inside its private directory."""
+def run_case(root, args, package, node, playwright, model_directory, *, expected_binding=None, execution=None):
+    """Stage and grade one compiled attempt inside its private directory.
+
+    Args:
+        root: Private directory for the isolated workspace and receipt.
+        args: Fixture selection and optional interruption mode.
+        package: Extracted verified Windows runtime package.
+        node: Node executable for the UI stage.
+        playwright: Local Playwright module.
+        model_directory: Reviewed model cache, or None for manual-review fixtures.
+        expected_binding: Original frozen case binding from panel preflight.
+        execution: Source state and executable pair to preserve across cases.
+
+    Returns:
+        Whether the attempt met its independently graded outcome.
+
+    Raises:
+        RuntimeError: A stage failed or its source or executable identity changed.
+    """
     shell = shutil.which("pwsh") or shutil.which("powershell")
-    sources = source_snapshot(REPO)
-    qualifier = {str(path.relative_to(REPO)): digest(path) for path in (
-        Path(__file__), REPO / "tools/qualify_model_preferences.py",
-        REPO / "tools/form_corpus.py", REPO / "apps/web_app/scripts/qualify-preparation-ui.cjs"
-    )}
+    sources, qualifier = preparation_source_state() if execution is None else execution.source_state
     if args.fixture:
         scenario = "history" if model_directory else "history-review"
     else:
@@ -794,11 +848,18 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
             if result["exit_code"]:
                 raise RuntimeError(f"{name} failed. See {root / (name + '.private.log')}")
             if name == "build":
+                if preparation_source_state() != (sources, qualifier):
+                    raise RuntimeError("Qualification sources changed before running the UI")
                 app_sha, browser_sha = digest(app), digest(browser)
+                if execution is not None:
+                    binaries = (app_sha, browser_sha)
+                    if execution.binaries is not None and execution.binaries != binaries:
+                        raise RuntimeError("Qualification app or browser changed between panel cases")
+                    execution.binaries = binaries
             if name == "seed" and args.fixture:
                 rebound, source_attempt = bind_seeded_case(root, frozen, corpus, original)
                 receipt["seeded_case"] = compiled_binding(rebound["case"], rebound["corpus_sha256"])
-        if sources != source_snapshot(REPO) or any(digest(REPO / path) != sha for path, sha in qualifier.items()):
+        if preparation_source_state() != (sources, qualifier):
             raise RuntimeError("Qualification sources changed during execution")
         if digest(app) != app_sha or digest(browser) != browser_sha:
             raise RuntimeError("Qualification app or browser changed during execution")
