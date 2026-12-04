@@ -633,12 +633,24 @@ impl Workspace {
         self.store.write_transaction(|| update(self))
     }
 
+    /// Reads the last complete application history revision published for `job`.
+    pub fn history_snapshot_revision(
+        &self,
+        job: &JobIdentityId,
+    ) -> Result<Option<Sha256Digest>, StoreError> {
+        self.store.history_snapshot_revision(job)
+    }
+
+    /// Publishes the scanned history order if `baseline` still matches the
+    /// published revision, or the same order is already stored.
+    /// See [`Store::save_history_snapshot`] for errors and replacement behavior.
     pub fn save_history_snapshot(
         &self,
         job: &JobIdentityId,
         snapshot: &waypoint_store::archive_history::HistorySnapshot,
-    ) -> Result<(), StoreError> {
-        self.store.save_history_snapshot(job, snapshot)
+        baseline: Option<&Sha256Digest>,
+    ) -> Result<bool, StoreError> {
+        self.store.save_history_snapshot(job, snapshot, baseline)
     }
 
     pub fn history_snapshot_page(

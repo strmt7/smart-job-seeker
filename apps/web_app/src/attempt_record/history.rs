@@ -17,12 +17,19 @@ const LEGACY_SCAN_COUNT: usize = 2_000;
 // Reserve at most two MiB of the 16 MiB Windows worker response for the order.
 // Each serialized row has a 64-byte ASCII ID, an i64 and fewer than 40 framing bytes.
 const MAX_ORDER_ENTRIES: usize = 2 * 1024 * 1024 / 128;
-const HISTORY_CHANGED: &str = "The saved history order changed. Refresh application history.";
+pub(crate) const HISTORY_CHANGED: &str =
+    "The saved history order changed. Refresh application history.";
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct HistoryPublication {
+    pub baseline: Option<Sha256Digest>,
+    pub order: HistorySnapshot,
+}
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct HistoryPage {
     pub value: Value,
-    pub snapshot: Option<HistorySnapshot>,
+    pub snapshot: Option<HistoryPublication>,
 }
 
 #[cfg(test)]
@@ -157,7 +164,8 @@ struct PageRows {
     unreadable: usize,
     scan_truncated: bool,
     revision: Option<Sha256Digest>,
-    snapshot: Option<HistorySnapshot>,
+    snapshot: Option<HistoryPublication>,
+    cache_unavailable: bool,
 }
 
 impl PageRows {
@@ -181,6 +189,7 @@ impl PageRows {
                         scan_truncated: false,
                         revision: Some(revision.clone()),
                         snapshot: None,
+                        cache_unavailable: false,
                     })
                 }
                 Err(error) if !waypoint_store::is_database_busy(&error) => {
@@ -192,6 +201,7 @@ impl PageRows {
 
         // A fresh read always discovers the files. A missed or superseded cache
         // is usable for a pinned request only if the independent scan agrees.
+        let baseline = ws.history_snapshot_revision(job);
         let index = collect_attempt_index(ws, job, None)?;
         let order: Vec<_> = index
             .entries
@@ -209,6 +219,16 @@ impl PageRows {
         if expected.is_some() && expected != revision.as_ref() {
             return Err(HISTORY_CHANGED.into());
         }
+        let (snapshot, cache_unavailable) = match (snapshot, baseline) {
+            (Some(order), Ok(baseline)) => (Some(HistoryPublication { baseline, order }), false),
+            (Some(_), Err(error)) => {
+                if !waypoint_store::is_database_busy(&error) {
+                    eprintln!("Application history page order could not be read: {error}");
+                }
+                (None, true)
+            }
+            (None, _) => (None, false),
+        };
         Ok(Self {
             entries,
             total,
@@ -216,6 +236,7 @@ impl PageRows {
             scan_truncated: index.truncated,
             revision,
             snapshot,
+            cache_unavailable,
         })
     }
 }
@@ -328,9 +349,13 @@ pub(crate) fn list_page_with_context(
         attempt["followup_capture_integrity"] = json!(followup);
     }
     let order_still_readable = unreadable == rows.unreadable;
+    let mut value = json!({"attempts":attempts,"truncated":truncated,"unreadable":unreadable,"page":page,
+        "has_more":has_more,"scan_truncated":rows.scan_truncated,"history_revision":rows.revision.filter(|_| order_still_readable)});
+    if rows.cache_unavailable && order_still_readable {
+        value["history_index_cached"] = json!(false);
+    }
     Ok(HistoryPage {
-        value: json!({"attempts":attempts,"truncated":truncated,"unreadable":unreadable,"page":page,
-            "has_more":has_more,"scan_truncated":rows.scan_truncated,"history_revision":rows.revision.filter(|_| order_still_readable)}),
+        value,
         snapshot: rows.snapshot.filter(|_| order_still_readable),
     })
 }
@@ -347,7 +372,10 @@ mod tests {
         };
         assert!(super::valid_attempt_id(&entry.attempt_id));
         let job = JobIdentityId::new("history-order-budget").unwrap();
-        let snapshot = HistorySnapshot::from_ordered(&job, vec![entry; MAX_ORDER_ENTRIES]);
+        let snapshot = HistoryPublication {
+            baseline: Some(Sha256Digest::of("previous published order")),
+            order: HistorySnapshot::from_ordered(&job, vec![entry; MAX_ORDER_ENTRIES]),
+        };
         assert!(serde_json::to_vec(&snapshot).unwrap().len() <= 2 * 1024 * 1024);
     }
 }

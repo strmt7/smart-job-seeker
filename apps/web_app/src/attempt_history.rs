@@ -370,13 +370,17 @@ pub(crate) fn finish_listing(
     }
     let (handoffs, truncated) = ws.email_handoff_history(job)?;
     let mut value = listing.value;
-    if let Some(snapshot) = listing.snapshot {
+    if let Some(publication) = listing.snapshot {
         // A contended or full cache must leave the archive readable. A later
         // pinned page can rebuild its order and verify the same revision.
-        if let Err(error) = ws.save_history_snapshot(job, &snapshot) {
-            value["history_index_cached"] = json!(false);
-            if !waypoint_store::is_database_busy(&error) {
-                eprintln!("Application history page order could not be cached: {error}");
+        match ws.save_history_snapshot(job, &publication.order, publication.baseline.as_ref()) {
+            Ok(true) => {}
+            Ok(false) => return Err(attempt_record::HISTORY_CHANGED.into()),
+            Err(error) => {
+                value["history_index_cached"] = json!(false);
+                if !waypoint_store::is_database_busy(&error) {
+                    eprintln!("Application history page order could not be cached: {error}");
+                }
             }
         }
     }
@@ -480,6 +484,48 @@ mod tests {
         let (listing, revision) = readiness(&ws);
         let fresh = finish_listing(&ws, &job, listing, revision).unwrap();
         assert!(fresh["email_handoffs"].is_array());
+    }
+
+    #[test]
+    fn a_late_history_scan_cannot_replace_the_newly_published_order() {
+        let (_folder, ws, job, _) = crate::source_answer::tests::fixture();
+        let request =
+            ReadRequest::prepare(&ws, Route::Listing, &json!({"id":job.as_str()})).unwrap();
+        let scan = || match request.execute(&ws).unwrap() {
+            ReadResult::Listing { listing, revision } => (listing, revision),
+            _ => panic!("expected a listing"),
+        };
+        attempt_record::AttemptRecord::start(&ws, &job, "first", 10)
+            .unwrap()
+            .unwrap();
+        let (older, revision) = scan();
+        attempt_record::AttemptRecord::start(&ws, &job, "second", 11)
+            .unwrap()
+            .unwrap();
+        let (newer, new_context) = scan();
+        let (same_order, same_context) = scan();
+        let current = finish_listing(&ws, &job, newer, new_context).unwrap();
+        assert_eq!(current["attempts"][0]["attempt_id"], "second");
+        assert_eq!(
+            finish_listing(&ws, &job, same_order, same_context).unwrap(),
+            current
+        );
+        let late = finish_listing(&ws, &job, older, revision);
+        assert!(late.is_err_and(|error| error.contains("Refresh application history")));
+        let pinned = ReadRequest::prepare(
+            &ws,
+            Route::Listing,
+            &json!({"id":job.as_str(), "history_revision":current["history_revision"]}),
+        )
+        .unwrap();
+        let ReadResult::Listing { listing, revision } = pinned.execute(&ws).unwrap() else {
+            panic!("expected a pinned listing");
+        };
+        assert!(listing.snapshot.is_none());
+        assert_eq!(
+            finish_listing(&ws, &job, listing, revision).unwrap(),
+            current
+        );
     }
 
     #[test]
