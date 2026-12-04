@@ -63,6 +63,13 @@ If the search phrase result is interrupted, **Recover search phrases**
 reopens the saved plan while its task receipt is available.
 [Model setup](docs/RUNTIME_SETUP.md#native-model-installation) · [Public page outlines](docs/PUBLIC_FORM_OUTLINES.md) · [Saved question drafts](docs/SAVED_QUESTION_DRAFTS.md)
 
+In **Applications**, use **Retry session check** if the workspace cannot
+confirm the current form session. If the app finds an admitted inspection,
+choose **Resume pending form inspection**. The queue advances after the
+recovered review opens. Resume an open review to finish your work, then close
+it before inspecting the next queued role.
+[Form inspection recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-admitted-form-inspection)
+
 If the reply to a CV, cover-letter or template redraft start is interrupted,
 the app checks the exact request for that role. A retained request can also
 be reopened when you reload the workspace.

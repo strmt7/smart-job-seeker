@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "720a1cddf2c81f270743d2cc03f093547df3f2aa",
+    "code_checkpoint": "4dbbfa3ff18e5e9278db8ff1cd901d06420534cf",
     "contract_documentation_checkpoint": "56852c78f022f3766de26ca1d15dca918169ff84",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
@@ -21,6 +21,34 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "form_session_status_confirmation": {
+      "source": "4dbbfa3ff18e5e9278db8ff1cd901d06420534cf",
+      "baseline_executable_source": "720a1cddf2c81f270743d2cc03f093547df3f2aa",
+      "javascript_tests": 270, "crlf_focused_checks": 23, "baseline_focused_failures": 1,
+      "baseline_browser_trials": 1, "candidate_browser_trials": 4,
+      "browser_widths_px": [1280, 412], "closed_candidate_listeners": 4,
+      "queue_enabled_after_incomplete_session_reply": {"baseline": true, "candidate": false},
+      "session_status_requests_per_trial": 2, "exact_session_closes_per_trial": 1,
+      "queue_enabled_after_exact_close": true, "queue_entries_retained_per_trial": 1,
+      "inspection_starts": 0, "model_starts": 0, "external_requests": 0,
+      "linux_executable_sha256": "f37f443db24e7800ae3f6b662e646bccfd726fd0dc09826737a2e8efc5201a7c",
+      "baseline_browser_sha256": "7fe414108651df7bcc7e61489363f128e4d5b18670500a4794f4e8cb5a835ed4",
+      "candidate_browser_sha256": "81832590979cd9e9b8012b7acab2a57717805abc483452b896ee603dc7279ca0",
+      "baseline_regression_sha256": "eb5617d57125cb97de868fcb588a43b44687ab192a634d8314a2dcc867ec6a4b",
+      "javascript_log_sha256": "7d01b0c6f17d868cc8d40cfb50f9e5701c404332a5b1f32e556a6c424adced31",
+      "crlf_log_sha256": "f72fb519417b1fed690619d49a938761058b8ece8fe43f7c92371813eff10a97",
+      "compiled_layout_cases": 358,
+      "compiled_layout_sha256": "75eab0edca5d6c5afca352df6368b170940aa0c474f9a5833ef6c96ace03aa44",
+      "preflight_inputs": 102, "native_scores": 0,
+      "preflight_report_sha256": "a36cf1dcee5a164a80e8d51d725df6b0afa4539b544457fdf76f09d891cf0264",
+      "preflight_bindings_sha256": "af5ade2763ee0beced6134e956b648a8ee4aa58f4f0b6b77f0a743608298c111",
+      "openapi_32_capture_sha256": "126c1301a50f0f5f008762c28332b493c61a03b3ecad2dee366fb4617387f9bc",
+      "json_schema_capture_sha256": "ac15b1917886b723be88e9d8736a608c43c6aa81966002a75101ec8d8796f1ad",
+      "source_structure": {"first_party_files": 937, "lines": 292095, "functions": 13627,
+        "server_addresses": 245, "explicit_browser_calls": 295, "indirect_sites": 37,
+        "inventory_sha256": "1f851756d4372d47e3758fae6b8f915fe3e3ec00199ee44958dc0ab6ef450ada",
+        "http_methods_sha256": "5219dd6fb0e629e747b9b7311fa27e9718ef39910bf54cbf612e4d843922699f"}
+    },
     "form_inspection_start_receipt": {
       "source": "720a1cddf2c81f270743d2cc03f093547df3f2aa",
       "baseline_source": "520b943d46e4f8644b6583521d25245162f5f1a2",

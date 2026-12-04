@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `720a1cdd` covers 292,064 physical lines across
-937 first-party source, test and configuration files. It maps 13,621
+The December source map for `4dbbfa3f` covers 292,095 physical lines across
+937 first-party source, test and configuration files. It maps 13,627
 function and callback spans. The route inventory includes 245 server
 addresses and 295 explicit browser calls. Eight inspection and navigation
 starts now pass literal routes through a shared admission function. The
@@ -53,6 +53,16 @@ installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+
+At `4dbbfa3f`, the Applications queue waits for a confirmed form session
+reply. After an empty reply or an active reply without a session ID,
+the compiled app kept inspection disabled and offered **Retry session
+check**. The retry identified the exact open review. Closing that review
+restored access to the same queued role. Four candidate trials passed,
+along with the 270 JavaScript tests and 358 compiled layout and zoom
+checks. A separate preflight reverified all 102 frozen inputs without
+starting an app or model.
+[Session reply qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-the-session-check-before-opening-the-next-role)
 
 At `720a1cdd`, form inspection and navigation use the same start-reply
 validation. After a lost start reply, Chromium recovered the admitted
@@ -465,6 +475,7 @@ competing export and the committed WAL row fixture.
 
 | Research question | Consequence for the product | Primary source |
 | --- | --- | --- |
+| What confirms that the next form review can start? | Validate the review state and the identifiers it requires before enabling the queue. Replay an empty reply and an active reply missing the session, then verify that a retry returns the exact existing review. | [OpenAPI 3.2 discriminator](https://spec.openapis.org/oas/v3.2.0.html#discriminator-object) · [JSON Schema conditional validation](https://json-schema.org/understanding-json-schema/reference/conditionals) |
 | What compensation did the publisher actually specify? | Three Ashby feeds supplied 235 tiers, 510 tier-specific components and 180 summary components. Twelve individual Greenhouse responses exposed seven published ranges and five empty arrays. Two Discord ranges explicitly described on-target earnings. | [Matched public board evidence](g1/BOARD_SALARY_2026-12-02.md) · [Greenhouse Job Board API](https://docs.greenhouse.io/job-board.html) |
 | How do other products help users focus on current applications? | Implemented reversible archiving with a separate visibility revision. A stale tab cannot discard a more recent choice. Check retained stage, history, packet and keyboard focus together. | [Teal application tracking](https://help.tealhq.com/en/articles/14435727-how-to-track-your-job-applications) |
 | What does it mean to collect materials for one application? | Huntr keeps a tailored résumé, letter and follow-up with the job. JobOps describes tracking the résumé version alongside the role, stage and next action. Compare how quickly a candidate can find the exact prior version after an interruption. Verify the resulting files and recipient independently. | [Huntr application packets](https://help.huntr.co/en/articles/14367332-application-hub-and-packets) · [JobOps workflow](https://jobops.app/open-source-job-search) |
@@ -1739,6 +1750,12 @@ child's exit before completing shutdown.
    status requests without an ID and one queue advance. The compiled Linux
    app passed both cases at 1,280 and 412 pixels.
    [Inspection recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-admitted-form-inspection)
+   Also withhold the session state, then repeat with an active response
+   lacking its session ID. Verify the queue remains disabled until retry
+   confirms ownership. Close that exact review and confirm the next role
+   is still queued. Include the same check after browser restoration on
+   the installed bundle.
+   [Session recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-the-session-check-before-opening-the-next-role)
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

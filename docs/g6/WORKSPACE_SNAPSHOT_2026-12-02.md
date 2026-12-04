@@ -4631,3 +4631,43 @@ coverage passed 1,723 Rust tests with 468 ignored.
 | Browser qualification artifact | `15893910360` |
 | Layout qualification artifact | `15894033125` |
 | Rust coverage artifact | `15895068098` (958,144 archive bytes) |
+
+## Retrying the session check before opening the next role
+
+4 December 2026 · R03
+
+An incomplete session response keeps the review queue disabled. The
+browser requires a Boolean active state and the identifiers for the
+returned branch. If the lookup fails, retry uses the same Applications
+panel. OpenAPI 3.2 distinguishes a branch discriminator from validation
+of its contents. JSON Schema documents the required properties for each
+conditional branch.
+[Session owner](../../apps/web_app/src/form_inspection_routes.rs) · [OpenAPI 3.2](https://spec.openapis.org/oas/v3.2.0.html#discriminator-object) · [JSON Schema conditional validation](https://json-schema.org/understanding-json-schema/reference/conditionals)
+
+The earlier compiled app enabled inspection after an empty session
+response. The updated app kept it disabled after an empty response and
+after an active response without a session ID at both widths. Retrying
+identified one fictional existing review. Closing its exact session
+enabled inspection for the same waiting role. Each candidate trial made
+two status reads and one close request. The four listeners closed and
+the fixture made zero inspection starts, model starts or external
+requests. The owner replies were controlled.
+
+Linux passed 270 JavaScript tests, 23 focused checks with CRLF source,
+and 358 layout and zoom checks. The separate frozen corpus preflight
+verified 18 development and 84 held-out inputs. It produced zero native
+scores.
+[Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/4dbbfa3ff18e5e9278db8ff1cd901d06420534cf)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `f37f443db24e7800ae3f6b662e646bccfd726fd0dc09826737a2e8efc5201a7c` |
+| Earlier browser trial | `7fe414108651df7bcc7e61489363f128e4d5b18670500a4794f4e8cb5a835ed4` |
+| Candidate browser trials | `81832590979cd9e9b8012b7acab2a57717805abc483452b896ee603dc7279ca0` |
+| Earlier focused failure | `eb5617d57125cb97de868fcb588a43b44687ab192a634d8314a2dcc867ec6a4b` |
+| JavaScript suite | `7d01b0c6f17d868cc8d40cfb50f9e5701c404332a5b1f32e556a6c424adced31` |
+| CRLF-source tests | `f72fb519417b1fed690619d49a938761058b8ece8fe43f7c92371813eff10a97` |
+| Compiled layout matrix | `75eab0edca5d6c5afca352df6368b170940aa0c474f9a5833ef6c96ace03aa44` |
+| Frozen corpus preflight | `a36cf1dcee5a164a80e8d51d725df6b0afa4539b544457fdf76f09d891cf0264` |
+| OpenAPI 3.2 capture | `126c1301a50f0f5f008762c28332b493c61a03b3ecad2dee366fb4617387f9bc` |
+| JSON Schema capture | `ac15b1917886b723be88e9d8736a608c43c6aa81966002a75101ec8d8796f1ad` |

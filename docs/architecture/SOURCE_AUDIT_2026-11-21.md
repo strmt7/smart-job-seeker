@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `720a1cdd` covers 937 first-party files, 292,064
-physical lines and 13,621 function and callback ranges. The parser reports
+The structural map at `4dbbfa3f` covers 937 first-party files, 292,095
+physical lines and 13,627 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
 server addresses, 295 explicit browser calls and 37 indirect or unknown
 sites. Eight literal call sites now pass through `startFormReview`.
@@ -199,8 +199,8 @@ documented routes. The map locates remaining semantic review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `05bd53a75a5a3bd02ec81b3dbdd4ee3e6926b3eff9f47b0c183d6e74122e6316` |
-| HTTP method ledger | `79699898b1ad35ac7704950791a5555bc083312134f4012e3840acf31212d810` |
+| Structural map | `1f851756d4372d47e3758fae6b8f915fe3e3ec00199ee44958dc0ab6ef450ada` |
+| HTTP method ledger | `5219dd6fb0e629e747b9b7311fa27e9718ef39910bf54cbf612e4d843922699f` |
 
 ### Native form geometry, readback and frame contracts
 
@@ -2498,6 +2498,13 @@ entries. The review context then binds the same job, session and task
 before display. A queued inspection advances only after that exact review
 opens.
 [Browser controller](../../apps/web_app/web/app.js) · [Navigation reply evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-form-navigation-task-after-incomplete-replies) · [Inspection reply evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-admitted-form-inspection)
+
+Session recovery applies a response only after the owner supplies a
+Boolean active flag and the identifiers for its branch. An active form
+review needs its session and job. An active recapture needs the session
+holding its place. An incomplete reply keeps the current review binding
+and leaves the queue gated with a retry control.
+[Session owner](../../apps/web_app/src/form_inspection_routes.rs) · [Session reply qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-the-session-check-before-opening-the-next-role)
 
 The structural map includes 276,561 physical lines, 12,677 spans and 909
 first-party files. Its SHA-256 was
