@@ -22,6 +22,19 @@ pub(super) struct FieldIdentity {
     pub sections: Vec<FormSection>,
 }
 
+/// Reads the effective native text length from `value`, a DOM attribute string.
+/// HTML accepts a signed decimal prefix after leading ASCII whitespace. A
+/// negative value or overflow of the signed 32-bit property has no usable limit.
+fn native_text_length(value: &str) -> Option<u32> {
+    let value = value.trim_start_matches(|character: char| character.is_ascii_whitespace());
+    let sign = usize::from(value.starts_with(['+', '-']));
+    let digits = value.as_bytes()[sign..]
+        .iter()
+        .take_while(|byte| byte.is_ascii_digit())
+        .count();
+    u32::try_from(value[..sign + digits].parse::<i32>().ok()?).ok()
+}
+
 /// Projects a `control` and normalized `input_type` using its resolved `identity`.
 /// `choice_source` selects the observed choice representation. Oversized native
 /// constraints append review messages to `walls`. Returns one complete schema field.
@@ -108,7 +121,7 @@ pub(super) fn project_form_field(
         if tag == "textarea" || native_text_input {
             attrs
                 .get(attribute)
-                .and_then(|value| value.trim().parse::<u32>().ok())
+                .and_then(|value| native_text_length(value))
         } else {
             None
         }
@@ -131,5 +144,32 @@ pub(super) fn project_form_field(
             .get("autocomplete")
             .filter(|value| value.len() <= 128)
             .cloned(),
+    }
+}
+
+#[test]
+fn native_text_length_matches_browser_reflection() {
+    for (attribute, effective_length) in [
+        ("3", Some(3)),
+        ("0003x", Some(3)),
+        ("\t+3x", Some(3)),
+        (" 3 ok", Some(3)),
+        ("-0", Some(0)),
+        ("1.5", Some(1)),
+        ("3\u{a0}", Some(3)),
+        ("2147483647", Some(2_147_483_647)),
+        ("2147483648", None),
+        ("4294967295", None),
+        ("\u{a0}3", None),
+        ("\u{b}3", None),
+        ("-3", None),
+        ("+", None),
+        ("", None),
+    ] {
+        assert_eq!(
+            native_text_length(attribute),
+            effective_length,
+            "{attribute:?}"
+        );
     }
 }
