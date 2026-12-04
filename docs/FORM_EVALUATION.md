@@ -438,6 +438,16 @@ runtime. Later cases in a segment hard-link the first staged model pair on
 the qualification volume. Keep space for each case's runtime files and
 retained archives.
 
+The first case binds the segment's build inputs and qualification tools.
+After the build, it binds the app and browser hashes before starting the UI.
+Later cases use the same hashes. A source change between cases stops the
+segment before it allocates the next workspace. Source or binary drift
+detected after a build stops that case before the UI and retains its
+incomplete receipt. The runner also rechecks the inputs and executables
+after the UI completes. Only combine segments that used the same build
+inputs and effective runtime settings.
+[Panel source drift evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-one-build-through-a-qualification-segment)
+
 Each case directory under `target/preparation-panel-*/` uses the frozen case
 ID, as in `case-example-run`. The compiled fixture seeder accepts this
 directory and the separate `target/preparation-ui-*/` single-run directory.

@@ -3924,8 +3924,10 @@ unavailable saved listing boards. Both app listeners closed.
 
 Windows at `0a478221` passed 145 selected browser cases and 1,722
 coverage tests. Four browser cases were filtered out and 468 Rust
-coverage cases were ignored.
-[Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47406500309/job/145298357017) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47406500208)
+coverage cases were ignored. All five CI jobs passed. The build passed
+358 layout checks, recovered 14 encrypted workspace files and reopened
+the nine-file packet with five restored PDFs. The tracker export matched.
+[Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47406500309) · [Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47406500309/job/145298357017) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47406500208)
 
 | Evidence | SHA-256 |
 | --- | --- |
@@ -3971,6 +3973,11 @@ JavaScript tests, the focused recovery test with CRLF browser source and
 pages with HTTP 200 on 4 December 2026.
 [Report delivery checkpoint](https://github.com/strmt7/smart-job-seeker/commit/468a4423e46fd387c69d34f8e89f29e08de35b77) · [Stop control checkpoint](https://github.com/strmt7/smart-job-seeker/commit/c751c73e4d28820b69d47f107bef092510792eb6)
 
+Windows at `0db5ac37` passed 145 selected browser cases and 1,723 Rust
+coverage tests, including the queued-report stop regression. Four
+browser cases were filtered out and 468 Rust tests were ignored.
+[Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47410281031/job/145311638760) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47410280963)
+
 | Evidence | SHA-256 |
 | --- | --- |
 | Optimized executable | `7fc0287fc12aca801f8270e806ca47a47fd2cdcf85f6a4e031916fc637ee333f` |
@@ -3982,3 +3989,53 @@ pages with HTTP 200 on 4 December 2026.
 | Compiled layout matrix | `f71289578da6caf93bfbe99f8d07d2d4b006208d3db52cfa8ee089736c8982c4` |
 | Rust bounded sender capture | `aed4a074a0d2353bc0c31cd566270579153d7041644d35eed5354cb3e3bde58a` |
 | W3C button guidance capture | `1cfb520cb8614fec83e334968c5883d0fc367a62b4a600383f6e6108b35944eb` |
+
+## Keeping one build through a qualification segment
+
+4 December 2026 · R02
+
+The preparation runner binds a segment to the first case's build inputs,
+qualification tools and app and browser hashes. It compares source state
+before allocating another case, then checks the sources and executables
+before starting the UI. The existing checks after
+the UI still detect changes during execution. Separately resumed
+segments remain subject to the grader's common source, binary and runtime
+identity checks.
+[Runner source](../../tools/qualify_preparation_ui.py) · [Independent panel grader](../../tools/summarize_form_panel.py)
+
+The paired CPU fixture ran the real frozen-panel preflight and supplied a
+source change between two simulated case dispatches. The earlier runner
+allocated both cases and wrote two deliberately unscored receipts. The
+grader rejected that mixed-source segment. The new runner stopped after
+the first receipt and allocated no second case. The grader still
+accounted for the first receipt and reported 83 missing and zero scored
+cases across the 84-case planned partition. No model or native Windows
+case ran in the fixture.
+
+Separate controller tests injected source changes during build and
+changed each executable independently. In each case the runner stopped
+before the UI and preserved the seed and build stages. A matched pair
+completed both simulated UI stages. All 10 focused Python tests and 184
+of 204 tools tests passed, with 20 skipped. The download fixtures used a
+temporary volume with the required disk reserve. The frozen preflight
+and intake verified all 102 cases and 102 opening archives, with the
+original corpus and summary digests.
+[Controller regression tests](../../tools/tests/test_preparation_panel.py) · [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f005f95853b78364ce1129e8c77aa50e695abc6e)
+
+Inspect documents keeping the same selection when retrying an incomplete
+evaluation shard. MLflow records code versions with runs. The runner
+applies both principles to its existing ordered, independent attempts.
+Crawl4AI captured both references on 4 December 2026. Its first MLflow
+endpoint was unreachable, and the canonical documentation returned HTTP 200.
+[Inspect evaluation sets](https://inspect.aisi.org.uk/eval-sets.html) · [MLflow tracking](https://mlflow.org/docs/latest/ml/tracking/)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Paired segment fixture | `9b29ad7307edf1213e9ddd48380ee71d75f2b22e31cc53ebbbe600a92e9c7133` |
+| Earlier focused failures | `29948d5bf51ccd897e8f2b09c26f4d78b0a728220ea1ad27ec7dd23e3b815f14` |
+| Focused suite | `2b1687a91109b5eaa57865db78d4c72d0e1f8b578cd7e4251072df829ac35585` |
+| Tools suite | `abf9b932a289a6862e06ac1f18da0f7ea8895b59a2d17dc575707f3b2984b7d6` |
+| Frozen input bindings | `af5ade2763ee0beced6134e956b648a8ee4aa58f4f0b6b77f0a743608298c111` |
+| Held-out intake summary | `1af11badfd5346e021313a44d4c3fc44d7ec094f8d5e4925e0ec3114a7618eaf` |
+| Inspect reference capture | `6b7375139a1caf550ed90541fab4cdbf41c7a5c744cc6d17d8b52116f6ddfd4f` |
+| MLflow reference capture | `50357ed983227a1b930e3efc6499720b2775ba46e59feb1e767c86dac9d1c0c6` |

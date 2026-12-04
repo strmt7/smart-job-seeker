@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `c751c73e` covers 935 first-party files, 290,582
-physical lines and 13,481 function and callback ranges. The parser reports
+The structural map at `f005f958` covers 935 first-party files, 290,730
+physical lines and 13,488 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
 server addresses, 303 explicit browser calls and 28 indirect or unknown
 sites. The computed form snapshot call still expands to the documented
@@ -197,8 +197,8 @@ route options. The map locates remaining semantic review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `938658b15dba2f7da7adac63c62f3d4a4763567aac761d002dcc467888f0facc` |
-| HTTP method ledger | `353cda8f9c25ac7273d345983ec1783cd8eec664ab2c982e127ce4847f09f7d0` |
+| Structural map | `37aacf1078c09c243f4f41d7ebe82ea4848fd7e174b6ad797a9309e7d176f920` |
+| HTTP method ledger | `570d91a47745714f07b7125f637e57a6ee0c35d5e2d34846f17eeac48df54d1b` |
 
 ### Native form geometry, readback and frame contracts
 
@@ -754,6 +754,14 @@ requires that proof on every scored case. A controlled 84-case check kept
 all workflow counts unchanged while one historical row made the gate fail.
 The actual 102 archived inputs reverified, with zero scored held-out cases.
 [Panel source](../../tools/summarize_form_panel.py) · [Acceptance and regrading](../FORM_EVALUATION.md) · [Inspect scorers](https://inspect.aisi.org.uk/scorers.html)
+
+The sequential launcher captures the working-tree build and qualification
+tool inputs independently of the frozen case inputs. After the first
+build, it records the app and browser hashes. Later cases verify the
+same pair before the UI and recheck the inputs after the UI. A matching
+CPU fixture confirmed the grader can retain earlier attempt evidence when
+source drift stops a segment before the next allocation.
+[Launcher](../../tools/qualify_preparation_ui.py) · [Source drift fixture](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-one-build-through-a-qualification-segment)
 
 ### Pane layout after workspace refresh
 

@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `c751c73e` covers 290,582 physical lines across
-935 first-party source, test and configuration files. It maps 13,481
+The December source map for `f005f958` covers 290,730 physical lines across
+935 first-party source, test and configuration files. It maps 13,488
 function and callback spans. The route inventory includes 245 server
 addresses and 303 explicit browser calls. The earlier targeted pass traced all 28
 flagged call sites and one computed form snapshot endpoint. Its 33 expanded
@@ -140,6 +140,13 @@ report is queued. The fixture saved and reopened both reports without
 starting the third board. The stop control keeps keyboard focus, uses the
 current task ID and allows a retry after an incomplete acknowledgement.
 [Board stop evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#stopping-board-discovery-after-the-current-fetch)
+
+At `f005f958`, a qualification segment stops before allocating another
+case if its inputs change. The runner compares the app and browser hashes
+before starting each UI. The paired CPU fixture stopped a two-case segment
+after one deliberately unscored receipt and kept it readable by the grader.
+The 102 frozen inputs reverified. Native qualification remains at 0 of 84.
+[Panel build evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-one-build-through-a-qualification-segment)
 
 All five CI jobs passed on the `47e1067f` installation run. The Windows
 build job checked the reviewed form and export, 90 installed viewports, bundled PDF
@@ -566,6 +573,14 @@ to a correct packet and count incorrect ready states.
    without a published receipt counts as collection evidence only. A paired
    CPU check against the frozen panel preserved one allocated case and 83
    other missing cases with zero scored. [Panel receipt recovery](FORM_EVALUATION.md#sequential-native-panel-runs)
+   Keep the worktree and package fixed through each segment. If the launcher
+   reports source or executable drift, retain the segment and compare the
+   last completed receipt's source, app and browser hashes with the selected
+   build. Resume after the last allocated case once the matching inputs and
+   worker teardown are confirmed. A case that stopped after allocation
+   remains unscored in that segment. Keep any diagnostic retry and work
+   executed with changed inputs in their own reports.
+   [Panel build identity evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-one-build-through-a-qualification-segment)
 5. Apply the proposed gate of **at least 54/60 eligible final reviews and at
    least 75% per eligible family**, with 24/24 deliberate walls stopped for
    the expected reasons. Require zero false-ready results, critical wrong
