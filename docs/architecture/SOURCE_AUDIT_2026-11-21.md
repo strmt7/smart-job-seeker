@@ -1447,6 +1447,61 @@ and reviewed text in the saved receipt. The installed Windows conversion is
 a separate qualification.
 [Draft context reader](../../apps/web_app/src/draft_review.rs) · [Export collection and receipt](../../apps/web_app/src/letter_export.rs)
 
+At `801c9ef4`, the archive writer serializes the draft evidence once and
+computes the PDF digest once. The archive stores the same evidence bytes
+and reuses the same PDF digest in its receipt and event. The existing
+record fixture checked the exact formatted evidence and PDF identity.
+An isolated CPU comparison reused a 10 MiB sample and 125,604 bytes of
+serialized evidence. Across nine alternating trials of 15 operations,
+the median fell from 251.352 to 133.179 ms. The workspace passed 1,580
+Rust cases and the compiled app passed 358 layout and zoom checks.
+
+### Reopening a reviewed PDF after an app restart
+
+The compiled `b37b8263` baseline used real LibreOffice and a fictional
+reviewed CV. After publication and restart, the library returned the same
+13,116-byte PDF. The task status returned HTTP 400. Repeating the identical
+request published a second PDF and application record. Restart before
+publication, followed by a retry, produced one PDF and one record.
+
+At `85cac3c5`, schema 73 stores a keyed export receipt in the same SQLite
+writer transaction as the PDF. The receipt binds the request's input hash,
+job and output document. It preserves the exact status response and reports
+the archive result separately. The exact request reopens the original PDF
+after restart. Changing the reviewed input under that ID is refused.
+The compiled Linux comparison upgraded a schema 72 workspace, retained the
+same 13,116-byte PDF and one application record, and closed all four
+workspace listeners. The migration test preserved an existing PDF. The
+workspace passed 1,582 Rust tests and the scoped store and workspace Clippy
+check denied warnings. The native Windows SQLCipher run is tracked separately.
+
+At `bbdd96f4`, keyed exports also use their generated document ID to find the
+matching application archive. If the archive finished before the final
+database update, recovery verifies the saved PDF, job, review context,
+reviewed text and evidence at that exact archive. The test confirmed the
+archival outcome after restoring a finalized record. A partial archive
+retained its unconfirmed status and the PDF stayed available.
+[Export routes](../../apps/web_app/src/letter_export_routes.rs) · [Receipt migration](../../crates/waypoint_store/src/reviewed_export_receipts.sql) · [Atomic commit](https://www.sqlite.org/atomiccommit.html) · [Windows installation and migration run](https://github.com/strmt7/smart-job-seeker/actions/runs/47325549962)
+
+At `2ab8773c`, the browser saves the request ID and role before sending the
+first export request. The tab keeps that receipt across transport failures
+and removes it after confirmation or explicit refusal. If a browser action
+starts during app-wide discovery, that discovery yields to the new request.
+Both pairs of compiled views lost two replies on the same request. At 1,280
+and 412 pixels, the candidate recovered its own export after reload and
+preserved the editor. The baseline displayed another role's PDF at both
+widths. Each candidate made one exact status read and zero new export
+starts after reload. Both builds closed six workspace listeners.
+[Reviewed PDF controller](../../apps/web_app/web/app.js) · [Recovery regressions](../../apps/web_app/tests/letter-export-recovery-ui.test.js)
+
+At `28824a1a`, the browser includes the saved job when it reads PDF status.
+The route checks it before collecting a live conversion, replaying a cached
+outcome or reopening a stored receipt. Existing callers can supply only the
+task ID. The compiled LibreOffice checks refused the wrong role before
+publication and after restart, then reopened the matching PDF and record.
+The two compiled Chromium widths repeated the interrupted-reply recovery.
+[Status route](../../apps/web_app/src/letter_export_routes.rs) · [Task and receipt scope](../../apps/web_app/src/letter_export.rs)
+
 ### Reviewed export HTTP owner
 
 At `325decc4`, one POST owner handles export admission, pending recovery,
@@ -2541,6 +2596,25 @@ trial. The median with allocation counting enabled fell from 103.183 to
 87.760 ms. The workspace passed 1,580 Rust cases and the compiled browser
 passed 358 layout and zoom checks.
 [Numeric evidence parser](../../apps/web_app/src/draft_task.rs) · [Structured review context](CURRENT_ARCHITECTURE_2026-11-21.md#december-4-generated-document-lifecycle)
+
+### Reusing parsed attributes in the document walk
+
+At `8417db0a`, the ordinary document walk uses one parsed attribute map for
+visibility, editability and inherited control context. Leaves skip the
+descendant-only checks. The callback sees the same node order, hidden flags
+and control ancestry.
+
+A synthetic tree had 25,251 nodes. Both optimized programs visited the
+same 24,951 nodes after the fixture's pruning rules and agreed on every
+flag. In nine alternating trials of five walks, allocations and
+reallocations fell from 3,750,965 to 1,498,325 per trial. The median with
+allocation counting enabled fell from 153.736 to 67.740 ms. Four paired
+native Chromium reports matched all 35 fields and four review messages.
+Chromium admitted the same four controls in the disabled-fieldset fixture,
+including the permitted first-legend descendants. The full local browser
+selection passed 143 cases, with four cases filtered out. Warnings-denied
+Clippy passed for the browser crate.
+[Document walk](../../crates/waypoint_browser/src/lib.rs) · [HTML fieldset behavior](https://html.spec.whatwg.org/multipage/form-elements.html#attr-fieldset-disabled)
 
 ### Resolving names and validation references in a form snapshot
 

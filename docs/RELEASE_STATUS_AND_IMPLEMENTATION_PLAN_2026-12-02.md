@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU development checkpoint extends through `b37b8263`. The
+`acc24cee`. The CPU development checkpoint extends through `2ab8773c`. The
 complete Windows CPU-bundle upgrade and installed package checks ran at `0e7fa97e`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/b37b8263f77f6495d76aa6136e93b3b46c6981cf) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/2ab8773c943ed81c0bab717ee28e427f8de6f2df) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `b37b8263` covers 286,255 physical lines across
-929 first-party source, test and configuration files. It maps 13,240
+The December source map for `2ab8773c` covers 286,892 physical lines across
+931 first-party source, test and configuration files. It maps 13,257
 function and callback spans. The route inventory includes 245 server
 addresses and 302 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -32,8 +32,8 @@ arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
-The latest CPU checkpoint passed 1,580 Rust workspace tests. The compiled
-layout run at `b37b8263` passed all 358 layout and zoom checks and all three
+The latest CPU checkpoint passed 1,582 Rust workspace tests. The compiled
+layout run at `2ab8773c` passed all 358 layout and zoom checks and all three
 keyboard dividers. The app exited cleanly. The JavaScript suite passed 227
 cases and the Python 3.13 tools passed 180. The local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
@@ -41,8 +41,8 @@ the Python runner skipped 20. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The browser crate also passed Clippy with
-warnings denied at `98223d77`. The Markdown link review covered 405
-project documents and 1,976 internal links. The historical review now points
+warnings denied with the revised document walk. The Markdown link review
+covered 405 project documents and 1,982 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 A collected CV or cover-letter draft stays eligible for background storage
@@ -69,6 +69,21 @@ matched all 29 HTTP responses. The preceding compiled `00f15b94` checkpoint
 also reopened all 102 seeded workspaces, verified the 14 archived PDFs and
 closed every owned listener. Held-out model scores remain at zero.
 [Draft route comparison](architecture/SOURCE_AUDIT_2026-11-21.md#draft-endpoint-ownership) · [CPU fixture reopen](architecture/SOURCE_AUDIT_2026-11-21.md#compiled-fixture-seeding-for-panel-runs)
+
+The document walk now parses attributes once per visit. Native Chromium
+matched all four paired reports, and the synthetic traversal used 60% fewer
+allocations and reallocations. The PDF archive writer also reuses the bytes
+it serialized for evidence and the digest it computed for the PDF.
+[Document traversal evidence](architecture/SOURCE_AUDIT_2026-11-21.md#reusing-parsed-attributes-in-the-document-walk) · [PDF archive evidence](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-collection)
+
+Reviewed PDF exports now recover their exact saved request after a full app
+restart. The LibreOffice comparison created one PDF and one application
+record across repeated starts, reopened the exact bytes, and refused an
+edited request that reused the ID. The Windows schema 72 to 73 installation
+and recovery run is in progress. The browser also retained the exact task
+when both admission replies were lost and reloaded the correct role at
+desktop and mobile widths.
+[Cold-restart evidence](architecture/SOURCE_AUDIT_2026-11-21.md#reopening-a-reviewed-pdf-after-an-app-restart) · [Windows installation and migration](https://github.com/strmt7/smart-job-seeker/actions/runs/47325549962)
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
 1,687 Rust cases and recorded 468 opt-in cases as ignored. Chromium passed
@@ -700,9 +715,12 @@ app passed all 358 browser layout and zoom checks.
 The `1b5b97a8` qualifier reconstructs the interrupted directory state using
 the completed repair's actual staging and receipt. It exercises
 `-RestoreFrom` with the unmodified installer and checks the original program,
-the bundled CPU tools, and the shortcut on a standard account. The hosted
-installed run is in progress.
-[Candidate standard-account run](https://github.com/strmt7/smart-job-seeker/actions/runs/47318048677) · [Directory move contract](https://learn.microsoft.com/en-us/dotnet/api/system.io.directory.move?view=net-10.0)
+the bundled CPU tools, and the shortcut on a standard account. All five
+hosted jobs passed. The recovered package retained the staged replacement,
+reopened the 14 encrypted workspace files and exact application packet,
+and passed 90 installed viewport cases and 358 separate layout and zoom
+checks before cleanup.
+[Candidate standard-account job](https://github.com/strmt7/smart-job-seeker/actions/runs/47318048677/job/144990068300) · [Directory move contract](https://learn.microsoft.com/en-us/dotnet/api/system.io.directory.move?view=net-10.0)
 
 Automatic PDF setup now verifies the bundled tools before downloading a
 private copy. The compiled Linux comparison checked exact interpreter reuse,
@@ -1177,15 +1195,29 @@ child's exit before completing shutdown.
       the app and reopen the same encrypted workspace. Capture the saved
       PDF content hash, reviewed text hash and application evidence before
       and after reopening. Repeat with the interruption before publication.
+      The `b37b8263` Linux baseline confirmed that a 13,116-byte PDF reopened
+      with the original hash after publication. The task status returned HTTP
+      400 after restart. Resubmitting the exact request created a second PDF
+      and application record. Before publication, restart and retry created
+      one PDF and one record. The test used real LibreOffice and fictional data.
    2. Add a durable export receipt keyed by the exact request. Bind it to
       the job, kind and reviewed-input digest. Commit the receipt and PDF
       in the same workspace transaction. A retry of that request can return
       the existing file. Reusing the request ID for different inputs must
       fail before a conversion starts.
+      Schema 73 implements this step. The compiled test reopened a schema
+      72 workspace, published a PDF, then recovered it by request after
+      restarting. Repeating the same request kept one PDF and one record.
    3. Record whether the application archive is still pending, complete or
       unavailable. Exercise an interruption between the database commit
       and archive publication. Reconcile only the recorded PDF and evidence
       under that request, with one application record per export.
+      The status route verifies a finalized archive if the final receipt
+      update was interrupted. An unfinished archive leaves its status
+      unconfirmed and the PDF available. Continue by recovering an archive
+      when interruption occurs before its files have been published. Keep
+      the exact reviewed inputs available while archive work is pending and
+      verify that an interrupted retry preserves any files already present.
    4. Qualify both interruption points, an unrelated role, a changed review
       digest and the previous-schema upgrade. Verify that only one PDF is
       stored for the same request and that the reviewed text, evidence and

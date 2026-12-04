@@ -67,10 +67,10 @@ can reopen the generated version while the app still has its result.
 
 After reviewing a draft, choose **Save reviewed CV as PDF** or **Save reviewed
 Cover letter as PDF**. If its local response is interrupted, **Retry saving PDF**
-follows the same reviewed draft while the app stays open. Open the saved file
-in **Documents** and check its layout before attaching it. After reloading
-the workspace, a recovered export appears under **Applications**, below the
-active draft editor.
+follows the same reviewed draft. When you reload the same workspace tab, the
+recovered export appears under **Applications**, below the active draft editor.
+Saved PDFs stay available in **Documents** when you reopen the app. Check the
+PDF layout before attaching it.
 [Reviewed PDF workflow](docs/architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-pdf-export-request-identity)
 
 To assess several roles, select them in Jobs and choose **Assess selected

@@ -3117,6 +3117,18 @@ same converted PDF bytes after restore. Its encrypted workspace contained
 packet members, the exact 14,346,385-byte unsent draft and identical decoded
 tracker bytes. Each exercised missing-key recovery, closed three app
 listeners and uninstalled. The standard-account upgrade also removed its
-disposable account and profile. Interrupted repair at the exact candidate
-package remains a separate qualification.
+disposable account and profile.
 [Complete CPU upgrade and installed export](https://github.com/strmt7/smart-job-seeker/actions/runs/47306812591/job/144951822967)
+
+At `1b5b97a8`, a separate hosted run passed all five jobs with the exact
+CPU package under a fresh standard account. The fixture reversed the
+publication rename after repair to reproduce the recoverable directory
+state. The packaged `-RestoreFrom` command reopened the original program,
+verified the Chromium and Office hashes, and preserved the default shortcut
+and staged replacement. The recovered app passed 90 installed viewport cases
+and reopened 14 SQLCipher and DPAPI files totaling 36,110,984 bytes. It
+verified five PDFs, nine packet members, the original 14,346,385-byte unsent
+draft and unchanged tracker. Missing-key recovery, three listener closures,
+uninstall, profile cleanup and account cleanup passed. The same optimized
+binary passed 358 separate layout and zoom checks.
+[Standard-account interrupted repair](https://github.com/strmt7/smart-job-seeker/actions/runs/47318048677/job/144990068300)
