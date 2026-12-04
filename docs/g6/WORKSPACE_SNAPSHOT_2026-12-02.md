@@ -1341,6 +1341,15 @@ The optimized executable SHA-256 was
 `a06754a8467ef6f2e82cd51f0dcdd7f0eb366c1b1662cf54b4135f0b7f95d750`.
 [Archive qualifier](../../tools/qualify_attempt_history.py) · [Staging storage](../../crates/waypoint_store/src/archive_rebuild.rs) · [Directory enumeration order](https://doc.rust-lang.org/std/fs/fn.read_dir.html)
 
+All five Windows jobs passed at `34b47aa7`. The encrypted workspace
+verified 82 healthy and 16 degraded history pages, replayed the older PDF
+review, refused a changed PDF and exercised the 16,501-attempt role. It
+resumed at 1,024 after the first 512-record batch, rebuilt for changed
+membership and verified all 331 pages and the original exact attempt.
+Nine listeners closed. The optimized executable SHA-256 was
+`4d1ed561a79572cf913d66285ce4801ea4dd4f62e2543a10c93e006d7870ce01`.
+[Hosted Windows history rebuild](https://github.com/strmt7/smart-job-seeker/actions/runs/47292211489/job/144903077539)
+
 ### Restoring a paused large archive rebuild
 
 At `ba7685fb`, the workspace copy tool has its own limit of 65,536

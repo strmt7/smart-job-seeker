@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "0215b421a7953e755190d23449761d8dfec70a89",
+    "code_checkpoint": "f83d2c518d4f53e6bf8872a83a55a5b302e06a9a",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,15 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "c09d37ba18e5ad695f3a65022f475babd67fcefa",
+    "rust_checkpoint": "f83d2c518d4f53e6bf8872a83a55a5b302e06a9a",
     "linux_workspace": {"passed": 1574, "failed": 0, "ignored": 332, "sections": 43},
-    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "c09d37ba18e5ad695f3a65022f475babd67fcefa"},
+    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "f83d2c518d4f53e6bf8872a83a55a5b302e06a9a"},
     "linux_python_tools": {"passed": 178, "failed": 0, "skipped": 19, "python": "3.13.18", "source": "0215b421a7953e755190d23449761d8dfec70a89"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "c09d37ba18e5ad695f3a65022f475babd67fcefa", "passed": 358, "failed": 0,
+      "source": "f83d2c518d4f53e6bf8872a83a55a5b302e06a9a", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "2b685f94a8f0935899acc5a22b621aaa527e7c9d97b6bc59813d4a2643955b92"
+      "executable_sha256": "a55a252fefd3169c3ab5ac654fd2811d0da7c96b1cfe500357cdc0e9afc5d0be"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -383,6 +383,12 @@
       "linux_browser": {"widths_px": [1280, 412], "batches_per_view": 33,
         "previous_order_available_during_rebuild": true, "new_order_opened": true,
         "keyboard_focus_restored": true, "closed_listeners": 4, "external_requests": 0},
+      "windows": {"source": "34b47aa7925b3fda92018500a941146916d0a9a4",
+        "run": 47292211489, "build_job": 144903077539, "successful_jobs": 5,
+        "healthy_pages": 82, "degraded_pages": 16, "resumable_role_records": 16501,
+        "first_batch": 512, "resumed_at": 1024, "verified_order_pages": 331,
+        "changed_membership_rebuilt": true, "exact_attempt_reopened": true, "closed_listeners": 9,
+        "executable_sha256": "4d1ed561a79572cf913d66285ce4801ea4dd4f62e2543a10c93e006d7870ce01"},
       "layout_sha256": "d0a2524128ceeb6785ed52287676d77ebfbc2501fa27945911c79461893efbd0",
       "source_structure": {"first_party_files": 927, "lines": 284004, "functions": 13118,
         "server_addresses": 245, "explicit_browser_calls": 306,
@@ -475,6 +481,20 @@
         "source_sha256": "20e94b6451d7e9192f5c8de7b723be75f820a7e6669e0b0b049e21c2baf9a53f",
         "method_sha256": "21cb831fefb13172dd2365956e5be5167d2687fce364255addc6669f5b010b7b"},
       "evidence": "docs/g1/JOBICY_AVAILABILITY_2026-12-02.md#recovering-an-interrupted-local-response"
+    },
+    "greenhouse_pay_admission_recovery": {
+      "source": "f83d2c518d4f53e6bf8872a83a55a5b302e06a9a", "backend_provider_callbacks": 1,
+      "prior_observation_retained_after_outage": true, "different_job_replay_refused": true,
+      "browser": {"widths_px": [1280, 412], "same_admission_reused": true, "interrupted_poll_recovered": true,
+        "workspace_busy_recovered": true, "malformed_http_refusal_preserved": true,
+        "exact_publisher_pay_and_disclosure": true, "closed_listeners": 4, "external_requests": 0},
+      "jobicy_recovery_requalified_at_both_widths": true,
+      "layout_sha256": "7881a4e68350e61eb981ea3125cd802af5b61bd27b5b3866606d4175b8f8f6ca",
+      "source_structure": {"first_party_files": 927, "lines": 284439, "functions": 13150,
+        "server_addresses": 245, "explicit_browser_calls": 305,
+        "source_sha256": "4344704d240c71d4705b4d4b9e4f1fd952308777d84b609982a6c1878c747484",
+        "method_sha256": "3ebe3a903e0045ce217aa4353a7bf2f343cfc9382828ef653df5241a3e7a4a48"},
+      "evidence": "docs/g1/BOARD_SALARY_2026-12-02.md#recovering-a-selected-posting-check--4-december-2026"
     },
     "interrupted_panel_receipt_publication": {
       "source": "0215b421a7953e755190d23449761d8dfec70a89",

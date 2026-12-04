@@ -223,3 +223,27 @@ compensation. All four listeners closed and all five CI jobs passed.
 The executable SHA-256 was
 `ab5444add693dd8f908cd7fb8d6a16784631903dd51bdd2cc2f8e36df13d6e2a`.
 [Hosted Windows receipt](https://github.com/strmt7/smart-job-seeker/actions/runs/47065058081/job/144109834776)
+
+### Recovering a selected-posting check · 4 December 2026
+
+The browser can replay its local admission once after an interrupted start
+reply. The task owner compares the saved job ID, source, address, title,
+employer and content revision before returning the original task ID. A
+replay leaves the in-flight provider operation alone. Status reads reuse that
+task across interrupted local replies and temporary workspace contention.
+An explicit HTTP refusal ends the action, even when its body is unreadable.
+The browser stops waiting after 60 status reads and lets the workspace finish
+saving the result. Reopen Pay and match details to read the saved observation.
+
+In compiled Chromium, the earlier build stopped after the interrupted
+start. The candidate at 1,280 and 412 pixels repeated the same admission,
+recovered an interrupted status reply and an HTTP 503, and displayed the
+exact range `9007199254740993.01–9007199254740993.09` with its publisher
+disclosure. A later plain-text HTTP 429 produced one local attempt, kept the
+disclosure and left keyboard focus on the check button. The browser fixtures
+made zero public requests and closed four owned listeners. A separate Rust
+fixture recorded one provider callback across repeated admission, refused
+the same request identity for a different saved job, and retained the last
+successful pay during a later provider failure. The optimized candidate
+SHA-256 was `a55a252fefd3169c3ab5ac654fd2811d0da7c96b1cfe500357cdc0e9afc5d0be`.
+[Task owner](../../apps/web_app/src/greenhouse_pay_task.rs) · [Greenhouse individual posting contract](https://docs.greenhouse.io/job-board.html#retrieve-a-job)
