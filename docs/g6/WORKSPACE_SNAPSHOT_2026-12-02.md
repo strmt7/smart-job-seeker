@@ -3626,3 +3626,33 @@ passed. [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/2d14
 | Earlier browser receipt | `7d14128e7a541b95d972e7289e126414647c8e2cf9b95aeadf9058ddf5731d22` |
 | Candidate browser receipt | `122b234d44f2724571c3908fa246b15505db445a2561c1ba7ba0be77cc3215f8` |
 | Compiled layout matrix | `2f2755b846c96208a2827b40c505e814ac0f966a0125d914a768022b81871a68` |
+
+## Recovering results from a single web search
+
+4 December 2026 · R07
+
+A failed pending lookup previously ended startup recovery even when the
+tab had the exact search task. The foreground path also cleared the task
+when a successful HTTP response carried an unknown status. The candidate
+checks the tab's saved task when the pending lookup fails. If a result is
+incomplete, **Recover search results** collects the same task. An explicit
+failed or missing-task reply removes its exact reference. A provider pause
+still displays its retry time and storage message.
+
+At 1,280 and 412 pixels, a simulated `503` during the startup lookup led to
+one status read and displayed the expected candidate. In the foreground
+case, the keyboard activated recovery after an incomplete status. One
+start and two status reads displayed the same candidate, and focus
+returned to **Search web**. A second interruption keeps focus on the new
+recovery button in the script regression. The paired browser fixture used
+compiled assets with intercepted loopback responses. It made zero live
+provider requests, and all six workspace listeners closed. Linux passed
+245 JavaScript tests and 358 compiled layout and zoom checks.
+[Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/b3f5b108ae9c60416e5530f6995b837ecdc7fa55) · [W3C focus order](https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized executable | `330fa6fa787ccfd9b1d34127fc274336dc10f0b892f5504cd435dbebab0939a6` |
+| Earlier browser receipt | `baa57b50543e5709c4a2fd59a80bfe5262cfb2fb233b1d7031098c79f9b77875` |
+| Candidate browser receipt | `69c6d8e0876331d904b6fa9a90aee6f315d8428321890dcef5021c2594227f98` |
+| Compiled layout matrix | `5042ea88f2f6bb0c1f09b00206095ad40fc32c06623a8e8ae557a59605c6354e` |

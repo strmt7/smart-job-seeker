@@ -130,6 +130,39 @@ sites and computed form snapshot endpoint retain their traced paths.
 | Structural map | `050b6d97fc4bd52b02423c0a95b32872a962d3555bfb96da6de62ac32dfb85f7` |
 | HTTP method ledger | `7d55fb6df0838fa83e456cc803da803ceef9d8c6bc7a282bf1b4275f6ad0328d` |
 
+### December 4 search and listing recovery
+
+This targeted read followed quick search through the form, local route and
+the worker's active and completed slots. A saved task is replayed with
+`/api/web-search/status`. `/api/web-search/pending` discovers an unread
+task after the start response was interrupted. The tab now keeps the
+saved task when that discovery request fails and uses it for the inline
+retry after incomplete collection. The owner marks its cached receipt as
+read when status collection succeeds. The existing provider pause reply
+still terminates collection and shows the retry time.
+[Search route owner](../../apps/web_app/src/web_search_routes.rs) · [Search task owner](../../apps/web_app/src/web_search.rs) · [Compiled search recovery](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-results-from-a-single-web-search)
+
+The listing and application-check review followed the selected queue's
+saved phase and task through both startup collectors. The queue keeps its
+application-check task and verifies current evidence against the saved
+job. The individual listing panel can collect a completed receipt when
+its active slot is empty. The browser fixtures interrupted replies at
+the workspace routes. The scoped checks cover tab reload with the same
+app process and mounted workspace.
+[Listing route owner](../../apps/web_app/src/listing_inspection_routes.rs) · [Application-check owner](../../apps/web_app/src/application_check.rs) · [Compiled listing recovery](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-interrupted-listing-inspection)
+
+The structural map at `b3f5b108` covers 935 first-party files, 289,817
+physical lines and 13,419 function and callback ranges. The parser reports
+13 diagnostics in six first-party paths. The HTTP ledger counts 245
+server addresses, 303 explicit browser calls and 28 indirect or unknown
+sites. The computed form snapshot call still expands to the documented
+route options. The map locates remaining semantic review work.
+
+| Private inventory | SHA-256 |
+| --- | --- |
+| Structural map | `3a868c7875cfb53893a27cd5b5cdc906218446934ac6ae0c896d2d69830890f6` |
+| HTTP method ledger | `1759e1fa735e7bb3881c28478b9fa7486c8a44b8611b777624761502306e0dcf` |
+
 ### December 4 selected assessment batch review
 
 This pass followed selected IDs from the tab through shortlist context,

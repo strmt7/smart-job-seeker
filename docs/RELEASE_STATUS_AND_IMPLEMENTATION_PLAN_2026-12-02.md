@@ -17,15 +17,16 @@ and `f8f5658e`. The saved-question checkpoint is `a13641ce`. The durable
 template edit archive retry ran at `dcacfa2b`. The PDF glyph comparison
 ran at `349053fd`. The browser archive queue passed at `09fbea8e`, draft
 batch eligibility at `c8875caa`, scoped assessment refreshes at
-`a2691945`, and interrupted listing recovery at `2d1413d6`. Windows qualification
+`a2691945`, interrupted listing recovery at `2d1413d6`, and single search
+recovery at `b3f5b108`. Windows qualification
 includes the CPU-bundle upgrade
 at `85cac3c5` and the installed-tool checks at `349053fd`. Each
 verification row records the source and workload it exercised. The queue
 retains all fourteen acceptance criteria and their historical evidence.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `a2691945` covers 289,310 physical lines across
-934 first-party source, test and configuration files. It maps 13,365
+The December source map for `b3f5b108` covers 289,817 physical lines across
+935 first-party source, test and configuration files. It maps 13,419
 function and callback spans. The route inventory includes 245 server
 addresses and 303 explicit browser calls. The earlier targeted pass traced all 28
 flagged call sites and one computed form snapshot endpoint. Its 33 expanded
@@ -34,7 +35,7 @@ reviews cover 45 whole files at an earlier revision and eight archive,
 installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-selected-assessment-batch-review) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
 At `09fbea8e`, Documents advances to the next pending job record after a
 successful template archive retry. A paired compiled check verified that
@@ -65,6 +66,13 @@ interrupted listing result can collect its exact task again and open the
 saved job. Both recovery paths passed in the compiled browser at 1,280 and
 412 pixels. Linux passed 244 JavaScript tests and 358 compiled layout and
 zoom checks. [Listing recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-interrupted-listing-inspection)
+
+At `b3f5b108`, single web search can read the saved task after a pending
+lookup fails. An incomplete result leaves the same task available through
+**Recover search results**. The compiled browser showed the expected
+candidate at both tested widths after one start request and two status
+reads. Linux passed 245 JavaScript tests and 358 layout and zoom checks.
+[Single-search recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-results-from-a-single-web-search)
 
 At `5bf5200f`, the CPU checkpoint passed 1,583 Rust workspace tests, with 332 ignored,
 and the compiled app passed 358 layout and zoom checks. The JavaScript
@@ -511,6 +519,13 @@ to a correct packet and count incorrect ready states.
    Record unique current vacancies, false inclusions and source cost per query.
    For a saved Jobicy role, record the public batch status and its check time
    before deciding whether a feed absence changes the independently reviewed label.
+   For single web search, hold the pending lookup and replay the tab's exact
+   task, then interrupt collection of a new search and activate its recovery
+   control by keyboard. Confirm one provider start and the same candidate
+   URLs after the retry. This ran with fictional replies in compiled
+   Chromium. Repeat on the installed candidate with the permitted loopback
+   provider and compare its request counter to the saved URLs.
+   [Single-search recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-results-from-a-single-web-search)
 2. Trace one accepted result through board import, job identity, current
    listing evidence, route observation and saved-contact preview. Repeat
    after a source failure, interrupted import and restart. Inject a changed

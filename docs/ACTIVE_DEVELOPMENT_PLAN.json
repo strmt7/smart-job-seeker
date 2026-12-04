@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "2d1413d62d170c0e274a5a1acf138934d577cdfa",
+    "code_checkpoint": "b3f5b108ae9c60416e5530f6995b837ecdc7fa55",
     "contract_documentation_checkpoint": "fa1ac8db1fce62d972a497a026bfab1231215e32",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
@@ -21,6 +21,25 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "single_search_result_recovery": {
+      "source": "b3f5b108ae9c60416e5530f6995b837ecdc7fa55",
+      "baseline_source": "2d1413d62d170c0e274a5a1acf138934d577cdfa",
+      "javascript_tests": 245, "compiled_layout_cases": 358,
+      "compiled_browser_widths_px": [1280, 412], "candidate_compiled_browser_cases": 4,
+      "pending_lookup_failure_recovered_saved_task": true,
+      "interrupted_foreground_search_start_requests_per_view": 1,
+      "interrupted_foreground_search_status_reads_per_view": 2,
+      "same_task_recovered_by_keyboard": true, "focus_returned_to_submit": true,
+      "search_responses_simulated": true, "provider_fetches": 0, "closed_listeners": 6,
+      "linux_executable_sha256": "330fa6fa787ccfd9b1d34127fc274336dc10f0b892f5504cd435dbebab0939a6",
+      "baseline_browser_sha256": "baa57b50543e5709c4a2fd59a80bfe5262cfb2fb233b1d7031098c79f9b77875",
+      "candidate_browser_sha256": "69c6d8e0876331d904b6fa9a90aee6f315d8428321890dcef5021c2594227f98",
+      "compiled_layout_sha256": "5042ea88f2f6bb0c1f09b00206095ad40fc32c06623a8e8ae557a59605c6354e",
+      "source_structure": {"first_party_files": 935, "lines": 289817, "functions": 13419,
+        "server_addresses": 245, "explicit_browser_calls": 303, "indirect_sites": 28,
+        "inventory_sha256": "3a868c7875cfb53893a27cd5b5cdc906218446934ac6ae0c896d2d69830890f6",
+        "http_methods_sha256": "1759e1fa735e7bb3881c28478b9fa7486c8a44b8611b777624761502306e0dcf"}
+    },
     "listing_inspection_recovery": {
       "source": "2d1413d62d170c0e274a5a1acf138934d577cdfa",
       "baseline_source": "a26919451e2ece59b5be797cee0d878be9521705",
