@@ -21,10 +21,7 @@ fn expire_completed(task: &mut Option<Task>) {
     }
 }
 
-pub fn start(id: String, name: String, bytes: Vec<u8>) -> Result<(), String> {
-    start_with_mode(id, name, bytes, false)
-}
-
+/// Parses the optional mode from a request. Returns whether to preserve layout.
 pub fn layout_mode(value: Option<&Value>) -> Result<bool, String> {
     match value {
         None => Ok(false),
@@ -34,12 +31,12 @@ pub fn layout_mode(value: Option<&Value>) -> Result<bool, String> {
     }
 }
 
-pub fn start_with_mode(
-    id: String,
-    name: String,
-    bytes: Vec<u8>,
-    layout: bool,
-) -> Result<(), String> {
+/// Starts extracting `bytes` for `id`, using the saved `name` to select a reader.
+/// Layout mode is available for PDF files.
+///
+/// # Errors
+/// Rejects unsupported layout requests or an occupied worker.
+pub fn start(id: String, name: String, bytes: Vec<u8>, layout: bool) -> Result<(), String> {
     if layout && !name.to_ascii_lowercase().ends_with(".pdf") {
         return Err("Layout text review requires a PDF".into());
     }
@@ -78,6 +75,11 @@ pub fn start_with_mode(
     });
     Ok(())
 }
+/// Returns the running or completed state for `id`. Reading the terminal state
+/// allows the worker to accept the next task while this result remains replayable.
+///
+/// # Errors
+/// Returns an error if the task was replaced, expired or unavailable.
 pub fn poll(id: &str) -> Result<Value, String> {
     let mut tasks = TASK
         .lock()
@@ -114,7 +116,7 @@ mod tests {
         ] {
             assert!(super::layout_mode(Some(&value)).is_err());
         }
-        assert!(super::start_with_mode(
+        assert!(super::start(
             "invalid".into(),
             "cv.docx".into(),
             b"fictional".to_vec(),
@@ -129,6 +131,7 @@ mod tests {
             "partial-fixture".into(),
             "cv.pdf".into(),
             include_bytes!("../tests/fictional-image-page.pdf").to_vec(),
+            false,
         )
         .unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -154,6 +157,7 @@ mod tests {
             "fixture".into(),
             "cv.txt".into(),
             b"Fictional qualifications".to_vec(),
+            false,
         )
         .unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
@@ -168,7 +172,13 @@ mod tests {
             assert!(std::time::Instant::now() < deadline);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        assert!(super::start("second".into(), "other.txt".into(), b"Other".to_vec()).is_err());
+        assert!(super::start(
+            "second".into(),
+            "other.txt".into(),
+            b"Other".to_vec(),
+            false
+        )
+        .is_err());
         loop {
             let result = super::poll("fixture").unwrap();
             if result["status"] == "complete" {
@@ -182,7 +192,13 @@ mod tests {
             super::poll("fixture").unwrap()["text"],
             "Fictional qualifications"
         );
-        super::start("second".into(), "other.txt".into(), b"Other".to_vec()).unwrap();
+        super::start(
+            "second".into(),
+            "other.txt".into(),
+            b"Other".to_vec(),
+            false,
+        )
+        .unwrap();
         assert!(super::poll("fixture").is_err());
         loop {
             let result = super::poll("second").unwrap();

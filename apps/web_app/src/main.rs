@@ -31,6 +31,7 @@ mod doc_suggest;
 mod document_convert;
 mod document_extract;
 mod document_job_check;
+mod document_read_routes;
 #[cfg(all(test, windows))]
 mod document_ui_qualification;
 mod document_visual;
@@ -2716,6 +2717,9 @@ fn serve_request(
     if let Some(result) = ats_check_routes::reply(stream, ws, &path, &body) {
         return result;
     }
+    if let Some(result) = document_read_routes::reply(stream, ws, &path, &body) {
+        return result;
+    }
     match path.as_str() {
         "/api/form-experiences/list" => {
             let entries = ws.form_experiences().map_err(|e| e.to_string())?;
@@ -3187,49 +3191,6 @@ fn serve_request(
         "/api/email-answer/status" => {
             json_reply(stream, "200 OK", email_answer::status(ws, &body)?);
         }
-        "/api/documents/convert-pdf-start" => {
-            let id = body["id"].as_str().ok_or("missing document id")?;
-            let doc = ws
-                .documents()
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .find(|d| d.id == id)
-                .ok_or("document not found")?;
-            let lower = doc.name.to_ascii_lowercase();
-            let kind = if lower.ends_with(".docx") {
-                convert_task::ConversionKind::Docx
-            } else if lower.ends_with(".png") || lower.ends_with(".jpg") || lower.ends_with(".jpeg")
-            {
-                convert_task::ConversionKind::Image
-            } else if lower.ends_with(".txt") || lower.ends_with(".md") {
-                convert_task::ConversionKind::PlainText
-            } else {
-                return Err(
-                    "Only DOCX, UTF-8 text, Markdown, PNG and JPEG conversion is supported".into(),
-                );
-            };
-            let bytes = ws
-                .document_content(id)
-                .map_err(|e| e.to_string())?
-                .ok_or("document not found")?;
-            let name = format!(
-                "{}.pdf",
-                doc.name
-                    .rsplit_once('.')
-                    .map(|(stem, _)| stem)
-                    .unwrap_or("document")
-            );
-            let task_id = random_id()?;
-            convert_task::start(task_id.clone(), name, bytes, kind)?;
-            json_reply(stream, "200 OK", json!({"task_id":task_id}));
-        }
-        "/api/documents/convert-pdf-pending" => {
-            json_reply(stream, "200 OK", convert_task::pending()?);
-        }
-        "/api/documents/convert-pdf-status" => {
-            let task_id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", convert_task::poll(task_id, ws)?);
-        }
         "/api/documents/template-plan-start" => {
             let document = body["id"].as_str().ok_or("Missing document")?;
             let job = JobIdentityId::new(body["job_id"].as_str().ok_or("Missing job")?)
@@ -3400,33 +3361,6 @@ fn serve_request(
             let id = body["task_id"].as_str().ok_or("missing task id")?;
             json_reply(stream, "200 OK", pdf_transcribe::poll(id)?);
         }
-        "/api/documents/preview-start" => {
-            let id = body["id"].as_str().ok_or("missing document id")?;
-            let page = body["page"].as_u64().ok_or("missing page number")?;
-            if page >= pdf_extract::PDF_MAX_PAGES as u64 {
-                return Err("Page number exceeds 50-page limit".into());
-            }
-            let info = ws
-                .documents()
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .find(|doc| doc.id == id)
-                .ok_or("document not found")?;
-            if !info.name.to_ascii_lowercase().ends_with(".pdf") {
-                return Err("Choose a PDF".into());
-            }
-            let bytes = ws
-                .document_content(id)
-                .map_err(|e| e.to_string())?
-                .ok_or("document not found")?;
-            let task_id = random_id()?;
-            pdf_preview_task::start(task_id.clone(), bytes, page as usize)?;
-            json_reply(stream, "200 OK", json!({"task_id": task_id}));
-        }
-        "/api/documents/preview-status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", pdf_preview_task::poll(id)?);
-        }
         "/api/documents/visual-review-start" => {
             let id = body["id"].as_str().ok_or("missing document id")?;
             let job = JobIdentityId::new(body["job_id"].as_str().ok_or("missing job id")?)
@@ -3470,53 +3404,6 @@ fn serve_request(
                 stream,
                 "200 OK",
                 json!({"requested":document_visual::cancel(id)?}),
-            );
-        }
-        "/api/documents/extract-start" => {
-            let id = body["id"].as_str().ok_or("missing document id")?;
-            let info = ws
-                .documents()
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .find(|doc| doc.id == id)
-                .ok_or("document not found")?;
-            let bytes = ws
-                .document_content(id)
-                .map_err(|e| e.to_string())?
-                .ok_or("document not found")?;
-            let task_id = random_id()?;
-            if extract_task::layout_mode(body.get("mode"))? {
-                extract_task::start_with_mode(task_id.clone(), info.name.clone(), bytes, true)?;
-            } else {
-                extract_task::start(task_id.clone(), info.name.clone(), bytes)?;
-            }
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"task_id":task_id,"id":id,"name":info.name}),
-            );
-        }
-        "/api/documents/extract-status" => {
-            let task_id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", extract_task::poll(task_id)?);
-        }
-        "/api/documents/extract" => {
-            let id = body["id"].as_str().ok_or("missing document id")?;
-            let info = ws
-                .documents()
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .find(|d| d.id == id)
-                .ok_or("document not found")?;
-            let bytes = ws
-                .document_content(id)
-                .map_err(|e| e.to_string())?
-                .ok_or("document not found")?;
-            let (text, coverage) = document_extract::extract_for_review(&info.name, &bytes)?;
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"id":id,"name":info.name,"text":text,"coverage":coverage}),
             );
         }
         "/api/documents/suggest" => {
