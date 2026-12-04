@@ -135,6 +135,41 @@ async function run(status, contextJob = job) {
   assert.match(invalid.notices[0], /Invalid document library count/);
   assert.ok(!invalid.nodes().some(node => node.name === 'recipient'));
 
+  const many = fixture(() => { throw new Error('unexpected status request'); }, () => null, () => ({reviews: []}));
+  const picker = element('form');
+  const library = Array.from({length: 111}, (_, index) => ({id: `pdf-${index}`, name: `Saved file ${index}.pdf`}));
+  const choices = many.context.emailAttachmentPicker(picker, job, library);
+  const controls = () => many.nodes(picker).filter(node => node.type === 'checkbox' && node.value?.startsWith('pdf-'));
+  const choose = async index => {
+    const control = controls().find(node => node.value === `pdf-${index}`);
+    control.checked = true;
+    await control.events.change();
+  };
+  const find = name => many.nodes(picker).find(node => node.text === name);
+  assert.equal(controls().length, 50);
+  find('Next PDFs').events.click();
+  await choose(55);
+  assert.equal(controls().length, 51);
+  find('Previous PDFs').events.click();
+  await choose(0);
+  const filter = many.nodes(picker).find(node => node.type === 'search');
+  filter.value = 'file 110';
+  filter.events.input();
+  await choose(110);
+  assert.deepEqual(Array.from(choices(), item => item.box.value), ['pdf-0', 'pdf-55', 'pdf-110']);
+  assert.ok(find('No available PDFs match this search.'));
+  filter.value = '';
+  filter.events.input();
+  await choose(2);
+  await choose(1);
+  assert.equal(choices().length, 5);
+  assert.ok(controls().filter(node => !node.checked).every(node => node.disabled));
+  const removed = choices().find(item => item.box.value === 'pdf-55').box;
+  removed.checked = false;
+  await removed.events.change();
+  assert.deepEqual(Array.from(choices(), item => item.box.value), ['pdf-0', 'pdf-1', 'pdf-2', 'pdf-110']);
+  assert.ok(controls().filter(node => !node.checked).every(node => !node.disabled));
+
   const attempt = (id, description) => ({
     attempt_id: id, started_at: 1700000000, status: 'complete', context_current: true,
     report: {complete: true, findings: [{page: 1, issues: [{category: 'Layout', description}]}]},

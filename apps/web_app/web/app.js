@@ -2972,17 +2972,109 @@ function linkedPdfReviews(owner, focusOwner, jobId, label) {
   return {reviews, detail, ack, ackLabel, load};
 }
 
-function emailAttachment(form, job, doc) {
+/**
+ * Adds the checkbox and linked review controls for one saved PDF.
+ * @param {HTMLElement} pane Container for this document's controls.
+ * @param {{id: string}} job Saved role used to find the PDF's reviews.
+ * @param {{id: string, name: string}} doc The selectable PDF's metadata.
+ * @param {Function} [onChange] Receives the same control record after selection changes.
+ * @returns {object} The row and its selection, review and acknowledgement controls.
+ */
+function emailAttachment(pane, job, doc, onChange) {
   const row = element('div', '', 'document-row'), label = element('label', doc.name);
   const box = document.createElement('input');
   box.type = 'checkbox';
   box.value = doc.id;
   label.prepend(box);
   const {reviews, detail, ack, ackLabel, load} = linkedPdfReviews(row, box, job.id, doc.name);
-  box.addEventListener('change', () => load(box.checked ? doc.id : null));
+  const attachment = {row, box, reviews, ack};
+  box.addEventListener('change', () => {
+    const loading = load(box.checked ? doc.id : null);
+    onChange?.(attachment);
+    return loading;
+  });
   row.append(label, reviews, detail, ackLabel);
-  form.append(row);
-  return {box, reviews, ack};
+  pane.append(row);
+  return attachment;
+}
+
+/**
+ * Mounts the email attachment picker and keeps chosen PDFs available across pages.
+ * @param {HTMLFormElement} form Unsent email form that owns the picker.
+ * @param {{id: string}} job Saved role for any linked visual reviews.
+ * @param {{id: string, name: string}[]} documents Ready PDF metadata in saved order.
+ * @returns {() => object[]} The selected attachment controls in the original library order.
+ */
+function emailAttachmentPicker(form, job, documents) {
+  const pageSize = 50;
+  const selectionLimit = 5;
+  const selected = new Map();
+  const title = element('h4', 'Selected PDFs');
+  const selectedRows = element('div');
+  const filterLabel = element('label', 'Find a PDF attachment');
+  const filter = document.createElement('input');
+  filter.type = 'search';
+  filter.value = '';
+  filterLabel.append(filter);
+  filterLabel.hidden = documents.length <= pageSize;
+  const pages = element('nav', '', 'multi-paging');
+  pages.setAttribute('aria-label', 'PDF attachment pages');
+  const previous = element('button', 'Previous PDFs');
+  const next = element('button', 'Next PDFs');
+  const pageStatus = element('span');
+  pageStatus.setAttribute('role', 'status');
+  previous.type = next.type = 'button';
+  pages.append(previous, pageStatus, next);
+  const options = element('div');
+  form.append(title, selectedRows, filterLabel, pages, options);
+  let page = 0;
+
+  function chosen() {
+    return documents.map(doc => selected.get(doc.id)).filter(Boolean);
+  }
+
+  function render() {
+    const query = filter.value.trim().toLowerCase();
+    const matching = documents.filter(doc => !selected.has(doc.id) && doc.name.toLowerCase().includes(query));
+    const pageCount = Math.max(1, Math.ceil(matching.length / pageSize));
+    page = Math.min(page, pageCount - 1);
+    pages.hidden = pageCount === 1;
+    previous.disabled = page === 0;
+    next.disabled = page === pageCount - 1;
+    pageStatus.textContent = `Page ${page + 1} of ${pageCount}`;
+    title.hidden = selected.size === 0;
+    title.textContent = `Selected PDFs (${selected.size} of ${selectionLimit})`;
+    options.replaceChildren();
+    const available = new Map();
+    for (const doc of matching.slice(page * pageSize, (page + 1) * pageSize)) {
+      const attachment = emailAttachment(options, job, doc, current => {
+        if (current.box.checked) selected.set(doc.id, current);
+        else selected.delete(doc.id);
+        selectedRows.replaceChildren(...chosen().map(item => item.row));
+        const displayed = render();
+        const focus = current.box.checked ? current.box : displayed.get(doc.id)?.box || filter;
+        focus.focus();
+      });
+      attachment.box.disabled = selected.size === selectionLimit;
+      available.set(doc.id, attachment);
+    }
+    if (query && !matching.length) options.append(element('p', 'No available PDFs match this search.', 'footnote'));
+    return available;
+  }
+
+  filter.addEventListener('input', () => { page = 0; render(); });
+  previous.addEventListener('click', () => {
+    page = Math.max(0, page - 1);
+    render();
+    if (previous.disabled) next.focus();
+  });
+  next.addEventListener('click', () => {
+    page++;
+    render();
+    if (next.disabled) previous.focus();
+  });
+  render();
+  return chosen;
 }
 
 /**
@@ -3098,14 +3190,14 @@ async function showEmailDraft(job, {recoveredTask = null, suggestedRecipient = '
     warning.setAttribute('role', 'status');
     form.append(warning);
   }
-  const attachments = context.documents.filter(doc => /\.pdf$/i.test(doc.name)).map(doc => emailAttachment(form, job, doc));
+  const selectedAttachments = emailAttachmentPicker(form, job, context.documents.filter(doc => /\.pdf$/i.test(doc.name)));
   const submit = element('button', 'Save unsent email draft'), gmail = element('button', 'Prepare Gmail application packet');
   submit.type = gmail.type = 'submit';
   gmail.value = 'gmail';
   form.append(submit, gmail, element('p', 'Preparing a Gmail packet saves an unsent message using the connected app-password account. Review it before any future submission.', 'footnote'));
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    const chosen = attachments.filter(item => item.box.checked);
+    const chosen = selectedAttachments();
     const reviewed = chosen.filter(item => item.reviews.value);
     if (reviewed.some(item => !item.ack.checked)) {
       notify('Review and acknowledge visual findings first');
