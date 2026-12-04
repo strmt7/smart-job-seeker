@@ -1,40 +1,87 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const test = require('node:test');
 const vm = require('node:vm');
+
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
-const lines = source.split('\n');
-const start = lines.findIndex(line => line.startsWith('async function offerListingRecovery('));
-assert.ok(start >= 0);
 const clearStart = source.indexOf('function clearListingInspectionReference(');
-const clearEnd = source.indexOf('\n}', clearStart) + 2;
-assert.ok(clearStart >= 0 && clearEnd > clearStart);
-const panel = {children: [], replaceChildren(...nodes) { this.children = nodes; }, append(...nodes) { this.children.push(...nodes); }};
-const pending = new Map([['waypoint-listing-inspection', 'newer']]);
-const context = {
-  document: {querySelector: () => panel},
-  api: async () => ({}),
-  element: (tag, text) => ({tag, text, actions: {}, addEventListener(name, action) { this.actions[name] = action; }}),
-  candidateBatch: null,
-  sessionStorage: {getItem: key => pending.get(key), removeItem: key => pending.delete(key)},
-  notify() {},
-};
-const recover = vm.runInNewContext(`${source.slice(clearStart, clearEnd)}\n(${lines.slice(start, start + 2).join('\n')})`, context);
-(async () => {
-  await recover('Possible closure wording: Closed Positions. Verify the current status.');
-  assert.equal(panel.children.length, 1);
-  assert.match(panel.children[0].text, /Closed Positions/);
-  await recover();
-  assert.equal(panel.children.length, 0);
-  const discards = [];
-  context.api = async (path, body) => {
-    if (path === '/api/listing-inspect/pending') return {task_id: 'older'};
-    assert.equal(path, '/api/listing-inspect/discard');
-    discards.push(body.task_id);
-    return {};
+const implementationEnd = source.indexOf('\nconst pendingListing=', clearStart);
+assert.ok(clearStart >= 0 && implementationEnd > clearStart);
+const pendingKey = 'waypoint-listing-inspection';
+
+function fixture(active, saved = null) {
+  const node = (tag, text) => ({
+    tag, text, children: [], actions: {}, isConnected: true,
+    replaceChildren(...nodes) { this.children = nodes; },
+    append(...nodes) { this.children.push(...nodes); },
+    addEventListener(name, action) { this.actions[name] = action; },
+  });
+  const panel = node('div');
+  const storage = new Map(saved ? [[pendingKey, saved]] : []);
+  const requests = [], collected = [], opened = [];
+  const context = {
+    document: {querySelector: () => panel},
+    async api(path, body) {
+      requests.push([path, body.task_id]);
+      if (path === '/api/listing-inspect/pending') return {task_id: active};
+      assert.equal(path, '/api/listing-inspect/discard');
+      return {discarded: true};
+    },
+    element: node,
+    candidateBatch: null,
+    sessionStorage: {
+      getItem: key => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: key => storage.delete(key),
+    },
+    async openConfirmedSavedJob(id, current) { if (current()) opened.push(id); },
+    notify() {},
   };
-  await recover();
-  await panel.children.find(item => item.text === 'Discard finished inspection').actions.click();
-  assert.deepEqual(discards, ['older']);
-  assert.equal(pending.get('waypoint-listing-inspection'), 'newer');
-  console.log('Listing recovery preserves review messages.');
-})().catch(error => { console.error(error); process.exitCode = 1; });
+  const {offerListingRecovery, clearListingInspectionReference} = vm.runInNewContext(
+    `${source.slice(clearStart, implementationEnd)}\n({offerListingRecovery, clearListingInspectionReference})`, context);
+  context.followListingInspection = async id => {
+    collected.push(id);
+    clearListingInspectionReference(id);
+    return {status: 'complete', saved: {id: 'exact-role'}};
+  };
+  function find(text, root = panel) {
+    if (root.text === text) return root;
+    for (const child of root.children) {
+      const match = find(text, child);
+      if (match) return match;
+    }
+  }
+  return {offerListingRecovery, panel, storage, requests, collected, opened, find};
+}
+
+test('closed-listing review messages stay visible without a recovery task', async () => {
+  const trial = fixture(null);
+  const message = 'Possible closure wording: Closed Positions. Verify the current status.';
+  await trial.offerListingRecovery(message);
+  assert.ok(trial.find(message));
+  await trial.offerListingRecovery();
+  assert.equal(trial.panel.children.length, 0);
+});
+
+test('discarding the live task keeps a different retained receipt available', async () => {
+  const trial = fixture('older', 'newer');
+  await trial.offerListingRecovery();
+  await trial.find('Discard finished inspection').actions.click();
+  assert.deepEqual(trial.requests.filter(([path]) => path.endsWith('/discard')), [['/api/listing-inspect/discard', 'older']]);
+  assert.equal(trial.storage.get(pendingKey), 'newer');
+  assert.ok(trial.find('Recover previous inspection result'));
+});
+
+test('a lost final reply can be recovered in place after the active inspection has closed', async () => {
+  const trial = fixture(null, 'retained');
+  await trial.offerListingRecovery('Connection interrupted');
+  const recover = trial.find('Recover previous inspection result');
+  assert.ok(recover);
+  assert.equal(trial.find('Discard finished inspection'), undefined);
+  await recover.actions.click();
+  assert.deepEqual(trial.collected, ['retained']);
+  assert.equal(trial.storage.has(pendingKey), false);
+  await trial.find('Open saved job').actions.click();
+  assert.deepEqual(trial.opened, ['exact-role']);
+  assert.deepEqual(trial.requests, [['/api/listing-inspect/pending', undefined]]);
+});

@@ -206,8 +206,15 @@ async function waitForPublicCheck(poll, delayFirst = false) {
   return null;
 }
 function pendingApplicationCheck(){try{const pending=JSON.parse(sessionStorage.getItem('waypoint-application-check')||'null');return pending && typeof pending.task==='string' && typeof pending.job==='string'?pending:null;}catch(_){return null;}}
-function applicationCheckState(result){
- if(result.status!=='complete'||typeof result.checked_url!=='string'||typeof result.result!=='string'||typeof result.current!=='boolean')throw new Error('Application check result is incomplete');
+/**
+ * Converts a completed application check into its saved-job display state.
+ * @param {object} result Terminal receipt from the application check owner.
+ * @param {string} [expectedJob] Saved job that can receive current listing evidence.
+ * @returns {object} Display state with the checked route and available contacts.
+ * @throws {Error} The receipt is incomplete or its current evidence belongs to a different job.
+ */
+function applicationCheckState(result, expectedJob){
+ if(result?.status!=='complete'||typeof result.checked_url!=='string'||typeof result.result!=='string'||typeof result.current!=='boolean')throw new Error('Application check result is incomplete');
  const check={url:result.checked_url,text:result.result,current:result.current,contacts:Array.isArray(result.contacts)?result.contacts.slice(0,16):[]};
  if(result.source_route===true){
   if(typeof result.listing_url!=='string')throw new Error('Application check result is incomplete');
@@ -217,24 +224,62 @@ function applicationCheckState(result){
  if(result.current){
   const identity=result.listing_identity;
   if(!identity||typeof identity!=='object'||Array.isArray(identity)||typeof identity.id!=='string'||typeof identity.canonical_url!=='string'||typeof result.listing_revision!=='string'||!/^[0-9a-f]{64}$/.test(result.listing_revision))throw new Error('Application check result is incomplete');
+  if(expectedJob && identity.id!==expectedJob)throw new Error('Application check result belongs to a different saved job');
   check.listing=identity;
   check.revision=result.listing_revision;
  }
  return check;
 }
-async function followApplicationCheck(task,job){if(applicationCheckFollowing)return;applicationCheckFollowing=true;try{let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/application-check/status',{task_id:task});}while(result.status==='running');const check=applicationCheckState(result);sessionStorage.removeItem('waypoint-application-check');applicationChecks.set(job,check);await refresh();}finally{applicationCheckFollowing=false;}}
+/**
+ * Collects the standalone check for the specified saved job.
+ * @param {string} task Owned application-check ID.
+ * @param {string} job Saved job that can receive the collected evidence.
+ * @returns {Promise<void>} Resolves after updating the job and refreshing its view.
+ */
+async function followApplicationCheck(task, job) {
+  if (applicationCheckFollowing) return;
+  applicationCheckFollowing = true;
+  const clearReference = () => {
+    if (pendingApplicationCheck()?.task === task) sessionStorage.removeItem('waypoint-application-check');
+  };
+  try {
+    let result;
+    do {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      result = await api('/api/application-check/status', {task_id: task});
+    } while (result?.status === 'running');
+    const check = applicationCheckState(result, job);
+    clearReference();
+    applicationChecks.set(job, check);
+    await refresh();
+  } catch (error) {
+    if (error.message === 'Application check not found') clearReference();
+    throw error;
+  } finally {
+    applicationCheckFollowing = false;
+  }
+}
 let applicationCheckRecovering=false;
-async function recoverPendingApplicationCheck(){
- if(applicationCheckRecovering)return false;
- applicationCheckRecovering=true;
- try{
-  const active=await api('/api/application-check/pending',{});
-  const pending=active.task_id?{task:active.task_id,job:active.job_id}:pendingApplicationCheck();
-  if(!pending || typeof pending.task!=='string' || typeof pending.job!=='string')return false;
-  sessionStorage.setItem('waypoint-application-check',JSON.stringify(pending));
-  await followApplicationCheck(pending.task,pending.job);
-  return true;
- }finally{applicationCheckRecovering=false;}
+/**
+ * Recovers a standalone application check while the selected-listings queue retains its own task.
+ * @returns {Promise<boolean>} True when a standalone check was available for collection.
+ */
+async function recoverPendingApplicationCheck() {
+  if (applicationCheckRecovering) return false;
+  applicationCheckRecovering = true;
+  const batchAtLookup = candidateBatch?.phase === 'check' ? {task: candidateBatch.task, job: candidateBatch.job} : null;
+  try {
+    const active = await api('/api/application-check/pending', {});
+    const pending = active.task_id ? {task: active.task_id, job: active.job_id} : pendingApplicationCheck();
+    if (!pending || typeof pending.task !== 'string' || typeof pending.job !== 'string') return false;
+    const ownsTask = batch => batch && (batch.task === pending.task || (!batch.task && batch.job === pending.job));
+    if (ownsTask(batchAtLookup) || (candidateBatch?.phase === 'check' && ownsTask(candidateBatch))) return false;
+    sessionStorage.setItem('waypoint-application-check', JSON.stringify(pending));
+    await followApplicationCheck(pending.task, pending.job);
+    return true;
+  } finally {
+    applicationCheckRecovering = false;
+  }
 }
 function element(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;}
 /**
@@ -7856,7 +7901,6 @@ function renderDocumentSuggestions(panel,result){if(result.status==='cancelled')
 try{const pending=JSON.parse(sessionStorage.getItem('waypoint-document-review') || 'null');if(pending){const generation=beginDocumentReview();const panel=document.querySelector('#document-preview');const progress=element('p','Reviewing document locally…','document-review-progress');panel.replaceChildren(element('h3',`Recovering document review: ${pending.name}`),progress);followDocumentReview(pending.task,progress).then(result=>{if(generation!==documentReviewGeneration)return;panel.replaceChildren(element('h3',`Document review: ${pending.name}`));renderDocumentSuggestions(panel,result);}).catch(e=>{if(e.message==='Document review task not found')sessionStorage.removeItem('waypoint-document-review');if(generation===documentReviewGeneration)panel.append(element('p',e.message,'review-label'));});}}catch(_){sessionStorage.removeItem('waypoint-document-review');}
 
 
-void recoverPendingApplicationCheck().catch(error=>{if(error.message==='Application check not found')sessionStorage.removeItem('waypoint-application-check');notify(`Could not recover application check: ${error.message}`);renderJobs();});
 
 async function gmailStatus(){const state=await api('/api/gmail/status',{});document.querySelector('#gmail-info').textContent=state.connected?'Gmail credentials saved locally. In-app sending is not available yet.':state.secure_storage?'No Gmail account connected.':'Gmail connection requires Windows DPAPI storage.';}
 async function followInboxStatus(id){const info=document.querySelector('#gmail-inbox-info');try{let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/gmail/inbox-status',{task_id:id});}while(result.status==='running');sessionStorage.removeItem('waypoint-gmail-inbox');if(result.status!=='complete')throw new Error(result.error || 'Inbox check failed');info.textContent=`Inbox: ${result.messages} messages · ${result.unseen} unread. No messages were opened.`;}catch(error){if(error.message==='Inbox status task not found')sessionStorage.removeItem('waypoint-gmail-inbox');info.textContent=error.message;}}
@@ -8544,14 +8588,16 @@ async function runCandidateBatch() {
       do {
         await new Promise(resolve => setTimeout(resolve, 1000));
         result = await api(endpoint + '/status', {task_id: batch.task});
-      } while (result.status === 'running');
+      } while (result?.status === 'running');
 
-      if (result.status !== 'complete') {
-        batch.events.push({title: item.title, message: 'Manual review: ' + (result.error || 'Inspection failed')});
-      } else if (checking) {
-        applicationChecks.set(batch.job, applicationCheckState(result));
+      if (checking) {
+        applicationChecks.set(batch.job, applicationCheckState(result, batch.job));
         dashboardChanged = true;
         batch.events.push({title: item.title, message: result.result});
+      } else if (result?.status === 'failed') {
+        batch.events.push({title: item.title, message: 'Manual review: ' + (result.error || 'Inspection failed')});
+      } else if (result?.status !== 'complete') {
+        throw new Error('Listing inspection status is incomplete');
       } else if (result.review_only === true) {
         batch.events.push({title: item.title, message: listingReviewOnlyMessage(result)});
       } else {
@@ -8598,7 +8644,8 @@ async function runCandidateBatch() {
     summary = `${disposition}: ${batch.index} of ${batch.items.length} listings processed. Review the inspection results and any saved listings.`;
   } catch (error) {
     summary = `Inspection paused: ${error.message}. Use Resume inspections to retry.`;
-    if (batch.task && /not found/i.test(error.message)) {
+    const missingTask = batch.phase === 'check' ? 'Application check not found' : 'Listing inspection not found';
+    if (batch.task && error.message === missingTask) {
       batch.task = null;
       saveCandidateBatch();
     }
@@ -8649,6 +8696,10 @@ function renderCandidateBatchEvents(events, allowOpen) {
 document.querySelector('#candidate-batch-start').addEventListener('click',()=>{if(!candidateSelectionReady)return;if(candidateBatch){void runCandidateBatch();return;}if(!selectedCandidates.size || selectedCandidates.size>100)return;candidateBatch={items:[...selectedCandidates.values()],index:0,phase:'listing',task:null,job:null,events:[],stop:false,verify:document.querySelector('#candidate-check-application').checked,allow_external:document.querySelector('#candidate-check-external').checked};saveCandidateBatch();void runCandidateBatch();});
 document.querySelector('#candidate-batch-stop').addEventListener('click',()=>{if(!candidateBatch)return;candidateBatch.stop=true;saveCandidateBatch();renderCandidateBatch();if(!candidateBatchRunning)void runCandidateBatch();});
 try{const pending=JSON.parse(sessionStorage.getItem('waypoint-candidate-batch') || 'null');if(pending && Array.isArray(pending.items) && pending.items.length>0 && pending.items.length<=100 && Number.isInteger(pending.index) && pending.index>=0 && pending.index<=pending.items.length && Array.isArray(pending.events)){candidateBatch=pending;for(let node=document.querySelector('#candidate-batch-status').parentElement;node;node=node.parentElement)if(node.tagName==='DETAILS')node.open=true;void runCandidateBatch();}else sessionStorage.removeItem('waypoint-candidate-batch');}catch(_){sessionStorage.removeItem('waypoint-candidate-batch');}
+void recoverPendingApplicationCheck().catch(error => {
+  notify(`Could not recover application check: ${error.message}`);
+  renderJobs();
+});
 
 /**
  * Clears a terminal inspection pointer while it still belongs to that task.
@@ -8671,8 +8722,11 @@ async function followListingInspection(id) {
   do {
     await new Promise(resolve => setTimeout(resolve, 1000));
     result = await api('/api/listing-inspect/status', {task_id: id});
-  } while (result.status === 'running');
+  } while (result?.status === 'running');
 
+  if (result?.status !== 'complete' && result?.status !== 'failed') {
+    throw new Error('Listing inspection status is incomplete');
+  }
   if (result.status === 'complete' && result.review_only !== true
     && (typeof result.saved?.id !== 'string' || !result.saved.id)) {
     throw new Error('Saved listing result is incomplete');
@@ -8708,8 +8762,101 @@ async function followListingInspection(id) {
   notify(summary + inspectedListingDeadlineNotice(result) + refreshNotice);
   return result;
 }
-async function offerListingRecovery(message=''){
- const panel=document.querySelector('#listing-inspection-recovery');try{const pending=await api('/api/listing-inspect/pending',{});panel.replaceChildren();if(!pending.task_id){if(message)panel.append(element('p',message,'review-label'));return;}const id=pending.task_id;panel.append(element('p',message || 'A listing inspection is still pending. Resume it or discard the finished result.','review-label'));if(candidateBatch?.task===id){panel.append(element('p','This inspection belongs to the selected-listings queue. Use Resume inspections in that queue.','footnote'));return;}const retry=element('button','Resume listing inspection'),discard=element('button','Discard finished inspection');retry.type=discard.type='button';retry.addEventListener('click',async()=>{retry.disabled=discard.disabled=true;try{sessionStorage.setItem('waypoint-listing-inspection',id);await followListingInspection(id);panel.replaceChildren();}catch(error){await offerListingRecovery(error.message);}finally{retry.disabled=discard.disabled=false;}});discard.addEventListener('click',async()=>{retry.disabled=discard.disabled=true;try{await api('/api/listing-inspect/discard',{task_id:id});clearListingInspectionReference(id);panel.replaceChildren();notify('Finished listing inspection discarded.');}catch(error){await offerListingRecovery(error.message);}finally{retry.disabled=discard.disabled=false;}});panel.append(retry,discard);}catch(error){panel.replaceChildren(element('p',`Could not check pending listing inspection: ${error.message}`,'review-label'));}}
+let listingRecoveryRequest = 0;
+
+/**
+ * Offers recovery for the live inspection and a separately retained receipt in this tab.
+ * @param {string} [message] Current inspection or collection error to show above the actions.
+ * @returns {Promise<void>} Resolves after updating the current recovery panel.
+ */
+async function offerListingRecovery(message = '') {
+  const request = ++listingRecoveryRequest;
+  const isCurrent = () => listingRecoveryRequest === request;
+  const panel = document.querySelector('#listing-inspection-recovery');
+  let active;
+  let pendingError;
+  try {
+    const pending = await api('/api/listing-inspect/pending', {});
+    active = pending.task_id;
+  } catch (error) {
+    pendingError = error.message;
+  }
+  if (!isCurrent()) return;
+
+  const retained = sessionStorage.getItem('waypoint-listing-inspection');
+  panel.replaceChildren();
+  if (message) panel.append(element('p', message, 'review-label'));
+  if (pendingError) panel.append(element('p', `Could not check pending listing inspection: ${pendingError}`, 'review-label'));
+
+  function appendRecovery(task, live) {
+    const controls = element('div');
+    const retry = element('button', live ? 'Resume listing inspection' : 'Recover previous inspection result');
+    const discard = live ? element('button', 'Discard finished inspection') : null;
+    retry.type = 'button';
+    controls.append(retry);
+    if (discard) {
+      discard.type = 'button';
+      controls.append(discard);
+    }
+    function setBusy(busy) {
+      retry.disabled = busy;
+      if (discard) discard.disabled = busy;
+    }
+    retry.addEventListener('click', async () => {
+      if (!isCurrent() || retry.disabled) return;
+      setBusy(true);
+      try {
+        if (live) sessionStorage.setItem('waypoint-listing-inspection', task);
+        const result = await followListingInspection(task);
+        if (!isCurrent()) return;
+        controls.replaceChildren();
+        if (result.review_only === true) {
+          controls.append(element('p', listingReviewOnlyMessage(result), 'review-label'));
+        } else {
+          const open = element('button', 'Open saved job', 'button-secondary');
+          open.type = 'button';
+          open.addEventListener('click', async () => {
+            const stillSelected = () => isCurrent() && open.isConnected;
+            try { await openConfirmedSavedJob(result.saved.id, stillSelected); }
+            catch (error) { if (stillSelected()) notify(error.message); }
+          });
+          controls.append(open);
+        }
+      } catch (error) {
+        if (error.message === 'Listing inspection not found') clearListingInspectionReference(task);
+        if (isCurrent()) await offerListingRecovery(error.message);
+      } finally {
+        setBusy(false);
+      }
+    });
+    if (discard) discard.addEventListener('click', async () => {
+      if (!isCurrent() || discard.disabled) return;
+      setBusy(true);
+      try {
+        await api('/api/listing-inspect/discard', {task_id: task});
+        clearListingInspectionReference(task);
+        if (isCurrent()) {
+          controls.replaceChildren();
+          notify('Finished listing inspection discarded.');
+        }
+      } catch (error) {
+        if (isCurrent()) await offerListingRecovery(error.message);
+      } finally {
+        setBusy(false);
+      }
+    });
+    panel.append(controls);
+  }
+
+  if (retained && retained !== active) appendRecovery(retained, false);
+  if (!active) return;
+  if (candidateBatch?.phase === 'listing' && candidateBatch.task === active) {
+    panel.append(element('p', 'This inspection belongs to the selected-listings queue. Use Resume inspections in that queue.', 'footnote'));
+    return;
+  }
+  if (!message) panel.append(element('p', 'A listing inspection is still pending. Resume it or discard the finished result.', 'review-label'));
+  appendRecovery(active, true);
+}
 const pendingListing=sessionStorage.getItem('waypoint-listing-inspection');if(pendingListing)followListingInspection(pendingListing).catch(e=>{if(e.message==='Listing inspection not found')clearListingInspectionReference(pendingListing);void offerListingRecovery(e.message);});else void offerListingRecovery();
 
 updateTemplateArchiveControl();

@@ -84,3 +84,12 @@ test('an incomplete saved listing receipt keeps the exact task collectable', asy
   assert.equal(trial.refreshes(), 0);
   assert.equal(trial.session.get(pendingKey), 'owned');
 });
+
+test('an unrecognized inspection status keeps the task available for collection', async () => {
+  for (const receipt of [{}, {status: 'unrecognized', error: 'Temporary reply'}]) {
+    const trial = exercise(receipt);
+    await assert.rejects(trial.follow('owned'), /Listing inspection status is incomplete/);
+    assert.equal(trial.session.get(pendingKey), 'owned');
+    assert.equal(trial.refreshes(), 0);
+  }
+});

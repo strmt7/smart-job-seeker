@@ -18,7 +18,8 @@ assert.ok(deadlineStart >= 0 && deadlineEnd > deadlineStart);
 assert.ok(openStart >= 0 && openEnd > openStart);
 
 function exercise({count, fallBackDuringFirstRefresh = false, reviewOnlyResults = false,
-                   failOnStatus = 0, failDashboard = false, stopAfter = 0}) {
+                   failOnStatus = 0, badStatus = false, statusError = 'Listing response interrupted',
+                   failDashboard = false, stopAfter = 0}) {
   const nodes = new Map();
   const node = (_tag, textContent = '') => ({
     textContent, children: [], actions: {}, attributes: {}, isConnected: true,
@@ -89,7 +90,10 @@ function exercise({count, fallBackDuringFirstRefresh = false, reviewOnlyResults 
       }
       assert.equal(path, '/api/listing-inspect/status');
       assert.equal(body.task_id, 'listing-' + starts.length);
-      if (starts.length === failOnStatus) throw new Error('Listing response interrupted');
+      if (starts.length === failOnStatus) {
+        if (badStatus) return {status: 'unknown'};
+        throw new Error(statusError);
+      }
       finished++;
       if (finished === stopAfter) context.candidateBatch.stop = true;
       if (reviewOnlyResults || (fallBackDuringFirstRefresh && finished === 2)) {
@@ -167,6 +171,15 @@ test('a paused queue refreshes the accepted saves and retains the exact uncollec
   assert.match(result.status, /Inspection paused: Listing response interrupted/);
   await result.buttons[0].actions.click();
   assert.deepEqual(result.opened, ['job-1']);
+});
+
+test('incomplete status and unrelated errors leave the same listing task collectable', async () => {
+  for (const options of [{badStatus: true}, {statusError: 'The saved job was not found during collection'}]) {
+    const result = await exercise({count: 3, failOnStatus: 2, ...options});
+    assert.equal(result.starts.length, 2);
+    assert.deepEqual(result.checkpoints.at(-1), [1, 'listing', 'listing-2', null]);
+    assert.match(result.status, /Inspection paused:/);
+  }
 });
 
 test('stopping the queue refreshes its accepted saves once', async () => {
