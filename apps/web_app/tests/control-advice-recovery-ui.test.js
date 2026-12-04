@@ -34,8 +34,13 @@ function fixture(replies) {
       return typeof next === 'function' ? next(saved) : next;
     }
   });
-  const collect = vm.runInContext(`${source.slice(start, end)}\ncollectControlAdvice`, context);
-  return {saved, calls, collect: (review = session, visible = () => true, ended = () => {}) => collect(review, visible, ended)};
+  const {collect, focus} = vm.runInContext(
+    `${source.slice(start, end)}\n({collect: collectControlAdvice, focus: collectFocusedControlReview})`, context);
+  return {
+    saved, calls,
+    collect: (review = session, visible = () => true, ended = () => {}) => collect(review, visible, ended),
+    focus: (binding = focusedBinding, visible = () => true, ended = () => {}) => focus(binding, visible, ended)
+  };
 }
 
 const pendingCall = ['control-rank-pending', {}];
@@ -81,7 +86,7 @@ test('an unconfirmed pending lookup never admits a new ranking', async () => {
 });
 
 test('a focused review continues to use the exact ranking it came from', async () => {
-  const f = fixture([idle, {active: true, task_id: 'focused-task', rank_task_id: receipt.task, session_id: session}, complete]);
+  const f = fixture([idle, {active: true, task_id: 'focused-task', rank_task_id: receipt.task, session_id: session, control_index: 0, choice: false}, complete]);
   const result = await f.collect();
   assert.equal(result.receipt.task, receipt.task);
   assert.equal(result.receipt.session, session);
@@ -125,4 +130,75 @@ test('a bound terminal failure is collected after reporting a stopped session', 
   assert.equal(ended, 1);
   assert.equal(f.saved.has(key), false);
   assert.deepEqual(f.calls, [statusCall, statusCall]);
+});
+
+const focusedKey = 'waypoint-control-vision';
+const focusedBinding = {session, rank: receipt.task, index: 0};
+const focusedReceipt = {task: 'visual-task', ...focusedBinding};
+const focusedOwner = {active: true, task_id: focusedReceipt.task, session_id: session,
+  rank_task_id: focusedBinding.rank, control_index: 0, choice: false};
+const focusedComplete = {status: 'complete', session_id: session, rank_task_id: focusedBinding.rank,
+  control_index: 0, choice: false, comparison: 'label_observed', buttons: ['Next'], screenshot: 'fixture-png'};
+const focusedStart = ['control-vision-start', {task_id: focusedBinding.rank, index: 0}];
+const focusedStatus = ['control-vision-status', {task_id: focusedReceipt.task}];
+
+test('a focused check recovers uncertain admission with the same rank and control', async () => {
+  for (const ack of [null, Error('Interrupted transport')]) {
+    const f = fixture([idle, ack, focusedOwner, saved => {
+      assert.deepEqual(JSON.parse(saved.get(focusedKey)), focusedReceipt);
+      return focusedComplete;
+    }]);
+    assert.equal(await f.focus(), focusedComplete);
+    assert.deepEqual(f.calls, [visionCall, focusedStart, visionCall, focusedStatus]);
+    assert.equal(f.saved.has(focusedKey), false);
+  }
+});
+
+test('focused status rejects mismatched or malformed results and keeps the same receipt', async () => {
+  for (const reply of [null, {...focusedComplete, session_id: 'other-review'},
+    {...focusedComplete, rank_task_id: 'another-rank'}, {...focusedComplete, control_index: 1},
+    {...focusedComplete, choice: true}, {...focusedComplete, buttons: null},
+    {...focusedComplete, comparison: 'unknown'}, {...focusedComplete, screenshot: ''}]) {
+    const f = fixture([reply, focusedComplete]);
+    f.saved.set(focusedKey, JSON.stringify(focusedReceipt));
+    await assert.rejects(f.focus(), /did not match|incomplete/);
+    assert.deepEqual(JSON.parse(f.saved.get(focusedKey)), focusedReceipt);
+    assert.equal(await f.focus(), focusedComplete);
+    assert.deepEqual(f.calls, [focusedStatus, focusedStatus]);
+    assert.equal(f.saved.has(focusedKey), false);
+  }
+});
+
+test('form choice ownership cannot become a focused control or its rank', async () => {
+  const choice = {...focusedOwner, rank_task_id: 'custom-choice', choice: true};
+  const f = fixture([choice]);
+  await assert.rejects(f.focus(), /Another form choice check/);
+  assert.deepEqual(f.calls, [visionCall]);
+  assert.equal(f.saved.has(focusedKey), false);
+
+  const g = fixture([idle, choice]);
+  await assert.rejects(g.collect(), /Another form choice check/);
+  assert.deepEqual(g.calls, [pendingCall, visionCall]);
+  assert.equal(g.saved.has(key), false);
+});
+
+test('leaving during collection keeps the exact focused receipt for the same control', async () => {
+  let visible = true;
+  const f = fixture([idle, {task_id: focusedReceipt.task},
+    () => { visible = false; return focusedComplete; }, focusedComplete]);
+  assert.equal(await f.focus(focusedBinding, () => visible), null);
+  assert.deepEqual(JSON.parse(f.saved.get(focusedKey)), focusedReceipt);
+  await assert.rejects(f.focus({...focusedBinding, index: 2}), /Another control/);
+  assert.equal(await f.focus(), focusedComplete);
+  assert.deepEqual(f.calls, [visionCall, focusedStart, focusedStatus, focusedStatus]);
+});
+
+test('a bound terminal failure retires only its focused receipt', async () => {
+  const failed = {status: 'failed', session_id: session, error: 'The review session ended'};
+  const f = fixture([{status: 'running', session_id: session, session_unavailable: true}, failed]);
+  f.saved.set(focusedKey, JSON.stringify(focusedReceipt));
+  let ended = 0;
+  await assert.rejects(f.focus(focusedBinding, () => true, () => { ended++; }), /session ended/);
+  assert.equal(ended, 1);
+  assert.equal(f.saved.has(focusedKey), false);
 });

@@ -8115,6 +8115,7 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
    panel.append(formLinkSuggestions(otherLinks, result.session_id, job.id));
  }
  const controlsBox=element('details','','application-link'),controlsButton=element('button','Suggest navigation or overlay controls with local AI'),controlsStatus=element('div','','review-label');controlsButton.type='button';const controlsFocus=element('div','','answer-draft');controlsBox.append(element('summary','Navigation and overlays'),element('p','Suggestions are advisory. Each pass selects up to five controls; obscured pages may have two passes. Other controls may be missed. Choose any cookie preference yourself. Locating a control scrolls the site but does not click it. Scrolling can change the page; a label does not prove what a button does. Hidden content, frames and controls beyond the inspection limit may be missed.','footnote'),controlsButton,controlsStatus,controlsFocus);panel.append(controlsBox);
+ controlsFocus.setAttribute('aria-live', 'polite');
  const controlAdviceLabel = controlsButton.textContent;
  controlsButton.addEventListener('click',async()=>{
    controlsButton.disabled = true;
@@ -8125,7 +8126,48 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
        () => controlsStatus.replaceChildren(element('p', 'The review session ended. Waiting for the local control advice to finish.')));
      if (!collected) return;
      const {receipt: pending, advice} = collected;
-     controlsStatus.replaceChildren(element('p',advice.indices.length?'Suggestions are advisory; inspect the site before acting.':'No navigation or overlay controls suggested; inspect the site manually.'));if(advice.controls.incomplete)controlsStatus.append(element('p','The control inventory was incomplete.','review-label'));if(advice.navigation_incomplete===true)controlsStatus.append(element('p','The additional navigation checks could not finish. These suggestions are incomplete; inspect the page manually.','review-label'));if(advice.response_at_limit===true)controlsStatus.append(element('p','The model returned its maximum number of suggestions. Other controls may be relevant; inspect the page manually.','review-label'));if(advice.omitted_submission_labels===true)controlsStatus.append(element('p','A model suggestion had an explicit submission label and was omitted. Other suggestions are still unverified; inspect the page manually.','review-label'));const nominated=new Set(advice.indices),labels=advice.controls.controls.map(control=>String(control.label || '').trim().toLowerCase());for(const [index,control] of advice.controls.controls.entries()){const row=element('div','','web-candidate'),locate=element('button','Locate on page'),inspect=element('button','Inspect control visually');locate.type=inspect.type='button';row.append(element('p',`${nominated.has(index)?'Suggested · ':''}${control.label}${control.disabled?' · disabled':''}${labels.filter(label=>label===labels[index]).length>1?' · label repeated':''}`),locate,inspect);inspect.addEventListener('click',async()=>{if(fillInProgress||controlsButton.disabled||visualButton.disabled)return;inspect.disabled=controlsButton.disabled=visualButton.disabled=true;if(fillButton)fillButton.disabled=true;controlsFocus.replaceChildren(element('p','Inspecting the captured control area locally…'));try{let task;try{task=JSON.parse(sessionStorage.getItem('waypoint-control-vision')||'null');}catch(_){}if(!task||task.rank===undefined||task.index===undefined){const active=await api('/api/form/control-vision-pending',{});task=active.active?{task:active.task_id,session:active.session_id,rank:active.rank_task_id,index:active.control_index}:null;}if(task&&(task.session!==result.session_id||task.rank!==pending.task||task.index!==index))throw new Error('Another control has a visual review pending; return to that control');if(!task){const started=await api('/api/form/control-vision-start',{task_id:pending.task,index});task={task:started.task_id,session:result.session_id,rank:pending.task,index};}sessionStorage.setItem('waypoint-control-vision',JSON.stringify(task));let outcome;do{await new Promise(resolve=>setTimeout(resolve,1000));if(!controlsFocus.isConnected)return;outcome=await api('/api/form/control-vision-status',{task_id:task.task});}while(outcome.status==='running');sessionStorage.removeItem('waypoint-control-vision');if(outcome.status!=='complete')throw new Error(outcome.error||'Visual review failed');if(outcome.session_id!==result.session_id||outcome.rank_task_id!==pending.task||outcome.control_index!==index)throw new Error('Visual review does not match this control; inspect again');const messages={label_observed:'The model transcribed the same label. This does not establish which control it is or what it does.',ambiguous:'The label is repeated or ambiguous; inspect the control manually.',not_observed:'The model did not transcribe the expected label; inspect the control manually.',stale:'The page or capture changed; inspect again.'};const capture=document.createElement('img');capture.alt='Control area sent to the local vision model';capture.className='form-screenshot';capture.src=`data:image/png;base64,${outcome.screenshot}`;controlsFocus.replaceChildren(element('p',messages[outcome.comparison]||'The result is uncertain; inspect manually.','review-label'),element('p',`Model transcription: ${(outcome.buttons||[]).join(' · ')||'(no button text)'}`),element('p','The model can make mistakes. Check the live page; no control was clicked.','footnote'),capture);if(outcome.capture_saved===false||outcome.result_saved===false)controlsFocus.append(element('p','The capture or result was not saved to an application record.','review-label'));if(outcome.comparison!=='label_observed')await refresh().catch(()=>{});}catch(error){if(/not found|session expired|session ended/i.test(error.message))sessionStorage.removeItem('waypoint-control-vision');controlsFocus.replaceChildren(element('p',`${error.message}. Inspect the live page manually.`,'review-label'));await refresh().catch(()=>{});}finally{inspect.disabled=controlsButton.disabled=visualButton.disabled=false;if(fillButton&&!fillCompleted)fillButton.disabled=false;}});locate.addEventListener('click',async()=>{if(fillInProgress || controlsButton.disabled || visualButton.disabled)return;locate.disabled=controlsButton.disabled=visualButton.disabled=true;if(fillButton)fillButton.disabled=true;controlsFocus.replaceChildren(element('p','Locating control; this scrolls the page…'));visualPanel.replaceChildren(element('p','Locating a control may scroll the page; earlier visual review is no longer current.','review-label'));try{const focused=await api('/api/form/control-focus',{task_id:pending.task,index});const image=document.createElement('img');image.alt=`Page after scrolling toward ${control.label}`;image.className='form-screenshot';image.src=`data:image/png;base64,${focused.screenshot}`;controlsFocus.replaceChildren(element('p',focused.page_unchanged?'The browser scrolled toward this control. No click was made; check the live page and the button’s effect before acting.':'The page changed during location. Inspect it manually; earlier advice is no longer current.','review-label'),image);visualPanel.replaceChildren(element('p','The page was scrolled; earlier visual review is no longer current.','review-label'));if(focused.record_saved===false)controlsFocus.append(element('p','The capture was not saved to an application record.','review-label'));if(focused.failed_fields?.length || focused.unverified_count || focused.failed_attachments || focused.unverified_attachments || focused.page_unchanged!==true){controlsFocus.append(element('p',`${focused.verified_count} filled fields checked; ${focused.unverified_count} not checked, ${focused.failed_fields?.length || 0} need review, ${focused.failed_attachments || 0} attachments unconfirmed, ${focused.unverified_attachments || 0} not checked.`,'review-label'));if(Array.isArray(focused.failed_details))for(const detail of focused.failed_details)controlsFocus.append(element('p',detail,'review-label'));await refresh().catch(()=>{});}}catch(error){controlsFocus.replaceChildren(element('p',`${error.message}. Inspect the live page manually.`, 'review-label'));await refresh().catch(()=>{});}finally{locate.disabled=controlsButton.disabled=visualButton.disabled=false;if(fillButton && !fillCompleted)fillButton.disabled=false;}});controlsStatus.append(row);}
+     controlsStatus.replaceChildren(element('p',advice.indices.length?'Suggestions are advisory; inspect the site before acting.':'No navigation or overlay controls suggested; inspect the site manually.'));if(advice.controls.incomplete)controlsStatus.append(element('p','The control inventory was incomplete.','review-label'));if(advice.navigation_incomplete===true)controlsStatus.append(element('p','The additional navigation checks could not finish. These suggestions are incomplete; inspect the page manually.','review-label'));if(advice.response_at_limit===true)controlsStatus.append(element('p','The model returned its maximum number of suggestions. Other controls may be relevant; inspect the page manually.','review-label'));if(advice.omitted_submission_labels===true)controlsStatus.append(element('p','A model suggestion had an explicit submission label and was omitted. Other suggestions are still unverified; inspect the page manually.','review-label'));const nominated=new Set(advice.indices),labels=advice.controls.controls.map(control=>String(control.label || '').trim().toLowerCase());for(const [index,control] of advice.controls.controls.entries()){const row=element('div','','web-candidate'),locate=element('button','Locate on page'),inspect=element('button','Inspect control visually');locate.type=inspect.type='button';row.append(element('p',`${nominated.has(index)?'Suggested · ':''}${control.label}${control.disabled?' · disabled':''}${labels.filter(label=>label===labels[index]).length>1?' · label repeated':''}`),locate,inspect);const focusedBinding = {session: result.session_id, rank: pending.task, index};
+     inspect.addEventListener('click', async () => {
+       if (fillInProgress || controlsButton.disabled || visualButton.disabled) return;
+       inspect.disabled = controlsButton.disabled = visualButton.disabled = true;
+       if (fillButton) fillButton.disabled = true;
+       controlsFocus.replaceChildren(element('p', 'Checking the captured control area locally…'));
+       try {
+         const outcome = await collectFocusedControlReview(focusedBinding,
+           () => controlsFocus.isConnected && activeReviewSession === focusedBinding.session,
+           () => controlsFocus.replaceChildren(element('p', 'The review session ended. Waiting for the control check to finish.')));
+         if (!outcome) return;
+         const messages = {
+           label_observed: 'The model transcribed the same label. Confirm the control and its effect on the live page.',
+           ambiguous: 'The label is repeated or ambiguous. Inspect the control manually.',
+           not_observed: 'The model did not transcribe the expected label. Inspect the control manually.',
+           stale: 'The page or capture changed. Inspect the current page again.'
+         };
+         const capture = document.createElement('img');
+         capture.alt = 'Control area sent to the local vision model';
+         capture.className = 'form-screenshot';
+         capture.src = `data:image/png;base64,${outcome.screenshot}`;
+         controlsFocus.replaceChildren(
+           element('p', messages[outcome.comparison], 'review-label'),
+           element('p', `Model transcription: ${outcome.buttons.join(' · ') || '(no button text)'}`),
+           element('p', 'Inspect the live page before acting on this observation.', 'footnote'), capture);
+         if (outcome.capture_saved === false || outcome.result_saved === false) {
+           controlsFocus.append(element('p', 'The capture or result was not saved to an application record.', 'review-label'));
+         }
+         if (outcome.comparison !== 'label_observed') await refresh().catch(() => {});
+       } catch (error) {
+         if (!controlsFocus.isConnected) return;
+         controlsFocus.replaceChildren(element('p', error.message, 'review-label'),
+           element('p', 'Inspect the live page manually.', 'footnote'));
+         await refresh().catch(() => {});
+       } finally {
+         inspect.disabled = controlsButton.disabled = visualButton.disabled = false;
+         inspect.textContent = sameFocusedControl(savedFocusedControlReview(), focusedBinding)
+           ? 'Retry control visual status' : 'Inspect control visually';
+         if (fillButton && !fillCompleted) fillButton.disabled = false;
+       }
+     });
+     locate.addEventListener('click',async()=>{if(fillInProgress || controlsButton.disabled || visualButton.disabled)return;locate.disabled=controlsButton.disabled=visualButton.disabled=true;if(fillButton)fillButton.disabled=true;controlsFocus.replaceChildren(element('p','Locating control; this scrolls the page…'));visualPanel.replaceChildren(element('p','Locating a control may scroll the page; earlier visual review is no longer current.','review-label'));try{const focused=await api('/api/form/control-focus',{task_id:pending.task,index});const image=document.createElement('img');image.alt=`Page after scrolling toward ${control.label}`;image.className='form-screenshot';image.src=`data:image/png;base64,${focused.screenshot}`;controlsFocus.replaceChildren(element('p',focused.page_unchanged?'The browser scrolled toward this control. No click was made; check the live page and the button’s effect before acting.':'The page changed during location. Inspect it manually; earlier advice is no longer current.','review-label'),image);visualPanel.replaceChildren(element('p','The page was scrolled; earlier visual review is no longer current.','review-label'));if(focused.record_saved===false)controlsFocus.append(element('p','The capture was not saved to an application record.','review-label'));if(focused.failed_fields?.length || focused.unverified_count || focused.failed_attachments || focused.unverified_attachments || focused.page_unchanged!==true){controlsFocus.append(element('p',`${focused.verified_count} filled fields checked; ${focused.unverified_count} not checked, ${focused.failed_fields?.length || 0} need review, ${focused.failed_attachments || 0} attachments unconfirmed, ${focused.unverified_attachments || 0} not checked.`,'review-label'));if(Array.isArray(focused.failed_details))for(const detail of focused.failed_details)controlsFocus.append(element('p',detail,'review-label'));await refresh().catch(()=>{});}}catch(error){controlsFocus.replaceChildren(element('p',`${error.message}. Inspect the live page manually.`, 'review-label'));await refresh().catch(()=>{});}finally{locate.disabled=controlsButton.disabled=visualButton.disabled=false;if(fillButton && !fillCompleted)fillButton.disabled=false;}});controlsStatus.append(row);}
    } catch (error) {
      if (!controlsStatus.isConnected) return;
      controlsStatus.replaceChildren(element('p', error.message, 'review-label'),
@@ -10186,16 +10228,11 @@ function clearControlAdvice(receipt) {
   if (saved?.task === receipt.task && saved.session === receipt.session) sessionStorage.removeItem(controlAdviceKey);
 }
 
-/**
- * Reads the existing control advice owner or the rank used by a focused review.
- * @param {string} route Pending endpoint for the applicable worker.
- * @param {string} taskField Response property holding the control rank task ID.
- * @returns {Promise<{task: string, session: string}|null>} The existing owner, or confirmed idle.
- */
-async function pendingControlAdvice(route, taskField) {
-  const owner = await api(route, {});
+/** @returns {Promise<{task: string, session: string}|null>} The active control advice owner, or confirmed idle. */
+async function pendingControlAdvice() {
+  const owner = await api('/api/form/control-rank-pending', {});
   if (owner?.active === false) return null;
-  const task = owner?.[taskField];
+  const task = owner?.task_id;
   const session = owner?.session_id;
   if (owner?.active !== true || typeof task !== 'string' || !task.trim()
     || typeof session !== 'string' || !session.trim()) {
@@ -10217,9 +10254,10 @@ async function collectControlAdvice(session, stillVisible, onEnded) {
   try {
     let receipt = savedControlAdvice();
     if (!receipt) {
-      receipt = await pendingControlAdvice('/api/form/control-rank-pending', 'task_id');
+      receipt = await pendingControlAdvice();
       if (!receipt) {
-        receipt = await pendingControlAdvice('/api/form/control-vision-pending', 'rank_task_id');
+        const focused = await pendingFocusedControlReview();
+        if (focused) receipt = {task: focused.rank, session: focused.session};
       }
       if (!stillVisible()) return null;
       if (!receipt) {
@@ -10231,7 +10269,7 @@ async function collectControlAdvice(session, stillVisible, onEnded) {
           receipt = {task: started.task_id, session};
         } catch (error) {
           if (error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408) throw error;
-          receipt = await pendingControlAdvice('/api/form/control-rank-pending', 'task_id');
+          receipt = await pendingControlAdvice();
           if (!receipt) throw error;
         }
       }
@@ -10275,6 +10313,128 @@ async function collectControlAdvice(session, stillVisible, onEnded) {
     return null;
   } finally {
     controlAdviceFollowing = false;
+  }
+}
+
+const focusedControlReviewKey = 'waypoint-control-vision';
+let focusedControlFollowing = false;
+
+/**
+ * Compares two focused control bindings.
+ * @param {{session: string, rank: string, index: number}|null} receipt Saved binding to check.
+ * @param {{session: string, rank: string, index: number}} binding Expected binding.
+ * @returns {boolean} Whether both identify the same review and ranked control.
+ */
+function sameFocusedControl(receipt, binding) {
+  return receipt?.session === binding.session && receipt.rank === binding.rank && receipt.index === binding.index;
+}
+
+/** @returns {{task: string, session: string, rank: string, index: number}|null} The saved focused control task. */
+function savedFocusedControlReview() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(focusedControlReviewKey) || 'null');
+    if ([saved?.task, saved?.session, saved?.rank].every(value => typeof value === 'string' && value.trim())
+      && Number.isSafeInteger(saved.index) && saved.index >= 0 && saved.index < 30) return saved;
+  } catch (_) {}
+  sessionStorage.removeItem(focusedControlReviewKey);
+  return null;
+}
+
+/**
+ * Removes the receipt only while it still refers to the exact task.
+ * @param {{task: string, session: string, rank: string, index: number}} receipt Expected task and control.
+ * @returns {void}
+ */
+function clearFocusedControlReview(receipt) {
+  const saved = savedFocusedControlReview();
+  if (saved?.task === receipt.task && sameFocusedControl(saved, receipt)) {
+    sessionStorage.removeItem(focusedControlReviewKey);
+  }
+}
+
+/** @returns {Promise<{task: string, session: string, rank: string, index: number}|null>} The pending focused control or confirmed idle. */
+async function pendingFocusedControlReview() {
+  const owner = await api('/api/form/control-vision-pending', {});
+  if (owner?.active === false) return null;
+  if (owner?.active === true && owner.choice === true) throw new Error('Another form choice check is pending.');
+  const {task_id: task, session_id: session, rank_task_id: rank, control_index: index} = owner || {};
+  if (owner?.active !== true || owner.choice !== false
+    || ![task, session, rank].every(value => typeof value === 'string' && value.trim())
+    || !Number.isSafeInteger(index) || index < 0 || index >= 30) {
+    throw new Error('The app could not confirm who owns the control check. Retry the status check.');
+  }
+  return {task, session, rank, index};
+}
+
+/**
+ * Collects visual advice for the selected control without repeating uncertain admission.
+ * @param {{session: string, rank: string, index: number}} binding Selected review, ranking and control.
+ * @param {() => boolean} stillVisible Whether the result still has a live destination.
+ * @param {() => void} onEnded Reports a review that ended while its worker stops.
+ * @returns {Promise<object|null>} Validated visual result or null if the view closes.
+ */
+async function collectFocusedControlReview(binding, stillVisible, onEnded) {
+  if (focusedControlFollowing) throw new Error('A control check is already being followed.');
+  focusedControlFollowing = true;
+  try {
+    let receipt = savedFocusedControlReview();
+    if (!receipt) receipt = await pendingFocusedControlReview();
+    if (!stillVisible()) return null;
+    if (!receipt) {
+      try {
+        const started = await api('/api/form/control-vision-start', {task_id: binding.rank, index: binding.index});
+        if (typeof started?.task_id !== 'string' || !started.task_id.trim()) {
+          throw new Error('The control check start reply was incomplete.');
+        }
+        receipt = {task: started.task_id, ...binding};
+      } catch (error) {
+        if (error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408) throw error;
+        receipt = await pendingFocusedControlReview();
+        if (!receipt) throw error;
+      }
+    }
+    if (!sameFocusedControl(receipt, binding)) {
+      throw new Error('Another control has a visual review pending. Return to that control.');
+    }
+    sessionStorage.setItem(focusedControlReviewKey, JSON.stringify(receipt));
+
+    while (stillVisible()) {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      if (!stillVisible()) return null;
+      let result;
+      try {
+        result = await api('/api/form/control-vision-status', {task_id: receipt.task});
+      } catch (error) {
+        if (error.httpStatus === 400 && error.message === 'Control visual review not found') {
+          clearFocusedControlReview(receipt);
+        }
+        throw error;
+      }
+      if (!stillVisible()) return null;
+      if (result?.session_id !== receipt.session) {
+        throw new Error('The control check did not match this review session.');
+      }
+      if (result.status === 'running') {
+        if (result.session_unavailable === true) onEnded();
+        continue;
+      }
+      if (result.status === 'failed' && typeof result.error === 'string' && result.error.trim()) {
+        clearFocusedControlReview(receipt);
+        throw new Error(result.error);
+      }
+      if (result.status !== 'complete' || result.choice !== false
+        || result.rank_task_id !== receipt.rank || result.control_index !== receipt.index
+        || !['label_observed', 'ambiguous', 'not_observed', 'stale'].includes(result.comparison)
+        || !Array.isArray(result.buttons) || result.buttons.some(label => typeof label !== 'string')
+        || typeof result.screenshot !== 'string' || !result.screenshot.trim()) {
+        throw new Error('The control check reply was incomplete or did not match this control.');
+      }
+      clearFocusedControlReview(receipt);
+      return result;
+    }
+    return null;
+  } finally {
+    focusedControlFollowing = false;
   }
 }
 
