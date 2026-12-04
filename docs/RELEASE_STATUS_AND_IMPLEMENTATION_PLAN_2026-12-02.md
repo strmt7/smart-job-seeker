@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU development checkpoint extends through `902ded0c`. The
+`acc24cee`. The CPU development checkpoint extends through `3d0759f5`. The
 Windows package upgrade and fresh CPU installation ran at `d26d7835`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/902ded0c87e0c445041d0e3e99065eb0fc28787a) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/3d0759f52d7f9c8c61204ff0abfc857f3ee54708) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `902ded0c` covers 285,058 physical lines across
-928 first-party source, test and configuration files. It maps 13,193
+The December source map for `3d0759f5` covers 285,349 physical lines across
+928 first-party source, test and configuration files. It maps 13,215
 function and callback spans. The route inventory includes 245 server
 addresses and 305 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -33,7 +33,7 @@ a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
 The latest CPU checkpoint passed 1,577 Rust workspace tests. The compiled
-layout run at `902ded0c` passed all 358 layout and zoom checks and all three
+layout run at `3d0759f5` passed all 358 layout and zoom checks and all three
 keyboard dividers. The app exited cleanly. The JavaScript suite passed 227
 cases and the Python 3.13 tools passed 180. The local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
@@ -662,8 +662,11 @@ the five PDFs, nine packet members and the same 14,346,385-byte unsent draft.
 Each closed three workspace listeners and removed its test installation,
 account and profile. The upgrade used the minimal bundle and the fresh
 installation used the CPU bundle. A single upgrade with the complete bundle
-remains an acceptance step.
+remains an acceptance step. The workflow at `0e7fa97e` now builds both CPU
+packages for that test and verifies the retained predecessor tools after
+uninstall. Its native run is queued.
 [Installed and upgrade evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-and-fresh-cpu-installation) · [Exact Windows job](https://github.com/strmt7/smart-job-seeker/actions/runs/47298011272/job/144922268584)
+[Combined CPU upgrade run](https://github.com/strmt7/smart-job-seeker/actions/runs/47306812591)
 
 Automatic PDF setup now verifies the bundled tools before downloading a
 private copy. The compiled Linux comparison checked exact interpreter reuse,
@@ -1112,10 +1115,15 @@ child's exit before completing shutdown.
    and passed the real two-conversion fixture. At `d1910c48`, collection
    reserves the workspace writer, checks the saved inputs, and saves one PDF
    in that reservation. Repeat the two-conversion fixture on the final
-   installed candidate. Hold a second writer during collection, verify that
-   the task retains its conversion and the library has no partial PDF, then
-   release the writer and verify one save and an identical replay receipt.
+   installed candidate. The owner fixture held a second writer during
+   collection, verified that the original conversion remained pending and
+   the library had no partial PDF, then observed one save and the exact
+   replay after release. At `3d0759f5` a lost start reply also recovers the
+   exact reviewed draft, while an explicit refusal shows no other role's
+   result. Qualify loss of the response across a process restart and resolve
+   the outcome from the saved exports and application records.
    [Draft startup review](architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot) · [Export collection contract](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-collection) · [Admission verification](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-admission-snapshot) · [Publication and retry](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Recheck verification](architecture/SOURCE_AUDIT_2026-11-21.md#recovering-a-pdf-text-recheck) · [Installed tool qualification](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-with-installed-tools) · [Windows package run](https://github.com/strmt7/smart-job-seeker/actions/runs/47226984119)
+   [Reviewed request recovery](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-pdf-export-request-identity)
 7. Six form inspection and review-session endpoints share one HTTP owner.
    A single workspace read captures the role, destination, profile and hints.
    Completion checks the exact saved revision in a new snapshot. The paired

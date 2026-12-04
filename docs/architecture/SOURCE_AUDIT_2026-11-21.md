@@ -2321,3 +2321,37 @@ browser calls. The dispatcher spans 4,112 lines in the tracked grammar.
 The response ledger SHA-256 was
 `717d4f25321878c78daf144e9765158d74180c7f3187308790d6a233b5bcba3b`.
 [HTTP owner](../../apps/web_app/src/listing_evidence_routes.rs) · [Saved evidence](../../apps/web_app/src/saved_listing_evidence.rs)
+
+### Reviewed PDF export request identity
+
+At `3d0759f5`, the draft editor retries a lost start response with the same
+request ID and reviewed text. The admission owner binds the ID to the saved
+role, template kind, exact reviewed text, context digest and optional draft
+ID. It recovers the active task or latest collected result for that exact
+request within the live app process. Collection still rechecks the context
+with the workspace writer and preserves the conversion for a retry if the
+database is occupied. Explicit refusals stay in the originating draft
+editor. The application history provides saved evidence after a restart.
+
+At 1,280 and 412 pixels, the earlier compiled UI displayed the result for
+the other role after its own start was refused. The revised app issued one
+request on an explicit refusal and made zero status reads for another role.
+It sent two identical starts after a lost response and polled the bound
+result once. Zero external browser requests were observed, and eight app
+listeners closed across both builds, including fixture setup. The separate
+24-response loopback comparison matched legacy statuses and bodies. Two
+more listeners closed. The real LibreOffice and PDF fixture replayed the
+same export admission before and after collection, retained the exact
+reviewed text and original template, and refused publication after a
+template change. The workspace passed 1,577 Rust tests and 227 JavaScript
+cases. The optimized Linux app passed 358 layout and zoom checks, including
+three keyboard dividers.
+
+The structural map includes 285,349 physical lines and 13,215 functions
+and callbacks across 928 first-party files. The route ledger remains 245
+server addresses and 305 explicit browser calls. Browser recovery,
+admission, writer retry and proof of original template bytes were traced
+through these owners. Next, inject a response loss across an app restart and
+use the saved document record to qualify recovery after the in-process
+receipt expires.
+[Reviewed export routes](../../apps/web_app/src/letter_export_routes.rs) · [Export owner and fixture](../../apps/web_app/src/letter_export.rs) · [Browser controller fixture](../../apps/web_app/tests/letter-export-recovery-ui.test.js) · [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
