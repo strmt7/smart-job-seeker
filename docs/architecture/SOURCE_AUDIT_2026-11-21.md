@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `4299a4bf` covers 935 first-party files, 291,509
-physical lines and 13,554 function and callback ranges. The parser reports
+The structural map at `8a5318d8` covers 935 first-party files, 291,621
+physical lines and 13,559 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
 server addresses, 303 explicit browser calls and 28 indirect or unknown
 sites. The computed form snapshot call still expands to the documented
@@ -197,8 +197,8 @@ route options. The map locates remaining semantic review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `93c8c7ec28896adf56dca94245f59d463a8b414da65d49b2b6415a4a4bf38dc0` |
-| HTTP method ledger | `1ab9ce3bf014fffe28ca4fab05ca2b93771ad74e0f840581857fec710a8c15e9` |
+| Structural map | `ee63ff2e42e0c389cabd476f697f56275af004b0ae6cb42ee17daedce75674f5` |
+| HTTP method ledger | `c54d668cdacd2e042cb1320cd55153294267dd62943248ce75f0b1c17391b8e7` |
 
 ### Native form geometry, readback and frame contracts
 
@@ -820,6 +820,21 @@ The follow-up contract pass at `4299a4bf` names the expected inputs,
 outputs and errors across the scorer's major stages. Ignoring
 docstrings, the Python syntax trees matched.
 [Summary publication evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-a-complete-qualification-summary)
+
+The panel launcher binds the selected manifest before allocation and
+checks the same digest across cases. Runtime staging checks the bytes
+it reads before decoding them and verifies the listed files against
+that manifest. Each completed staging step gives the case receipt its
+package identity. The regrader includes it alongside the source,
+executable and effective runtime evidence.
+[Package identity evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-one-runtime-package-through-qualification)
+
+The section-label budget check at `90ca7c18` tests the normal
+browser inspection entry point. It writes static HTML to a temporary
+file and opens its encoded file URL. This removes the test's loopback
+listener while retaining the twelve-field census, first ten resolved
+groups and repeatability checks.
+[Section-label fixture evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-the-static-section-label-fixture-locally)
 
 A hosted Windows regression exposed an alternate spelling of its temporary
 root in the new collection check. The runner now resolves the selected root

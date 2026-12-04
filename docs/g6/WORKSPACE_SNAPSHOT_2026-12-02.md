@@ -4240,6 +4240,13 @@ The coverage job passed 1,723 Rust workspace tests with 468 ignored
 and uploaded artifact 15891105169.
 [Earlier Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47421429307/job/145350676930) · [Passing Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47422716163/job/145355145585) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47422716043/job/145355194263)
 
+The optimized Windows build at `b7020ceb` passed 358 compiled layout
+and zoom checks. The encrypted restore recovered 14 files totaling
+36,082,312 bytes, including five PDFs. It verified nine packet files
+and the 14,346,385-byte draft. The tracker matched after restore and
+all three listeners closed. All five CI jobs passed.
+[Windows build and restore](https://github.com/strmt7/smart-job-seeker/actions/runs/47422716163/job/145355145716)
+
 The W3C button guidance documents Enter and Space for activation and
 disabled state for an unavailable action. The fixture used the native
 button and exercised Enter through the interrupted and confirmed replies.
@@ -4343,3 +4350,70 @@ identity regression.
 | Focused suite | `70ad88a0e0afe7eae4d9fede545bbd546f335eadf6a375a9a97ab0ecbead21c4` |
 | Tools suite | `d8cabaca761b7604aa144dc519b87fedd83cc250d838e692869f61135bf44852` |
 | Python file operations capture | `de93175a65670a60e22afecbb4f0e911fbb7c5f2b974e7216a56f721c43797a8` |
+
+## Keeping one runtime package through qualification
+
+4 December 2026 · R02
+
+The controller binds the SHA-256 of the selected package manifest at
+the start of a panel segment. It checks the manifest before allocating
+another case and verifies the exact bytes it reads for runtime staging.
+The receipt records the package identity after staging succeeds. The
+resume command checks any recorded identity against the selected
+package, and the grader compares the retained identities when it joins
+segments. Earlier receipts can still be read when they have no package
+digest.
+[Preparation launcher](../../tools/qualify_preparation_ui.py) · [Independent grader](../../tools/summarize_form_panel.py) · [Panel procedure](../FORM_EVALUATION.md#sequential-native-panel-runs)
+
+A controlled CPU fixture reverified all 102 frozen inputs. After the
+first simulated case, it replaced the selected package manifest. The
+earlier runner allocated and launched the second case. The updated
+runner stopped before allocation. It refused to resume with the
+replacement, resumed with the original package and preserved the
+first receipt byte for byte. The grader refused the mismatched pair
+and accounted for two matching receipts, 82 missing receipts and
+zero native scores. The verified release-intake report matched its
+previous bytes. The fixture started no model.
+
+The focused suite passed 74 tests. The Python 3.13 tools suite passed
+195 tests with 20 skipped, using an isolated volume for download
+fixtures. Inspect's evaluation set procedure separately documents
+continuation from earlier runs while retaining the planned sample
+selection.
+[Inspect evaluation sets](https://inspect.aisi.org.uk/eval-sets.html) · [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8a5318d8c8a6c3dd68b5916e38b31770e571e1e9)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Controlled panel replay | `2112773e5563b22c43442fdf2fecaea58bac4e3d00bb40eff3af9ef067645339` |
+| Focused suite | `3b40b081dc542ebf4758eaafe77d38a8c15f07423b7239fc70ed5dedae53349e` |
+| Tools suite | `d58666d3e03af35a7e67af6f0a080918583425b2844ce0a40bf95b084b18751e` |
+| Release intake report | `1af11badfd5346e021313a44d4c3fc44d7ec094f8d5e4925e0ec3114a7618eaf` |
+| Inspect reference capture | `57b4032e9e9ef76bab7a6a8a04ae58c00af6484b5773c946ab2751c2b21cf487` |
+
+## Opening the static section-label fixture locally
+
+4 December 2026 · R03
+
+The Windows browser job at `b7c5dc16` passed 144 cases, with one
+failure and four filtered out. The section-label budget test timed
+out waiting for the navigation reply before reaching its assertions.
+Windows coverage passed 1,723 tests with 468 ignored.
+[Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47425631809/job/145365273273) · [Windows coverage job](https://github.com/strmt7/smart-job-seeker/actions/runs/47425631923/job/145365274449)
+
+The test now opens its generated HTML from a temporary file.
+It still sees twelve fields, resolves the first ten groups, reports
+the last two for review and checks the same schema and notices across
+three rescans. The previous HTTP fixture passed once on pinned Chrome
+for Testing 156.0.8078.4. The file fixture passed four times on the
+same executable, and the adjacent ambiguous-label case also passed.
+The Cloud system browser blocked local file navigation, including
+in an existing file fixture. The cause of the earlier Windows timeout
+remains open.
+[Browser regression fixture](../../crates/waypoint_browser/tests/cdp_live.rs) · [Rust file URL API](https://docs.rs/url/latest/url/struct.Url.html#method.from_file_path) · [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/90ca7c1823c3e8ed043716659d8e5ae2e33f08fa)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Pinned Chromium HTTP trial | `a184b816c875e25b367df0369ad9f009ff9fbe2f50c01bb029500e9a1cb6b8cf` |
+| Pinned Chromium file trial | `361c6a292831b02603f861d1c012534e6722f417d2076f6e2f03a289b569a967` |
+| File fixture repeats | `9b400f0e787999c26107601f1eb480089b5617ccd08c6ebd70c563ecbb60b20f` |
+| Rust file URL reference capture | `9b9eaa000f6c70fb28b5be5095431cb091f687104d3550300f9803c4d7c77932` |

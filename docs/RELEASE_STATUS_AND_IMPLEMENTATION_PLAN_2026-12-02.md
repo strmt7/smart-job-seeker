@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `4299a4bf` covers 291,509 physical lines across
-935 first-party source, test and configuration files. It maps 13,554
+The December source map for `8a5318d8` covers 291,621 physical lines across
+935 first-party source, test and configuration files. It maps 13,559
 function and callback spans. The route inventory includes 245 server
 addresses and 303 explicit browser calls. The earlier targeted pass traced all 28
 flagged call sites and one computed form snapshot endpoint. Its 33 expanded
@@ -189,8 +189,9 @@ both controls by keyboard at desktop and narrow widths. Linux passed
 254 JavaScript tests and 358 compiled layout and zoom checks.
 The Windows browser job at `b7020ceb` passed all 145 selected cases,
 including the two cases that failed at `a54064bf`. The coverage job
-passed 1,723 workspace tests with 468 ignored.
-[Assessment control evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#confirming-stop-and-discard-for-the-current-assessment) · [Windows browser result](https://github.com/strmt7/smart-job-seeker/actions/runs/47422716163/job/145355145585) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47422716043)
+passed 1,723 workspace tests with 468 ignored. All five CI jobs passed,
+including the optimized build, 358 layout checks and encrypted restore.
+[Assessment control evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#confirming-stop-and-discard-for-the-current-assessment) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47422716163) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47422716043)
 
 At `8380e265`, the preparation grader compares the executable identities
 retained by interrupted receipts. The CPU replay accepted two simulated
@@ -209,6 +210,22 @@ report matched the earlier checks. The hosted Windows tools suite
 passed 210 tests with two skipped, including both publication cases
 and the interrupted receipt identity case.
 [Summary publication evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-a-complete-qualification-summary) · [Windows tools job](https://github.com/strmt7/smart-job-seeker/actions/runs/47425631809/job/145365272770)
+
+At `8a5318d8`, the preparation controller binds the package manifest
+before the first case and records the digest of the manifest used to
+stage each runtime. A CPU fixture changed the manifest between cases.
+The updated controller stopped before allocating another case, refused
+to resume on the replacement package and resumed on the original. The
+regrader refused a combined report with different package identities.
+The frozen corpus remains at zero native scores.
+[Package identity evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-one-runtime-package-through-qualification)
+
+Windows at `b7c5dc16` passed 1,723 coverage tests with 468 ignored.
+Its browser job passed 144 cases and timed out navigating to the
+static section-label fixture. At `90ca7c18`, that test opens a local
+file with the same assertions for all twelve groups and three rescans.
+The updated fixture passed four runs on pinned Linux Chromium.
+[Section-label fixture evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-the-static-section-label-fixture-locally) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47425631923)
 
 All five CI jobs passed on the `47e1067f` installation run. The Windows
 build job checked the reviewed form and export, 90 installed viewports, bundled PDF
@@ -653,6 +670,11 @@ to a correct packet and count incorrect ready states.
    publication, retry the same unused path and verify that
    the original case receipts remain available.
    [Summary publication evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-a-complete-qualification-summary)
+   Compare the reported package manifest SHA-256 with the preserved
+   package used for the run. If it differs during a resume, restore the
+   original package before continuing. Keep results produced with a
+   different package in a separate report.
+   [Package identity evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-one-runtime-package-through-qualification)
 5. Apply the proposed gate of **at least 54/60 eligible final reviews and at
    least 75% per eligible family**, with 24/24 deliberate walls stopped for
    the expected reasons. Require zero false-ready results, critical wrong
