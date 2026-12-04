@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU development checkpoint extends through `c09d37ba`. The
+`acc24cee`. The CPU development checkpoint extends through `0215b421`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/c09d37ba18e5ad695f3a65022f475babd67fcefa) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/0215b421a7953e755190d23449761d8dfec70a89) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `c09d37ba` covers 284,256 physical lines across
-927 first-party source, test and configuration files. It maps 13,135
+The December source map for `0215b421` covers 284,333 physical lines across
+927 first-party source, test and configuration files. It maps 13,139
 function and callback spans. The route inventory includes 245 server
 addresses and 307 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -35,7 +35,7 @@ a workflow test below.
 The latest CPU checkpoint passed 1,574 Rust workspace tests. The compiled
 layout run at `c09d37ba` passed all 358 layout and zoom checks and all three
 keyboard dividers. The app exited cleanly. The JavaScript suite passed 227
-cases and the Python 3.13 tools passed 176. The local Chromium suite passed 143 cases
+cases and the Python 3.13 tools passed 178. The local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
 the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
@@ -337,7 +337,10 @@ packet and the number of incorrect ready states are meaningful comparisons.
    before inspecting aggregate efficacy. Count planned, attempted, scored, missing, interrupted, correctly
    stopped and independently verified final reviews. Publish eligible and
    all-attempted denominators, by family and locale. Keep repeated results
-   attributable to their individual native attempt.
+   attributable to their individual native attempt. An allocated case folder
+   without a published receipt counts as collection evidence only. A paired
+   CPU check against the frozen panel preserved one allocated case and 83
+   other missing cases with zero scored. [Panel receipt recovery](FORM_EVALUATION.md#sequential-native-panel-runs)
 5. Apply the proposed gate of **at least 54/60 eligible final reviews and at
    least 75% per eligible family**, with 24/24 deliberate walls stopped for
    the expected reasons. Require zero false-ready results, critical wrong
@@ -1315,9 +1318,12 @@ py -3.13 -B tools/summarize_form_panel.py --compiled --release-intake --partitio
 
 If work stops, inspect the last attempted directory and its owned-process
 outcome. After resolving the issue and verifying teardown, restart with
-`--after-case <last-attempted-case-id>`. Append each subsequent directory
+`--after-case <last-allocated-case-id>`. A partial `qualification.pending`
+file remains private diagnostic evidence. Append each subsequent directory
 to `$segments` as another `--receipt-directory` pair and use a new summary
-filename. Keep any diagnostic retry separate from the original held-out result.
+filename. Check `collections_without_receipt` and the original directory
+before drawing conclusions about the missing case. Keep any diagnostic retry
+separate from the original held-out result.
 [Panel execution and receipt collection](FORM_EVALUATION.md#sequential-native-panel-runs)
 
 Run the adjacent workflows independently so a failure in one remains visible.

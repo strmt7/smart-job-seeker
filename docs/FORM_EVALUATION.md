@@ -457,9 +457,23 @@ Score any diagnostic rerun separately.
 Pass each printed segment directory to `summarize_form_panel.py` with
 `--receipt-directory`. Pass `--receipt` for an individually run case and use
 `--baseline-receipt-directory` for independently executed comparison segments.
-The scorer checks each receipt against its case, retains missing cases in the
-full partition and rejects duplicate cases or reused native evidence.
+The runner writes and flushes its receipt in the case directory before
+publishing `qualification.private.json`. If the process stops before that
+publication, keep the case directory and any `qualification.pending` file.
+The summary reports the allocated directory as `collection_without_receipt`.
+The `cases_with_collection_evidence` count includes these directories and
+cases with finalized receipts. Both the allocated case and any unstarted
+cases stay in the missing-receipt count and the planned denominator. Only a
+finalized receipt can establish a reported interruption reason, process
+exit or scored outcome.
+
+After confirming teardown, use the last allocated case directory to choose
+`--after-case`. Keep prior segments in the same summary. The scorer checks
+receipts against their case IDs and rejects duplicate collection evidence or
+reused native evidence. Use a separate diagnostic summary for a retry of the
+same case.
 [Evaluation log recovery and rescoring](https://inspect.aisi.org.uk/eval-logs.html) · [Evaluation sets](https://inspect.aisi.org.uk/eval-sets.html)
+[Python 3.13 publication semantics](https://docs.python.org/3.13/library/os.html#os.replace)
 
 With `--compiled --release-intake`, the summary also reports the proposed
 held-out thresholds under `form_outcome_gate`. It checks corpus composition,
