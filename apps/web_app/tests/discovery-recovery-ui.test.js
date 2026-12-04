@@ -3,7 +3,7 @@ const source=fs.readFileSync('apps/web_app/web/app.js','utf8');
 const start=source.indexOf('let discoveryFollowing=false;'),end=source.indexOf("document.querySelector('#discovery').addEventListener",start);
 assert.ok(start>=0 && end>start);
 const nodes=new Map(),storage=new Map(),messages=[];
-function node(id){if(!nodes.has(id))nodes.set(id,{textContent:'',hidden:false,children:[],replaceChildren(...items){this.children=items;},append(item){this.children.push(item);}});return nodes.get(id);}
+function node(id){if(!nodes.has(id))nodes.set(id,{textContent:'',hidden:false,children:[],attributes:new Map(),setAttribute(key,value){this.attributes.set(key,value);},removeAttribute(key){this.attributes.delete(key);},replaceChildren(...items){this.children=items;},append(item){this.children.push(item);}});return nodes.get(id);}
 const history=[{source:'greenhouse',board:'fixture',summary:'1 saved',coverage:{sources:[{state:'ok',results:1}]}},
  {source:'lever',board:'missing',summary:'1 degraded',coverage:{sources:[{state:'network_error',results:0}]}}];
 const completedText='Finished with 2 of 2 board reports. 1 board returned postings. 1 board could not be verified.';
@@ -206,5 +206,46 @@ const context={document:{querySelector:node},sessionStorage:{getItem:k=>storage.
   await vm.runInNewContext('startDiscovery',rolledOver)([]);
   assert.deepEqual(rolloverCalls,[['start',undefined],['pending',undefined],['status',expectedId]]);
  }
+
+ nodes.clear();
+ const stopCalls=[], stopNotices=[], statusReplies=new Map(), stopReplies=[];
+ const stopped={status:'complete',processed:0,total:1,cancelled:true,history:[]};
+ const stopping={...context,notify:text=>stopNotices.push(text),api:async(path,body)=>{
+  if(path.endsWith('/status'))return new Promise(resolve=>statusReplies.set(body.task_id,resolve));
+  assert.ok(path.endsWith('/cancel'));
+  stopCalls.push(body.task_id);
+  return new Promise(resolve=>stopReplies.push(resolve));
+ }};
+ vm.runInNewContext(source.slice(start,end),stopping);
+ const collectStop=vm.runInNewContext('followDiscovery',stopping);
+ const stopButton=node('#discovery-cancel');
+ const firstCollection=collectStop('first-stop');
+ const staleReply=stopButton.onclick();
+ await stopButton.onclick();
+ assert.deepEqual(stopCalls,['first-stop']);
+ assert.equal(stopButton.attributes.get('aria-disabled'),'true');
+ statusReplies.get('first-stop')(stopped);
+ await firstCollection;
+
+ const secondCollection=collectStop('second-stop');
+ stopReplies[0]({ok:true});
+ await staleReply;
+ assert.deepEqual(stopNotices,[]);
+ assert.equal(stopButton.attributes.has('aria-disabled'),false);
+ const failedStop=stopButton.onclick();
+ stopReplies[1]({});
+ await failedStop;
+ assert.deepEqual(stopNotices,['Board search stop receipt is incomplete']);
+ assert.equal(stopButton.attributes.has('aria-disabled'),false);
+ const retryStop=stopButton.onclick();
+ stopReplies[2]({ok:true});
+ await retryStop;
+ assert.deepEqual(stopCalls,['first-stop','second-stop','second-stop']);
+ assert.equal(stopNotices.at(-1),'Stopping after the current fetch');
+ assert.equal(stopButton.attributes.get('aria-disabled'),'true');
+ statusReplies.get('second-stop')(stopped);
+ await secondCollection;
+ assert.equal(stopButton.onclick,null);
+ assert.equal(stopButton.attributes.has('aria-disabled'),false);
  console.log('Board discovery recovery UI checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

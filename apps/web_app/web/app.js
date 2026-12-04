@@ -5976,7 +5976,29 @@ async function followDiscovery(id) {
  let refreshError = '';
  let refreshQueued = false;
  let refreshing = false;
+ let stopRequested = false;
 
+ /**
+  * Requests a stop for this task while its controls still own the board run.
+  * @returns {Promise<void>} Resolves after acknowledgement or restoring the retry.
+  */
+ async function requestStop() {
+  if (stopRequested) return;
+  stopRequested = true;
+  cancel.setAttribute('aria-disabled', 'true');
+  try {
+   const receipt = await api('/api/discover/cancel', {task_id: id});
+   if (receipt?.ok !== true) throw new Error('Board search stop receipt is incomplete');
+   if (cancel.onclick === requestStop) notify('Stopping after the current fetch');
+  } catch (error) {
+   if (cancel.onclick !== requestStop) return;
+   stopRequested = false;
+   cancel.removeAttribute('aria-disabled');
+   notify(error.message);
+  }
+ }
+
+ cancel.onclick = requestStop;
  function showProgress(text = progressText) {
   progressText = text;
   if (progressVersion === discoveryProgressVersion) progress.textContent = text + refreshError;
@@ -6031,6 +6053,8 @@ async function followDiscovery(id) {
  } finally {
   discoveryFollowing = false;
   cancel.hidden = true;
+  cancel.onclick = null;
+  cancel.removeAttribute('aria-disabled');
  }
 }
 /**
@@ -6385,7 +6409,6 @@ for (const selector of ['#jobicy-search input[name=keyword]', '#web-search input
 }
 document.querySelector('#jobicy-search').addEventListener('submit',event=>{event.preventDefault();const field=event.currentTarget.elements.keyword,keyword=field.value.trim();if([...keyword].length<3 || [...keyword].length>50){notify('Use a keyword of 3 to 50 characters');return;}startDiscovery([{source:'jobicy',board:keyword}],searchPlanBinding(field));});
 document.querySelector('#discovery-batch').addEventListener('submit',event=>{event.preventDefault();const lines=event.currentTarget.elements.boards.value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);const targets=lines.map(line=>{const parts=line.split(':');return {source:(parts[0] || '').trim().toLowerCase(),board:(parts[1] || '').trim(),valid:parts.length===2};});if(!targets.length || targets.length>10 || targets.some(item=>!item.valid || !['greenhouse','lever','lever-eu','ashby'].includes(item.source) || !/^[A-Za-z0-9_-]{1,100}$/.test(item.board))){notify('Use 1–10 lines like greenhouse:board, lever:board, lever-eu:board or ashby:board');return;}startDiscovery(targets.map(({source,board})=>({source,board})));});
-document.querySelector('#discovery-cancel').addEventListener('click',async()=>{try{await api('/api/discover/cancel',{task_id:sessionStorage.getItem('waypoint-discovery')});notify('Stopping after the current fetch');}catch(e){notify(e.message);}});
 document.querySelector('#discovery-resume').addEventListener('click',()=>{const id=sessionStorage.getItem('waypoint-discovery');if(id)followDiscovery(id);});
 recoverDiscovery().catch(error=>notify(`Could not recover board search: ${error.message}`));
 
