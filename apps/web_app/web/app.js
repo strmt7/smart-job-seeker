@@ -826,7 +826,122 @@ async function recoverFormRecapture() {
   box.append(output, retry);
   await recover();
 }
-function checkboxEvidenceControl(sessionId,field){const box=element('div','','answer-draft'),button=element('button','Review qualification evidence'),output=element('div');button.type='button';button.addEventListener('click',async()=>{button.disabled=true;output.replaceChildren(element('p','Checking reviewed qualifications locally…','footnote'));try{if(sessionStorage.getItem('waypoint-form-answer'))throw new Error('Finish or recover the pending answer first');const started=await api('/api/form/answer-start',{session_id:sessionId,selector:field.selector});sessionStorage.setItem('waypoint-form-answer',JSON.stringify({task:started.task_id,label:field.label}));let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/form/answer-status',{task_id:started.task_id});}while(result.status==='running');sessionStorage.removeItem('waypoint-form-answer');if(result.status!=='complete')throw new Error(result.error||'Evidence review failed');const answer=result.answer;output.replaceChildren(element('p',answer.text),element('p','Review the question and every cited qualification. This advice does not select or fill the checkbox.','review-label'));for(const source of Array.isArray(answer.sources)?answer.sources:[])output.append(element('p',`Source: ${source}`,'footnote'));showAnswerEvidence(output,answer);}catch(error){const message=error.message==='The model returned no answer; review this question manually'?'No explanation was returned. This does not establish that you lack the qualification; review the question and your evidence manually.':`Evidence review unavailable: ${error.message}`;output.replaceChildren(element('p',message,'review-label'));}finally{button.disabled=false;}});box.append(button,output);return box;}
+const formAnswerKey = 'waypoint-form-answer';
+let formAnswerFollowing = false;
+
+/** @returns {{task: string, label?: string, session?: string, selector?: string}|null} The tab's answer receipt, including older unbound receipts. */
+function savedFormAnswer() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(formAnswerKey) || 'null');
+    const hasId = value => typeof value === 'string' && value.trim();
+    if (hasId(saved?.task) && ((saved.session == null && saved.selector == null)
+        || (hasId(saved.session) && hasId(saved.selector)))) return saved;
+  } catch (_) {}
+  sessionStorage.removeItem(formAnswerKey);
+  return null;
+}
+
+/**
+ * Clears the receipt only if it still belongs to the answer being collected.
+ * @param {{task: string, session?: string, selector?: string}} receipt Expected answer task and field binding.
+ * @returns {void}
+ */
+function clearFormAnswer(receipt) {
+  const saved = savedFormAnswer();
+  if (saved?.task === receipt.task && saved.session === receipt.session && saved.selector === receipt.selector) {
+    sessionStorage.removeItem(formAnswerKey);
+  }
+}
+
+/**
+ * Collects a saved answer or starts one for the chosen live field.
+ * @param {string|null} [sessionId=null] Review selected for a new answer, if any.
+ * @param {{selector: string, label: string}|null} [field=null] Field selected in the live review.
+ * @param {() => boolean} [stillVisible] Whether a live destination still exists.
+ * @returns {Promise<{receipt: object, outcome: object}|null>} The exact answer, or null when collection yields.
+ */
+async function collectFormAnswer(sessionId = null, field = null, stillVisible = () => true) {
+  if (formAnswerFollowing) throw new Error('An answer is already being checked');
+  let receipt = savedFormAnswer();
+  if (!receipt && !field) return null;
+  if (receipt && field && (receipt.session !== sessionId || receipt.selector !== field.selector)) {
+    throw new Error('Finish or recover the pending answer first');
+  }
+  formAnswerFollowing = true;
+  try {
+    if (!receipt) {
+      const started = await api('/api/form/answer-start', {session_id: sessionId, selector: field.selector});
+      if (typeof started?.task_id !== 'string' || !started.task_id.trim()) {
+        throw new Error('The answer start reply was incomplete.');
+      }
+      receipt = {task: started.task_id, session: sessionId, selector: field.selector, label: field.label};
+      sessionStorage.setItem(formAnswerKey, JSON.stringify(receipt));
+    }
+
+    let outcome;
+    do {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      if (!stillVisible()) return null;
+      outcome = await api('/api/form/answer-status', {task_id: receipt.task});
+      if (!stillVisible()) return null;
+    } while (outcome?.status === 'running');
+
+    const matches = receipt.session == null
+      || (outcome?.session_id === receipt.session && outcome?.selector === receipt.selector);
+    if (outcome?.status === 'failed' && (matches || (!outcome.session_id && !outcome.selector))) {
+      clearFormAnswer(receipt);
+      throw new Error(outcome.error || 'Draft failed');
+    }
+    const answer = outcome?.answer;
+    if (outcome?.status !== 'complete' || !matches || typeof answer?.text !== 'string' || !answer.text.trim()
+        || !Array.isArray(answer.sources) || answer.sources.some(item => typeof item !== 'string')) {
+      throw new Error('The answer status reply was incomplete or did not match this field.');
+    }
+    clearFormAnswer(receipt);
+    return {receipt, outcome};
+  } catch (error) {
+    if (receipt && error.message === 'Answer draft not found') clearFormAnswer(receipt);
+    throw error;
+  } finally {
+    formAnswerFollowing = false;
+  }
+}
+
+/**
+ * Creates an advisory action for a reviewed checkbox.
+ * @param {string} sessionId Current review session.
+ * @param {{selector: string, label: string}} field Checkbox descriptor.
+ * @returns {HTMLElement} The evidence action and its read-only output.
+ */
+function checkboxEvidenceControl(sessionId, field) {
+  const box = element('div', '', 'answer-draft');
+  const button = element('button', 'Review qualification evidence');
+  const output = element('div');
+  output.setAttribute('aria-live', 'polite');
+  button.type = 'button';
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    output.replaceChildren(element('p', 'Checking reviewed qualifications locally…', 'footnote'));
+    try {
+      const collected = await collectFormAnswer(sessionId, field);
+      if (!collected) return;
+      const answer = collected.outcome.answer;
+      output.replaceChildren(element('p', answer.text),
+        element('p', 'Review the question and every cited qualification. This advice does not select or fill the checkbox.', 'review-label'));
+      for (const source of answer.sources) output.append(element('p', `Source: ${source}`, 'footnote'));
+      showAnswerEvidence(output, answer);
+    } catch (error) {
+      const message = error.message === 'The model returned no answer; review this question manually'
+        ? 'No explanation was returned. This does not establish that you lack the qualification; review the question and your evidence manually.'
+        : `Evidence review unavailable: ${error.message}`;
+      output.replaceChildren(element('p', message, 'review-label'));
+    } finally {
+      button.disabled = false;
+    }
+  });
+  box.append(button, output);
+  return box;
+}
 function formFieldManualNotice(field,result){const browserHint=result.visible===false?' This browser is hidden; close this review and inspect again with a visible browser to enter it manually. Page changes may not be retained.':'';if(field.sensitive && Array.isArray(result.model_review_selectors) && result.model_review_selectors.includes(field.selector))return `${field.label}: This field needs additional review. Check and answer it in the browser if appropriate.${browserHint}`;if(field.sensitive)return `${field.label}: This field requires manual handling in the browser.${browserHint}`;return `${field.label}: ${field.required?`Needs an answer in the browser.${browserHint}`:'Not mapped'}`;}
 function formAllowsFill(result){return Array.isArray(result.manual_review) && !result.manual_review.includes('captcha present') && !result.manual_review.includes('ambiguous form controls need manual review') && !result.manual_review.includes('The application changed during inspection; this view is informational only. Inspect again before filling.');}
 function preselectFormSuggestion(selector,repeated){return !Array.isArray(repeated) || !repeated.includes(selector);}
@@ -8106,7 +8221,7 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
   await refresh().catch(()=>{});
  }
  visualButton.addEventListener('click',()=>inspectVisual());
- const selections=[],manualAnswers=[],replacementApprovals=new Map();function desiredSelection(selector){const suggested=selections.find(item=>item.box.value===selector && item.box.checked);if(suggested)return suggested.input.value;const manual=manualAnswers.find(item=>item.selector===selector);if(manual?.kind==='multi_select')return manual.input._selected.size?JSON.stringify(Array.from(manual.input._selected).sort()):'';return manual && typeof manual.input.value==='string' ? manual.input.value : ''; }for(const field of result.fields){const patternNotice=formPatternNotice(field);if(patternNotice)panel.append(element('p',patternNotice,'footnote'));const editorNotice=formEditorNotice(field);if(editorNotice)panel.append(element('p',editorNotice,'review-label'));if(Number.isInteger(field.min_length_utf16)||Number.isInteger(field.max_length_utf16))panel.append(element('p',`${field.label}: ${Number.isInteger(field.min_length_utf16)?`minimum ${field.min_length_utf16} for nonempty values`:''}${Number.isInteger(field.min_length_utf16)&&Number.isInteger(field.max_length_utf16)?'; ':''}${Number.isInteger(field.max_length_utf16)?`maximum ${field.max_length_utf16}`:''} UTF-16 code units. Emoji may use two units; review the full answer before filling.`,'footnote'));const mapping=result.suggestions.find(item=>item.field_selector===field.selector);if(mapping){const row=element('div','','field-selection'),label=element('label'),box=document.createElement('input'),choices=field.field_type && typeof field.field_type==='object'?(field.field_type.select?.options || field.field_type.radio?.options):null;box.type='checkbox';box.checked=preselectFormSuggestion(field.selector,result.repeated_label_selectors);box.value=field.selector;label.append(box,document.createTextNode(` Fill ${field.label}`));if(!box.checked)row.append(element('p','Repeated label: select or edit this answer only after checking which field it belongs to.','review-label'));let input;if(Array.isArray(choices)){input=document.createElement('select');for(const option of choices)input.append(new Option(option,option));}else{input=document.createElement(field.field_type==='text_area'?'textarea':'input');if(field.field_type==='email')input.type='email';if(isNumberField(field)){input.type='number';input.step='any';}if(['date','month','time'].includes(field.field_type))input.type=field.field_type;if(field.field_type==='date_time_local')input.type='datetime-local';input.maxLength=4000;}const originalValue=mapping.value.text ?? mapping.value.date ?? '';input.value=originalValue;input.setAttribute('aria-label',`Reviewed answer for ${field.label}`);input.addEventListener('input',()=>{box.checked=true;});selections.push({box,input,original:originalValue});row.append(label,input);attachFormLengthCounter(row,input,field);panel.append(row);const picker=profileValuePicker(context.profile,input,field,result.session_id);if(picker)panel.append(picker);}else {const multiOptions=field.field_type && typeof field.field_type==='object' ? field.field_type.multi_select?.options : null;const selectOptions=field.field_type && typeof field.field_type==='object' ? (field.field_type.select?.options || field.field_type.radio?.options) : null;const editable=!field.sensitive && ((isNumberField(field)||['text','email','text_area','date','month','time','date_time_local','checkbox'].includes(field.field_type)) || (Array.isArray(selectOptions) && selectOptions.length>0) || (Array.isArray(multiOptions) && multiOptions.length>0));if(editable){const isMulti=Array.isArray(multiOptions),label=isMulti?element('fieldset','','manual-answer multi-answer'):element('label',`${field.label}${field.required?' (required)':''}`,'manual-answer');if(isMulti)label.append(element('legend',`${field.label}${field.required?' (required)':''}`),element('p','Select all that apply. Filling replaces the current selection on the application page.','footnote'));let input;if(isMulti){input=element('div','','multi-options');input._selected=new Set();const list=element('div','','multi-choice-list'),count=element('p','','multi-choice-count'),summary=element('p','','multi-choice-count'),filter=document.createElement('input');const updateSummary=()=>{summary.textContent=input._selected.size?`Selected: ${Array.from(input._selected).join(', ')}`:'No choices selected';};filter.type='search';filter.placeholder='Filter choices';filter.setAttribute('aria-label',`Filter ${field.label} choices`);filter.hidden=multiOptions.length<=40;const paging=element('div','','multi-paging'),previous=element('button','Previous choices'),next=element('button','Next choices');previous.type=next.type='button';paging.append(previous,next);let offset=0;const renderChoices=()=>{const query=filter.value.trim().toLocaleLowerCase(),matching=multiOptions.filter(option=>option.toLocaleLowerCase().includes(query));if(offset>=matching.length)offset=Math.max(0,Math.floor((matching.length-1)/40)*40);previous.disabled=offset===0;next.disabled=offset+40>=matching.length;paging.hidden=matching.length<=40;const updateCount=()=>{count.textContent=`Showing ${matching.length?offset+1:0}–${Math.min(offset+40,matching.length)} of ${matching.length} choices · ${input._selected.size} selected`;};list.replaceChildren();for(const option of matching.slice(offset,offset+40)){const choice=element('label','','multi-choice'),box=document.createElement('input');box.type='checkbox';box.value=option;box.checked=input._selected.has(option);box.addEventListener('change',()=>{if(box.checked && input._selected.size>=100){box.checked=false;notify('Select at most 100 options for one field');}else if(box.checked)input._selected.add(option);else input._selected.delete(option);updateSummary();updateCount();});choice.append(box,document.createTextNode(` ${option}`));list.append(choice);}updateCount();};filter.addEventListener('input',()=>{offset=0;renderChoices();});previous.addEventListener('click',()=>{offset=Math.max(0,offset-40);renderChoices();});next.addEventListener('click',()=>{offset+=40;renderChoices();});input.append(filter,count,summary,list,paging);updateSummary();renderChoices();}else if(field.field_type==='checkbox'){input=document.createElement('select');input.append(new Option('Leave unchanged',''),new Option('Checked','true'),new Option('Unchecked','false'));}else if(Array.isArray(selectOptions)){input=document.createElement('select');input.append(new Option('Leave for manual review',''));for(const option of selectOptions)input.append(new Option(option,option));}else{input=document.createElement(field.field_type==='text_area'?'textarea':'input');if(field.field_type==='email')input.type='email';if(isNumberField(field)){input.type='number';input.step='any';}if(field.field_type==='date')input.type='date';if(field.field_type==='month')input.type='month';if(field.field_type==='time')input.type='time';if(field.field_type==='date_time_local')input.type='datetime-local';input.maxLength=4000;input.placeholder='Leave blank to handle manually';}input.setAttribute('aria-label',field.label);if((isNumberField(field)||['text','text_area'].includes(field.field_type)))input.addEventListener('input',()=>{delete input._draftId;});manualAnswers.push({selector:field.selector,input,kind:Array.isArray(multiOptions)?'multi_select':field.field_type});label.append(input);attachFormLengthCounter(label,input,field);attachNumberConstraints(label,field);panel.append(label);if(field.field_type==='checkbox' && !(result.model_review_selectors||[]).includes(field.selector))panel.append(checkboxEvidenceControl(result.session_id,field));const picker=profileValuePicker(context.profile,input,field,result.session_id);if(picker)panel.append(picker);if((isNumberField(field)||['text','text_area'].includes(field.field_type))){const suggest=element('button','Draft answer with local AI'),draft=element('div','','answer-draft');suggest.type='button';suggest.addEventListener('click',async()=>{suggest.disabled=true;draft.replaceChildren(element('p','Drafting locally…'));try{const started=await api('/api/form/answer-start',{session_id:result.session_id,selector:field.selector});sessionStorage.setItem('waypoint-form-answer',JSON.stringify({task:started.task_id,label:field.label}));let outcome;do{await new Promise(resolve=>setTimeout(resolve,1000));if(!draft.isConnected)return;outcome=await api('/api/form/answer-status',{task_id:started.task_id});}while(outcome.status==='running');sessionStorage.removeItem('waypoint-form-answer');if(outcome.status!=='complete')throw new Error(outcome.error || 'Draft failed');const answer=outcome.answer;draft.replaceChildren(element('p',answer.text),element('p','Review every claim; cited qualifications do not prove the answer is accurate.','footnote'));if(Number.isInteger(answer.length?.used_utf16)&&Number.isInteger(answer.length?.limit_utf16))draft.append(element('p',`Draft length: ${answer.length.used_utf16} of ${answer.length.limit_utf16} UTF-16 code units. Editing can change the length; review it before filling.`,'footnote'));for(const source of answer.sources)draft.append(element('p',`Source: ${source}`,'footnote'));showAnswerEvidence(draft,answer);const evidenceState=element('p','Evidence applies to the original generated text only.','footnote');evidenceState.setAttribute('aria-live','polite');draft.append(evidenceState);const use=element('button','Use this draft');use.type='button';use.addEventListener('click',()=>{useFormDraft(input,answer,started.task_id,outcome.provenance_available);bindDraftEvidence(input,evidenceState);});if(outcome.provenance_available!==true)draft.append(element('p','The draft can be used, but its sources cannot be linked to the application record in this session.','review-label'));draft.append(use);}catch(e){draft.replaceChildren(element('p',e.message,'review-label'));}finally{suggest.disabled=false;}});panel.append(suggest,draft);if(field.field_type==='text_area')panel.append(savedCoverLetterControl(job,input));}}else panel.append(element('p',formFieldManualNotice(field,result),field.sensitive?'review-label':''));}}
+ const selections=[],manualAnswers=[],replacementApprovals=new Map();function desiredSelection(selector){const suggested=selections.find(item=>item.box.value===selector && item.box.checked);if(suggested)return suggested.input.value;const manual=manualAnswers.find(item=>item.selector===selector);if(manual?.kind==='multi_select')return manual.input._selected.size?JSON.stringify(Array.from(manual.input._selected).sort()):'';return manual && typeof manual.input.value==='string' ? manual.input.value : ''; }for(const field of result.fields){const patternNotice=formPatternNotice(field);if(patternNotice)panel.append(element('p',patternNotice,'footnote'));const editorNotice=formEditorNotice(field);if(editorNotice)panel.append(element('p',editorNotice,'review-label'));if(Number.isInteger(field.min_length_utf16)||Number.isInteger(field.max_length_utf16))panel.append(element('p',`${field.label}: ${Number.isInteger(field.min_length_utf16)?`minimum ${field.min_length_utf16} for nonempty values`:''}${Number.isInteger(field.min_length_utf16)&&Number.isInteger(field.max_length_utf16)?'; ':''}${Number.isInteger(field.max_length_utf16)?`maximum ${field.max_length_utf16}`:''} UTF-16 code units. Emoji may use two units; review the full answer before filling.`,'footnote'));const mapping=result.suggestions.find(item=>item.field_selector===field.selector);if(mapping){const row=element('div','','field-selection'),label=element('label'),box=document.createElement('input'),choices=field.field_type && typeof field.field_type==='object'?(field.field_type.select?.options || field.field_type.radio?.options):null;box.type='checkbox';box.checked=preselectFormSuggestion(field.selector,result.repeated_label_selectors);box.value=field.selector;label.append(box,document.createTextNode(` Fill ${field.label}`));if(!box.checked)row.append(element('p','Repeated label: select or edit this answer only after checking which field it belongs to.','review-label'));let input;if(Array.isArray(choices)){input=document.createElement('select');for(const option of choices)input.append(new Option(option,option));}else{input=document.createElement(field.field_type==='text_area'?'textarea':'input');if(field.field_type==='email')input.type='email';if(isNumberField(field)){input.type='number';input.step='any';}if(['date','month','time'].includes(field.field_type))input.type=field.field_type;if(field.field_type==='date_time_local')input.type='datetime-local';input.maxLength=4000;}const originalValue=mapping.value.text ?? mapping.value.date ?? '';input.value=originalValue;input.setAttribute('aria-label',`Reviewed answer for ${field.label}`);input.addEventListener('input',()=>{box.checked=true;});selections.push({box,input,original:originalValue});row.append(label,input);attachFormLengthCounter(row,input,field);panel.append(row);const picker=profileValuePicker(context.profile,input,field,result.session_id);if(picker)panel.append(picker);}else {const multiOptions=field.field_type && typeof field.field_type==='object' ? field.field_type.multi_select?.options : null;const selectOptions=field.field_type && typeof field.field_type==='object' ? (field.field_type.select?.options || field.field_type.radio?.options) : null;const editable=!field.sensitive && ((isNumberField(field)||['text','email','text_area','date','month','time','date_time_local','checkbox'].includes(field.field_type)) || (Array.isArray(selectOptions) && selectOptions.length>0) || (Array.isArray(multiOptions) && multiOptions.length>0));if(editable){const isMulti=Array.isArray(multiOptions),label=isMulti?element('fieldset','','manual-answer multi-answer'):element('label',`${field.label}${field.required?' (required)':''}`,'manual-answer');if(isMulti)label.append(element('legend',`${field.label}${field.required?' (required)':''}`),element('p','Select all that apply. Filling replaces the current selection on the application page.','footnote'));let input;if(isMulti){input=element('div','','multi-options');input._selected=new Set();const list=element('div','','multi-choice-list'),count=element('p','','multi-choice-count'),summary=element('p','','multi-choice-count'),filter=document.createElement('input');const updateSummary=()=>{summary.textContent=input._selected.size?`Selected: ${Array.from(input._selected).join(', ')}`:'No choices selected';};filter.type='search';filter.placeholder='Filter choices';filter.setAttribute('aria-label',`Filter ${field.label} choices`);filter.hidden=multiOptions.length<=40;const paging=element('div','','multi-paging'),previous=element('button','Previous choices'),next=element('button','Next choices');previous.type=next.type='button';paging.append(previous,next);let offset=0;const renderChoices=()=>{const query=filter.value.trim().toLocaleLowerCase(),matching=multiOptions.filter(option=>option.toLocaleLowerCase().includes(query));if(offset>=matching.length)offset=Math.max(0,Math.floor((matching.length-1)/40)*40);previous.disabled=offset===0;next.disabled=offset+40>=matching.length;paging.hidden=matching.length<=40;const updateCount=()=>{count.textContent=`Showing ${matching.length?offset+1:0}–${Math.min(offset+40,matching.length)} of ${matching.length} choices · ${input._selected.size} selected`;};list.replaceChildren();for(const option of matching.slice(offset,offset+40)){const choice=element('label','','multi-choice'),box=document.createElement('input');box.type='checkbox';box.value=option;box.checked=input._selected.has(option);box.addEventListener('change',()=>{if(box.checked && input._selected.size>=100){box.checked=false;notify('Select at most 100 options for one field');}else if(box.checked)input._selected.add(option);else input._selected.delete(option);updateSummary();updateCount();});choice.append(box,document.createTextNode(` ${option}`));list.append(choice);}updateCount();};filter.addEventListener('input',()=>{offset=0;renderChoices();});previous.addEventListener('click',()=>{offset=Math.max(0,offset-40);renderChoices();});next.addEventListener('click',()=>{offset+=40;renderChoices();});input.append(filter,count,summary,list,paging);updateSummary();renderChoices();}else if(field.field_type==='checkbox'){input=document.createElement('select');input.append(new Option('Leave unchanged',''),new Option('Checked','true'),new Option('Unchecked','false'));}else if(Array.isArray(selectOptions)){input=document.createElement('select');input.append(new Option('Leave for manual review',''));for(const option of selectOptions)input.append(new Option(option,option));}else{input=document.createElement(field.field_type==='text_area'?'textarea':'input');if(field.field_type==='email')input.type='email';if(isNumberField(field)){input.type='number';input.step='any';}if(field.field_type==='date')input.type='date';if(field.field_type==='month')input.type='month';if(field.field_type==='time')input.type='time';if(field.field_type==='date_time_local')input.type='datetime-local';input.maxLength=4000;input.placeholder='Leave blank to handle manually';}input.setAttribute('aria-label',field.label);if((isNumberField(field)||['text','text_area'].includes(field.field_type)))input.addEventListener('input',()=>{delete input._draftId;});manualAnswers.push({selector:field.selector,input,kind:Array.isArray(multiOptions)?'multi_select':field.field_type});label.append(input);attachFormLengthCounter(label,input,field);attachNumberConstraints(label,field);panel.append(label);if(field.field_type==='checkbox' && !(result.model_review_selectors||[]).includes(field.selector))panel.append(checkboxEvidenceControl(result.session_id,field));const picker=profileValuePicker(context.profile,input,field,result.session_id);if(picker)panel.append(picker);if((isNumberField(field)||['text','text_area'].includes(field.field_type))){const suggest=element('button','Draft answer with local AI'),draft=element('div','','answer-draft');suggest.type='button';suggest.addEventListener('click',async()=>{suggest.disabled=true;draft.replaceChildren(element('p','Drafting locally…'));try{const collected=await collectFormAnswer(result.session_id,field,()=>draft.isConnected);if(!collected)return;const {receipt,outcome}=collected,answer=outcome.answer;draft.replaceChildren(element('p',answer.text),element('p','Review every claim; cited qualifications do not prove the answer is accurate.','footnote'));if(Number.isInteger(answer.length?.used_utf16)&&Number.isInteger(answer.length?.limit_utf16))draft.append(element('p',`Draft length: ${answer.length.used_utf16} of ${answer.length.limit_utf16} UTF-16 code units. Editing can change the length; review it before filling.`,'footnote'));for(const source of answer.sources)draft.append(element('p',`Source: ${source}`,'footnote'));showAnswerEvidence(draft,answer);const evidenceState=element('p','Evidence applies to the original generated text only.','footnote');evidenceState.setAttribute('aria-live','polite');draft.append(evidenceState);const use=element('button','Use this draft');use.type='button';use.addEventListener('click',()=>{useFormDraft(input,answer,receipt.task,outcome.provenance_available);bindDraftEvidence(input,evidenceState);});if(outcome.provenance_available!==true)draft.append(element('p','The draft can be used, but its sources cannot be linked to the application record in this session.','review-label'));draft.append(use);}catch(e){draft.replaceChildren(element('p',e.message,'review-label'));}finally{suggest.disabled=false;}});panel.append(suggest,draft);if(field.field_type==='text_area')panel.append(savedCoverLetterControl(job,input));}}else panel.append(element('p',formFieldManualNotice(field,result),field.sensitive?'review-label':''));}}
 
  const attachmentFields = result.fields.filter(field => field.field_type === 'file' && !field.sensitive);
  if (attachmentFields.length) {
@@ -9974,7 +10089,40 @@ async function restorePendingReviewWork() {
 }
 void restorePendingReviewWork();
 
-async function recoverFormAnswer(){let pending;try{pending=JSON.parse(sessionStorage.getItem('waypoint-form-answer')||'null');}catch(_){sessionStorage.removeItem('waypoint-form-answer');return;}if(!pending || typeof pending.task!=='string')return;setWorkspaceView('applications');const panel=document.createElement('div');panel.setAttribute('aria-live','polite');panel.append(element('p','Recovering the pending answer draft…'));document.querySelector('#session-recovery').before(panel);try{let outcome;do{await new Promise(resolve=>setTimeout(resolve,1000));outcome=await api('/api/form/answer-status',{task_id:pending.task});}while(outcome.status==='running');sessionStorage.removeItem('waypoint-form-answer');if(outcome.status!=='complete')throw new Error(outcome.error || 'Draft failed');panel.replaceChildren(element('h3',`Recovered answer: ${pending.label || 'Application question'}`),element('p',outcome.answer.text),element('p','Review this draft and its sources. Inspect the current page again before using it; it has not been filled.','footnote'));for(const source of outcome.answer.sources)panel.append(element('p',`Source: ${source}`,'footnote'));showAnswerEvidence(panel,outcome.answer);}catch(error){if(error.message==='Answer draft not found')sessionStorage.removeItem('waypoint-form-answer');panel.replaceChildren(element('p',`Could not recover answer: ${error.message}`,'review-label'));}}
+/** @returns {Promise<void>} Restores a saved answer for reference and offers a status retry. */
+async function recoverFormAnswer() {
+  if (!savedFormAnswer()) return;
+  setWorkspaceView('applications');
+  const panel = element('div');
+  panel.setAttribute('aria-live', 'polite');
+  document.querySelector('#session-recovery').before(panel);
+
+  const recover = async () => {
+    panel.replaceChildren(element('p', 'Recovering the pending answer draft…'));
+    try {
+      const collected = await collectFormAnswer();
+      if (!collected) {
+        panel.replaceChildren(element('p', 'No answer draft is available to recover.', 'review-label'));
+        return;
+      }
+      const {receipt, outcome} = collected;
+      panel.replaceChildren(element('h3', `Recovered answer: ${receipt.label || 'Application question'}`),
+        element('p', outcome.answer.text),
+        element('p', 'Review this draft and its sources. Inspect the current page again before using it; it has not been filled.', 'footnote'));
+      for (const source of outcome.answer.sources) panel.append(element('p', `Source: ${source}`, 'footnote'));
+      showAnswerEvidence(panel,outcome.answer);
+    } catch (error) {
+      panel.replaceChildren(element('p', `Could not recover answer: ${error.message}`, 'review-label'));
+      if (!savedFormAnswer()) return;
+      const retry = element('button', 'Retry answer status');
+      retry.type = 'button';
+      retry.addEventListener('click', recover);
+      panel.append(retry);
+    }
+  };
+
+  await recover();
+}
 void recoverFormAnswer();
 void recoverFormRecapture();
 
