@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `ddda4a34`. The
+`acc24cee`. The CPU application checkpoint extends through `d1910c48`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/ddda4a34f30074ebd2cd6bc19a5d2552b59ad0ca) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/d1910c48cbf39ef3d7e0d03ccefe3925e01c243c) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `ddda4a34` covers 281,644 physical lines across
-925 first-party source, test and configuration files. It maps 12,992
+The December source map for `d1910c48` covers 281,680 physical lines across
+925 first-party source, test and configuration files. It maps 12,994
 function and callback spans. The route inventory includes 244 server
 addresses and 304 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -30,7 +30,7 @@ production form preview through fill and readback, and the browser's
 bounded section label collection. Continue with the remaining dispatcher
 arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-template-edit-admission-checkpoint)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint)
 
 The latest CPU checkpoint passed 1,565 Rust workspace tests and all 358
 compiled layout and zoom checks. The app exited cleanly and all three
@@ -41,7 +41,7 @@ the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
-project documents and 1,804 internal links. The historical review now points
+project documents and 1,810 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
@@ -938,9 +938,13 @@ child's exit before completing shutdown.
    90 viewport cases, an encrypted workspace restore, repair and uninstall.
    The later `f2de193f` checkpoint reads the role and draft context
    in one snapshot at admission. Its Linux comparison matched 24 responses
-   and passed the real two-conversion fixture. Repeat on the final native
-   candidate before closing the check.
-   [Draft startup review](architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot) · [Export collection contract](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-collection) · [Admission verification](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-admission-snapshot) · [Recheck verification](architecture/SOURCE_AUDIT_2026-11-21.md#recovering-a-pdf-text-recheck) · [Installed tool qualification](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-with-installed-tools) · [Windows package run](https://github.com/strmt7/smart-job-seeker/actions/runs/47226984119)
+   and passed the real two-conversion fixture. At `d1910c48`, collection
+   reserves the workspace writer, checks the saved inputs, and saves one PDF
+   in that reservation. Repeat the two-conversion fixture on the final
+   installed candidate. Hold a second writer during collection, verify that
+   the task retains its conversion and the library has no partial PDF, then
+   release the writer and verify one save and an identical replay receipt.
+   [Draft startup review](architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot) · [Export collection contract](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-collection) · [Admission verification](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-admission-snapshot) · [Publication and retry](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Recheck verification](architecture/SOURCE_AUDIT_2026-11-21.md#recovering-a-pdf-text-recheck) · [Installed tool qualification](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-with-installed-tools) · [Windows package run](https://github.com/strmt7/smart-job-seeker/actions/runs/47226984119)
 7. Six form inspection and review-session endpoints share one HTTP owner.
    A single workspace read captures the role, destination, profile and hints.
    Completion checks the exact saved revision in a new snapshot. The paired

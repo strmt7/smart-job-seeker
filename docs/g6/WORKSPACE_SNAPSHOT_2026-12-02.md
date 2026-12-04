@@ -991,6 +991,24 @@ and replayed the reviewed PDF and DOCX edit results. Eleven app listeners
 closed across these fixtures.
 [Edited file collection](../../apps/web_app/src/docx_edit_task.rs) · [SQLite writer reservation](https://www.sqlite.org/lang_transaction.html#deferred_immediate_and_exclusive_transactions)
 
+### Saving a reviewed export with its current context
+
+At `d1910c48`, collection checks the saved job, qualifications, profile
+and selected template in the same writer reservation that inserts the
+completed CV or letter PDF. The application record uses the captured
+template bytes after a successful commit. A writer conflict preserves
+the rendered result on the original export task.
+
+The focused test reserved a second writer during collection and confirmed
+that the task stayed pending with zero saved PDFs. When the reservation
+ended, the same task saved one PDF and replayed its receipt. The native
+Office fixture then passed two real conversions, verified the original
+draft evidence and edited text, rechecked selectable text in the PDF,
+and returned a replayable failure when the selected template changed.
+The compiled HTTP comparison matched 24 normal and validation responses.
+Both comparison listeners closed.
+[Export owner](../../apps/web_app/src/letter_export.rs) · [SQLite writer reservation](https://www.sqlite.org/lang_transaction.html#deferred_immediate_and_exclusive_transactions)
+
 ### Reopening the application review queue · 3 December 2026
 
 With 120,000 fictional jobs, the previous queue displayed all four saved

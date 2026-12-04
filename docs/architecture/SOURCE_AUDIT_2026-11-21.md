@@ -1594,6 +1594,19 @@ pairs and 304 explicit calls. The structural pass maps 281,644 physical
 lines and 12,992 function and callback nodes across 925 first-party files.
 [Document writer](../../crates/waypoint_store/src/lib.rs) · [Compiled collection](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-edited-files-with-the-current-template-and-job)
 
+### Reviewed export publication checkpoint
+
+At `d1910c48`, export collection reads the saved draft context and adds the
+converted PDF under one writer reservation. The template captured by that
+read supplies the application record. Writer contention leaves the converted
+result available on the same task, and a confirmed context mismatch is a
+terminal refusal. The paired app comparison matched 24 route responses.
+
+The source map covers 281,680 physical lines and 12,994 function and
+callback nodes across 925 first-party files. The inventory retains 244
+server addresses, 219 browser method and path pairs and 304 explicit calls.
+[Saved preview inputs](../../apps/web_app/src/draft_review.rs) · [Export collection evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#saving-a-reviewed-export-with-its-current-context)
+
 ### Form inspection and field projection
 
 At `7d3da01c`, the DevTools inspector delegates schema projection once it
