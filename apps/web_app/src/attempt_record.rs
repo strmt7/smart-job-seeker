@@ -407,6 +407,29 @@ pub fn matching_generated_evidence_for_attempt(
     matching_generated_evidence_in_index(ws, job, document_id, pdf, &index)
 }
 
+/// Reads the finalized archive whose attempt ID was assigned from `document_id`.
+/// Returns the exact reviewed evidence after verifying the stored PDF and archive.
+pub(crate) fn finalized_reviewed_export(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    document_id: &str,
+) -> Result<GeneratedEvidence, String> {
+    let (_, info) = attempt_directory_metadata(archive_root(ws)?, job, document_id)?;
+    if info["status"] != "manual_review" {
+        return Err("The reviewed export archive is still awaiting confirmation".into());
+    }
+    let pdf = ws
+        .document_content(document_id)
+        .map_err(|error| error.to_string())?
+        .ok_or("The saved PDF is unavailable")?;
+    let evidence =
+        matching_generated_evidence_for_attempt(ws, job, document_id, &pdf, document_id)?;
+    evidence
+        .found
+        .filter(|_| !evidence.incomplete)
+        .ok_or_else(|| "The reviewed export archive is incomplete".into())
+}
+
 pub(crate) struct GeneratedEvidenceIndex {
     attempts: Vec<String>,
     incomplete: bool,

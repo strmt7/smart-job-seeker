@@ -25,6 +25,8 @@ struct CompletedExport {
     outcome: Value,
 }
 static COMPLETED: Mutex<Option<CompletedExport>> = Mutex::new(None);
+const UNCONFIRMED_ARCHIVE: &str =
+    "Confirmation of the application record is unavailable. The PDF is saved.";
 
 struct RecheckTask {
     id: String,
@@ -319,11 +321,16 @@ fn publish_export(
             "status": "complete", "id": document_id, "name": name,
             "job_id": task.job_id, "kind": task.kind,
             "record_saved": false, "draft_provenance_saved": false,
-            "record_error": "Confirmation of the application record is unavailable. The PDF is saved.",
+            "record_error": UNCONFIRMED_ARCHIVE,
             "text_check": text_check,
         });
         if let Some(request_hash) = task.request_hash.as_deref() {
-            let bytes = serde_json::to_vec(&outcome).map_err(|error| error.to_string())?;
+            let mut receipt = outcome.clone();
+            receipt["archive_pending"] = json!({
+                "context_sha256": task.digest,
+                "reviewed_text_sha256": waypoint_domain::sha256_hex(task.reviewed_text.as_bytes()),
+            });
+            let bytes = serde_json::to_vec(&receipt).map_err(|error| error.to_string())?;
             ws.add_reviewed_export_receipt(
                 &task.id, request_hash, job_id, &document_id, task.draft_provenance.is_some(), &bytes,
             )?;
@@ -341,7 +348,7 @@ fn saved_export_outcome(ws: &Workspace, id: &str) -> Result<Value, String> {
         .reviewed_export_receipt(id)
         .map_err(|error| error.to_string())?
         .ok_or("Letter export not found")?;
-    let outcome: Value = serde_json::from_slice(&saved.outcome)
+    let mut outcome: Value = serde_json::from_slice(&saved.outcome)
         .map_err(|_| "The saved export receipt is unreadable")?;
     if outcome["status"] != "complete"
         || outcome["job_id"].as_str() != Some(saved.job_id.as_str())
@@ -349,7 +356,44 @@ fn saved_export_outcome(ws: &Workspace, id: &str) -> Result<Value, String> {
     {
         return Err("The saved export receipt does not match the published PDF".into());
     }
+    let pending = outcome
+        .as_object_mut()
+        .and_then(|object| object.remove("archive_pending"));
+    if let Some(pending) = pending {
+        let job = JobIdentityId::new(saved.job_id.as_str()).map_err(|error| error.to_string())?;
+        let confirmed =
+            crate::attempt_record::finalized_reviewed_export(ws, &job, &saved.document_id)
+                .is_ok_and(|archive| {
+                    pending["context_sha256"].as_str() == Some(archive.context_sha256.as_str())
+                        && outcome["kind"].as_str() == Some(archive.kind.as_str())
+                        && archive.evidence.is_some() == saved.provenance_available
+                        && archive.reviewed_text.as_deref().is_some_and(|text| {
+                            pending["reviewed_text_sha256"].as_str()
+                                == Some(waypoint_domain::sha256_hex(text).as_str())
+                        })
+                });
+        if confirmed {
+            outcome["record_saved"] = json!(true);
+            outcome["record_error"] = Value::Null;
+            outcome["draft_provenance_saved"] = json!(saved.provenance_available);
+            finish_receipt(ws, id, &saved.request_hash, &outcome);
+        }
+    }
     Ok(outcome)
+}
+
+fn finish_receipt(ws: &Workspace, id: &str, request_hash: &str, outcome: &Value) {
+    // The initial receipt already identifies the PDF. An archive confirmation
+    // failure must leave the published PDF replayable.
+    let updated = serde_json::to_vec(outcome)
+        .map_err(|error| error.to_string())
+        .and_then(|bytes| {
+            ws.finish_reviewed_export_receipt(id, request_hash, &bytes)
+                .map_err(|error| error.to_string())
+        });
+    if let Err(error) = updated {
+        eprintln!("Could not update the reviewed export receipt: {error}");
+    }
 }
 
 /// Returns the running state, cached outcome or saved receipt for export `id`.
@@ -384,6 +428,9 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
                         ws,
                         &job_id,
                         template.as_ref(),
+                        task.request_hash
+                            .as_ref()
+                            .map(|_| export.document_id.as_str()),
                         ExportRecord {
                             document_id: &export.document_id,
                             kind: &task.kind,
@@ -402,17 +449,7 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
                 outcome["draft_provenance_saved"] =
                     json!(record_saved && task.draft_provenance.is_some());
                 if let Some(request_hash) = task.request_hash.as_deref() {
-                    // The initial receipt already identifies the PDF. An archive
-                    // confirmation failure must leave the published PDF replayable.
-                    let updated = serde_json::to_vec(&outcome)
-                        .map_err(|error| error.to_string())
-                        .and_then(|bytes| {
-                            ws.finish_reviewed_export_receipt(id, request_hash, &bytes)
-                                .map_err(|error| error.to_string())
-                        });
-                    if let Err(error) = updated {
-                        eprintln!("Could not update the reviewed export receipt: {error}");
-                    }
+                    finish_receipt(ws, id, request_hash, &outcome);
                 }
                 outcome
             }
@@ -453,6 +490,7 @@ fn write_generated_record(
     ws: &Workspace,
     job_id: &JobIdentityId,
     template: Option<&crate::draft_review::ExportTemplate>,
+    archive_attempt_id: Option<&str>,
     export: ExportRecord<'_>,
 ) -> Result<(), String> {
     let ExportRecord {
@@ -464,13 +502,13 @@ fn write_generated_record(
         draft_provenance,
         text_check,
     } = export;
-    let mut record = crate::attempt_record::AttemptRecord::start(
-        ws,
-        job_id,
-        &crate::random_id()?,
-        crate::now(),
-    )?
-    .ok_or("Application record requires a disk workspace")?;
+    let attempt_id = match archive_attempt_id {
+        Some(attempt_id) => attempt_id.to_owned(),
+        None => crate::random_id()?,
+    };
+    let mut record =
+        crate::attempt_record::AttemptRecord::start(ws, job_id, &attempt_id, crate::now())?
+            .ok_or("Application record requires a disk workspace")?;
     let template_name = template
         .map(|template| record.material(&format!("original-{}", template.name), &template.bytes))
         .transpose()?;
@@ -526,7 +564,7 @@ fn record_generated(
     export: ExportRecord<'_>,
 ) -> Result<(), String> {
     let template = crate::draft_review::export_source(ws, job, export.kind)?.template?;
-    write_generated_record(ws, job, template.as_ref(), export)
+    write_generated_record(ws, job, template.as_ref(), None, export)
 }
 
 #[cfg(test)]
@@ -948,6 +986,50 @@ mod tests {
         );
         assert!(super::admission(&reopened, id, &"0".repeat(64)).is_err());
         assert_eq!(reopened.documents().unwrap().len(), 1);
+
+        // The archive may finish before the receipt's final database update.
+        super::write_generated_record(
+            &reopened,
+            &job,
+            None,
+            Some(&published.document_id),
+            super::ExportRecord {
+                document_id: &published.document_id,
+                kind: "cv",
+                text: &task.reviewed_text,
+                pdf,
+                context_digest: &task.digest,
+                draft_provenance: None,
+                text_check: &json!({"status":"unavailable"}),
+            },
+        )
+        .unwrap();
+        let archive =
+            crate::attempt_record::attempt_directory(&reopened, &job, &published.document_id)
+                .unwrap();
+        let metadata = archive.join("attempt.json");
+        let original = std::fs::read(&metadata).unwrap();
+        let mut partial: serde_json::Value = serde_json::from_slice(&original).unwrap();
+        partial["status"] = json!("preparation_in_progress");
+        std::fs::write(&metadata, serde_json::to_vec(&partial).unwrap()).unwrap();
+        assert_eq!(super::poll(id, &reopened).unwrap(), result);
+        std::fs::write(&metadata, original).unwrap();
+
+        let reconciled = super::poll(id, &reopened).unwrap();
+        assert_eq!(reconciled["record_saved"], true);
+        assert!(reconciled["record_error"].is_null());
+        let saved = reopened.reviewed_export_receipt(id).unwrap().unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&saved.outcome).unwrap(),
+            reconciled
+        );
+        assert_eq!(
+            crate::attempt_record::list(&reopened, &job).unwrap()["attempts"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
     }
     #[test]
     fn generated_record_includes_template_reviewed_text_and_pdf() {
@@ -989,6 +1071,7 @@ mod tests {
             &ws,
             &id,
             template.as_ref(),
+            None,
             super::ExportRecord {
                 document_id: "fictional-doc",
                 kind: "cv",
