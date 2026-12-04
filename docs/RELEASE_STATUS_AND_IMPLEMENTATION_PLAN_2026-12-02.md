@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `73f3fd03` covers 290,311 physical lines across
-935 first-party source, test and configuration files. It maps 13,468
+The December source map for `f82d9879` covers 290,433 physical lines across
+935 first-party source, test and configuration files. It maps 13,473
 function and callback spans. The route inventory includes 245 server
 addresses and 303 explicit browser calls. The earlier targeted pass traced all 28
 flagged call sites and one computed form snapshot endpoint. Its 33 expanded
@@ -126,6 +126,14 @@ dashboard response was held. It then combined the two queued refreshes
 into one read. Ranked pages completed the same run with zero full
 dashboard reads. Linux passed 245 JavaScript tests and 358 compiled layout
 and zoom checks. [Slow dashboard qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#delivering-board-reports-during-a-slow-dashboard-read)
+Windows at `a6166b7a` passed 145 browser cases and 1,722 coverage tests.
+[Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47403247545/job/145286999583) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47403247533)
+
+Through `f82d9879`, a second board submission during admission stays in
+the tab. An incomplete admission receipt triggers one lookup of the
+latest run. The tab collects its exact ID even if it had saved an earlier
+receipt. The earlier saved ID remains usable when the lookup fails.
+[Board admission and recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#admitting-and-recovering-one-board-run)
 
 All five CI jobs passed on the `47e1067f` installation run. The Windows
 build job checked the reviewed form and export, 90 installed viewports, bundled PDF
@@ -605,6 +613,13 @@ to a correct packet and count incorrect ready states.
    On the installed candidate, confirm both saved import records and one
    admission for the run, then reopen the checkpoint.
    [Board discovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#collecting-board-reports-when-the-dashboard-cannot-refresh)
+   Hold the start receipt and submit the same board from two entry points.
+   Count one start at the app owner. Supply an incomplete start receipt
+   with an earlier task in tab storage. Collect the latest exact task
+   whether it is active or already complete. Interrupt the lookup and
+   confirm recovery can still collect the saved task. Reopen the tab
+   during collection and verify that it tries the saved ID first.
+   [Board admission and recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#admitting-and-recovering-one-board-run)
 2. Trace one accepted result through board import, job identity, current
    listing evidence, route observation and saved-contact preview. Repeat
    after a source failure, interrupted import and restart. Inject a changed

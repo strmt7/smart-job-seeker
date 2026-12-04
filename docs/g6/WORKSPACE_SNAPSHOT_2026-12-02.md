@@ -3870,9 +3870,65 @@ checks passed. The focused board recovery test also passed with CRLF
 browser source.
 [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/73f3fd030bfe61ed0f73faf7a31996c621b1c912)
 
+Windows at `a6166b7a` passed 145 browser cases with four filtered out.
+Coverage passed 1,722 Rust tests across 28 test binaries with 468
+ignored. The runs retained the browser observations and coverage report.
+[Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47403247545/job/145286999583) · [Windows coverage job](https://github.com/strmt7/smart-job-seeker/actions/runs/47403247533/job/145286999180)
+
 | Evidence | SHA-256 |
 | --- | --- |
 | Optimized executable | `d612aeeafefef69b66cc15c29c1f4d90553d2c0fe4901481b57fb091df3a9547` |
 | Earlier browser receipt | `15bcca184ab709643464a109b8c2ec038b92cf260dc96f6ee5114c85b11e48` |
 | Candidate browser receipt | `c273b84d0f27eace233b176295ae49e1ff21e3c3a052739e670c2ee10c334865` |
 | Compiled layout matrix | `8e8c14ef9590961e4b03febb402ec9ff6be19f0c475db8a569c1207d9c154a68` |
+
+## Admitting and recovering one board run
+
+4 December 2026 · R07
+
+Start and recovery share a tab guard. An interrupted or incomplete start
+receipt causes a lookup of the latest run. A saved receipt remains available
+when the lookup fails, and ordinary reload still tries the saved ID first.
+Recovering the existing run avoids replaying the admission request. RFC 9110
+limits automatic retries of non-idempotent requests. Microsoft's
+asynchronous request guidance describes the ambiguity between a lost reply
+and a request that never reached the owner. Crawl4AI captured both pages
+with HTTP 200 on 4 December 2026.
+[Browser controller](../../apps/web_app/web/app.js) · [Board owner](../../apps/web_app/src/discovery_task.rs) · [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) · [Asynchronous request and status](https://learn.microsoft.com/en-us/azure/architecture/patterns/asynchronous-request-reply)
+
+With the initial admission reply held at 1280 pixels, the earlier build
+sent two start requests. The candidate sent one at 1280 and 412 pixels.
+With an empty receipt, the earlier build saved the invalid literal
+`undefined` and sent one status request without an ID. The candidate made
+one pending lookup and collected the exact task.
+
+A second paired replay supplied an older tab receipt. The intermediate
+build read the earlier board report in each trial. The final candidate
+collected the latest report for both an active run and a completed run.
+It displayed the earlier report when the pending lookup was unavailable.
+Every trial in this replay sent one start and one exact status request.
+The cases used fictional replies, with no provider fetches or model starts.
+
+The final binary also passed the delayed-dashboard replay. The regular view
+showed all three board reports before the first held reply and used two
+dashboard reads. Ranked mode showed all three reports with zero dashboard
+reads. All 12 final browser trials closed their app listeners. The seven
+existing Rust discovery-owner tests, all 245 JavaScript tests, the focused
+recovery test with CRLF browser source and 358 compiled layout checks passed.
+An independent loopback comparison matched 18 HTTP replies covering empty
+pending state, unknown IDs, invalid targets, stale plan bindings and
+unavailable saved listing boards. Both app listeners closed.
+[Admission checkpoint](https://github.com/strmt7/smart-job-seeker/commit/6003eb544d5570619748ec3c860a05ebdd24b364) · [Latest-run recovery checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f82d9879d04b47176221b74abceb56be6b473965) · [Recovery regression](../../apps/web_app/tests/discovery-recovery-ui.test.js)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized executable | `f92f859fdd5a51e230d8804c5ee41f59a41374661288c8b2dbefa10370022251` |
+| Admission baseline | `a5b6634f6e0e0928a41d6349cc2df1c41a41200c2a97465aa73cf29047f4b737` |
+| Admission replay | `0bd41d68425df0e20dd8780869b1877e81af78775c4dc0d4327265b9f35e7fd8` |
+| Recovery baseline | `1c7761602b0513b28bc618a1410fdef19adce00c35bcb8906d0fe96f459b23f7` |
+| Recovery replay | `7a7a1af725a98ec40564d4d07409d05b29c75084509b9d801553fa12c9a5c070` |
+| Delayed dashboard replay | `a85a67eab770401c7917b987286bf1658d28d70510ba9d06be404d02ee3a244d` |
+| Compiled layout matrix | `6b65daa54919a434b6865484a7a46bff65e1f0222a3729ea488f71e6230beb77` |
+| Compiled board HTTP replies | `a2c091fc3e8d741d08592991b1deeabc56c4e2c6497c595d528a85415bc71005` |
+| RFC 9110 capture | `16569591fad0219336caf641c7e44547954232bff805e24c678636679ae9c003` |
+| Asynchronous request guidance capture | `c0fab3b60b5ff832400b3d7d4f2321fe90b3e75f6247bee663077b7d1129ab74` |
