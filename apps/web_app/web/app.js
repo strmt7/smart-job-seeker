@@ -3854,7 +3854,7 @@ async function followLetterExport(task, job) {
   let result;
   do {
     await new Promise(resolve => setTimeout(resolve, 1000));
-    result = await api('/api/letter/export-status', {task_id: task});
+    result = await api('/api/letter/export-status', {task_id: task, ...(job ? {job_id: job} : {})});
   } while (result.status === 'running');
   forgetLetterExport(task);
   if (result.status !== 'complete') {

@@ -20,6 +20,7 @@ struct Task {
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 struct CompletedExport {
     id: String,
+    job_id: String,
     request_hash: Option<String>,
     provenance_available: bool,
     outcome: Value,
@@ -343,11 +344,16 @@ fn publish_export(
     })
 }
 
-fn saved_export_outcome(ws: &Workspace, id: &str) -> Result<Value, String> {
+fn saved_export_outcome(
+    ws: &Workspace,
+    id: &str,
+    expected_job: Option<&JobIdentityId>,
+) -> Result<Value, String> {
     let saved = ws
         .reviewed_export_receipt(id)
         .map_err(|error| error.to_string())?
         .ok_or("Letter export not found")?;
+    check_export_job(expected_job, &saved.job_id)?;
     let mut outcome: Value = serde_json::from_slice(&saved.outcome)
         .map_err(|_| "The saved export receipt is unreadable")?;
     if outcome["status"] != "complete"
@@ -382,6 +388,13 @@ fn saved_export_outcome(ws: &Workspace, id: &str) -> Result<Value, String> {
     Ok(outcome)
 }
 
+fn check_export_job(expected_job: Option<&JobIdentityId>, actual_job: &str) -> Result<(), String> {
+    if expected_job.is_some_and(|job| job.as_str() != actual_job) {
+        return Err("Letter export not found".into());
+    }
+    Ok(())
+}
+
 fn finish_receipt(ws: &Workspace, id: &str, request_hash: &str, outcome: &Value) {
     // The initial receipt already identifies the PDF. An archive confirmation
     // failure must leave the published PDF replayable.
@@ -397,8 +410,13 @@ fn finish_receipt(ws: &Workspace, id: &str, request_hash: &str, outcome: &Value)
 }
 
 /// Returns the running state, cached outcome or saved receipt for export `id`.
+/// A supplied `expected_job` must match before collection or replay.
 /// A database write failure keeps the converted PDF available for retry.
-pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
+pub(crate) fn poll(
+    id: &str,
+    ws: &Workspace,
+    expected_job: Option<&JobIdentityId>,
+) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Export state unavailable")?;
     let Some(task) = tasks.as_mut().filter(|task| task.id == id) else {
         let recent = COMPLETED
@@ -406,14 +424,20 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
             .map_err(|_| "Export state unavailable")?
             .as_ref()
             .filter(|completed| completed.id == id)
-            .map(|completed| completed.outcome.clone());
+            .map(|completed| {
+                check_export_job(expected_job, &completed.job_id)
+                    .map(|()| completed.outcome.clone())
+            });
         drop(tasks);
         return match recent {
-            Some(outcome) => Ok(outcome),
-            None if id.len() == 41 && id.starts_with("reviewed-") => saved_export_outcome(ws, id),
+            Some(outcome) => outcome,
+            None if id.len() == 41 && id.starts_with("reviewed-") => {
+                saved_export_outcome(ws, id, expected_job)
+            }
             None => Err("Letter export not found".into()),
         };
     };
+    check_export_job(expected_job, &task.job_id)?;
     let Some(result) = task.result.take() else {
         return Ok(json!({"status":"running"}));
     };
@@ -463,6 +487,7 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
     };
     *COMPLETED.lock().map_err(|_| "Export state unavailable")? = Some(CompletedExport {
         id: id.to_owned(),
+        job_id: task.job_id.clone(),
         request_hash: task.request_hash.take(),
         provenance_available: task.draft_provenance.is_some(),
         outcome: output.clone(),
@@ -714,11 +739,11 @@ mod tests {
         );
         let ws = waypoint_workspace::Workspace::in_memory().unwrap();
         assert_eq!(
-            super::poll("first", &ws).unwrap()["error"],
+            super::poll("first", &ws, None).unwrap()["error"],
             "Fictional conversion error"
         );
         assert_eq!(
-            super::poll("first", &ws).unwrap()["error"],
+            super::poll("first", &ws, None).unwrap()["error"],
             "Fictional conversion error"
         );
         let mut ws = ws;
@@ -761,7 +786,7 @@ mod tests {
             waypoint_workspace::FactOrigin::UserAttested,
         )
         .unwrap();
-        let result = super::poll("stale", &ws).unwrap();
+        let result = super::poll("stale", &ws, None).unwrap();
         assert_eq!(result["status"], "failed");
         assert!(ws.documents().unwrap().is_empty());
     }
@@ -864,7 +889,13 @@ mod tests {
             )
             .unwrap()
         };
-        let collect = || super::poll(task_id, &ws);
+        let collect = || super::poll(task_id, &ws, None);
+        let unrelated = JobIdentityId::new("unrelated-role").unwrap();
+        assert_eq!(
+            super::poll(task_id, &ws, Some(&unrelated)).unwrap_err(),
+            "Letter export not found"
+        );
+        assert!(ws.documents().unwrap().is_empty());
         let mut changed = body.clone();
         changed["text"] = json!("A different reviewed draft");
         assert!(crate::letter_export_routes::reply(
@@ -906,15 +937,31 @@ mod tests {
         assert_eq!(first["text_check"]["status"], "unavailable");
         start().unwrap();
         assert_eq!(collect().unwrap(), first);
+        assert_eq!(
+            super::poll(task_id, &ws, Some(&unrelated)).unwrap_err(),
+            "Letter export not found"
+        );
         assert_eq!(ws.documents().unwrap().len(), 1);
-        assert!(super::poll("other", &ws).is_err());
+        assert!(super::poll("other", &ws, None).is_err());
 
         // A restart loses the process cache but keeps the request and its PDF.
         *super::COMPLETED.lock().unwrap() = None;
         drop(competing);
         drop(ws);
         let mut reopened = Workspace::open(root.path()).unwrap();
-        assert_eq!(super::poll(task_id, &reopened).unwrap(), first);
+        assert_eq!(super::poll(task_id, &reopened, None).unwrap(), first);
+        assert_eq!(
+            super::poll(task_id, &reopened, Some(&unrelated)).unwrap_err(),
+            "Letter export not found"
+        );
+        assert_eq!(
+            post(
+                &mut reopened,
+                "/api/letter/export-status",
+                &json!({"task_id":task_id, "job_id":id})
+            ),
+            first
+        );
         assert_eq!(
             post(&mut reopened, "/api/letter/export-start", &body)["task_id"],
             task_id
@@ -969,7 +1016,7 @@ mod tests {
         assert_eq!(ws.documents().unwrap().len(), 1);
         drop(ws);
         let reopened = Workspace::open(root.path()).unwrap();
-        let result = super::poll(id, &reopened).unwrap();
+        let result = super::poll(id, &reopened, None).unwrap();
         assert_eq!(result, published.outcome);
         assert_eq!(result["status"], "complete");
         assert_eq!(result["record_saved"], false);
@@ -1012,10 +1059,10 @@ mod tests {
         let mut partial: serde_json::Value = serde_json::from_slice(&original).unwrap();
         partial["status"] = json!("preparation_in_progress");
         std::fs::write(&metadata, serde_json::to_vec(&partial).unwrap()).unwrap();
-        assert_eq!(super::poll(id, &reopened).unwrap(), result);
+        assert_eq!(super::poll(id, &reopened, None).unwrap(), result);
         std::fs::write(&metadata, original).unwrap();
 
-        let reconciled = super::poll(id, &reopened).unwrap();
+        let reconciled = super::poll(id, &reopened, None).unwrap();
         assert_eq!(reconciled["record_saved"], true);
         assert!(reconciled["record_error"].is_null());
         let saved = reopened.reviewed_export_receipt(id).unwrap().unwrap();
@@ -1568,7 +1615,7 @@ mod tests {
             }).unwrap();
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
             let result = loop {
-                let result = super::poll(label, &ws).unwrap();
+                let result = super::poll(label, &ws, None).unwrap();
                 if result["status"] != "running" { break result; }
                 assert!(std::time::Instant::now() < deadline, "PDF export timed out");
                 std::thread::sleep(std::time::Duration::from_millis(50));
@@ -1647,7 +1694,7 @@ mod tests {
         }).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(40);
         let result = loop {
-            let result = super::poll("test-task", &ws).unwrap();
+            let result = super::poll("test-task", &ws, None).unwrap();
             if result["status"] != "running" {
                 break result;
             }

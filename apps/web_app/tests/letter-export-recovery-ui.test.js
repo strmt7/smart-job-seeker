@@ -44,6 +44,7 @@ async function fixture(active, saved, newer, duringDiscovery, returnedJob){
     return active;
    }
    assert.equal(path,'/api/letter/export-status');
+   assert.equal(body.job_id,saved?.job || active?.job_id);
    calls.push(body.task_id);
    if(newer)storage.set('waypoint-letter-export',JSON.stringify(newer));
    return {status:'complete',id:'fictional',name:'fictional.pdf',job_id:returnedJob || saved?.job || active?.job_id};

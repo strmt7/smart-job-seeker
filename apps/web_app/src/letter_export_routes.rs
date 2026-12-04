@@ -147,10 +147,17 @@ fn pending() -> Result<Value, RequestError> {
     })
 }
 
-/// Collects or replays an export by its exact task ID.
+/// Collects or replays an export by its exact task ID and optional saved job.
 fn status(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let id = body["task_id"].as_str().ok_or("missing task id")?;
-    Ok(letter_export::poll(id, ws)?)
+    let job = match body.get("job_id") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(job)) => {
+            Some(JobIdentityId::new(job.as_str()).map_err(|error| error.to_string())?)
+        }
+        Some(_) => return Err("Invalid export job ID".into()),
+    };
+    Ok(letter_export::poll(id, ws, job.as_ref())?)
 }
 
 /// Returns the task ID for the saved PDF and its original export attempt.
