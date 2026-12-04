@@ -413,6 +413,7 @@ pub(crate) fn finalized_reviewed_export(
     ws: &Workspace,
     job: &JobIdentityId,
     document_id: &str,
+    expected_pdf_hash: Option<&str>,
 ) -> Result<GeneratedEvidence, String> {
     let (_, info) = attempt_directory_metadata(archive_root(ws)?, job, document_id)?;
     if info["status"] != "manual_review" {
@@ -422,12 +423,38 @@ pub(crate) fn finalized_reviewed_export(
         .document_content(document_id)
         .map_err(|error| error.to_string())?
         .ok_or("The saved PDF is unavailable")?;
+    if expected_pdf_hash.is_some_and(|expected| expected != waypoint_domain::sha256_hex(&pdf)) {
+        return Err("The published PDF changed before archive confirmation".into());
+    }
     let evidence =
         matching_generated_evidence_for_attempt(ws, job, document_id, &pdf, document_id)?;
     evidence
         .found
         .filter(|_| !evidence.incomplete)
         .ok_or_else(|| "The reviewed export archive is incomplete".into())
+}
+
+/// Checks whether recovery can create the archive for this exact PDF.
+/// An existing directory belongs to a prior attempt and stays in place.
+pub(crate) fn reviewed_export_archive_absent(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    document_id: &str,
+) -> Result<bool, String> {
+    if !valid_attempt_id(document_id) {
+        return Err("Invalid export archive ID".into());
+    }
+    let records = archive_root(ws)?.join("application-records");
+    match fs::symlink_metadata(&records) {
+        Ok(_) => crate::recorded_preview::directory(&records)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(true),
+        Err(error) => return Err(error.to_string()),
+    }
+    match fs::symlink_metadata(attempt_path(&records, job, document_id)) {
+        Ok(_) => Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 pub(crate) struct GeneratedEvidenceIndex {
@@ -1395,10 +1422,7 @@ fn attempt_directory_metadata(
     if !valid_attempt_id(attempt) {
         return Err("Invalid attempt identity".into());
     }
-    let hash = Sha256Digest::of(job.as_str());
-    let dir = root
-        .join("application-records")
-        .join(format!("{}-{attempt}", &hash.as_str()[..16]));
+    let dir = attempt_path(&root.join("application-records"), job, attempt);
     let metadata = fs::symlink_metadata(&dir).map_err(|_| "Application record not found")?;
     if !metadata.is_dir() || crate::recorded_preview::linked(&metadata) {
         return Err("Invalid application record".into());
@@ -1409,6 +1433,11 @@ fn attempt_directory_metadata(
         return Err("Application record does not match the selected job".into());
     }
     Ok((dir, info))
+}
+
+fn attempt_path(records: &Path, job: &JobIdentityId, attempt: &str) -> PathBuf {
+    let hash = Sha256Digest::of(job.as_str());
+    records.join(format!("{}-{attempt}", &hash.as_str()[..16]))
 }
 
 /// Summarize selected recorded events; never infer current completion or delivery.
@@ -2315,14 +2344,13 @@ impl AttemptRecord {
             .as_deref()
             .zip(job.canonical_url.as_deref())
             .map(|(captured_url, current_url)| captured_url == current_url);
-        let hash = Sha256Digest::of(id.as_str());
         let records = root.join("application-records");
         fs::create_dir_all(&records).map_err(|e| e.to_string())?;
         if initial_status == "email_draft_incomplete" {
             crate::recorded_preview::directory(&records)
                 .map_err(|_| "The application records folder is invalid")?;
         }
-        let dir = records.join(format!("{}-{attempt_id}", &hash.as_str()[..16]));
+        let dir = attempt_path(&records, id, attempt_id);
         fs::create_dir(&dir).map_err(|e| format!("Could not create a new attempt folder: {e}"))?;
         // Establish a discoverable incomplete record before writing the rest of
         // the archive. A later failure must not look like a completed snapshot.

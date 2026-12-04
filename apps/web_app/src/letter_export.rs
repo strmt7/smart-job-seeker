@@ -5,7 +5,7 @@ use std::{
     io::{Cursor, Write},
     sync::Mutex,
 };
-use waypoint_domain::JobIdentityId;
+use waypoint_domain::{sha256_hex, JobIdentityId};
 use waypoint_workspace::Workspace;
 struct Task {
     id: String,
@@ -272,6 +272,7 @@ pub(crate) fn start(request: ExportRequest) -> Result<bool, String> {
 }
 struct PublishedExport {
     document_id: String,
+    pdf_digest: String,
     template: Result<Option<crate::draft_review::ExportTemplate>, String>,
     outcome: Value,
 }
@@ -290,6 +291,7 @@ fn publish_export(
     pdf: &[u8],
     text_check: &Value,
 ) -> Result<ExportPublication, RequestError> {
+    let pdf_digest = (pdf.len() <= 10 * 1024 * 1024).then(|| sha256_hex(pdf));
     ws.write_transaction(|ws| {
         let source = match crate::draft_review::read_export_source(ws, job_id, &task.kind) {
             Ok(source) if source.digest == task.digest => source,
@@ -298,9 +300,9 @@ fn publish_export(
                 "The job, qualifications, profile or template changed during export; draft and review again",
             )),
         };
-        if pdf.len() > 10 * 1024 * 1024 {
+        let Some(pdf_digest) = pdf_digest else {
             return Ok(ExportPublication::Rejected("Exported PDF exceeds 10 MiB"));
-        }
+        };
         let job = source.job;
         let safe = |value: &str| -> String {
             let value: String = value
@@ -329,7 +331,12 @@ fn publish_export(
             let mut receipt = outcome.clone();
             receipt["archive_pending"] = json!({
                 "context_sha256": task.digest,
+                "pdf_sha256": pdf_digest.as_str(),
                 "reviewed_text_sha256": waypoint_domain::sha256_hex(task.reviewed_text.as_bytes()),
+                "reviewed_text": task.reviewed_text,
+                "draft_provenance": task.draft_provenance,
+                "template_name": source.template.as_ref().ok().and_then(Option::as_ref)
+                    .map(|template| &template.name),
             });
             let bytes = serde_json::to_vec(&receipt).map_err(|error| error.to_string())?;
             ws.add_reviewed_export_receipt(
@@ -338,6 +345,7 @@ fn publish_export(
         }
         Ok(ExportPublication::Saved(PublishedExport {
             document_id,
+            pdf_digest,
             template: source.template,
             outcome,
         }))
@@ -367,18 +375,22 @@ fn saved_export_outcome(
         .and_then(|object| object.remove("archive_pending"));
     if let Some(pending) = pending {
         let job = JobIdentityId::new(saved.job_id.as_str()).map_err(|error| error.to_string())?;
-        let confirmed =
-            crate::attempt_record::finalized_reviewed_export(ws, &job, &saved.document_id)
-                .is_ok_and(|archive| {
-                    pending["context_sha256"].as_str() == Some(archive.context_sha256.as_str())
-                        && outcome["kind"].as_str() == Some(archive.kind.as_str())
-                        && archive.evidence.is_some() == saved.provenance_available
-                        && archive.reviewed_text.as_deref().is_some_and(|text| {
-                            pending["reviewed_text_sha256"].as_str()
-                                == Some(waypoint_domain::sha256_hex(text).as_str())
-                        })
-                });
-        if confirmed {
+        let confirmed = crate::attempt_record::finalized_reviewed_export(
+            ws,
+            &job,
+            &saved.document_id,
+            pending["pdf_sha256"].as_str(),
+        )
+        .is_ok_and(|archive| {
+            pending["context_sha256"].as_str() == Some(archive.context_sha256.as_str())
+                && outcome["kind"].as_str() == Some(archive.kind.as_str())
+                && archive.evidence.is_some() == saved.provenance_available
+                && archive.reviewed_text.as_deref().is_some_and(|text| {
+                    pending["reviewed_text_sha256"].as_str()
+                        == Some(waypoint_domain::sha256_hex(text).as_str())
+                })
+        });
+        if confirmed || resume_export_archive(ws, &job, &saved, &outcome, &pending).is_ok() {
             outcome["record_saved"] = json!(true);
             outcome["record_error"] = Value::Null;
             outcome["draft_provenance_saved"] = json!(saved.provenance_available);
@@ -386,6 +398,70 @@ fn saved_export_outcome(
         }
     }
     Ok(outcome)
+}
+
+/// Creates the original archive after a restart if its attempt folder is
+/// absent and the workspace still contains the exact reviewed inputs.
+fn resume_export_archive(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    saved: &waypoint_store::reviewed_export_receipts::ReviewedExportReceipt,
+    outcome: &Value,
+    pending: &Value,
+) -> Result<(), String> {
+    let document_id = &saved.document_id;
+    if !crate::attempt_record::reviewed_export_archive_absent(ws, job, document_id)? {
+        return Err("The existing reviewed export archive is incomplete".into());
+    }
+    let kind = outcome["kind"]
+        .as_str()
+        .ok_or("The saved export kind is missing")?;
+    let text = pending["reviewed_text"]
+        .as_str()
+        .ok_or("The reviewed export text is unavailable")?;
+    let provenance = pending
+        .get("draft_provenance")
+        .filter(|value| !value.is_null());
+    if pending["reviewed_text_sha256"].as_str()
+        != Some(waypoint_domain::sha256_hex(text.as_bytes()).as_str())
+        || provenance.is_some() != saved.provenance_available
+    {
+        return Err("The saved review inputs are incomplete".into());
+    }
+    let source = ws
+        .read_snapshot(|ws| crate::draft_review::read_export_source(ws, job, kind))
+        .map_err(|error| error.to_string())?;
+    let template = source.template?;
+    if pending["context_sha256"].as_str() != Some(source.digest.as_str())
+        || pending["template_name"].as_str()
+            != template.as_ref().map(|template| template.name.as_str())
+    {
+        return Err("The workspace changed after the PDF was saved".into());
+    }
+    let pdf = ws
+        .document_content(document_id)
+        .map_err(|error| error.to_string())?
+        .ok_or("The saved PDF is unavailable")?;
+    let pdf_digest = sha256_hex(&pdf);
+    if pending["pdf_sha256"].as_str() != Some(pdf_digest.as_str()) {
+        return Err("The published PDF changed before archive recovery".into());
+    }
+    write_generated_record(
+        ws,
+        job,
+        template.as_ref(),
+        Some(document_id),
+        ExportRecord {
+            document_id,
+            kind,
+            text,
+            pdf: &pdf,
+            pdf_digest: &pdf_digest,
+            context_digest: &source.digest,
+            draft_provenance: provenance,
+            text_check: &outcome["text_check"],
+        },
+    )
 }
 
 fn check_export_job(expected_job: Option<&JobIdentityId>, actual_job: &str) -> Result<(), String> {
@@ -460,6 +536,7 @@ pub(crate) fn poll(
                             kind: &task.kind,
                             text: &task.reviewed_text,
                             pdf: &pdf,
+                            pdf_digest: &export.pdf_digest,
                             context_digest: &task.digest,
                             draft_provenance: task.draft_provenance.as_ref(),
                             text_check: &text_check,
@@ -500,6 +577,7 @@ struct ExportRecord<'a> {
     kind: &'a str,
     text: &'a str,
     pdf: &'a [u8],
+    pdf_digest: &'a str,
     context_digest: &'a str,
     draft_provenance: Option<&'a Value>,
     text_check: &'a Value,
@@ -523,6 +601,7 @@ fn write_generated_record(
         kind,
         text,
         pdf,
+        pdf_digest,
         context_digest,
         draft_provenance,
         text_check,
@@ -548,7 +627,7 @@ fn write_generated_record(
         .transpose()?
         .unzip();
     let template_hash = template.map(|template| waypoint_domain::sha256_hex(&template.bytes));
-    let pdf_hash = waypoint_domain::sha256_hex(pdf);
+    let pdf_hash = pdf_digest;
     record.document_export_receipt(&json!({
         "document_id": document_id,
         "kind": kind,
@@ -609,6 +688,7 @@ pub(crate) fn record_generated_fixture(
             kind: "cv",
             text: "Fictional reviewed CV",
             pdf,
+            pdf_digest: &sha256_hex(pdf),
             context_digest: context,
             draft_provenance: Some(&evidence),
             text_check: &json!({"status":"unavailable"}),
@@ -1016,6 +1096,9 @@ mod tests {
         assert_eq!(ws.documents().unwrap().len(), 1);
         drop(ws);
         let reopened = Workspace::open(root.path()).unwrap();
+        reopened
+            .save_candidate_profile(r#"{"document_instructions":"A later review"}"#)
+            .unwrap();
         let result = super::poll(id, &reopened, None).unwrap();
         assert_eq!(result, published.outcome);
         assert_eq!(result["status"], "complete");
@@ -1033,6 +1116,13 @@ mod tests {
         );
         assert!(super::admission(&reopened, id, &"0".repeat(64)).is_err());
         assert_eq!(reopened.documents().unwrap().len(), 1);
+        assert!(crate::attempt_record::reviewed_export_archive_absent(
+            &reopened,
+            &job,
+            &published.document_id
+        )
+        .unwrap());
+        reopened.save_candidate_profile("{}").unwrap();
 
         // The archive may finish before the receipt's final database update.
         super::write_generated_record(
@@ -1045,6 +1135,7 @@ mod tests {
                 kind: "cv",
                 text: &task.reviewed_text,
                 pdf,
+                pdf_digest: &published.pdf_digest,
                 context_digest: &task.digest,
                 draft_provenance: None,
                 text_check: &json!({"status":"unavailable"}),
@@ -1076,6 +1167,52 @@ mod tests {
                 .unwrap()
                 .len(),
             1
+        );
+
+        let next_id = "reviewed-03030303030303030303030303030303";
+        let next = super::Task {
+            id: next_id.into(),
+            request_hash: Some("3".repeat(64)),
+            ..task
+        };
+        let published = super::publish_export(
+            &reopened,
+            &next,
+            &job,
+            pdf,
+            &json!({"status":"unavailable"}),
+        )
+        .unwrap();
+        let super::ExportPublication::Saved(published) = published else {
+            panic!("PDF publication failed");
+        };
+        drop(reopened);
+        let reopened = Workspace::open(root.path()).unwrap();
+        let archived = super::poll(next_id, &reopened, Some(&job)).unwrap();
+        assert_eq!(archived["record_saved"], true);
+        assert_eq!(archived["id"], published.document_id);
+        let recovered = crate::attempt_record::finalized_reviewed_export(
+            &reopened,
+            &job,
+            &published.document_id,
+            Some(published.pdf_digest.as_str()),
+        )
+        .unwrap();
+        assert_eq!(
+            recovered.reviewed_text.as_deref(),
+            Some(next.reviewed_text.as_bytes())
+        );
+        assert_eq!(
+            super::poll(next_id, &reopened, Some(&job)).unwrap(),
+            archived
+        );
+        assert_eq!(reopened.documents().unwrap().len(), 2);
+        assert_eq!(
+            crate::attempt_record::list(&reopened, &job).unwrap()["attempts"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
         );
     }
     #[test]
@@ -1124,6 +1261,7 @@ mod tests {
                 kind: "cv",
                 text: "Reviewed fictional text",
                 pdf: b"%PDF-fictional",
+                pdf_digest: &waypoint_domain::sha256_hex(b"%PDF-fictional"),
                 context_digest: context.as_str(),
                 draft_provenance: Some(&provenance),
                 text_check: &json!({"status":"matches"}),
@@ -1302,6 +1440,7 @@ mod tests {
                 kind: "cv",
                 text: "Reviewed",
                 pdf: b"%PDF-template-only",
+                pdf_digest: &waypoint_domain::sha256_hex(b"%PDF-template-only"),
                 context_digest: context.as_str(),
                 draft_provenance: None,
                 text_check: &json!({"status":"unavailable"}),
@@ -1328,6 +1467,7 @@ mod tests {
                 kind: "cv",
                 text: "Reviewed only",
                 pdf: b"%PDF-reviewed-only",
+                pdf_digest: &waypoint_domain::sha256_hex(b"%PDF-reviewed-only"),
                 context_digest: context.as_str(),
                 draft_provenance: None,
                 text_check: &json!({"status":"unavailable"}),
