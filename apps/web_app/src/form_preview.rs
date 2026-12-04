@@ -126,6 +126,13 @@ pub(crate) fn guard_phone_country_picker(
 }
 
 impl FormPreview {
+    /// Returns whether `field` can offer a saved PDF in this form review.
+    pub(crate) fn is_reviewable_file_field(&self, field: &FormField) -> bool {
+        matches!(field.field_type, FormFieldType::File)
+            && !field.sensitive
+            && !self.model_review_selectors.contains(&field.selector)
+    }
+
     /// Returns selectors whose labels repeat after case and whitespace
     /// normalization, in the original schema order.
     pub fn repeated_label_selectors(&self) -> Vec<String> {

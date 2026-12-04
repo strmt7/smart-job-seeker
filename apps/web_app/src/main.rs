@@ -6209,13 +6209,7 @@ fn serve_request(
                 .iter()
                 .find(|field| field.selector == selector)
                 .ok_or("Unknown file field")?;
-            if field.sensitive
-                || current.preview.model_review_selectors.contains(selector)
-                || !matches!(
-                    field.field_type,
-                    waypoint_applications::form_mapping::FormFieldType::File
-                )
-            {
+            if !current.preview.is_reviewable_file_field(field) {
                 return Err("Selected field cannot receive a document".into());
             }
             let (document_name, bytes, ()) =
@@ -12514,6 +12508,42 @@ mod tests {
         };
         assert!(context_request(&mut ws, &mut session, "elsewhere", "phone-hold-fixture").is_err());
         assert!(context_request(&mut ws, &mut session, "phone-session", "another-job").is_err());
+        {
+            let database = rusqlite::Connection::open(ws.db_path.as_ref().unwrap()).unwrap();
+            database
+                .execute_batch("ALTER TABLE documents RENAME TO fixture_documents")
+                .unwrap();
+            let result =
+                context_request(&mut ws, &mut session, "phone-session", "phone-hold-fixture");
+            database
+                .execute_batch("ALTER TABLE fixture_documents RENAME TO documents")
+                .unwrap();
+            let text_only = result.unwrap();
+            assert_eq!(text_only["documents"], json!([]));
+            assert!(text_only.get("unreadable_documents").is_none());
+            assert_eq!(text_only["profile"], profile);
+            assert_eq!(text_only["navigation_task_id"], "accepted-navigation");
+            assert!(text_only["review_only_reason"].is_null());
+        }
+        // Exercise the file projection separately from the native phone controls.
+        // The extra field is removed before the native schema is verified and filled.
+        let file = serde_json::from_value(json!({"selector":"#fixture-upload","label":"Resume",
+            "field_type":"file","required":false,"sensitive":false}))
+        .unwrap();
+        let preview = &mut session.as_mut().unwrap().preview;
+        preview.schema.fields.push(file);
+        preview
+            .model_review_selectors
+            .insert("#fixture-upload".into());
+        let blocked =
+            context_request(&mut ws, &mut session, "phone-session", "phone-hold-fixture").unwrap();
+        assert_eq!(blocked["documents"], json!([]));
+        session
+            .as_mut()
+            .unwrap()
+            .preview
+            .model_review_selectors
+            .remove("#fixture-upload");
         let context =
             context_request(&mut ws, &mut session, "phone-session", "phone-hold-fixture").unwrap();
         assert_eq!(context["job"]["id"], "phone-hold-fixture");
@@ -12601,6 +12631,18 @@ mod tests {
         assert_eq!(
             context_request(&mut ws, &mut session, "phone-session", "phone-hold-fixture").unwrap(),
             context,
+        );
+        assert_eq!(
+            session
+                .as_mut()
+                .unwrap()
+                .preview
+                .schema
+                .fields
+                .pop()
+                .unwrap()
+                .selector,
+            "#fixture-upload"
         );
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

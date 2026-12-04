@@ -45,7 +45,8 @@ impl CompletedReviewPage {
 }
 
 /// Reads the exact active `session` in `request` against one `workspace` snapshot.
-/// Returns the task IDs, role, profile, available PDFs and any unreadable count.
+/// Returns the task IDs, role, profile and PDFs for reviewable file fields.
+/// Includes the unreadable count when that library read reports unavailable records.
 /// A changed or inactive role keeps its review context with preparation withheld.
 ///
 /// # Errors
@@ -77,7 +78,9 @@ pub(super) fn read(
         let current = review_queue_status(ws, &job)? == ReviewQueueStatus::Ready
             && crate::form_destination_current(ws,&job,&session.url,session.listing_binding.as_ref())?
             && Sha256Digest::of(&profile.to_string()) == session.profile_digest;
-        let (documents, unreadable) = if current {
+        let needs_documents = current && session.preview.schema.fields.iter()
+            .any(|field| session.preview.is_reviewable_file_field(field));
+        let (documents, unreadable) = if needs_documents {
             let library = ws.document_library()?;
             let documents = document_entries(library.documents.into_iter().filter(|document| {
                 document.name.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("pdf"))
