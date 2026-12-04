@@ -8,18 +8,28 @@ use waypoint_domain::{ApplicationState, JobIdentityId, Sha256Digest};
 use waypoint_store::StoredJob;
 use waypoint_workspace::Workspace;
 
-/// The attachment picker needs PDF names and IDs, never document bytes or the ranked jobs list.
+/// Reads the saved `job` and available PDF names and IDs for the attachment picker.
+/// Includes the unreadable document count when metadata rows cannot be decoded.
+/// A missing job returns a null job and an empty attachment list.
+///
+/// # Errors
+/// Returns a request error when the workspace read fails.
 pub(crate) fn composer_context(ws: &Workspace, job: &JobIdentityId) -> Result<Value, RequestError> {
     ws.read_snapshot(|ws| {
         let Some(row) = ws.job(job)? else {
             return Ok(json!({"job": null, "documents": []}));
         };
-        let documents = ws.documents()?.into_iter()
+        let library = ws.document_library()?;
+        let documents = library.documents.into_iter()
             .filter(|doc| doc.name.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("pdf")))
             .map(|doc| json!({"id":doc.id,"name":doc.name}))
             .collect::<Vec<_>>();
-        Ok(json!({"job":{"id":row.id,"title":row.title,"employer":row.employer,
-            "canonical_url":row.canonical_url,"content_hash":row.content_hash},"documents":documents}))
+        let mut context = json!({"job":{"id":row.id,"title":row.title,"employer":row.employer,
+            "canonical_url":row.canonical_url,"content_hash":row.content_hash},"documents":documents});
+        if library.unreadable > 0 {
+            context["unreadable_documents"] = json!(library.unreadable);
+        }
+        Ok(context)
     })
 }
 
@@ -161,7 +171,8 @@ mod tests {
 
     #[test]
     fn composer_reopens_only_the_selected_heading_and_pdf_names() {
-        let mut ws = Workspace::in_memory().unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open(folder.path()).unwrap();
         let added = crate::manual_job::add(&mut ws, &json!({"url":"https://example.invalid/role","title":"Fictional role","employer":"Example"}), 1).unwrap();
         let job = job_id(&added["id"]).unwrap();
         let listing = ws.job(&job).unwrap().unwrap();
@@ -197,6 +208,23 @@ mod tests {
         assert_eq!(
             composer_context(&ws, &missing).unwrap(),
             json!({"job":null,"documents":[]})
+        );
+        let database = rusqlite::Connection::open(folder.path().join("jobs.sqlite3")).unwrap();
+        database
+            .execute(
+                "UPDATE documents SET name=?1 WHERE id='text'",
+                [&[0xffu8][..]],
+            )
+            .unwrap();
+        let partial = composer_context(&ws, &job).unwrap();
+        assert_eq!(partial["job"]["id"], json!(job));
+        assert_eq!(partial["unreadable_documents"], 1);
+        assert_eq!(
+            partial["documents"],
+            json!([
+                {"id":"new","name":"Résumé.PDF"},
+                {"id":"old","name":"Previous.pdf"},
+            ])
         );
         assert!(matches!(
             start(

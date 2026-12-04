@@ -65,8 +65,7 @@ const button=panel.children.flatMap(item=>item.children).find(item=>item.tag==='
   await Promise.all([button.handler(),button.handler()]);
   assert.equal(calls.length,1);
   assert.equal(calls[0][0],job);
-  assert.equal(calls[0][1],null);
-  assert.equal(calls[0][2],'jobs@example.org');
+  assert.equal(calls[0][1].suggestedRecipient,'jobs@example.org');
   availableContacts=[{...selectedContact,page_text_excerpt:'Supplier inquiries: jobs@example.org'}];
   await button.handler();
   assert.equal(calls.length,1);

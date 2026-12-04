@@ -335,7 +335,7 @@ function showListingEmailLinks(panel,result,job){const email=result?.email_links
    const unchanged=fresh?.status==='captured'&&fresh.contacts?.some(contact=>
     contact.address===item.address&&contact.source===item.source&&contact.label===item.label&&
     contact.page_text_excerpt===item.page_text_excerpt&&contact.excerpt_source===item.excerpt_source);
-   if(unchanged)showEmailDraft(job,null,item.address);
+   if(unchanged)showEmailDraft(job,{suggestedRecipient:item.address});
    else notify('The saved contact changed. Reopen this job to review its current contacts.');
   }catch(_){
    if(button.isConnected)notify('Contact verification failed. Check the original listing before drafting.');
@@ -907,7 +907,7 @@ function routeContactActions(check,job,row){
      check.current=false;
      if(button.isConnected)notify('The saved listing changed. Inspect the current application page again before drafting.');
     }else if(button.isConnected&&check.current){
-     showEmailDraft(job,null,contact.address);
+     showEmailDraft(job,{suggestedRecipient:contact.address});
     }
    }catch(_){
     if(button.isConnected)notify('Contact verification failed. Check the original listing before drafting.');
@@ -2886,7 +2886,7 @@ async function readEmailComposer(id) {
     if ((context.job !== null && context.job?.id !== id) || !Array.isArray(context.documents)) {
       throw new Error('The saved email context is incomplete.');
     }
-    return context;
+    return {...context, unreadable_documents: unreadableDocumentCount(context)};
   } catch (error) {
     if (isCurrent()) throw error;
     return null;
@@ -2904,7 +2904,7 @@ async function recoverEmailAnswer() {
     notify('The job for the pending email draft is unavailable.');
     return;
   }
-  await showEmailDraft(context.job, saved.task, '', context.documents);
+  await showEmailDraft(context.job, {recoveredTask: saved.task, context});
 }
 
 function linkedPdfReviews(owner, focusOwner, jobId, label) {
@@ -2985,8 +2985,17 @@ function emailAttachment(form, job, doc) {
   return {box, reviews, ack};
 }
 
-async function showEmailDraft(job, recoveredTask = null, suggestedRecipient = '', documents) {
-  if (!documents) {
+/**
+ * Opens an unsent email form for the selected saved job.
+ * @param {{id: string, title: string, employer: string}} job Listing currently shown in the workspace.
+ * @param {object} [options] Context for an explicit recipient or a recovered draft.
+ * @param {?string} [options.recoveredTask] Existing draft task to resume for this job.
+ * @param {string} [options.suggestedRecipient] Reviewed recipient bound to this listing.
+ * @param {?object} [options.context] Already verified composer response from recovery.
+ * @returns {Promise<void>} Opens the form when its context still matches or reports a read error.
+ */
+async function showEmailDraft(job, {recoveredTask = null, suggestedRecipient = '', context = null} = {}) {
+  if (!context) {
     try {
       const current = await readEmailComposer(job.id);
       if (!current) return;
@@ -2996,7 +3005,7 @@ async function showEmailDraft(job, recoveredTask = null, suggestedRecipient = ''
         throw new Error('The saved listing changed. Review the current contact before preparing the email.');
       }
       job = current.job;
-      documents = current.documents;
+      context = current;
     } catch (error) {
       notify(error.message);
       return;
@@ -3008,6 +3017,7 @@ async function showEmailDraft(job, recoveredTask = null, suggestedRecipient = ''
   let pendingTask = recoveredTask || (saved?.job === job.id ? saved.task : null);
   panel.replaceChildren(element('h3', `Email application: ${job.title} · ${job.employer}`),
     element('p', 'Create an unsent email file. Open it in your mail client, check the recipient and attachments, and send only when you decide.'));
+  const documentNotice = unreadableDocumentMessage(context.unreadable_documents);
   const form = document.createElement('form');
   function field(label, type, name, value) {
     const wrapper = element('label', label), input = document.createElement(type);
@@ -3083,7 +3093,12 @@ async function showEmailDraft(job, recoveredTask = null, suggestedRecipient = ''
   }
   suggest.addEventListener('click', followEmailAnswer);
   form.append(suggest, draft, element('p', 'Choose up to five saved PDF attachments (10 MiB total).'));
-  const attachments = documents.filter(doc => /\.pdf$/i.test(doc.name)).map(doc => emailAttachment(form, job, doc));
+  if (documentNotice) {
+    const warning = element('p', documentNotice, 'review-label');
+    warning.setAttribute('role', 'status');
+    form.append(warning);
+  }
+  const attachments = context.documents.filter(doc => /\.pdf$/i.test(doc.name)).map(doc => emailAttachment(form, job, doc));
   const submit = element('button', 'Save unsent email draft'), gmail = element('button', 'Prepare Gmail application packet');
   submit.type = gmail.type = 'submit';
   gmail.value = 'gmail';
@@ -3971,8 +3986,7 @@ function renderDocuments() {
   const filter = document.querySelector('#document-filter');
   const unreadable = state.unreadable_documents ?? 0;
   const warning = document.querySelector('#document-library-warning');
-  const warningText = unreadable
-    ? `${unreadable} saved ${unreadable === 1 ? 'document' : 'documents'} could not be read.` : '';
+  const warningText = unreadableDocumentMessage(unreadable);
   if (warning.textContent !== warningText) warning.textContent = warningText;
   const empty = state.documents.length === 0;
   document.querySelector('.document-layout').hidden = empty;
@@ -4144,6 +4158,11 @@ function unreadableDocumentCount(snapshot) {
   const count = snapshot.unreadable_documents ?? 0;
   if (!Number.isSafeInteger(count) || count < 0) throw new Error('Invalid document library count');
   return count;
+}
+
+/** @returns {string} Library status text for the unreadable count, or empty text for a complete read. */
+function unreadableDocumentMessage(count) {
+  return count ? `${count} saved ${count === 1 ? 'document' : 'documents'} could not be read.` : '';
 }
 
 async function refresh() {

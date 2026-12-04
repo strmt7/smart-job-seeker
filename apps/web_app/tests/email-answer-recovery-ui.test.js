@@ -6,6 +6,9 @@ const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const start = source.indexOf('function pendingEmailAnswer(');
 const end = source.indexOf('function clearPendingDraft(', start);
 assert.ok(start >= 0 && end > start);
+const countStart = source.indexOf('function unreadableDocumentCount(');
+const countEnd = source.indexOf('async function refresh()', countStart);
+const documentStatus = source.slice(countStart, countEnd);
 
 function element(tag, text = '') {
   return {
@@ -48,7 +51,7 @@ function fixture(status, readContext, readReviews) {
     },
   };
   context.readWorkspace = context.api;
-  vm.runInNewContext(source.slice(start, end), context);
+  vm.runInNewContext(documentStatus + source.slice(start, end), context);
   function nodes(parent = panel) { return [parent, ...parent.children.flatMap(child => nodes(child))]; }
   return {context, values, calls, notices, nodes};
 }
@@ -100,11 +103,12 @@ async function run(status, contextJob = job) {
   const race = fixture(() => { throw new Error('unexpected status request'); }, id => id === job.id ? delayed : {
     job: other,
     documents: [{id: 'renamed', name: 'Current résumé.PDF'}, {id: 'notes', name: 'Private notes.txt'}],
+    unreadable_documents: 2,
   });
   const older = race.context.recoverEmailAnswer();
   race.context.activeJobId = other.id;
   await race.context.showEmailDraft(other);
-  release({job, documents: [{id: 'removed', name: 'Previous résumé.pdf'}]});
+  release({job, documents: [{id: 'removed', name: 'Previous résumé.pdf'}], unreadable_documents: 9});
   await older;
   assert.deepEqual(race.calls, [
     ['/api/email-draft/context', {id: job.id}],
@@ -113,14 +117,23 @@ async function run(status, contextJob = job) {
   assert.equal(race.values.get(key), JSON.stringify(saved));
   assert.ok(race.nodes().some(node => node.text === 'Email application: Analyst · Second company'));
   assert.ok(race.nodes().some(node => node.text === 'Current résumé.PDF'));
+  assert.ok(race.nodes().some(node => node.text === '2 saved documents could not be read.'));
+  assert.ok(!race.nodes().some(node => node.text === '9 saved documents could not be read.'));
   assert.ok(!race.nodes().some(node => ['Previous résumé.pdf', 'Private notes.txt'].includes(node.text)));
 
   const staleContact = fixture(() => { throw new Error('unexpected status request'); }, () => ({
     job: {...job, content_hash: 'current'}, documents: [],
   }));
-  await staleContact.context.showEmailDraft({...job, content_hash: 'old'}, null, 'jobs@example.test');
+  await staleContact.context.showEmailDraft({...job, content_hash: 'old'}, {suggestedRecipient: 'jobs@example.test'});
   assert.match(staleContact.notices[0], /saved listing changed/);
   assert.ok(!staleContact.nodes().some(node => node.name === 'recipient'));
+
+  const invalid = fixture(() => { throw new Error('unexpected status request'); }, () => ({
+    job, documents: [], unreadable_documents: -1,
+  }));
+  await invalid.context.showEmailDraft(job);
+  assert.match(invalid.notices[0], /Invalid document library count/);
+  assert.ok(!invalid.nodes().some(node => node.name === 'recipient'));
 
   const attempt = (id, description) => ({
     attempt_id: id, started_at: 1700000000, status: 'complete', context_current: true,

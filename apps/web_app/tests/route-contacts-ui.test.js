@@ -59,7 +59,9 @@ async function run() {
   assert.deepEqual(requests[0][1], {
     id: job.id, checked_url: check.url, source_application: false, listing_revision: check.revision,
   });
-  assert.deepEqual(opened, [[job, null, 'jobs@example.invalid']]);
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0][0], job);
+  assert.equal(opened[0][1].suggestedRecipient, 'jobs@example.invalid');
 
   assert.equal(context.routeContactActions({...check,current:false}, job), null);
   assert.equal(context.routeContactActions({...check,url:'https://example.invalid/old'}, job), null);

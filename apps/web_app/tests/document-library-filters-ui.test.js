@@ -54,6 +54,7 @@ function pagedLibrary() {
   const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
   vm.runInContext(section('const DOCUMENTS_PER_PAGE', 'let documentLibrarySequence'), view);
   vm.runInContext(lines.find(line => line.startsWith('function documentMatchesFilter(')), view);
+  vm.runInContext(section('function unreadableDocumentMessage(', 'async function refresh()'), view);
   vm.runInContext(section('function renderDocuments()', 'function documentRow('), view);
   vm.runInContext(section("document.querySelector('#document-filter').addEventListener", '/** Selects selectable jobs'), view);
   const expectRows = expected => assert.deepEqual(Array.from(rows.children), expected.map(doc => doc.id));
