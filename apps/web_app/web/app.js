@@ -8251,6 +8251,12 @@ function formatWebProviderPause(pause) {
  if (retry.getTime() <= Date.now()) return reason + ' You can retry now.';
  return reason + ' Retry after ' + retry.toLocaleString() + ' or choose another provider.';
 }
+/**
+ * Reads a single web-search receipt and renders its candidates or provider pause.
+ * @param {string} id Exact task to collect or replay.
+ * @returns {Promise<void>} Resolves after rendering the result.
+ * @throws {Error} Collection failed or the receipt was incomplete.
+ */
 async function followWebSearch(id) {
  if (webSearchFollowing) return;
  webSearchFollowing = true;
@@ -8260,9 +8266,9 @@ async function followWebSearch(id) {
   do {
    await new Promise(resolve => setTimeout(resolve, 1000));
    result = await api('/api/web-search/status', {task_id: id});
-  } while (result.status === 'running');
-  if (result.status !== 'complete') {
-   sessionStorage.removeItem('waypoint-web-search');
+  } while (result?.status === 'running');
+  if (result?.status === 'failed') {
+   if (sessionStorage.getItem('waypoint-web-search') === id) sessionStorage.removeItem('waypoint-web-search');
    if (result.provider_stop?.pause) {
     panel.replaceChildren(element('p', formatWebProviderPause(result.provider_stop.pause), 'review-label'));
     if (result.provider_pause_storage_error) {
@@ -8271,6 +8277,9 @@ async function followWebSearch(id) {
     return;
    }
    throw new Error(result.error || 'Web search failed');
+  }
+  if (result?.status !== 'complete' || !Array.isArray(result.data?.results)) {
+   throw new Error('Search result is incomplete');
   }
 
   const data = result.data, total = data.results.length, pageSize = 40;
@@ -8299,9 +8308,92 @@ async function followWebSearch(id) {
   webSearchFollowing = false;
  }
 }
-async function recoverPendingWebSearch(){const pending=await api('/api/web-search/pending',{});if(!pending.task_id)return false;sessionStorage.setItem('waypoint-web-search',pending.task_id);document.querySelector('#web-search-results').replaceChildren(element('p','Resuming the pending search…'));await followWebSearch(pending.task_id);return true;}
-document.querySelector('#web-search').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget,button=form.querySelector('button'),panel=document.querySelector('#web-search-results');button.disabled=true;panel.replaceChildren(element('p','Searching…'));try{const result=await api('/api/web-search/start',{provider:form.elements.provider.value,query:form.elements.query.value,prefer_fresh:form.elements.prefer_fresh?.checked===true,plan_digest:searchPlanBinding(form.elements.query)});if(result.status==='deferred'){panel.replaceChildren(element('p',formatWebProviderPause(result.provider_pause),'review-label'));return;}sessionStorage.setItem('waypoint-web-search',result.task_id);await followWebSearch(result.task_id);}catch(e){panel.replaceChildren(element('p',e.message));try{await recoverPendingWebSearch();}catch(recoveryError){notify(`Could not resume the pending search: ${recoveryError.message}`);}}finally{button.disabled=false;}});
-async function restoreWebSearch(){const button=document.querySelector('#web-search button');button.disabled=true;try{if(await recoverPendingWebSearch())return;const saved=sessionStorage.getItem('waypoint-web-search');if(saved)await followWebSearch(saved);}catch(error){if(error.message==='Web search not found')sessionStorage.removeItem('waypoint-web-search');else notify(`Could not restore the search: ${error.message}`);}finally{button.disabled=false;}}
+
+/**
+ * Collects the selected search and provides an exact-task retry after an interruption.
+ * @param {string} id Search task saved by this tab.
+ * @param {HTMLButtonElement} submit Search form button to hold while a retry collects.
+ * @returns {Promise<HTMLButtonElement|undefined>} The retry control if the task still needs collection.
+ */
+async function collectWebSearch(id, submit) {
+ try { await followWebSearch(id); }
+ catch (error) {
+  const panel = document.querySelector('#web-search-results');
+  const key = 'waypoint-web-search';
+  if (error.message === 'Web search not found' && sessionStorage.getItem(key) === id) sessionStorage.removeItem(key);
+  panel.replaceChildren(element('p', error.message, 'review-label'));
+  if (sessionStorage.getItem(key) !== id) return;
+  const retry = element('button', 'Recover search results');
+  retry.type = 'button';
+  retry.addEventListener('click', async () => {
+   if (submit.disabled || sessionStorage.getItem(key) !== id) return;
+   submit.disabled = true;
+   retry.disabled = true;
+   let nextRetry;
+   try { nextRetry = await collectWebSearch(id, submit); }
+   finally { submit.disabled = false; }
+   (nextRetry || submit).focus();
+  });
+  panel.append(retry);
+  return retry;
+ }
+}
+
+/**
+ * Finds a search whose start response may have been lost and collects its receipt.
+ * @param {HTMLButtonElement} submit Search form button associated with the collection.
+ * @returns {Promise<boolean>} True when the local owner reported a task to collect.
+ */
+async function recoverPendingWebSearch(submit) {
+ const pending = await api('/api/web-search/pending', {});
+ if (typeof pending?.task_id !== 'string' || !pending.task_id) return false;
+ sessionStorage.setItem('waypoint-web-search', pending.task_id);
+ document.querySelector('#web-search-results').replaceChildren(element('p', 'Resuming the pending search…'));
+ await collectWebSearch(pending.task_id, submit);
+ return true;
+}
+
+document.querySelector('#web-search').addEventListener('submit', async event => {
+ event.preventDefault();
+ const form = event.currentTarget;
+ const button = form.querySelector('button');
+ if (button.disabled) return;
+ const panel = document.querySelector('#web-search-results');
+ button.disabled = true;
+ panel.replaceChildren(element('p', 'Searching…'));
+ try {
+  const result = await api('/api/web-search/start', {
+   provider: form.elements.provider.value, query: form.elements.query.value,
+   prefer_fresh: form.elements.prefer_fresh?.checked === true, plan_digest: searchPlanBinding(form.elements.query),
+  });
+  if (result?.status === 'deferred') {
+   panel.replaceChildren(element('p', formatWebProviderPause(result.provider_pause), 'review-label'));
+   return;
+  }
+  if (typeof result?.task_id !== 'string' || !result.task_id) throw new Error('Search start receipt is incomplete');
+  sessionStorage.setItem('waypoint-web-search', result.task_id);
+  await collectWebSearch(result.task_id, button);
+ } catch (error) {
+  panel.replaceChildren(element('p', error.message, 'review-label'));
+  try { await recoverPendingWebSearch(button); }
+  catch (recoveryError) { notify(`Could not resume the pending search: ${recoveryError.message}`); }
+ } finally { button.disabled = false; }
+});
+
+/**
+ * Restores the unread task or the exact search already saved in this tab.
+ * @returns {Promise<void>} Resolves after the search form can be used again.
+ */
+async function restoreWebSearch() {
+ const button = document.querySelector('#web-search button');
+ button.disabled = true;
+ try {
+  try { if (await recoverPendingWebSearch(button)) return; }
+  catch (error) { notify(`Could not check for a pending search: ${error.message}`); }
+  const saved = sessionStorage.getItem('waypoint-web-search');
+  if (saved) await collectWebSearch(saved, button);
+ } finally { button.disabled = false; }
+}
 void restoreWebSearch();
 
 let webBatchRunning=false,webBatchTask=null;

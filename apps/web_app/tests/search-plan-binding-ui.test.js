@@ -46,7 +46,7 @@ assert.equal(calls[1].targets[0].board, 'Manually revised');
         document: { querySelector(selector) { if (selector === '#web-search') return webForm; if (selector === '#web-search-results') return panel; throw Error(selector); } },
         element: (_tag, text) => ({ text }), sessionStorage: { setItem() {} },
         api: async (path, body) => { request = { path, body }; return { task_id: 'fixture' }; },
-        followWebSearch: async () => {}, recoverPendingWebSearch: async () => {},
+        collectWebSearch: async () => {}, recoverPendingWebSearch: async () => {},
         notify: message => { throw Error(message); },
     };
     vm.runInNewContext(source.slice(start, bindingEnd) + '\n' + source.slice(webStart, webEnd), webContext);
