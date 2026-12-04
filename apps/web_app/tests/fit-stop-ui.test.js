@@ -199,3 +199,87 @@ test('a saved pointer without a task ID is cleared before owner recovery', async
  assert.equal(f.calls.find(([path])=>path==='/api/fit/status')[1].task_id,'admitted-fit');
  assert.deepEqual(f.scores,[82]);
 });
+test('manual Stop allows retry on an incomplete acknowledgement', async () => {
+ let cancellations = 0;
+ const f = fixture(async () => ++cancellations === 1 ? {} : {status:'stopping'});
+ const assessment = f.assess.listeners.click();
+ await flush();
+ await f.stop.listeners.click();
+ assert.equal(f.stop.disabled, false);
+ assert.match(f.messages.at(-1), /stop reply is incomplete/i);
+ await f.stop.listeners.click();
+ assert.equal(f.stop.disabled, true);
+ assert.deepEqual(f.calls.filter(([path]) => path === '/api/fit/cancel').map(([,body]) => body.task_id),
+  ['owned-task-1', 'owned-task-1']);
+ f.setStatuses([{status:'stopped'}]);
+ f.timers.shift()();
+ await assessment;
+ assert.match(f.output.children[0].textContent, /Assessment stopped/);
+});
+
+test('manual Discard keeps the exact task until the owner confirms discard', async () => {
+ let discards = 0;
+ const f = fixture(null, {'/api/fit/discard': () => ++discards === 1 ? {} : {discarded:true}});
+ const assessment = f.assess.listeners.click();
+ await flush();
+ f.setStatuses([Error('Lost status reply')]);
+ f.timers.shift()();
+ await assessment;
+ const discard = f.output.children.find(node => node.tag === 'button');
+ await discard.listeners.click();
+ assert.equal(discard.disabled, false);
+ assert.deepEqual(JSON.parse(f.storage.get('waypoint-single-fit')), {job:'fictional-job',task:'owned-task-1'});
+ assert.match(f.messages.at(-1), /discard reply is incomplete/i);
+ await discard.listeners.click();
+ assert.equal(f.storage.size, 0);
+ assert.deepEqual(f.calls.filter(([path]) => path === '/api/fit/discard').map(([,body]) => [body.job_id, body.task_id]),
+  [['fictional-job', 'owned-task-1'], ['fictional-job', 'owned-task-1']]);
+ assert.match(f.output.children[0].textContent, /Pending assessment discarded/);
+});
+
+test('an incomplete Stop reply cannot reopen Stop after polling confirms cancellation', async () => {
+ let finishStop;
+ const f = fixture(() => new Promise(resolve => {finishStop=resolve;}));
+ const assessment = f.assess.listeners.click();
+ await flush();
+ const cancellation = f.stop.listeners.click();
+ f.setStatuses([{status:'running',phase:'stopping'},{status:'stopped'}]);
+ f.timers.shift()();
+ await flush();
+ finishStop({});
+ await cancellation;
+ assert.equal(f.stop.disabled, true);
+ assert.deepEqual(f.messages, []);
+ f.timers.shift()();
+ await assessment;
+ assert.match(f.output.children[0].textContent, /Assessment stopped/);
+});
+
+test('manual Assess waits for a pending Discard before it can start a new task', async () => {
+ let finishDiscard;
+ const f = fixture(null, {'/api/fit/discard': () => new Promise(resolve => {finishDiscard=resolve;})});
+ const assessment = f.assess.listeners.click();
+ await flush();
+ f.setStatuses([Error('Lost status reply')]);
+ f.timers.shift()();
+ await assessment;
+ const discard = f.output.children.find(node => node.tag === 'button');
+ const request = discard.listeners.click();
+ assert.equal(f.assess.disabled, true);
+ await f.assess.listeners.click();
+ assert.equal(f.calls.filter(([path]) => path === '/api/fit/status').length, 1);
+ assert.equal(f.calls.filter(([path]) => path === '/api/fit/start').length, 1);
+ finishDiscard({discarded:true});
+ await request;
+ assert.equal(f.assess.disabled, false);
+ assert.match(f.output.children[0].textContent, /Pending assessment discarded/);
+ const nextAssessment = f.assess.listeners.click();
+ await flush();
+ f.setStatuses([{status:'complete',saved:true,assessment:{score:82}}]);
+ f.timers.shift()();
+ await nextAssessment;
+ assert.equal(f.calls.filter(([path]) => path === '/api/fit/start').length, 2);
+ assert.deepEqual(f.calls.filter(([path]) => path === '/api/fit/status').map(([,body]) => body.task_id),
+  ['owned-task-1', 'owned-task-2']);
+ assert.deepEqual(f.scores, [82]);
+});

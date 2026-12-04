@@ -841,17 +841,22 @@ function matchDetails(row,fitBadge){
  assess.type='button';
  const stop=element('button','Stop assessment','button-secondary');
  stop.type='button';stop.hidden=true;
- let activeTask=null,stopping=false;
+ let activeTask=null,stopState='idle';
  stop.addEventListener('click',async()=>{
-  if(!activeTask || stopping)return;
+  if(!activeTask || stopState!=='idle')return;
   const task=activeTask;
-  stopping=true;stop.disabled=true;
+  stopState='requested';stop.disabled=true;
   output.replaceChildren(element('p','Stopping assessment…','footnote'));
   try{
    const result=await api('/api/fit/cancel',{task_id:task,job_id:row.job.id});
-   if(activeTask===task)output.replaceChildren(element('p',result.status==='finished'?'Collecting assessment result…':'Stopping assessment…','footnote'));
+   if(activeTask!==task)return;
+   if(!['stopping','finished'].includes(result?.status))throw new Error('Assessment stop reply is incomplete');
+   stopState='acknowledged';
+   output.replaceChildren(element('p',result.status==='finished'?'Collecting assessment result…':'Stopping assessment…','footnote'));
   }catch(error){
-   if(activeTask===task){stopping=false;stop.disabled=false;notify(error.message);}
+   if(activeTask===task && stopState==='requested'){
+    stopState='idle';stop.disabled=false;notify(error.message);
+   }
   }
  });
  assess.addEventListener('click',async()=>{
@@ -859,7 +864,7 @@ function matchDetails(row,fitBadge){
   if(autoFitRunning){notify('Wait for the current automatic assessment to finish, or turn off automatic estimates.');return;}
   assessmentViewVersion++;
   loaded=false;
-  assess.disabled=true;stopping=false;
+  assess.disabled=true;stopState='idle';
   output.replaceChildren(element('p','Checking the local model…'));
   let pending;
   try{
@@ -887,8 +892,8 @@ function matchDetails(row,fitBadge){
      throw new Error('Assessment status reply is incomplete');
     }
     if(result.status==='running'){
-     if(result.phase==='stopping'){stopping=true;stop.disabled=true;}
-     const statusText=stopping?'Stopping assessment…':({
+     if(result.phase==='stopping'){stopState='acknowledged';stop.disabled=true;}
+     const statusText=stopState!=='idle'?'Stopping assessment…':({
       checking_model:'Checking the local model…',
       selecting_evidence:'Selecting relevant qualifications…',
       building_rubric:'Reading the job requirements…',
@@ -918,7 +923,19 @@ function matchDetails(row,fitBadge){
    output.replaceChildren(element('p',`${e.message}${retained?.job===row.job.id?' Select Assess again to retry the pending result.':''}`,'review-label'));
    if(retained?.job===row.job.id){
     const discard=element('button','Discard pending assessment');discard.type='button';
-    discard.addEventListener('click',async()=>{discard.disabled=true;try{await api('/api/fit/discard',{task_id:retained.task,job_id:row.job.id});clearSingleFitTask(retained);output.replaceChildren(element('p','Pending assessment discarded.','footnote'));}catch(error){discard.disabled=false;notify(error.message);}});
+    discard.addEventListener('click',async()=>{
+     if(assess.disabled || discard.disabled)return;
+     assessmentViewVersion++;
+     assess.disabled=true;discard.disabled=true;
+     try{
+      const result=await api('/api/fit/discard',{task_id:retained.task,job_id:retained.job});
+      if(result?.discarded!==true)throw new Error('Assessment discard reply is incomplete');
+      clearSingleFitTask(retained);
+      output.replaceChildren(element('p','Pending assessment discarded.','footnote'));
+      scheduleAutomaticFit();
+     }catch(error){discard.disabled=false;notify(error.message);}
+     finally{assess.disabled=false;}
+    });
     output.append(discard);
    }
   }finally{activeTask=null;stop.hidden=true;assess.disabled=false;scheduleAutomaticFit();}
