@@ -1189,7 +1189,7 @@ mod tests {
     #[test]
     fn workspace_reads_keep_healthy_documents_when_metadata_is_unreadable() {
         let folder = tempfile::tempdir().unwrap();
-        let mut ws = Workspace::open(folder.path()).unwrap();
+        let ws = Workspace::open(folder.path()).unwrap();
         ws.add_document("readable", "Fictional text.txt", b"Fictional text", 41)
             .unwrap();
         ws.add_document(

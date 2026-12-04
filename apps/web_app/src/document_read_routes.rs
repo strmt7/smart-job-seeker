@@ -48,22 +48,27 @@ fn task_id(body: &Value) -> Result<&str, RequestError> {
 
 /// Reads the name and bytes for one saved document `id` in a single snapshot.
 /// Returns them with the result of `validate_name`, which runs before loading
-/// bytes so unsupported documents retain their format error.
-fn read_source<T>(
+/// bytes so unsupported documents retain their format error. `missing` is the
+/// caller's message for an unavailable document ID or absent content.
+///
+/// # Errors
+/// Returns a store error, the missing-document message, or a validation error.
+pub(crate) fn read_source<T>(
     ws: &Workspace,
     id: &str,
+    missing: &'static str,
     validate_name: impl FnOnce(&str) -> Result<T, RequestError>,
 ) -> Result<(String, Vec<u8>, T), RequestError> {
     ws.read_snapshot(|ws| {
         let info = ws
             .document_info(id)
             .map_err(|error| error.to_string())?
-            .ok_or("document not found")?;
+            .ok_or(missing)?;
         let validated = validate_name(&info.name)?;
         let bytes = ws
             .document_content(id)
             .map_err(|error| error.to_string())?
-            .ok_or("document not found")?;
+            .ok_or(missing)?;
         Ok((info.name, bytes, validated))
     })
 }
@@ -72,7 +77,7 @@ fn read_source<T>(
 /// Returns the task ID for polling or recovering the converted PDF.
 fn convert(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let id = body["id"].as_str().ok_or("missing document id")?;
-    let (name, bytes, kind) = read_source(ws, id, conversion_kind)?;
+    let (name, bytes, kind) = read_source(ws, id, "document not found", conversion_kind)?;
     let stem = name.rsplit_once('.').map_or("document", |(stem, _)| stem);
     let task_id = random_id()?;
     convert_task::start(
@@ -107,7 +112,7 @@ fn preview(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     if page >= pdf_extract::PDF_MAX_PAGES as u64 {
         return Err("Page number exceeds 50-page limit".into());
     }
-    let (_, bytes, ()) = read_source(ws, id, |name| {
+    let (_, bytes, ()) = read_source(ws, id, "document not found", |name| {
         if !name.to_ascii_lowercase().ends_with(".pdf") {
             return Err("Choose a PDF".into());
         }
@@ -122,7 +127,7 @@ fn preview(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
 /// Returns the task ID, document ID and saved filename.
 fn extract_start(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let id = body["id"].as_str().ok_or("missing document id")?;
-    let (name, bytes, ()) = read_source(ws, id, |_| Ok(()))?;
+    let (name, bytes, ()) = read_source(ws, id, "document not found", |_| Ok(()))?;
     let task_id = random_id()?;
     let layout = extract_task::layout_mode(body.get("mode"))?;
     extract_task::start(task_id.clone(), name.clone(), bytes, layout)?;
@@ -133,7 +138,7 @@ fn extract_start(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
 /// Returns the document ID, saved filename, text and available coverage.
 fn extract(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let id = body["id"].as_str().ok_or("missing document id")?;
-    let (name, bytes, ()) = read_source(ws, id, |_| Ok(()))?;
+    let (name, bytes, ()) = read_source(ws, id, "document not found", |_| Ok(()))?;
     let (text, coverage) = document_extract::extract_for_review(&name, &bytes)?;
     Ok(json!({"id":id,"name":name,"text":text,"coverage":coverage}))
 }

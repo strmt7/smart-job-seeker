@@ -1973,31 +1973,26 @@ fn require_duplicate_index_ready(ws: &Workspace) -> Result<(), String> {
     Ok(())
 }
 
+/// Captures the selected `document_id` and the saved role identified by `job_id`.
+/// Returns the source bytes, planning context and digest used to recheck a plan.
 fn template_plan_inputs(
     ws: &Workspace,
     document_id: &str,
     job_id: &JobIdentityId,
 ) -> Result<template_plan::Inputs, String> {
-    let document = ws
-        .documents()
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .find(|d| d.id == document_id)
-        .ok_or("Document not found")?;
-    if !matches!(
-        document
-            .name
-            .rsplit_once('.')
-            .map(|(_, ext)| ext.to_ascii_lowercase())
-            .as_deref(),
-        Some("docx" | "pdf")
-    ) {
-        return Err("Choose a PDF or DOCX template".into());
-    }
-    let source = ws
-        .document_content(document_id)
-        .map_err(|e| e.to_string())?
-        .ok_or("Document not found")?;
+    let (name, source, ()) =
+        document_read_routes::read_source(ws, document_id, "Document not found", |name| {
+            if matches!(
+                name.rsplit_once('.')
+                    .map(|(_, ext)| ext.to_ascii_lowercase())
+                    .as_deref(),
+                Some("docx" | "pdf")
+            ) {
+                Ok(())
+            } else {
+                Err("Choose a PDF or DOCX template".into())
+            }
+        })?;
     let listing = full_job_listing(ws, job_id)?;
     let profile: Value = ws
         .candidate_profile()
@@ -2013,7 +2008,7 @@ fn template_plan_inputs(
     let digest = template_plan::input_digest(document_id, &source, &context);
     Ok(template_plan::Inputs {
         document_id: document_id.to_owned(),
-        name: document.name,
+        name,
         source,
         job_id: job_id.as_str().to_owned(),
         listing,
@@ -3269,19 +3264,14 @@ fn serve_request(
                 .filter(|page| *page < pdf_extract::PDF_MAX_PAGES as u64)
                 .ok_or("invalid page number")? as usize;
             let region = pdf_transcribe::requested_region(body.get("region"))?;
-            let info = ws
-                .documents()
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .find(|doc| doc.id == id)
-                .ok_or("Document not found")?;
-            if !info.name.to_ascii_lowercase().ends_with(".pdf") {
-                return Err("Choose a PDF".into());
-            }
-            let bytes = ws
-                .document_content(id)
-                .map_err(|e| e.to_string())?
-                .ok_or("Document not found")?;
+            let (_, bytes, ()) =
+                document_read_routes::read_source(ws, id, "Document not found", |name| {
+                    if name.to_ascii_lowercase().ends_with(".pdf") {
+                        Ok(())
+                    } else {
+                        Err("Choose a PDF".into())
+                    }
+                })?;
             let model = model_preferences::ModelSelection::configured(ws)?;
             let task_id = random_id()?;
             pdf_transcribe::start(
@@ -3306,20 +3296,14 @@ fn serve_request(
             let job = JobIdentityId::new(body["job_id"].as_str().ok_or("missing job id")?)
                 .map_err(|e| e.to_string())?;
             let context = document_visual_context(ws, &job)?;
-            let name = ws
-                .documents()
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .find(|d| d.id == id)
-                .ok_or("Document not found")?
-                .name;
-            if !name.to_ascii_lowercase().ends_with(".pdf") {
-                return Err("Convert the final document to PDF first".into());
-            }
-            let bytes = ws
-                .document_content(id)
-                .map_err(|e| e.to_string())?
-                .ok_or("Document not found")?;
+            let (name, bytes, ()) =
+                document_read_routes::read_source(ws, id, "Document not found", |name| {
+                    if name.to_ascii_lowercase().ends_with(".pdf") {
+                        Ok(())
+                    } else {
+                        Err("Convert the final document to PDF first".into())
+                    }
+                })?;
             let model = model_preferences::ModelSelection::configured(ws)?;
             let task_id = random_id()?;
             // Visual model output is advisory, including when every page is processed.
@@ -3348,19 +3332,11 @@ fn serve_request(
         }
         "/api/documents/suggest" => {
             let id = body["id"].as_str().ok_or("missing document id")?;
-            let info = ws
-                .documents()
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .find(|doc| doc.id == id)
-                .ok_or("document not found")?;
-            let bytes = ws
-                .document_content(id)
-                .map_err(|e| e.to_string())?
-                .ok_or("document not found")?;
+            let (name, bytes, ()) =
+                document_read_routes::read_source(ws, id, "document not found", |_| Ok(()))?;
             let model = model_preferences::ModelSelection::configured(ws)?;
             let task_id = random_id()?;
-            doc_suggest::start(task_id.clone(), model, info.name, bytes)?;
+            doc_suggest::start(task_id.clone(), model, name, bytes)?;
             json_reply(stream, "200 OK", json!({"task_id":task_id}));
         }
         "/api/documents/suggest-status" => {
@@ -6239,26 +6215,20 @@ fn serve_request(
             {
                 return Err("Selected field cannot receive a document".into());
             }
-            let doc = ws
-                .documents()
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .find(|doc| doc.id == document_id)
-                .ok_or("Document not found")?;
-            let bytes = ws
-                .document_content(document_id)
-                .map_err(|e| e.to_string())?
-                .ok_or("Document not found")?;
+            let (document_name, bytes, ()) =
+                document_read_routes::read_source(ws, document_id, "Document not found", |_| {
+                    Ok(())
+                })?;
             if bytes.is_empty() || bytes.len() > MAX_DOCUMENT {
                 return Err("Document size is outside the permitted range".into());
             }
-            if !email_draft::is_pdf_attachment(&doc.name, &bytes) {
+            if !email_draft::is_pdf_attachment(&document_name, &bytes) {
                 return Err(
                     "Choose a PDF. Convert DOCX, PNG or JPEG files to PDF and review them before attaching"
                         .into(),
                 );
             }
-            let name = attempt_record::attachment_filename(&doc.name);
+            let name = attempt_record::attachment_filename(&document_name);
             if body["expected_attachment_name"]
                 .as_str()
                 .is_some_and(|expected| expected != name)
@@ -6395,7 +6365,7 @@ fn serve_request(
                         evidence,
                         GeneratedEvidenceLink {
                             document_id,
-                            document_name: &doc.name,
+                            document_name: &document_name,
                             selector: Some(selector),
                             pdf: &bytes,
                             context_current,
@@ -6406,8 +6376,8 @@ fn serve_request(
                         current.preview.manual_review.push("Attached generated document is from an older context; review the document and qualifications".into());
                     }
                 }
-                let stored = record.material(&doc.name, &bytes)?;
-                record.event(json!({"type":"document_requested","time":now(),"selector":selector,"name":doc.name,"attachment_name":name,"material":stored}))?;
+                let stored = record.material(&document_name, &bytes)?;
+                record.event(json!({"type":"document_requested","time":now(),"selector":selector,"name":document_name,"attachment_name":name,"material":stored}))?;
             }
             let dir = tempfile::Builder::new()
                 .prefix("waypoint-document-")
@@ -6524,7 +6494,7 @@ fn serve_request(
             }
             let field_label = capture_field_label(&current.preview.schema, selector);
             if let Some(record) = &mut current.record {
-                record.event(json!({"type":"document_attached","time":now(),"selector":selector,"name":doc.name,"attachment_name":name}))?;
+                record.event(json!({"type":"document_attached","time":now(),"selector":selector,"name":document_name,"attachment_name":name}))?;
                 let screenshot = current
                     .driver
                     .screenshot_base64()
@@ -6585,7 +6555,7 @@ fn serve_request(
             json_reply(
                 stream,
                 "200 OK",
-                json!({"ok":true,"name":doc.name,"attachment_name":name,"attachment_count":files.len(),"draft_provenance":draft_provenance_status,"provenance_lookup_incomplete":provenance_incomplete,"manual_review":current.preview.manual_review}),
+                json!({"ok":true,"name":document_name,"attachment_name":name,"attachment_count":files.len(),"draft_provenance":draft_provenance_status,"provenance_lookup_incomplete":provenance_incomplete,"manual_review":current.preview.manual_review}),
             );
         }
         "/api/form/recapture-pending" => {
@@ -9420,6 +9390,43 @@ mod tests {
         assert!(plan.listing.ends_with(&description));
         assert!(plan.listing.contains(marker));
         assert!(!plan.listing.contains(FIT_LISTING_GAP));
+    }
+
+    #[test]
+    fn selected_template_plan_does_not_read_an_unrelated_document() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open(folder.path()).unwrap();
+        let added = manual_job::add(
+            &mut ws,
+            &json!({"url":"https://example.invalid/role","title":"Engineer","employer":"Example"}),
+            1,
+        )
+        .unwrap();
+        let job = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        let bytes = template_plan::fictional_docx();
+        ws.add_document("template", "Fictional template.docx", &bytes, 1)
+            .unwrap();
+        ws.add_document("other", "Other document.pdf", b"Fictional other file", 2)
+            .unwrap();
+        let before = template_plan_inputs(&ws, "template", &job).unwrap();
+
+        let database = rusqlite::Connection::open(folder.path().join("jobs.sqlite3")).unwrap();
+        database
+            .execute(
+                "UPDATE documents SET name=?1 WHERE id='other'",
+                [&[0xffu8][..]],
+            )
+            .unwrap();
+        assert!(ws.documents().is_err());
+
+        let plan = template_plan_inputs(&ws, "template", &job).unwrap();
+        assert_eq!(plan.name, "Fictional template.docx");
+        assert_eq!(plan.source, bytes);
+        assert_eq!(plan.digest, before.digest);
+        assert_eq!(
+            template_plan_inputs(&ws, "missing", &job).err().unwrap(),
+            "Document not found"
+        );
     }
 
     #[test]
