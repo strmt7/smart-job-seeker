@@ -649,10 +649,183 @@ function profileValuePicker(profile,input,field,sessionId){
  button.type='button';button.addEventListener('click',async()=>{const selected=available.find(([key])=>key===select.value);if(!selected){notify('Choose a saved profile field first');return;}const key=select.value,baseline=input.value;button.disabled=true;try{let value=selected[2],source=null;if(sessionId&&key.startsWith('history:')){const parts=key.split(':');const resolved=await api('/api/form/history-value',{session_id:sessionId,selector:field.selector,entry_id:parts[1],component:parts[2]});value=resolved.value?.text??resolved.value?.date;source=resolved.history_source;if(typeof value!=='string'||!source||source.entry_id!==parts[1]||source.component!==parts[2]||typeof source.source_sha256!=='string')throw Error('The saved history value could not be linked; inspect again.');if(input.value!==baseline||select.value!==key)throw Error('Your answer or source selection changed. Your edits were kept.');}delete input._draftId;delete input._letterDraftId;input._updateLetterLink?.();input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));if(source)linkFormHistorySource(input,source,value);input.focus();}catch(error){notify(error.message);}finally{button.disabled=false;}});
  row.append(select,button,element('p','Choose the value yourself and check that it answers this question.','footnote'));return row;
 }
-let recaptureFollowing=false;
-async function followFormRecapture(task,output){if(recaptureFollowing)throw new Error('A recapture is already being checked');recaptureFollowing=true;try{let result;do{await new Promise(resolve=>setTimeout(resolve,700));result=await api('/api/form/recapture-status',{task_id:task});}while(result.status==='running');sessionStorage.removeItem('waypoint-form-recapture');sessionStorage.setItem('waypoint-form-recapture-seen',task);if(result.status!=='complete')throw new Error(result.error||'Recapture needs manual review');const text=result.captured===true?'Page capture saved to the attempt record.':'Page capture remained incomplete.';output.replaceChildren(element('p',text,'review-label'),element('p',result.guidance||'Inspect the live page and saved images. Capture does not prove correctness or submission.','footnote'));if(result.fields_verified!==true||result.attachments_verified!==true||result.page_verified!==true||result.context_current!==true||result.event_saved!==true)output.append(element('p','Some field, attachment, page, context or record checks did not complete; review the session manually.','review-label'));return result;}finally{recaptureFollowing=false;}}
-function recaptureControl(sessionId){const box=element('div','','answer-draft'),button=element('button','Capture current page again'),output=element('div');button.type='button';button.addEventListener('click',async()=>{button.disabled=true;output.replaceChildren(element('p','Capturing the current page in the background…','footnote'));try{let pending;try{pending=JSON.parse(sessionStorage.getItem('waypoint-form-recapture')||'null');}catch(_){sessionStorage.removeItem('waypoint-form-recapture');}if(!pending){const active=await api('/api/form/recapture-pending',{});if(active.active)pending={task:active.task_id,session:active.session_id};}if(pending && pending.session!==sessionId)throw new Error('Another review session has a capture pending');if(!pending){const started=await api('/api/form/recapture-start',{session_id:sessionId});pending={task:started.task_id,session:sessionId};}sessionStorage.setItem('waypoint-form-recapture',JSON.stringify(pending));await followFormRecapture(pending.task,output);await recoverReviewSession();}catch(error){if(error.message==='Recapture not found')sessionStorage.removeItem('waypoint-form-recapture');output.replaceChildren(element('p',`Capture needs review: ${error.message}. Use this control again to resume a pending capture.`,'review-label'));}finally{button.disabled=false;}});box.append(button,element('p','Save bounded page segments to the current attempt. The site may change while capturing; manual review remains required.','footnote'),output);return box;}
-async function recoverFormRecapture(){let pending;try{pending=JSON.parse(sessionStorage.getItem('waypoint-form-recapture')||'null');}catch(_){sessionStorage.removeItem('waypoint-form-recapture');}try{if(!pending){const active=await api('/api/form/recapture-pending',{});if(active.active)pending={task:active.task_id,session:active.session_id};else if(typeof active.last?.task_id==='string' && active.last.task_id!==sessionStorage.getItem('waypoint-form-recapture-seen'))pending={task:active.last.task_id,session:active.last.session_id};}if(!pending||typeof pending.task!=='string')return;sessionStorage.setItem('waypoint-form-recapture',JSON.stringify(pending));const output=element('div','','answer-draft');document.querySelector('#session-recovery').before(output);output.append(element('p','Recovering a pending page capture…','footnote'));await followFormRecapture(pending.task,output);await recoverReviewSession();}catch(error){if(error.message==='Recapture not found')sessionStorage.removeItem('waypoint-form-recapture');notify(`Could not recover page capture: ${error.message}`);}}
+let recaptureFollowing = false;
+const formRecaptureKey = 'waypoint-form-recapture';
+const formRecaptureSeenKey = 'waypoint-form-recapture-seen';
+
+/**
+ * Reads an identified capture without issuing another browser operation.
+ * @param {unknown} value Candidate receipt with a task and review session.
+ * @returns {{task: string, session: string}|null} The receipt when both IDs are usable.
+ */
+function formRecaptureReceipt(value) {
+  return typeof value?.task === 'string' && value.task.trim()
+    && typeof value.session === 'string' && value.session.trim() ? value : null;
+}
+
+/** @returns {{task: string, session: string}|null} The current tab's valid capture receipt. */
+function savedFormRecapture() {
+  try {
+    const saved = formRecaptureReceipt(JSON.parse(sessionStorage.getItem(formRecaptureKey) || 'null'));
+    if (saved) return saved;
+  } catch (_) {}
+  sessionStorage.removeItem(formRecaptureKey);
+  return null;
+}
+
+/**
+ * Reads a pending capture or the most recent unseen result from the current owner.
+ * @param {string|null} sessionId Review selected for a new capture, when present.
+ * @returns {Promise<{task: string, session: string}|null>} Work available to collect.
+ */
+async function readFormRecapture(sessionId) {
+  const reply = await api('/api/form/recapture-pending', {});
+  if (typeof reply?.active !== 'boolean') throw new Error('The pending page capture reply was incomplete.');
+  const current = reply.active ? reply : reply.last;
+  if (!reply.active && current == null) return null;
+  const receipt = formRecaptureReceipt({task: current?.task_id, session: current?.session_id});
+  if (!receipt) throw new Error('The pending page capture reply was incomplete.');
+  if (reply.active) return receipt;
+  const unseen = receipt.task !== sessionStorage.getItem(formRecaptureSeenKey);
+  return unseen && (!sessionId || receipt.session === sessionId) ? receipt : null;
+}
+
+/**
+ * Retires a receipt only if the tab still holds that exact capture.
+ * @param {{task: string, session: string}} receipt Capture to retire.
+ * @returns {void}
+ */
+function clearFormRecapture(receipt) {
+  const saved = savedFormRecapture();
+  if (saved?.task === receipt.task && saved.session === receipt.session) sessionStorage.removeItem(formRecaptureKey);
+}
+
+/**
+ * Collects one capture and renders its verified result or recorded uncertainty.
+ * @param {{task: string, session: string}} receipt Exact capture and review session.
+ * @param {HTMLElement} output Destination for the result.
+ * @returns {Promise<void>} Resolves after rendering an identified terminal reply.
+ */
+async function followFormRecapture(receipt, output) {
+  let result;
+  do {
+    await new Promise(resolve => setTimeout(resolve, 700));
+    result = await api('/api/form/recapture-status', {task_id: receipt.task});
+  } while (result?.status === 'running');
+
+  const checks = ['fields_verified', 'attachments_verified', 'page_verified', 'context_current', 'event_saved'];
+  const complete = result?.status === 'complete' && typeof result.captured === 'boolean'
+    && checks.every(check => typeof result[check] === 'boolean');
+  const uncertain = result?.status === 'uncertain' && typeof result.error === 'string' && result.error.trim();
+  if (result?.session_id !== receipt.session || (!complete && !uncertain)) {
+    throw new Error('The page capture status reply was incomplete or did not match this review.');
+  }
+
+  clearFormRecapture(receipt);
+  sessionStorage.setItem(formRecaptureSeenKey, receipt.task);
+  if (uncertain) {
+    output.replaceChildren(element('p', result.error, 'review-label'));
+    return;
+  }
+  const text = result.captured ? 'Page capture saved to the attempt record.' : 'Page capture remained incomplete.';
+  const guidance = typeof result.guidance === 'string' && result.guidance.trim()
+    ? result.guidance : 'Inspect the live page and saved images. Capture does not prove correctness or submission.';
+  output.replaceChildren(element('p', text, 'review-label'), element('p', guidance, 'footnote'));
+  if (checks.some(check => !result[check])) {
+    output.append(element('p', 'Some field, attachment, page, context or record checks did not complete; review the session manually.', 'review-label'));
+  }
+}
+
+/**
+ * Owns admission and collection while a capture read is in progress.
+ * @param {() => HTMLElement} showOutput Shows the destination when work begins.
+ * @param {string|null} [sessionId=null] A review to capture. Startup recovery passes no session.
+ * @returns {Promise<boolean>} Whether a capture was collected.
+ */
+async function runFormRecapture(showOutput, sessionId = null) {
+  if (recaptureFollowing) throw new Error('A recapture is already being checked');
+  recaptureFollowing = true;
+  let checkReview = false;
+  let receipt = null;
+  try {
+    receipt = savedFormRecapture() || await readFormRecapture(sessionId);
+    if (sessionId && receipt && receipt.session !== sessionId) {
+      throw new Error('Another review session has a capture pending');
+    }
+    if (!receipt && !sessionId) return false;
+    const output = showOutput();
+    checkReview = true;
+    if (!receipt) {
+      const started = await api('/api/form/recapture-start', {session_id: sessionId});
+      receipt = formRecaptureReceipt({task: started?.task_id, session: sessionId});
+      if (!receipt) throw new Error('The page capture start reply was incomplete.');
+    }
+    sessionStorage.setItem(formRecaptureKey, JSON.stringify(receipt));
+    await followFormRecapture(receipt, output);
+    return true;
+  } catch (error) {
+    if (receipt && error.message === 'Recapture not found') clearFormRecapture(receipt);
+    throw error;
+  } finally {
+    if (checkReview) await recoverReviewSession().catch(() => {});
+    recaptureFollowing = false;
+  }
+}
+
+/**
+ * Creates a capture control for the displayed review.
+ * @param {string} sessionId The exact review this control can capture.
+ * @returns {HTMLElement} The control and its status region.
+ */
+function recaptureControl(sessionId) {
+  const box = element('div', '', 'answer-draft');
+  const button = element('button', 'Capture current page again');
+  const output = element('div');
+  output.setAttribute('aria-live', 'polite');
+  button.type = 'button';
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    output.replaceChildren(element('p', 'Capturing the current page in the background…', 'footnote'));
+    try {
+      await runFormRecapture(() => output, sessionId);
+    } catch (error) {
+      output.replaceChildren(element('p', `Capture needs review: ${error.message} Use this control again to check the capture.`, 'review-label'));
+    } finally {
+      button.disabled = false;
+    }
+  });
+  box.append(button, element('p', 'Save bounded page segments to the current attempt. The site may change while capturing; manual review remains required.', 'footnote'), output);
+  return box;
+}
+
+/** @returns {Promise<void>} Presents and follows a restored capture without starting another. */
+async function recoverFormRecapture() {
+  const box = element('div', '', 'answer-draft');
+  const output = element('div');
+  output.setAttribute('aria-live', 'polite');
+  const show = () => {
+    if (!box.isConnected) document.querySelector('#session-recovery').before(box);
+    output.replaceChildren(element('p', 'Recovering a pending page capture…', 'footnote'));
+    return output;
+  };
+  const retry = element('button', 'Retry page capture status');
+  retry.type = 'button';
+  retry.hidden = true;
+  const recover = async () => {
+    retry.hidden = true;
+    try {
+      if (!await runFormRecapture(show) && box.isConnected) {
+        output.replaceChildren(element('p', 'No page capture is available to recover.', 'review-label'));
+      }
+    } catch (error) {
+      show().replaceChildren(element('p', `Could not recover page capture: ${error.message}`, 'review-label'));
+      retry.hidden = false;
+    }
+  };
+  retry.addEventListener('click', recover);
+  box.append(output, retry);
+  await recover();
+}
 function checkboxEvidenceControl(sessionId,field){const box=element('div','','answer-draft'),button=element('button','Review qualification evidence'),output=element('div');button.type='button';button.addEventListener('click',async()=>{button.disabled=true;output.replaceChildren(element('p','Checking reviewed qualifications locally…','footnote'));try{if(sessionStorage.getItem('waypoint-form-answer'))throw new Error('Finish or recover the pending answer first');const started=await api('/api/form/answer-start',{session_id:sessionId,selector:field.selector});sessionStorage.setItem('waypoint-form-answer',JSON.stringify({task:started.task_id,label:field.label}));let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/form/answer-status',{task_id:started.task_id});}while(result.status==='running');sessionStorage.removeItem('waypoint-form-answer');if(result.status!=='complete')throw new Error(result.error||'Evidence review failed');const answer=result.answer;output.replaceChildren(element('p',answer.text),element('p','Review the question and every cited qualification. This advice does not select or fill the checkbox.','review-label'));for(const source of Array.isArray(answer.sources)?answer.sources:[])output.append(element('p',`Source: ${source}`,'footnote'));showAnswerEvidence(output,answer);}catch(error){const message=error.message==='The model returned no answer; review this question manually'?'No explanation was returned. This does not establish that you lack the qualification; review the question and your evidence manually.':`Evidence review unavailable: ${error.message}`;output.replaceChildren(element('p',message,'review-label'));}finally{button.disabled=false;}});box.append(button,output);return box;}
 function formFieldManualNotice(field,result){const browserHint=result.visible===false?' This browser is hidden; close this review and inspect again with a visible browser to enter it manually. Page changes may not be retained.':'';if(field.sensitive && Array.isArray(result.model_review_selectors) && result.model_review_selectors.includes(field.selector))return `${field.label}: This field needs additional review. Check and answer it in the browser if appropriate.${browserHint}`;if(field.sensitive)return `${field.label}: This field requires manual handling in the browser.${browserHint}`;return `${field.label}: ${field.required?`Needs an answer in the browser.${browserHint}`:'Not mapped'}`;}
 function formAllowsFill(result){return Array.isArray(result.manual_review) && !result.manual_review.includes('captcha present') && !result.manual_review.includes('ambiguous form controls need manual review') && !result.manual_review.includes('The application changed during inspection; this view is informational only. Inspect again before filling.');}
