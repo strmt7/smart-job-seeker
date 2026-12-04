@@ -7,6 +7,16 @@ evidence checks. Review each suggestion, add the changes you want, then save the
 edited document. DOCX edits produce both a working DOCX and a final PDF. The
 original remains unchanged.
 
+After saving, compare the edited PDF with the original on the affected
+pages. Some font assignments, unsupported text runs and scanned pages
+require manual review. A saved edited file and its job record have
+separate confirmations. If the file is ready and the job record still
+needs to be saved, open **Documents** and choose **Retry saving template
+job record**. The app uses the saved files and the original edit ID.
+You can reopen the same workspace after closing the app. A successful
+retry offers the next pending record, when one exists.
+[Compiled retry and restart checks](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Keyboard retry checks](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-several-template-job-records)
+
 The planner and replacement writer use the configured llama.cpp model on
 Windows. The planner compares complete, unique template passages against the
 stored job ad. It sizes batches to the verified context after reserving room
@@ -58,7 +68,7 @@ is a small repeated test, not an independent or universal accuracy estimate.
 Optional advice can still be insufficiently conditional or poorly justified;
 never use it as a new candidate fact or apply it automatically.
 
-## Measured workflows
+## Historical native workflows
 
 Actual production handlers, the compiled client and `gemma4:12b-it-q4_K_M`
 completed two fictional template workflows. Each selected and rewrote two
@@ -112,9 +122,11 @@ crossing unsupported DOCX boundaries, ambiguous occurrences, long omitted
 sections, scanned PDFs and difficult PDF fonts can require manual work. A rewrite
 uses the first affected run's formatting; preservation of every inline emphasis
 or original line/page placement is not established. Diverse privately retained
-real documents, multilingual quality, ATS behavior, complete correction
-propagation and clean-host installation remain open. A newly generated cover
-letter still needs improved personal-signature handling; preserving an existing
-template signature does not close that separate gap.
+real documents, multilingual quality, ATS behavior and complete correction
+propagation remain open. For an existing template, inspect the signature
+area in the exported PDF. Generated cover letters use a separate
+profile-sourced closing. The installed qualification has its own record
+of tested tools and workflows.
+[Generated signatures](LETTER_SIGNATURES.md) · [Installed template qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#checking-the-visible-glyph-for-a-pdf-replacement)
 
 No real application, application email or release was created.

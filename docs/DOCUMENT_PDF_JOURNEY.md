@@ -1,28 +1,28 @@
 # Document drafting through saved PDF review
 
 Current Windows drafting and page review use the selected llama.cpp profile.
-Settings can install and verify the default model and its vision projector.
-The native qualification includes scanned-template transcription, PDF export,
-page-image archives and restart recovery.
-[Native document qualification](g1/LLAMA_CPP_DOCUMENTS_2026-11-22.md)
+Use **Settings** to install and verify the model and vision projector.
+Open the shortlisted role under **Applications**, generate and review the
+draft, then choose **Save reviewed CV as PDF** or **Save reviewed Cover
+letter as PDF**. Open the saved file in **Documents** to check extracted
+text and page layout. Use application history to reopen its recorded
+materials after a restart. [Current release checks](RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md#3-prove-the-document-packet-and-the-effect-of-learning--r06-r09-r10) · [Native document qualification](g1/LLAMA_CPP_DOCUMENTS_2026-11-22.md)
 
-Later follow-up: [profile-sourced signatures and pagination](LETTER_SIGNATURES.md)
-addresses the generated-letter signature gap noted below. Its fixed-body tests
-load no model; the earlier actual-model measurements remain historical evidence.
+For multiple roles, select shortlisted jobs for review in **Jobs**, choose
+the draft type and use **Draft selected with local AI**. The batch works
+through one document at a time and records skips for roles whose current
+stage or availability prevents drafting. **Resume drafting** reopens the
+saved batch in the same tab. Generated cover letters use the candidate's
+saved application name for the closing. To revise an existing file, use
+the template editor in **Documents**.
+[Batch recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#rechecking-role-eligibility-before-batch-drafting) · [Generated signatures](LETTER_SIGNATURES.md) · [Template editing](TEMPLATE_TAILORING.md)
 
-Follow-up: [template tailoring and revised content/advice review](TEMPLATE_TAILORING.md)
-adds original-template workflows, citation-contamination validation and a v7
-review context. The measurements below remain the earlier scoped checkpoint;
-the follow-up records the newer invocations and bounds.
+## Historical 10 November 2026 journey
 
-Checkpoint: 2026-11-10. One headless Windows journey now connects the real web
-client and production HTTP handlers to the local 12B model, PDF conversion,
-extracted-text comparison, page rendering, local visual review and durable
-application records. Both documents are fictional, single-page examples. This
-closes a narrow integration gap; it does not establish general document quality
-or release readiness.
-
-## Implemented behavior
+One headless Windows journey used the compiled client and production
+handlers for two fictional single-page documents. The measurement covered
+the local 12B model, conversion, text comparison, page rendering, local
+visual review and durable application records.
 
 Drafting supplies explicit numbered sources to generation and natural-language
 revision. An invalid document can receive one bounded repair per pass, at most
@@ -148,10 +148,10 @@ alone do not establish recruiter-system compatibility. See its
 Both primary pages were read with native retained Crawl4AI results on this date;
 no upstream code was copied and no tagged-PDF change is claimed here.
 
-Complex/multipage documents, scanned templates, multilingual output, original
-layout fidelity, signature handling, comprehensive source correction propagation,
-held-out factual/visual accuracy and actual ATS behavior remain open. The local
-readability endpoint uses one extractor and literal terms; it is not an employer
-ATS result. Clean-host installation, diverse real documents and remaining
-employer-form isolation/coverage gates also remain open. These two fictional
-documents cannot establish majority success on unseen applications.
+Representative qualification still needs long and multilingual documents,
+scanned templates, layout fidelity, factual and visual accuracy, and exact
+file hashes across a complete application journey. The local CV readability
+check measures text extraction and literal terms. Employer screening results
+need independent evidence from the target system. Use the current release
+plan for installation, batch recovery and held-out workflow status.
+[Current scope and evidence](RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
