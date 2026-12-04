@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `3130c84f` covers 291,138 physical lines across
-935 first-party source, test and configuration files. It maps 13,523
+The December source map for `d2aad862` covers 291,239 physical lines across
+935 first-party source, test and configuration files. It maps 13,544
 function and callback spans. The route inventory includes 245 server
 addresses and 303 explicit browser calls. The earlier targeted pass traced all 28
 flagged call sites and one computed form snapshot endpoint. Its 33 expanded
@@ -164,7 +164,8 @@ segment. The grader accounted for both receipts with zero native scores.
 Windows at `b126a67c` ran the receipt-resume tests in the Python tools
 suite, which passed 207 tests with two skipped. The browser job passed
 145 tests with four filtered out. Workspace coverage passed 1,723 Rust
-tests with 468 ignored.
+tests with 468 ignored. All five CI jobs passed, including the optimized
+Windows build, 358 layout checks and encrypted restore.
 [Qualification resume evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-qualification-from-a-finalized-receipt) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47418246419) · [Workspace coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47418246465)
 
 At `3130c84f`, the manual assessment keeps the newer score if an earlier
@@ -172,6 +173,14 @@ saved read finishes late. It recovers an interrupted start through the
 local owner and retains the exact task when the terminal reply lacks
 save confirmation. It checks the recovered job before collecting.
 [Manual assessment evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-current-manual-assessment-through-delayed-replies)
+
+At `d2aad862`, Stop and Discard can retry the same task after an incomplete
+reply. Polling can confirm that Stop took effect before its reply arrives.
+Discard keeps the task until confirmation and pauses new Assess actions
+while the confirmation is pending. The compiled browser replay exercised
+both controls by keyboard at desktop and narrow widths. Linux passed
+254 JavaScript tests and 358 compiled layout and zoom checks.
+[Assessment control evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#confirming-stop-and-discard-for-the-current-assessment)
 
 All five CI jobs passed on the `47e1067f` installation run. The Windows
 build job checked the reviewed form and export, 90 installed viewports, bundled PDF
@@ -703,6 +712,13 @@ to a correct packet and count incorrect ready states.
    different job and verify the current card offers no collection or
    discard action for it.
    [Manual assessment recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-current-manual-assessment-through-delayed-replies)
+   Return an empty Stop reply while the assessment is running. Retry by
+   keyboard and verify both requests refer to the active job and task.
+   Repeat with a poll that confirms stopping before the first reply.
+   After an interrupted collection, return an empty Discard reply and
+   verify that the exact receipt survives. Hold the retry acknowledgement
+   and confirm that Assess stays disabled until the owner confirms discard.
+   [Assessment control evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#confirming-stop-and-discard-for-the-current-assessment)
 4. Run the separate compiled district-heating workflow with its licence
    control. Reopen the stored assessment, add the frozen Category C fact and
    confirm that the previous score becomes stale. Request a fresh assessment

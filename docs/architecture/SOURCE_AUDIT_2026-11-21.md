@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `3130c84f` covers 935 first-party files, 291,138
-physical lines and 13,523 function and callback ranges. The parser reports
+The structural map at `d2aad862` covers 935 first-party files, 291,239
+physical lines and 13,544 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
 server addresses, 303 explicit browser calls and 28 indirect or unknown
 sites. The computed form snapshot call still expands to the documented
@@ -197,8 +197,8 @@ route options. The map locates remaining semantic review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `7f409a20b4adacb3742dd06c47e53f3c2f552118bfc4358517fb180b8c1a97a3` |
-| HTTP method ledger | `879e4191cec1a2b2cddd7f1bb134db0e339bba7beb05ba4192cabc78833395f6` |
+| Structural map | `863beabd7100a2b151ba7bed568cae353d9ca4b96729956abdfea98d55e603ea` |
+| HTTP method ledger | `cebaea967d8489c6f53284a490a0737019ff303d40eef66c85d7aac82c19a54d` |
 
 ### Native form geometry, readback and frame contracts
 
@@ -1594,6 +1594,14 @@ owner for status. If admission was uncertain, it looks up the current
 owner task. Incomplete terminal replies leave the exact receipt
 available for retry until a confirmed save, stop or failure arrives.
 [Manual assessment replay](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-current-manual-assessment-through-delayed-replies)
+
+Stop tracks the request and its acknowledgement separately. A response
+from the cancel route or a polling phase can acknowledge the stop for
+the current task. An incomplete reply allows retry while the task is
+still running. Discard holds the same card's admission control until
+the owner confirms discarding its exact task. It then clears the
+receipt and lets automatic assessment reconsider available work.
+[Assessment control replay](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#confirming-stop-and-discard-for-the-current-assessment)
 
 ### Assessment route module
 

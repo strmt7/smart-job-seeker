@@ -4123,6 +4123,13 @@ suite passed 207 tests with two skipped. The separate browser job passed
 workspace tests with 468 ignored and uploaded artifact 15886453043.
 [Windows tools job](https://github.com/strmt7/smart-job-seeker/actions/runs/47418246419/job/145339594083) · [Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47418246419/job/145339593678) · [Workspace coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47418246465/job/145339594657)
 
+The optimized Windows build passed 358 compiled layout and zoom checks.
+The encrypted workspace restore recovered 14 files totaling 36,082,312
+bytes, including five PDFs. It verified all nine packet files and the
+14,346,385-byte draft. The tracker matched after restore, and the original,
+relocated and missing-key listeners closed. All five CI jobs passed.
+[Windows release build](https://github.com/strmt7/smart-job-seeker/actions/runs/47418246419/job/145339594123)
+
 Inspect uses retained evaluation logs to reproduce the original run
 configuration. GitHub reruns workflows with the original commit and
 ref. The receipt option applies those identity checks to a new segment
@@ -4195,3 +4202,42 @@ start request may have been accepted before its reply was interrupted.
 | CRLF-source recovery tests | `5377e555f0a05344c6337b480404abca56d89f3aeb2c5037ab5e6dbaedfd61b2` |
 | Response JSON capture | `31920a8929527ecb5c0c7ae743da8b650cacec142dba6c6437eaa972ad024beb` |
 | Storage keys capture | `1f9eeeb2d402c136691c36da3c5b904df0f575e8b8ded907143f80e6c6759466` |
+
+## Confirming Stop and Discard for the current assessment
+
+4 December 2026 · R08
+
+An incomplete Stop reply re-enables the button while the app awaits
+evidence of cancellation. A poll in the stopping phase supplies that
+evidence for the current task even if the direct reply arrives later.
+Discard keeps the exact receipt until the owner returns a confirmation.
+It pauses new assessment actions in the card while the request is pending.
+[Assessment controller](../../apps/web_app/web/app.js) · [Owner reply contracts](../../apps/web_app/src/fit_routes.rs) · [Control regression tests](../../apps/web_app/tests/fit-stop-ui.test.js)
+
+In the earlier compiled app, an empty Stop reply disabled the control,
+and an empty Discard reply cleared the receipt. At 1280 and 412 pixels,
+the updated build retried both with Enter and sent the original job and
+task IDs. Each scenario started one fictional assessment and closed its
+listener. The earlier saved-read and partial-save checks passed four
+replays on the same build at both widths. Their listeners also closed.
+Three focused checks failed before the change. The Linux candidate passed
+all 254 JavaScript tests, 16 focused checks with CRLF source and 358
+compiled layout and zoom checks. The browser trials made no model or
+external requests.
+
+The W3C button guidance documents Enter and Space for activation and
+disabled state for an unavailable action. The fixture used the native
+button and exercised Enter through the interrupted and confirmed replies.
+[W3C button pattern](https://www.w3.org/WAI/ARIA/apg/patterns/button/) · [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/d2aad862102cdc980248d69c7281c5e42cb06282)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized executable | `292f70346460b440b53f6a46f44f696b3b948e4ba0428ae38cfbed871958c14c` |
+| Earlier browser replay | `1fc7130683d78b642960c10c34408ff9c6cff0fe429e1b642c9d3c20cca5c0eb` |
+| Updated browser replay | `43a69541560eef91a05efe0be3e360004fdb7f8a3c3fc77fb20a15822da08223` |
+| Saved-read and partial-save replay | `21e8afb77af5ceadc546f583571420b48a537f3fab65eecbd5796dcea7a09f8d` |
+| Compiled layout matrix | `85c62f793c09945c77bd3913c081ade61f06f95b96335cd0426a17a57f65ec77` |
+| Earlier focused failures | `d7e53defc383706e44627a98d68b483f6730df59dd8c1af35fd928f33d648efd` |
+| JavaScript suite | `77825d39d512655e3b8fc32e9f9fdbdd6b48f9b515f22a79b24cbea798b88b9b` |
+| CRLF-source recovery tests | `ace5cd8cbc201ff863251137079cefb1cd6f051ff949d2bbd06b03d00fd9bbd6` |
+| W3C button reference capture | `6b74ac01722a9c4083a08b51f102f80ad8b824223888d30a3e2ab9335a194b96` |
