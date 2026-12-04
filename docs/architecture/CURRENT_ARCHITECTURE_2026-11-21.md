@@ -594,6 +594,29 @@ read restores the regular view. The ranked worker passed the opt-in native
 120,000-job check. The release plan tracks the remaining scoped workflows
 and installed Windows evidence required for a default-view change. [Implementation steps](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
 
+### Assessment request contracts
+
+| Request | Inputs | Response and workspace effect |
+| --- | --- | --- |
+| `POST /api/fit/start` | Saved job `id` and optional `automatic` mode | Returns the task ID for the captured inputs. Automatic requests can return a skip reason before starting a worker. |
+| `POST /api/fit/status` | `task_id` and its saved `job_id` when available | Returns progress, an explicit failure, or the committed result and review revision. A stale input digest fails the task. HTTP 503 retains the completed task for a retry with the same IDs. |
+| `POST /api/fit/review` | Saved `id`, displayed `revision`, `reviewed: true`, and criterion `decisions` | Rechecks the assessment and review revision before writing. Returns the saved review and its new revision. A concurrent change calls for reopening the current review. |
+| `POST /api/fit/read` and `/api/fit/batch` | One saved `id`, or up to 20 `ids` and an optional fit sort revision | Reads a consistent snapshot and reports current, stale, or missing assessments. Batches can report unavailable entries. A changed sort revision returns HTTP 409 so the browser can refresh the ordering. |
+| `POST /api/fit/pending`, `/api/fit/cancel`, and `/api/fit/discard` | Pending takes an empty object. Cancellation and discard take `task_id` and its saved `job_id` when available. | Pending identifies the owned job and task. Cancellation asks the worker to stop. Discard removes a finished task or replay while preserving saved reviews. |
+
+The input helper used at admission owns its read snapshot. Collection and
+review use the variant that reads inside the caller's existing transaction.
+The store commits the sealed assessment bytes and the shared fit revision
+together. The browser keeps a paused task available until it receives a
+terminal result or explicitly discards it.
+[Route handlers](../../apps/web_app/src/fit_routes.rs) · [Task controls](../../apps/web_app/src/fit_task.rs) · [Input contract](../../apps/web_app/src/fit_input.rs) · [Store contract](../../crates/waypoint_store/src/fit_assessments.rs)
+
+Saved-question previews share the omitted-header check. The advisory input
+keeps the archived question, saved source and selected facts. When sampling
+excludes role fields, their complete values enter the freshness digest. An
+earlier preview must be reopened after such a change before a draft can start.
+[Saved-question input and admission](../../apps/web_app/src/source_answer.rs) · [Browser-independent regression](SOURCE_AUDIT_2026-11-21.md#expiring-saved-question-previews-after-a-listing-edit)
+
 ## December 4 generated document lifecycle
 
 ```mermaid

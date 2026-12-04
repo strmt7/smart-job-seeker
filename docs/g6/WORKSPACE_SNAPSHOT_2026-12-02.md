@@ -3200,3 +3200,52 @@ original key absent, reads and writes were blocked while the database
 remained unchanged. Restoring the key reopened the draft. The original,
 relocated and missing-key listeners all closed.
 [Finished workflow](https://github.com/strmt7/smart-job-seeker/actions/runs/47336696636) · [Windows build and restore](https://github.com/strmt7/smart-job-seeker/actions/runs/47336696636/job/145053783308) · [Native Chromium](https://github.com/strmt7/smart-job-seeker/actions/runs/47336696636/job/145053783778)
+
+## Windows assessment publication and workspace restore
+
+4 December 2026 · `8b03a3aa`. All five standard Windows CI jobs passed.
+The workspace passed 1,709 Rust tests with 468 ignored. The optimized app
+passed 358 layout and zoom checks. The contender tests exercised both
+assessment collection and review under a held SQLCipher writer reservation.
+They checked the exact prior assessment bytes and revision before retry,
+one revision increase after a successful save, and a read-only replay during
+contention. Coverage also measured and retained a report for this source.
+
+The same optimized executable relocated 14 encrypted workspace files totaling
+36,065,928 bytes. It restored the original five PDFs, nine packet members,
+candidate profile and exact 14,346,385-byte unsent draft. The decoded tracker
+matched, and all three app listeners closed.
+[Windows build, assessment tests and restore](https://github.com/strmt7/smart-job-seeker/actions/runs/47342774664/job/145074624979) · [Coverage workflow](https://github.com/strmt7/smart-job-seeker/actions/runs/47342774568)
+
+## Windows reviewed form and 120,000-role workspace
+
+4 December 2026 · `f8f5658e`. The opt-in workflow ran the reviewed form
+fixture and encrypted ranking fixture on the same source. All five jobs
+passed. The form endpoint used a headless browser on a fictional local
+form, with sealed drafts, reviewed values, a staged PDF and an application
+record. It verified the screenshot and retained evidence through the normal
+form handlers.
+
+The optimized Windows app evaluated 120,000 saved roles in SQLCipher.
+It retained 48,000 automatic-assessment candidates, refused stale view and
+sort cursors, and kept the newly archived role. The tracker returned 24,001
+archived jobs and 53,786,938 decoded bytes. The next page used the same
+publication, and a fresh process reopened it. A storage control completed
+while the initial rank request was pending. Cold, next and reopened page
+requests took 2,348.92 ms, 225.46 ms and 316.38 ms on that runner. Both ranked
+workspace listeners closed. The app also passed 358 layout and zoom checks.
+[Opt-in Windows build and qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47346640349/job/145087974278)
+
+## Windows saved-question freshness and encrypted restore
+
+4 December 2026 · `a13641ce`. All five standard Windows jobs and Windows
+coverage passed. Both Rust workspace runs passed 1,713 cases with 468
+ignored. The archived question refused a prior preview after an omitted
+title edit. The encrypted assessment test also returned a stale result and
+preserved the saved review. Chromium passed 145 cases with four filtered out.
+
+The optimized app passed 358 actual layout and zoom checks. It restored 14
+encrypted files totaling 36,065,928 bytes, five PDFs, nine packet members
+and the exact 14,346,385-byte unsent draft. The decoded tracker matched,
+and the original, relocated and missing-key listeners all closed.
+[Windows tests, optimized build and restore](https://github.com/strmt7/smart-job-seeker/actions/runs/47349175547/job/145096773938) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47349175498)

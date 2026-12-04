@@ -1424,6 +1424,151 @@ through the stored stage and same-tab selection after reload. The status read
 could only clear an exact saved ID with a confirmed shortlist state.
 [Interrupted shortlist evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-confirmed-shortlist-after-losing-its-response)
 
+### Keeping a saved assessment current through publication
+
+At `8b03a3aa`, first collection takes the writer reservation before reading
+current inputs. Previously, it released its input snapshot before
+reading the previous review and saving the result. A separate workspace
+writer could commit a different role or profile during that interval.
+Collection checks the input digest, retains any previous review in history
+and publishes the sealed result with the fit revision in one transaction.
+Review edits also check their input and review revision under that
+reservation. A completed result can still reopen its latest user review
+while another writer holds the database because replay uses a read snapshot.
+
+A paired SQLite 3.53.1 WAL fixture ran 100 trials per schedule. With the
+snapshot released before the write, it saved the stale version in all 100
+trials. With the reservation, a holding writer deferred all 100 collection
+attempts. Retrying after the profile edit refused the stale input and left
+the previous assessment and revision intact. When collection reserved the
+writer first, all 100 competing updates returned busy and each assessment saved
+once against the version it had checked. This fixture isolates SQLite's
+transaction ordering with fictional rows.
+
+The compiled Rust route regression confirmed that a competing profile
+edit returns HTTP 503 and retains the finished task. After the edit
+commits, the same request refuses the stale result and leaves the fit
+revision unchanged. The JavaScript controller test confirmed that the
+saved job and task remain available for retry with one assessment start.
+[SQLite writer transactions](https://www.sqlite.org/lang_transaction.html) · [Assessment HTTP source](../../apps/web_app/src/fit_routes.rs) · [Assessment store](../../crates/waypoint_store/src/fit_assessments.rs) · [Browser retry regression](../../apps/web_app/tests/fit-stop-ui.test.js)
+
+The optimized Linux comparison against `5bf5200f` matched 20 ordinary
+HTTP statuses and response bodies across eight assessment routes. While a
+competing writer held the workspace, the candidate review returned HTTP
+503 with `workspace_busy`. After release, both builds returned the same
+HTTP 400 response for a role without a saved assessment. Neither build
+saved a result or started a model. Both listeners closed.
+
+The compiled candidate passed 1,584 Rust workspace tests and 228
+JavaScript checks. The system Chromium refused the layout driver's test
+extension and exited cleanly. The dedicated Chrome for Testing 156 run
+passed all 358 actual layout and zoom cases. The optimized candidate also
+reopened the 120,000-role fixture, kept its 48,000 automatic-assessment
+candidates and refused stale cursors. The tracker preserved the archived
+role and its exact decoded size of 53,786,938 bytes. Both ranking fixture
+listeners closed.
+
+The instrumented Windows run passed 1,709 workspace tests. The three
+contention regressions covered a profile edit while the result was pending,
+a repeated status read during contention and an encrypted review edit.
+The Windows review fixture preserved the exact prior row and fit revision
+while busy, then saved the review once after the writer released the lock.
+All five standard Windows CI jobs passed on the same source, including
+the optimized layout and encrypted workspace restore checks.
+[Windows contention and coverage run](https://github.com/strmt7/smart-job-seeker/actions/runs/47342774568/job/145074681434) · [Standard Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47342774664)
+
+### Keeping complete role metadata in assessment freshness
+
+Jobicy provides separate title, employer and location strings. Its importer
+retains those strings, including values longer than a manually saved field.
+An assessment hashes the complete description, but the model sees at most
+8,000 characters from a listing. The earlier digest could miss a correction
+in a long role header when the corrected text fell outside all four passages.
+The compiled baseline test reproduced the same digest for two different
+titles with identical model excerpts.
+
+At `f8f5658e`, when sampling omits part of the role header, the digest includes the
+exact title, employer, location and structured remote flag under v78. The
+assessment uses the same prompt excerpt and citation source. A complete header keeps
+the exact v77 bytes, including long UTF-8 headers that fit the first passage
+or a wholly retained listing. Previously saved assessments with a partially
+omitted header become stale and can be assessed again.
+[Jobicy field contract](https://jobicy.com/jobs-rss-feed) · [Serde optional field serialization](https://serde.rs/field-attrs.html#skip_serializing_if) · [Input and regression source](../../apps/web_app/src/fit_input.rs)
+
+Four paired cases changed the title, employer, location or remote status
+outside the excerpt. Each kept the exact prompt excerpt and changed the
+freshness digest. The two complete-header cases matched the earlier digest
+byte for byte. The optimized Linux apps matched 20 normal HTTP replies and
+both reported `workspace_busy` for the contended review. Both listeners
+closed. Linux passed 1,586 workspace tests with 332 ignored, plus all
+358 rendered layout and zoom checks. Rustdoc generated the app, workspace
+and store references with broken intra-doc links treated as errors.
+
+Windows coverage passed 1,712 Rust tests. The SQLCipher regression reopened
+a current sealed assessment, changed an omitted title character and received
+a stale result for the same role. The exact saved assessment bytes and fit
+revision stayed intact.
+All five standard Windows jobs passed. The native browser ran 145 cases
+with four filtered out, and the optimized build passed 358 layout and zoom
+checks and the encrypted workspace restore.
+[Windows metadata and coverage job](https://github.com/strmt7/smart-job-seeker/actions/runs/47346137131/job/145086188956) · [Standard Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47346137110)
+
+The compiled app reopened all 102 frozen workspaces and verified the
+14 original PDFs totaling 6,104 bytes. The longest combined title, employer
+and location in these workspaces was 42 characters. All 102 fit reads
+reported missing assessments and all listeners closed. Held-out native
+model scoring remains open.
+
+A separate LibreOffice check passed the reviewed edit and provenance test
+on the same source. The optimized candidate also recovered the exact
+13,116-byte PDF from a temporarily unavailable archive. It created one
+record, then reopened the PDF and record in a fresh process. The earlier
+binary retained the PDF and had zero records. All six listeners closed.
+[Reviewed-export implementation and tool fixture](../../apps/web_app/src/letter_export.rs)
+
+### Expiring saved question previews after a listing edit
+
+The saved-question route reads a frozen question and the current role in a
+workspace snapshot. It already bound the full description, but a long role
+header could change outside the advisory excerpt without changing the saved
+preview digest. The baseline regression reproduced that difference with the
+same question, model excerpt and reviewed facts.
+
+At `a13641ce`, advisory input uses the same omitted-header check as assessments.
+It binds exact role fields when sampling omits part of the header. Complete
+headers retain the existing advisory digest. The regression changes one
+character beyond the first passage, reopens the question, and verifies
+that the start route refuses the earlier preview before leasing a model.
+[Advisory route and regression](../../apps/web_app/src/source_answer.rs) · [Shared listing projection](../../apps/web_app/src/fit_input.rs)
+
+Two optimized apps opened the same fictional legacy question. The ordinary
+response matched byte for byte. After an edit beyond the first passage, the
+candidate changed the preview digest and refused the stale start. Both
+listeners closed and no model started. The compiled assessment comparison
+also matched all 20 ordinary replies. Linux passed 1,587 workspace tests
+with 332 ignored, and app Rustdoc passed the broken-link check.
+
+The saved-question control, served by the optimized app, announced the
+required review at both 1,280 and 412 pixels. Each view received HTTP 200
+for the preview and HTTP 400 for the stale start. The draft button returned
+to its available state, with no draft output or model start. The app closed
+its listener after the browser check.
+
+All five Windows CI jobs passed on `a13641ce`. The standard and instrumented
+workspace runs each passed 1,713 Rust tests, including the saved-question
+refusal and the encrypted assessment regression. The native browser passed
+145 cases and the optimized build passed the layout and encrypted workspace
+restore checks.
+[Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47349175547) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47349175498)
+
+The manual review followed assessment route admission, task refresh,
+workspace capture, review revision and transaction commit, plus the browser's
+same-task retry. The saved-question pass traced both HTTP owners through
+the archived report, captured inputs and model admission. The reviewed
+template path already binds the full saved job and description through its
+separate document context. These scope checks cover the changed workflows.
+[Windows source report owner](../../apps/web_app/src/source_report_read.rs) · [Template edit context](../../apps/web_app/src/docx_edit_task.rs)
+
 ### Draft batch source review
 
 At `6011e63f`, the structural inventory covers 275,343 first-party lines in

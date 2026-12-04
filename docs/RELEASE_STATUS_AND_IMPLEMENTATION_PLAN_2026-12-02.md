@@ -10,16 +10,17 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 84 cases. **Zero have a scored native run on this intake.** A passing browser
 fixture, build or simulated grader cannot establish that rate.
 
-The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The archive retry and fit-input refactors are in the CPU checkpoint
-at `5bf5200f`. The complete Windows CPU-bundle upgrade and installed package
-checks ran at `85cac3c5`. Each verification row records the source and workload
-it exercised. The queue retains all fourteen acceptance criteria and their
-historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/5bf5200f9795d8b502cbbabea7c9c84be3af8cd7) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+The form-intake checkpoint is `9567b2c3`. The fit controller extends it
+through `acc24cee`. CPU work on archive retry ran at `5bf5200f`. The
+assessment publication and listing metadata checkpoints are `8b03a3aa`
+and `f8f5658e`. The saved-question checkpoint is `a13641ce`. The complete Windows
+CPU-bundle upgrade and installed package checks ran at `85cac3c5`. Each
+verification row records the source and workload it exercised. The queue
+retains all fourteen acceptance criteria and their historical evidence.
+[Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `af8f0fa5` covers 287,468 physical lines across
-932 first-party source, test and configuration files. It maps 13,280
+The December source map for `a13641ce` covers 287,951 physical lines across
+932 first-party source, test and configuration files. It maps 13,301
 function and callback spans. The route inventory includes 245 server
 addresses and 302 explicit browser calls. The targeted pass traced all 28
 flagged call sites and one computed form snapshot endpoint. Its 33 expanded
@@ -30,7 +31,7 @@ semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#reopening-a-reviewed-pdf-after-an-app-restart) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
-The CPU checkpoint passed 1,583 Rust workspace tests, with 332 ignored,
+At `5bf5200f`, the CPU checkpoint passed 1,583 Rust workspace tests, with 332 ignored,
 and the compiled app passed 358 layout and zoom checks. The JavaScript
 suite passed 227 cases, including 178 UI scripts also verified with CRLF
 source. The Python 3.13 tools passed 180 with 20 skipped. At `307c90b4`,
@@ -39,6 +40,37 @@ the browser crate passed Clippy with warnings denied. Separate local app
 fixtures passed the wizard rescan and phone-country recovery. All 408
 tracked Markdown files rendered, and Rustdoc generated all 16 crate
 references with broken intra-doc links treated as errors.
+
+At `8b03a3aa`, 1,584 Rust tests, 228 JavaScript checks and 358 compiled
+layout and zoom checks passed on Linux. The 120,000-role workspace kept
+the archived role and reopened the same ranking publication.
+First assessment collection now checks and saves the current evidence in
+one transaction. A busy reply preserves the completed task for retry. The
+route regression refused a task after a competing profile edit committed,
+and the browser test reused the same task without a second assessment start.
+The Windows CI and coverage runs each passed 1,709 tests, including the
+three assessment contention cases. All five standard Windows jobs passed.
+[Assessment publication evidence](architecture/SOURCE_AUDIT_2026-11-21.md#keeping-a-saved-assessment-current-through-publication) · [Windows contention and coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47342774568/job/145074681434) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47342774664)
+
+At `f8f5658e`, corrections to listing metadata now invalidate a saved
+assessment even when the edit falls outside the text sent to the model.
+The paired tests preserved the model excerpt and retained existing digests
+for complete headers. The optimized app reopened all 102 frozen workspaces,
+and 1,586 Rust workspace tests passed on Linux. All five standard Windows
+jobs passed. Both Windows CI and coverage passed 1,712 Rust tests, including
+the encrypted regression for stale assessment metadata. The separate opt-in
+workflow passed a reviewed fictional form and an encrypted 120,000-role
+workspace, including its archived role and reopened rank publication.
+[Listing metadata evidence](architecture/SOURCE_AUDIT_2026-11-21.md#keeping-complete-role-metadata-in-assessment-freshness) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47346137110) · [Form and ranked workspace qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#windows-reviewed-form-and-120000-role-workspace)
+
+At `a13641ce`, an edit to omitted role metadata also expires the preview
+for a question from a saved form. The optimized app preserved ordinary
+responses and refused the earlier preview before starting a model.
+Linux passed 1,587 Rust workspace tests. All five standard Windows jobs
+passed, including 1,713 Rust tests, 145 native browser cases, 358 layout
+and zoom checks, and encrypted restore of the exact unsent packet. The
+separate Windows coverage run also passed all 1,713 tests.
+[Saved-question evidence](architecture/SOURCE_AUDIT_2026-11-21.md#expiring-saved-question-previews-after-a-listing-edit) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47349175547) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47349175498)
 
 All five hosted Windows CI jobs passed at `af8f0fa5`. The workspace
 passed 1,708 Rust tests with 468 ignored. The native Chromium job passed
@@ -1132,9 +1164,10 @@ child's exit before completing shutdown.
    attachment name and linked review under interruptions. A fictional
    rescan replaced the résumé field with a cover-letter field without
    applying the retired request. Native Chromium independently verified
-   the same-caption file fields and their constraints. Next, qualify
-   the full native form workflow through populated fields and application
-   history with a fictional local form and staged documents.
+   the same-caption file fields and their constraints. At `f8f5658e`, the
+   Windows fixture verified viewed and populated fields, a staged PDF,
+   the screenshot and the saved record on a fictional form. Continue
+   across the frozen native panel for evidence over unfamiliar forms.
    [Replacement review qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-replacement-approvals-current--3-december-2026) · [Form PDF qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-a-linked-pdf-review-in-a-form--3-december-2026)
 3. Keep DOM observation and schema projection separate. The extracted field
    projection matched 71 fields and 10 review messages across 12 fictional
@@ -1174,11 +1207,16 @@ child's exit before completing shutdown.
       text check and its replay. The revised excerpt also matched all 70
       paired byte comparisons. With 240 concurrent profile and listing
       revisions, all 300 captures used a complete version. The current read
-      snapshot's 95th percentile was 7.795 ms in the CPU fixture. Next,
-      verify concurrent changes between result collection and its final
-      save on a Windows SQLCipher workspace. Continue through the mapped
-      form and document route families.
-   [Assessment route module](../apps/web_app/src/fit_routes.rs) · [Route qualification](architecture/SOURCE_AUDIT_2026-11-21.md#assessment-route-module) · [Assessment input snapshot](architecture/SOURCE_AUDIT_2026-11-21.md#assessment-input-snapshot)
+      snapshot's 95th percentile was 7.795 ms in the CPU fixture. First
+      collection and review saves now validate and publish under one writer
+      reservation. A busy reply leaves the completed task available. After a
+      competing edit commits, retry rejects the stale result. Replay reads
+      the current saved review in a read snapshot. Windows SQLCipher tests
+      preserved the exact prior review and revision during contention,
+      saved once after retry, and reopened the same review during a held
+      writer reservation. Repeat the workflow with the installed native
+      model when collecting the fit-panel qualification evidence.
+   [Assessment route module](../apps/web_app/src/fit_routes.rs) · [Route qualification](architecture/SOURCE_AUDIT_2026-11-21.md#assessment-route-module) · [Assessment input snapshot](architecture/SOURCE_AUDIT_2026-11-21.md#assessment-input-snapshot) · [Atomic publication](architecture/SOURCE_AUDIT_2026-11-21.md#keeping-a-saved-assessment-current-through-publication)
 6. Draft startup now reads the exact template ID and shares its captured
    job, candidate and template evidence with the saved review digest. An
    unrelated library entry can be unavailable while the requested template
