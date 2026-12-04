@@ -38,6 +38,39 @@ async function fixture(active, saved, outcome, duringPoll, onStart) {
   return { recover, begin, calls, shown, history, storage };
 }
 
+async function checkSaveRetry() {
+  const start = source.indexOf('function showDraftSaveRetry(');
+  const end = source.indexOf('\n}', start) + 2;
+  assert.ok(start >= 0 && end > start);
+  const document = {body: {}};
+  const element = (tag, textContent = '') => ({
+    tag, textContent, isConnected: true, hidden: false, children: [],
+    setAttribute() {}, append(...children) { this.children.push(...children); },
+    addEventListener(_, listener) { this.click = listener; },
+    focus() { document.activeElement = this; },
+  });
+  const calls = [];
+  const display = vm.runInNewContext(`${source.slice(start, end)}; showDraftSaveRetry`, {
+    document, element,
+    api: async (path, body) => {
+      calls.push({path, body: JSON.parse(JSON.stringify(body))});
+      return {status: 'complete', job_id: calls.length === 1 ? 'other-job' : 'job', kind: 'cv', saved: true};
+    },
+  });
+  const panel = {prepend(notice) { this.notice = notice; }};
+  display(panel, 'task', 'job', 'cv');
+  const [status, retry] = panel.notice.children;
+  retry.focus();
+  await retry.click();
+  assert.match(status.textContent, /did not match/);
+  assert.equal(retry.hidden, false);
+  await retry.click();
+  assert.equal(status.textContent, 'Generated draft saved.');
+  assert.equal(document.activeElement, status);
+  assert.equal(retry.hidden, true);
+  assert.deepEqual(calls, Array(2).fill({path: '/api/draft/status', body: {task_id: 'task', job_id: 'job', kind: 'cv'}}));
+}
+
 (async () => {
   const saved = { task: 'old', job: 'saved-job' };
   const active = { task_id: 'active-task', job_id: 'active-job' };
@@ -111,5 +144,6 @@ async function fixture(active, saved, outcome, duringPoll, onStart) {
   assert.deepEqual(f.calls.map(call => call.path), ['/api/draft/start']);
   assert.equal(f.shown.length, 0);
   assert.equal(f.storage.size, 0);
+  await checkSaveRetry();
   console.log('Draft recovery preserves the selected job, revision, historical view and pending retries.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

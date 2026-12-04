@@ -3504,7 +3504,7 @@ async function followDraft(task, jobId) {
       showLetter(result.job, result.draft, result.digest, task);
     }
     if (result.saved === false) {
-      document.querySelector('#packet').prepend(element('p', 'This draft could not be saved securely and may be lost when the app closes.', 'review-label'));
+      showDraftSaveRetry(document.querySelector('#packet'), task, jobId, result.kind);
     }
   } catch (error) {
     if (error.message === 'Draft task not found') clearPendingDraft(task, jobId);
@@ -3513,6 +3513,53 @@ async function followDraft(task, jobId) {
     draftFollowing = false;
   }
 }
+
+/**
+ * Adds a secure-save retry for the already generated draft shown in `panel`.
+ * @param {HTMLElement} panel Draft review area and its current editor.
+ * @param {string} task The completed generation task ID.
+ * @param {string} jobId Saved role that owns the task.
+ * @param {string} kind Document kind returned by the draft status endpoint.
+ */
+function showDraftSaveRetry(panel, task, jobId, kind) {
+  const notice = element('div');
+  const status = element('p', 'The generated draft could not be saved securely. You can retry while the workspace stays open.', 'review-label');
+  status.setAttribute('role', 'status');
+  const retry = element('button', 'Retry saving generated draft');
+  retry.type = 'button';
+  retry.addEventListener('click', async () => {
+    const hadFocus = document.activeElement === retry;
+    retry.disabled = true;
+    status.textContent = 'Checking the generated draft…';
+    try {
+      const request = {task_id: task, job_id: jobId};
+      if (kind) request.kind = kind;
+      const result = await api('/api/draft/status', request);
+      if (!notice.isConnected) return;
+      if (result.status !== 'complete' || result.job_id !== jobId || (kind && result.kind !== kind)) {
+        throw new Error('The saved result did not match this generated draft.');
+      }
+      if (result.saved !== true) {
+        status.textContent = 'The generated draft still could not be saved securely.';
+        return;
+      }
+      status.textContent = 'Generated draft saved.';
+      status.className = 'footnote';
+      if (hadFocus && (document.activeElement === retry || document.activeElement === document.body)) {
+        status.tabIndex = -1;
+        status.focus({preventScroll: true});
+      }
+      retry.hidden = true;
+    } catch (error) {
+      if (notice.isConnected) status.textContent = `Could not save this generated draft: ${error.message}`;
+    } finally {
+      retry.disabled = false;
+    }
+  });
+  notice.append(status, retry);
+  panel.prepend(notice);
+}
+
 /** @returns {Promise<boolean>} Whether this tab had an exact draft task to recover. */
 async function recoverPendingDraft() {
   if (sessionStorage.getItem('waypoint-draft-batch') || draftFollowing) return false;
