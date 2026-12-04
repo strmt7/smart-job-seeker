@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "cd42c66fedf05139b650d03f58343383e287f4fb",
+    "code_checkpoint": "8295c586ae9430f71d6549f67a7274c4ecf7bb3b",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,7 +22,7 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "cd42c66fedf05139b650d03f58343383e287f4fb",
+    "rust_checkpoint": "8295c586ae9430f71d6549f67a7274c4ecf7bb3b",
     "linux_workspace": {"passed": 1576, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "cd42c66fedf05139b650d03f58343383e287f4fb"},
     "linux_python_tools": {"passed": 180, "failed": 0, "skipped": 20, "python": "3.13.18", "source": "4a3b187d71a6813b675e2abfa4043f90d2c1220b"},
@@ -502,6 +502,17 @@
         "source_sha256": "4344704d240c71d4705b4d4b9e4f1fd952308777d84b609982a6c1878c747484",
         "method_sha256": "3ebe3a903e0045ce217aa4353a7bf2f343cfc9382828ef653df5241a3e7a4a48"},
       "evidence": "docs/g1/BOARD_SALARY_2026-12-02.md#recovering-a-selected-posting-check--4-december-2026"
+    },
+    "listing_evidence_http_owner": {
+      "source": "8295c586ae9430f71d6549f67a7274c4ecf7bb3b", "registered_paths_moved": 8,
+      "matched_http_responses": 27, "closed_listeners": 3,
+      "responses_sha256": "717d4f25321878c78daf144e9765158d74180c7f3187308790d6a233b5bcba3b",
+      "executable_sha256": "55be15911455caa7398133b8ea03fe7dcae183d02b17910276ce09b4df2732e6",
+      "source_structure": {"first_party_files": 928, "lines": 284773, "functions": 13163,
+        "server_addresses": 245, "explicit_browser_calls": 305,
+        "source_sha256": "6b4bce8694ad699e7ccf54b3cbd548469d2b5867975a5aa3c0da570c33881fdf",
+        "method_sha256": "8d18d6820f52a117d4d03489a389226db7bb884f8090e37851ee8682eac93854"},
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#saved-listing-evidence-http-owner"
     },
     "independent_pay_with_unreadable_capture": {
       "source": "cd42c66fedf05139b650d03f58343383e287f4fb",

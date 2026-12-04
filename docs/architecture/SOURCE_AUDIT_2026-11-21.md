@@ -2303,3 +2303,21 @@ smaller request. Latest automatic coverage spans 927 first-party files and
 13,154 function or callback nodes. This targeted reading covers the changed
 owners and their callers. Additional manual review of the dispatcher and
 browser extraction remains open. [Answer task](../../apps/web_app/src/answer_task.rs) · [Matched repair fixture](../g1/TOKEN_EFFICIENCY_2026-12-01.md#keeping-unresolved-evidence-in-advisory-answer-repair)
+
+### Saved listing evidence HTTP owner
+
+At `8295c586`, a dedicated owner handles the eight saved listing evidence,
+contact advice, Jobicy availability and Greenhouse pay routes. The main
+dispatcher still handles request admission, decodes the JSON body and
+formats errors. The delegated owner binds the route inputs and writes the
+successful response. Existing tasks own provider lookup, replay and storage.
+
+The paired compiled comparison matched all 27 HTTP statuses and response
+bodies. The cases covered the current and stale listing revision, empty
+and invalid inputs, missing tasks, wrong methods and an unrelated route.
+Three local listeners closed. The full Linux Rust suite passed 1,576 tests.
+The route ledger still records 245 server addresses and 305 explicit
+browser calls. The dispatcher spans 4,112 lines in the tracked grammar.
+The response ledger SHA-256 was
+`717d4f25321878c78daf144e9765158d74180c7f3187308790d6a233b5bcba3b`.
+[HTTP owner](../../apps/web_app/src/listing_evidence_routes.rs) · [Saved evidence](../../apps/web_app/src/saved_listing_evidence.rs)

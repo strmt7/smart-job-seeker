@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU development checkpoint extends through `cd42c66f`. The
+`acc24cee`. The CPU development checkpoint extends through `8295c586`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/cd42c66fedf05139b650d03f58343383e287f4fb) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8295c586ae9430f71d6549f67a7274c4ecf7bb3b) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `cd42c66f` covers 284,740 physical lines across
-927 first-party source, test and configuration files. It maps 13,158
+The December source map for `8295c586` covers 284,773 physical lines across
+928 first-party source, test and configuration files. It maps 13,163
 function and callback spans. The route inventory includes 245 server
 addresses and 305 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -1138,6 +1138,12 @@ child's exit before completing shutdown.
     Compare real generated phrases on the supported model before changing
     prompt wording or reducing its evidence.
     [Search plan ownership and qualification](architecture/SOURCE_AUDIT_2026-11-21.md#search-phrase-planning-and-the-selected-search-binding)
+11. The eight saved-listing evidence routes share one HTTP owner. The paired
+    compiled run matched the status and response bytes for 27 requests.
+    The route owner passes admission, collection and saved listing checks to
+    their existing tasks. Verify the same behavior on the installed Windows
+    package and retain the separate live provider receipts.
+    [Listing evidence HTTP ownership](architecture/SOURCE_AUDIT_2026-11-21.md#saved-listing-evidence-http-owner)
 [Source and parser scope](architecture/SOURCE_AUDIT_2026-11-21.md#structural-coverage-of-the-december-2-tree)
 
 To establish whether the fit workflow adds practical value, freeze comparison
