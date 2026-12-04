@@ -7601,7 +7601,11 @@ function gpuStatusText(result) {
 document.querySelector('#gpu-status').addEventListener('click',async()=>{const button=document.querySelector('#gpu-status'),info=document.querySelector('#gpu-info');button.disabled=true;try{info.textContent=gpuStatusText(await api('/api/gpu-status'));}catch(e){info.textContent=`GPU memory could not be checked: ${e.message}`;}finally{button.disabled=false;}});
 const templateArchiveKey = 'waypoint-template-archive';
 
-/** @param {string} [message] Current result of collecting the job record. */
+/**
+ * Updates the Documents retry control and announces its current state.
+ * @param {string} [message] Explicit result to display in place of the default pending message.
+ * @returns {void}
+ */
 function updateTemplateArchiveControl(message) {
   const pending = sessionStorage.getItem(templateArchiveKey);
   document.querySelector('#resume-template-archive').hidden = !pending;
@@ -7610,8 +7614,10 @@ function updateTemplateArchiveControl(message) {
 }
 
 /**
+ * Saves or clears the pending archive ID for this tab and refreshes the retry control.
  * @param {string|null} task Pending archive task ID, or null when the queue is empty.
  * @param {string} [message] Current Documents status to display with the updated control.
+ * @returns {void}
  */
 function setTemplateArchiveReference(task, message) {
   if (task) sessionStorage.setItem(templateArchiveKey, task);
@@ -7620,9 +7626,10 @@ function setTemplateArchiveReference(task, message) {
 }
 
 /**
+ * Looks up the next saved archive after collecting the current task.
  * @param {string} task The collected or expired archive task currently shown in Documents.
  * @param {string} message Result of collecting that task.
- * @returns {Promise<void>} Checks the next saved task while preserving a newer choice in this tab.
+ * @returns {Promise<void>} Resolves after applying the lookup or preserving the current retry.
  */
 async function advanceTemplateArchive(task, message) {
   let next;
@@ -7648,7 +7655,11 @@ async function advanceTemplateArchive(task, message) {
     : message);
 }
 
-/** @param {object} result Completed template edit with its archive status. */
+/**
+ * Formats the status of the job record for a published template edit.
+ * @param {{record_saved?: boolean, record_error?: string}} result Completed edit archive status.
+ * @returns {string} Confirmation or an explanation that the edited files are already saved.
+ */
 function templateArchiveOutcome(result) {
   return result.record_saved === true
     ? 'Job record saved for the edited template.'
@@ -7656,6 +7667,7 @@ function templateArchiveOutcome(result) {
 }
 
 /**
+ * Collects a template edit and keeps any separately retryable job record available.
  * @param {string} task Template edit task identifier.
  * @returns {Promise<object>} Collected document IDs and job record status.
  * @throws {Error} If polling or the template edit fails.
@@ -7682,7 +7694,10 @@ async function followTemplateEdit(task) {
   return result;
 }
 
-/** @returns {Promise<void>} Rechecks the retained job record and reports its status in Documents. */
+/**
+ * Retries the retained job record from Documents.
+ * @returns {Promise<void>} Resolves after reporting the result and updating the retry control.
+ */
 async function retryTemplateArchive() {
   const task = sessionStorage.getItem(templateArchiveKey);
   if (!task) return;
@@ -8700,6 +8715,11 @@ const pendingListing=sessionStorage.getItem('waypoint-listing-inspection');if(pe
 updateTemplateArchiveControl();
 document.querySelector('#resume-template-archive').addEventListener('click', retryTemplateArchive);
 let templateEditRecovering=false;
+/**
+ * Restores the pending archive and collects an interrupted template edit when available.
+ * @returns {Promise<boolean>} True when a pending edit was collected and announced.
+ * @throws {Error} The pending task read or collection failed.
+ */
 async function recoverPendingTemplateEdit(){
  if(templateEditRecovering)return false;
  templateEditRecovering=true;

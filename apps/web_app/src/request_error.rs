@@ -66,6 +66,8 @@ impl From<RequestError> for String {
 }
 
 impl RequestError {
+    /// Converts the workspace `error` and adds the `operation` to a plain message.
+    /// Returns typed request errors with their original response semantics.
     pub(crate) fn workspace(operation: &str, error: WorkspaceError) -> Self {
         match Self::from(error) {
             Self::Message(message) => Self::Message(format!("{operation}: {message}")),
@@ -73,6 +75,8 @@ impl RequestError {
         }
     }
 
+    /// Writes this error's status and JSON body to the HTTP response `stream`.
+    /// Typed errors include a stable code for the caller's recovery action.
     pub(crate) fn reply(self, stream: &mut impl Write) {
         match self {
             Self::WorkspaceBusy => crate::json_reply(
