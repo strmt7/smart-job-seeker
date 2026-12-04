@@ -1638,6 +1638,13 @@ conversion and download, separate files with the same filename, and a
 second click while the first admission was outstanding.
 [Document route owner](../../apps/web_app/src/document_read_routes.rs) · [Worker receipt](../../apps/web_app/src/convert_task.rs) · [Compiled conversion evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-conversion-for-the-selected-source-document)
 
+At `f39e9939`, one mutex owns the active conversion and a bounded sequence
+of eight terminal receipts. The active bytes remain available if a workspace
+write fails. Finishing replaces the active task with a receipt. The compiled
+comparison confirmed that both results survived a second conversion and
+that each of the two saved PDFs contained its own expected text.
+[Terminal receipt qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-conversion-receipt-after-another-save)
+
 At `bf5c4fee`, the store separates errors decoding an individual metadata
 row from a failure to finish the database query. The library and both
 dashboard forms share the tolerant view. Strict callers can still require

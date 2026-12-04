@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "bf5c4fee1ccc9f9f4828808fced4db13a65d1a0a",
+    "code_checkpoint": "f39e99395c353c4b49718f2e5ec766715440a08a",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,15 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "bf5c4fee1ccc9f9f4828808fced4db13a65d1a0a",
-    "linux_workspace": {"passed": 1569, "failed": 0, "ignored": 332, "sections": 43},
+    "rust_checkpoint": "f39e99395c353c4b49718f2e5ec766715440a08a",
+    "linux_workspace": {"passed": 1570, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 226, "source": "bf5c4fee1ccc9f9f4828808fced4db13a65d1a0a"},
     "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "a11469e1c171758c1a891fb416035ff68fda5cae"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "bf5c4fee1ccc9f9f4828808fced4db13a65d1a0a", "passed": 358, "failed": 0,
+      "source": "f39e99395c353c4b49718f2e5ec766715440a08a", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "73afaea68f1c3a8d2df566d7b93dba387dd84469f876780894891be525f8c160"
+      "executable_sha256": "619ab4d7227038772b510d3453e8419f544ed6ce7e3f6ca7073690fe6b9056bc"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -312,6 +312,18 @@
       "application_source": "a11469e1c171758c1a891fb416035ff68fda5cae",
       "run": 47248873082, "build_job": 144759105242, "status": "queued",
       "requested_checks": ["installed_workspace", "archive_history"]
+    },
+    "conversion_receipt_history": {
+      "source": "f39e99395c353c4b49718f2e5ec766715440a08a", "recent_receipt_limit": 8,
+      "baseline_first_replay_http_status": 400, "candidate_first_replay_http_status": 200,
+      "terminal_failure_replayed": true, "oldest_expired_at_limit": true,
+      "exact_pdfs_per_run": 2, "closed_listeners": 2,
+      "candidate_pdf_sha256": ["2158bdd8bf6fdfb2eb453a2c899901db9a24e3212424a883cdf4c66d28e77e8a",
+        "b59a72edd038851bbdf09afbbd04dab875108d7f480dd637d5a2ec1e4cce29f1"],
+      "layout_sha256": "6701e81d23c8c7698572e8172c453fb1e9c362c7f5a22fb761109474415814d1",
+      "source_structure": {"first_party_files": 925, "lines": 282534, "functions": 13047,
+        "source_sha256": "57e1a3e79c0dbfb966d9ccd754937586e4442f47d03bc3712aa14066fc1f4869"},
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-conversion-receipt-after-another-save"
     },
     "partial_document_library": {
       "source": "bf5c4fee1ccc9f9f4828808fced4db13a65d1a0a", "widths_px": [1280, 412],

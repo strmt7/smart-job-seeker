@@ -529,6 +529,25 @@ additional app listeners closed. The candidate executable SHA-256 was
 `174024da781712e09abc17492f50638003ce1a8c47de149733620275f743a65e`.
 [Source change](https://github.com/strmt7/smart-job-seeker/commit/a11469e1c171758c1a891fb416035ff68fda5cae) · [Recovery regression](../../apps/web_app/tests/conversion-recovery-ui.test.js) · [Installed qualification](../../tools/qualify_workspace_backup.py) · [Fetch response handling](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch)
 
+### Reopening a conversion receipt after another save
+
+At `f39e9939`, one conversion owner keeps the active task and the eight most
+recent terminal receipts for the running app. Collection saves the PDF once,
+retires its worker and keeps the small result. Later polling returns that
+same result. A failed write keeps the converted PDF available for another
+collection attempt. The retained receipts contain result metadata.
+
+Both compiled Linux builds converted two fictional text documents through
+real Office. Each saved two PDFs with independently verified, distinct text.
+After collecting both, the earlier build returned HTTP 400 for the first
+receipt. The candidate returned HTTP 200 and replayed both original results.
+The library held exactly the two converted PDF IDs. Both app listeners
+closed. The focused test also replayed a terminal failure, filled the
+eight-receipt limit and verified that only the oldest receipt expired.
+The candidate executable SHA-256 was
+`619ab4d7227038772b510d3453e8419f544ed6ce7e3f6ca7073690fe6b9056bc`.
+[Source change](https://github.com/strmt7/smart-job-seeker/commit/f39e99395c353c4b49718f2e5ec766715440a08a) · [Conversion worker and regression](../../apps/web_app/src/convert_task.rs) · [Rust queue operations](https://doc.rust-lang.org/std/collections/struct.VecDeque.html)
+
 ### Qualifying reviewed edits with the installed tools
 
 At `bb456844`, the installed-workspace qualifier exercises a user-reviewed

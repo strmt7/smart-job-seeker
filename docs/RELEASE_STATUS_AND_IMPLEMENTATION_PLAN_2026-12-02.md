@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `bf5c4fee`. The
+`acc24cee`. The CPU application checkpoint extends through `f39e9939`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/bf5c4fee1ccc9f9f4828808fced4db13a65d1a0a) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f39e99395c353c4b49718f2e5ec766715440a08a) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `bf5c4fee` covers 282,491 physical lines across
-925 first-party source, test and configuration files. It maps 13,045
+The December source map for `f39e9939` covers 282,534 physical lines across
+925 first-party source, test and configuration files. It maps 13,047
 function and callback spans. The route inventory includes 244 server
 addresses and 305 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -32,7 +32,7 @@ arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
-The latest CPU checkpoint passed 1,569 Rust workspace tests and all 358
+The latest CPU checkpoint passed 1,570 Rust workspace tests and all 358
 compiled layout and zoom checks. The app exited cleanly and all three
 keyboard dividers passed. The JavaScript suite passed 226 cases and the
 Python tools passed 175. The current local Chromium suite passed 143 cases
@@ -41,7 +41,7 @@ the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
-project documents and 1,850 internal links. The historical review now points
+project documents and 1,854 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
@@ -474,8 +474,11 @@ packet and the number of incorrect ready states are meaningful comparisons.
    task, replay its receipt and compare the PDF text and bytes. Simulate a
    failed start while the other document is pending. Check that it keeps its
    own task and result and that an explicit HTTP refusal retains its error.
-   Include the same-app and preceding-program restore paths.
-   [Linux browser and package-layout evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-conversion-for-the-selected-source-document)
+   Then finish a second conversion before replaying the first result. Check
+   both receipts and verify exactly two saved PDFs. The running app retains
+   eight terminal receipts. Verify the oldest expires at that bound. Include
+   the same-app and preceding-program restore paths.
+   [Linux browser and package-layout evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-conversion-for-the-selected-source-document) · [Two-conversion replay evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-conversion-receipt-after-another-save)
 10. Qualify degraded metadata on the final Windows candidate with a disposable
     workspace. Introduce one unreadable filename in a two-document library.
     Check the scoped and dashboard response counts, saved role access, exact
