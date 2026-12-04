@@ -2995,6 +2995,24 @@ fn associated_visible_required_markers_require_review() {
     assert!(field("#phone").required);
     assert!(!field("#email").required);
     assert!(!field("#ambiguous").required);
+    for (selector, caption) in [
+        ("#wrong-owner", "Internal note"),
+        ("#second-choice", "Schedule note"),
+        ("#button-neighbor", "Other notes"),
+        ("#empty-owner", "Team admin"),
+        ("#hidden-neighbor", "Private note"),
+    ] {
+        assert_eq!(field(selector).label, caption, "{selector}");
+        assert!(!field(selector).required, "{selector}");
+    }
+    for (selector, caption) in [
+        ("#right-owner", "Work authorization *"),
+        ("#first-choice", "First choice *"),
+        ("#visible-contact", "Visible contact *"),
+    ] {
+        assert_eq!(field(selector).label, caption, "{selector}");
+        assert!(field(selector).required, "{selector}");
+    }
     assert!(live
         .walls
         .iter()

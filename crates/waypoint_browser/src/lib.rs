@@ -3553,6 +3553,10 @@ impl CdpDriver {
             if (!this.isConnected) return null;
             const name = (this.getAttribute('placeholder') || '').trim().replace(/\s+/g,' ').toLowerCase();
             if (!name || name.length > 200) return false;
+            const mayDescribe = label => {
+                const control = label.control;
+                return control ? control === this : !label.contains(this) && !label.getAttribute('for');
+            };
             let parent = this.parentElement;
             for (let depth = 0; parent && depth < 4; depth++, parent = parent.parentElement) {
                 const controls = parent.querySelectorAll('input:not([type=hidden]),select,textarea');
@@ -3560,6 +3564,7 @@ impl CdpDriver {
                     const labels = parent.querySelectorAll('label');
                     if (labels.length > 16) return null;
                     for (const label of labels) {
+                        if (!mayDescribe(label)) continue;
                         if (!label.getClientRects().length || label.closest('[hidden], [aria-hidden="true" i]')) continue;
                         const style = getComputedStyle(label);
                         if (style.visibility !== 'visible' || Number(style.opacity) === 0) continue;
@@ -3573,8 +3578,7 @@ impl CdpDriver {
                 if (labels.length > 16) return null;
                 let matches = 0;
                 for (const label of labels) {
-                    const target = label.getAttribute('for');
-                    if (target && target !== this.id) continue;
+                    if (!mayDescribe(label)) continue;
                     if (!label.getClientRects().length || label.closest('[hidden], [aria-hidden="true" i]')) continue;
                     const style = getComputedStyle(label);
                     if (style.visibility !== 'visible' || Number(style.opacity) === 0) continue;
@@ -3596,11 +3600,17 @@ impl CdpDriver {
         Ok(result.pointer("/result/value").and_then(Value::as_bool))
     }
 
-    /// Read rendered label text, excluding controls and hidden descendants.
-    fn rendered_form_label(&mut self, node: u64) -> Result<Option<String>, DriverError> {
-        if !self.control_visibility_and_path(node)?.0 && !self.boxless_text_root_visible(node)? {
-            return Ok(None);
-        }
+    /// Checks the native control of label `node` against the inspected `control_path`.
+    /// Returns its rendered caption when readable, or an unbound result if the
+    /// browser associates the label with a different control. A protocol
+    /// failure returns an error so unreadable captions remain under review.
+    fn rendered_form_label(
+        &mut self,
+        node: u64,
+        control_path: &str,
+    ) -> Result<RenderedFormLabel, DriverError> {
+        let readable =
+            self.control_visibility_and_path(node)?.0 || self.boxless_text_root_visible(node)?;
         let resolved = self
             .cdp
             .call("DOM.resolveNode", json!({"nodeId":node}))
@@ -3609,37 +3619,48 @@ impl CdpDriver {
             .pointer("/object/objectId")
             .and_then(Value::as_str)
             .ok_or_else(|| DriverError("Label disappeared".into()))?;
-        let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function() {
+        let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function(controlPath, readable) {
             if (!this.isConnected || this.tagName !== 'LABEL') return null;
+            if (!this.control || this.control !== this.getRootNode().querySelector(controlPath)) return {associated:false};
+            if (!readable) return {associated:true};
             const boxless = getComputedStyle(this).display === 'contents';
             const walker = document.createTreeWalker(this, NodeFilter.SHOW_TEXT), parts = [];
             let text = walker.nextNode(), count = 0, size = 0;
             while (text) {
-                if (++count > 512) return null;
+                if (++count > 512) return {associated:true};
                 let parent = text.parentElement, visible = !!parent;
                 for (let depth = 0; visible && parent; depth++, parent = parent.parentElement) {
                     if (depth > 64 || ['INPUT','TEXTAREA','SELECT','BUTTON','SCRIPT','STYLE','TEMPLATE','NOSCRIPT'].includes(parent.tagName) || (parent.getAttribute('aria-hidden') || '').toLowerCase() === 'true') { visible = false; break; }
                     const style = getComputedStyle(parent);
                     if (style.visibility === 'hidden' || style.visibility === 'collapse' || Number(style.opacity) === 0 || (style.display !== 'contents' && !parent.getClientRects().length)) { visible = false; break; }
-                    if (boxless && (['hidden','clip'].includes(style.overflowX) || ['hidden','clip'].includes(style.overflowY))) return null;
+                    if (boxless && (['hidden','clip'].includes(style.overflowX) || ['hidden','clip'].includes(style.overflowY))) return {associated:true};
                     if (parent === this) break;
                 }
-                if (visible) { const value = text.nodeValue || ''; size += value.length; if (size > 2000) return null; parts.push(value); }
+                if (visible) { const value = text.nodeValue || ''; size += value.length; if (size > 2000) return {associated:true}; parts.push(value); }
                 text = walker.nextNode();
             }
             const value = parts.join(' ').trim().replace(/\s+/g,' ');
-            return value && value.length <= 500 ? value : null;
-        }"#, "returnByValue":true}));
+            return {associated:true,text:value && value.length <= 500 ? value : null};
+        }"#, "arguments":[{"value":control_path},{"value":readable}], "returnByValue":true}));
         let released = self
             .cdp
             .call("Runtime.releaseObject", json!({"objectId":object}));
         let result = result.map_err(derr)?;
         released.map_err(derr)?;
-        Ok(result
-            .pointer("/result/value")
-            .and_then(Value::as_str)
-            .filter(|text| !text.trim().is_empty() && text.len() <= 500)
-            .map(str::to_owned))
+        match result
+            .pointer("/result/value/associated")
+            .and_then(Value::as_bool)
+        {
+            Some(false) => Ok(RenderedFormLabel::Unbound),
+            Some(true) => Ok(RenderedFormLabel::Associated(
+                result
+                    .pointer("/result/value/text")
+                    .and_then(Value::as_str)
+                    .filter(|text| !text.trim().is_empty() && text.len() <= 500)
+                    .map(str::to_owned),
+            )),
+            None => Err(DriverError("Label association is unavailable".into())),
+        }
     }
 
     /// Detect a common unannotated choice widget: one editable input, a hidden
@@ -4621,7 +4642,7 @@ impl CdpDriver {
                         label_nodes.entry(for_id.clone()).or_insert(label_node);
                     }
                 }
-                if !label_text.is_empty() {
+                if !attrs.contains_key("for") && !label_text.is_empty() {
                     walk(node, false, &mut |child, _| {
                         let tag = child
                             .get("nodeName")
@@ -5297,7 +5318,7 @@ impl CdpDriver {
 
         let mut radio_groups: HashMap<RadioGroup, usize> = HashMap::new();
         let mut checked_section_headings: HashMap<u64, Option<String>> = HashMap::new();
-        let mut checked_labels: HashMap<u64, Option<String>> = HashMap::new();
+        let mut label_checks = 0;
         let mut unannotated_choice_checks = 0usize;
         let mut unassociated_question_count = 0usize;
         let mut required_marker_checks = 0usize;
@@ -5428,7 +5449,18 @@ impl CdpDriver {
             {
                 walls.push("a field has an unresolved or ambiguous accessible label".into());
             }
-            let has_usable_label = referenced_label
+            let mut has_label_candidate =
+                labels.contains_key(&id) || wrapping_labels.contains_key(&control.node_id);
+            let placeholder = control.attrs.get("placeholder");
+            let has_placeholder = placeholder.is_some_and(|value| !value.trim().is_empty());
+            let fallback = || {
+                placeholder
+                    .cloned()
+                    .or_else(|| control.attrs.get("name").cloned())
+                    .or_else(|| (!id.is_empty()).then(|| id.clone()))
+                    .unwrap_or_else(|| "unlabelled field".into())
+            };
+            let mut has_usable_label = referenced_label
                 .as_ref()
                 .and_then(Option::as_deref)
                 .is_some_and(|value| !value.trim().is_empty())
@@ -5442,10 +5474,7 @@ impl CdpDriver {
                 || wrapping_labels
                     .get(&control.node_id)
                     .is_some_and(|value| !value.trim().is_empty())
-                || control
-                    .attrs
-                    .get("placeholder")
-                    .is_some_and(|value| !value.trim().is_empty());
+                || has_placeholder;
             let mut label = referenced_label
                 .flatten()
                 .filter(|value| !value.trim().is_empty())
@@ -5458,16 +5487,7 @@ impl CdpDriver {
                 })
                 .or_else(|| labels.get(&id).cloned())
                 .or_else(|| wrapping_labels.get(&control.node_id).cloned())
-                .or_else(|| control.attrs.get("placeholder").cloned())
-                .or_else(|| control.attrs.get("name").cloned())
-                .or_else(|| {
-                    if id.is_empty() {
-                        None
-                    } else {
-                        Some(id.clone())
-                    }
-                })
-                .unwrap_or_else(|| "unlabelled field".into());
+                .unwrap_or_else(&fallback);
             let mut label_unverified = false;
             let mut visible_label_required_marker = false;
             if !control.attrs.contains_key("aria-labelledby")
@@ -5481,34 +5501,37 @@ impl CdpDriver {
                 } else {
                     wrapping_label_nodes.get(&control.node_id)
                 };
-                if let Some(label_node) = label_node {
-                    let rendered = if let Some(rendered) = checked_labels.get(label_node) {
-                        rendered.clone()
-                    } else if checked_labels.len() < 64 {
-                        let rendered = self
-                            .with_review_timeout(|driver| driver.rendered_form_label(*label_node))
-                            .ok()
-                            .flatten();
-                        checked_labels.insert(*label_node, rendered.clone());
-                        rendered
+                if let Some((label_node, path)) = label_node.zip(css_paths.get(&control.node_id)) {
+                    let rendered = if label_checks < 64 {
+                        label_checks += 1;
+                        self.with_review_timeout(|driver| {
+                            driver.rendered_form_label(*label_node, path)
+                        })
+                        .ok()
                     } else {
                         None
                     };
-                    if let Some(rendered) = rendered {
-                        visible_label_required_marker = rendered.trim_end().ends_with('*');
-                        label = rendered;
-                    } else {
-                        label_unverified = true;
+                    match rendered {
+                        Some(RenderedFormLabel::Associated(Some(rendered))) => {
+                            visible_label_required_marker = rendered.trim_end().ends_with('*');
+                            label = rendered;
+                        }
+                        Some(RenderedFormLabel::Unbound) => {
+                            has_label_candidate = false;
+                            has_usable_label = has_placeholder;
+                            label = fallback();
+                        }
+                        Some(RenderedFormLabel::Associated(None)) | None => label_unverified = true,
                     }
-                } else if labels.contains_key(&id) || wrapping_labels.contains_key(&control.node_id)
-                {
+                } else if has_label_candidate {
                     label_unverified = true;
                 }
-                if duplicate_labels.contains(&id)
-                    || label_nodes
-                        .get(&id)
-                        .zip(wrapping_label_nodes.get(&control.node_id))
-                        .is_some_and(|(first, second)| first != second)
+                if has_label_candidate
+                    && (duplicate_labels.contains(&id)
+                        || label_nodes
+                            .get(&id)
+                            .zip(wrapping_label_nodes.get(&control.node_id))
+                            .is_some_and(|(first, second)| first != second))
                 {
                     label_unverified = true;
                 }
@@ -5722,14 +5745,10 @@ impl CdpDriver {
             }
             if !required
                 && !label_unverified
-                && !labels.contains_key(&id)
-                && !wrapping_labels.contains_key(&control.node_id)
+                && !has_label_candidate
                 && !control.attrs.contains_key("aria-labelledby")
                 && !control.attrs.contains_key("aria-label")
-                && control
-                    .attrs
-                    .get("placeholder")
-                    .is_some_and(|value| !value.trim().is_empty())
+                && has_placeholder
             {
                 if required_marker_checks < 24 && marker_started.elapsed() < Duration::from_secs(4)
                 {
@@ -7898,6 +7917,11 @@ struct ControlVisibility {
     needs_review: bool,
     dialog_obscured: bool,
     inactive_form: bool,
+}
+
+enum RenderedFormLabel {
+    Unbound,
+    Associated(Option<String>),
 }
 
 #[derive(Debug, Clone)]
