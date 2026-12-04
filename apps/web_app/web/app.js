@@ -1702,7 +1702,13 @@ function jobicyStatusButton(row) {
     checkingJobicy = true;
     button.setAttribute('aria-disabled', 'true');
     try {
-      const {task_id: task, listings} = await api('/api/jobicy-status/start', {id: row.job.id});
+      const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+      const request = {id: row.job.id, request_id: requestId};
+      const started = await api('/api/jobicy-status/start', request).catch(error => {
+        if (error.httpStatus) throw error;
+        return api('/api/jobicy-status/start', request);
+      });
+      const {task_id: task, listings} = started;
       notify(`Checking ${listings} saved Jobicy ${listings === 1 ? 'listing' : 'listings'}…`);
       let outcome;
       for (let poll = 0; poll < 60 && (!outcome || outcome.status === 'running'); poll++) {
@@ -1710,7 +1716,7 @@ function jobicyStatusButton(row) {
         try {
           outcome = await api('/api/jobicy-status/poll', {task_id: task});
         } catch (error) {
-          if (error.httpStatus !== 503) throw error;
+          if (error.httpStatus && error.httpStatus !== 503) throw error;
         }
       }
       if (!outcome || outcome.status === 'running') throw new Error('Jobicy availability is still being saved. Reopen saved jobs to see the result.');

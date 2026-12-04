@@ -1,6 +1,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
+const test=require('node:test');
 const source=fs.readFileSync('apps/web_app/web/app.js','utf8');
 const line=source.split('\n').find(item=>item.startsWith('function listingObservationText('));
 assert.ok(line);
@@ -47,4 +48,39 @@ const resultText=vm.runInNewContext(`(${find('listingBoardCheckText')})`);
 assert.match(resultText({status:'found'}),/exact saved listing URL.*availability/i);
 assert.match(resultText({status:'not_seen'}),/does not establish closure/i);
 assert.match(resultText({status:'unavailable'}),/could not be checked/i);
+
+test('Jobicy retries interrupted local reads with the same admission identity', async () => {
+ const match = source.match(/^function jobicyStatusButton\([^]*?^}/m)?.[0];
+ assert.ok(match);
+ for (const refused of [false, true]) {
+  const requests = [], notices = [];
+  let starting = 0, checking = 0, refreshed = 0;
+  const button = {dataset: {}, setAttribute() {}, removeAttribute() {},
+   addEventListener(event, callback) { this[event] = callback; }};
+  const render = vm.runInNewContext(`(${match})`, {
+   checkingJobicy: false, element: () => button,
+   document: {querySelector: () => button},
+   crypto: {getRandomValues: bytes => bytes.fill(17)},
+   notify: text => notices.push(text), refresh: async () => { refreshed++; },
+   setTimeout: resolve => resolve(),
+   api: async (path, body) => {
+    requests.push({path, body: {...body}});
+    if (path === '/api/jobicy-status/start') {
+     if (refused) throw Object.assign(new Error('Check once per hour'), {httpStatus: 429});
+     if (++starting === 1) throw new TypeError('The start response was interrupted');
+     return {task_id: 'accepted-task', listings: 1};
+    }
+    assert.equal(path, '/api/jobicy-status/poll');
+    if (++checking === 1) throw new TypeError('The poll response was interrupted');
+    return {status: 'complete'};
+   },
+  });
+  await render({job: {id: 'selected-role'}, jobicy_status_supported: true}).click();
+  const admission = {path: '/api/jobicy-status/start', body: {id: 'selected-role', request_id: '11'.repeat(16)}};
+  const poll = {path: '/api/jobicy-status/poll', body: {task_id: 'accepted-task'}};
+  assert.deepEqual(requests, refused ? [admission] : [admission, admission, poll, poll]);
+  assert.equal(refreshed, refused ? 0 : 1);
+  assert.equal(notices.at(-1), refused ? 'Check once per hour' : 'Jobicy availability check complete.');
+ }
+});
 console.log('Listing observation UI checks passed.');

@@ -118,6 +118,15 @@ impl Workspace {
 }
 
 impl Check {
+    /// Returns whether this batch covers the current address of the saved `job`.
+    pub fn covers_saved_listing(&self, job: &StoredJob) -> bool {
+        supported(job)
+            && self.bindings.iter().any(|binding| {
+                binding.job == job.id
+                    && Some(binding.listing_url.as_str()) == job.canonical_url.as_deref()
+            })
+    }
+
     pub fn listing_count(&self) -> usize {
         self.bindings.len()
     }

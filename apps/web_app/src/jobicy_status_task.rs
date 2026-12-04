@@ -13,24 +13,55 @@ type Observation = Result<Report, JobicyResponseError>;
 
 struct Task {
     id: String,
+    job: JobIdentityId,
+    request_id: Option<String>,
     check: Arc<Check>,
     state: State<Observation>,
 }
 
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 
-pub fn start(ws: &mut Workspace, job: &JobIdentityId) -> Result<Value, RequestError> {
-    start_with_fetch(ws, job, Check::fetch)
+/// Starts a status batch for `job` or replays its admission for `request_id`.
+/// The replay returns the same task and listing count without reserving another fetch.
+///
+/// # Errors
+/// Returns a request error when the listing changed, the worker is busy or
+/// the workspace cannot plan and reserve a new check.
+pub fn start(
+    ws: &mut Workspace,
+    job: &JobIdentityId,
+    request_id: Option<&str>,
+) -> Result<Value, RequestError> {
+    start_with_fetch(ws, job, request_id, Check::fetch)
 }
 
 fn start_with_fetch(
     ws: &mut Workspace,
     job: &JobIdentityId,
+    request_id: Option<&str>,
     fetch: impl FnOnce(&Check) -> Observation + Send + 'static,
 ) -> Result<Value, RequestError> {
+    if request_id
+        .is_some_and(|id| id.len() != 32 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    {
+        return Err("Invalid Jobicy check request identity".into());
+    }
     let mut slot = TASK
         .lock()
         .map_err(|_| "Jobicy availability checks are unavailable")?;
+    if let Some(task) = slot
+        .as_ref()
+        .filter(|task| request_id.is_some() && task.request_id.as_deref() == request_id)
+    {
+        if &task.job != job
+            || !ws
+                .job(job)?
+                .is_some_and(|saved| task.check.covers_saved_listing(&saved))
+        {
+            return Err("The saved listing for this Jobicy check changed. Refresh jobs before checking again.".into());
+        }
+        return Ok(task.admission());
+    }
     if slot
         .as_ref()
         .is_some_and(|task| !matches!(task.state, State::Complete(_)))
@@ -59,12 +90,15 @@ fn start_with_fetch(
     admit
         .send(())
         .map_err(|_| "Jobicy availability check stopped before it could start")?;
-    let response = json!({"task_id":id,"listings":check.listing_count()});
-    *slot = Some(Task {
+    let task = Task {
         id,
+        job: job.clone(),
+        request_id: request_id.map(str::to_owned),
         check,
         state: State::Fetching(pending),
-    });
+    };
+    let response = task.admission();
+    *slot = Some(task);
     Ok(response)
 }
 
@@ -92,6 +126,10 @@ pub fn collect_background(ws: &mut Workspace) -> Result<(), RequestError> {
 }
 
 impl Task {
+    fn admission(&self) -> Value {
+        json!({"task_id":self.id,"listings":self.check.listing_count()})
+    }
+
     fn collect(&mut self, ws: &mut Workspace) -> Result<(), RequestError> {
         self.state.collect("The Jobicy check stopped before returning a report", |report| {
             match report {
@@ -117,6 +155,8 @@ mod tests {
 
     #[test]
     fn saved_statuses_reopen_without_changing_the_application_stage() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
         let directory = tempfile::tempdir().unwrap();
         let mut ws = Workspace::open(directory.path()).unwrap();
         let mut jobs = Vec::new();
@@ -131,14 +171,25 @@ mod tests {
         ws.set_state(&jobs[0], waypoint_domain::ApplicationState::Shortlisted)
             .unwrap();
         let wrong = JobIdentityId::new("missing").unwrap();
-        assert!(start_with_fetch(&mut ws, &wrong, |_| panic!(
+        assert!(start_with_fetch(&mut ws, &wrong, None, |_| panic!(
             "a missing job never starts a fetch"
         ))
         .is_err());
-        let started = start_with_fetch(&mut ws, &jobs[0], |check| {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let worker_calls = calls.clone();
+        let request_id = "a".repeat(32);
+        let started = start_with_fetch(&mut ws, &jobs[0], Some(&request_id), move |check| {
+            worker_calls.fetch_add(1, Ordering::SeqCst);
             check.parse(br#"{"success":true,"statusCode":200,"checkedAt":"2026-12-02T07:50:29+00:00",
                 "count":3,"jobs":[{"id":21,"status":"closed"},{"id":33,"status":"unknown"},{"id":54,"status":"active"}]}"#)
         }).unwrap();
+        let replay = |ws: &mut Workspace, job| {
+            start_with_fetch(ws, job, Some(&request_id), |_| {
+                panic!("a duplicate admission never starts another fetch")
+            })
+        };
+        assert_eq!(replay(&mut ws, &jobs[0]).unwrap(), started);
+        assert!(replay(&mut ws, &jobs[1]).is_err());
         assert_eq!(started["listings"], 3);
         let task = started["task_id"].as_str().unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
@@ -155,6 +206,8 @@ mod tests {
             assert!(std::time::Instant::now() < deadline);
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+        assert_eq!(replay(&mut ws, &jobs[0]).unwrap(), started);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
         drop(ws);
 
         let mut reopened = Workspace::open(directory.path()).unwrap();
@@ -194,7 +247,7 @@ mod tests {
             assert!(row.get("archived").is_none());
             assert!(row["job"]["last_seen"].is_null());
         }
-        assert!(start_with_fetch(&mut reopened, &jobs[1], |_| panic!(
+        assert!(start_with_fetch(&mut reopened, &jobs[1], None, |_| panic!(
             "the reservation survived restart"
         ))
         .is_err());

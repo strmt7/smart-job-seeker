@@ -3161,7 +3161,19 @@ fn serve_request(
         "/api/jobicy-status/start" => {
             let job = JobIdentityId::new(body["id"].as_str().ok_or("Missing job ID")?)
                 .map_err(|error| error.to_string())?;
-            json_reply(stream, "200 OK", jobicy_status_task::start(ws, &job)?);
+            let request_id = body
+                .get("request_id")
+                .map(|value| {
+                    value
+                        .as_str()
+                        .ok_or("Invalid Jobicy check request identity")
+                })
+                .transpose()?;
+            json_reply(
+                stream,
+                "200 OK",
+                jobicy_status_task::start(ws, &job, request_id)?,
+            );
         }
         "/api/greenhouse-pay/check" => {
             json_reply(stream, "200 OK", greenhouse_pay_task::start(ws, &body)?);
