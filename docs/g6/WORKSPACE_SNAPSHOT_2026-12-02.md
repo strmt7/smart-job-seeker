@@ -499,6 +499,14 @@ The test ran from the compiled Windows test target. Repeat through the
 installed app with the final review-context renderer.
 [Windows route check](https://github.com/strmt7/smart-job-seeker/actions/runs/47284956481/job/144879287593)
 
+The later Windows fixture at `887f836d` passed from review context through
+staging and archive verification in the same session. It obtained the
+document ID and website filename from the degraded context response, used
+them to attach the PDF and compared its staged and archived bytes. The
+fixture also checked that the original role, profile and inspection task
+remained present in that response.
+[Combined Windows form context and staging check](https://github.com/strmt7/smart-job-seeker/actions/runs/47289431750/job/144893984651)
+
 ### Reopening form review and finding a saved PDF
 
 At `a981ca30`, the current form review reads available PDF metadata and
@@ -1322,6 +1330,24 @@ browser fixture listeners closed and there were zero external requests.
 The optimized executable SHA-256 was
 `a06754a8467ef6f2e82cd51f0dcdd7f0eb366c1b1662cf54b4135f0b7f95d750`.
 [Archive qualifier](../../tools/qualify_attempt_history.py) · [Staging storage](../../crates/waypoint_store/src/archive_rebuild.rs) · [Directory enumeration order](https://doc.rust-lang.org/std/fs/fn.read_dir.html)
+
+### Restoring a paused large archive rebuild
+
+At `ba7685fb`, the workspace copy tool has its own limit of 65,536
+combined files and directories. It still checks the 8 MiB manifest limit
+and the selected byte budget. The earlier 25,000-entry limit refused the
+16,501-attempt fixture, removed its incomplete output, and left the
+original workspace's progress available.
+
+The compiled Linux app closed after committing its first 512 records.
+The tool copied and verified 16,503 files and 16,502 directories totaling
+3,700,249 bytes in 79.7 seconds for backup and restore together. With the
+original workspace path offline, the restored app resumed at 1,024 and
+verified every record across all 331 final pages. The original exact
+attempt reopened and nine listeners closed across the full qualification.
+The verified manifest SHA-256 was
+`f8e18890e603a7899ba0b5b639cf8b093fa54236ce0f2b8cd839073de41ea427`.
+[Closed-workspace procedure](../RUNTIME_SETUP.md#back-up-and-restore-a-closed-workspace) · [Restore qualifier](../../tools/qualify_attempt_history.py)
 
 ### Saving a reviewed export with its current context
 

@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `441eff5f`. The
+`acc24cee`. The CPU development checkpoint extends through `ba7685fb`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/441eff5f0f7902eda5fac7c407121eeb8005e4e8) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/ba7685fb7f6f70a826a5c972a7f199feb3bf633f) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `441eff5f` covers 284,004 physical lines across
-927 first-party source, test and configuration files. It maps 13,118
+The December source map for `ba7685fb` covers 284,088 physical lines across
+927 first-party source, test and configuration files. It maps 13,119
 function and callback spans. The route inventory includes 245 server
 addresses and 306 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -35,13 +35,13 @@ a workflow test below.
 The latest CPU checkpoint passed 1,574 Rust workspace tests. The compiled
 layout run at `441eff5f` passed all 358 layout and zoom checks and all three
 keyboard dividers. The app exited cleanly. The JavaScript suite passed 227
-cases and the Python 3.13 tools passed 175. The local Chromium suite passed 143 cases
+cases and the Python 3.13 tools passed 176. The local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
 the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
-project documents and 1,895 internal links. The historical review now points
+project documents and 1,898 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
@@ -471,12 +471,13 @@ packet and the number of incorrect ready states are meaningful comparisons.
      observed order and checkpoint before publishing. A completed receipt
      can be collected again, and the published pages continue to verify
      their original files.
-   - Run the same 16,501-attempt fixture through the installed Windows
-     archive worker. Add a cold restore after a committed batch, with the
-     original workspace offline. Verify exact attempt and packet bytes,
-     the saved progress and the final chronological order in two tabs.
-     Measure interruption and recovery near the build's memory and time
-     limits before expanding them.
+   - The separate Linux cold restore resumed the same 16,501-attempt
+     fixture from a verified copy with the original path offline. Run the
+     restore case through the final installed Windows archive worker.
+     Compare the exact attempt and packet bytes, saved progress and
+     chronological order in two tabs. Measure recovery near the build's
+     memory and time limits before expanding them.
+     [Closed restore of staged history](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#restoring-a-paused-large-archive-rebuild)
 7. The 4,051-record Linux and Windows checks cover tied times, later inserts,
    stale revisions, page 50 of a single job, and an older reviewed PDF hidden
    by unrelated reports. Next interrupt a rebuild on a populated installed
@@ -528,10 +529,10 @@ packet and the number of incorrect ready states are meaningful comparisons.
     attempt. Verify that the selected file ID, captured name, staged bytes
     and archived filename match. Exercise both a missing source and an
     unsupported format before the staging operation. The Windows fixture
-    at `26e82416` passed both refusals, one staged result and its exact
-    archived metadata and bytes. Repeat through the final installed review
-    context after opening a degraded library.
-    [Indexed file reads and platform stops](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-selected-files-in-job-specific-document-tools) · [Windows fixture job](https://github.com/strmt7/smart-job-seeker/actions/runs/47284956481/job/144879287593)
+    at `887f836d` passed opening the degraded context, both refusals, one
+    staged result and its exact archived metadata and bytes. Repeat through
+    the final installed review UI.
+    [Indexed file reads and platform stops](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-selected-files-in-job-specific-document-tools) · [Combined Windows form fixture](https://github.com/strmt7/smart-job-seeker/actions/runs/47289431750/job/144893984651)
 12. Reopen email preparation with one unreadable document in the library.
     Keep the available PDF selectable and the unreadable count visible.
     Save an unsent local draft, parse its sole recipient and exact attachment

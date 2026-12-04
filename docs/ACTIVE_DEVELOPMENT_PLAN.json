@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "441eff5f0f7902eda5fac7c407121eeb8005e4e8",
+    "code_checkpoint": "ba7685fb7f6f70a826a5c972a7f199feb3bf633f",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -25,7 +25,7 @@
     "rust_checkpoint": "441eff5f0f7902eda5fac7c407121eeb8005e4e8",
     "linux_workspace": {"passed": 1574, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "441eff5f0f7902eda5fac7c407121eeb8005e4e8"},
-    "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "python": "3.13.18", "source": "441eff5f0f7902eda5fac7c407121eeb8005e4e8"},
+    "linux_python_tools": {"passed": 176, "failed": 0, "skipped": 19, "python": "3.13.18", "source": "ba7685fb7f6f70a826a5c972a7f199feb3bf633f"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
       "source": "441eff5f0f7902eda5fac7c407121eeb8005e4e8", "passed": 358, "failed": 0,
@@ -390,6 +390,21 @@
         "method_sha256": "1363e34450c76f67da94da0f5595e8d655f3c9afa1f1d88aaacc6dd5e63f42e7"},
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-a-large-application-history-rebuild"
     },
+    "large_archive_rebuild_after_restore": {
+      "backup_source": "ba7685fb7f6f70a826a5c972a7f199feb3bf633f",
+      "application_source": "441eff5f0f7902eda5fac7c407121eeb8005e4e8",
+      "workspace_entry_limit": 65536, "manifest_byte_limit": 8388608,
+      "linux": {"files": 16503, "directories": 16502, "bytes": 3700249,
+        "baseline_count_limit_refused": true, "baseline_partial_output_removed": true,
+        "original_path_offline": true, "rebuild_before_close": 512, "rebuild_after_restore": 1024,
+        "final_attempts": 16501, "verified_order_pages": 331, "exact_attempt_reopened": true,
+        "manifest_sha256": "f8e18890e603a7899ba0b5b639cf8b093fa54236ce0f2b8cd839073de41ea427"},
+      "source_structure": {"first_party_files": 927, "lines": 284088, "functions": 13119,
+        "server_addresses": 245, "explicit_browser_calls": 306,
+        "source_sha256": "e3d1a8ebcf36533711e824f6895395b0dc0c1b2a3cae7a696dd9627a78b44dd4",
+        "method_sha256": "f9cab3563150771afdb880df5bef0160fbf69c65e748c7918dd20eaf073bb711"},
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#restoring-a-paused-large-archive-rebuild"
+    },
     "selected_document_reads": {
       "source": "7de7b1054aaa2444345437bb3c36b31a11a25313",
       "baseline_advisory_admissions_blocked_by_unrelated_row": 4,
@@ -409,6 +424,10 @@
       "run": 47284956481, "build_job": 144879287593, "step": "success", "tests_passed": 1,
       "unreadable_library_rows": 1, "missing_and_unsupported_documents_refused": true,
       "exact_staged_and_archived_pdf_verified": true, "archived_manifest_verified": true,
+      "combined_context_and_attachment": {"source": "887f836d8e87c9b63efaaec9e9221ac0758b4155",
+        "run": 47289431750, "build_job": 144893984651, "step": "success",
+        "one_unreadable_filename": true, "same_job_profile_and_inspection": true,
+        "used_review_context_document_id_and_filename": true, "exact_staging_and_archive_verified": true},
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-selected-files-in-job-specific-document-tools"
     },
     "form_pdf_picker_reopen": {
