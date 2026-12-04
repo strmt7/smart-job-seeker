@@ -446,8 +446,9 @@ packet and the number of incorrect ready states are meaningful comparisons.
    A finished scan also preserves the readable order and known unreadable
    count when an individual attempt cannot be read. The compiled Linux app
    kept that order across restart and reopened the original order after the
-   record was repaired. Rerun both cases on the final installed app's
-   archive-worker path.
+   record was repaired. The hosted Windows archive worker also passed 82
+   healthy and 16 degraded pages. Repeat the check on the final installed
+   app.
    [Application history source review](architecture/SOURCE_AUDIT_2026-11-21.md#application-history-and-document-evidence-reads) · [Compiled history evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-newest-published-application-history-order) · [Compiled archive gap evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#paging-through-readable-history-after-an-archive-gap)
 6. Make a scan that exceeds the current budget resumable across requests and
    restarts. Keep direct attempt and packet reads available in every phase.
@@ -471,7 +472,8 @@ packet and the number of incorrect ready states are meaningful comparisons.
      previously observed revision inside the final writer transaction. Keep
      readable record order, known unreadable count and rebuild progress
      distinct fields. Continue verifying exact evidence when it is opened.
-   - Exercise at least one role beyond the current per-order limit. Stop
+   - Use the 16,501-attempt role that reproduced the current scan limit.
+     Its exact final attempt stayed available through the direct route. Stop
      after a committed batch, restart and verify resumed progress. Interrupt
      a second rebuild around an insertion and deletion. Compare every final
      ID and its time and tie-break order. Keep the prior page and exact packet

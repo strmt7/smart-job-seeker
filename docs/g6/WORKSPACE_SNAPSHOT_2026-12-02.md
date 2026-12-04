@@ -1281,6 +1281,23 @@ candidate runs, with zero external requests. The optimized executable
 SHA-256 was `7c03405e1453781096c4123346c605809f81b1cd75f17ef87c3e5295c3163a1f`.
 [Source change](https://github.com/strmt7/smart-job-seeker/commit/a7374cc16be37233f5029f05180373fab816e701) · [History qualifier](../../tools/qualify_attempt_history.py) · [SQLite column migration](https://www.sqlite.org/lang_altertable.html#altertabaddcol)
 
+All five Windows jobs passed at `d26d07b8`. Its optimized executable
+verified the same 4,051 records over 82 healthy and 16 degraded pages in
+the encrypted workspace. The degraded order survived restart, repair
+restored the earlier order, and the superseded cursor requested refresh.
+The older reviewed PDF reopened by exact identity, and changing its bytes
+withheld the result. Five app listeners closed. The Windows executable
+SHA-256 was `73fd0486338779223c8c4653653dda418a36c893a74adb50b162153ccba5b428`.
+[Windows archive job](https://github.com/strmt7/smart-job-seeker/actions/runs/47286373690/job/144883927012)
+
+A separate Linux fixture at `a981ca30` grew one role to 16,501 records.
+Its first page returned 50 records and reported that the scan stopped
+early. It supplied no pinned order and refused page 331 at the current
+scan limit. The direct read reopened the exact final attempt, and a
+different 24-attempt role in the same archive kept its stable page order.
+Both listeners closed. This case is the baseline for resumable indexing.
+[Current scan budget](../../apps/web_app/src/attempt_record/history.rs) · [Rebuild plan](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md#3-prove-the-document-packet-and-the-effect-of-learning--r06-r09-r10)
+
 ### Saving a reviewed export with its current context
 
 At `d1910c48`, collection checks the saved job, qualifications, profile
