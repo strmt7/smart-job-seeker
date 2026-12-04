@@ -43,6 +43,7 @@ mod docx_revision;
 mod draft_history;
 mod draft_identity;
 mod draft_review;
+mod draft_routes;
 mod draft_start;
 mod draft_task;
 mod duplicate_compare;
@@ -2713,6 +2714,9 @@ fn serve_request(
         return result;
     }
     if let Some(result) = letter_export_routes::reply(stream, ws, &path, &body) {
+        return result;
+    }
+    if let Some(result) = draft_routes::reply(stream, ws, &path, &body) {
         return result;
     }
     if let Some(result) = ats_check_routes::reply(stream, ws, &path, &body) {
@@ -6596,20 +6600,6 @@ fn serve_request(
             let id = body["task_id"].as_str().ok_or("missing task id")?;
             json_reply(stream, "200 OK", settle_form_recapture(ws, session, id)?);
         }
-        "/api/draft/start" => json_reply(stream, "200 OK", draft_start::start(ws, &body)?),
-        "/api/draft/pending" => {
-            json_reply(
-                stream,
-                "200 OK",
-                match draft_task::pending()? {
-                    Some((task_id, job_id)) => json!({"task_id":task_id,"job_id":job_id}),
-                    None => json!({"task_id":null}),
-                },
-            );
-        }
-        "/api/draft/status" => json_reply(stream, "200 OK", draft_review::status(ws, &body)?),
-        "/api/draft/list" => json_reply(stream, "200 OK", draft_review::list(ws, &body)?),
-        "/api/draft/read" => json_reply(stream, "200 OK", draft_review::read(ws, &body)?),
         "/api/packet/read" => {
             let id = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)
                 .map_err(|e| e.to_string())?;
