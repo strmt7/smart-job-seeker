@@ -59,6 +59,8 @@ planning, application inspection, and answer and document drafting. Review
 source evidence and unresolved questions before using a suggestion. The app
 stores question drafts with their application record and identifies changes to
 their supporting information.
+If the search phrase result is interrupted, **Recover search phrases**
+reopens the saved plan while its task receipt is available.
 [Model setup](docs/RUNTIME_SETUP.md#native-model-installation) · [Public page outlines](docs/PUBLIC_FORM_OUTLINES.md) · [Saved question drafts](docs/SAVED_QUESTION_DRAFTS.md)
 
 If the reply to a CV, cover-letter or template redraft start is interrupted,

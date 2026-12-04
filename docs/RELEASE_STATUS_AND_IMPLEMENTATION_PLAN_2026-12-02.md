@@ -18,8 +18,8 @@ template edit archive retry ran at `dcacfa2b`. The PDF glyph comparison
 ran at `349053fd`. The browser archive queue passed at `09fbea8e`, draft
 batch eligibility at `c8875caa`, scoped assessment refreshes at
 `a2691945`, interrupted listing recovery at `2d1413d6`, single search
-recovery at `b3f5b108`, phrase choice ordering at `f98d8eb6`, and board
-collection at `30e0694b`. Windows qualification
+recovery at `b3f5b108`, phrase choice ordering at `f98d8eb6`, board
+collection at `30e0694b`, and phrase recovery at `363cb358`. Windows qualification
 includes the CPU-bundle upgrade
 at `85cac3c5` and the installed-tool checks at `349053fd`. Each
 verification row records the source and workload it exercised. The queue
@@ -31,8 +31,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `30e0694b` covers 290,077 physical lines across
-935 first-party source, test and configuration files. It maps 13,436
+The December source map for `363cb358` covers 290,230 physical lines across
+935 first-party source, test and configuration files. It maps 13,455
 function and callback spans. The route inventory includes 245 server
 addresses and 303 explicit browser calls. The earlier targeted pass traced all 28
 flagged call sites and one computed form snapshot endpoint. Its 33 expanded
@@ -92,6 +92,16 @@ after a temporary dashboard error. The ranked view finished both reports
 with zero full dashboard reads during collection. Linux passed 245
 JavaScript tests and 358 compiled layout and zoom checks.
 [Board discovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#collecting-board-reports-when-the-dashboard-cannot-refresh)
+
+At `363cb358`, phrase planning recovers an exact task after an interrupted
+lookup or an incomplete reply. The compiled foreground check displayed
+the original suggestion after one start request and two reads for the same
+task. The existing quick-search retry uses the same keyboard control.
+Linux passed 245 JavaScript tests and 358 compiled layout and zoom checks.
+The compiled app reopened all 102 frozen workspace copies and returned
+all 14 attachments with their original bytes. This check scored zero
+native cases.
+[Phrase recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-phrases-without-starting-another-plan)
 
 At `5bf5200f`, the CPU checkpoint passed 1,583 Rust workspace tests, with 332 ignored,
 and the compiled app passed 358 layout and zoom checks. The JavaScript
@@ -551,6 +561,11 @@ to a correct packet and count incorrect ready states.
    Confirm manual text, the latest selected phrase and the new stored
    plan survive their respective delayed replies before starting a search.
    [Search phrase evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-manual-search-text-and-newer-phrase-choices)
+   Interrupt the phrase plan's first collection reply and recover its
+   saved task by keyboard. Confirm one plan start and the same phrase and
+   input revision. Repeat after reloading the tab with the task saved and
+   the pending lookup unavailable. The compiled fixture passed with
+   simulated planner responses. [Phrase recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-phrases-without-starting-another-plan)
    During a two-board import, interrupt the first dashboard refresh and
    verify that collection still shows the second report and completion.
    Repeat from ranked pages with the full listing snapshot unavailable.

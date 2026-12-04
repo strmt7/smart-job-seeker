@@ -3724,9 +3724,51 @@ and made no provider requests or model starts. All four listeners closed.
 Linux passed 245 JavaScript tests and all 358 layout and zoom checks.
 [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/30e0694ba6e74b92c73be117c96e5346d9e13c88)
 
+Windows Chromium on `e48880dd` passed all 145 selected cases, including
+both radio fixtures that timed out on the earlier listing checkpoint.
+Four separately controlled cases were filtered out.
+[Windows browser qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47391851433/job/145247015412)
+
 | Evidence | SHA-256 |
 | --- | --- |
 | Optimized executable | `9710db93e0d06c47cd8b5de22e34aab6a89ee3b0fd33b29508807cc3d842ac98` |
 | Earlier browser receipt | `96b17cb4ea98fdf8a8749747af94b5c3560ade3916fe3ea6032cc27e2b3f09a9` |
 | Candidate browser receipt | `14f1e8ea668bec9f8aaa786a9cb1f7b4e8c1baccfd5b2204dc6d660243519ed6` |
 | Compiled layout matrix | `86ee4f0a5e5fa1c62ffa861a6941b9d8340b10599c89fefa6408040b9821595b` |
+
+## Recovering phrases without starting another plan
+
+4 December 2026 · R07
+
+A temporary pending lookup error used to stop the tab before it tried its
+saved phrase task. The foreground path could also erase the task ID after
+an incomplete reply. The new collector retains the exact task until a
+confirmed failure, cancellation or expiry. **Recover search phrases**
+reads the owned result again. It shares the keyboard retry behavior with
+single web search. [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
+
+At 1,280 and 412 pixels, a failed pending lookup led to one read of the
+saved task and displayed the original phrase. The foreground path used
+one start request, then two status requests for the same task after
+keyboard recovery. Focus returned to **Suggest phrases**. The browser
+fixture simulated planner replies, started no models and closed all six
+workspace listeners. Linux passed 245 JavaScript tests and 358 layout
+and zoom checks. The six focused search and discovery suites also passed
+with CRLF browser source. Four additional compiled quick-search replays
+passed at the same two widths after the retry control was shared.
+[Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/363cb3581e44025b35643c2bc8d6f035a40956d3)
+
+The same executable reopened all 18 development and 84 held-out workspace
+copies. It verified each job, profile, saved source record and archive
+inventory, then read all 14 attached PDFs and checked their byte digests.
+All 102 workspaces reported a missing saved assessment and closed their
+listeners. The pass collected zero native model scores.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized executable | `a053a8e1f0ec920719675b807d6f2390c1dda4b6670eb761198084efc96d07e3` |
+| Earlier browser receipt | `58044462ad3ade3b83f3c615139d4668f3c72641b9c2cd7b33a60b1a0f51cc34` |
+| Candidate browser receipt | `0be1feb4e25c08a181f9a0a56164041c2d6366d06415a1121602b968870d5f61` |
+| Compiled layout matrix | `f09d61203ff0ce35b7093fa66788e21af80264d513bb3a8e1204a4c9cbe566b3` |
+| Shared quick-search browser receipt | `53b035267bce13135bdc703b7586e97665cfc6c2a936c90d7d05df01439fe562` |
+| Reopened frozen workspaces | `d81b1232745c2393f47d4ba3db647864cf6a969aad4081db0921a340e85cb3a9` |

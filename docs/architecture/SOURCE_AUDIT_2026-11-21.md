@@ -166,8 +166,14 @@ read fails, and ranked mode skips the full request. The terminal report
 controls removal of the exact task from tab state.
 [Board task owner](../../apps/web_app/src/discovery_task.rs) · [Compiled board collection](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#collecting-board-reports-when-the-dashboard-cannot-refresh)
 
-The structural map at `30e0694b` covers 935 first-party files, 290,077
-physical lines and 13,436 function and callback ranges. The parser reports
+The phrase planner also has a pending lookup and an exact task read.
+Their collectors keep the task reference through incomplete replies and
+give both the planner and quick search the same retry action and focus
+rules. The browser fixtures rechecked both callers on the same compiled
+app. [Planner owner](../../apps/web_app/src/search_planner.rs) · [Compiled phrase recovery](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-phrases-without-starting-another-plan)
+
+The structural map at `363cb358` covers 935 first-party files, 290,230
+physical lines and 13,455 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
 server addresses, 303 explicit browser calls and 28 indirect or unknown
 sites. The computed form snapshot call still expands to the documented
@@ -175,8 +181,8 @@ route options. The map locates remaining semantic review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `5bf17efa1268e8be70b483823549b3fdadfe0e7ebd99bc39d82608cc6b2a8558` |
-| HTTP method ledger | `32ddfd006f6ec6540534f7bd7b3df99590039b278ed57822306d089d0ab64b1d` |
+| Structural map | `4d5d799eded21862dbccf9043395ec2fd0c06c32cbd412a684da3af71e91ccb9` |
+| HTTP method ledger | `d70077e7dafa6bfd3dc8925a30993b9b3d77d57a2f5167794fac58fe9ac41beb` |
 
 ### Native form geometry, readback and frame contracts
 
