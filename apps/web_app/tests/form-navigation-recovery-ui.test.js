@@ -3,8 +3,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
-const navigationPointer = source.split('\n').find(line => line.startsWith('function pendingFormNavigation()'));
-const recoverNavigation = source.split('\n').find(line => line.startsWith('function recoverNavigationPointer('));
+const navigationPointer = source.match(/^function pendingFormNavigation\([^]*?^}/m)?.[0];
+const recoverNavigation = source.match(/^function recoverNavigationPointer\([^]*?^}/m)?.[0];
 const settle = source.match(/^function settleFormReviewPointers\([^]*?^}/m)?.[0];
 const start = source.indexOf('let reviewRecoveryRequest =');
 const end = source.indexOf('\nvoid restorePendingReviewWork();', start);

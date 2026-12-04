@@ -1,0 +1,75 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
+const pointerStart = source.indexOf('let formNavigationFollowing=false;');
+const pointerEnd = source.indexOf('\nfunction formRescanDifference', pointerStart);
+const statusStart = source.indexOf('async function followFormNavigation(');
+const statusEnd = source.indexOf('\nfunction attachmentNameNotice', statusStart);
+assert.ok(pointerStart >= 0 && pointerEnd > pointerStart && statusStart >= 0 && statusEnd > statusStart);
+const storageKey = 'waypoint-form-navigation';
+const task = 'current-navigation';
+const job = 'saved-role';
+const completed = {status: 'complete', session_id: 'next-session', origin: 'https://example.invalid',
+  fields: [], suggestions: [], manual_review: []};
+
+function fixture(replies) {
+  const calls = [], rendered = [];
+  const values = new Map([[storageKey, JSON.stringify({task, job})]]);
+  const context = vm.createContext({
+    api: async (route, body) => { calls.push({route, body}); return replies.shift(); },
+    sessionStorage: {getItem: key => values.get(key), setItem: (key, value) => values.set(key, value),
+      removeItem: key => values.delete(key)},
+    setTimeout: callback => queueMicrotask(callback),
+    renderCompletedFormReview: async (_job, result, options) => { rendered.push({result, options}); },
+  });
+  vm.runInContext(`${source.slice(pointerStart, pointerEnd)}\n${source.slice(statusStart, statusEnd)}`, context);
+  return {calls, values, rendered, follow: context.followFormNavigation, start: context.startFormNavigation,
+    pending: context.pendingFormNavigation, recover: context.recoverNavigationPointer};
+}
+
+test('an incomplete navigation poll preserves the exact task for a second status read', async () => {
+  const page = fixture([{}, completed]);
+  await assert.rejects(page.follow(task, job), /navigation status reply was incomplete/);
+  assert.deepEqual(JSON.parse(page.values.get(storageKey)), {task, job});
+  await page.follow(task, job);
+  assert.equal(page.rendered[0].result, completed);
+  assert.equal(page.rendered[0].options.task, task);
+  assert.deepEqual(page.calls.map(call => call.body.task_id), [task, task]);
+});
+
+test('an incomplete completed navigation leaves the review and its pointer available', async () => {
+  const page = fixture([{status: 'complete', session_id: 'next-session'}]);
+  await assert.rejects(page.follow(task, job), /navigation status reply was incomplete/);
+  assert.equal(page.rendered.length, 0);
+  assert.deepEqual(JSON.parse(page.values.get(storageKey)), {task, job});
+});
+
+test('a recorded navigation failure clears only its matching task pointer', async () => {
+  const failure = {status: 'failed', error: 'The prior page closed'};
+  const page = fixture([failure, failure]);
+  await assert.rejects(page.follow('earlier-navigation', job), /prior page closed/);
+  assert.deepEqual(JSON.parse(page.values.get(storageKey)), {task, job});
+  await assert.rejects(page.follow(task, job), /prior page closed/);
+  assert.equal(page.values.has(storageKey), false);
+});
+
+test('a malformed start preserves the current pointer and never sends a status request', async () => {
+  const page = fixture([{task_id: ' '}, {task_id: 'next-navigation'}]);
+  await assert.rejects(() => page.start('/api/form/rescan-start', {session_id: 'session'}, job), /navigation start reply was incomplete/);
+  assert.deepEqual(JSON.parse(page.values.get(storageKey)), {task, job});
+  assert.equal(page.calls.length, 1);
+  const next = await page.start('/api/form/rescan-start', {session_id: 'session'}, job);
+  assert.equal(next, 'next-navigation');
+  assert.deepEqual(JSON.parse(page.values.get(storageKey)), {task: next, job});
+});
+
+test('empty navigation identity is ignored by tab and owner recovery', () => {
+  const page = fixture([]);
+  page.values.set(storageKey, JSON.stringify({task: '', job}));
+  assert.equal(page.pending(), null);
+  assert.equal(page.recover({active: false, navigation: {task, job: ' '}}), false);
+  assert.equal(page.pending(), null);
+});
