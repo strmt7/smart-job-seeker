@@ -161,10 +161,11 @@ before it writes to the editor or clears the old plan.
 The board collector reads `/api/discover/status` for one run and shows the
 stored board reports in order. The owner appends reports as each board and
 checkpoint commit. A full workspace read serves the regular dashboard.
-The collector now retains the next status read even if that separate
-read fails, and ranked mode skips the full request. The terminal report
-controls removal of the exact task from tab state.
-[Board task owner](../../apps/web_app/src/discovery_task.rs) · [Compiled board collection](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#collecting-board-reports-when-the-dashboard-cannot-refresh)
+The collector issues its next status read while the dashboard read is
+pending. Later reports share one follow-up read during the same run, and
+ranked mode skips the full request. The terminal report controls removal
+of the exact task from tab state.
+[Board task owner](../../apps/web_app/src/discovery_task.rs) · [Slow dashboard qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#delivering-board-reports-during-a-slow-dashboard-read)
 
 The phrase planner also has a pending lookup and an exact task read.
 Their collectors keep the task reference through incomplete replies and
@@ -177,8 +178,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `ce9b99d7` covers 935 first-party files, 290,245
-physical lines and 13,457 function and callback ranges. The parser reports
+The structural map at `73f3fd03` covers 935 first-party files, 290,311
+physical lines and 13,468 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
 server addresses, 303 explicit browser calls and 28 indirect or unknown
 sites. The computed form snapshot call still expands to the documented
@@ -186,8 +187,8 @@ route options. The map locates remaining semantic review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `70878690707d3390feabbc64747f424f5ff7c73046e412c65becedc447a056a8` |
-| HTTP method ledger | `229ad4e01afffd56d31d06774e97b3c47fdfe7c647fdd367a0f5d22b1557a676` |
+| Structural map | `d7d0ea36172f70c1a96385a5ffd09fa9187d9949fdb09aa5ff0c68d231411b3d` |
+| HTTP method ledger | `7be3aa472e65d1ce1a224d3e7c06f0544b13df92347d074d4907fa449df82578` |
 
 ### Native form geometry, readback and frame contracts
 

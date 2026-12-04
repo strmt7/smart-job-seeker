@@ -3847,3 +3847,32 @@ closed. [Windows installed package and reviewed form](https://github.com/strmt7/
 | Windows executable | `89a8e41fb2339426cae449b17c62f5888b74a49dbdd10912529da4fbcb4d9aca` |
 | Installed viewport result | `2b4d2f4182d9d8ff217fe74f2942255674306a6ad18e0dd66d0a23911e92ac1f` |
 | Compiled layout and zoom result | `d48dbb5b0b3c676073856b5a2bb87d21ae9ef82f3cb7089e0b1997c02b448671` |
+
+## Delivering board reports during a slow dashboard read
+
+4 December 2026 · R07
+
+The compiled browser held the first dashboard reply during a three-board
+run. The earlier regular view issued one status read while the dashboard
+reply was held. It completed after release and made three full dashboard
+reads. The new regular view issued all three status reads and displayed
+completion before releasing the dashboard reply. It made two full reads,
+since the later reports shared one follow-up refresh. Ranked mode at 412
+pixels made zero full reads in both versions after an intercepted limit
+response at startup.
+
+Both widths started one run per trial and collected the exact same task.
+The fixture simulated board responses and issued no provider requests or
+model starts. All four listeners closed. A script regression also verifies
+that a delayed refresh failure from the first run leaves the second run's
+summary intact. All 245 JavaScript tests and 358 compiled layout and zoom
+checks passed. The focused board recovery test also passed with CRLF
+browser source.
+[Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/73f3fd030bfe61ed0f73faf7a31996c621b1c912)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized executable | `d612aeeafefef69b66cc15c29c1f4d90553d2c0fe4901481b57fb091df3a9547` |
+| Earlier browser receipt | `15bcca184ab709643464a109b8c2ec038b92cf260dc96f6ee5114c85b11e48` |
+| Candidate browser receipt | `c273b84d0f27eace233b176295ae49e1ff21e3c3a052739e670c2ee10c334865` |
+| Compiled layout matrix | `8e8c14ef9590961e4b03febb402ec9ff6be19f0c475db8a569c1207d9c154a68` |

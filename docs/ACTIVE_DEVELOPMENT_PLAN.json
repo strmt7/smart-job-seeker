@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "ce9b99d7775d58ae5af80f899a37288b2e7e319c",
+    "code_checkpoint": "73f3fd030bfe61ed0f73faf7a31996c621b1c912",
     "contract_documentation_checkpoint": "56852c78f022f3766de26ca1d15dca918169ff84",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
@@ -21,6 +21,26 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "board_discovery_slow_dashboard": {
+      "source": "73f3fd030bfe61ed0f73faf7a31996c621b1c912",
+      "baseline_source": "ce9b99d7775d58ae5af80f899a37288b2e7e319c",
+      "javascript_tests": 245, "crlf_focused_test_files": 1,
+      "compiled_browser_widths_px": [1280, 412], "same_task_status_requests_per_view": 3,
+      "status_reads_while_first_dashboard_response_held": {"baseline": 1, "candidate": 3},
+      "dashboard_reads": {"regular_baseline": 3, "regular_candidate": 2,
+        "ranked_baseline": 0, "ranked_candidate": 0},
+      "one_start_per_view": true, "ranked_limit_response_intercepted": true,
+      "board_status_responses_simulated": true, "provider_fetches": 0, "model_starts": 0, "closed_listeners": 4,
+      "compiled_layout_cases": 358,
+      "linux_executable_sha256": "d612aeeafefef69b66cc15c29c1f4d90553d2c0fe4901481b57fb091df3a9547",
+      "baseline_browser_sha256": "15bcca184ab709643464a109b8c2ec038b92cf260dc96f6ee5114c85b11e48",
+      "candidate_browser_sha256": "c273b84d0f27eace233b176295ae49e1ff21e3c3a052739e670c2ee10c334865",
+      "compiled_layout_sha256": "8e8c14ef9590961e4b03febb402ec9ff6be19f0c475db8a569c1207d9c154a68",
+      "source_structure": {"first_party_files": 935, "lines": 290311, "functions": 13468,
+        "server_addresses": 245, "explicit_browser_calls": 303, "indirect_sites": 28,
+        "inventory_sha256": "d7d0ea36172f70c1a96385a5ffd09fa9187d9949fdb09aa5ff0c68d231411b3d",
+        "http_methods_sha256": "7be3aa472e65d1ce1a224d3e7c06f0544b13df92347d074d4907fa449df82578"}
+    },
     "windows_installed_cpu_and_reviewed_form": {
       "source": "47e1067fc08209dc870cf390a39affdc6007f44a",
       "run": 47395279492, "build_job": 145259064566, "ci_jobs_passed": 5,

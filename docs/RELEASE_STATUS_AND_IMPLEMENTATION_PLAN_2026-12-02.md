@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `ce9b99d7` covers 290,245 physical lines across
-935 first-party source, test and configuration files. It maps 13,457
+The December source map for `73f3fd03` covers 290,311 physical lines across
+935 first-party source, test and configuration files. It maps 13,468
 function and callback spans. The route inventory includes 245 server
 addresses and 303 explicit browser calls. The earlier targeted pass traced all 28
 flagged call sites and one computed form snapshot endpoint. Its 33 expanded
@@ -119,6 +119,13 @@ incomplete-reply path retains its retry. All five CI jobs passed on
 `ea5a4be1`, which includes this code. Windows ran 145 selected browser cases,
 1,722 coverage tests, 358 layout checks and the encrypted packet restore.
 [Superseded plan evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#renewing-a-superseded-phrase-plan) · [Final Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47397881335) · [Final Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47397881144)
+
+At `73f3fd03`, a delayed dashboard response no longer holds the next
+board report. The regular view finished all three reports while its first
+dashboard response was held. It then combined the two queued refreshes
+into one read. Ranked pages completed the same run with zero full
+dashboard reads. Linux passed 245 JavaScript tests and 358 compiled layout
+and zoom checks. [Slow dashboard qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#delivering-board-reports-during-a-slow-dashboard-read)
 
 All five CI jobs passed on the `47e1067f` installation run. The Windows
 build job checked the reviewed form and export, 90 installed viewports, bundled PDF
@@ -591,6 +598,9 @@ to a correct packet and count incorrect ready states.
    simulated planner responses. [Phrase recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-phrases-without-starting-another-plan)
    During a two-board import, interrupt the first dashboard refresh and
    verify that collection still shows the second report and completion.
+   Hold the first refresh during a three-board import and check that all
+   reports appear before releasing it. Verify one follow-up refresh and
+   check that an earlier run's late refresh failure leaves the new summary intact.
    Repeat from ranked pages with the full listing snapshot unavailable.
    On the installed candidate, confirm both saved import records and one
    admission for the run, then reopen the checkpoint.
