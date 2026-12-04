@@ -14,6 +14,9 @@ const routines = ['refreshBatchWorkspace', 'readRankedSavedJob'].map(name => {
   assert.ok(start !== -1 && end > start);
   return source.slice(start, end + 2);
 });
+const requestId = source.match(/^function newDraftRequestId\(\) \{[\s\S]*?^\}/m)?.[0];
+assert.ok(requestId);
+routines.push(requestId);
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const complete = (job, kind) => ({status:'complete', saved:true, current:true, job_id:job, kind});
 

@@ -2051,17 +2051,10 @@ function preparationActions(job, refreshJob) {
       button.disabled = true;
       notify('Drafting and revising locally. This may take several minutes.');
       try {
-        const started = await api('/api/draft/start', { id: job.id, kind, priority_ids: [...priorityIds] });
-        sessionStorage.setItem('waypoint-draft', JSON.stringify({ task: started.task_id, job: job.id }));
-        await followDraft(started.task_id, job.id);
+        await startSelectedDraft(job.id, kind, [...priorityIds]);
       } catch (error) {
-        if (error.message === 'Draft task not found') sessionStorage.removeItem('waypoint-draft');
-        const pending = sessionStorage.getItem('waypoint-draft');
-        notify(pending ? `${error.message} Reload the page to recover the draft.` : error.message);
-        if (!pending) {
-          try { await recoverPendingDraft(); }
-          catch (recoveryError) { notify(`Could not recover draft: ${recoveryError.message}`); }
-        }
+        const pending = pendingDraft();
+        notify(pending ? `${error.message} Reload the page to recover the pending draft.` : error.message);
       } finally {
         button.disabled = false;
       }
@@ -3367,12 +3360,49 @@ async function showEmailDraft(job, {recoveredTask = null, suggestedRecipient = '
   panel.scrollIntoView();
   if (pendingTask) void followEmailAnswer();
 }
+/** @returns {string} A draft admission ID in the format accepted by the app. */
+function newDraftRequestId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return 'b-' + Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 let draftFollowing=false;
+/** @returns {object|null} The browser session's exact pending draft and job. */
+function pendingDraft() {
+  try {
+    const pending = JSON.parse(sessionStorage.getItem('waypoint-draft') || 'null');
+    return typeof pending?.task === 'string' && typeof pending.job === 'string' ? pending : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 function clearPendingDraft(task, jobId) {
-  let pending;
-  try { pending = JSON.parse(sessionStorage.getItem('waypoint-draft') || 'null'); }
-  catch { return; }
+  const pending = pendingDraft();
   if (pending?.task === task && pending.job === jobId) sessionStorage.removeItem('waypoint-draft');
+}
+
+/**
+ * Starts one local draft and follows its known task even if the reply is lost.
+ * @param {string} jobId Saved role that owns the draft.
+ * @param {string} kind CV or cover-letter kind.
+ * @param {string[]} priorityIds Reviewed qualifications selected for this draft.
+ * @returns {Promise<void>} The exact draft is displayed when available.
+ * @throws {Error} An explicit admission refusal or a failed draft lookup.
+ */
+async function startSelectedDraft(jobId, kind, priorityIds) {
+  if (pendingDraft()) throw new Error('A draft is already pending.');
+  const task = newDraftRequestId();
+  sessionStorage.setItem('waypoint-draft', JSON.stringify({task, job: jobId}));
+  try {
+    await api('/api/draft/start', {id: jobId, kind, priority_ids: priorityIds, request_id: task});
+  } catch (error) {
+    if (error.httpStatus) {
+      clearPendingDraft(task, jobId);
+      throw error;
+    }
+  }
+  await followDraft(task, jobId);
 }
 function showHistoricalDraft(panel,draft){panel.replaceChildren(element('h3','Earlier draft needs a new assessment'),element('p','The job, qualifications, profile or template changed during or after this draft. It is historical; draft again before exporting.','review-label'));if(draft?.framing?.opening)panel.append(element('p',draft.framing.opening));for(const paragraph of draft?.paragraphs || [])panel.append(element('p',paragraph.text));if(draft?.framing?.closing)panel.append(element('p',draft.framing.closing));if(draft?.signature?.status==='available')panel.append(element('p',draft.signature.text));}
 async function showStoredDrafts(job) {
@@ -3483,8 +3513,22 @@ async function followDraft(task, jobId) {
     draftFollowing = false;
   }
 }
-let draftRecovering=false;
-async function recoverPendingDraft(){if(sessionStorage.getItem('waypoint-draft-batch'))return false;if(draftRecovering)return false;draftRecovering=true;try{const active=await api('/api/draft/pending',{});let pending=active.task_id?{task:active.task_id,job:active.job_id}:null;if(!pending){try{pending=JSON.parse(sessionStorage.getItem('waypoint-draft')||'null');}catch(_){sessionStorage.removeItem('waypoint-draft');}}if(!pending || typeof pending.task!=='string' || typeof pending.job!=='string')return false;sessionStorage.setItem('waypoint-draft',JSON.stringify(pending));await followDraft(pending.task,pending.job);return true;}finally{draftRecovering=false;}}
+/** @returns {Promise<boolean>} Whether this tab had an exact draft task to recover. */
+async function recoverPendingDraft() {
+  if (sessionStorage.getItem('waypoint-draft-batch') || draftFollowing) return false;
+  let pending = pendingDraft();
+  if (!pending) {
+    const active = await api('/api/draft/pending', {});
+    if (draftFollowing || pendingDraft() || sessionStorage.getItem('waypoint-draft-batch')) return false;
+    if (typeof active?.task_id === 'string' && typeof active.job_id === 'string') {
+      pending = {task: active.task_id, job: active.job_id};
+      sessionStorage.setItem('waypoint-draft', JSON.stringify(pending));
+    }
+  }
+  if (!pending) return false;
+  await followDraft(pending.task, pending.job);
+  return true;
+}
 function showDocumentEvidence(panel,draft){const framing=draft?.framing_check;if(framing){const status=framing.status;if(['neutral','needs_review','uncertain'].includes(status)&&typeof framing.explanation==='string')panel.append(element('p',`Opening and closing check: ${status} — ${framing.explanation}. Model judgments can be wrong; review both.`,'review-label'));else panel.append(element('p','Opening and closing check was unavailable or invalid. Review both manually.','review-label'));}const check=draft?.evidence_check;if(!check || !['completed','partial'].includes(check.status) || !Array.isArray(check.items)){panel.append(element('p','The local paragraph evidence check was unavailable or incomplete. Review every claim against the cited facts.','review-label'));return;}if(check.repair_used)panel.append(element('p','The first evidence response was incomplete; the check used one shorter retry.','footnote'));if(check.status==='partial')panel.append(element('p',`Some paragraphs could not be checked: ${(check.unchecked || []).map(item=>`${item.id} (${item.reason})`).join(', ') || 'details unavailable'}. Review every claim against the cited facts.`,'review-label'));panel.append(element('p','Local paragraph evidence check applies to the original generated paragraphs only, not later edits or the opening and closing. Model judgments can be wrong; review the entire document.','footnote'));for(const item of check.items)panel.append(element('p',`Paragraph ${item.id}: ${item.status} — ${item.explanation}`,'review-label'));}
 function draftFactText(fact){if(typeof fact!=='string'||fact.length>32000)return String(fact);try{const source=JSON.parse(fact),values=source.values;if(source.source_type!=='candidate_entered_history'||!['employment','education'].includes(source.record_type)||!values||Array.isArray(values)||typeof values!=='object')return fact;const fields=source.record_type==='employment'?[['title','Role'],['employer','Employer']]:[['qualification','Listed qualification'],['institution','Institution'],['field_of_study','Field of study']];fields.push(['location','Location'],['start_date','Start date'],['end_date','End date'],['description','Details']);const lines=[source.record_type==='employment'?'Employment history':'Education history'];for(const [key,label]of fields){const value=values[key];if(value!==null&&value!==undefined&&typeof value!=='string')return fact;if(value)lines.push(`${label}: ${value}`);else if(key==='start_date'||key==='end_date')lines.push(`${label}: not provided`);}lines.push(source.ongoing===true?'Ongoing: confirmed':source.ongoing===false?'End date recorded':'Ongoing status: not confirmed');lines.push('Candidate-entered details, checked for reuse; not independently verified.');if(source.record_type==='education')lines.push('Qualification completion is not verified by this record.');return lines.join('\n');}catch(_){return fact;}}
 function draftSelectionSummary(selection){if(!selection || !Number.isSafeInteger(selection.pool) || !Number.isSafeInteger(selection.examined) || !Number.isSafeInteger(selection.used_in_draft))return 'Qualification selection details are unavailable. Check the full profile for relevant experience.';let text=selection.method==='all_pool_facts'?`All ${selection.pool} pooled qualifications were supplied`:`The local model evaluated ${selection.examined} of ${selection.pool} pooled qualifications`;text+=`; ${selection.used_in_draft} qualifications were used`;if(selection.failed_batches)text+=`; ${selection.failed_batches} selection ${selection.failed_batches===1?'batch':'batches'} failed`;if(selection.fallback_selected)text+=`; ${selection.fallback_selected} fallback qualifications selected`;if(selection.cross_check?.status==='completed')text+=`; additional model check marked ${selection.cross_check.removed} facts unrelated${selection.cross_check.reintroduced?`, ${selection.cross_check.reintroduced} restored by fallback`:''}${selection.cross_check.removed_facts?.length?`: ${selection.cross_check.removed_facts.join('; ')}`:''}`;else if(selection.cross_check && selection.cross_check.status!=='not_needed')text+=`; additional model check ${selection.cross_check.status}`;if(selection.budget_truncated)text+='; selection budget reached';if(selection.selection_capped)text+='; selection limit reached';if(selection.draft_fact_budget_omitted)text+=`; ${selection.draft_fact_budget_omitted} selected qualifications omitted from the draft input`;if(selection.contact_omitted)text+=`; ${selection.contact_omitted} contact ${selection.contact_omitted===1?'detail':'details'} omitted from the draft input`;const shortened=[];if(selection.job_truncated)shortened.push('job description or details');if(selection.instructions_truncated)shortened.push('writing instructions');if(selection.template_truncated)shortened.push('template text');if(shortened.length)text+='; shortened input: '+shortened.join(', ');if(selection.template_sampled_sections)text+='; template style was sampled from different sections';if(Array.isArray(selection.template_sampled_scanned_pages)&&selection.template_sampled_scanned_pages.length)text+=`; scanned page excerpts: ${selection.template_sampled_scanned_pages.join(', ')}`;if(Number.isSafeInteger(selection.history_sources_available)&&selection.history_sources_available>0){const sources=Array.isArray(selection.history_sources_used)?selection.history_sources_used:null;text+=sources?`; ${sources.length} of ${selection.history_sources_available} checked career records supplied as drafting sources`:'; career-history source coverage is unavailable';text+='; these are candidate-entered details, not independently verified claims';}return `${text}. The pool includes up to the first 500 reviewed facts and checked career history. The model can miss relevant experience; review the full profile and document.`;}
@@ -5934,8 +5978,7 @@ async function runDraftBatch() {
     const pending = await api('/api/draft/pending', {});
     if (draftBatch.stop) break;
     if (pending.task_id) throw new Error('Another draft is pending. Finish it before resuming this batch.');
-    const bytes = crypto.getRandomValues(new Uint8Array(16));
-    draftBatch.task = 'b-' + Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    draftBatch.task = newDraftRequestId();
     draftBatch.starting = true;
     saveDraftBatch();
     const started = await api('/api/draft/start', {id, kind, priority_ids: [], request_id: draftBatch.task, batch: true});

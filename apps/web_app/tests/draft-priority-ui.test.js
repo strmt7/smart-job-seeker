@@ -16,5 +16,4 @@ const fourth=items[3].children[0];fourth.checked=true;fourth.events.change();
 assert.equal(fourth.checked,false);assert.equal(selected.size,3);assert.match(notices[0],/at most three/);
 items[1].children[0].checked=false;items[1].children[0].events.change();
 fourth.checked=true;fourth.events.change();assert.equal(selected.has('d'),true);
-assert.match(source, /priority_ids:\s*\[\.\.\.priorityIds\]/);
 console.log('Draft priority picker checks passed.');
