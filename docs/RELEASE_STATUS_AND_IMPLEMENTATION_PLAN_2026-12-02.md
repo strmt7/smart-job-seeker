@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `4f11fa1a`. The
+`acc24cee`. The CPU application checkpoint extends through `f6ffa692`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/4f11fa1a931e90fb51d26cc216cccc843e066729) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f6ffa692a2b78fb85f8f6721975829f9aac46ce3) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `4f11fa1a` covers 282,608 physical lines across
-925 first-party source, test and configuration files. It maps 13,054
+The December source map for `f6ffa692` covers 282,735 physical lines across
+925 first-party source, test and configuration files. It maps 13,080
 function and callback spans. The route inventory includes 244 server
 addresses and 305 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -41,7 +41,7 @@ the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
-project documents and 1,866 internal links. The historical review now points
+project documents and 1,872 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
@@ -516,6 +516,14 @@ packet and the number of incorrect ready states are meaningful comparisons.
     place. The compiled Linux browser verified preparation and reopening at
     both widths. The browser regression verified the late response.
     [Partial attachment library evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preparing-an-email-with-a-partial-attachment-library)
+13. Page through at least 5,003 saved PDFs in email preparation at desktop
+    and narrow widths. Select a later PDF, keep its linked review open while
+    searching for another filename, then remove and reselect it. Verify the
+    focused control stays visible. Save an unsent local draft and compare
+    both MIME attachments in saved library order against the original files.
+    The compiled Linux app passed at both widths with 50 available PDF rows
+    mounted on opening. Repeat against the final Windows installed build.
+    [Large attachment picker evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#finding-attachments-in-a-large-pdf-library)
 
 [Native document journey](../tools/qualify_document_journey.py) · [Email verifier](../tools/qualification_email.py) · [Experience storage](../crates/waypoint_workspace/src/form_experience.rs) · [Compiled recovery qualification](../tools/qualify_workspace_backup.py)
 

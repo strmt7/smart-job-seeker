@@ -705,6 +705,26 @@ The optimized executable SHA-256 was
 `78958b57ee4034a75bb0bcf68f850a00248d3c23559a727954bd7d425588cefb`.
 [Source change](https://github.com/strmt7/smart-job-seeker/commit/4f11fa1a931e90fb51d26cc216cccc843e066729) · [Composer receipt regression](../../apps/web_app/tests/email-answer-recovery-ui.test.js) · [Python MIME parser](https://docs.python.org/3.13/library/email.parser.html)
 
+### Finding attachments in a large PDF library
+
+At `f6ffa692`, the email composer searches the saved PDF names and mounts
+at most 50 available rows. It retains up to five selected rows and their
+linked review controls while the person pages or searches. Submission
+keeps the attachments in saved library order. The change bounds rendered
+rows. The context request still returns all eligible metadata.
+
+A compiled baseline mounted 5,003 rows. At 1,280 and 412 pixels the
+candidate mounted 50 on opening. The fixture chose two PDFs in reverse
+library order, started a linked review request, then searched while the
+request was pending. The selected review remained available and applied
+to the original PDF when the request completed. Removing and reselecting
+an attachment restored visible keyboard focus. Independent MIME parsing
+verified both PDFs' exact bytes and saved order in the local unsent draft.
+Four app listeners closed. Chromium made zero external requests. The
+optimized executable SHA-256 was
+`cf74459546850c89fd2d4bda391964a2cb1a0f3ad80556e1ba63658b60279a4b`.
+[Picker source](../../apps/web_app/web/app.js) · [Selection regression](../../apps/web_app/tests/email-answer-recovery-ui.test.js) · [Chrome DOM guidance](https://developer.chrome.com/docs/performance/insights/dom-size) · [WCAG focus order](https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html)
+
 ### Reopening an email suggestion and its attachments
 
 When a tab reopens an email suggestion, the composer now reads the selected

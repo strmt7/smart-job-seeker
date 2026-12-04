@@ -1662,6 +1662,15 @@ compiled fixture verified the saved recipient, attachment bytes and exact
 archived draft from the normal preparation entry point.
 [Composer context](../../apps/web_app/src/email_answer.rs) · [Compiled email evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preparing-an-email-with-a-partial-attachment-library)
 
+At `f6ffa692`, the attachment picker separates available page rows from
+selected row ownership. An attachment's existing control record moves to
+the selection, so a delayed review response can update the same controls.
+The picker restores focus after moving a checkbox or returning it to the
+available page. Only the composer uses the selected records to enforce
+review acknowledgements and read attachment IDs in library order. The
+paired compiled fixture verified both UI widths and the saved MIME body.
+[Picker and composer source](../../apps/web_app/web/app.js) · [Compiled paging and selection](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#finding-attachments-in-a-large-pdf-library)
+
 At `7de7b105`, the selected-document reader checks one ID and validates
 the saved filename before loading bytes for format-restricted operations.
 The form attachment handler uses the returned name for its managed copy
