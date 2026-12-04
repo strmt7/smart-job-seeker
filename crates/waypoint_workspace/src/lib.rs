@@ -1005,6 +1005,8 @@ impl Workspace {
         Ok(self.store.selected_web_candidates()?)
     }
 
+    /// Seals `content` for the saved job `id` and advances the fit revision
+    /// atomically. Returns an error before publishing a failed write.
     pub fn save_fit_assessment(
         &self,
         id: &JobIdentityId,
@@ -1013,6 +1015,19 @@ impl Workspace {
         Ok(self.store.save_fit_assessment(id.as_str(), content)?)
     }
 
+    /// Seals `content` for `id` and advances the fit revision under the current
+    /// writer reservation. Propagate failures to roll back the transaction.
+    pub fn save_fit_assessment_in_transaction(
+        &self,
+        id: &JobIdentityId,
+        content: &[u8],
+    ) -> Result<(), WorkspaceError> {
+        Ok(self
+            .store
+            .save_fit_assessment_in_transaction(id.as_str(), content)?)
+    }
+
+    /// Returns the original assessment bytes for `id`, or `None` when absent.
     pub fn fit_assessment(&self, id: &JobIdentityId) -> Result<Option<Vec<u8>>, WorkspaceError> {
         Ok(self.store.fit_assessment(id.as_str())?)
     }

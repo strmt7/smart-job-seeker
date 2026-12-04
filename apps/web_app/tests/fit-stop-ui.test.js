@@ -9,7 +9,7 @@ function fixture(cancel){
  const element=(tag,text,cls)=>{const node={tag,textContent:text,className:cls,listeners:{},addEventListener(e,fn){this.listeners[e]=fn;}};if(tag==='button')buttons.push(node);return node;};
  const assess=element('button','Assess'),output={children:[],replaceChildren(...children){this.children=children;},append(child){this.children.push(child);}};
  let statuses=[],saved=0,rescans=0,starts=0;
- const context={assess,output,element,activeTask:null,autoFitRunning:false,attentionSnapshot:false,row:{job:{id:'fictional-job'}},state:{jobs:[]},box:{append(){}},sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},setTimeout:fn=>timers.push(fn),notify:m=>messages.push(m),scheduleAutomaticFit:()=>rescans++,showAssessment:()=>{saved++;output.replaceChildren(element('p','Saved result'));},api:async(path,body)=>{calls.push([path,body]);if(path==='/api/fit/pending')return {active:false};if(path==='/api/fit/start')return {task_id:`owned-task-${++starts}`};if(path==='/api/fit/cancel')return cancel();if(path==='/api/fit/status'){assert.ok(statuses.length,'Unexpected poll');return statuses.shift();}throw Error('Unexpected API '+path);}};
+ const context={assess,output,element,activeTask:null,autoFitRunning:false,attentionSnapshot:false,row:{job:{id:'fictional-job'}},state:{jobs:[]},box:{append(){}},sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},setTimeout:fn=>timers.push(fn),notify:m=>messages.push(m),scheduleAutomaticFit:()=>rescans++,showAssessment:()=>{saved++;output.replaceChildren(element('p','Saved result'));},api:async(path,body)=>{calls.push([path,body]);if(path==='/api/fit/pending')return {active:false};if(path==='/api/fit/start')return {task_id:`owned-task-${++starts}`};if(path==='/api/fit/cancel')return cancel();if(path==='/api/fit/status'){assert.ok(statuses.length,'Unexpected poll');const status=statuses.shift();if(status instanceof Error)throw status;return status;}throw Error('Unexpected API '+path);}};
  vm.runInNewContext(`${fitReference}\n${source.slice(start,end)}`,context);
  return {assess,output,calls,messages,storage,timers,stop:buttons[1],setStatuses:s=>statuses=s,get saved(){return saved;},get rescans(){return rescans;}};
 }
@@ -60,4 +60,29 @@ test('reply for an earlier Stop cannot change a newly started assessment',async(
  reply({status:'finished'});await oldStop;
  assert.match(f.output.children[0].textContent,/Checking/);assert.equal(f.stop.disabled,false);assert.equal(f.stop.hidden,false);
  f.setStatuses([{status:'complete',assessment:{score:80}}]);f.timers.shift()();await second;assert.equal(f.saved,2);
+});
+
+
+test('workspace contention keeps the pending result available for the same assessment', async () => {
+ const f = fixture(async () => ({status:'finished'}));
+ const first = f.assess.listeners.click();
+ await flush();
+ const busy = Object.assign(new Error('The workspace database is busy. Try again shortly.'), {code:'workspace_busy'});
+ f.setStatuses([busy]);
+ f.timers.shift()();
+ await first;
+ assert.match(f.output.children[0].textContent, /retry the pending result/i);
+ assert.equal(f.saved, 0);
+ assert.deepEqual(JSON.parse(f.storage.get('waypoint-single-fit')), {job:'fictional-job',task:'owned-task-1'});
+
+ const retry = f.assess.listeners.click();
+ await flush();
+ f.setStatuses([{status:'complete',saved:true,assessment:{score:75}}]);
+ f.timers.shift()();
+ await retry;
+ assert.equal(f.calls.filter(([path]) => path === '/api/fit/start').length, 1);
+ assert.deepEqual(f.calls.filter(([path]) => path === '/api/fit/status').map(([,body]) => body.task_id),
+  ['owned-task-1','owned-task-1']);
+ assert.equal(f.saved, 1);
+ assert.equal(f.storage.size, 0);
 });

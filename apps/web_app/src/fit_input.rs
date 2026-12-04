@@ -47,6 +47,14 @@ pub(crate) struct FitAssessmentInputs {
     pub(crate) digest: String,
 }
 
+struct SavedFitInputs {
+    facts: Vec<String>,
+    full_instructions: String,
+    facts_digest: String,
+    listing: FitListingFields,
+    coverage: Option<(usize, usize)>,
+}
+
 /// Reads the candidate and saved `job_id` in one SQLite snapshot. Returns
 /// the bounded model inputs, citation source and the digest used for freshness.
 /// The digest includes active facts omitted from the model's evidence pool.
@@ -71,23 +79,60 @@ pub(crate) fn read_fit_assessment_inputs(
     job_id: &JobIdentityId,
     include_coverage: bool,
 ) -> Result<(FitAssessmentInputs, Option<Value>), request_error::RequestError> {
-    let (facts, full_instructions, facts_digest, saved_listing, fact_coverage) =
-        ws.read_snapshot(|ws| -> Result<_, request_error::RequestError> {
-            let facts = fit_reviewed_facts(ws).map_err(|error| error.to_string())?;
-            let full_instructions = load_fit_instructions(ws)?;
-            let facts_digest = ws
-                .active_facts_digest()
-                .map_err(|error| error.to_string())?;
-            let listing = FitListingRead::saved_fields(ws, job_id)?;
-            let coverage = include_coverage
-                .then(|| ws.reviewed_fact_coverage(1000))
-                .transpose()?;
-            Ok((facts, full_instructions, facts_digest, listing, coverage))
-        })?;
+    let saved = ws.read_snapshot(|ws| capture_fit_inputs(ws, job_id, include_coverage))?;
+    project_fit_inputs(saved)
+}
+
+/// Builds the inputs for `job_id` inside the caller's existing workspace
+/// snapshot or writer reservation. Returns source coverage when requested.
+///
+/// # Errors
+/// Returns an error when the listing, profile or reviewed facts cannot be read.
+pub(crate) fn fit_assessment_inputs_in_snapshot(
+    ws: &Workspace,
+    job_id: &JobIdentityId,
+    include_coverage: bool,
+) -> Result<(FitAssessmentInputs, Option<Value>), request_error::RequestError> {
+    project_fit_inputs(capture_fit_inputs(ws, job_id, include_coverage)?)
+}
+
+fn capture_fit_inputs(
+    ws: &Workspace,
+    job_id: &JobIdentityId,
+    include_coverage: bool,
+) -> Result<SavedFitInputs, request_error::RequestError> {
+    let facts = fit_reviewed_facts(ws).map_err(|error| error.to_string())?;
+    let full_instructions = load_fit_instructions(ws)?;
+    let facts_digest = ws
+        .active_facts_digest()
+        .map_err(|error| error.to_string())?;
+    let listing = FitListingRead::saved_fields(ws, job_id)?;
+    let coverage = include_coverage
+        .then(|| ws.reviewed_fact_coverage(1000))
+        .transpose()?;
+    Ok(SavedFitInputs {
+        facts,
+        full_instructions,
+        facts_digest,
+        listing,
+        coverage,
+    })
+}
+
+fn project_fit_inputs(
+    saved: SavedFitInputs,
+) -> Result<(FitAssessmentInputs, Option<Value>), request_error::RequestError> {
+    let SavedFitInputs {
+        facts,
+        full_instructions,
+        facts_digest,
+        listing,
+        coverage,
+    } = saved;
     let instructions = full_instructions.chars().take(2000).collect::<String>();
-    let listing = FitListingRead::from_saved(saved_listing);
+    let listing = FitListingRead::from_saved(listing);
     let coverage =
-        fact_coverage.map(|counts| listing.coverage(&instructions, &full_instructions, counts));
+        coverage.map(|counts| listing.coverage(&instructions, &full_instructions, counts));
     let (pool, digest) =
         listing.digest(&facts, &instructions, &full_instructions, &facts_digest)?;
     let distinct = facts.iter().collect::<std::collections::HashSet<_>>().len();

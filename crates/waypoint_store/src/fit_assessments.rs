@@ -7,21 +7,39 @@ fn failure(error: impl std::error::Error + Send + Sync + 'static) -> StoreError 
     StoreError::ToSqlConversionFailure(Box::new(error))
 }
 impl Store {
+    /// Seals and replaces `job_id`'s assessment with `content`, advancing the
+    /// shared fit revision in the same writer transaction.
     pub fn save_fit_assessment(&self, job_id: &str, content: &[u8]) -> Result<(), StoreError> {
+        self.write_transaction(|| self.save_fit_assessment_in_transaction(job_id, content))
+    }
+
+    /// Seals and replaces `job_id`'s assessment and advances the fit revision
+    /// inside the caller's writer transaction. The caller must propagate an
+    /// error so the surrounding transaction rolls back both writes.
+    ///
+    /// # Errors
+    /// Rejects calls outside a transaction, missing sealing and failed writes.
+    pub fn save_fit_assessment_in_transaction(
+        &self,
+        job_id: &str,
+        content: &[u8],
+    ) -> Result<(), StoreError> {
+        if self.conn.is_autocommit() {
+            return Err(StoreError::InvalidQuery);
+        }
         let sealer = self
             .sealer
             .as_ref()
             .filter(|s| s.kind() == SealerKind::Dpapi)
             .ok_or_else(|| failure(waypoint_seal::SealError::Unavailable))?;
         let sealed = sealer.seal(content).map_err(failure)?;
-        let transaction = self.conn.unchecked_transaction()?;
-        transaction.execute("INSERT INTO fit_assessments(job_id,sealed_content) VALUES(?1,?2) ON CONFLICT(job_id) DO UPDATE SET sealed_content=excluded.sealed_content", params![job_id,sealed])?;
-        transaction.execute(
+        self.conn.execute("INSERT INTO fit_assessments(job_id,sealed_content) VALUES(?1,?2) ON CONFLICT(job_id) DO UPDATE SET sealed_content=excluded.sealed_content", params![job_id,sealed])?;
+        self.conn.execute(
             "INSERT INTO meta(key,value) VALUES('fit_assessment_revision','1')
              ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1",
             [],
         )?;
-        transaction.commit()
+        Ok(())
     }
 
     pub fn fit_assessment_revision(&self) -> Result<u64, StoreError> {

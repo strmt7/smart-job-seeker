@@ -6900,6 +6900,85 @@ mod tests {
     }
 
     #[test]
+    fn api_defers_assessment_until_a_competing_profile_edit_commits() {
+        use crate::{http_server::Request, request_error::RequestError};
+        use rusqlite::{Connection, TransactionBehavior};
+        use std::time::Duration;
+        use waypoint_workspace::Workspace;
+
+        let _guard = TEST_LOCK.lock().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open(dir.path()).unwrap();
+        ws.set_store_busy_timeout(Duration::ZERO).unwrap();
+        let added = crate::manual_job::add(
+            &mut ws,
+            &json!({"url":"https://example.test/competing-edit","title":"Engineer","employer":"Fixture"}),
+            1,
+        )
+        .unwrap();
+        let id = waypoint_domain::JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        let digest = crate::fit_input::fit_assessment_inputs(&ws, &id)
+            .unwrap()
+            .digest;
+        let mut writer = Connection::open(ws.db_path.as_ref().unwrap()).unwrap();
+        let change = writer
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .unwrap();
+        change
+            .execute(
+                "INSERT INTO candidate_profile(id, content, sealed) VALUES (1, ?1, 0)",
+                [br#"{"instructions":"Remote only"}"#.as_slice()],
+            )
+            .unwrap();
+        *TASK.lock().unwrap() = Some(Task {
+            id: "fixture-competing-edit".into(),
+            result: Some(Ok(json!({"score":60}))),
+            job_id: id.as_str().into(),
+            input_digest: digest,
+            model: Some("fixture".into()),
+            model_digest: None,
+            context_length: None,
+            cancelled: Arc::new(AtomicBool::new(false)),
+            progress: Arc::new(Progress::default()),
+            worker: None,
+        });
+        let request = || Request {
+            method: "POST".into(),
+            path: "/api/fit/status".into(),
+            filename: String::new(),
+            body: serde_json::to_vec(&json!({"task_id":"fixture-competing-edit","job_id":id}))
+                .unwrap(),
+        };
+        let mut reply = Vec::new();
+        let error =
+            crate::serve_request(&mut reply, request(), &mut ws, &mut None, None).unwrap_err();
+        assert!(matches!(error, RequestError::WorkspaceBusy));
+        assert!(reply.is_empty());
+        error.reply(&mut reply);
+        assert!(reply.starts_with(b"HTTP/1.1 503 Service Unavailable"));
+        assert_eq!(
+            poll("fixture-competing-edit", Some(&id)).unwrap()["status"],
+            "complete"
+        );
+
+        change.commit().unwrap();
+        reply.clear();
+        crate::serve_request(&mut reply, request(), &mut ws, &mut None, None).unwrap();
+        let response = String::from_utf8(reply).unwrap();
+        let (header, bytes) = response.split_once("\r\n\r\n").unwrap();
+        let value: Value = serde_json::from_str(bytes).unwrap();
+        assert!(header.starts_with("HTTP/1.1 200 OK"));
+        assert_eq!(value["status"], "failed");
+        assert!(value["error"]
+            .as_str()
+            .unwrap()
+            .contains("changed during assessment"));
+        assert!(ws.fit_assessment(&id).unwrap().is_none());
+        assert_eq!(ws.fit_assessment_revision().unwrap(), 0);
+        discard("fixture-competing-edit", Some(&id)).unwrap();
+    }
+
+    #[test]
     fn discard_does_not_interrupt_a_running_assessment() {
         let _guard = TEST_LOCK.lock().unwrap();
         *TASK.lock().unwrap() = Some(Task {
@@ -6928,9 +7007,12 @@ mod tests {
     fn api_saves_review_separately_and_rejects_stale_edits() {
         use std::io::{Read, Write};
         use std::net::{TcpListener, TcpStream};
+        use waypoint_workspace::{Workspace, WorkspaceError};
         let test_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
         let dir = tempfile::tempdir_in(test_root).unwrap();
-        let mut ws = waypoint_workspace::Workspace::open_encrypted(dir.path()).unwrap();
+        let mut ws = Workspace::open_encrypted(dir.path()).unwrap();
+        ws.set_store_busy_timeout(std::time::Duration::ZERO)
+            .unwrap();
         let job = crate::manual_job::add(
             &mut ws,
             &json!({"url":"https://example.org/role","title":"Engineer","employer":"Fixture"}),
@@ -6960,8 +7042,22 @@ mod tests {
             serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1)
                 .map_err(|e| e.to_string())
         };
+        let before = ws.fit_assessment(&id).unwrap().unwrap();
+        let revision = ws.fit_assessment_revision().unwrap();
+        let writer = Workspace::open_workspace_rank_worker(ws.db_path.as_ref().unwrap()).unwrap();
+        writer
+            .write_transaction(|_| -> Result<(), WorkspaceError> {
+                assert!(request(&mut ws, &original)
+                    .unwrap_err()
+                    .contains("workspace database is busy"));
+                assert_eq!(ws.fit_assessment(&id).unwrap().unwrap(), before);
+                assert_eq!(ws.fit_assessment_revision().unwrap(), revision);
+                Ok(())
+            })
+            .unwrap();
         let result = request(&mut ws, &original).unwrap();
         assert_eq!(result["user_review"]["score"], 100);
+        assert_eq!(ws.fit_assessment_revision().unwrap(), revision + 1);
         let restored = crate::read_fit(&ws, &id).unwrap();
         assert_eq!(restored["assessment"]["score"], 75);
         assert_eq!(restored["user_review"]["score"], 100);
@@ -6983,9 +7079,12 @@ mod tests {
         let _guard = TEST_LOCK.lock().unwrap();
         use std::io::{Read, Write};
         use std::net::{TcpListener, TcpStream};
+        use waypoint_workspace::{Workspace, WorkspaceError};
         let test_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
         let dir = tempfile::tempdir_in(test_root).unwrap();
-        let mut ws = waypoint_workspace::Workspace::open_encrypted(dir.path()).unwrap();
+        let mut ws = Workspace::open_encrypted(dir.path()).unwrap();
+        ws.set_store_busy_timeout(std::time::Duration::ZERO)
+            .unwrap();
         let added = crate::manual_job::add(
             &mut ws,
             &json!({"url":"https://example.org/role","title":"Engineer","employer":"Fixture","description":"Rust calibration"}),
@@ -7026,19 +7125,34 @@ mod tests {
         });
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let request = |ws: &mut waypoint_workspace::Workspace| {
+        let request = |ws: &mut Workspace| -> Result<Value, String> {
             let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
             let body = json!({"task_id":"fixture-api"}).to_string();
             write!(client, "POST /api/fit/status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
             let (mut server, _) = listener.accept().unwrap();
-            crate::serve(&mut server, ws, &mut None, "fixture-token", port).unwrap();
+            crate::serve(&mut server, ws, &mut None, "fixture-token", port)?;
             drop(server);
             let mut response = String::new();
             client.read_to_string(&mut response).unwrap();
-            serde_json::from_str::<Value>(response.split_once("\r\n\r\n").unwrap().1).unwrap()
+            serde_json::from_str::<Value>(response.split_once("\r\n\r\n").unwrap().1)
+                .map_err(|error| error.to_string())
         };
-        let first = request(&mut ws);
+        let before = ws.fit_assessment(&id).unwrap().unwrap();
+        let revision = ws.fit_assessment_revision().unwrap();
+        let writer = Workspace::open_workspace_rank_worker(ws.db_path.as_ref().unwrap()).unwrap();
+        writer
+            .write_transaction(|_| -> Result<(), WorkspaceError> {
+                assert!(request(&mut ws)
+                    .unwrap_err()
+                    .contains("workspace database is busy"));
+                assert_eq!(ws.fit_assessment(&id).unwrap().unwrap(), before);
+                assert_eq!(ws.fit_assessment_revision().unwrap(), revision);
+                Ok(())
+            })
+            .unwrap();
+        let first = request(&mut ws).unwrap();
         assert_eq!(first["saved"], true);
+        assert_eq!(ws.fit_assessment_revision().unwrap(), revision + 1);
         assert_eq!(
             first["assessment"]["source_coverage"],
             expected_source_coverage.unwrap()
@@ -7054,18 +7168,24 @@ mod tests {
             "Rust"
         );
         let saved = ws.fit_assessment(&id).unwrap().unwrap();
-        assert_eq!(request(&mut ws), first);
+        writer
+            .write_transaction(|_| -> Result<(), WorkspaceError> {
+                assert_eq!(request(&mut ws).unwrap(), first);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(ws.fit_assessment_revision().unwrap(), revision + 1);
         assert_eq!(ws.fit_assessment(&id).unwrap().unwrap(), saved);
         let mut updated: Value = serde_json::from_slice(&saved).unwrap();
         updated["user_review"] = json!({"score":42,"decisions":[]});
         ws.save_fit_assessment(&id, updated.to_string().as_bytes())
             .unwrap();
-        let replay = request(&mut ws);
+        let replay = request(&mut ws).unwrap();
         assert_eq!(replay["user_review"]["score"], 42);
         assert_ne!(replay["review_revision"], first["review_revision"]);
         ws.save_candidate_profile(&json!({"instructions":"Remote only"}).to_string())
             .unwrap();
-        assert_eq!(request(&mut ws)["status"], "failed");
+        assert_eq!(request(&mut ws).unwrap()["status"], "failed");
         assert_eq!(crate::read_fit(&ws, &id).unwrap()["status"], "stale");
     }
 

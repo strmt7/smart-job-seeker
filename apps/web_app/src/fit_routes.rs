@@ -1,7 +1,7 @@
 //! HTTP routes for starting, collecting and reviewing saved-job assessments.
 
 use crate::fit_input::{
-    fit_assessment_inputs, load_fit_profile, read_fit_assessment_inputs, FitAssessmentInputs,
+    fit_assessment_inputs, fit_assessment_inputs_in_snapshot, load_fit_profile, FitAssessmentInputs,
 };
 use crate::{
     campaign_constraints, fit_batch_summary, fit_review_revision, fit_sort_batch, fit_task,
@@ -140,14 +140,14 @@ fn cancel(body: &Value) -> Result<Value, RequestError> {
     Ok(fit_task::cancel(id, job.as_ref())?)
 }
 
-/// Reads the task in `body`, optionally bound to `job_id`. For a successful
-/// terminal response, rechecks the current inputs in `ws`, saves the result,
-/// and returns the current review state. Moves terminal responses to replay.
+/// Reads the task in `body`, optionally bound to `job_id`. Publishes a new
+/// result under a writer reservation in `ws`, or reopens its saved review
+/// in a read snapshot. Moves terminal responses to replay after the transaction.
 ///
 /// # Errors
 /// A missing or mismatched task, invalid saved result or workspace write can
 /// fail before collection. A changed input digest returns a failed task status.
-fn status(ws: &mut Workspace, body: &Value) -> Result<Value, RequestError> {
+fn status(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let id = body["task_id"].as_str().ok_or("missing task id")?;
     let job = fit_task::expected_job(body)?;
     let mut result = fit_task::poll(id, job.as_ref())?;
@@ -157,59 +157,13 @@ fn status(ws: &mut Workspace, body: &Value) -> Result<Value, RequestError> {
     if result["status"] == "complete" {
         let job_id = JobIdentityId::new(result["job_id"].as_str().ok_or("missing job")?)
             .map_err(|e| e.to_string())?;
-        let (inputs, source_coverage) =
-            read_fit_assessment_inputs(ws, &job_id, result["saved"].is_null())?;
-        if result["input_digest"].as_str() != Some(inputs.digest.as_str()) {
-            result = json!({"status":"failed","error":"Job or candidate inputs changed during assessment; assess again"});
-        } else if let Some(coverage) = source_coverage {
-            result["assessment"]["source_coverage"] = coverage;
-            result["assessment"]["qualification_coverage"] =
-                json!(fit_task::qualification_coverage(&result["assessment"]));
-            result["assessment"]["preference_coverage"] =
-                json!(fit_task::preference_coverage(&result["assessment"]));
-            result["assessment"]["requirement_coverage"] =
-                json!(fit_task::requirement_coverage(&result["assessment"]));
-            result["assessment"]["requirement_audit_incomplete"] = json!(
-                fit_task::requirement_audit_incomplete(&result["assessment"])
-            );
-            if let Some(previous) = ws.fit_assessment(&job_id).map_err(|e| e.to_string())? {
-                let previous: Value = serde_json::from_slice(&previous)
-                    .map_err(|_| "Previous saved assessment is invalid; it was not replaced")?;
-                if let Some(comparison) = fit_task::repeatability_comparison(&previous, &result) {
-                    result["assessment"]["repeatability"] = comparison;
-                }
-                let (history, omitted) = fit_task::review_history(&previous)?;
-                result["review_history"] = json!(history);
-                result["review_history_omitted"] = json!(omitted);
-            }
-            ws.save_fit_assessment(&job_id, result.to_string().as_bytes())
-                .map_err(|e| {
-                    format!(
-                        "Could not save assessment; retry after resolving the workspace error: {e}"
-                    )
-                })?;
-            result["saved"] = json!(true);
-        }
-    }
-    if result["status"] == "complete" {
-        let job_id = JobIdentityId::new(result["job_id"].as_str().ok_or("missing job")?)
-            .map_err(|e| e.to_string())?;
-        let bytes = ws
-            .fit_assessment(&job_id)
-            .map_err(|e| e.to_string())?
-            .ok_or("Saved assessment is unavailable")?;
-        let saved: Value =
-            serde_json::from_slice(&bytes).map_err(|_| "Stored assessment is invalid")?;
-        if saved["assessment"] != result["assessment"]
-            || saved["input_digest"] != result["input_digest"]
-        {
-            result = json!({"status":"failed","error":"The saved assessment changed; reopen the current assessment"});
+        let first_save = result["saved"].is_null();
+        let collect = |ws: &Workspace| collect_assessment(ws, &job_id, result, first_save);
+        result = if first_save {
+            ws.write_transaction(collect)?
         } else {
-            result["user_review"] = saved["user_review"].clone();
-            result["review_history"] = saved["review_history"].clone();
-            result["review_history_omitted"] = saved["review_history_omitted"].clone();
-            result["review_revision"] = json!(fit_review_revision(&saved));
-        }
+            ws.read_snapshot(collect)?
+        };
     }
     if let Some(progress) = progress {
         result["progress"] = progress;
@@ -220,35 +174,100 @@ fn status(ws: &mut Workspace, body: &Value) -> Result<Value, RequestError> {
     Ok(result)
 }
 
+/// Validates `result` against the current `job_id` inputs and projects its
+/// saved review. A first save requires the caller's writer reservation so the
+/// input check, previous review and fit revision all use the same transaction.
+fn collect_assessment(
+    ws: &Workspace,
+    job_id: &JobIdentityId,
+    mut result: Value,
+    first_save: bool,
+) -> Result<Value, RequestError> {
+    let (inputs, source_coverage) = fit_assessment_inputs_in_snapshot(ws, job_id, first_save)?;
+    if result["input_digest"].as_str() != Some(inputs.digest.as_str()) {
+        return Ok(
+            json!({"status":"failed","error":"Job or candidate inputs changed during assessment; assess again"}),
+        );
+    }
+    if let Some(coverage) = source_coverage {
+        result["assessment"]["source_coverage"] = coverage;
+        result["assessment"]["qualification_coverage"] =
+            json!(fit_task::qualification_coverage(&result["assessment"]));
+        result["assessment"]["preference_coverage"] =
+            json!(fit_task::preference_coverage(&result["assessment"]));
+        result["assessment"]["requirement_coverage"] =
+            json!(fit_task::requirement_coverage(&result["assessment"]));
+        result["assessment"]["requirement_audit_incomplete"] = json!(
+            fit_task::requirement_audit_incomplete(&result["assessment"])
+        );
+        if let Some(previous) = ws.fit_assessment(job_id)? {
+            let previous: Value = serde_json::from_slice(&previous)
+                .map_err(|_| "Previous saved assessment is invalid; it was not replaced")?;
+            if let Some(comparison) = fit_task::repeatability_comparison(&previous, &result) {
+                result["assessment"]["repeatability"] = comparison;
+            }
+            let (history, omitted) = fit_task::review_history(&previous)?;
+            result["review_history"] = json!(history);
+            result["review_history_omitted"] = json!(omitted);
+        }
+        ws.save_fit_assessment_in_transaction(job_id, result.to_string().as_bytes())
+            .map_err(|error| {
+                RequestError::workspace(
+                    "Could not save assessment; retry after resolving the workspace error",
+                    error,
+                )
+            })?;
+        result["saved"] = json!(true);
+    }
+    let bytes = ws
+        .fit_assessment(job_id)?
+        .ok_or("Saved assessment is unavailable")?;
+    let saved: Value =
+        serde_json::from_slice(&bytes).map_err(|_| "Stored assessment is invalid")?;
+    if saved["assessment"] != result["assessment"]
+        || saved["input_digest"] != result["input_digest"]
+    {
+        return Ok(
+            json!({"status":"failed","error":"The saved assessment changed; reopen the current assessment"}),
+        );
+    }
+    result["user_review"] = saved["user_review"].clone();
+    result["review_history"] = saved["review_history"].clone();
+    result["review_history_omitted"] = saved["review_history_omitted"].clone();
+    result["review_revision"] = json!(fit_review_revision(&saved));
+    Ok(result)
+}
+
 /// Saves confirmed criterion decisions for the exact saved `id` and `revision`
-/// in `body`. Returns the saved review and its updated revision.
+/// in `body` under one workspace writer reservation. Returns the saved review
+/// and its updated revision.
 ///
 /// # Errors
-/// Rejects an unconfirmed, stale or invalid review and reports storage errors.
-fn save_review(ws: &mut Workspace, body: &Value) -> Result<Value, RequestError> {
+/// Rejects an unconfirmed, stale or invalid review, or a failed workspace write.
+fn save_review(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     if body["reviewed"] != true {
         return Err("Confirm that you reviewed the criteria".into());
     }
     let job_id = saved_job(body)?;
-    let bytes = ws
-        .fit_assessment(&job_id)
-        .map_err(|e| e.to_string())?
-        .ok_or("Saved assessment is unavailable")?;
-    let mut saved: Value =
-        serde_json::from_slice(&bytes).map_err(|_| "Stored assessment is invalid")?;
-    let digest = fit_assessment_inputs(ws, &job_id)?.digest;
-    if saved["input_digest"].as_str() != Some(digest.as_str()) {
-        return Err("The assessment is stale; assess the current job again".into());
-    }
-    if body["revision"].as_str() != Some(fit_review_revision(&saved).as_str()) {
-        return Err("The assessment or review changed; reload it before saving".into());
-    }
-    let mut review = fit_task::reviewed_rubric(&saved["assessment"], &body["decisions"])?;
-    review["reviewed_at"] = json!(now());
-    saved["user_review"] = review.clone();
-    ws.save_fit_assessment(&job_id, saved.to_string().as_bytes())
-        .map_err(|e| e.to_string())?;
-    Ok(json!({"user_review":review,"review_revision":fit_review_revision(&saved)}))
+    ws.write_transaction(|ws| {
+        let bytes = ws
+            .fit_assessment(&job_id)?
+            .ok_or("Saved assessment is unavailable")?;
+        let mut saved: Value =
+            serde_json::from_slice(&bytes).map_err(|_| "Stored assessment is invalid")?;
+        let (inputs, _) = fit_assessment_inputs_in_snapshot(ws, &job_id, false)?;
+        if saved["input_digest"].as_str() != Some(inputs.digest.as_str()) {
+            return Err("The assessment is stale; assess the current job again".into());
+        }
+        if body["revision"].as_str() != Some(fit_review_revision(&saved).as_str()) {
+            return Err("The assessment or review changed; reload it before saving".into());
+        }
+        let mut review = fit_task::reviewed_rubric(&saved["assessment"], &body["decisions"])?;
+        review["reviewed_at"] = json!(now());
+        saved["user_review"] = review.clone();
+        ws.save_fit_assessment_in_transaction(&job_id, saved.to_string().as_bytes())?;
+        Ok(json!({"user_review":review,"review_revision":fit_review_revision(&saved)}))
+    })
 }
 
 /// Discards a finished task or replay in `body` and returns a confirmation.
