@@ -188,6 +188,65 @@ pub fn start(
     });
     Ok(())
 }
+struct PublishedExport {
+    document_id: String,
+    name: String,
+    template: Result<Option<crate::draft_review::ExportTemplate>, String>,
+}
+
+enum ExportPublication {
+    Saved(PublishedExport),
+    Rejected(&'static str),
+}
+
+/// Rechecks the saved context of `task` and publishes `pdf` with the same
+/// workspace writer reservation. The receipt uses the captured template.
+fn publish_export(
+    ws: &Workspace,
+    task: &Task,
+    job_id: &JobIdentityId,
+    pdf: &[u8],
+) -> Result<ExportPublication, crate::request_error::RequestError> {
+    use crate::request_error::RequestError;
+
+    ws.write_transaction(|ws| {
+        let source = match crate::draft_review::read_export_source(ws, job_id, &task.kind) {
+            Ok(source) if source.digest == task.digest => source,
+            Err(RequestError::WorkspaceBusy) => return Err(RequestError::WorkspaceBusy),
+            _ => return Ok(ExportPublication::Rejected(
+                "The job, qualifications, profile or template changed during export; draft and review again",
+            )),
+        };
+        if pdf.len() > 10 * 1024 * 1024 {
+            return Ok(ExportPublication::Rejected("Exported PDF exceeds 10 MiB"));
+        }
+        let job = source.job;
+        let safe = |value: &str| -> String {
+            let value: String = value
+                .chars()
+                .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+                .take(40)
+                .collect();
+            if value.trim().is_empty() {
+                "position".into()
+            } else {
+                value.trim().to_owned()
+            }
+        };
+        let prefix = if task.kind == "cv" { "cv" } else { "cover-letter" };
+        let name = format!("{prefix}-{}-{}.pdf", safe(&job.employer), safe(&job.title));
+        let document_id = crate::random_id()?;
+        ws.add_document(&document_id, &name, pdf, crate::now())?;
+        Ok(ExportPublication::Saved(PublishedExport {
+            document_id,
+            name,
+            template: source.template,
+        }))
+    })
+}
+
+/// Returns the running state or retained outcome for the exact export `id`.
+/// A database write failure keeps the converted PDF available for retry.
 pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Export state unavailable")?;
     let Some(task) = tasks.as_mut().filter(|task| task.id == id) else {
@@ -202,95 +261,46 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
     let Some(result) = task.result.take() else {
         return Ok(json!({"status":"running"}));
     };
-    let job_id = JobIdentityId::new(&task.job_id).map_err(|e| e.to_string())?;
-    match result {
-        Err(error) => {
-            let output = json!({"status":"failed","error":error});
-            *COMPLETED.lock().map_err(|_| "Export state unavailable")? =
-                Some((id.to_owned(), output.clone()));
-            *tasks = None;
-            Ok(output)
-        }
-        Ok((pdf, text_check)) => {
-            let Some(source) = crate::draft_review::export_source(ws, &job_id, &task.kind)
-                .ok()
-                .filter(|source| source.digest == task.digest)
-            else {
-                let output = json!({"status":"failed","error":"The job, qualifications, profile or template changed during export; draft and review again"});
-                *COMPLETED.lock().map_err(|_| "Export state unavailable")? =
-                    Some((id.to_owned(), output.clone()));
-                *tasks = None;
-                return Ok(output);
-            };
-            if pdf.len() > 10 * 1024 * 1024 {
-                let output = json!({"status":"failed","error":"Exported PDF exceeds 10 MiB"});
-                *COMPLETED.lock().map_err(|_| "Export state unavailable")? =
-                    Some((id.to_owned(), output.clone()));
-                *tasks = None;
-                return Ok(output);
+    let job_id = JobIdentityId::new(&task.job_id).map_err(|error| error.to_string())?;
+    let output = match result {
+        Err(error) => json!({"status":"failed","error":error}),
+        Ok((pdf, text_check)) => match publish_export(ws, task, &job_id, &pdf) {
+            Ok(ExportPublication::Rejected(error)) => json!({"status":"failed","error":error}),
+            Ok(ExportPublication::Saved(export)) => {
+                let record = export.template.and_then(|template| {
+                    write_generated_record(
+                        ws,
+                        &job_id,
+                        template.as_ref(),
+                        ExportRecord {
+                            document_id: &export.document_id,
+                            kind: &task.kind,
+                            text: &task.reviewed_text,
+                            pdf: &pdf,
+                            context_digest: &task.digest,
+                            draft_provenance: task.draft_provenance.as_ref(),
+                            text_check: &text_check,
+                        },
+                    )
+                });
+                let record_saved = record.is_ok();
+                let record_error = record.err();
+                json!({"status":"complete","id":export.document_id,"name":export.name,
+                    "job_id":task.job_id,"kind":task.kind,"record_saved":record_saved,"record_error":record_error,
+                    "draft_provenance_saved":record_saved && task.draft_provenance.is_some(),"text_check":text_check})
             }
-            let saved = (|| -> Result<(String, String), String> {
-                let job = &source.job;
-                let safe = |value: &str| -> String {
-                    let value: String = value
-                        .chars()
-                        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
-                        .take(40)
-                        .collect();
-                    if value.trim().is_empty() {
-                        "position".into()
-                    } else {
-                        value.trim().to_owned()
-                    }
-                };
-                let prefix = if task.kind == "cv" {
-                    "cv"
-                } else {
-                    "cover-letter"
-                };
-                let name = format!("{prefix}-{}-{}.pdf", safe(&job.employer), safe(&job.title));
-                let doc_id = crate::random_id()?;
-                ws.add_document(&doc_id, &name, &pdf, crate::now())
-                    .map_err(|e| e.to_string())?;
-                Ok((doc_id, name))
-            })();
-            match saved {
-                Ok((doc_id, name)) => {
-                    let record = source.template.and_then(|template| {
-                        write_generated_record(
-                            ws,
-                            &job_id,
-                            template.as_ref(),
-                            ExportRecord {
-                                document_id: &doc_id,
-                                kind: &task.kind,
-                                text: &task.reviewed_text,
-                                pdf: &pdf,
-                                context_digest: &task.digest,
-                                draft_provenance: task.draft_provenance.as_ref(),
-                                text_check: &text_check,
-                            },
-                        )
-                    });
-                    let record_saved = record.is_ok();
-                    let record_error = record.err();
-                    let job = task.job_id.clone();
-                    let kind = task.kind.clone();
-                    let output = json!({"status":"complete","id":doc_id,"name":name,"job_id":job,"kind":kind,"record_saved":record_saved,"record_error":record_error,"draft_provenance_saved":record_saved && task.draft_provenance.is_some(),"text_check":text_check});
-                    *COMPLETED.lock().map_err(|_| "Export state unavailable")? =
-                        Some((id.to_owned(), output.clone()));
-                    *tasks = None;
-                    Ok(output)
-                }
-                Err(error) => {
-                    task.result = Some(Ok((pdf, text_check)));
-                    Err(format!(
-                        "PDF was created but could not be saved; retry the export status: {error}"
-                    ))
-                }
+            Err(error) => {
+                task.result = Some(Ok((pdf, text_check)));
+                return Err(format!(
+                    "PDF was created but could not be saved; retry the export status: {error}"
+                ));
             }
-        }
-    }
+        },
+    };
+    *COMPLETED.lock().map_err(|_| "Export state unavailable")? =
+        Some((id.to_owned(), output.clone()));
+    *tasks = None;
+    Ok(output)
 }
 struct ExportRecord<'a> {
     document_id: &'a str,
@@ -600,11 +610,13 @@ mod tests {
         assert_eq!(ws.documents().unwrap().len(), 2);
     }
     #[test]
-    fn successful_export_replays_after_lost_response_without_another_document() {
+    fn export_retries_after_writer_contention_and_replays_without_duplicate_files() {
         let _guard = TASK_TEST_LOCK.lock().unwrap();
         use waypoint_domain::{ApplicationState, JobIdentityId};
         use waypoint_store::StoredJob;
-        let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open(root.path()).unwrap();
+        ws.set_store_busy_timeout(Duration::ZERO).unwrap();
         let id = JobIdentityId::new("fictional-replay").unwrap();
         ws.import_job(StoredJob {
             id: id.clone(),
@@ -635,6 +647,23 @@ mod tests {
                 json!({"status":"unavailable"}),
             ))),
         });
+        let mut competing = rusqlite::Connection::open(ws.db_path.as_ref().unwrap()).unwrap();
+        let reservation = competing
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+        let error = super::poll("replay", &ws).unwrap_err();
+        assert!(error.contains("retry the export status"), "{error}");
+        assert_eq!(
+            super::pending().unwrap(),
+            Some(("replay".into(), id.as_str().into()))
+        );
+        let count = reservation
+            .query_row("SELECT COUNT(*) FROM documents", [], |row| {
+                row.get::<_, usize>(0)
+            })
+            .unwrap();
+        assert_eq!(count, 0);
+        reservation.rollback().unwrap();
         let first = super::poll("replay", &ws).unwrap();
         assert_eq!(first["status"], "complete");
         assert_eq!(first["text_check"]["status"], "unavailable");

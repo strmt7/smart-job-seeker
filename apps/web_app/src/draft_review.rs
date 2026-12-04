@@ -93,39 +93,46 @@ pub(crate) struct ExportTemplate {
     pub bytes: Vec<u8>,
 }
 
-/// Reads the job, context digest and exact selected template from one workspace
-/// snapshot. The export receipt can use the same bytes that qualified its digest.
+/// Reads the job, context digest and exact selected template using the caller's
+/// workspace transaction. The receipt can use the bytes that qualified its digest.
 /// A template metadata error is reported separately so the PDF can still be saved.
 ///
 /// # Errors
 /// Returns an error when the job or the inputs required for its digest are unavailable.
+pub(crate) fn read_export_source(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    kind: &str,
+) -> Result<ExportSource, RequestError> {
+    let job = ws.job(job)?.ok_or("Job not found")?;
+    let context = read_context(ws, &job, kind)?;
+    let template = context
+        .template
+        .map(|(id, bytes)| {
+            let info = ws
+                .document_info(&id)
+                .map_err(|e| e.to_string())?
+                .ok_or("Selected template is unavailable")?;
+            Ok(ExportTemplate {
+                name: info.name,
+                bytes,
+            })
+        })
+        .transpose();
+    Ok(ExportSource {
+        job,
+        digest: context.digest,
+        template,
+    })
+}
+
+#[cfg(test)]
 pub(crate) fn export_source(
     ws: &Workspace,
     job: &JobIdentityId,
     kind: &str,
 ) -> Result<ExportSource, RequestError> {
-    ws.read_snapshot(|ws| {
-        let job = ws.job(job)?.ok_or("Job not found")?;
-        let context = read_context(ws, &job, kind)?;
-        let template = context
-            .template
-            .map(|(id, bytes)| {
-                let info = ws
-                    .document_info(&id)
-                    .map_err(|e| e.to_string())?
-                    .ok_or("Selected template is unavailable")?;
-                Ok(ExportTemplate {
-                    name: info.name,
-                    bytes,
-                })
-            })
-            .transpose();
-        Ok(ExportSource {
-            job,
-            digest: context.digest,
-            template,
-        })
-    })
+    ws.read_snapshot(|ws| read_export_source(ws, job, kind))
 }
 
 /// Returns the saved template ID for the requested `kind` in `profile`.
