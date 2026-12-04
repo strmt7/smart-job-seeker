@@ -41,8 +41,8 @@ the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
-project documents and 1,763 internal links. The historical review now points to the verified heading
-in the instruction revision it describes.
+project documents and 1,766 internal links. The historical review now points
+to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
 1,687 Rust cases and recorded 468 opt-in cases as ignored. Chromium passed
@@ -568,8 +568,13 @@ child's exit before completing shutdown.
    document tools read the selected document in one snapshot. The compiled
    fixture at 20,004 documents matched four extraction runs, one rasterized
    page, three real conversions and 25 error responses. Each converted file
-   reopened byte-for-byte after restart. Repeat the fixture on the final
-   Windows candidate with its bundled extraction and conversion tools.
+   reopened byte-for-byte after restart. The installed-candidate gate at
+   `862bcb2a` exercises the packaged converter, both extraction modes, the
+   first-page preview and exact converted bytes after workspace restore.
+   Check those items in `restored.installed_cpu_tools.document` and compare
+   `restored.binary_sha256` with the package manifest. Verify package repair
+   and uninstall separately in the same receipt. The first expanded Windows
+   run is queued.
    The regular and ranked lists enforce one saved-selection limit. Both browser widths
    retained all 10,000 selected roles after keyboard replacement and reload.
    The snapshot reconciler skips empty selections and stops as soon as it
@@ -579,7 +584,7 @@ child's exit before completing shutdown.
    settings. Compare
    the rendered state with the application's persisted state and retain any
    screenshot or accessibility disagreement by screen and action.
-   [Selection boundary evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-full-shortlist-selection-after-reload) · [Saved PDF report recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-saved-document-checks-with-the-selected-job) · [CV check qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-and-resuming-the-exact-cv-check) · [CPU document tool qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-only-the-requested-document-for-cpu-tools)
+   [Selection boundary evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-full-shortlist-selection-after-reload) · [Saved PDF report recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-saved-document-checks-with-the-selected-job) · [CV check qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-and-resuming-the-exact-cv-check) · [CPU document tool qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-only-the-requested-document-for-cpu-tools) · [Installed document tool gate](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#checking-converted-pdfs-with-installed-tools)
 5. Continue form-session qualification from the independent review-context
    read. Existing checks cover inspection recovery, mismatched session and
    role, edited profile and printable file names. Recovery now distinguishes

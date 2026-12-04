@@ -471,6 +471,27 @@ comparison receipt SHA-256 is
 `83f2b24ae60dc8cda343492fb6768d7214e6e9c2b7eff627bda0c4bece29cfdd`.
 [HTTP owner](../../apps/web_app/src/document_read_routes.rs) · [SQLite query plans](https://www.sqlite.org/eqp.html)
 
+### Checking converted PDFs with installed tools
+
+At `862bcb2a`, the installed-package check recovers conversion by its task
+ID and replays the saved result. It extracts the converted PDF through
+the synchronous and background routes, compares their normal text and
+coverage, checks layout output, and renders the first page through the
+preview route. Both extraction modes replay the same terminal report.
+When the same installed executable creates and restores the workspace,
+the check downloads the converted document by its original ID and compares
+all bytes. On the predecessor path, it runs these document tools after the
+candidate opens the restored workspace.
+
+The Linux executable at `3aa6f62e` exercised both qualifier paths with real
+Office and Python runtimes attached to local package-layout entry points.
+Both paths extracted the expected text and returned the same preview PNG
+digest. The first reopened the converted PDF byte-for-byte. Four owned
+listeners closed. The Python suite passed 175 tests with 19 skipped, and
+the PowerShell qualifier parsed. The Windows package run at `862bcb2a`
+is queued with the installed-app check enabled.
+[Compiled recovery qualifier](../../tools/qualify_workspace_backup.py) · [Installed package check](../../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Queued Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47236760457)
+
 ### Recovering a completed document independently of the jobs list
 
 A pending CV or letter now polls with its draft task ID and job ID. A live

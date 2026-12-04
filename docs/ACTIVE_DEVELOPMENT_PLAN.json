@@ -25,7 +25,7 @@
     "rust_checkpoint": "3aa6f62e35af51fcd01a24655daa5c82151206d0",
     "linux_workspace": {"passed": 1563, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 220, "source": "3aa6f62e35af51fcd01a24655daa5c82151206d0"},
-    "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c"},
+    "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "862bcb2acf2cf4af0c4a8faf705639719de27e3a"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
       "source": "3aa6f62e35af51fcd01a24655daa5c82151206d0", "passed": 358, "failed": 0,
@@ -423,6 +423,16 @@
         "source_sha256": "cebebe47344c02cd8eb51399f18442a92b3f023f47b94d6e0401ed771053ef99",
         "method_sha256": "bc079c4841bd575baf204d306942e302fd34065b68203ceabba8e5c2cc64a05f"},
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-only-the-requested-document-for-cpu-tools"
+    },
+    "installed_document_reads": {
+      "source": "862bcb2acf2cf4af0c4a8faf705639719de27e3a",
+      "application_source": "3aa6f62e35af51fcd01a24655daa5c82151206d0",
+      "linux_packaged_path_branches_passed": 2, "linux_closed_listeners": 4,
+      "extraction_modes": ["normal", "layout"], "preview_pages_per_branch": 1,
+      "preview_png_sha256": "0aae7f5b93da33c21a266add5de14f94541acae365feeb0f2c142dd9f2d780b3",
+      "converted_pdf_matched_after_restore": true, "powershell_syntax_verified": true,
+      "installed_windows_run": 47236760457, "installed_windows_status": "queued",
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#checking-converted-pdfs-with-installed-tools"
     },
     "selected_job_recovery": {
       "source": "86496be3138107451642dd8b74a30a42f4f5bbb0", "jobs_in_fixture": 120000, "widths": [1280,412],
