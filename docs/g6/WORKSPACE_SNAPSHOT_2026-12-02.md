@@ -446,6 +446,31 @@ model. The unit fixture also verified a late missing-task response. The
 same compiled build passed 358 layout and zoom checks.
 [CV check HTTP owner](../../apps/web_app/src/ats_check_routes.rs) · [Browser recovery tests](../../apps/web_app/tests/ats-check-recovery-ui.test.js) · [SQLite read transactions](https://www.sqlite.org/lang_transaction.html#read_transactions_versus_write_transactions)
 
+### Reading only the requested document for CPU tools
+
+At `3aa6f62e`, PDF conversion, page preview and text extraction load the
+selected name and bytes in a single SQLite read snapshot. Conversion and
+preview check the name before reading bytes. The read closes before
+conversion, rasterization or extraction begins.
+
+Two compiled Linux applications used separate fictional libraries of 20,004
+documents. They matched 25 error responses, including occupied workers and a
+second collection of a consumed preview. Four extraction runs matched for
+plain text, DOCX, normal PDF text and PDF layout. The fixed PDF reported
+page two as missing selectable text. The rendered PNG matched by hash.
+The two apps also matched the receipts for native DOCX, text and PNG
+conversions. Each app reopened all three saved outputs after a process
+restart and returned its exact original bytes. Six listeners closed, and
+the fixture made no external requests and started no model.
+
+The compiled loopback read for one small text document took a median
+18.259 ms before and 0.379 ms after across 20 timed requests per build.
+SQLite's plan confirmed an indexed search of the selected ID. This
+measurement covers the local text request in that library. The decoded
+comparison receipt SHA-256 is
+`83f2b24ae60dc8cda343492fb6768d7214e6e9c2b7eff627bda0c4bece29cfdd`.
+[HTTP owner](../../apps/web_app/src/document_read_routes.rs) · [SQLite query plans](https://www.sqlite.org/eqp.html)
+
 ### Recovering a completed document independently of the jobs list
 
 A pending CV or letter now polls with its draft task ID and job ID. A live

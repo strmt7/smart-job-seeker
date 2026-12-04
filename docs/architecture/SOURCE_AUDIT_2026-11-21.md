@@ -1441,8 +1441,15 @@ Office and PDF paths, checks the one-case denominator and retains three
 binary hashes. The normal package workflow also checks the installed release
 executable separately. The PowerShell fixture block parsed and ran on Linux
 with local runtime wrappers, and restored the environment after the test.
-The Windows package run is a distinct observation.
-[Installed bundle step](../../.github/workflows/ci.yml) · [Installed CPU fixture](../../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Real export fixture](../../apps/web_app/src/letter_export.rs)
+All five GitHub Actions jobs passed at `007bf0ab`. The installed-package
+receipt verified the reviewed export test once against the bundled Office
+and PDF interpreter. It records the test binary and both runtime hashes.
+The separately installed release executable passed 90 viewport checks,
+rendered a one-page DOCX with the expected text and reopened five PDFs.
+The restore runs used the same release executable and closed three owned
+listeners. Package repair and uninstall passed. The active queue records
+the package and executable hashes alongside the fixture hashes.
+[Installed bundle step](../../.github/workflows/ci.yml) · [Installed CPU fixture](../../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Real export fixture](../../apps/web_app/src/letter_export.rs) · [Hosted Windows receipt](https://github.com/strmt7/smart-job-seeker/actions/runs/47226984119/job/144683776867)
 
 ### Reviewed export admission snapshot
 
@@ -1500,6 +1507,21 @@ recovery. The comparison exercised two DOCX reports and twelve error
 responses. The browser verified a newer task pointer after replaying and
 later receiving an older check, at both viewport widths.
 [CV check owner](../../apps/web_app/src/ats_check_routes.rs) · [Compiled recovery evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-and-resuming-the-exact-cv-check)
+
+### CPU document tools route checkpoint
+
+At `3aa6f62e`, one HTTP owner handles the eight conversion, preview and
+extraction endpoints. It resolves metadata by document ID, checks the
+filename where applicable, and captures the saved bytes before leaving the
+read transaction. The compiled comparison matched the successful results,
+validation order, busy responses and collection behavior across both builds.
+
+The structural map includes 924 first-party files, 281,042 physical lines
+and 12,968 function and callback nodes. The inventory includes 244 server
+addresses, 219 browser method and path pairs and 304 explicit browser calls.
+The earlier resolution of the computed form routes still applies. The
+active queue records the hashes of both ledgers.
+[Document tool HTTP owner](../../apps/web_app/src/document_read_routes.rs) · [Paired native evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-only-the-requested-document-for-cpu-tools)
 
 ### Form inspection and field projection
 

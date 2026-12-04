@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "fc3beed704064b50abe3bea5f59affb81deba9a3",
+    "code_checkpoint": "3aa6f62e35af51fcd01a24655daa5c82151206d0",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,15 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "fc3beed704064b50abe3bea5f59affb81deba9a3",
+    "rust_checkpoint": "3aa6f62e35af51fcd01a24655daa5c82151206d0",
     "linux_workspace": {"passed": 1563, "failed": 0, "ignored": 332, "sections": 43},
-    "linux_ui_scripts": {"passed": 178, "failed": 0, "all_js_files": 179, "all_js_cases": 220, "source": "fc3beed704064b50abe3bea5f59affb81deba9a3"},
+    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 220, "source": "3aa6f62e35af51fcd01a24655daa5c82151206d0"},
     "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "fc3beed704064b50abe3bea5f59affb81deba9a3", "passed": 358, "failed": 0,
+      "source": "3aa6f62e35af51fcd01a24655daa5c82151206d0", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "d937121e07b1dff076d6cca28d8ba2c129066d00030cbd333c7eee114c17f0bd"
+      "executable_sha256": "25ca953a9052c4ab86cd3cd61d6b9513b142e9c70f276400c95a90bad23e76c8"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -284,7 +284,13 @@
       "powershell_fixture_and_environment_restore_passed_on_linux": true,
       "installed_windows_run": 47226984119,
       "installed_windows_source": "007bf0abbfbd4121ee8ccb1930d6f1ecd9bae84b",
-      "installed_windows_fixture_verified": false,
+      "installed_windows_fixture_verified": true,
+      "installed_windows_fixture_tests_passed": 1,
+      "installed_windows_bundle_sha256": "c529d988e50fa60b33e6dd2fbb29d6484369b0b8467abfc947e8e716e31858fd",
+      "installed_windows_executable_sha256": "f93467f68d92ef17123ffcb39fa51b52b0c065fa1729a892ae13612525921fbf",
+      "installed_windows_test_executable_sha256": "b0ac987330b0eec2b599643b9990b50ef79bc875b61aab95b065f581de3946cf",
+      "installed_windows_office_sha256": "4f133aba4d8db66122ec34bc17eeaa8b274cfa5ded03feb384953f6ae357d4cf",
+      "installed_windows_pdf_python_sha256": "d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd",
       "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-with-installed-tools"
     },
     "reviewed_export_admission_snapshot": {
@@ -399,6 +405,24 @@
         "source_sha256": "395ec407598d0a172945c8f89f77ac87664f44cba85bd206b571e3a5dbfc71b0",
         "method_sha256": "97d08b68c8a7be31283671802c3e66fc0464f7aab08680e48caacea650f342d2"},
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-and-resuming-the-exact-cv-check"
+    },
+    "cpu_document_snapshot": {
+      "source": "3aa6f62e35af51fcd01a24655daa5c82151206d0", "routes_owned": 8,
+      "library_documents": 20004, "matched_errors": 25, "matched_extractions": 4,
+      "matched_preview_pages": 1, "matched_real_conversions": 3,
+      "converted_bytes_matched_after_restart": true, "indexed_point_read": true,
+      "text_read_samples_per_build": 20, "text_read_before_median_ms": 18.259,
+      "text_read_after_median_ms": 0.379, "closed_listeners": 6,
+      "rust_cases_passed": 1563, "javascript_cases_passed": 220, "rustdoc_crates": 16,
+      "reviewed_export_cpu_fixture_passed": true, "compiled_layout_and_zoom_cases": 358,
+      "layout_sha256": "da6a721e69eec4c331615e534eb060ae1e2f75053c88b92aae179339946f2b18",
+      "executable_sha256": "25ca953a9052c4ab86cd3cd61d6b9513b142e9c70f276400c95a90bad23e76c8",
+      "response_sha256": "83f2b24ae60dc8cda343492fb6768d7214e6e9c2b7eff627bda0c4bece29cfdd",
+      "source_structure": {"first_party_files": 924, "lines": 281042, "functions": 12968,
+        "server_addresses": 244, "explicit_browser_calls": 304,
+        "source_sha256": "cebebe47344c02cd8eb51399f18442a92b3f023f47b94d6e0401ed771053ef99",
+        "method_sha256": "bc079c4841bd575baf204d306942e302fd34065b68203ceabba8e5c2cc64a05f"},
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-only-the-requested-document-for-cpu-tools"
     },
     "selected_job_recovery": {
       "source": "86496be3138107451642dd8b74a30a42f4f5bbb0", "jobs_in_fixture": 120000, "widths": [1280,412],
