@@ -1,13 +1,18 @@
 # Known limitations register (T050)
 
-The [2 December status and implementation plan](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
-gives the current verification counts and open Windows and native-model gates.
-The [release readiness review](docs/RELEASE_READINESS_REVIEW_2026-11-20.md)
-and [architecture execution plan](docs/architecture/IMPLEMENTATION_2026-11-21.md)
-track current work. App inference and its qualification launchers use the
-owned llama.cpp runtime. Universal workflow completion, long-context task
-accuracy beyond the qualified scopes, unfamiliar final reviews, clean-host
-installation and independent real-form no-send isolation remain open.
+The frozen December form intake contains 84 held-out cases. Native scoring
+on this intake is still at zero. The CPU results cover fixture behavior,
+workspace recovery and installed tooling at their recorded revisions. The
+latest completed standard-account run qualifies a minimal-package upgrade
+and a separate fresh install with Chromium, Office and PDF tools. Upgrading
+between two CPU bundles, measuring complete unfamiliar application journeys,
+qualifying long-context task accuracy and verifying independent real-form
+no-send isolation remain release checks.
+[Current status and runbook](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md) · [Windows installation evidence](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-and-fresh-cpu-installation) · [Form grading method](docs/FORM_EVALUATION.md)
+
+The dated limitations below describe their original qualification runs. Use
+the current plan and active queue for the remaining acceptance checks.
+[Active queue](docs/ACTIVE_DEVELOPMENT_PLAN.json) · [Architecture execution plan](docs/architecture/IMPLEMENTATION_2026-11-21.md)
 
 The [grounded-answer checkpoint](docs/g1/GROUNDED_ANSWERS_2026-11-17.md)
 verified the current employer and exact duration in the first managed Qwen

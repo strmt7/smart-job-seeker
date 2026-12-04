@@ -1,7 +1,10 @@
-## Current development entry point — 2026-12-02
+## Current development entry point — 2026-12-04
 
-The latest evidence, remaining release gates and step-by-step Windows runbook
-are in the [release status and implementation plan](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md).
+Use the release plan for exact source revisions, current verification, the
+remaining release gates and the Windows runbook. The development queue records
+the acceptance checks and dependencies. The dated sections below preserve the
+outcomes of earlier work at their original revisions.
+[Release status and implementation plan](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md) · [Active development queue](docs/ACTIVE_DEVELOPMENT_PLAN.json)
 
 ## Development entry points — 2026-11-17
 

@@ -56,6 +56,12 @@ stores question drafts with their application record and identifies changes to
 their supporting information.
 [Model setup](docs/RUNTIME_SETUP.md#native-model-installation) · [Public page outlines](docs/PUBLIC_FORM_OUTLINES.md) · [Saved question drafts](docs/SAVED_QUESTION_DRAFTS.md)
 
+After reviewing a draft, choose **Save reviewed CV as PDF** or **Save reviewed
+Cover letter as PDF**. If its local response is interrupted, **Retry saving PDF**
+follows the same reviewed draft while the app stays open. Open the saved file
+in **Documents** and check its layout before attaching it.
+[Reviewed PDF workflow](docs/architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-pdf-export-request-identity)
+
 To assess several roles, select them in Jobs and choose **Assess selected
 with local AI**. The batch works through up to 100 roles one at a time. If
 the full jobs view reaches its size limit, open **Browse ranked pages** to
