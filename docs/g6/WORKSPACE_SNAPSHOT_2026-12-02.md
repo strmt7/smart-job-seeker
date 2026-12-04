@@ -764,6 +764,30 @@ The compiled executable SHA-256 was
 `4973880d036e5e1f0d159ac5326ccacb1c7d301627c99c22a0a6f9f250b5a8e9`.
 [Source change](https://github.com/strmt7/smart-job-seeker/commit/4de7cc8c5899d339a7b6b2a848bc8330cbbe3f08) · [Regression](../../apps/web_app/tests/document-library-filters-ui.test.js) · [Chrome DOM size guidance](https://developer.chrome.com/docs/performance/insights/dom-size) · [W3C focus order](https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html)
 
+### Opening readable files in a partial document library
+
+At `bf5c4fee`, one unreadable metadata row leaves the other documents
+available. The scoped library, plain dashboard and shared-evidence dashboard
+use the same metadata projection. The whole query must still complete.
+The browser shows the count of unreadable records and keeps that count with
+the latest document list. When every row is unreadable, the status explains
+that state. The profile editor retains the saved template ID until the
+filename is available again.
+
+The compiled baseline returned HTTP 400 from the library and dashboard
+after a fictional filename became unreadable. The known good file still
+downloaded by ID. The candidate kept its saved role and verified all three
+response shapes. At 1,280 and 412 pixels it opened and downloaded the
+readable PDF, then reported two unreadable records with no accessible
+cards. Restoring the fixture metadata cleared the warning and recovered
+both files and the original template selection. Five app listeners closed
+across the baseline and candidate runs. The browser check made zero external
+requests. The unchanged PDF SHA-256 was
+`a8c1e2a063d7dd0df144aa61aad4493e4d71fd92f3a1872cffe9dd99cee86e28`.
+The candidate executable SHA-256 was
+`73afaea68f1c3a8d2df566d7b93dba387dd84469f876780894891be525f8c160`.
+[Source change](https://github.com/strmt7/smart-job-seeker/commit/bf5c4fee1ccc9f9f4828808fced4db13a65d1a0a) · [Projection and route tests](../../apps/web_app/src/workspace_read.rs) · [SQLite data types](https://www.sqlite.org/datatype3.html) · [W3C status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)
+
 ### Keeping profile template choices across refreshes
 
 At `502da8b0`, the profile prepares one ordered list of eligible PDFs and

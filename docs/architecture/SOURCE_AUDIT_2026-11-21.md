@@ -1638,6 +1638,15 @@ conversion and download, separate files with the same filename, and a
 second click while the first admission was outstanding.
 [Document route owner](../../apps/web_app/src/document_read_routes.rs) · [Worker receipt](../../apps/web_app/src/convert_task.rs) · [Compiled conversion evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-conversion-for-the-selected-source-document)
 
+At `bf5c4fee`, the store separates errors decoding an individual metadata
+row from a failure to finish the database query. The library and both
+dashboard forms share the tolerant view. Strict callers can still require
+every row. The browser keeps the unreadable count alongside the newest
+document response, so a delayed dashboard result cannot replace either.
+The status region persists through refreshes and the empty-state label
+appears only when the library has no readable or unreadable entries.
+[Store projection](../../crates/waypoint_store/src/documents.rs) · [Dashboard and scoped read](../../apps/web_app/src/workspace_read.rs) · [Compiled failure and recovery](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-readable-files-in-a-partial-document-library)
+
 At `502da8b0`, both template selectors share the library-ordered PDF and
 DOCX projection. They keep the current selection, including an unavailable
 ID, as the same option identities and filenames survive a refresh. Changed
