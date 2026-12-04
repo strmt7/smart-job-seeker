@@ -68,6 +68,20 @@ class WorkspaceBackupTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside the source"):
             backup.create(self.source, self.empty, self.budget)
 
+    def test_workspace_entry_limit_counts_directories_and_files_on_each_copy(self):
+        with patch.object(backup, "MAX_WORKSPACE_ENTRIES", 4):
+            with self.assertRaisesRegex(ValueError, "directory and file count budget"):
+                self.snapshot()
+            self.assertFalse(list(self.root.glob("smart-jobseeker-backup-*")))
+        with patch.object(backup, "MAX_WORKSPACE_ENTRIES", 5):
+            folder, digest = self.snapshot()
+            restored = backup.verify_or_restore(folder, self.budget, digest, self.root)
+            self.assertEqual((restored["files"], restored["directories"]), (2, 3))
+        with patch.object(backup, "MAX_WORKSPACE_ENTRIES", 4):
+            with self.assertRaisesRegex(ValueError, "directory and file count budget"):
+                backup.verify_or_restore(folder, self.budget, digest, self.root)
+        self.assertEqual(len(list(self.root.glob("smart-jobseeker-restore-*"))), 1)
+
     def test_tampering_missing_artifacts_and_unexpected_files_refuse_restore(self):
         folder, digest = self.snapshot()
         payload = folder / "contents"

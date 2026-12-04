@@ -183,8 +183,15 @@ def qualify(executable, folder, receipt, *, long_role=False):
                    degraded_pages=degraded_pages, degraded_order_reopened=True, repaired_order_published=True)
 
 
-def qualify_resumable(executable, folder, receipt):
-    """Verify that a changed large archive can resume and publish every saved attempt."""
+def qualify_resumable(executable, folder, receipt, *, restore=False):
+    """Verify history progress across restart and after a membership change.
+
+    Args:
+        executable: Compiled application under test.
+        folder: New private directory for the fictional fixture.
+        receipt: Mutable verification record, including listener teardown.
+        restore: Resume from a verified closed-workspace copy instead of the original path.
+    """
     folder.mkdir()
     workspace = folder / "workspace"
     archive = workspace / "application-records"
@@ -210,6 +217,25 @@ def qualify_resumable(executable, folder, receipt):
             raise RuntimeError("The previous order was replaced by the incomplete rebuild")
         if request("/api/attempts/list", body)["history_revision"] != older_order:
             raise RuntimeError("Reopening the list failed to recover the previous order")
+    if restore:
+        from workspace_backup import DEFAULT_MAX_BYTES, create, verify_or_restore
+
+        copies = folder / "copies"
+        copies.mkdir()
+        started = time.monotonic()
+        backup = create(workspace, copies, DEFAULT_MAX_BYTES)
+        restored = verify_or_restore(
+            Path(backup["backup"]), DEFAULT_MAX_BYTES, backup["manifest_sha256"], copies,
+        )
+        workspace.rename(folder / "original-workspace-offline")
+        workspace = Path(restored["workspace"])
+        archive = workspace / "application-records"
+        env = private_environment(folder, workspace)
+        receipt["staged_history_restore"] = {
+            "files": restored["files"], "directories": restored["directories"], "bytes": restored["bytes"],
+            "manifest_sha256": restored["manifest_sha256"], "original_path_offline": True,
+            "copy_and_restore_ms": round(1000 * (time.monotonic() - started), 2),
+        }
     with headless_workspace(executable, folder, env, "rebuild-resume", exits, routes) as request:
         resumed = request(REBUILD_ROUTE, body)
         if (resumed["status"] != "rebuilding" or resumed["membership"] != first["membership"]
@@ -256,14 +282,15 @@ def main():
     parser.add_argument("--executable", type=Path, required=True)
     parser.add_argument("--long-role", action="store_true", help="Give one job 2,451 records and reopen its final page")
     parser.add_argument("--resumable", action="store_true", help="Also rebuild and verify a role beyond the original scan limit")
+    parser.add_argument("--restore-rebuild", action="store_true", help="Resume the large archive rebuild from a verified closed-workspace restore")
     args = parser.parse_args()
     executable = args.executable.resolve(strict=True)
     receipt = {"qualified": False, "executable_sha256": digest(executable), "teardown": {}}
     with tempfile.TemporaryDirectory(prefix="waypoint-history-") as temporary:
         try:
             qualify(executable, Path(temporary), receipt, long_role=args.long_role)
-            if args.resumable:
-                qualify_resumable(executable, Path(temporary) / "resumable", receipt)
+            if args.resumable or args.restore_rebuild:
+                qualify_resumable(executable, Path(temporary) / "resumable", receipt, restore=args.restore_rebuild)
             receipt["qualified"] = True
         except (RuntimeError, ValueError, OSError, KeyError) as error:
             receipt["error"] = str(error)

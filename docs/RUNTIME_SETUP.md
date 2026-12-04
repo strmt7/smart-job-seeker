@@ -36,8 +36,9 @@ archived evidence, the database and any adjacent DPAPI key. A remaining SQLite
 WAL, shared-memory or rollback file requires a clean reopen and close of the
 source. Keep those files with the original database throughout recovery.
 The default input limit is 8 GiB per verification pass. Use `--max-bytes` for
-a larger workspace. Allow space at the destination for the complete tree and
-its manifest.
+a larger workspace. Each pass accepts up to 65,536 files and directories
+combined, with a separate 8 MiB limit for the recorded manifest. Allow space
+at the destination for the complete tree and its manifest.
 
 For a portable list of roles, use **Settings → Storage → Download saved jobs
 (JSON)**. It exports the saved job ID, title, employer, location, listing address,

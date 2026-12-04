@@ -12,7 +12,7 @@ import stat
 import tempfile
 
 from audit_artifact_copies import (
-    CHUNK_BYTES, MAX_FILES, MAX_INVENTORY_BYTES, SHA256, artifact, check_current_artifact,
+    CHUNK_BYTES, MAX_INVENTORY_BYTES, SHA256, artifact, check_current_artifact,
     checked_root, file_identity, open_artifact, ordinary, relative_name,
 )
 from json_input import decode_json
@@ -21,6 +21,8 @@ LOCK = ".workspace.lock"
 MANIFEST = "workspace-manifest.json"
 DATABASES = ("jobs.sqlite3", "jobs.encrypted.sqlite3")
 DEFAULT_MAX_BYTES = 8 * 1024**3
+# Workspace copies count archive directories and their payloads separately.
+MAX_WORKSPACE_ENTRIES = 65_536
 
 
 @contextmanager
@@ -45,7 +47,16 @@ def closed_workspace(root):
 
 
 def tree(root, max_bytes, *, live):
-    """Inventory ordinary files and directories without following filesystem links."""
+    """Inventory the ordinary directories and files in a workspace.
+
+    Args:
+        root: Existing workspace or backup payload directory.
+        max_bytes: Maximum total file size in this scan.
+        live: Skip the live workspace's lock file.
+
+    Returns:
+        Sorted relative directory paths and a mapping from relative file paths to sizes.
+    """
     if max_bytes <= 0:
         raise ValueError("Choose a positive workspace byte budget")
     directories, sizes, seen = [], {}, set()
@@ -63,7 +74,7 @@ def tree(root, max_bytes, *, live):
                 if ntpath.isreserved(entry.name) or folded == LOCK or folded in seen:
                     raise ValueError("Workspace names must be distinct and portable to Windows")
                 seen.add(folded)
-                if len(seen) > MAX_FILES:
+                if len(seen) > MAX_WORKSPACE_ENTRIES:
                     raise ValueError("The workspace exceeds the directory and file count budget")
                 info = entry.stat(follow_symlinks=False)
                 if getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
@@ -90,6 +101,17 @@ def tree(root, max_bytes, *, live):
 
 
 def measure(root, max_bytes, *, live=False, copy_to=None):
+    """Hash the inventory and optionally copy it to a new directory.
+
+    Args:
+        root: Existing workspace or backup payload directory.
+        max_bytes: Maximum total file size in each inventory pass.
+        live: Skip the live workspace's lock file.
+        copy_to: New destination directory to create, if requested.
+
+    Returns:
+        The manifest with SHA-256 digests and the total size of its files.
+    """
     directories, sizes = tree(root, max_bytes, live=live)
     if copy_to is not None:
         copy_to.mkdir()
@@ -163,6 +185,16 @@ def summary(manifest, fingerprint, size):
 
 
 def create(workspace, parent, max_bytes):
+    """Copy a closed workspace into a new verified backup directory.
+
+    Args:
+        workspace: Existing workspace directory to lock and copy.
+        parent: Existing private parent directory outside the workspace.
+        max_bytes: Maximum total file size in each verification pass.
+
+    Returns:
+        The backup path, manifest digest, directory and file counts, and total bytes.
+    """
     source = checked_root(workspace)
     with new_output(parent, "smart-jobseeker-backup-", source) as backup, closed_workspace(source):
         payload = backup / "contents"
@@ -182,6 +214,17 @@ def create(workspace, parent, max_bytes):
 
 
 def verify_or_restore(backup, max_bytes, expected_sha=None, parent=None):
+    """Verify a backup and optionally publish a new restored workspace.
+
+    Args:
+        backup: Backup directory containing a manifest and its payload.
+        max_bytes: Maximum total file size in each verification pass.
+        expected_sha: Separately retained manifest digest, if provided.
+        parent: Existing private restore parent outside the backup, if requested.
+
+    Returns:
+        The verified digest, counts and file size, with a workspace path after restore.
+    """
     backup = checked_root(backup)
     manifest, fingerprint = read_manifest(backup, expected_sha)
     payload = checked_root(backup / "contents")
