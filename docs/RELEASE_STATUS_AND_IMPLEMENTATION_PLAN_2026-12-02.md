@@ -87,12 +87,11 @@ browser regression selection passed.
 Reviewed PDF exports now recover their exact saved request after a full app
 restart. The LibreOffice comparison created one PDF and one application
 record across repeated starts, reopened the exact bytes, and refused an
-edited request that reused the ID. It also recreated the archive from a
-saved PDF after an interruption before the archive folder was created. The
-Windows schema 72 to 73 installation and recovery run is in progress.
-The browser also retained the exact task
-when both admission replies were lost and reloaded the correct role at
-desktop and mobile widths.
+edited request that reused the ID. Both browser widths retried a temporary
+application-record failure against that same PDF and focused the next review
+action. The Windows schema 72 to 73 upgrade step passed. The installed CPU
+tools qualification is still running. Both browser widths also reopened
+the correct role when the two original admission replies were lost.
 [Cold-restart evidence](architecture/SOURCE_AUDIT_2026-11-21.md#reopening-a-reviewed-pdf-after-an-app-restart) · [Windows installation and migration](https://github.com/strmt7/smart-job-seeker/actions/runs/47325549962)
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed

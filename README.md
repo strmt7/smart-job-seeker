@@ -69,9 +69,11 @@ After reviewing a draft, choose **Save reviewed CV as PDF** or **Save reviewed
 Cover letter as PDF**. If its local response is interrupted, **Retry saving PDF**
 follows the same reviewed draft. When you reload the same workspace tab, the
 recovered export appears under **Applications**, below the active draft editor.
-Saved PDFs stay available in **Documents** when you reopen the app. Check the
-PDF layout before attaching it.
-[Reviewed PDF workflow](docs/architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-pdf-export-request-identity)
+If the PDF is saved and its application record is incomplete, choose **Retry
+saving application record** in the export result. This uses the saved PDF.
+Saved PDFs stay available in **Documents** when you reopen the app. Check
+the PDF layout before attaching it.
+[Reviewed PDF workflow](docs/architecture/SOURCE_AUDIT_2026-11-21.md#reopening-a-reviewed-pdf-after-an-app-restart)
 
 To assess several roles, select them in Jobs and choose **Assess selected
 with local AI**. The batch works through up to 100 roles one at a time. If

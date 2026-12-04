@@ -3,11 +3,11 @@
 The frozen December form intake contains 84 held-out cases. Native scoring
 on this intake is still at zero. The CPU results cover fixture behavior,
 workspace recovery and installed tooling at their recorded revisions. The
-latest completed standard-account run qualifies a minimal-package upgrade
-and a separate fresh install with Chromium, Office and PDF tools. Upgrading
-between two CPU bundles, measuring complete unfamiliar application journeys,
-qualifying long-context task accuracy and verifying independent real-form
-no-send isolation remain release checks.
+hosted Windows runs qualify upgrades between complete CPU bundles and an
+interrupted repair under a standard account, plus a separate fresh install
+with Chromium, Office and PDF tools. Complete unfamiliar application journeys,
+long-context task accuracy and independent real-form no-send isolation remain
+release checks.
 [Current status and runbook](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md) · [Windows installation evidence](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-and-fresh-cpu-installation) · [Form grading method](docs/FORM_EVALUATION.md)
 
 The dated limitations below describe their original qualification runs. Use

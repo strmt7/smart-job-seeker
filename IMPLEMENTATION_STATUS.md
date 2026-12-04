@@ -6,6 +6,12 @@ the acceptance checks and dependencies. The dated sections below preserve the
 outcomes of earlier work at their original revisions.
 [Release status and implementation plan](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md) · [Active development queue](docs/ACTIVE_DEVELOPMENT_PLAN.json)
 
+Current reviewed PDF exports can reopen the same saved result after an app
+restart. If storing its application record was interrupted, the export
+result offers a retry against those same bytes. The latest form and assessment
+changes are in the architecture source audit.
+[Reviewed PDF recovery](docs/architecture/SOURCE_AUDIT_2026-11-21.md#reopening-a-reviewed-pdf-after-an-app-restart) · [Form label evidence](docs/architecture/SOURCE_AUDIT_2026-11-21.md#keeping-labels-with-their-native-form-controls) · [Assessment input owner](docs/architecture/SOURCE_AUDIT_2026-11-21.md#assessment-input-snapshot)
+
 ## Development entry points — 2026-11-17
 
 See the [repository overview](docs/REPO_OVERVIEW_2026-11-17.md),

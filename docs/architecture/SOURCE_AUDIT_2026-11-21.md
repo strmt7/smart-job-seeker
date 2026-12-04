@@ -1561,6 +1561,23 @@ exceeded the limit before creating an attempt folder. The workspace passed
 and zoom checks.
 [Writer](../../apps/web_app/src/letter_export.rs) · [Reader](../../apps/web_app/src/attempt_record.rs) · [JSON whitespace and parser limits](https://www.rfc-editor.org/rfc/rfc8259.html#section-2)
 
+At `5bf5200f`, a temporary archive write failure leaves the published PDF
+and its sealed pending receipt available to the status reader. The export
+result can retry saving the application record for the exact task, job and
+document. A partial archive keeps its existing files. A completed retry
+clears the pending inputs and returns the archived result.
+
+A paired LibreOffice fixture made the application records directory
+temporarily unavailable. The baseline preserved the exact 13,116-byte PDF
+and completed zero archives after the directory became available. The
+candidate kept its exact published PDF and created one archive in the running
+app. The archive and PDF reopened after restart. Six workspace listeners
+closed. In paired Chromium checks at 1,280 and 412 pixels, a keyboard retry
+made one scoped status request and restored focus to Recheck PDF text after
+confirmation. Both widths kept the original document ID and bytes, and
+neither issued another export start. All eight workspace listeners closed.
+[Archive retry owner](../../apps/web_app/src/letter_export.rs) · [Browser action](../../apps/web_app/web/app.js) · [Recovery regressions](../../apps/web_app/tests/letter-export-recovery-ui.test.js)
+
 ### Reviewed export HTTP owner
 
 At `325decc4`, one POST owner handles export admission, pending recovery,
