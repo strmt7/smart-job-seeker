@@ -93,6 +93,7 @@ mod jobicy_status_task;
 mod letter_export;
 mod letter_export_routes;
 mod link_rank;
+mod listing_evidence_routes;
 mod listing_inspection_routes;
 #[cfg(windows)]
 mod llama_cpp_runtime;
@@ -2700,6 +2701,9 @@ fn serve_request(
     {
         return result;
     }
+    if let Some(result) = listing_evidence_routes::reply(stream, ws, &path, &body) {
+        return result;
+    }
     if let Some(result) =
         application_check_routes::reply(stream, ws, &path, &body, session.is_some())
     {
@@ -3138,45 +3142,6 @@ fn serve_request(
                 .as_str()
                 .ok_or("Missing page-copy identity")?;
             json_reply(stream, "200 OK", job_capture::cancel(ws, id)?);
-        }
-        "/api/listing-salary-evidence" => {
-            json_reply(stream, "200 OK", saved_listing_evidence::read(ws, &body)?);
-        }
-        "/api/listing-contacts/pending" => {
-            json_reply(stream, "200 OK", contact_advice::pending()?);
-        }
-        "/api/listing-contacts/start" => {
-            let job = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
-                .map_err(|e| e.to_string())?;
-            let (contacts, digest) = contact_advice::inputs(ws, &job)?;
-            let model = model_preferences::ModelSelection::configured(ws)?;
-            let task = random_id()?;
-            contact_advice::start(task.clone(), job.as_str().into(), digest, model, contacts)?;
-            json_reply(stream, "200 OK", json!({"task_id":task}));
-        }
-        "/api/listing-contacts/status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", contact_advice::poll(id, ws)?);
-        }
-        "/api/jobicy-status/start" => {
-            let job = JobIdentityId::new(body["id"].as_str().ok_or("Missing job ID")?)
-                .map_err(|error| error.to_string())?;
-            json_reply(
-                stream,
-                "200 OK",
-                jobicy_status_task::start(ws, &job, public_check::request_id(&body)?)?,
-            );
-        }
-        "/api/greenhouse-pay/check" => {
-            json_reply(stream, "200 OK", greenhouse_pay_task::start(ws, &body)?);
-        }
-        "/api/greenhouse-pay/poll" => {
-            let id = body["task_id"].as_str().ok_or("Missing task ID")?;
-            json_reply(stream, "200 OK", greenhouse_pay_task::poll(ws, id)?);
-        }
-        "/api/jobicy-status/poll" => {
-            let id = body["task_id"].as_str().ok_or("Missing task ID")?;
-            json_reply(stream, "200 OK", jobicy_status_task::poll(ws, id)?);
         }
         #[cfg(any(test, not(windows)))]
         "/api/email-draft" | "/api/gmail/prepare-application" => {
