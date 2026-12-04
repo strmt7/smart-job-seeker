@@ -5951,19 +5951,65 @@ function boardCompletionText(result) {
 }
 function listingBoardCheckText(check){return {found:'At refresh time, the exact saved listing URL appeared in the board response. Availability and application access are unverified.',not_seen:'At refresh time, the exact saved listing URL was not in this board response. It may have moved or be absent from the response; this does not establish closure.',changed:'The saved listing changed or could not be checked; review it again.',unavailable:'The board response could not be checked for this listing.'}[check?.status]||'';}
 function renderDiscoveryHistory(history){const box=document.querySelector('#discovery-results');box.replaceChildren();for(const item of history || []){box.append(element('p',`${item.source}:${item.board} — ${item.summary}${item.source==='jobicy'?(item.has_more===true?' · First 50 only; more matches may exist.':' · First page only; listings are from the last 7 days.'):''}`));const check=listingBoardCheckText(item.listing_check);if(check)box.append(element('p',check,'review-label'));}}
-async function followDiscovery(id){
- if(discoveryFollowing)return;discoveryFollowing=true;
- const progress=document.querySelector('#discovery-progress'),cancel=document.querySelector('#discovery-cancel'),resume=document.querySelector('#discovery-resume');cancel.hidden=false;resume.hidden=true;let rendered=-1;
- try{for(;;){const result=await api('/api/discover/status',{task_id:id});if(Array.isArray(result.history)){renderDiscoveryHistory(result.history);if(result.history.length!==rendered){rendered=result.history.length;await refresh();}}
-  progress.textContent=`Boards processed: ${result.processed ?? 0} of ${result.total ?? '?'}`;
-  if(result.status==='failed'){
-   const reason=result.error || 'Discovery stopped.';
-   progress.textContent=`Stopped after recording ${result.processed ?? 0} of ${result.total ?? '?'} board reports. ${reason}`;
-   sessionStorage.removeItem('waypoint-discovery');shownDiscoveryId=id;notify(reason);break;
+/**
+ * Collects board reports while treating the job dashboard refresh as a separate read.
+ * @param {string} id Exact discovery run to collect.
+ * @returns {Promise<void>} Resolves after completion or showing an explicit collection retry.
+ */
+async function followDiscovery(id) {
+ if (discoveryFollowing) return;
+ discoveryFollowing = true;
+ const progress = document.querySelector('#discovery-progress');
+ const cancel = document.querySelector('#discovery-cancel');
+ const resume = document.querySelector('#discovery-resume');
+ const key = 'waypoint-discovery';
+ const clearReference = () => {
+  if (sessionStorage.getItem(key) === id) sessionStorage.removeItem(key);
+ };
+ cancel.hidden = false;
+ resume.hidden = true;
+ let rendered = -1;
+ let refreshError = '';
+ try {
+  for (;;) {
+   const result = await api('/api/discover/status', {task_id: id});
+   const running = result?.status === 'running';
+   if ((!running && result?.status !== 'complete' && result?.status !== 'failed') || !Array.isArray(result.history)) {
+    throw new Error('Board discovery status is incomplete');
+   }
+   const hasNewReports = result.history.length !== rendered;
+   if (hasNewReports) {
+    rendered = result.history.length;
+    renderDiscoveryHistory(result.history);
+   }
+   const refreshJobs = rendered > 0 && (hasNewReports || (!running && refreshError));
+   if (refreshJobs) {
+    try { await refreshBatchWorkspace(); refreshError = ''; }
+    catch (error) { refreshError = ` Saved jobs could not refresh. ${error.message}`; }
+   }
+   if (!running) {
+    clearReference();
+    shownDiscoveryId = id;
+    if (result.status === 'failed') {
+     const reason = result.error || 'Discovery stopped.';
+     progress.textContent = `Stopped after recording ${result.processed ?? 0} of ${result.total ?? '?'} board reports. ${reason}${refreshError}`;
+     notify(reason);
+    } else {
+     progress.textContent = boardCompletionText(result) + refreshError;
+    }
+    return;
+   }
+   progress.textContent = `Boards processed: ${result.processed ?? 0} of ${result.total ?? '?'}.${refreshError}`;
+   await new Promise(resolve => setTimeout(resolve, 1000));
   }
-  if(result.status==='complete'){sessionStorage.removeItem('waypoint-discovery');shownDiscoveryId=id;progress.textContent=boardCompletionText(result);break;}
-  await new Promise(resolve=>setTimeout(resolve,1000));
- }}catch(e){notify(e.message);if(e.message==='Discovery run not found')sessionStorage.removeItem('waypoint-discovery');if(sessionStorage.getItem('waypoint-discovery'))resume.hidden=false;}finally{discoveryFollowing=false;cancel.hidden=true;}
+ } catch (error) {
+  notify(error.message);
+  if (error.message === 'Discovery run not found') clearReference();
+  resume.hidden = !sessionStorage.getItem(key);
+ } finally {
+  discoveryFollowing = false;
+  cancel.hidden = true;
+ }
 }
 async function recoverDiscovery(){if(discoveryFollowing)return;let id=sessionStorage.getItem('waypoint-discovery');if(!id){const pending=await api('/api/discover/pending',{});if(pending.active && typeof pending.task_id==='string')id=pending.task_id;else if(typeof pending.last?.task_id==='string' && pending.last.task_id!==shownDiscoveryId)id=pending.last.task_id;if(id)sessionStorage.setItem('waypoint-discovery',id);}if(id)await followDiscovery(id);}
 async function startDiscovery(targets,planDigest=null,listingId=null){if(discoveryFollowing){notify('A search is already running');return;}try{const result=await api('/api/discover/start',{targets,plan_digest:planDigest,listing_id:listingId});sessionStorage.setItem('waypoint-discovery',result.task_id);document.querySelector('#discovery-results').replaceChildren();await followDiscovery(result.task_id);}catch(e){notify(e.message);await recoverDiscovery().catch(()=>{});}}
