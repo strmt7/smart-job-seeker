@@ -454,6 +454,15 @@ to start a new segment. If no case was attempted, begin again without the
 marker. Keep the prior directory and its original attempts for reporting.
 Score any diagnostic rerun separately.
 
+If Ctrl+C interrupts an active owned command, the preparation runner exits
+with status 130 after retaining the case receipt. Its last stage records
+`operator_interrupt`, the log digest and whether the owned tree drained.
+Check `owned_tree_drained` before starting a new segment. The scorer reports
+the reason separately and keeps the case unscored. CPU fixtures cover both
+confirmed cleanup and an unavailable teardown result. The Windows suite also
+includes a fixture that signals the controller while two owned descendants
+are live. [Python interrupt handling](https://docs.python.org/3.13/library/signal.html#execution-of-python-signal-handlers) · [Windows job objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
+
 Pass each printed segment directory to `summarize_form_panel.py` with
 `--receipt-directory`. Pass `--receipt` for an individually run case and use
 `--baseline-receipt-directory` for independently executed comparison segments.

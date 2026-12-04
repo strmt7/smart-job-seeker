@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "ebcbe6119790fa5d005a7b9dca0109e274d07054",
+    "code_checkpoint": "4a3b187d71a6813b675e2abfa4043f90d2c1220b",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -25,7 +25,7 @@
     "rust_checkpoint": "ebcbe6119790fa5d005a7b9dca0109e274d07054",
     "linux_workspace": {"passed": 1575, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "f83d2c518d4f53e6bf8872a83a55a5b302e06a9a"},
-    "linux_python_tools": {"passed": 178, "failed": 0, "skipped": 19, "python": "3.13.18", "source": "0215b421a7953e755190d23449761d8dfec70a89"},
+    "linux_python_tools": {"passed": 180, "failed": 0, "skipped": 20, "python": "3.13.18", "source": "4a3b187d71a6813b675e2abfa4043f90d2c1220b"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
       "source": "f83d2c518d4f53e6bf8872a83a55a5b302e06a9a", "passed": 358, "failed": 0,
@@ -508,6 +508,16 @@
         "source_sha256": "1692d61dbc2214ab5b92ec9e74dbe7ebd633279bf0d8223ee2619a5420aff82b",
         "method_sha256": "2a90bbae97c117a8c5fd3a8ac8b763c030b0310217487bbd0dd68da3e3cc0be2"},
       "evidence": "docs/g1/TOKEN_EFFICIENCY_2026-12-01.md#keeping-unresolved-evidence-in-advisory-answer-repair"
+    },
+    "operator_interrupted_qualification": {
+      "source": "4a3b187d71a6813b675e2abfa4043f90d2c1220b", "reason": "operator_interrupt",
+      "baseline_generic_interrupt": true, "retained_owned_tree_result_and_log_digest": true,
+      "unconfirmed_teardown_retained": true, "preparation_cli_exit_status": 130, "interrupted_case_scored": false,
+      "source_structure": {"first_party_files": 927, "lines": 284670, "functions": 13157,
+        "server_addresses": 245, "explicit_browser_calls": 305,
+        "source_sha256": "e4e3a1b266a0ab03603cfd590a76e3dd7a54aad601307450b9785e1a19a4f983",
+        "method_sha256": "24387b04d46a5e7f6e4c1e7c8eb16df0ed5707d1ec345a775292281243076a5e"},
+      "evidence": "docs/FORM_EVALUATION.md#sequential-native-panel-runs"
     },
     "interrupted_panel_receipt_publication": {
       "source": "0215b421a7953e755190d23449761d8dfec70a89",
@@ -1925,7 +1935,7 @@
       "next_action": "Run all 18 frozen revision 5 development cases through the compiled Windows preparation flow with the reviewed 64K native model. Eleven expect final review and seven expect manual review. The separate CPU intake contains 60 final-review drafts and 24 manual stops across 13 families and seven locales. The archived browser checks and private restore passed. Review the cohort before collecting held-out model receipts. Use the paired evaluator and record the terminal outcome, first failure and teardown for each family.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
-        "2026-12-04: the paired CPU scorer retained an interrupted receipt publication as an allocated case and kept it unscored. The remaining 83 held-out cases stayed separate and the planned denominator stayed 84. Repeated collection evidence for the same case is refused.",
+        "2026-12-04: the paired CPU scorer retained an interrupted receipt publication as an allocated case and kept it unscored. The remaining 83 held-out cases stayed separate and the planned denominator stayed 84. Repeated collection evidence for the same case is refused. The command runner retains the operator interruption reason and owned teardown outcome for the scorer.",
         "2026-12-02: the compiled seeder accepted the actual panel case directories and seeded all 102 cases through the scheduler on Linux. Each candidate rebound to the original archive and profile. The grader requires original-candidate proof and verifies retained packet bytes at collection and regrading. There are zero native held-out scores on this intake.",
         "2026-12-01: revision 5 uses the compiled inspector's section-qualified labels with the same revision 4 archives, candidate snapshots and terminal rows. All 18 passed independent Chromium preflight and archive intake. Optional native inactive controls remained protected and named radio groups retained their section in Chromium regressions. Native model receipts remain pending.",
         "2026-12-01: froze 18 development journeys across 18 fictional workflow families. All staged and passed independent Chromium preflight. The verifier rejected substituted PDF bytes, incorrect employment rows, an enabled control on the closed vacancy and a removed account barrier. All 18 compiled receipts remain missing.",
