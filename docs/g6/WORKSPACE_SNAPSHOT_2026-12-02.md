@@ -3482,7 +3482,8 @@ The first native browser attempt passed 142 cases and timed out
 during two browser starts and one navigation. Two involved unconfirmed
 browser exit. The isolated Linux browser passed both affected caption and
 autocomplete cases on the later draft batch checkpoint, which kept the
-browser crate and those fixtures byte-identical. [First Windows browser attempt](https://github.com/strmt7/smart-job-seeker/actions/runs/47372901160/job/145180245663)
+browser crate and those fixtures byte-identical. The Windows job retry
+passed all 145 selected cases. [First Windows browser attempt](https://github.com/strmt7/smart-job-seeker/actions/runs/47372901160/job/145180245663) · [Windows browser retry](https://github.com/strmt7/smart-job-seeker/actions/runs/47372901160/job/145199848623)
 
 ## Rechecking role eligibility before batch drafting
 
@@ -3520,11 +3521,17 @@ recovery of an interrupted start.
 
 [Draft batch checkpoint](https://github.com/strmt7/smart-job-seeker/commit/c8875caaf54e3e357e3ea0de6417fa55de14f93c) · [Jobicy batch status](https://jobicy.com/jobs-rss-feed#japi-status-check) · [SQLite transaction isolation](https://www.sqlite.org/isolation.html)
 
-Windows coverage passed 1,721 tests with 468 ignored, including the new
-batch admission regression. The first Windows browser attempt passed 144
-cases. One fictional loopback WebSocket fixture failed to connect. The
-browser crate and that fixture were unchanged by this checkpoint.
-[Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47376248756/job/145191999807) · [First Windows browser attempt](https://github.com/strmt7/smart-job-seeker/actions/runs/47376248959/job/145192000336)
+Windows workspace tests and coverage each passed 1,721 tests with 468
+ignored, including the new batch admission regression. The optimized
+app passed all 358 layout and zoom checks. The encrypted restore reopened
+the exact unsent draft and tracker with 14 workspace files, five PDFs and
+nine packet files. All three restore listeners closed.
+[Windows build and recovery](https://github.com/strmt7/smart-job-seeker/actions/runs/47376248959/job/145192000561) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47376248756/job/145191999807)
+
+The first Windows browser attempt passed 144 cases. One fictional loopback
+WebSocket fixture failed to connect. The browser crate and that fixture were
+unchanged by this checkpoint. The retry passed all 145 selected cases.
+[First Windows browser attempt](https://github.com/strmt7/smart-job-seeker/actions/runs/47376248959/job/145192000336) · [Windows browser retry](https://github.com/strmt7/smart-job-seeker/actions/runs/47376248959/job/145207889672)
 
 ## Keeping selected assessment refreshes scoped
 
@@ -3552,6 +3559,13 @@ intercepted startup limit response. No model started, and each of the four
 owned app and browser sessions closed. Linux passed 1,596 Rust tests with
 332 ignored, 237 JavaScript tests, and 358 compiled layout and zoom checks.
 
+A separate check reopened copies of all 102 frozen development and held-out
+workspaces on the same executable. It verified the saved role, candidate
+profile, application record and source inventory for each case. All 14
+attached PDFs matched their original bytes, all 102 assessment reads
+reported a missing saved assessment and every listener closed. The check
+collected zero native scores.
+
 | Evidence | SHA-256 |
 | --- | --- |
 | Candidate optimized executable | `a4b244411cb8c1b50fe25dd52366cd87a8b6fc7b43dfeeba3ed6bded169111f8` |
@@ -3560,7 +3574,19 @@ owned app and browser sessions closed. Linux passed 1,596 Rust tests with
 | Regular admission race | `fa5fb0594c59b6d980f86d496fb17ab0ab82dcc83f63af25fb9e78b37fe15d22` |
 | Ranked admission race | `efcb0f2b3d16bd43e8ac416cda3b12fa2fc10a84b79c3ad0dfa448431d1fb55d` |
 | Compiled layout matrix | `f33cfdc9f3dbb33cc0afd57a49c3486ca35724dbaff67c947fd403fb36fbe91e` |
+| Reopened frozen workspaces | `827e4e56af7cd8b8921276ec5f5b5d59a195c26b6f48525ee86870e79fa53475` |
 | Earlier regular browser at 5,003 roles | `b5d58210ed9fd42124c0f7da2be1da900c459adaca57c7238f3a9c680084a9b5` |
 | Candidate regular browser at 5,003 roles | `3d59e8641a64047639c432e155f05fb3d71b9d727da2de4e0c86352d9ee5b378` |
 
 [Selected assessment checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a26919451e2ece59b5be797cee0d878be9521705) · [Targeted update guidance](https://tanstack.com/query/latest/docs/framework/react/guides/updates-from-mutation-responses)
+
+The Windows browser suite on `316d3eae`, which contains `a2691945`,
+passed all 145 selected cases with four filtered out. Windows coverage on
+the same revision passed 1,722 tests with 468 ignored, including the new
+selected-assessment admission check. All five Windows CI jobs passed.
+The optimized app passed 358 layout and zoom checks, restored 14 encrypted
+workspace files, and verified five PDFs, nine packet files and the exact
+14,346,385-byte unsent draft. The tracker matched and all three restoration
+listeners closed.
+[Windows browser qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47379112396/job/145202083257) · [Windows workspace coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47379112420/job/145202082858)
+[Windows build and recovery](https://github.com/strmt7/smart-job-seeker/actions/runs/47379112396/job/145202083497)

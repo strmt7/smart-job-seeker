@@ -54,8 +54,10 @@ The compiled regular view made one full read during a three-role batch.
 The earlier build made three. The 100-item simulation reduced 100 full
 refreshes to one and kept one assessment in flight. With 5,003 saved roles,
 compressed full-response bytes during the batch fell by 898,371 bytes.
-Linux passed 1,596 Rust tests, 237 JavaScript tests, and 358 compiled layout and zoom checks.
-[Selected assessment evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-selected-assessment-refreshes-scoped)
+Linux passed 1,596 Rust tests, 237 JavaScript tests, and 358 compiled
+layout and zoom checks. Hosted Windows passed all five CI jobs and 1,722
+workspace tests, with 145 selected browser cases and a byte-verified
+encrypted restore. [Selected assessment evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-selected-assessment-refreshes-scoped) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47379112396)
 
 At `5bf5200f`, the CPU checkpoint passed 1,583 Rust workspace tests, with 332 ignored,
 and the compiled app passed 358 layout and zoom checks. The JavaScript

@@ -155,6 +155,20 @@ After the documentation update, all 408 tracked Markdown files rendered.
 The link checker read 405 documents and verified 2,071 local targets and
 heading fragments, with zero invalid references.
 
+A change map from `62f40baf` to `a2691945` records 312 added or modified
+lines across five production owners for the template archive, draft batch
+and selected assessment. The same record locates named function spans and
+adjacent documentation. At `fa1ac8db`, the recovery helpers and request
+error responses gained consistent argument, return and side-effect
+descriptions. The JavaScript and Rust parse trees matched their earlier
+versions after comments were excluded. All 237 JavaScript cases
+passed the documentation checkpoint. [Function contract conventions](../agent-tools.md#function-contracts-and-documentation-ownership)
+
+| Private inventory | SHA-256 |
+| --- | --- |
+| Scoped change map | `02d363166eec23ee6a351a2b00035642d1b09ef8782866e758b5b29b876fc7db` |
+| Comment-only parse comparison | `5b4e638dac6cc9cfb859443b9e6e4b11d68f4c9c2036253974c42d4e22006b3e` |
+
 ### November 26 runtime recheck
 
 Commit `4d2c8091` has 1,432 tracked files. Since the initial audit, 127
