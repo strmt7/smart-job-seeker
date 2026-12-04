@@ -13626,6 +13626,25 @@ mod tests {
                     .unwrap();
             let material = review_record.material("fictional-cv.pdf", pdf).unwrap();
             review_record.document_visual_report(&json!({"status":"complete","material":material,"document_sha256":waypoint_domain::sha256_hex(pdf),"context_sha256":document_visual_context(&ws,&id).unwrap().digest,"report":{"complete":true,"findings":[]}})).unwrap();
+            ws.add_document(
+                "unreadable-document",
+                "Other.pdf",
+                b"%PDF-fictional other",
+                2,
+            )
+            .unwrap();
+            {
+                let database = rusqlite::Connection::open(ws.db_path.as_ref().unwrap()).unwrap();
+                let changed = database
+                    .execute(
+                        "UPDATE documents SET name=?1 WHERE id='unreadable-document'",
+                        [&[0xffu8][..]],
+                    )
+                    .unwrap();
+                assert_eq!(changed, 1);
+            }
+            assert!(ws.documents().is_err());
+            assert_eq!(ws.document_library().unwrap().unreadable, 1);
             let mut driver = waypoint_browser::CdpDriver::launch(vec![]).unwrap();
             let form = driver.open(&url).unwrap();
             assert!(driver
@@ -14111,6 +14130,23 @@ mod tests {
                 .iter()
                 .any(|reason| reason.revision == inspection_pending_revision));
             drop(stream);
+            for expected in ["Document not found", "Choose a PDF"] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let error =
+                    serve(&mut stream, &mut ws, &mut session, "test-token", port).unwrap_err();
+                assert!(error.contains(expected), "{error}");
+                let current = session.as_mut().unwrap();
+                assert!(current.staged_files.is_empty());
+                assert!(current.attachments.is_empty());
+                assert_eq!(
+                    current
+                        .driver
+                        .read_attribute("#resume", "data-attached")
+                        .unwrap(),
+                    None
+                );
+                json_reply(&mut stream, "400 Bad Request", json!({"error":error}));
+            }
             let (mut stream, _) = listener.accept().unwrap();
             let error = serve(&mut stream, &mut ws, &mut session, "test-token", port).unwrap_err();
             assert!(error.contains("Review the visual findings"));
@@ -14361,6 +14397,29 @@ mod tests {
                 .lines()
                 .map(|line| serde_json::from_str(line).unwrap())
                 .collect();
+            let attached = event_values
+                .iter()
+                .filter(|event| event["type"] == "document_attached")
+                .collect::<Vec<_>>();
+            assert_eq!(attached.len(), 1);
+            assert_eq!(attached[0]["selector"], "#resume");
+            assert_eq!(attached[0]["name"], doc_name);
+            assert_eq!(attached[0]["attachment_name"], staged_name);
+            let request = event_values
+                .iter()
+                .find(|event| event["type"] == "document_requested")
+                .unwrap();
+            let stored_name = request["material"].as_str().unwrap();
+            let materials = record.join("materials");
+            assert_eq!(std::fs::read(materials.join(stored_name)).unwrap(), pdf);
+            let manifest = std::fs::read_to_string(materials.join("manifest.jsonl")).unwrap();
+            let archived = manifest
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .find(|item| item["stored_name"] == stored_name)
+                .unwrap();
+            assert_eq!(archived["requested_name"], doc_name);
+            assert_eq!(archived["sha256"], waypoint_domain::sha256_hex(pdf));
             let verified_index = event_values
                 .iter()
                 .position(|event| event["type"] == "fill_commands_verified")
@@ -14616,6 +14675,18 @@ mod tests {
             .iter()
             .any(|warning| warning == "A separate issue needs review"));
         assert!(payload["screenshot"].as_str().unwrap().starts_with("iVBOR"));
+        for (document_id, expected) in [
+            ("missing-document", "Document not found"),
+            ("fixture-template", "Choose a PDF"),
+        ] {
+            let attachment = json!({"session_id":"test-session","reviewed":true,"selector":"#resume","document_id":document_id}).to_string();
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            write!(stream, "POST /api/form/attach HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: test-token\r\nContent-Length: {}\r\n\r\n{attachment}", attachment.len()).unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).unwrap();
+            assert!(response.contains("400 Bad Request"), "{response}");
+            assert!(response.contains(expected), "{response}");
+        }
         let body = r##"{"session_id":"test-session","reviewed":true,"selector":"#resume","document_id":"fictional-doc","visual_review_attempt":"0123456789abcdef0123456789abcdef"}"##;
         let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
         write!(stream, "POST /api/form/attach HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: test-token\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
