@@ -25,6 +25,7 @@ function fixture(cancel, readContext){
   };
   throw Error(path);
  }};
+ context.recoverReviewSession = async () => {};
  const reader=source.indexOf('async function readWorkspace(');
  vm.runInNewContext(source.slice(reader,source.indexOf('\nfunction ',reader)),context);
  const count=source.indexOf('function unreadableDocumentCount(');
@@ -125,6 +126,32 @@ test('a missing startup task cannot discard a newer saved inspection', async () 
  await operation;
  assert.equal(f.storage.get(startupInspection), replacement);
  assert.equal(vm.runInNewContext('reviewQueueBusy', f.context), false);
+});
+
+test('a failed startup inspection checks the current owner before unlocking the queue', async () => {
+ const f = fixture(() => {});
+ const pointer = {task:'task',job:'job',queued:true};
+ f.context.reviewQueue = ['job','next'];
+ f.storage.set(startupInspection, JSON.stringify(pointer));
+ let finishLookup;
+ let reads = 0;
+ f.context.recoverReviewSession = () => {
+  reads++;
+  assert.equal(vm.runInNewContext('reviewQueueBusy', f.context), true);
+  assert.equal(f.storage.has(startupInspection), false);
+  return new Promise(resolve => { finishLookup = resolve; });
+ };
+ const operation = vm.runInNewContext(`${queueBusyAtStartup}\nrestorePendingFormInspection()`, f.context);
+ f.setStatuses([Error('Form inspection not found')]);
+ f.timers.shift()();
+ await flush();
+ assert.equal(reads, 1);
+ assert.equal(vm.runInNewContext('reviewQueueBusy', f.context), true);
+ finishLookup();
+ await operation;
+ assert.equal(vm.runInNewContext('reviewQueueBusy', f.context), false);
+ assert.deepEqual(f.context.reviewQueue, ['job','next']);
+ assert.equal(f.previews, 0);
 });
 test('inspection Stop targets its task, preserves unknown progress and never opens a cancelled preview',async()=>{
  const f=fixture(async()=>({status:'stopping'}));f.storage.set('waypoint-form-inspection',JSON.stringify({task:'task',job:'job'}));

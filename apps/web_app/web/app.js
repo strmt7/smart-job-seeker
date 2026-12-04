@@ -7082,6 +7082,8 @@ function recoverInspectionPointer(result) {
     task: inspection.task, job: inspection.job, queued: inspection.queued === true,
   }));
 }
+
+/** @returns {Promise<void>} Collects the saved inspection or rechecks its owner before releasing the queue. */
 async function restorePendingFormInspection() {
   const pending = pendingFormInspection();
   if (!pending) {
@@ -7096,6 +7098,7 @@ async function restorePendingFormInspection() {
       sessionStorage.removeItem('waypoint-form-inspection');
     }
     notify(error.message);
+    await recoverReviewSession();
   } finally {
     reviewQueueBusy = false;
     renderReviewQueue();
