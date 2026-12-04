@@ -7295,7 +7295,8 @@ async function runCandidateBatch() {
   if (!candidateBatch || candidateBatchRunning) return;
   const batch = candidateBatch;
   candidateBatchRunning = true;
-  let failure = null;
+  let dashboardChanged = false;
+  let summary;
   renderCandidateBatch();
 
   /** Saves progress after one listing and any requested application check are complete. */
@@ -7343,12 +7344,14 @@ async function runCandidateBatch() {
         batch.events.push({title: item.title, message: 'Manual review: ' + (result.error || 'Inspection failed')});
       } else if (checking) {
         applicationChecks.set(batch.job, applicationCheckState(result));
+        dashboardChanged = true;
         batch.events.push({title: item.title, message: result.result});
       } else if (result.review_only === true) {
         batch.events.push({title: item.title, message: listingReviewOnlyMessage(result)});
       } else {
         if (typeof result.saved?.id !== 'string' || !result.saved.id) throw new Error('Saved listing result is incomplete');
         batch.job = result.saved.id;
+        dashboardChanged = true;
         let message = 'Listing saved; review extracted details.';
         if (result.saved.existing) {
           message = result.saved.observation_refreshed === true
@@ -7378,29 +7381,33 @@ async function runCandidateBatch() {
           batch.phase = 'check';
           saveCandidateBatch();
           renderCandidateBatch();
-          await refreshBatchWorkspace();
           continue;
         }
       }
       advance();
-      await refreshBatchWorkspace();
     }
     candidateBatch = null;
     saveCandidateBatch();
     const disposition = batch.stop ? 'Stopped' : 'Finished';
-    document.querySelector('#candidate-batch-status').textContent =
-      disposition + ': ' + batch.index + ' of ' + batch.items.length + ' listings processed. Review the inspection results and any saved listings.';
-    renderCandidateBatchEvents(batch.events, true);
+    summary = `${disposition}: ${batch.index} of ${batch.items.length} listings processed. Review the inspection results and any saved listings.`;
   } catch (error) {
+    summary = `Inspection paused: ${error.message}. Use Resume inspections to retry.`;
     if (batch.task && /not found/i.test(error.message)) {
       batch.task = null;
       saveCandidateBatch();
     }
-    failure = 'Inspection paused: ' + error.message + '. Use Resume inspections to retry.';
   } finally {
+    if (dashboardChanged) {
+      try {
+        await refreshBatchWorkspace();
+      } catch (error) {
+        summary += ` Could not refresh saved jobs. ${error.message}`;
+      }
+    }
     candidateBatchRunning = false;
     renderCandidateBatch();
-    if (failure) document.querySelector('#candidate-batch-status').textContent = failure;
+    if (!candidateBatch) renderCandidateBatchEvents(batch.events, true);
+    document.querySelector('#candidate-batch-status').textContent = summary;
     document.querySelector('#candidate-batch-start').textContent = candidateBatch ? 'Resume inspections' : 'Inspect selected listings';
     updateCandidateSelection();
   }

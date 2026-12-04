@@ -17,7 +17,8 @@ assert.ok(start >= 0 && end > start && refreshStart >= 0 && refreshEnd > refresh
 assert.ok(deadlineStart >= 0 && deadlineEnd > deadlineStart);
 assert.ok(openStart >= 0 && openEnd > openStart);
 
-function exercise({count, fallBackDuringFirstRefresh = false}) {
+function exercise({count, fallBackDuringFirstRefresh = false, reviewOnlyResults = false,
+                   failOnStatus = 0, failDashboard = false, stopAfter = 0}) {
   const nodes = new Map();
   const node = (_tag, textContent = '') => ({
     textContent, children: [], actions: {}, attributes: {}, isConnected: true,
@@ -26,7 +27,7 @@ function exercise({count, fallBackDuringFirstRefresh = false}) {
     setAttribute(name, value) { this.attributes[name] = value; },
     addEventListener(name, action) { this.actions[name] = action; },
   });
-  const starts = [], checks = [], checkpoints = [], opened = [];
+  const starts = [], checks = [], checkpoints = [], opened = [], readAfter = [];
   let releaseFirstOpen;
   const firstOpen = new Promise(resolve => { releaseFirstOpen = resolve; });
   let active = 0, maxActive = 0, finished = 0, fullReads = 0;
@@ -42,7 +43,11 @@ function exercise({count, fallBackDuringFirstRefresh = false}) {
     openScopedSavedJob: null,
     openJobDetails(id) { opened.push(id); },
     applicationCheckState: result => result,
-    renderCandidateBatch() {},
+    renderCandidateBatch() {
+      if (context.candidateBatch) {
+        context.renderCandidateBatchEvents(context.candidateBatch.events, !context.candidateBatchRunning);
+      }
+    },
     saveCandidateBatch() {
       const batch = context.candidateBatch;
       checkpoints.push(batch ? [batch.index, batch.phase, batch.task, batch.job] : null);
@@ -50,6 +55,8 @@ function exercise({count, fallBackDuringFirstRefresh = false}) {
     updateCandidateSelection() {},
     async refresh() {
       fullReads++;
+      readAfter.push(finished);
+      if (failDashboard) throw new Error('Workspace read unavailable.');
       if (fallBackDuringFirstRefresh) {
         context.rankedRecovery = true;
         context.openScopedSavedJob = async (id, isCurrent) => {
@@ -82,8 +89,10 @@ function exercise({count, fallBackDuringFirstRefresh = false}) {
       }
       assert.equal(path, '/api/listing-inspect/status');
       assert.equal(body.task_id, 'listing-' + starts.length);
+      if (starts.length === failOnStatus) throw new Error('Listing response interrupted');
       finished++;
-      if (fallBackDuringFirstRefresh && finished === 2) {
+      if (finished === stopAfter) context.candidateBatch.stop = true;
+      if (reviewOnlyResults || (fallBackDuringFirstRefresh && finished === 2)) {
         return {status: 'complete', review_only: true, review_reason: 'uncertain'};
       }
       context.state.jobs.push({job: {id: 'job-' + finished}});
@@ -101,7 +110,7 @@ function exercise({count, fallBackDuringFirstRefresh = false}) {
     reviewOnly, source.slice(start, end), 'runCandidateBatch',
   ].join('\n'), context);
   return execute().then(() => ({
-    starts, checks, checkpoints, finished, fullReads, active, maxActive,
+    starts, checks, checkpoints, finished, fullReads, active, maxActive, readAfter,
     opened, releaseFirstOpen,
     status: nodes.get('#candidate-batch-status').textContent,
     messages: nodes.get('#candidate-batch-log').children.map(item => item.textContent),
@@ -109,11 +118,12 @@ function exercise({count, fallBackDuringFirstRefresh = false}) {
   }));
 }
 
-test('candidate inspection processes 100 listings one at a time in the full dashboard', async () => {
+test('candidate inspection processes 100 listings with one final dashboard read', async () => {
   const result = await exercise({count: 100});
   assert.equal(result.starts.length, 100);
   assert.equal(result.finished, 100);
-  assert.equal(result.fullReads, 100);
+  assert.equal(result.fullReads, 1);
+  assert.deepEqual(result.readAfter, [100]);
   assert.equal(result.maxActive, 1);
   assert.equal(result.active, 0);
   assert.match(result.status, /Finished: 100 of 100/);
@@ -131,6 +141,7 @@ test('candidate inspection continues from its saved phase when the full dashboar
   assert.deepEqual(result.checkpoints[1], [0, 'check', null, 'job-1']);
   assert.equal(result.checkpoints.at(-1), null);
   assert.equal(result.fullReads, 1);
+  assert.deepEqual(result.readAfter, [3]);
   assert.equal(result.maxActive, 1);
   assert.match(result.status, /Finished: 3 of 3/);
   assert.match(result.messages[2], /could not confirm this is a vacancy/);
@@ -140,4 +151,37 @@ test('candidate inspection continues from its saved phase when the full dashboar
   result.releaseFirstOpen();
   await first;
   assert.deepEqual(result.opened, ['job-3']);
+});
+
+test('manual-review outcomes leave the dashboard alone when no job was saved', async () => {
+  const result = await exercise({count: 3, reviewOnlyResults: true});
+  assert.equal(result.fullReads, 0);
+  assert.match(result.status, /Finished: 3 of 3/);
+  assert.deepEqual(result.buttons, []);
+});
+
+test('a paused queue refreshes the accepted saves and retains the exact uncollected task', async () => {
+  const result = await exercise({count: 3, failOnStatus: 2});
+  assert.deepEqual(result.readAfter, [1]);
+  assert.deepEqual(result.checkpoints.at(-1), [1, 'listing', 'listing-2', null]);
+  assert.match(result.status, /Inspection paused: Listing response interrupted/);
+  await result.buttons[0].actions.click();
+  assert.deepEqual(result.opened, ['job-1']);
+});
+
+test('stopping the queue refreshes its accepted saves once', async () => {
+  const result = await exercise({count: 3, stopAfter: 1});
+  assert.equal(result.starts.length, 1);
+  assert.deepEqual(result.readAfter, [1]);
+  assert.equal(result.checkpoints.at(-1), null);
+  assert.match(result.status, /Stopped: 1 of 3/);
+});
+
+test('a dashboard read failure preserves a completed inspection and its open action', async () => {
+  const result = await exercise({count: 2, failDashboard: true});
+  assert.deepEqual(result.readAfter, [2]);
+  assert.equal(result.checkpoints.at(-1), null);
+  assert.match(result.status, /Finished: 2 of 2.*Could not refresh saved jobs/);
+  await result.buttons[0].actions.click();
+  assert.deepEqual(result.opened, ['job-1']);
 });
