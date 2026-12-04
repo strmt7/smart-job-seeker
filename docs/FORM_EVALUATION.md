@@ -458,11 +458,21 @@ Windows qualification uses the encrypted workspace path.
 
 Use `--max-cases` to fit a segment into the available time or storage. A failed
 grade is recorded and the remaining cases run. A harness error or interruption
-stops the segment. Once the fault is understood and the previous owned process
-tree is confirmed closed, use `--after-case` with the last attempted case ID
-to start a new segment. If no case was attempted, begin again without the
-marker. Keep the prior directory and its original attempts for reporting.
-Score any diagnostic rerun separately.
+stops the segment. Once the earlier controller has stopped, use
+`--after-receipt` with its last allocated case's finalized
+`qualification.private.json` to continue with the same build. Use a
+receipt from the planned end of that segment, a recorded UI failure, or
+an interruption with confirmed worker teardown. The launcher checks the
+receipt against its case, segment and source inputs. It compares the
+recorded app and browser hashes with the next build before opening the UI.
+An interrupted UI receipt now preserves those hashes.
+
+If publication was interrupted, the receipt lacks executable identity,
+or the controller stopped between cases, confirm teardown and use
+`--after-case` with the last attempted case ID.
+If no case was attempted, begin again without a marker. Retain the prior
+directory and its original attempts. Score any diagnostic rerun separately.
+[Receipt resume evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-qualification-from-a-finalized-receipt)
 
 If Ctrl+C interrupts an active owned command, the preparation runner exits
 with status 130 after retaining the case receipt. Its last stage records
@@ -487,8 +497,8 @@ cases stay in the missing-receipt count and the planned denominator. Only a
 finalized receipt can establish a reported interruption reason, process
 exit or scored outcome.
 
-After confirming teardown, use the last allocated case directory to choose
-`--after-case`. Keep prior segments in the same summary. The scorer checks
+After confirming teardown, continue from the last allocated case and keep
+prior segments in the same summary. The scorer checks
 receipts against their case IDs and rejects duplicate collection evidence or
 reused native evidence. Use a separate diagnostic summary for a retry of the
 same case.

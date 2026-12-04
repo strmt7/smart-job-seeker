@@ -4071,8 +4071,11 @@ and server tests together. Windows exposed the race in the full workspace
 run, and the reduced fixture reproduced it with controlled timing.
 The updated optimized Linux app passed 991 tests with 166 ignored under
 parallel execution, and the selected assessment and server tests passed
-12 further parallel replays. Windows confirmation remains open.
+12 further parallel replays. At `398ff86c`, Windows coverage passed
+1,723 tests, including the updated assessment regression, and the
+separate browser job passed 145 cases.
 [Test isolation checkpoint](https://github.com/strmt7/smart-job-seeker/commit/74dd656952b46f1faac3b2b0fa851c31157f15a0)
+[Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47414856156) · [Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47414856364/job/145327756011)
 
 | Evidence | SHA-256 |
 | --- | --- |
@@ -4081,3 +4084,47 @@ parallel execution, and the selected assessment and server tests passed
 | Parallel assessment and server replays | `39feaf2e6dbd6ec691b33cf164fbddd7efa54e7f5d87806718ba227013ac0951` |
 | Rust test parallelism capture | `ebbcca864b123c03714f4c47bf902ff70bf35138880dbc292ec5d66b6221fce0` |
 | Rust mutex poisoning capture | `061f4bf99ef99f7cfb3da038841b524502cd7fccfb9f17b1fcd55f794db816f6` |
+
+## Resuming qualification from a finalized receipt
+
+4 December 2026 · R02
+
+`--after-receipt` verifies the last allocated case against the earlier
+segment and the frozen corpus. It uses the receipt's source, tool, app and
+browser identities to continue the next segment. An interrupted UI run
+retains the executable hashes in its published receipt. The launcher
+requires evidence of worker teardown for an interruption and rejects a
+successful receipt from inside a segment that could still be running.
+The scorer and launcher share the segment manifest and case-order check.
+[Launcher](../../tools/qualify_preparation_ui.py) · [Grader](../../tools/summarize_form_panel.py) · [Continuation procedure](../FORM_EVALUATION.md#sequential-native-panel-runs)
+
+A CPU fixture used the exact 102-case frozen corpus and a simulated
+interrupted receipt with confirmed worker teardown. It started the next
+planned case, carried the same app and browser hashes and left the
+original receipt byte-for-byte intact. The scorer accounted for two
+separate receipts, one interruption and 82 missing receipts. It scored
+zero of the 84 held-out cases. A different partition, a later allocated
+case, changed source inputs and an unconfirmed worker stop each prevented
+continuation before preflight.
+
+The focused preparation and corpus suites passed 68 tests. The full tools
+suite passed 189 of 209 tests with 20 skipped. The download fixtures
+used a temporary volume with the required disk reserve. No native model
+or Windows preparation case ran in this CPU check.
+[Regression tests](../../tools/tests/test_preparation_panel.py) · [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/91a7fc9f3ee9d6929202870e87e3ea90fb5ae9e4)
+
+Inspect uses retained evaluation logs to reproduce the original run
+configuration. GitHub reruns workflows with the original commit and
+ref. The receipt option applies those identity checks to a new segment
+while the independent grader retains the previous attempt. Crawl4AI
+captured both sources on 4 December 2026.
+[Inspect evaluation logs](https://inspect.aisi.org.uk/eval-logs.html) · [GitHub workflow reruns](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Frozen-panel continuation fixture | `1d94b3827402ad6a0952e3d0db26184d5fb664ffb4931bc261cf84048ee67e70` |
+| Earlier focused failures | `fafa3fb2af67a35e30b91e77a9f929563fc4de358157cd00bdcedddacccacb3b` |
+| Focused suite | `a2ef72fd78db2e29958e60870c22985b63c32342ceae5a57b3485267c8fb6533` |
+| Tools suite | `210b47e58643d69866fef7daaaa9fc0b38ed7b021cc164c9f1d557798c0f5f9b` |
+| Inspect reference capture | `cc5155d7f66dbe894b3b969ea0d62d8be35821625993988527ade8cdbc306e2f` |
+| GitHub reference capture | `e6b87736f0f4bdd4de2425e443e2e6180d9758363d6c4b558796394817109b77` |

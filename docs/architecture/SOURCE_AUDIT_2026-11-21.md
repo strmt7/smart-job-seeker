@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `74dd6569` covers 935 first-party files, 290,749
-physical lines and 13,488 function and callback ranges. The parser reports
+The structural map at `91a7fc9f` covers 935 first-party files, 290,939
+physical lines and 13,501 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
 server addresses, 303 explicit browser calls and 28 indirect or unknown
 sites. The computed form snapshot call still expands to the documented
@@ -197,8 +197,8 @@ route options. The map locates remaining semantic review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `dfcc70f283b90c72c25cccc2ca2afba73f081d529d0d2ab49881a60c90e9f463` |
-| HTTP method ledger | `bb9bc22d972beb6ef0b5de092b89a747e1312c91caabe2c5fb7b183c6b3ee5f4` |
+| Structural map | `b24f3792ce35ff92f71f0d84b13cdc8ebb37d9a0b1bb1cb3fc01b3f6d985da1e` |
+| HTTP method ledger | `9593aac046bff6b7e0a15726cb4738730eaf37c7440b3533a649a836575e8cb4` |
 
 ### Native form geometry, readback and frame contracts
 
@@ -745,8 +745,8 @@ packet control now checks those contracts together. [Reopen and large-packet evi
 
 ### Frozen candidate proof in the release grader
 
-The compiled panel reader was reviewed in full at 724 lines. The file's
-SHA-256 is `c56666ece83a23d1ccce95fd0a1c1c5309bfb9d07a384d3b286c87cb85634b21`.
+An earlier audit reviewed the compiled panel reader in full at 724 lines
+with SHA-256 `c56666ece83a23d1ccce95fd0a1c1c5309bfb9d07a384d3b286c87cb85634b21`.
 Its historical formats bind a seeded candidate and can still be scored for
 workflow comparison. The current format also retains the original frozen
 candidate and explicitly names its candidate profile. The release gate now
@@ -762,6 +762,13 @@ same pair before the UI and recheck the inputs after the UI. A matching
 CPU fixture confirmed the grader can retain earlier attempt evidence when
 source drift stops a segment before the next allocation.
 [Launcher](../../tools/qualify_preparation_ui.py) · [Source drift fixture](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-one-build-through-a-qualification-segment)
+
+Receipt-based continuation uses the same manifest and ordered case
+selection as the grader. It checks the prior case's frozen identity,
+allocation order and teardown before preflight. The next case compares
+its executables with the previous receipt before the UI starts. The
+receipt from an interrupted UI now carries the hashes bound at build time.
+[Receipt resume fixture](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-qualification-from-a-finalized-receipt)
 
 ### Pane layout after workspace refresh
 

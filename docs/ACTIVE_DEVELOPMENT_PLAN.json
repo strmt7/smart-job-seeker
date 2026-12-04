@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "74dd656952b46f1faac3b2b0fa851c31157f15a0",
+    "code_checkpoint": "91a7fc9f3ee9d6929202870e87e3ea90fb5ae9e4",
     "contract_documentation_checkpoint": "56852c78f022f3766de26ca1d15dca918169ff84",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
@@ -21,6 +21,25 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "preparation_panel_receipt_resume": {
+      "source": "91a7fc9f3ee9d6929202870e87e3ea90fb5ae9e4",
+      "baseline_source": "398ff86c14242c780060f677b01e2c8df7c0357a",
+      "verified_frozen_inputs": 102, "planned_held_out": 84,
+      "resumed_fixture_cases": 1, "interrupted_receipt_preserved": true,
+      "app_and_browser_identity_carried": true, "separate_receipts_accounted": 2,
+      "verified_refusals_before_preflight": ["changed_sources", "unconfirmed_worker_teardown",
+        "different_partition", "later_allocated_case"],
+      "missing_receipts": 82, "native_scores": 0, "model_starts": 0,
+      "focused_python_tests": 68, "tools_python_tests": 189, "tools_python_tests_skipped": 20,
+      "frozen_resume_fixture_sha256": "1d94b3827402ad6a0952e3d0db26184d5fb664ffb4931bc261cf84048ee67e70",
+      "focused_log_sha256": "a2ef72fd78db2e29958e60870c22985b63c32342ceae5a57b3485267c8fb6533",
+      "tools_suite_log_sha256": "210b47e58643d69866fef7daaaa9fc0b38ed7b021cc164c9f1d557798c0f5f9b",
+      "frozen_intake_summary_sha256": "1af11badfd5346e021313a44d4c3fc44d7ec094f8d5e4925e0ec3114a7618eaf",
+      "source_structure": {"first_party_files": 935, "lines": 290939, "functions": 13501,
+        "server_addresses": 245, "explicit_browser_calls": 303, "indirect_sites": 28,
+        "inventory_sha256": "b24f3792ce35ff92f71f0d84b13cdc8ebb37d9a0b1bb1cb3fc01b3f6d985da1e",
+        "http_methods_sha256": "9593aac046bff6b7e0a15726cb4738730eaf37c7440b3533a649a836575e8cb4"}
+    },
     "assessment_fixture_shutdown_isolation": {
       "source": "74dd656952b46f1faac3b2b0fa851c31157f15a0",
       "windows_failure_source": "0db5ac37cb5996c521023f972582ef57bafa3f38",
@@ -35,6 +54,12 @@
       "controlled_comparison_sha256": "8acedf987d2acc63ac4fc8207ec8eda2633523baecf3fb4ec1acb81183fb0455",
       "parallel_app_suite_log_sha256": "c68c89097be0bab2b059455d2c23ffba203f703ea8ad94e51c202f3432a1dac3",
       "parallel_fixture_repeats_log_sha256": "39feaf2e6dbd6ec691b33cf164fbddd7efa54e7f5d87806718ba227013ac0951",
+      "windows_qualification_source": "398ff86c14242c780060f677b01e2c8df7c0357a",
+      "windows_browser": {"run": 47414856364, "job": 145327756011, "passed": 145,
+        "filtered": 4, "artifact_id": 15884841212},
+      "windows_coverage": {"run": 47414856156, "job": 145327818577, "workspace_tests": 1723,
+        "workspace_ignored": 468, "artifact_id": 15885084081, "artifact_archive_bytes": 958240,
+        "competing_profile_edit_assessment_test_passed": true},
       "source_structure": {"first_party_files": 935, "lines": 290749, "functions": 13488,
         "server_addresses": 245, "explicit_browser_calls": 303, "indirect_sites": 28,
         "inventory_sha256": "dfcc70f283b90c72c25cccc2ca2afba73f081d529d0d2ab49881a60c90e9f463",
