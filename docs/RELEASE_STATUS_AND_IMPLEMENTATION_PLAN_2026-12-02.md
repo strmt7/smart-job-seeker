@@ -40,10 +40,10 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `63faa167` covers 292,619 physical lines across
-937 first-party source, test and configuration files. It maps 13,686
+The December source map for `9151bbcb` covers 292,867 physical lines across
+937 first-party source, test and configuration files. It maps 13,704
 function and callback spans. The route inventory includes 245 server
-addresses and 292 explicit browser calls. Eight inspection and navigation
+addresses and 289 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
 one request function. The
 earlier targeted pass traced all 28
@@ -54,6 +54,14 @@ installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+
+At `9151bbcb`, checkbox advice and text drafting keep the same answer
+task through an incomplete reply. A text draft can only be offered in
+the live field that requested it. Startup recovery also accepts the
+older saved receipt for reference. Six compiled browser trials passed,
+along with 284 JavaScript tests, 39 CRLF-source checks and 358 compiled
+layout and zoom checks.
+[Answer recovery evaluation](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preserving-the-exact-answer-draft-through-incomplete-replies)
 
 At `63faa167`, page capture keeps its exact task through incomplete or
 mismatched replies. A restored tab offers **Retry page capture status**.
@@ -295,6 +303,11 @@ at `79eab0c2` passed all 145 selected cases. Coverage at that same
 checkpoint passed 1,723 Rust tests with 468 ignored. All five CI
 jobs passed, including the optimized build and encrypted restore.
 [Section-label fixture evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-the-static-section-label-fixture-locally) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772900) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772876)
+
+At `24674905`, Windows passed 145 selected browser tests and 1,723
+coverage tests with 468 ignored. The optimized build and restore job was
+still running when the results were recorded.
+[Hosted browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47440326166/job/145416074453) · [Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47440325661)
 
 All five CI jobs passed at `ed9f11d2`. Windows passed 145 selected
 browser tests and 1,723 coverage tests with 468 ignored. The optimized
@@ -1839,6 +1852,14 @@ child's exit before completing shutdown.
    at both widths, with zero duplicate capture starts and no taskless
    status requests.
    [Page capture evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-page-capture-after-an-incomplete-reply)
+   For answer drafting, withhold the first status result on the checkbox
+   advice path and return a different field on the text path. Retry the
+   original task once and confirm the field changes only after the user
+   chooses **Use this draft**. Restore an older receipt and verify its
+   answer displays for reference. Admission recovery still needs a way
+   to identify an accepted answer whose start reply never reaches the
+   tab. Bind that lookup to the exact session, field and original input.
+   [Answer recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preserving-the-exact-answer-draft-through-incomplete-replies)
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

@@ -4873,3 +4873,41 @@ private temporary directory.
 | WCAG status message capture | `1c3273b3464c53318cda916f83ee2624334d4abd76461df281b8bf59b036a1d9` |
 | Existing native fixture with short temporary directory | `295134185796b33430bd94ef426733ae2c4d953d97a6365139923ab6d32aa955` |
 | Chromium temporary path comparison | `18e5b87190626fcdd177fa35d1e0adcd7d0809978f93eaf509264552687f26b7` |
+
+## Preserving the exact answer draft through incomplete replies
+
+4 December 2026 · R04
+
+Checkbox advice, live text drafts and browser recovery share the
+answer collector. A live receipt identifies the review and field.
+A complete reply must match that binding and carry an answer and
+sources. Restored older receipts remain available for reference.
+[Answer worker](../../apps/web_app/src/answer_task.rs) · [Browser collector](../../apps/web_app/web/app.js)
+
+In the earlier executable, an incomplete checkbox status erased the
+receipt. Using the same action again attempted a second start. The
+updated app made one start and read the same task twice. In the text
+trial, the earlier app offered a draft for another field. The updated
+app waited for the matching reply. The field stayed untouched until
+the user explicitly chose **Use this draft**. In the startup trial,
+a legacy receipt survived an incomplete response and **Retry answer
+status** recovered the same answer for reference without a new start.
+
+All six controlled candidate trials passed at 1,280 and 412 pixels.
+They used no automatic field writes, model starts or external requests.
+Linux passed 284 JavaScript tests, 39 CRLF-source checks and 358
+compiled layout and zoom checks. Four page capture recovery trials
+also passed on the same executable. Admission recovery after a missing
+start acknowledgement remains a separate acceptance case.
+[Answer recovery checkpoint](https://github.com/strmt7/smart-job-seeker/commit/9151bbcbdc5e855ed27123b92184818656bcc54c)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `8c49221aa7b84282ac7d21c0507c51347f4ea36384ada3843d491d622f8b58a2` |
+| Earlier browser trials | `32bd25a1665b5d38e21f1213f3a36b04a2f86dff5598fcc2c27a54cc4c6d5f10` |
+| Candidate browser trials | `89705a1c480bd770d707ae49c0b4f6c11d9b67df3b3ef140563b8993d81a45de` |
+| Earlier focused failures | `b9cb96310a1814c4a5beb24330905ad4880595459a6ed2a976745eafe1cce263` |
+| JavaScript suite | `e82895a81834e46ab7bbd111492357afb306abf123b9eab5e5e7094aba88d2fa` |
+| CRLF-source tests | `68bc5bfa986e17b802674e954d575c9db5539bdd99db22ca6e5e34e0e84f862e` |
+| Compiled layout matrix | `a6b48f9b05886581774aac641c36d7fc663cf6683991e41bf20bc27d1df50568` |
+| Same executable, page capture recovery | `17c44eb0146f63f33b494c06d3c966861b309e33a1c9ede7229666ff01f5e54f` |

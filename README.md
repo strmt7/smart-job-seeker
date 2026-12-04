@@ -75,6 +75,11 @@ the open review to check the same task. After a reload, use **Retry page
 capture status** when the recovery panel offers it.
 [Page capture recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-page-capture-after-an-incomplete-reply)
 
+If a live answer stops loading, use the same field's draft or evidence
+control to check the saved task. After a reload, **Retry answer status**
+recovers the answer for reference.
+[Answer draft recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preserving-the-exact-answer-draft-through-incomplete-replies)
+
 If the reply to a CV, cover-letter or template redraft start is interrupted,
 the app checks the exact request for that role. A retained request can also
 be reopened when you reload the workspace.
