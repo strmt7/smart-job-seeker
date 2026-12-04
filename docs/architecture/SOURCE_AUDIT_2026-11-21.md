@@ -2408,6 +2408,41 @@ response across a full process restart and reopen the same saved draft by
 its job and receipt.
 [Draft admission owner](../../apps/web_app/src/draft_start.rs) · [Single draft controller tests](../../apps/web_app/tests/draft-recovery-ui.test.js) · [Batch tests](../../apps/web_app/tests/batch-draft-ui.test.js)
 
+### Retrying storage for a generated draft
+
+At `3ace6524`, a completed draft remains eligible for background storage
+after the browser collects it. SQLite contention can prevent the first
+write. The retained result keeps its original task ID, job, type and
+generated content. A confirmed save clears its retry eligibility. The
+recent-result cache still holds one terminal draft, expires after ten
+minutes, and is cleared by a new admission.
+
+The focused CPU regression reproduced the missing retry after collection.
+The revised owner offered the same result for retry, then withdrew it after
+the save acknowledgment. It also dropped the expired result. The full Linux
+workspace passed 1,580 Rust cases. The native Windows fixture reserves a
+competing encrypted writer, collects the draft with `saved: false`, releases
+the writer, and checks one save and exact recovery after reopening the
+workspace. The Windows result still needs qualification at this source.
+[Task state](../../apps/web_app/src/draft_task.rs) · [Status and persistence](../../apps/web_app/src/draft_review.rs) · [SQLite writer contention](https://www.sqlite.org/rescode.html#busy)
+
+At `5f8d89bf`, the current or historical draft review offers a keyboard-
+operable retry when the status explicitly reports `saved: false`. The
+control checks the same task and job, checks the kind when supplied, and
+waits for `saved: true` before reporting success. It updates the review
+notice in place so the edited text stays intact. A transient failure leaves
+the control available for another attempt. The original task still follows
+the owner's existing retention window.
+
+Paired Chromium checks at 1,280 and 412 pixels used the compiled app and a
+fictional completion. Both candidate views preserved the changed editor
+text and moved keyboard focus to the success notice. Each made two reads
+of the same task status and zero generation starts. Both builds closed all
+six workspace listeners across their seed and browser sessions. The full
+candidate JavaScript suite passed 227 cases, including a retry response
+from another job, and the Linux workspace passed 1,580 Rust cases.
+[Draft review controller](../../apps/web_app/web/app.js) · [Draft recovery tests](../../apps/web_app/tests/draft-recovery-ui.test.js)
+
 ### Resolving names and validation references in a form snapshot
 
 At `eb42edbc`, document inspection collects the required IDs after identifying relevant

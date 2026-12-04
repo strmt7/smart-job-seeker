@@ -60,6 +60,10 @@ If the reply to a single CV or cover-letter start is interrupted, the app
 checks the exact request for that role. A retained request can also be
 reopened when you reload the workspace.
 
+If the generated draft could not be saved, choose **Retry saving generated
+draft** in the review area. The app retries saving the generated version.
+You can keep editing the text you want to export.
+
 After reviewing a draft, choose **Save reviewed CV as PDF** or **Save reviewed
 Cover letter as PDF**. If its local response is interrupted, **Retry saving PDF**
 follows the same reviewed draft while the app stays open. Open the saved file
