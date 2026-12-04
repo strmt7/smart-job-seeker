@@ -6035,20 +6035,24 @@ async function followDiscovery(id) {
 }
 /**
  * Resumes the tab's saved board task or discovers a run through the local owner.
+ * @param {boolean} [preferLatest=false] Check the owner first after an uncertain start.
  * @returns {Promise<void>} Resolves after collecting any available run.
- * @throws {Error} The pending run could not be checked.
+ * @throws {Error} The pending run could not be checked and the tab has no receipt.
  */
-async function recoverDiscovery() {
+async function recoverDiscovery(preferLatest = false) {
  if (discoveryFollowing || discoveryRequestPending) return;
  const saved = sessionStorage.getItem('waypoint-discovery');
- if (saved) return followDiscovery(saved);
+ if (saved && !preferLatest) return followDiscovery(saved);
 
  discoveryRequestPending = true;
  let pending;
  try { pending = await api('/api/discover/pending', {}); }
+ catch (error) { if (!saved) throw error; }
  finally { discoveryRequestPending = false; }
- const id = pending?.active ? pending.task_id : pending?.last?.task_id;
- if (typeof id !== 'string' || !id || (!pending.active && id === shownDiscoveryId)) return;
+ const latest = pending?.active ? pending.task_id : pending?.last?.task_id;
+ let id = saved;
+ if (typeof latest === 'string' && latest && (pending.active || latest !== shownDiscoveryId)) id = latest;
+ if (!id) return;
  sessionStorage.setItem('waypoint-discovery', id);
  await followDiscovery(id);
 }
@@ -6075,7 +6079,7 @@ async function startDiscovery(targets, planDigest = null, listingId = null) {
   notify(error.message);
  } finally { discoveryRequestPending = false; }
  if (!id) {
-  await recoverDiscovery().catch(error => notify(`Could not recover board search: ${error.message}`));
+  await recoverDiscovery(true).catch(error => notify(`Could not recover board search: ${error.message}`));
   return;
  }
  sessionStorage.setItem('waypoint-discovery', id);

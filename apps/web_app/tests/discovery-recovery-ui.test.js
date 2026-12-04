@@ -178,5 +178,33 @@ const context={document:{querySelector:node},sessionStorage:{getItem:k=>storage.
  finishLookup({active:true,task_id:'recovered-fixture'});
  await Promise.all([firstLookup,secondLookup,competingStart]);
  assert.deepEqual(pendingCalls,['pending','status']);
+
+ const rolloverCalls=[];
+ let latestReply;
+ const rolledOver={...context,api:async(path,body)=>{
+  rolloverCalls.push([path.split('/').at(-1),body.task_id]);
+  if(path.endsWith('/start'))return {};
+  if(path.endsWith('/pending')){
+   if(latestReply instanceof Error)throw latestReply;
+   return latestReply;
+  }
+  return {status:'complete',processed:0,total:1,cancelled:true,history:[]};
+ }};
+ vm.runInNewContext(source.slice(start,end),rolledOver);
+ const recoverAfterRollover=vm.runInNewContext('recoverDiscovery',rolledOver);
+ storage.set('waypoint-discovery','earlier-fixture');
+ await recoverAfterRollover();
+ assert.deepEqual(rolloverCalls,[['status','earlier-fixture']]);
+ for(const [reply,expectedId] of [
+  [{active:true,task_id:'new-fixture'},'new-fixture'],
+  [{active:false,last:{task_id:'finished-fixture'}},'finished-fixture'],
+  [new Error('Lost pending response'),'earlier-fixture'],
+ ]){
+  latestReply=reply;
+  rolloverCalls.length=0;
+  storage.set('waypoint-discovery','earlier-fixture');
+  await vm.runInNewContext('startDiscovery',rolledOver)([]);
+  assert.deepEqual(rolloverCalls,[['start',undefined],['pending',undefined],['status',expectedId]]);
+ }
  console.log('Board discovery recovery UI checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
