@@ -6167,33 +6167,136 @@ function modelTaskStopButton(endpoint,taskId){
  return button;
 }
 let searchPlanFollowing=false;
-async function followSearchPlan(id){
- if(searchPlanFollowing)return;
- searchPlanFollowing=true;
- const panel=document.querySelector('#search-phrases');
- const stop=modelTaskStopButton('/api/search-plan/cancel',id);
+
+/**
+ * Adds a keyboard-accessible retry for an existing search task.
+ * @param {HTMLElement} panel Panel showing the collection error.
+ * @param {string} label Retry action label.
+ * @param {HTMLButtonElement} submit Start button to hold while collecting.
+ * @param {function(): boolean} ownsTask Checks that the tab still owns the same task.
+ * @param {function(): Promise<HTMLButtonElement|undefined>} collect Reads the task and returns any replacement retry.
+ * @returns {HTMLButtonElement} Mounted retry control.
+ */
+function appendSearchTaskRetry(panel, label, submit, ownsTask, collect) {
+ const retry = element('button', label);
+ retry.type = 'button';
+ retry.addEventListener('click', async () => {
+  if (submit.disabled || retry.disabled || !ownsTask()) return;
+  submit.disabled = true;
+  retry.disabled = true;
+  let nextRetry;
+  try { nextRetry = await collect(); }
+  finally { submit.disabled = false; }
+  (nextRetry || submit).focus();
+ });
+ panel.append(retry);
+ return retry;
+}
+
+/**
+ * Collects the selected phrase plan and renders its verified input binding.
+ * @param {string} id Exact phrase planning task to collect or replay.
+ * @returns {Promise<void>} Resolves after showing the plan or a confirmed cancellation.
+ * @throws {Error} Collection failed or the receipt was incomplete.
+ */
+async function followSearchPlan(id) {
+ if (searchPlanFollowing) return;
+ searchPlanFollowing = true;
+ const panel = document.querySelector('#search-phrases');
+ const stop = modelTaskStopButton('/api/search-plan/cancel', id);
  panel.append(stop);
- try{
+ try {
   let result;
-  do{
-   await new Promise(resolve=>setTimeout(resolve,1500));
-   result=await api('/api/search-plan/status',{task_id:id});
-  }while(result.status==='running');
-  if(result.status==='cancelled'){
-   sessionStorage.removeItem('waypoint-search-plan');
-   panel.replaceChildren(element('p','Search planning stopped.'));
+  do {
+   await new Promise(resolve => setTimeout(resolve, 1500));
+   result = await api('/api/search-plan/status', {task_id: id});
+  } while (result?.status === 'running');
+  if (result?.status === 'cancelled' || result?.status === 'failed') {
+   const key = 'waypoint-search-plan';
+   if (sessionStorage.getItem(key) === id) sessionStorage.removeItem(key);
+   if (result.status === 'failed') throw new Error(result.error || 'Search planning failed');
+   panel.replaceChildren(element('p', 'Search planning stopped.'));
    return;
   }
-  if(result.status!=='complete'){
-   sessionStorage.removeItem('waypoint-search-plan');
-   throw new Error(result.error || 'Search planning failed');
+  if (result?.status !== 'complete' || typeof result.input_digest !== 'string' || !result.input_digest
+      || !Array.isArray(result.queries) || result.queries.some(query => typeof query !== 'string')) {
+   throw new Error('Search plan result is incomplete');
   }
-  renderSearchPlan(result.queries,result.input_digest,result.omitted_private,result.omitted_invalid,result.source_coverage);
- }finally{stop.remove();searchPlanFollowing=false;}
+  renderSearchPlan(result.queries, result.input_digest, result.omitted_private, result.omitted_invalid, result.source_coverage);
+ } finally {
+  stop.remove();
+  searchPlanFollowing = false;
+ }
 }
-async function recoverPendingSearchPlan(){const pending=await api('/api/search-plan/pending',{});if(!pending.task_id)return false;sessionStorage.setItem('waypoint-search-plan',pending.task_id);document.querySelector('#search-phrases').replaceChildren(element('p','Resuming local search planning…'));await followSearchPlan(pending.task_id);return true;}
-document.querySelector('#plan-search').addEventListener('click',async event=>{const button=event.currentTarget,box=document.querySelector('#search-phrases');button.disabled=true;box.replaceChildren(element('p','Generating phrases locally…'));try{const started=await api('/api/search-plan/start',{});sessionStorage.setItem('waypoint-search-plan',started.task_id);await followSearchPlan(started.task_id);}catch(e){box.replaceChildren(element('p',e.message));try{await recoverPendingSearchPlan();}catch(error){notify(`Could not resume search planning: ${error.message}`);}}finally{button.disabled=false;}});
-async function restoreSearchPlan(){const button=document.querySelector('#plan-search');button.disabled=true;try{if(await recoverPendingSearchPlan())return;const saved=sessionStorage.getItem('waypoint-search-plan');if(saved)await followSearchPlan(saved);}catch(error){if(error.message==='Search plan not found'){sessionStorage.removeItem('waypoint-search-plan');document.querySelector('#search-phrases').replaceChildren(element('p','The previous search plan is no longer available.','review-label'));}else{document.querySelector('#search-phrases').replaceChildren(element('p',error.message,'review-label'));notify(`Could not restore search planning: ${error.message}`);}}finally{button.disabled=false;}}
+
+/**
+ * Collects the tab's phrase plan and offers recovery without starting another plan.
+ * @param {string} id Saved planning task ID.
+ * @param {HTMLButtonElement} submit Planning button associated with the collection.
+ * @returns {Promise<HTMLButtonElement|undefined>} A retry control when the task can still be collected.
+ */
+async function collectSearchPlan(id, submit) {
+ try { await followSearchPlan(id); }
+ catch (error) {
+  const panel = document.querySelector('#search-phrases');
+  const key = 'waypoint-search-plan';
+  const ownsTask = () => sessionStorage.getItem(key) === id;
+  if (error.message === 'Search plan not found') {
+   if (ownsTask()) sessionStorage.removeItem(key);
+   panel.replaceChildren(element('p', 'The previous search plan is no longer available.', 'review-label'));
+   return;
+  }
+  panel.replaceChildren(element('p', error.message, 'review-label'));
+  if (ownsTask()) return appendSearchTaskRetry(panel, 'Recover search phrases', submit, ownsTask, () => collectSearchPlan(id, submit));
+ }
+}
+
+/**
+ * Finds a phrase plan whose start response may have been lost and collects it.
+ * @param {HTMLButtonElement} submit Planning button associated with the collection.
+ * @returns {Promise<boolean>} True when the planner reported a task to collect.
+ */
+async function recoverPendingSearchPlan(submit) {
+ const pending = await api('/api/search-plan/pending', {});
+ if (typeof pending?.task_id !== 'string' || !pending.task_id) return false;
+ sessionStorage.setItem('waypoint-search-plan', pending.task_id);
+ document.querySelector('#search-phrases').replaceChildren(element('p', 'Resuming local search planning…'));
+ await collectSearchPlan(pending.task_id, submit);
+ return true;
+}
+
+document.querySelector('#plan-search').addEventListener('click', async event => {
+ const button = event.currentTarget;
+ if (button.disabled) return;
+ const panel = document.querySelector('#search-phrases');
+ button.disabled = true;
+ panel.replaceChildren(element('p', 'Generating phrases locally…'));
+ try {
+  const started = await api('/api/search-plan/start', {});
+  if (typeof started?.task_id !== 'string' || !started.task_id) throw new Error('Search plan start receipt is incomplete');
+  sessionStorage.setItem('waypoint-search-plan', started.task_id);
+  await collectSearchPlan(started.task_id, button);
+ } catch (error) {
+  panel.replaceChildren(element('p', error.message, 'review-label'));
+  try { await recoverPendingSearchPlan(button); }
+  catch (recoveryError) { notify(`Could not resume search planning: ${recoveryError.message}`); }
+ } finally { button.disabled = false; }
+});
+
+/**
+ * Restores the pending or previously saved planning task after the tab opens.
+ * @returns {Promise<void>} Resolves after the planning button is ready again.
+ */
+async function restoreSearchPlan() {
+ const button = document.querySelector('#plan-search');
+ button.disabled = true;
+ try {
+  try { if (await recoverPendingSearchPlan(button)) return; }
+  catch (error) { notify(`Could not check for a pending search plan: ${error.message}`); }
+  const saved = sessionStorage.getItem('waypoint-search-plan');
+  if (saved) await collectSearchPlan(saved, button);
+ } finally { button.disabled = false; }
+}
 void restoreSearchPlan();
 function searchPlanBinding(field){if(!field.dataset.planDigest)return null;if(field.value!==field.dataset.planQuery){delete field.dataset.planDigest;delete field.dataset.planQuery;return null;}return field.dataset.planDigest;}
 for (const selector of ['#jobicy-search input[name=keyword]', '#web-search input[name=query]', '#web-search-batch textarea[name=queries]']) {
@@ -8497,22 +8600,10 @@ async function collectWebSearch(id, submit) {
  catch (error) {
   const panel = document.querySelector('#web-search-results');
   const key = 'waypoint-web-search';
-  if (error.message === 'Web search not found' && sessionStorage.getItem(key) === id) sessionStorage.removeItem(key);
+  const ownsTask = () => sessionStorage.getItem(key) === id;
+  if (error.message === 'Web search not found' && ownsTask()) sessionStorage.removeItem(key);
   panel.replaceChildren(element('p', error.message, 'review-label'));
-  if (sessionStorage.getItem(key) !== id) return;
-  const retry = element('button', 'Recover search results');
-  retry.type = 'button';
-  retry.addEventListener('click', async () => {
-   if (submit.disabled || sessionStorage.getItem(key) !== id) return;
-   submit.disabled = true;
-   retry.disabled = true;
-   let nextRetry;
-   try { nextRetry = await collectWebSearch(id, submit); }
-   finally { submit.disabled = false; }
-   (nextRetry || submit).focus();
-  });
-  panel.append(retry);
-  return retry;
+  if (ownsTask()) return appendSearchTaskRetry(panel, 'Recover search results', submit, ownsTask, () => collectWebSearch(id, submit));
  }
 }
 

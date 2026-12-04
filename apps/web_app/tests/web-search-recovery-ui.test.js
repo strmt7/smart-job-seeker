@@ -5,7 +5,10 @@ const vm = require('node:vm');
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const start = source.indexOf('function formatWebProviderPause(');
 const end = source.indexOf('\nlet webBatchRunning', start);
+const retryStart = source.indexOf('function appendSearchTaskRetry(');
+const retryEnd = source.indexOf('\n/**', retryStart);
 assert.ok(start >= 0 && end > start, 'single web-search controller must exist');
+assert.ok(retryStart >= 0 && retryEnd > retryStart, 'shared task retry control must exist');
 
 async function fixture({saved, pending, statuses}) {
     const calls = [];
@@ -22,7 +25,7 @@ async function fixture({saved, pending, statuses}) {
         append(...children) { rows.push(...children); },
     };
     const notices = [];
-    vm.runInNewContext(source.slice(start, end), {
+    vm.runInNewContext(source.slice(retryStart, retryEnd) + '\n' + source.slice(start, end), {
         webSearchFollowing: false,
         document: {querySelector(selector) {
             if (selector === '#web-search') return form;

@@ -6,10 +6,11 @@ const start = source.indexOf('const pendingSearchPhraseChoices');
 const end = source.indexOf("\ndocument.querySelector('#jobicy-search')", start);
 assert.ok(start >= 0 && end > start, 'search planning UI must exist');
 
-async function fixture(saved, active, current = true, query = 'Fictional engineer', stopPlan = false) {
+async function fixture(saved, active, current = true, query = 'Fictional engineer', stopPlan = false, options = {}) {
     const storage = new Map(saved ? [['waypoint-search-plan', saved]] : []);
     const calls = [];
-    const button = { disabled: false, addEventListener() {} };
+    const notices = [];
+    const button = { disabled: false, addEventListener(_name, listener) { this.generate = listener; }, focus() { this.focused = true; } };
     const field = { value: '', dataset: {}, events: {}, closest() { return null; }, focus() {}, addEventListener(name, listener) { this.events[name] = listener; } };
     const panel = { rows: [], replaceChildren(...rows) { this.rows = rows; }, append(row) { this.rows.push(row); } };
     let finish;
@@ -24,12 +25,23 @@ async function fixture(saved, active, current = true, query = 'Fictional enginee
             throw Error(`Unexpected selector ${selector}`);
         } },
         sessionStorage: { getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
-        element: (_tag, text) => ({ text, isConnected: true, children: [], events: {}, append(...children) { this.children.push(...children); }, addEventListener(name, handler) { this.events[name] = handler; }, remove() {} }),
-        notify: message => { throw Error(message); }, setTimeout: callback => callback(),
+        element: (_tag, text) => ({ text, isConnected: true, children: [], events: {}, append(...children) { this.children.push(...children); }, addEventListener(name, handler) { this.events[name] = handler; }, remove() {}, focus() { this.focused = true; } }),
+        notify: message => notices.push(message), setTimeout: callback => callback(),
         api: async (path, body) => {
             calls.push([path, body]);
-            if (path === '/api/search-plan/pending') return { task_id: active };
-            if (path === '/api/search-plan/status') return stopPlan ? stopped : { status: 'complete', queries: Array.isArray(query) ? query : [query], input_digest: 'fixture-digest', omitted_private: 1, omitted_invalid: 2 };
+            if (path === '/api/search-plan/pending') {
+                if (options.pendingError) throw Error(options.pendingError);
+                return { task_id: active };
+            }
+            if (path === '/api/search-plan/start' && options.startTask) return {task_id: options.startTask};
+            if (path === '/api/search-plan/status') {
+                if (options.statuses?.length) {
+                    const status = options.statuses.shift();
+                    if (status instanceof Error) throw status;
+                    return status;
+                }
+                return stopPlan ? stopped : { status: 'complete', queries: Array.isArray(query) ? query : [query], input_digest: 'fixture-digest', omitted_private: 1, omitted_invalid: 2 };
+            }
             if (path === '/api/search-plan/cancel' && stopPlan) {
                 finish({status:'cancelled'});
                 return {status:'stopping'};
@@ -47,7 +59,7 @@ async function fixture(saved, active, current = true, query = 'Fictional enginee
         assert.equal(stop.disabled, true);
         await new Promise(resolve => setImmediate(resolve));
     }
-    return { storage, calls, button, panel, field };
+    return { storage, calls, button, panel, field, notices };
 }
 
 (async () => {
@@ -123,5 +135,25 @@ async function fixture(saved, active, current = true, query = 'Fictional enginee
     await retiredChoice;
     assert.equal(delayed.storage.get('waypoint-search-plan'), 'plan-with-two-phrases');
     assert.ok(delayed.panel.rows.some(row => row.children?.some(child => child.text === 'Second fixture')));
+
+    const recovered = await fixture('saved-plan', null, true, 'Recovered phrase', false,
+        {pendingError: 'Pending plan lookup interrupted'});
+    assert.deepEqual(recovered.calls.map(([path]) => path.split('/').at(-1)), ['pending', 'status']);
+    assert.equal(recovered.calls[1][1].task_id, 'saved-plan');
+    assert.ok(recovered.panel.rows.some(row => row.children?.some(child => child.text === 'Recovered phrase')));
+
+    const generated = await fixture(null, null, true, 'Original suggestion', false,
+        {startTask: 'generated-plan', statuses: [{status: 'pending_receipt'}, {status: 'complete'}]});
+    await generated.button.generate({currentTarget: generated.button});
+    assert.equal(generated.storage.get('waypoint-search-plan'), 'generated-plan');
+    await generated.panel.rows.find(row => row.text === 'Recover search phrases').events.click();
+    const retry = generated.panel.rows.find(row => row.text === 'Recover search phrases');
+    assert.ok(retry.focused);
+    await retry.events.click();
+    assert.equal(generated.calls.filter(([path]) => path.endsWith('/start')).length, 1);
+    assert.deepEqual(generated.calls.filter(([path]) => path.endsWith('/status')).map(([, body]) => body.task_id),
+        ['generated-plan', 'generated-plan', 'generated-plan']);
+    assert.ok(generated.panel.rows.some(row => row.children?.some(child => child.text === 'Original suggestion')));
+    assert.ok(generated.button.focused);
     console.log('Search-plan recovery UI checks passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
