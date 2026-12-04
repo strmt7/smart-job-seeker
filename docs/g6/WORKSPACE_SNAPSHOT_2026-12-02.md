@@ -4183,6 +4183,13 @@ The tests started no local model and used no external requests. Linux
 passed 250 JavaScript tests, the 12 focused checks with CRLF browser
 source, and 358 compiled layout checks.
 
+The optimized Windows build at `a54064bf` passed 358 compiled layout
+and zoom checks. The encrypted restore recovered 14 files totaling
+36,082,312 bytes, including five PDFs. It verified all nine packet
+entries and the 14,346,385-byte draft. The tracker matched and all
+three listeners closed.
+[Windows build and restore](https://github.com/strmt7/smart-job-seeker/actions/runs/47421429307/job/145350676952)
+
 Crawl4AI captured the browser API references for JSON body parsing and
 missing tab-storage keys. The HTTP retry guidance also applies when a
 start request may have been accepted before its reply was interrupted.
@@ -4225,6 +4232,14 @@ all 254 JavaScript tests, 16 focused checks with CRLF source and 358
 compiled layout and zoom checks. The browser trials made no model or
 external requests.
 
+The Windows browser job at `a54064bf` passed 143 cases and failed two,
+with four filtered out. A fixture socket failed to connect and one
+navigation reply timed out. Both cases passed at `b7020ceb`, which
+passed all 145 selected cases and uploaded artifact 15889323650.
+The coverage job passed 1,723 Rust workspace tests with 468 ignored
+and uploaded artifact 15891105169.
+[Earlier Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47421429307/job/145350676930) · [Passing Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47422716163/job/145355145585) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47422716043/job/145355194263)
+
 The W3C button guidance documents Enter and Space for activation and
 disabled state for an unavailable action. The fixture used the native
 button and exercised Enter through the interrupted and confirmed replies.
@@ -4241,3 +4256,85 @@ button and exercised Enter through the interrupted and confirmed replies.
 | JavaScript suite | `77825d39d512655e3b8fc32e9f9fdbdd6b48f9b515f22a79b24cbea798b88b9b` |
 | CRLF-source recovery tests | `ace5cd8cbc201ff863251137079cefb1cd6f051ff949d2bbd06b03d00fd9bbd6` |
 | W3C button reference capture | `6b74ac01722a9c4083a08b51f102f80ad8b824223888d30a3e2ab9335a194b96` |
+
+## Checking the build recorded by interrupted qualification
+
+4 December 2026 · R02
+
+The compiled preparation grader now validates the app and browser
+hashes on every receipt that carries them. It retains the pair on an
+unscored interruption row and refuses a combined report when pairs
+disagree. Older interruption receipts without either executable hash
+can still account for their cases.
+[Independent grader](../../tools/summarize_form_panel.py) · [Run and regrade procedure](../FORM_EVALUATION.md#sequential-native-panel-runs)
+
+The CPU replay reverified all 102 frozen inputs, then ran the original
+and updated grading commands on two fictional segments. The earlier
+command accepted two interruptions that carried different browser
+hashes. The updated command refused that pair in both orders and
+refused a malformed or incomplete pair. With matching hashes it
+retained the original receipt bytes, accounted for both interruptions
+and reported 82 missing receipts and zero native scores out of 84.
+The fixture started no model. The focused suites passed 69 tests.
+The Python 3.13 tools suite passed 190 tests with 20 skipped. Its
+download fixtures used a temporary volume with the required disk
+reserve after the checkout volume fell below that reserve.
+
+MLflow associates parameters and artifacts with their individual run.
+This replay applied the same run-level attribution to app and browser
+identity before combining independently retained outcomes.
+[MLflow tracking documentation](https://mlflow.org/docs/latest/ml/tracking/) · [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8380e265bf9a4affe578bf175641ef8b2f970de8)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Paired CLI replay | `4cdcf59d9e0cafc468b92275bebcf590ca9d9c2c570d2a6ec31cccdc26981f94` |
+| Earlier focused failure | `06ca103607dbf9b5cd5f56a529c35ed485203d1ca2aa709df1c194b6caa00e5f` |
+| Focused suite | `12baa5c9f82c8d233367555e44dab55acf9c4b352c6bb8ce7fc4b345e4cf9e62` |
+| Tools suite | `8995f0140a1bf394a7f77fa136bfd4105fa8c1a63cc11645bc7aecf995fae907` |
+| MLflow reference capture | `af36bf2126dc0ffb1b796ee3088459a3c1ba3758d40770760066c33abdbda877` |
+
+## Publishing a complete qualification summary
+
+4 December 2026 · R02
+
+The grader writes and flushes the complete JSON in a sibling staging
+directory before it publishes the requested report. Publication
+requires an unused output path. Windows uses a rename that refuses
+an existing file. POSIX uses a same-filesystem hard link to give the
+publication the same behavior.
+[Grader command](../../tools/summarize_form_panel.py) · [Output procedure](../FORM_EVALUATION.md#sequential-native-panel-runs) · [Python file operations](https://docs.python.org/3.13/library/os.html#os.rename)
+
+A controlled process exit during real CLI serialization left a
+10-byte partial report at the earlier command's final path. Its retry
+failed because the path already existed. The updated command left the
+partial bytes in staging and could retry at the original destination.
+Successful outputs matched byte for byte. A further attempt to use the
+same path left the published report unchanged. All 84 planned cases
+remained unscored in the fixture, which started no model.
+
+The two publication regressions checked recovery after a failed write
+and preservation of a report published while another run was staging.
+Two separate CLI processes also staged reports for the same path.
+One published its complete report. The other returned an existing
+destination error and both staging directories were cleaned up.
+The focused suite passed 71 tests. Python 3.13 passed 192 tools tests
+with 20 skipped using an isolated volume for the download fixtures.
+[Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/cd8e2a3a859ca8ca9251f5a90356f9a00e3adbf5)
+
+The grader's argument and result contracts were expanded at
+`4299a4bf`. The executable Python syntax tree matched the prior
+revision. The CLI then verified all 102 opening archives, produced
+the same release intake report bytes and recorded zero native scores.
+[Grader contract checkpoint](https://github.com/strmt7/smart-job-seeker/commit/4299a4bf3c2d1de61a1cc928774d013128980f47)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Paired CLI replay | `32b48653d704c6730b203ddf1e3f32324363a552aea57cd06a374ca55c081262` |
+| Concurrent CLI publication | `68db9721460c36a13f2443e11a60b0983a0695d9f6d7fdf59824858806db8f94` |
+| Published report | `a66429de6071a35a9e688c384ee1218dcbb63284f8c08e61b2d9ea34a7962757` |
+| Release intake report | `1af11badfd5346e021313a44d4c3fc44d7ec094f8d5e4925e0ec3114a7618eaf` |
+| Grader syntax comparison | `49d16d9719bdeec9ec03f9bb7aa08b8b5bcd6602675b19d84b11e7881edeefd0` |
+| Earlier focused failures | `0137adcbfaa059aca0dc96e6e30c0a05cc04370d7f0abadc677a97ebe7d1e2c9` |
+| Focused suite | `70ad88a0e0afe7eae4d9fede545bbd546f335eadf6a375a9a97ab0ecbead21c4` |
+| Tools suite | `d8cabaca761b7604aa144dc519b87fedd83cc250d838e692869f61135bf44852` |
+| Python file operations capture | `de93175a65670a60e22afecbb4f0e911fbb7c5f2b974e7216a56f721c43797a8` |

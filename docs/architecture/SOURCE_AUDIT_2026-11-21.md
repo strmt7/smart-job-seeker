@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `d2aad862` covers 935 first-party files, 291,239
-physical lines and 13,544 function and callback ranges. The parser reports
+The structural map at `4299a4bf` covers 935 first-party files, 291,509
+physical lines and 13,554 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
 server addresses, 303 explicit browser calls and 28 indirect or unknown
 sites. The computed form snapshot call still expands to the documented
@@ -197,8 +197,8 @@ route options. The map locates remaining semantic review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `863beabd7100a2b151ba7bed568cae353d9ca4b96729956abdfea98d55e603ea` |
-| HTTP method ledger | `cebaea967d8489c6f53284a490a0737019ff303d40eef66c85d7aac82c19a54d` |
+| Structural map | `93c8c7ec28896adf56dca94245f59d463a8b414da65d49b2b6415a4a4bf38dc0` |
+| HTTP method ledger | `1ab9ce3bf014fffe28ca4fab05ca2b93771ad74e0f840581857fec710a8c15e9` |
 
 ### Native form geometry, readback and frame contracts
 
@@ -803,6 +803,23 @@ failure separately from the captured screen grade. A same-length fictional
 PDF substitution retained one scored screen and zero qualified final reviews.
 Restoring the original PDF supported a new check and left the original failed
 collection recorded. All 102 frozen inputs reverified on CPU. [Preparation collection contract](../FORM_EVALUATION.md#sequential-native-panel-runs) · [Inspect evaluation sets](https://inspect.aisi.org.uk/eval-sets.html) · [Playwright assertions](https://playwright.dev/docs/test-assertions) · [Python file hashing](https://docs.python.org/3/library/hashlib.html#file-hashing)
+
+The panel grader now reads the app and browser pair before returning an
+unscored outcome. Joining segments validates executable identity across
+all bound receipts. The model and runtime comparisons still use the
+independently regraded native observations. The command keeps a
+binary-bound interruption visible without incrementing the scored count.
+[Interrupted build evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#checking-the-build-recorded-by-interrupted-qualification)
+
+The audit of all 672 lines of `tools/summarize_form_panel.py` at
+`cd8e2a3a` traced archive intake, frozen partition binding, independent
+grading and publication. The command now publishes the flushed summary
+as one complete file and preserves any existing destination. The source
+SHA-256 is `ab28eefefd9095642fc4f27c0c8a4ad3b1bff146ae50000480d7da1d4d319d98`.
+The follow-up contract pass at `4299a4bf` names the expected inputs,
+outputs and errors across the scorer's major stages. Ignoring
+docstrings, the Python syntax trees matched.
+[Summary publication evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-a-complete-qualification-summary)
 
 A hosted Windows regression exposed an alternate spelling of its temporary
 root in the new collection check. The runner now resolves the selected root

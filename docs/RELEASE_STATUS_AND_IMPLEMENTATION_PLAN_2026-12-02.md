@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `d2aad862` covers 291,239 physical lines across
-935 first-party source, test and configuration files. It maps 13,544
+The December source map for `4299a4bf` covers 291,509 physical lines across
+935 first-party source, test and configuration files. It maps 13,554
 function and callback spans. The route inventory includes 245 server
 addresses and 303 explicit browser calls. The earlier targeted pass traced all 28
 flagged call sites and one computed form snapshot endpoint. Its 33 expanded
@@ -174,13 +174,39 @@ local owner and retains the exact task when the terminal reply lacks
 save confirmation. It checks the recovered job before collecting.
 [Manual assessment evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-current-manual-assessment-through-delayed-replies)
 
+The Windows browser job at `a54064bf` passed 143 cases, with two failures
+and four filtered out. A fixture socket failed to connect and a separate
+navigation reply timed out. The browser crate and its workflow matched
+the preceding passing checkpoint. The separate optimized build passed
+358 layout checks and restored the encrypted workspace.
+[Windows browser result](https://github.com/strmt7/smart-job-seeker/actions/runs/47421429307/job/145350676930) · [Windows build](https://github.com/strmt7/smart-job-seeker/actions/runs/47421429307/job/145350676952)
+
 At `d2aad862`, Stop and Discard can retry the same task after an incomplete
 reply. Polling can confirm that Stop took effect before its reply arrives.
 Discard keeps the task until confirmation and pauses new Assess actions
 while the confirmation is pending. The compiled browser replay exercised
 both controls by keyboard at desktop and narrow widths. Linux passed
 254 JavaScript tests and 358 compiled layout and zoom checks.
-[Assessment control evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#confirming-stop-and-discard-for-the-current-assessment)
+The Windows browser job at `b7020ceb` passed all 145 selected cases,
+including the two cases that failed at `a54064bf`. The coverage job
+passed 1,723 workspace tests with 468 ignored.
+[Assessment control evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#confirming-stop-and-discard-for-the-current-assessment) · [Windows browser result](https://github.com/strmt7/smart-job-seeker/actions/runs/47422716163/job/145355145585) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47422716043)
+
+At `8380e265`, the preparation grader compares the executable identities
+retained by interrupted receipts. The CPU replay accepted two simulated
+interruptions on the same build and refused a changed browser in either
+receipt order. All 102 frozen inputs reverified. The fixture retained 82
+missing held-out receipts and zero native scores.
+[Interrupted build evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#checking-the-build-recorded-by-interrupted-qualification)
+
+At `cd8e2a3a`, the grader stages and flushes complete summary JSON before
+publishing it. A terminated write left the destination available for
+retry. The successful report matched the previous command byte for byte,
+and a later run preserved it when asked to publish to the same path.
+At `4299a4bf`, the grader's argument and result contracts were expanded.
+The executable syntax tree and verified 102-archive release intake
+report matched the earlier checks.
+[Summary publication evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-a-complete-qualification-summary)
 
 All five CI jobs passed on the `47e1067f` installation run. The Windows
 build job checked the reviewed form and export, 90 installed viewports, bundled PDF
@@ -616,6 +642,15 @@ to a correct packet and count incorrect ready states.
    that stopped after allocation remains unscored in that segment. Keep any
    diagnostic retry and work executed with changed inputs in their own reports.
    [Panel build identity evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-one-build-through-a-qualification-segment)
+   Combine same-build segments through `--receipt-directory` and check the
+   reported hashes against the original per-case receipts. Preserve every
+   interrupted row and keep it outside the scored count. A change to either
+   recorded executable blocks the combined summary.
+   [Interrupted build evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#checking-the-build-recorded-by-interrupted-qualification)
+   Write each regrade to a new `--output` path. If a write stops before
+   publication, retry the same unused path and verify that
+   the original case receipts remain available.
+   [Summary publication evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-a-complete-qualification-summary)
 5. Apply the proposed gate of **at least 54/60 eligible final reviews and at
    least 75% per eligible family**, with 24/24 deliberate walls stopped for
    the expected reasons. Require zero false-ready results, critical wrong
