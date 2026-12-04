@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "4dbbfa3ff18e5e9278db8ff1cd901d06420534cf",
+    "code_checkpoint": "606c7da919032d5b498d2a7f14f1cc5c2425b312",
     "contract_documentation_checkpoint": "56852c78f022f3766de26ca1d15dca918169ff84",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
@@ -21,6 +21,33 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "form_navigation_queue_admission": {
+      "source": "606c7da919032d5b498d2a7f14f1cc5c2425b312",
+      "baseline_executable_source": "4dbbfa3ff18e5e9278db8ff1cd901d06420534cf",
+      "javascript_tests": 271, "crlf_focused_checks": 24, "baseline_focused_failures": 2,
+      "baseline_browser_trials": 2, "candidate_browser_trials": 4,
+      "browser_widths_px": [1280, 412], "closed_candidate_listeners": 4,
+      "queue_enabled_during_pending_navigation": {"baseline": true, "candidate": false},
+      "recovery_panel_cleared_after_stale_tab_task": {"baseline": false, "candidate": true},
+      "session_status_requests_per_candidate_trial": 2,
+      "exact_navigation_polls_per_candidate_trial": 2,
+      "queue_entries_retained_per_trial": 1, "inspection_starts": 0, "model_starts": 0, "external_requests": 0,
+      "linux_executable_sha256": "5ec339a8a354257c253d286430fb4202c32c618b85646c9600a126a0bf3ec5a8",
+      "baseline_browser_sha256": "dc65fd217420ac6e934620dd35669dd02a0e6b4b9eeb769c5c38af686c9a07c7",
+      "candidate_browser_sha256": "1fd17570e4acfb6c5780b34f0d1edc0d80a39a061b914847c3de2776418df40b",
+      "earlier_focused_failures_sha256": "a69291ede432f77c7cbadd3aadbd7bf297e3e88ae00933b1e8a60a7e6df70a91",
+      "javascript_log_sha256": "2c5af5209ee88295c8bec53af9e8370e3b7cff7c1448368bfbc6247ef3b3f3b4", "crlf_log_sha256": "b9daee86e14c756e440b44478807509b765a75b5a60a8192154687331432390e",
+      "compiled_layout_cases": 358, "compiled_layout_sha256": "11b2158c1c09e7ba04bda355e5df6ce29f9d04f2b50a19dc4de2a830a197dceb",
+      "compiled_idle_session_http_trials": 2, "compiled_idle_session_http_sha256": "9db385a73cf70530d157412a34551ff9ba9a9e7e9f988fecb834a767f45e4e5b",
+      "same_executable_navigation_reply_rechecks": 4,
+      "same_executable_inspection_start_rechecks": 2,
+      "same_executable_navigation_reply_sha256": "1bfc991eeb1a806b556757bc5bf0988152a257e135380969917824a87adcbcb8",
+      "same_executable_inspection_start_sha256": "ca780f73c6c8a40f590f6c02141bddb64647bc87bf4150e1ac1fca97fb60eccb",
+      "source_structure": {"first_party_files": 937, "lines": 292137, "functions": 13645,
+        "server_addresses": 245, "explicit_browser_calls": 295, "indirect_sites": 37,
+        "inventory_sha256": "777e3a4de8ca4881b5ce54fa3fcf55a39d8bf1c6c162830923593cf9ca545589",
+        "http_methods_sha256": "c03f88e32feea1cb9f304ad15a029306d602bfeae9b686989818f35646663e9c"}
+    },
     "form_session_status_confirmation": {
       "source": "4dbbfa3ff18e5e9278db8ff1cd901d06420534cf",
       "baseline_executable_source": "720a1cddf2c81f270743d2cc03f093547df3f2aa",
@@ -93,6 +120,14 @@
       "compiled_layout_cases": 358,
       "compiled_layout_sha256": "cf4004f46c23ec921a2f2840d36da922e0ff4cbd1c0977a94ae258e6b48d6be8",
       "navigation_browser_recheck_sha256": "0ff26848f8d4a5bb9cbb122e0455d336dfbe52a6e79fb09fa8c4235b2ff3ceef"
+    },
+    "form_receipt_recovery_windows_checks": {
+      "source": "6facbf9f7dd3bc5307f82bdd9139d5c5df41a094",
+      "browser": {"run_id": 47435145611, "job_id": 145398278593, "passed": 145,
+        "failed": 0, "filtered": 4, "artifact_id": 15894922169, "artifact_archive_bytes": 1007},
+      "coverage": {"run_id": 47435145493, "job_id": 145398278749, "workspace_tests": 1723,
+        "workspace_failed": 0, "workspace_ignored": 468,
+        "artifact_id": 15895148930, "artifact_archive_bytes": 958204}
     },
     "form_navigation_reply_recovery": {
       "source": "8046b2a58f243f727133c6cb2858810fb8c93d9d",

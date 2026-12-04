@@ -4671,3 +4671,44 @@ scores.
 | Frozen corpus preflight | `a36cf1dcee5a164a80e8d51d725df6b0afa4539b544457fdf76f09d891cf0264` |
 | OpenAPI 3.2 capture | `126c1301a50f0f5f008762c28332b493c61a03b3ecad2dee366fb4617387f9bc` |
 | JSON Schema capture | `ac15b1917886b723be88e9d8736a608c43c6aa81966002a75101ec8d8796f1ad` |
+
+## Keeping the next inspection behind pending navigation
+
+4 December 2026 · R03
+
+The next queued inspection waits while the current navigation is pending.
+A terminal failure or a missing navigation task during startup triggers
+a fresh session check. A malformed pending inspection or navigation
+receipt also leaves the queue disabled until a complete reply arrives.
+[Browser controller](../../apps/web_app/web/app.js) · [Inspection owner](../../apps/web_app/src/form_inspection_routes.rs)
+
+The earlier compiled app offered the next inspection when the server
+identified a navigation task and when the tab already held its receipt.
+It left a stale recovery control after the tab's task disappeared. In
+the updated app, both widths waited through the exact task's running
+reply. One scenario supplied a recorded failure and the other reported
+the saved task missing. A fresh lookup then cleared the recovery control
+and enabled the same queued role. Each candidate trial made two session
+reads and two reads for the exact navigation task. All four listeners
+closed. The trials used controlled local replies and recorded zero
+inspection starts, model starts or external requests.
+
+Linux passed 271 JavaScript tests, 24 CRLF-source checks, and 358 layout
+and zoom checks. The same executable also passed four navigation reply
+recovery trials and two inspection admission trials. In two further
+trials, the actual Rust idle session reply enabled the queue without
+a model start.
+[Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/606c7da919032d5b498d2a7f14f1cc5c2425b312)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `5ec339a8a354257c253d286430fb4202c32c618b85646c9600a126a0bf3ec5a8` |
+| Earlier browser trials | `dc65fd217420ac6e934620dd35669dd02a0e6b4b9eeb769c5c38af686c9a07c7` |
+| Candidate browser trials | `1fd17570e4acfb6c5780b34f0d1edc0d80a39a061b914847c3de2776418df40b` |
+| Earlier focused failures | `a69291ede432f77c7cbadd3aadbd7bf297e3e88ae00933b1e8a60a7e6df70a91` |
+| JavaScript suite | `2c5af5209ee88295c8bec53af9e8370e3b7cff7c1448368bfbc6247ef3b3f3b4` |
+| CRLF-source tests | `b9daee86e14c756e440b44478807509b765a75b5a60a8192154687331432390e` |
+| Compiled layout matrix | `11b2158c1c09e7ba04bda355e5df6ce29f9d04f2b50a19dc4de2a830a197dceb` |
+| Same executable, navigation reply recovery | `1bfc991eeb1a806b556757bc5bf0988152a257e135380969917824a87adcbcb8` |
+| Same executable, inspection admission recovery | `ca780f73c6c8a40f590f6c02141bddb64647bc87bf4150e1ac1fca97fb60eccb` |
+| Same executable, idle Rust session | `9db385a73cf70530d157412a34551ff9ba9a9e7e9f988fecb834a767f45e4e5b` |

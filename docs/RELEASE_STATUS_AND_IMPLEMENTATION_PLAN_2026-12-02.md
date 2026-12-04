@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `4dbbfa3f` covers 292,095 physical lines across
-937 first-party source, test and configuration files. It maps 13,627
+The December source map for `606c7da9` covers 292,137 physical lines across
+937 first-party source, test and configuration files. It maps 13,645
 function and callback spans. The route inventory includes 245 server
 addresses and 295 explicit browser calls. Eight inspection and navigation
 starts now pass literal routes through a shared admission function. The
@@ -53,6 +53,15 @@ installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+
+At `606c7da9`, the next queued inspection waits for a pending form
+navigation. When a saved navigation is gone, the browser rechecks the
+owner and clears the stale recovery control. When the owner reports a
+terminal failure, the browser performs the same session check. The
+compiled app kept the queued role in both scenarios at 1,280 and
+412 pixels. Linux passed 271 JavaScript tests, 24 CRLF-source checks
+and 358 compiled layout and zoom checks.
+[Navigation and queue evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-next-inspection-behind-pending-navigation)
 
 At `4dbbfa3f`, the Applications queue waits for a confirmed form session
 reply. After an empty reply or an active reply without a session ID,
@@ -71,7 +80,7 @@ only after displaying its review. It sent zero status requests without
 a task ID. At `520b943d`, an incomplete status reply retained the queued
 task through reload and recovered its review without a second start.
 These tests used the compiled local app with controlled worker replies.
-The latest Linux build passed 270 JavaScript tests, 23 focused checks
+That Linux build passed 270 JavaScript tests, 23 focused checks
 with CRLF source, and 358 compiled layout and zoom checks.
 [Form inspection qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-admitted-form-inspection)
 
@@ -255,6 +264,11 @@ at `79eab0c2` passed all 145 selected cases. Coverage at that same
 checkpoint passed 1,723 Rust tests with 468 ignored. All five CI
 jobs passed, including the optimized build and encrypted restore.
 [Section-label fixture evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-the-static-section-label-fixture-locally) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772900) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772876)
+
+At `6facbf9f`, Windows passed 145 selected browser tests. The coverage
+run passed 1,723 workspace tests with 468 ignored. The optimized build
+and restore job was still running when the results were recorded.
+[Hosted browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47435145611/job/145398278593) · [Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47435145493)
 
 All five CI jobs passed at `68a82423`. The Windows browser job passed
 145 selected cases. The optimized build passed 358 layout and zoom
@@ -1756,6 +1770,14 @@ child's exit before completing shutdown.
    is still queued. Include the same check after browser restoration on
    the installed bundle.
    [Session recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-the-session-check-before-opening-the-next-role)
+   Hold a background navigation reply while the next role is ready.
+   Confirm inspection stays disabled when navigation comes from the
+   owner and when it comes from the restored tab. Finish one navigation
+   with a recorded failure and return a missing-task result for the other.
+   Verify a fresh session check clears the recovery control and enables
+   the unchanged queued role. Confirm zero inspection starts during
+   both trials.
+   [Queue and navigation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-next-inspection-behind-pending-navigation)
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

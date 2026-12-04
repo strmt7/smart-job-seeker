@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `4dbbfa3f` covers 937 first-party files, 292,095
-physical lines and 13,627 function and callback ranges. The parser reports
+The structural map at `606c7da9` covers 937 first-party files, 292,137
+physical lines and 13,645 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
 server addresses, 295 explicit browser calls and 37 indirect or unknown
 sites. Eight literal call sites now pass through `startFormReview`.
@@ -199,8 +199,8 @@ documented routes. The map locates remaining semantic review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `1f851756d4372d47e3758fae6b8f915fe3e3ec00199ee44958dc0ab6ef450ada` |
-| HTTP method ledger | `5219dd6fb0e629e747b9b7311fa27e9718ef39910bf54cbf612e4d843922699f` |
+| Structural map | `777e3a4de8ca4881b5ce54fa3fcf55a39d8bf1c6c162830923593cf9ca545589` |
+| HTTP method ledger | `c03f88e32feea1cb9f304ad15a029306d602bfeae9b686989818f35646663e9c` |
 
 ### Native form geometry, readback and frame contracts
 
@@ -2503,7 +2503,11 @@ Session recovery applies a response only after the owner supplies a
 Boolean active flag and the identifiers for its branch. An active form
 review needs its session and job. An active recapture needs the session
 holding its place. An incomplete reply keeps the current review binding
-and leaves the queue gated with a retry control.
+and leaves the queue gated with a retry control. An inactive response
+that carries pending work must identify its task and job. The inspection
+receipt also carries its queue origin. Pending navigation reserves the
+same review slot as inspection. If a resumed navigation fails, the
+client rechecks the owner before enabling the next queued role.
 [Session owner](../../apps/web_app/src/form_inspection_routes.rs) · [Session reply qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-the-session-check-before-opening-the-next-role)
 
 The structural map includes 276,561 physical lines, 12,677 spans and 909
