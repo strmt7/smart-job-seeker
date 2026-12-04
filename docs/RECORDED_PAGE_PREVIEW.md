@@ -48,6 +48,13 @@ visual check, it follows that PDF until you choose a different one. The
 rehearsal request keeps the selected rows in their original order.
 [Compiled picker check](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-candidate-pdfs-for-offline-rehearsal)
 
+If the local start reply is interrupted, the app repeats the request once
+with the same operation key and exact preparation inputs. The workspace
+returns the retained task ID for that admission. If a separate page task
+is already running, the app reports the conflict and shows the existing
+task so you can wait or stop it. A new preparation requires its own start.
+[Compiled admission recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-offline-rehearsal-admission)
+
 For each field, the driver checks the current document, frame lease and form
 schema, respects existing values and browser constraints, and uses the browser
 driver's typed commands. Exact visible DOM readback is required before and

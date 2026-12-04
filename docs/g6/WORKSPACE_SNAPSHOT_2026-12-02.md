@@ -1401,6 +1401,27 @@ external requests. Four local listeners closed. The optimized executable
 SHA-256 was `bfeef1c8fc3ccf38ca79b7264ea49dfdc8c400750208bbf74065ea93f936ec1c`.
 [Picker implementation](../../apps/web_app/web/source-copy.js) · [Browser controller regression](../../apps/web_app/tests/source-copy-ui.test.js)
 
+### Recovering an offline rehearsal admission
+
+The saved-page controller uses its existing durable operation key when a
+local start reply is interrupted. The retry repeats the job, source copy,
+candidate input choices and selected PDFs. A successful replay returns the
+original task. An explicit HTTP refusal remains visible. If a page task is
+already running, the controller follows that task and tells the initiating
+panel that its new preparation did not start.
+
+The compiled browser baseline stopped after one interrupted start. The
+candidate at 1,280 and 412 pixels repeated the exact request and collected
+its original task. A separate narrow view reported an already-running task
+and sent zero new admissions, then an explicit refusal in a fresh view
+produced one start. The browser used recorded local responses, made zero
+external requests and closed six listeners. A native route fixture reopened
+a workspace with one terminal receipt, replayed it twice and refused a
+changed candidate-input selection under the same key. One task row remained
+and both of its listeners closed. The optimized candidate executable
+SHA-256 was `86be4fda1c7b1a7cf85894a7ffe1e2b22641ab44473edf1727447ab01ccfb97a`.
+[Browser controller](../../apps/web_app/web/source-copy.js) · [Native admission binding](../../apps/web_app/src/job_capture.rs) · [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
+
 ### Saving a reviewed export with its current context
 
 At `d1910c48`, collection checks the saved job, qualifications, profile

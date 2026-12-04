@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "bbbb441e892591b19d7225c5dd5343d2aaccdb9f",
+    "code_checkpoint": "0243b35453e810d873ad737321dd46c5d71e67b5",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -24,13 +24,13 @@
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
     "rust_checkpoint": "bbbb441e892591b19d7225c5dd5343d2aaccdb9f",
     "linux_workspace": {"passed": 1576, "failed": 0, "ignored": 332, "sections": 43},
-    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "bbbb441e892591b19d7225c5dd5343d2aaccdb9f"},
+    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "0243b35453e810d873ad737321dd46c5d71e67b5"},
     "linux_python_tools": {"passed": 180, "failed": 0, "skipped": 20, "python": "3.13.18", "source": "4a3b187d71a6813b675e2abfa4043f90d2c1220b"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "bbbb441e892591b19d7225c5dd5343d2aaccdb9f", "passed": 358, "failed": 0,
+      "source": "0243b35453e810d873ad737321dd46c5d71e67b5", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "bfeef1c8fc3ccf38ca79b7264ea49dfdc8c400750208bbf74065ea93f936ec1c"
+      "executable_sha256": "86be4fda1c7b1a7cf85894a7ffe1e2b22641ab44473edf1727447ab01ccfb97a"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -502,6 +502,20 @@
         "source_sha256": "4344704d240c71d4705b4d4b9e4f1fd952308777d84b609982a6c1878c747484",
         "method_sha256": "3ebe3a903e0045ce217aa4353a7bf2f343cfc9382828ef653df5241a3e7a4a48"},
       "evidence": "docs/g1/BOARD_SALARY_2026-12-02.md#recovering-a-selected-posting-check--4-december-2026"
+    },
+    "offline_rehearsal_admission_recovery": {
+      "source": "0243b35453e810d873ad737321dd46c5d71e67b5", "focused_capture_tests_passed": 28,
+      "native_cold_replays": 2, "native_durable_task_rows": 1, "changed_input_replay_refused": true,
+      "native_closed_listeners": 2,
+      "browser": {"widths_px": [1280, 412], "same_request_reused": true, "explicit_refusal_preserved": true,
+        "concurrent_task_followed_without_new_admission": true, "recorded_task_responses": true,
+        "closed_listeners": 6, "external_requests": 0},
+      "layout_sha256": "e57bb5363a56fe7a093ca5944972ea41e4df3af307c35ade252aea2942fa8216",
+      "source_structure": {"first_party_files": 928, "lines": 284926, "functions": 13188,
+        "server_addresses": 245, "explicit_browser_calls": 305,
+        "source_sha256": "4ffa86d7eff16c32536ef97970a93d6843757bba4af37678508bca2f8069f7e6",
+        "method_sha256": "9008f66dc0f25fec825f9feb0ac8b19a16330f7ddbf4d5b98ae41f20b965945e"},
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-offline-rehearsal-admission"
     },
     "offline_rehearsal_pdf_picker": {
       "source": "bbbb441e892591b19d7225c5dd5343d2aaccdb9f", "fictional_library_pdfs": 5003,

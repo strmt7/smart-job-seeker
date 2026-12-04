@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU development checkpoint extends through `bbbb441e`. The
+`acc24cee`. The CPU development checkpoint extends through `0243b354`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/bbbb441e892591b19d7225c5dd5343d2aaccdb9f) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/0243b35453e810d873ad737321dd46c5d71e67b5) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `bbbb441e` covers 284,869 physical lines across
-928 first-party source, test and configuration files. It maps 13,182
+The December source map for `0243b354` covers 284,926 physical lines across
+928 first-party source, test and configuration files. It maps 13,188
 function and callback spans. The route inventory includes 245 server
 addresses and 305 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -33,7 +33,7 @@ a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
 The latest CPU checkpoint passed 1,576 Rust workspace tests. The compiled
-layout run at `bbbb441e` passed all 358 layout and zoom checks and all three
+layout run at `0243b354` passed all 358 layout and zoom checks and all three
 keyboard dividers. The app exited cleanly. The JavaScript suite passed 227
 cases and the Python 3.13 tools passed 180. The local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
@@ -583,6 +583,12 @@ packet and the number of incorrect ready states are meaningful comparisons.
     document IDs and roles in the preparation request, with no external
     requests. Verify the retained preview inventory on the installed app.
     [Offline rehearsal picker evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-candidate-pdfs-for-offline-rehearsal)
+16. Interrupt the initial local offline rehearsal response. Verify that
+    the retry binds the original source copy, candidate inputs and operation
+    key. Keep a concurrent task separate from the requested preparation.
+    The compiled browser passed both widths. The native route reopened a
+    retained task without adding a second row and refused changed inputs.
+    [Preparation admission recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-offline-rehearsal-admission)
 
 [Native document journey](../tools/qualify_document_journey.py) · [Email verifier](../tools/qualification_email.py) · [Experience storage](../crates/waypoint_workspace/src/form_experience.rs) · [Compiled recovery qualification](../tools/qualify_workspace_backup.py)
 
