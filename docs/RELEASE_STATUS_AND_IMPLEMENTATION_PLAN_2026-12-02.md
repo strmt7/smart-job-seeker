@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `a981ca30`. The
+`acc24cee`. The CPU application checkpoint extends through `afba2689`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a981ca30e3fd439fcd9c797cdbb8191c0c56aa46) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/afba2689cabcd980692216f2a5ca1413e6e36ba4) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `a981ca30` covers 283,093 physical lines across
-925 first-party source, test and configuration files. It maps 13,096
+The December source map for `afba2689` covers 283,234 physical lines across
+925 first-party source, test and configuration files. It maps 13,099
 function and callback spans. The route inventory includes 244 server
 addresses and 305 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -32,16 +32,16 @@ arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
-The latest CPU checkpoint passed 1,572 Rust workspace tests and all 358
-compiled layout and zoom checks. The app exited cleanly and all three
-keyboard dividers passed. The JavaScript suite passed 227 cases and the
-Python 3.13 tools passed 175. The current local Chromium suite passed 143 cases
+The latest CPU checkpoint passed 1,573 Rust workspace tests. The compiled
+layout run at `a981ca30` passed all 358 layout and zoom checks and all three
+keyboard dividers. The app exited cleanly. The JavaScript suite passed 227
+cases and the Python 3.13 tools passed 175. The local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
 the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
-project documents and 1,883 internal links. The historical review now points
+project documents and 1,886 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
@@ -1184,6 +1184,7 @@ behavior before model execution resumes.
 | --- | --- | --- |
 | Phrase planning | 800 requested output tokens | Preserved identifiers, reviewed qualifications, freshness binding and resulting ordered queries |
 | Advisory answer | 900 for initial or style generation, 700 for evidence review, 500 for omission review | Exact question and limits, supported facts, evidence findings and user review |
+| Offline form qualifications | In the repeated-claim fixture, nine requests fell to five. Prompt text fell from 12,285 to 5,716 bytes. | Re-resolve every cited record, preserve quantity and question checks, and compare complete native review outcomes on repeated and unique claims. |
 | Fit assessment | 256 for fact selection and 1,600 for the main fit request, plus conditional verification passes | Same criterion and evidence pairs, reconciled verdicts, captured coverage and stored review |
 | Visual document review | 4,096 for a structured image pass and 1,000 for a document content check | Exact PDF and page, rendered findings, linked candidate facts and independent page review |
 
@@ -1194,6 +1195,7 @@ Record native latency, decoder timing and accept or stop outcomes for each
 case. Apply the same independent quality thresholds to both variants before
 adopting a shorter context or reducing a completion budget.
 [Phrase planning](../apps/web_app/src/search_planner.rs) · [Advisory answer stages](../apps/web_app/src/answer_task.rs) · [Fit stages](../apps/web_app/src/fit_task.rs) · [Document visual review](../apps/web_app/src/document_visual.rs) · [Native completion bounds](../crates/waypoint_inference/src/llama_cpp.rs)
+[Repeated claim fixture and follow-up](g1/TOKEN_EFFICIENCY_2026-12-01.md#repeated-qualification-claims-in-offline-form-review)
 
 ## PC-return runbook
 

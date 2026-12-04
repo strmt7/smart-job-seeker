@@ -998,6 +998,15 @@ final request. The still-open semantic work includes the other dispatcher
 branches, remaining form-preview controls and embedded browser extraction.
 [Saved assessment evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-saved-assessment-context--3-december-2026) · [Form correction evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-replacement-approvals-current--3-december-2026)
 
+At `afba2689`, the offline qualification planner derives one text pool from
+the staged claims before drafting a field batch. The review resolves each
+cited text back to the full snapshot, then sends the question checker the
+cited content and its unique provenance kinds. The checked plan still
+returns every matched claim and revalidates the field and source snapshot
+before entry. The reviewed source owner has 719 physical lines at this
+revision with digest prefix `bdc7a9e26049`.
+[Repeated qualification fixture](../g1/TOKEN_EFFICIENCY_2026-12-01.md#repeated-qualification-claims-in-offline-form-review)
+
 ### Portable tracker and form review source pass
 
 The `81019f10` Git-object pass classified all 272,806 physical lines in

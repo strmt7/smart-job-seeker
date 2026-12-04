@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "a981ca30e3fd439fcd9c797cdbb8191c0c56aa46",
+    "code_checkpoint": "afba2689cabcd980692216f2a5ca1413e6e36ba4",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,8 +22,8 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "a981ca30e3fd439fcd9c797cdbb8191c0c56aa46",
-    "linux_workspace": {"passed": 1572, "failed": 0, "ignored": 332, "sections": 43},
+    "rust_checkpoint": "afba2689cabcd980692216f2a5ca1413e6e36ba4",
+    "linux_workspace": {"passed": 1573, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "a981ca30e3fd439fcd9c797cdbb8191c0c56aa46"},
     "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "python": "3.13.18", "source": "a7374cc16be37233f5029f05180373fab816e701"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -401,6 +401,18 @@
         "source_sha256": "67b15b77896fc3bb6bc73367b7aa44648802f3a8ba9fecab1a57b2a0965c9554",
         "method_sha256": "923d57e37acf69e145cb826adadc1dfc83a932b673a121f8164855612e796d03"},
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-form-review-and-finding-a-saved-pdf"
+    },
+    "offline_qualification_model_input": {
+      "source": "afba2689cabcd980692216f2a5ca1413e6e36ba4", "reviewed_records": 22,
+      "distinct_model_fact_texts": 2, "linked_saved_claims": 21,
+      "recorded_response_fixture": {"baseline_requests": 9, "candidate_requests": 5,
+        "baseline_user_prompt_bytes": 12285, "candidate_user_prompt_bytes": 5716,
+        "four_field_batch_requests": 20, "four_field_batch_budget": 24, "resolved_fields": 4},
+      "source_structure": {"first_party_files": 925, "lines": 283234, "functions": 13099,
+        "server_addresses": 244, "explicit_browser_calls": 305,
+        "source_sha256": "4e9567189e19d1cf273e4a0e1364acc8cc1a2e2d5d069f8c3daeed9a62a62cdd",
+        "method_sha256": "6e584b0320236f59c99db0ab176b9bf846c0404a4492f8ddde2c9ac2463b1c10"},
+      "evidence": "docs/g1/TOKEN_EFFICIENCY_2026-12-01.md#repeated-qualification-claims-in-offline-form-review"
     },
     "conversion_receipt_history": {
       "source": "f39e99395c353c4b49718f2e5ec766715440a08a", "recent_receipt_limit": 8,

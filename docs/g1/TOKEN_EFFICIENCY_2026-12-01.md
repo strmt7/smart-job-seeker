@@ -57,3 +57,28 @@ and exact terminal outcomes. Verify that fit and writing retain supported
 claims, search retains privacy and usable query coverage, and form and research
 retain required observations and citations. Accept savings only after the
 original held-out success and manual-stop requirements pass.
+
+## Repeated qualification claims in offline form review
+
+At `afba2689`, the offline form planner offers each exact qualification
+text once, in its first saved position. Before accepting a draft, it
+resolves each cited text to every matching reviewed source record. The
+independent question check receives the cited texts, source kinds, and
+typed quantity proof when relevant. The accepted plan keeps each source
+ID, digest and profile revision, which are checked again before entry.
+
+The paired CPU fixture had 22 reviewed records and two distinct texts. It
+returned fixed drafting and review responses for both builds. The candidate
+resolved the supported answer to all 21 source IDs for the cited text.
+
+| Measured fixture | Previous code | Candidate |
+| --- | ---: | ---: |
+| Requests for one reviewed answer | 9 | 5 |
+| Total user prompt bytes for those requests | 12,285 | 5,716 |
+| Independent question check prompt bytes | 4,785 | 1,346 |
+
+The four-field candidate batch resolved every answer using 20 of the
+available 24 calls. The fixture supplied recorded responses. Run the same
+case with the pinned native model to measure rendered prompt tokens, retries
+and correct final reviews. Record cold and warm runs independently.
+[Offline qualification owner and fixture](../../apps/web_app/src/rehearsal_facts.rs) · [Native runtime counters](https://github.com/ggml-org/llama.cpp/tree/master/tools/server)
