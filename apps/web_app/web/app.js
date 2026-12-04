@@ -666,7 +666,9 @@ function matchDetails(row,fitBadge){
    const result = await api('/api/listing-salary-evidence', listingEvidenceRequest(row.job));
    salary.replaceChildren();
    const hasBoardPay = showBoardSalary(salary, result.board_salary, result.board_compensation);
-   if (result.salary_evidence != null) showCapturedSalary(salary, result);
+   if (result.listing_capture_status === 'unreadable') {
+    salary.append(element('p', 'The saved listing capture could not be read. Check the original listing before using its dates or contact details.', 'review-label'));
+   } else if (result.salary_evidence != null) showCapturedSalary(salary, result);
    else if (!hasBoardPay && !result.greenhouse_pay_supported) salary.append(element('p', 'No structured salary evidence is available in the saved capture.', 'footnote'));
    if (result.greenhouse_pay_supported) showGreenhousePay(salary, result.greenhouse_pay, row.job, loadSalary);
    showListingDateEvidence(salary, result);

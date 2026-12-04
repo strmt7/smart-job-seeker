@@ -1,10 +1,10 @@
-use crate::{candidate_selection, candidate_task, manual_job};
+use crate::{candidate_selection, candidate_task, manual_job, request_error::RequestError};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::cmp::Reverse;
 use waypoint_domain::{JobIdentityId, Sha256Digest};
-use waypoint_store::StoredJob;
-use waypoint_workspace::Workspace;
+use waypoint_store::{StoreError, StoredJob};
+use waypoint_workspace::{Workspace, WorkspaceError};
 
 #[derive(Deserialize)]
 struct DisplayedListing<'a> {
@@ -25,10 +25,13 @@ impl DisplayedListing<'_> {
     }
 }
 
-pub(crate) fn read(
-    workspace: &Workspace,
-    body: &Value,
-) -> Result<Value, crate::request_error::RequestError> {
+/// Reads the selected listing and its evidence from one workspace snapshot.
+/// `body` identifies the saved job and can bind the fields displayed to the user.
+/// The result identifies an unreadable capture while retaining independent pay evidence.
+///
+/// # Errors
+/// Returns a request error for a changed listing, invalid selection or workspace failure.
+pub(crate) fn read(workspace: &Workspace, body: &Value) -> Result<Value, RequestError> {
     workspace.read_snapshot(|ws| {
         let job = selected(ws, body, false)?;
         let description = ws.job_description(&job.id)?;
@@ -40,7 +43,7 @@ pub(crate) fn selected(
     workspace: &Workspace,
     body: &Value,
     require_displayed: bool,
-) -> Result<StoredJob, crate::request_error::RequestError> {
+) -> Result<StoredJob, RequestError> {
     let id = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
         .map_err(|e| e.to_string())?;
     let displayed = body
@@ -53,7 +56,7 @@ pub(crate) fn selected(
     }
     let job = workspace.job(&id)?.ok_or("Job not found")?;
     if displayed.as_ref().is_some_and(|view| !view.matches(&job)) {
-        return Err(crate::request_error::RequestError::ListingChanged);
+        return Err(RequestError::ListingChanged);
     }
     Ok(job)
 }
@@ -62,8 +65,10 @@ pub(crate) fn load(
     workspace: &Workspace,
     job: &StoredJob,
     description: Option<&str>,
-) -> Result<Value, crate::request_error::RequestError> {
-    let mut result = project(&load_captures(workspace, job)?, job, description)?;
+) -> Result<Value, RequestError> {
+    let mut result = load_captures(workspace, job)?
+        .and_then(|captures| project(&captures, job, description).ok())
+        .unwrap_or_else(|| json!({"listing_capture_status":"unreadable"}));
     result["board_salary"] = json!(workspace.published_salary(&job.id)?);
     if job.source == "ashby" {
         result["board_compensation"] = json!(workspace.published_compensation(&job.id)?);
@@ -75,20 +80,32 @@ pub(crate) fn load(
     Ok(result)
 }
 
-fn load_captures(workspace: &Workspace, job: &StoredJob) -> Result<Vec<Value>, String> {
+/// Returns `None` if the capture evidence for `job` contains an unreadable record.
+/// An empty vector means no capture is saved. Workspace read failures propagate.
+fn load_captures(
+    workspace: &Workspace,
+    job: &StoredJob,
+) -> Result<Option<Vec<Value>>, RequestError> {
     let mut captures = Vec::with_capacity(3);
+    let mut readable = true;
     for metadata in [
         workspace.job_source_only(&job.id),
         workspace.job_capture_metadata(&job.id),
         workspace.job_capture_followup_metadata(&job.id),
     ] {
-        if let Some(bytes) = metadata.map_err(|error| error.to_string())? {
-            let capture: Value =
-                serde_json::from_slice(&bytes).map_err(|_| "Saved listing metadata is invalid")?;
-            captures.push(capture);
+        match metadata {
+            Ok(None) => {}
+            Ok(Some(bytes)) => match serde_json::from_slice::<Value>(&bytes) {
+                Ok(capture) if capture.is_object() => captures.push(capture),
+                _ => readable = false,
+            },
+            Err(WorkspaceError::Store(
+                StoreError::ToSqlConversionFailure(_) | StoreError::InvalidColumnType(..),
+            )) => readable = false,
+            Err(error) => return Err(error.into()),
         }
     }
-    Ok(captures)
+    Ok(readable.then_some(captures))
 }
 
 fn captured_at(capture: &Value) -> Option<i64> {
@@ -158,7 +175,8 @@ pub(crate) fn load_contacts(
     job: &StoredJob,
     description: Option<&str>,
 ) -> Result<(Option<Value>, Option<Sha256Digest>), String> {
-    let captures = load_captures(workspace, job)?;
+    let captures =
+        load_captures(workspace, job)?.ok_or("The saved listing capture could not be read")?;
     let current_url = job.canonical_url.as_deref();
     let page = newest_current_capture(&captures, current_url, |_| true).map(|(_, page)| page);
     let posting = newest_current_capture(&captures, current_url, is_structured)
@@ -344,6 +362,56 @@ mod tests {
             assert!(response.get("board_salary").is_none());
         }
         assert!(read(&ws, &json!({"id":job.id,"expected_listing":false})).is_err());
+    }
+
+    #[test]
+    fn unreadable_capture_keeps_exact_publisher_pay_but_holds_capture_based_review() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open(directory.path()).unwrap();
+        let mut job = saved_job();
+        job.source = "greenhouse".into();
+        job.canonical_url = Some("https://boards.greenhouse.io/fixture/jobs/203".into());
+        ws.import_job(job.clone()).unwrap();
+        let check = ws
+            .begin_greenhouse_pay(job.clone(), "checked".into())
+            .unwrap()
+            .unwrap();
+        let pay = check.parse(br#"{"id":203,"title":"Fictional Engineer","company_name":"Example","absolute_url":"https://boards.greenhouse.io/fixture/jobs/203","pay_input_ranges":[{"title":"On Target Earnings","currency_type":"USD","min_cents":900719925474099301}]}"#).unwrap();
+        assert!(ws.record_greenhouse_pay(&check, 100, &pay).unwrap());
+        let request = json!({"id":job.id,"expected_listing":{"title":job.title,"employer":job.employer,
+            "source":job.source,"canonical_url":job.canonical_url,"content_hash":job.content_hash}});
+        let healthy = read(&ws, &request).unwrap();
+        assert_eq!(
+            healthy["greenhouse_pay"]["pay"]["ranges"][0]["minimum_cents"],
+            "900719925474099301"
+        );
+        assert!(healthy.get("listing_capture_status").is_none());
+
+        #[cfg(windows)]
+        assert!(ws
+            .save_job_source_only(&job.id, b"Unreadable capture fixture")
+            .unwrap());
+        #[cfg(not(windows))]
+        rusqlite::Connection::open(ws.db_path.as_ref().unwrap())
+            .unwrap()
+            .execute(
+                "INSERT INTO job_capture_followup_metadata(job_id,sealed_metadata) VALUES(?1,?2)",
+                rusqlite::params![job.id.as_str(), b"Unreadable capture fixture".as_slice()],
+            )
+            .unwrap();
+
+        let partial = read(&ws, &request).unwrap();
+        assert_eq!(partial["listing_capture_status"], "unreadable");
+        assert_eq!(partial["greenhouse_pay"], healthy["greenhouse_pay"]);
+        assert!(partial.get("email_links").is_none());
+        assert!(partial.get("posting_date_evidence").is_none());
+        assert!(load_contacts(&ws, &job, None).is_err());
+        let mut changed = request;
+        changed["expected_listing"]["title"] = "Changed title".into();
+        assert!(matches!(
+            read(&ws, &changed),
+            Err(RequestError::ListingChanged)
+        ));
     }
 
     fn observed(time: i64, url: &str, declared: &str, requisition: &str, salary: i64) -> Value {
