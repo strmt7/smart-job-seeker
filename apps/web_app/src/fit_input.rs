@@ -161,24 +161,36 @@ pub(crate) struct FitListingFields {
 pub(crate) struct FitListingRead {
     job: waypoint_store::StoredJob,
     description: String,
+    remote: Option<bool>,
+    header_omitted: bool,
     pub(crate) excerpt: String,
     pub(crate) used_chars: usize,
     total_chars: usize,
 }
 
-// Serde emits these fields in declaration order. Keep the v77 digest's
-// existing alphabetical key order, including the nested role object.
+// Serde emits these fields in declaration order. Preserve the v77 key order
+// when the complete header is already present in the excerpt.
 #[derive(serde::Serialize)]
 struct FitDigestInputs<'a> {
     active_facts_digest: &'a str,
     facts: &'a [String],
     full_description: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    full_header: Option<FitDigestHeader<'a>>,
     full_instructions: &'a str,
     instructions: &'a str,
     listing: &'a str,
     pool: &'a [String],
     role: FitDigestRole<'a>,
     scoring_version: &'static str,
+}
+
+#[derive(serde::Serialize)]
+struct FitDigestHeader<'a> {
+    employer: &'a str,
+    location: &'a str,
+    remote: Option<bool>,
+    title: &'a str,
 }
 
 #[derive(serde::Serialize)]
@@ -227,10 +239,17 @@ impl FitListingRead {
         } = fields;
         let full = fit_listing_text(&job, &description, remote);
         let total_chars = full.chars().count();
+        let header_omitted = total_chars > FIT_LISTING_LIMIT
+            && full[..full.len() - description.len()]
+                .chars()
+                .nth(FIT_LISTING_EDGE)
+                .is_some();
         let (excerpt, used_chars) = fit_listing_excerpt_counted(&full, total_chars);
         Self {
             job,
             description,
+            remote,
+            header_omitted,
             excerpt,
             used_chars,
             total_chars,
@@ -256,9 +275,10 @@ impl FitListingRead {
         })
     }
 
-    /// Returns the selected qualification pool and v77 digest for this listing.
+    /// Returns the selected qualification pool and freshness digest for this listing.
     /// The digest binds the reviewed `facts`, active `facts_digest`, bounded
     /// `instructions` and their complete source in `full_instructions`.
+    /// When sampling omits part of the role header, also binds its exact fields.
     /// Returns an error if the digest inputs cannot be serialized.
     pub(crate) fn digest(
         &self,
@@ -272,6 +292,12 @@ impl FitListingRead {
             active_facts_digest: facts_digest,
             facts,
             full_description: &self.description,
+            full_header: self.header_omitted.then_some(FitDigestHeader {
+                employer: &self.job.employer,
+                location: &self.job.location,
+                remote: self.remote,
+                title: &self.job.title,
+            }),
             full_instructions,
             instructions,
             listing: &self.excerpt,
@@ -281,7 +307,11 @@ impl FitListingRead {
                 source: &self.job.source,
                 url: self.job.canonical_url.as_deref(),
             },
-            scoring_version: "criteria-v2-semantic-pool-v77",
+            scoring_version: if self.header_omitted {
+                "criteria-v2-semantic-pool-v78"
+            } else {
+                "criteria-v2-semantic-pool-v77"
+            },
         };
         let bytes = serde_json::to_string(&inputs).map_err(|error| error.to_string())?;
         Ok((pool, Sha256Digest::of(&bytes).as_str().to_owned()))
@@ -390,6 +420,8 @@ pub(crate) fn fit_candidate_context(ws: &Workspace) -> Result<(Vec<String>, Stri
     Ok((facts, instructions))
 }
 
+const FIT_LISTING_LIMIT: usize = 8000;
+const FIT_LISTING_EDGE: usize = 1600;
 pub(crate) const FIT_LISTING_GAP: &str = "\n[Listing text omitted; inspect the full original.]\n";
 
 /// Sample four evenly spaced passages without presenting gaps as source text.
@@ -400,25 +432,24 @@ pub(crate) fn fit_listing_excerpt(full: &str) -> (String, usize) {
 /// Samples the complete text using its already measured character `total`.
 /// Returns the excerpt and the number of source characters it contains.
 fn fit_listing_excerpt_counted(full: &str, total: usize) -> (String, usize) {
-    const LIMIT: usize = 8000;
-    const EDGE: usize = 1600;
     const GAP: &str = FIT_LISTING_GAP;
-    if total <= LIMIT {
+    if total <= FIT_LISTING_LIMIT {
         return (full.to_owned(), total);
     }
-    let middle_budget = LIMIT - 2 * EDGE - 3 * GAP.chars().count();
+    let edge = FIT_LISTING_EDGE;
+    let middle_budget = FIT_LISTING_LIMIT - 2 * edge - 3 * GAP.chars().count();
     let first_middle = middle_budget / 2;
     let second_middle = middle_budget - first_middle;
-    let used = 2 * EDGE + middle_budget;
+    let used = 2 * edge + middle_budget;
     let omitted = total - used;
     let gap = omitted / 3;
-    let first_start = EDGE + gap;
+    let first_start = edge + gap;
     let second_start = first_start + first_middle + gap;
     let mut ranges = [
-        (0, EDGE),
+        (0, edge),
         (first_start, first_start + first_middle),
         (second_start, second_start + second_middle),
-        (total - EDGE, total),
+        (total - edge, total),
     ];
     if total != full.len() {
         // The ranges are disjoint and ordered. Convert character positions
@@ -547,4 +578,138 @@ pub(crate) fn select_fit_facts(facts: &[String], listing: &str) -> Vec<String> {
         .into_iter()
         .map(|(_, index)| facts[index].clone())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use waypoint_domain::ApplicationState;
+    use waypoint_store::StoredJob;
+
+    fn saved_role() -> StoredJob {
+        StoredJob {
+            id: JobIdentityId::new("fictional-provider-role").unwrap(),
+            title: "Calibration engineer".into(),
+            employer: "Fictional employer".into(),
+            location: "Europe".into(),
+            state: ApplicationState::Discovered,
+            canonical_url: Some("https://jobicy.com/jobs/42-calibration".into()),
+            content_hash: None,
+            first_seen: None,
+            last_seen: None,
+            remote: true,
+            source: "jobicy".into(),
+            requisition_id: Some("42".into()),
+            posted_at: None,
+        }
+    }
+
+    fn legacy_digest(listing: &FitListingRead) -> String {
+        Sha256Digest::of(&json!({
+            "active_facts_digest":"facts", "facts":[], "full_description":listing.description,
+            "full_instructions":"", "instructions":"", "listing":listing.excerpt, "pool":[],
+            "role":{"requisition":listing.job.requisition_id,"source":listing.job.source,"url":listing.job.canonical_url},
+            "scoring_version":"criteria-v2-semantic-pool-v77"
+        }).to_string()).as_str().to_owned()
+    }
+
+    #[test]
+    fn assessment_binds_listing_header_fields_outside_the_model_excerpt() {
+        let job = saved_role();
+        let description = "d".repeat(48_000);
+        let read = |job, remote| {
+            FitListingRead::from_saved(FitListingFields {
+                job,
+                remote,
+                description: description.clone(),
+            })
+        };
+        let digest = |listing: &FitListingRead| listing.digest(&[], "", "", "facts").unwrap().1;
+
+        for field in ["title", "employer", "location"] {
+            let with_field = |letter| {
+                let mut posting = job.clone();
+                let text = format!("{}{letter}{}", "a".repeat(1_750), "b".repeat(1_450));
+                match field {
+                    "title" => posting.title = text,
+                    "employer" => posting.employer = text,
+                    "location" => posting.location = text,
+                    _ => unreachable!(),
+                }
+                read(posting, Some(true))
+            };
+            let original = with_field('c');
+            let changed = with_field('d');
+            assert_eq!(original.excerpt, changed.excerpt, "{field}");
+            assert_ne!(
+                original.verification_text(),
+                changed.verification_text(),
+                "{field}"
+            );
+            assert_ne!(digest(&original), digest(&changed), "{field}");
+            assert_ne!(digest(&original), legacy_digest(&original), "{field}");
+        }
+
+        let mut long_title = job;
+        long_title.title = "a".repeat(3_200);
+        let original = read(long_title.clone(), Some(true));
+        let changed = read(long_title, Some(false));
+        assert_eq!(original.excerpt, changed.excerpt, "remote status");
+        assert_ne!(digest(&original), digest(&changed), "remote status");
+    }
+
+    #[test]
+    fn assessment_keeps_the_legacy_digest_when_the_complete_header_is_sampled() {
+        let remote = Some(true);
+        let mut job = saved_role();
+        job.title.clear();
+        let labels_and_fields = fit_listing_text(&job, "", remote).chars().count();
+        let complete_header = "λ".repeat(FIT_LISTING_EDGE - labels_and_fields);
+        for (title, description) in [
+            (complete_header, "d".repeat(48_000)),
+            ("a".repeat(3_200), "Fictional provider description".into()),
+        ] {
+            job.title = title;
+            let listing = FitListingRead::from_saved(FitListingFields {
+                job: job.clone(),
+                description,
+                remote,
+            });
+            assert_eq!(
+                listing.digest(&[], "", "", "facts").unwrap().1,
+                legacy_digest(&listing)
+            );
+        }
+    }
+
+    #[cfg(all(windows, feature = "sqlcipher"))]
+    #[test]
+    fn saved_assessment_becomes_stale_after_an_omitted_title_edit() {
+        let target = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+        let folder = tempfile::tempdir_in(target).unwrap();
+        let mut ws = Workspace::open_encrypted(folder.path()).unwrap();
+        let mut job = saved_role();
+        job.title = "a".repeat(3_200);
+        let id = job.id.clone();
+        ws.import_manual_job(job.clone(), Some(&"d".repeat(48_000)))
+            .unwrap();
+        let original = fit_assessment_inputs(&ws, &id).unwrap();
+        let saved = json!({"job_id":id,"input_digest":original.digest,
+            "assessment":{"score":75},"model":"fixture"})
+        .to_string();
+        ws.save_fit_assessment(&id, saved.as_bytes()).unwrap();
+        let revision = ws.fit_assessment_revision().unwrap();
+        assert_eq!(crate::read_fit(&ws, &id).unwrap()["status"], "current");
+
+        job.title.replace_range(1_750..1_751, "b");
+        ws.import_job(job).unwrap();
+        let refreshed = fit_assessment_inputs(&ws, &id).unwrap();
+        assert_eq!(original.listing.excerpt, refreshed.listing.excerpt);
+        assert_eq!(crate::read_fit(&ws, &id).unwrap()["status"], "stale");
+        assert_eq!(
+            ws.fit_assessment(&id).unwrap().as_deref(),
+            Some(saved.as_bytes())
+        );
+        assert_eq!(ws.fit_assessment_revision().unwrap(), revision);
+    }
 }
