@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "34c78922c32cd63dc59e90fc8ab4a41b797fdb2f",
+    "code_checkpoint": "007e45749ca6984ebf36dc52116f20d649bbc5c1",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,15 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "34c78922c32cd63dc59e90fc8ab4a41b797fdb2f",
+    "rust_checkpoint": "007e45749ca6984ebf36dc52116f20d649bbc5c1",
     "linux_workspace": {"passed": 1564, "failed": 0, "ignored": 332, "sections": 43},
-    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 222, "source": "34c78922c32cd63dc59e90fc8ab4a41b797fdb2f"},
+    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 226, "source": "007e45749ca6984ebf36dc52116f20d649bbc5c1"},
     "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "8de8b57239c5395ea3a465d1b0eb3bc31e41be98"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "34c78922c32cd63dc59e90fc8ab4a41b797fdb2f", "passed": 358, "failed": 0,
+      "source": "007e45749ca6984ebf36dc52116f20d649bbc5c1", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "9a7b1d7e14c1a674014cda18e6ef9abf0ca56ec6d94520268c130811696560b3"
+      "executable_sha256": "908c84bbec864b81245fdbb8f11f2bf177d9413d1d7637b61cbb239157678a98"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -186,6 +186,20 @@
       "external_requests": 0,
       "real_inspection_starts": 0,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#completing-selected-listing-inspections-from-ranked-pages"
+    },
+    "listing_inspection_dashboard_refresh": {
+      "source": "007e45749ca6984ebf36dc52116f20d649bbc5c1", "browser_jobs": 90000,
+      "widths": [1280, 412], "inspections_per_view": 4, "application_checks_per_view": 3,
+      "jobs_saved_per_view": 3, "dashboard_reads_before": 7, "dashboard_reads_after": 1,
+      "dashboard_body_bytes_before": 14951209, "dashboard_body_bytes_after": [2135975, 2135977],
+      "classification_and_application_responses_are_fixtures": true, "closed_listeners": 4,
+      "executable_sha256": "908c84bbec864b81245fdbb8f11f2bf177d9413d1d7637b61cbb239157678a98",
+      "layout_sha256": "bc550698e36eb1b21acefaa07bbf1b2d3326088aaf0c95554d629cb6a7d9e55d",
+      "source_structure": {"first_party_files": 924, "lines": 281359, "functions": 12975,
+        "server_addresses": 244, "explicit_browser_calls": 304,
+        "source_sha256": "1c51f3da9b144cd607720eb5f8c56b7c2d9409065f46526232ea48d6070fdb03",
+        "method_sha256": "fcccd1383a452e966fa83cebea3a355ab929abac84ff45f3ebf2f165fc855b44"},
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#refreshing-saved-jobs-after-an-inspection-batch"
     },
     "ranked_listing_inspection_open_actions": {
       "source": "ebc8cc795c7f1a0c0af8465d68987b3d70c571c6", "widths": [1280,412],
@@ -431,7 +445,7 @@
       "extraction_modes": ["normal", "layout"], "preview_pages_per_branch": 1,
       "preview_png_sha256": "0aae7f5b93da33c21a266add5de14f94541acae365feeb0f2c142dd9f2d780b3",
       "converted_pdf_matched_after_restore": true, "powershell_syntax_verified": true,
-      "installed_windows_run": 47236760457, "installed_windows_status": "queued",
+      "installed_windows_run": 47236760457, "installed_windows_status": "in_progress",
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#checking-converted-pdfs-with-installed-tools"
     },
     "pdf_preview_replay": {

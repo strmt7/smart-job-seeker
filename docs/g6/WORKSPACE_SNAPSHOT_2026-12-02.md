@@ -489,8 +489,8 @@ Both paths extracted the expected text and returned the same preview PNG
 digest. The first reopened the converted PDF byte-for-byte. Four owned
 listeners closed. The Python suite passed 175 tests with 19 skipped, and
 the PowerShell qualifier parsed. The Windows package run at `862bcb2a`
-is queued with the installed-app check enabled.
-[Compiled recovery qualifier](../../tools/qualify_workspace_backup.py) · [Installed package check](../../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Queued Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47236760457)
+started with the installed-app check enabled.
+[Compiled recovery qualifier](../../tools/qualify_workspace_backup.py) · [Installed package check](../../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47236760457)
 
 ### Recovering a rendered PDF page after a lost response
 
@@ -2443,6 +2443,28 @@ collecting the same application check after an incomplete receipt. The
 optimized executable SHA-256 was
 `fc871fb16e5caddbc518cd0ad3fb4cb8679ecf8d74b2b100d48c98e91aed1f7b`.
 [Queue change](https://github.com/strmt7/smart-job-seeker/commit/5f2b52bc34e29ef7e86efc492e69f49e6154d3b4) · [Queue regression](../../apps/web_app/tests/web-candidate-queue-ui.test.js) · [Browser tab storage](https://html.spec.whatwg.org/multipage/webstorage.html#the-sessionstorage-getter)
+
+#### Refreshing saved jobs after an inspection batch
+
+At `007e4574`, the browser preserves each accepted listing and inspection
+checkpoint, then refreshes the full dashboard once at the end of the run
+if saved jobs or application-page evidence changed. Stops and recoverable
+pauses also refresh accepted saves. If every listing needs manual review
+and no saved evidence changes, the batch skips the refresh. A dashboard
+failure after completion preserves the exact saved-job open actions.
+
+Two compiled Linux executables started with 90,000 jobs. Fictional
+inspection responses accepted three saved listings and marked one result
+for manual review. Three fictional application-page checks used the exact
+saved IDs. At 1,280 and 412 pixels the candidate opened the expected saved
+role with one dashboard request after startup. The baseline made seven
+requests totaling 14,951,209 response-body bytes. The candidate read
+2,135,975 and 2,135,977 bytes at the respective widths. The workspace save
+and dashboard reads were real loopback operations. Four listeners closed,
+and the fixture made zero external requests. The focused queue checks also
+passed a 100-item batch, a stop, an interrupted status, all-manual outcomes
+and a failed final refresh.
+[Queue tests](../../apps/web_app/tests/web-candidate-queue-ui.test.js) · [Measuring request payloads](https://developer.chrome.com/docs/lighthouse/performance/total-byte-weight)
 
 #### Opening the job named by an inspection result
 

@@ -1544,6 +1544,20 @@ callback nodes across 924 first-party files. It retains 244 server
 addresses, 219 browser method and path pairs, and 304 explicit calls.
 [Refresh and selection check](../../apps/web_app/tests/state-refresh-order-ui.test.js) · [Compiled queue comparison](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#maintaining-selected-jobs-for-the-form-review-queue)
 
+### Inspection batch dashboard checkpoint
+
+At `007e4574`, the inspection loop commits its client checkpoints in the
+same order. The application's saved-job read follows the batch run, when
+there is new saved evidence or a new application-check result to show.
+Failure of the final dashboard read leaves completed job actions available.
+The compiled comparison exercises the real dashboard and saves behind
+fictional listing and application-check responses.
+
+The source map contains 281,359 physical lines and 12,975 function or
+callback nodes across 924 first-party files. The method map retains 244
+server addresses, 219 browser method and path pairs and 304 explicit calls.
+[Queue tests](../../apps/web_app/tests/web-candidate-queue-ui.test.js) · [Paired compiled evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#refreshing-saved-jobs-after-an-inspection-batch)
+
 ### Form inspection and field projection
 
 At `7d3da01c`, the DevTools inspector delegates schema projection once it

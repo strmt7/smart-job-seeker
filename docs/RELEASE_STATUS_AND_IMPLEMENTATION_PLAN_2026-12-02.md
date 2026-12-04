@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `34c78922`. The
+`acc24cee`. The CPU application checkpoint extends through `007e4574`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/34c78922c32cd63dc59e90fc8ab4a41b797fdb2f) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/007e45749ca6984ebf36dc52116f20d649bbc5c1) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `34c78922` covers 281,308 physical lines across
-924 first-party source, test and configuration files. It maps 12,971
+The December source map for `007e4574` covers 281,359 physical lines across
+924 first-party source, test and configuration files. It maps 12,975
 function and callback spans. The route inventory includes 244 server
 addresses and 304 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -30,18 +30,18 @@ production form preview through fill and readback, and the browser's
 bounded section label collection. Continue with the remaining dispatcher
 arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#review-selection-checkpoint)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#inspection-batch-dashboard-checkpoint)
 
 The latest CPU checkpoint passed 1,564 Rust workspace tests and all 358
 compiled layout and zoom checks. The app exited cleanly and all three
-keyboard dividers passed. The JavaScript suite passed 222 cases and the
+keyboard dividers passed. The JavaScript suite passed 226 cases and the
 Python tools passed 175. The current local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
 the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
-project documents and 1,778 internal links. The historical review now points
+project documents and 1,783 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
@@ -574,7 +574,7 @@ child's exit before completing shutdown.
    Check those items in `restored.installed_cpu_tools.document` and compare
    `restored.binary_sha256` with the package manifest. Verify package repair
    and uninstall separately in the same receipt. The first expanded Windows
-   run is queued. In the next native candidate, also require
+   run is in progress. In the next native candidate, also require
    `preview_replayed`. Chromium at both widths recovered a dropped response
    by polling the original task, then rendered the next page on a new task.
    The regular and ranked lists enforce one saved-selection limit. Both browser widths
@@ -616,6 +616,14 @@ child's exit before completing shutdown.
    page latency at the beginning and end, generation build time, CPU and
    memory, and cleanup when a writer or reader is interrupted.
    [Snapshot isolation](https://www.sqlite.org/isolation.html) · [SQLite WAL checkpoints](https://www.sqlite.org/wal.html#ckpt) · [Stable pagination and tie-breaks](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/paginate-search-results)
+
+   Listing inspection refreshes the dashboard after accepting a batch's
+   outcomes. At 90,000 jobs, four fictional listing inspections and three
+   application-page checks caused one full read after startup at both
+   widths. The baseline made seven. Confirm the same saved-job actions and
+   pause behavior on the final installed candidate. Keep recovery on the
+   exact saved task and job when the ranked dashboard is unavailable.
+   [Inspection batch transfer evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#refreshing-saved-jobs-after-an-inspection-batch)
 
    Shortlist writes now preserve ordered selection IDs and check stage,
    archive and availability in each bounded transaction. The 51-job journey
