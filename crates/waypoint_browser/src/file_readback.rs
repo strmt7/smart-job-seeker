@@ -9,6 +9,9 @@ pub(super) struct FileExpectation {
 }
 
 impl FileExpectation {
+    /// Reads the browser name, byte length and digest of the local attachment at `path`.
+    /// An optional `pinned_hash` identifies the bytes selected for the rehearsal.
+    /// Rejects unreadable files, files over 10 MiB and inconsistent length or digest.
     pub(super) fn read(
         path: &std::path::Path,
         pinned_hash: Option<&str>,
@@ -34,14 +37,11 @@ impl FileExpectation {
         if !opened.is_file() || opened.len() != metadata.len() {
             return Err(DriverError("Attachment changed during verification".into()));
         }
-        let mut bytes = Vec::new();
-        file.take(cap + 1)
-            .read_to_end(&mut bytes)
+        let (sha256, size) = waypoint_domain::sha256_stream(file.take(cap + 1))
             .map_err(|e| DriverError(format!("Cannot read attachment: {e}")))?;
-        if bytes.len() as u64 != metadata.len() {
+        if size != metadata.len() {
             return Err(DriverError("Attachment changed during verification".into()));
         }
-        let sha256 = waypoint_domain::sha256_hex(&bytes);
         if pinned_hash.is_some_and(|hash| hash != sha256) {
             return Err(DriverError(
                 "Staged attachment differs from its verified inventory".into(),
@@ -49,10 +49,33 @@ impl FileExpectation {
         }
         Ok(Self {
             name: name.to_owned(),
-            size: metadata.len(),
+            size,
             sha256,
         })
     }
+}
+
+#[test]
+fn file_expectation_checks_digest_and_size() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("fictional.pdf");
+    let bytes = b"Fictional PDF";
+    std::fs::write(&path, bytes).unwrap();
+    let pinned = waypoint_domain::sha256_hex(bytes);
+    let expectation = FileExpectation::read(&path, Some(&pinned)).unwrap();
+    assert_eq!(expectation.name, "fictional.pdf");
+    assert_eq!(expectation.size, bytes.len() as u64);
+    assert_eq!(expectation.sha256, pinned);
+
+    std::fs::write(&path, b"FICTIONAL PDF").unwrap();
+    let error = FileExpectation::read(&path, Some(&pinned)).err().unwrap();
+    assert!(error.to_string().contains("verified inventory"));
+
+    let file = std::fs::File::create(&path).unwrap();
+    file.set_len(10 * 1024 * 1024 + 1).unwrap();
+    drop(file);
+    let error = FileExpectation::read(&path, None).err().unwrap();
+    assert!(error.to_string().contains("verifiable size"));
 }
 
 #[derive(serde::Deserialize)]
