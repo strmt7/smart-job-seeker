@@ -8,6 +8,7 @@ use waypoint_domain::JobIdentityId;
 use waypoint_workspace::Workspace;
 struct Task {
     id: String,
+    request_hash: Option<String>,
     job_id: String,
     kind: String,
     digest: String,
@@ -16,7 +17,13 @@ struct Task {
     result: Option<Result<(Vec<u8>, Value), String>>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
-static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
+struct CompletedExport {
+    id: String,
+    request_hash: Option<String>,
+    provenance_available: bool,
+    outcome: Value,
+}
+static COMPLETED: Mutex<Option<CompletedExport>> = Mutex::new(None);
 
 struct RecheckTask {
     id: String,
@@ -136,14 +143,64 @@ pub fn pending() -> Result<Option<(String, String)>, String> {
         .as_ref()
         .map(|task| (task.id.clone(), task.job_id.clone())))
 }
-pub fn start(
-    id: String,
-    job_id: String,
-    kind: String,
-    text: String,
-    digest: String,
-    draft_provenance: Option<Value>,
-) -> Result<(), String> {
+/// Recovers the provenance flag for a keyed export `id` and `request_hash`.
+/// A different input using the same ID is refused. No worker or write starts.
+pub(crate) fn admission(id: &str, request_hash: &str) -> Result<Option<bool>, String> {
+    let task = TASK.lock().map_err(|_| "Export state unavailable")?;
+    retained_admission(task.as_ref(), id, request_hash)
+}
+
+fn retained_admission(
+    task: Option<&Task>,
+    id: &str,
+    request_hash: &str,
+) -> Result<Option<bool>, String> {
+    let completed = COMPLETED.lock().map_err(|_| "Export state unavailable")?;
+    let binding = task
+        .filter(|task| task.id == id)
+        .map(|task| {
+            (
+                task.request_hash.as_deref(),
+                task.draft_provenance.is_some(),
+            )
+        })
+        .or_else(|| {
+            let completed = completed.as_ref().filter(|completed| completed.id == id)?;
+            Some((
+                completed.request_hash.as_deref(),
+                completed.provenance_available,
+            ))
+        });
+    match binding {
+        Some((Some(saved), provenance)) if saved == request_hash => Ok(Some(provenance)),
+        Some(_) => Err("This export request ID belongs to a different reviewed draft".into()),
+        None => Ok(None),
+    }
+}
+
+pub(crate) struct ExportRequest {
+    pub id: String,
+    pub request_hash: Option<String>,
+    pub job_id: String,
+    pub kind: String,
+    pub text: String,
+    pub digest: String,
+    pub draft_provenance: Option<Value>,
+}
+
+/// Starts a conversion for the reviewed `request` or reuses its keyed admission.
+/// Returns whether generation provenance was retained. While a different task
+/// owns the worker, a new conversion waits for explicit collection.
+pub(crate) fn start(request: ExportRequest) -> Result<bool, String> {
+    let ExportRequest {
+        id,
+        request_hash,
+        job_id,
+        kind,
+        text,
+        digest,
+        draft_provenance,
+    } = request;
     if !matches!(kind.as_str(), "cv" | "cover_letter") {
         return Err("Unknown document type".into());
     }
@@ -157,11 +214,18 @@ pub fn start(
         return Err("Letter contains unsupported control characters".into());
     }
     let mut task = TASK.lock().map_err(|_| "Export state unavailable")?;
+    if let Some(request_hash) = request_hash.as_deref() {
+        if let Some(provenance) = retained_admission(task.as_ref(), &id, request_hash)? {
+            return Ok(provenance);
+        }
+    }
     if task.is_some() {
         return Err("An export is running or awaiting its result".into());
     }
+    let provenance_available = draft_provenance.is_some();
     *task = Some(Task {
         id: id.clone(),
+        request_hash,
         job_id,
         kind: kind.clone(),
         digest,
@@ -186,7 +250,7 @@ pub fn start(
             }
         }
     });
-    Ok(())
+    Ok(provenance_available)
 }
 struct PublishedExport {
     document_id: String,
@@ -254,8 +318,8 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
             .lock()
             .map_err(|_| "Export state unavailable")?
             .as_ref()
-            .filter(|(task_id, _)| task_id == id)
-            .map(|(_, result)| result.clone())
+            .filter(|completed| completed.id == id)
+            .map(|completed| completed.outcome.clone())
             .ok_or("Letter export not found".into());
     };
     let Some(result) = task.result.take() else {
@@ -297,8 +361,12 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
             }
         },
     };
-    *COMPLETED.lock().map_err(|_| "Export state unavailable")? =
-        Some((id.to_owned(), output.clone()));
+    *COMPLETED.lock().map_err(|_| "Export state unavailable")? = Some(CompletedExport {
+        id: id.to_owned(),
+        request_hash: task.request_hash.take(),
+        provenance_available: task.draft_provenance.is_some(),
+        outcome: output.clone(),
+    });
     *tasks = None;
     Ok(output)
 }
@@ -493,6 +561,7 @@ mod tests {
         let _guard = TASK_TEST_LOCK.lock().unwrap();
         *super::TASK.lock().unwrap() = Some(super::Task {
             id: "first".into(),
+            request_hash: None,
             job_id: "fictional".into(),
             kind: "cv".into(),
             digest: "fixture".into(),
@@ -500,14 +569,15 @@ mod tests {
             draft_provenance: None,
             result: Some(Err("Fictional conversion error".into())),
         });
-        let error = super::start(
-            "second".into(),
-            "fictional".into(),
-            "cv".into(),
-            "Fictional text".into(),
-            "fixture".into(),
-            None,
-        )
+        let error = super::start(super::ExportRequest {
+            id: "second".into(),
+            request_hash: None,
+            job_id: "fictional".into(),
+            kind: "cv".into(),
+            text: "Fictional text".into(),
+            digest: "fixture".into(),
+            draft_provenance: None,
+        })
         .unwrap_err();
         assert!(error.contains("awaiting its result"));
         assert_eq!(
@@ -547,6 +617,7 @@ mod tests {
         let digest = crate::draft_context_digest(&ws, &job_id, "cv").unwrap();
         *super::TASK.lock().unwrap() = Some(super::Task {
             id: "stale".into(),
+            request_hash: None,
             job_id: "fictional".into(),
             kind: "cv".into(),
             digest,
@@ -586,6 +657,7 @@ mod tests {
         let digest = crate::draft_context_digest(&ws, &job, "cv").unwrap();
         *super::TASK.lock().unwrap() = Some(super::Task {
             id: "template-export".into(),
+            request_hash: None,
             job_id: job.as_str().into(),
             kind: "cv".into(),
             digest,
@@ -635,8 +707,16 @@ mod tests {
         })
         .unwrap();
         let digest = crate::draft_context_digest(&ws, &id, "cv").unwrap();
+        let body = json!({"id":id.as_str(),"kind":"cv","text":"Fictional text",
+            "context_digest":digest,"reviewed":true,"request_id":"abababababababababababababababab"});
+        let task_id = "reviewed-abababababababababababababababab";
+        let request_hash = waypoint_domain::sha256_hex(
+            &serde_json::to_vec(&(id.as_str(), "cv", "Fictional text", &digest, None::<&str>))
+                .unwrap(),
+        );
         *super::TASK.lock().unwrap() = Some(super::Task {
-            id: "replay".into(),
+            id: task_id.into(),
+            request_hash: Some(request_hash),
             job_id: id.as_str().into(),
             kind: "cv".into(),
             digest,
@@ -647,15 +727,38 @@ mod tests {
                 json!({"status":"unavailable"}),
             ))),
         });
+        let start = || {
+            crate::letter_export_routes::reply(
+                &mut Vec::new(),
+                &ws,
+                "/api/letter/export-start",
+                &body,
+            )
+            .unwrap()
+        };
+        let collect = || super::poll(task_id, &ws);
+        let mut changed = body.clone();
+        changed["text"] = json!("A different reviewed draft");
+        assert!(crate::letter_export_routes::reply(
+            &mut Vec::new(),
+            &ws,
+            "/api/letter/export-start",
+            &changed
+        )
+        .unwrap()
+        .unwrap_err()
+        .to_string()
+        .contains("different reviewed draft"));
+        start().unwrap();
         let mut competing = rusqlite::Connection::open(ws.db_path.as_ref().unwrap()).unwrap();
         let reservation = competing
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .unwrap();
-        let error = super::poll("replay", &ws).unwrap_err();
+        let error = collect().unwrap_err();
         assert!(error.contains("retry the export status"), "{error}");
         assert_eq!(
             super::pending().unwrap(),
-            Some(("replay".into(), id.as_str().into()))
+            Some((task_id.into(), id.as_str().into()))
         );
         let count = reservation
             .query_row("SELECT COUNT(*) FROM documents", [], |row| {
@@ -664,10 +767,11 @@ mod tests {
             .unwrap();
         assert_eq!(count, 0);
         reservation.rollback().unwrap();
-        let first = super::poll("replay", &ws).unwrap();
+        let first = collect().unwrap();
         assert_eq!(first["status"], "complete");
         assert_eq!(first["text_check"]["status"], "unavailable");
-        assert_eq!(super::poll("replay", &ws).unwrap(), first);
+        start().unwrap();
+        assert_eq!(collect().unwrap(), first);
         assert_eq!(ws.documents().unwrap().len(), 1);
         assert!(super::poll("other", &ws).is_err());
     }
@@ -995,11 +1099,13 @@ mod tests {
             "draft-fixture",
             serde_json::json!({"status":"complete","job_id":job.as_str(),"kind":"cv","digest":digest,"draft":draft}),
         );
-        let body = json!({"id":job.as_str(),"kind":"cv","text":"Reviewed edited text","context_digest":digest,"draft_id":"draft-fixture","reviewed":true});
+        let mut body = json!({"id":job.as_str(),"kind":"cv","text":"Reviewed edited text","context_digest":digest,"draft_id":"draft-fixture","reviewed":true,"request_id":"0123456789abcdef0123456789abcdef"});
         let started = post(&mut ws, "/api/letter/export-start", &body);
         assert_eq!(started["provenance_available"], true);
+        assert_eq!(post(&mut ws, "/api/letter/export-start", &body), started);
         let result = collect(&mut ws, "/api/letter/export-status", &started);
         assert_eq!(result["status"], "complete", "{result}");
+        assert_eq!(post(&mut ws, "/api/letter/export-start", &body), started);
         assert_eq!(post(&mut ws, "/api/letter/export-status", &started), result);
         assert_eq!(result["draft_provenance_saved"], true);
         let record = std::fs::read_dir(root.path().join("application-records"))
@@ -1054,8 +1160,10 @@ mod tests {
         }
         assert_eq!(post(&mut ws, recheck_status, &recheck), checked);
 
+        body["request_id"] = json!("1123456789abcdef0123456789abcdef");
         let next = post(&mut ws, "/api/letter/export-start", &body);
         ws.save_candidate_profile("{}").unwrap();
+        assert_eq!(post(&mut ws, "/api/letter/export-start", &body), next);
         let stale = collect(&mut ws, "/api/letter/export-status", &next);
         assert_eq!(stale["status"], "failed");
         assert!(stale["error"]
@@ -1156,7 +1264,15 @@ mod tests {
             let cached = json!({"status":"complete","job_id":job.as_str(),"kind":"cover_letter","digest":digest,"draft":draft});
             let provenance = crate::draft_task::export_provenance(&cached, label, job.as_str(), "cover_letter", &digest, &text).unwrap();
             assert_eq!(provenance["edited"], false);
-            super::start(label.into(), job.as_str().into(), "cover_letter".into(), text.clone(), digest.clone(), Some(provenance)).unwrap();
+            super::start(super::ExportRequest {
+                id: label.into(),
+                request_hash: None,
+                job_id: job.as_str().into(),
+                kind: "cover_letter".into(),
+                text: text.clone(),
+                digest: digest.clone(),
+                draft_provenance: Some(provenance),
+            }).unwrap();
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
             let result = loop {
                 let result = super::poll(label, &ws).unwrap();
@@ -1227,7 +1343,15 @@ mod tests {
         })
         .unwrap();
         let digest = crate::draft_context_digest(&ws, &id, "cv").unwrap();
-        super::start("test-task".into(),id.as_str().into(),"cv".into(),"Fictional Candidate\n\nExperience\nBuilt reliable systems and worked with colleagues to improve software.\n\nSkills\nRust and SQL".into(), digest, None).unwrap();
+        super::start(super::ExportRequest {
+            id: "test-task".into(),
+            request_hash: None,
+            job_id: id.as_str().into(),
+            kind: "cv".into(),
+            text: "Fictional Candidate\n\nExperience\nBuilt reliable systems and worked with colleagues to improve software.\n\nSkills\nRust and SQL".into(),
+            digest,
+            draft_provenance: None,
+        }).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(40);
         let result = loop {
             let result = super::poll("test-task", &ws).unwrap();

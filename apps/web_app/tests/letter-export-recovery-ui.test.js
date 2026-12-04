@@ -17,7 +17,7 @@ function checkDraftFraming(){
  assert.ok(evidence && selection && selected && coverage && style);
  const children=[], panel={replaceChildren(...items){children.push(...items);},append(...items){children.push(...items);}};
  const make=(tag,text='')=>({tag,text,value:'',setAttribute(){},addEventListener(){}});
- const show=vm.runInNewContext(`${evidence}\n${selection}\n${selected}\n${coverage}\n${style}\n${factText}\n${line}; showLetter`,{setWorkspaceView(){},document:{querySelector:()=>panel,createElement:make},element:make});
+ const show=vm.runInNewContext(`${evidence}\n${selection}\n${selected}\n${coverage}\n${style}\n${factText}\n${line}; showLetter`,{setWorkspaceView(){},document:{querySelector:()=>panel,createElement:make},element:make,letterExportControls:()=>[]});
  const body={paragraphs:[{text:'I used Python.',facts:[1]}],facts:['Used Python'],notice:'Review',kind:'cover_letter',template_used:false,framing:{opening:'I am applying for the Scientist position at Example Lab.',closing:'Thank you for considering my application.'}};
  show({id:'fixture',title:'Scientist',employer:'Example Lab'},body,'fixture');
  assert.equal(children.find(item=>item.tag==='textarea').value,'I am applying for the Scientist position at Example Lab.\n\nI used Python.\n\nThank you for considering my application.');
@@ -41,8 +41,73 @@ async function fixture(active, saved){
  const recover=vm.runInNewContext(`${source.slice(start,end)}; recoverPendingLetterExport`,context);
  return {recovered:await recover(panel),calls,shown,storage};
 }
+function exportControlsFixture(send, poll, draftId) {
+ const start = source.indexOf('function letterExportControls(');
+ const end = source.indexOf('\nasync function followLetterExport(', start);
+ assert.ok(start >= 0 && end > start);
+ const storage = new Map(), shown = [];
+ const element = (tag, textContent) => ({tag, textContent, setAttribute() {},
+  replaceChildren(...children) { this.children = children; },
+  addEventListener(_, listener) { this.click = listener; }});
+ let next = 0;
+ const context = {api: send, followLetterExport: poll, element,
+  crypto: {getRandomValues: bytes => bytes.fill(++next)},
+  sessionStorage: {setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key)},
+  showExportedPdf: (_, result) => shown.push(result), refreshDocumentLibrary: async () => {}};
+ const make = vm.runInNewContext(`${source.slice(start, end)}; letterExportControls`, context);
+ const editor = {value: 'Reviewed for this job'};
+ const [save, status] = make('fictional-job', 'cv', 'digest', draftId, editor, 'CV');
+ return {save, status, editor, storage, shown};
+}
+
+async function checkScopedExport() {
+ const requests = [], tasks = [];
+ const interrupted = exportControlsFixture(async (path, body) => {
+  assert.equal(path, '/api/letter/export-start');
+  requests.push(body);
+  if (requests.length <= 2) throw new Error('Reply lost');
+  return {task_id: `reviewed-${body.request_id}`};
+ }, async task => {
+  tasks.push(task);
+  if (tasks.length === 1) throw new Error('Status reply lost');
+  return {id: 'this-job-pdf'};
+ });
+ await interrupted.save.click();
+ assert.equal(requests.length, 2);
+ assert.equal(requests[0].draft_id, null);
+ assert.equal(requests[0].text, 'Reviewed for this job');
+ assert.equal(requests[0].context_digest, 'digest');
+ assert.equal(requests[0], requests[1]);
+ assert.equal(interrupted.editor.readOnly, true);
+ assert.equal(interrupted.save.textContent, 'Retry saving PDF');
+ assert.equal(interrupted.storage.size, 0);
+ await interrupted.save.click();
+ assert.equal(requests[2], requests[0]);
+ assert.equal(interrupted.storage.size, 1);
+ assert.equal(interrupted.editor.readOnly, true);
+ await interrupted.save.click();
+ assert.equal(requests.length, 3);
+ assert.deepEqual(tasks, Array(2).fill(`reviewed-${requests[0].request_id}`));
+ assert.equal(interrupted.editor.readOnly, false);
+ assert.equal(interrupted.shown[0].id, 'this-job-pdf');
+
+ const refused = [];
+ const busy = exportControlsFixture(async (path, body) => {
+  refused.push(path);
+  assert.equal(body.draft_id, 'fictional-draft');
+  const error = new Error('An export is running or awaiting its result');
+  error.httpStatus = 400;
+  throw error;
+ }, () => assert.fail('A different role’s export must stay out of this editor'), 'fictional-draft');
+ await busy.save.click();
+ assert.deepEqual(refused, ['/api/letter/export-start']);
+ assert.equal(busy.editor.readOnly, false);
+ assert.equal(busy.status.children[0].textContent, 'An export is running or awaiting its result');
+ assert.equal(busy.shown.length, 0);
+}
 (async()=>{
  checkDraftFraming();
+ await checkScopedExport();
  const running=await fixture({task_id:'new-task',job_id:'fictional-job'}, {task:'old-task',job:'old-job'});
  assert.equal(running.recovered,true);assert.deepEqual(running.calls,['/api/letter/export-pending','new-task']);assert.equal(running.shown.length,1);assert.equal(running.storage.size,0);
  const replay=await fixture({task_id:null},{task:'saved-task',job:'fictional-job'});

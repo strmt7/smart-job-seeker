@@ -35,12 +35,54 @@ pub(crate) fn reply(
 
 /// Admits a reviewed CV or cover letter for the saved role and current draft
 /// context. An optional draft ID supplies generation evidence to the export.
+/// A client request ID recovers the admission only for the same reviewed inputs.
 fn start(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     if body["reviewed"].as_bool() != Some(true) {
         return Err("Review the letter before exporting".into());
     }
     let id = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
         .map_err(|e| e.to_string())?;
+    let inputs = || -> Result<_, RequestError> {
+        let kind = body["kind"].as_str().unwrap_or("cover_letter");
+        if !matches!(kind, "cv" | "cover_letter") {
+            return Err("Unknown document type".into());
+        }
+        let text = body["text"].as_str().ok_or("missing document text")?;
+        let digest = body["context_digest"]
+            .as_str()
+            .ok_or("Draft context is missing; draft again")?;
+        Ok((kind, text, digest))
+    };
+    let draft_identifier = || -> Result<_, RequestError> {
+        match body.get("draft_id") {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(draft_id)) if !draft_id.is_empty() && draft_id.len() <= 128 => {
+                Ok(Some(draft_id.as_str()))
+            }
+            _ => Err("Invalid draft identifier".into()),
+        }
+    };
+    let admission = match body.get("request_id") {
+        None => None,
+        Some(Value::String(key))
+            if key.len() == 32
+                && key
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) =>
+        {
+            let (kind, text, digest) = inputs()?;
+            let draft_id = draft_identifier()?;
+            let task_id = format!("reviewed-{key}");
+            let bytes = serde_json::to_vec(&(id.as_str(), kind, text, digest, draft_id))
+                .map_err(|error| error.to_string())?;
+            let request_hash = waypoint_domain::sha256_hex(&bytes);
+            if let Some(provenance_available) = letter_export::admission(&task_id, &request_hash)? {
+                return Ok(json!({"task_id":task_id,"provenance_available":provenance_available}));
+            }
+            Some((task_id, request_hash))
+        }
+        _ => return Err("Invalid export request ID".into()),
+    };
     let (kind, text, digest) = ws.read_snapshot(|ws| -> Result<_, RequestError> {
         let job = ws
             .job(&id)
@@ -52,14 +94,7 @@ fn start(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
         ) {
             return Err("Shortlist the job before exporting".into());
         }
-        let kind = body["kind"].as_str().unwrap_or("cover_letter");
-        if !matches!(kind, "cv" | "cover_letter") {
-            return Err("Unknown document type".into());
-        }
-        let text = body["text"].as_str().ok_or("missing document text")?;
-        let digest = body["context_digest"]
-            .as_str()
-            .ok_or("Draft context is missing; draft again")?;
+        let (kind, text, digest) = inputs()?;
         let (current, _) = draft_review::context_for_job(ws, &job, kind)?;
         if current != digest {
             return Err(
@@ -69,37 +104,35 @@ fn start(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
         }
         Ok((kind, text, digest))
     })?;
-    let draft_provenance = match body.get("draft_id") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(draft_id)) if !draft_id.is_empty() && draft_id.len() <= 128 => {
-            match load_draft_result(ws, &id, draft_id) {
-                Ok(cached) if cached["status"] == "complete" => {
-                    Some(draft_task::export_provenance(
-                        &cached,
-                        draft_id,
-                        id.as_str(),
-                        kind,
-                        digest,
-                        text,
-                    )?)
-                }
-                Ok(_) => None,
-                Err(error) if error == "Draft task not found" => None,
-                Err(error) => return Err(error.into()),
-            }
-        }
-        _ => return Err("Invalid draft identifier".into()),
+    let draft_provenance = match draft_identifier()? {
+        None => None,
+        Some(draft_id) => match load_draft_result(ws, &id, draft_id) {
+            Ok(cached) if cached["status"] == "complete" => Some(draft_task::export_provenance(
+                &cached,
+                draft_id,
+                id.as_str(),
+                kind,
+                digest,
+                text,
+            )?),
+            Ok(_) => None,
+            Err(error) if error == "Draft task not found" => None,
+            Err(error) => return Err(error.into()),
+        },
     };
-    let provenance_available = draft_provenance.is_some();
-    let task_id = random_id()?;
-    letter_export::start(
-        task_id.clone(),
-        id.as_str().to_owned(),
-        kind.to_owned(),
-        text.to_owned(),
-        digest.to_owned(),
+    let (task_id, request_hash) = match admission {
+        Some((task_id, hash)) => (task_id, Some(hash)),
+        None => (random_id()?, None),
+    };
+    let provenance_available = letter_export::start(letter_export::ExportRequest {
+        id: task_id.clone(),
+        request_hash,
+        job_id: id.as_str().to_owned(),
+        kind: kind.to_owned(),
+        text: text.to_owned(),
+        digest: digest.to_owned(),
         draft_provenance,
-    )?;
+    })?;
     Ok(json!({"task_id":task_id,"provenance_available":provenance_available}))
 }
 
