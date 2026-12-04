@@ -11,16 +11,16 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU development checkpoint extends through `5f8d89bf`. The
-Windows package upgrade and fresh CPU installation ran at `d26d7835`. Each verification row
+`acc24cee`. The CPU development checkpoint extends through `4c36ca41`. The
+complete Windows CPU-bundle upgrade and installed package checks ran at `0e7fa97e`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/5f8d89bf016c5c9b6666187bd65a2f184ed75059) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/4c36ca419927802cbc7e10630dc52a2e7d233ead) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `5f8d89bf` covers 285,909 physical lines across
-928 first-party source, test and configuration files. It maps 13,240
+The December source map for `4c36ca41` covers 286,109 physical lines across
+928 first-party source, test and configuration files. It maps 13,236
 function and callback spans. The route inventory includes 245 server
-addresses and 306 explicit browser calls. The review resolved 28 indirect
+addresses and 302 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
 The recorded manual reviews cover 45
 whole files at an earlier revision and eight archive, installation and
@@ -33,7 +33,7 @@ a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
 The latest CPU checkpoint passed 1,580 Rust workspace tests. The compiled
-layout run at `5f8d89bf` passed all 358 layout and zoom checks and all three
+layout run at `4c36ca41` passed all 358 layout and zoom checks and all three
 keyboard dividers. The app exited cleanly. The JavaScript suite passed 227
 cases and the Python 3.13 tools passed 180. The local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
@@ -51,6 +51,11 @@ compiled Chromium checks preserved unsaved editor text at both widths and
 reported success after checking the exact draft. The Windows encrypted
 writer test still needs a result from its push run.
 [Draft save workflow and evidence](architecture/SOURCE_AUDIT_2026-11-21.md#retrying-storage-for-a-generated-draft)
+
+All four template redraft actions now use the same request recovery as a new
+CV or cover letter. The compiled browser recovered eight interrupted starts
+at two widths and preserved the original editor on two explicit refusals.
+[Template redraft verification](architecture/SOURCE_AUDIT_2026-11-21.md#recovering-a-redraft-from-a-reviewed-template)
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
 1,687 Rust cases and recorded 468 opt-in cases as ignored. Chromium passed
@@ -669,10 +674,13 @@ both modes, a replayed page preview and encrypted restore. Both paths reopened
 the five PDFs, nine packet members and the same 14,346,385-byte unsent draft.
 Each closed three workspace listeners and removed its test installation,
 account and profile. The upgrade used the minimal bundle and the fresh
-installation used the CPU bundle. A single upgrade with the complete bundle
-remains an acceptance step. The workflow at `0e7fa97e` now builds both CPU
-packages for that test and verifies the retained predecessor tools after
-uninstall. Its native run is in progress.
+installation used the CPU bundle. At `0e7fa97e`, all five jobs passed with a
+complete CPU-bundle upgrade under a standard account. The upgrade verified
+the retained predecessor Chromium and Office hashes, the installed document
+tools, and the same encrypted workspace and packet. A separate fresh run
+on that executable passed the reviewed PDF export regression with the
+installed tools. The Windows suite passed 1,702 Rust cases and the optimized
+app passed all 358 browser layout and zoom checks.
 [Installed and upgrade evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-and-fresh-cpu-installation) · [Exact Windows job](https://github.com/strmt7/smart-job-seeker/actions/runs/47298011272/job/144922268584)
 [Combined CPU upgrade run](https://github.com/strmt7/smart-job-seeker/actions/runs/47306812591)
 

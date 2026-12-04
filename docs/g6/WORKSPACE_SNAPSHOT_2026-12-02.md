@@ -3096,6 +3096,27 @@ fresh package rendered the converted PDF, verified the conversion source,
 passed normal and layout text extraction, and replayed the page preview.
 It also preserved both reviewed template originals and replayed the DOCX
 and PDF edit results. The converted bytes were unchanged after restore.
-The next installed run should exercise in-place upgrade of the complete CPU
-bundle and use the exact candidate package to check interrupted repair.
 [Hosted upgrade and installed results](https://github.com/strmt7/smart-job-seeker/actions/runs/47298011272/job/144922268584)
+
+At `0e7fa97e` all five hosted Windows jobs passed. The previous installation
+and upgrade both used complete CPU bundles under a standard account. The
+workflow retained the predecessor Chromium and LibreOffice files before
+removing that installation and checked their exact hashes. The optimized
+upgrade executable had SHA-256
+`6111dc73d201551881f9ad31b888ce4f02b154694a95ad80321ae50f48ee16a6`.
+It verified the default shortcut, passed 90 installed viewport cases,
+rendered the converted PDF, and checked both extraction modes, terminal
+preview replay and reviewed DOCX and PDF edits. That path reopened 14
+SQLCipher and DPAPI files totaling 36,037,256 bytes.
+
+The separate fresh CPU run on the same executable used an administrator
+profile. It passed repair, 90 installed viewport cases and the reviewed PDF
+export regression using the installed Python and Office, and reopened the
+same converted PDF bytes after restore. Its encrypted workspace contained
+14 files totaling 36,110,984 bytes. Both paths verified five PDFs, nine
+packet members, the exact 14,346,385-byte unsent draft and identical decoded
+tracker bytes. Each exercised missing-key recovery, closed three app
+listeners and uninstalled. The standard-account upgrade also removed its
+disposable account and profile. Interrupted repair at the exact candidate
+package remains a separate qualification.
+[Complete CPU upgrade and installed export](https://github.com/strmt7/smart-job-seeker/actions/runs/47306812591/job/144951822967)

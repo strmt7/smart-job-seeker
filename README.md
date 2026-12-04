@@ -56,9 +56,9 @@ stores question drafts with their application record and identifies changes to
 their supporting information.
 [Model setup](docs/RUNTIME_SETUP.md#native-model-installation) · [Public page outlines](docs/PUBLIC_FORM_OUTLINES.md) · [Saved question drafts](docs/SAVED_QUESTION_DRAFTS.md)
 
-If the reply to a single CV or cover-letter start is interrupted, the app
-checks the exact request for that role. A retained request can also be
-reopened when you reload the workspace.
+If the reply to a CV, cover-letter or template redraft start is interrupted,
+the app checks the exact request for that role. A retained request can also
+be reopened when you reload the workspace.
 
 If the generated draft could not be saved, choose **Retry saving generated
 draft** in the review area. The app retries saving the generated version.

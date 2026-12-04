@@ -2443,6 +2443,27 @@ candidate JavaScript suite passed 227 cases, including a retry response
 from another job, and the Linux workspace passed 1,580 Rust cases.
 [Draft review controller](../../apps/web_app/web/app.js) · [Draft recovery tests](../../apps/web_app/tests/draft-recovery-ui.test.js)
 
+### Recovering a redraft from a reviewed template
+
+At `4c36ca41`, redrafts using a style passage, reviewed transcription, a
+different scan page, or a retained reviewed page call the same admission
+owner as a new CV or cover letter. The owner generates and retains the task
+ID before sending the request. The browser uses that ID and job for status
+after a transport failure. An explicit refusal returns control to the same
+editor. The shared path forwards the source draft, reviewed qualification
+priorities and action-specific template fields. Reviewed transcription
+continues to preserve the exact text through the 12,000-byte limit.
+
+Paired compiled Chromium runs used 1,280- and 412-pixel viewports. The
+candidate recovered all eight deliberately interrupted redrafts. The baseline
+recovered zero. Each candidate redraft sent one start and read one exact
+status after that start. Two explicit refusals retained the editor and made
+no subsequent status read. Both builds closed all 22 workspace listeners.
+The checks used fictional template and task results, with no external browser
+requests or model starts. All 227 JavaScript and 358 compiled layout checks
+passed. The route inventory shows four fewer copies of the draft start call.
+[Draft start owner](../../apps/web_app/src/draft_start.rs) · [Browser controller](../../apps/web_app/web/app.js) · [Fetch response handling](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch#checking_response_status)
+
 ### Resolving names and validation references in a form snapshot
 
 At `eb42edbc`, document inspection collects the required IDs after identifying relevant
