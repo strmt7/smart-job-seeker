@@ -868,21 +868,30 @@ async function collectFormAnswer(sessionId = null, field = null, stillVisible = 
     throw new Error('Finish or recover the pending answer first');
   }
   formAnswerFollowing = true;
+  let startError;
   try {
     if (!receipt) {
-      const started = await api('/api/form/answer-start', {session_id: sessionId, selector: field.selector});
-      if (typeof started?.task_id !== 'string' || !started.task_id.trim()) {
-        throw new Error('The answer start reply was incomplete.');
-      }
-      receipt = {task: started.task_id, session: sessionId, selector: field.selector, label: field.label};
+      const requestId = newDraftRequestId();
+      receipt = {task: `form-answer-${requestId}`, session: sessionId, selector: field.selector, label: field.label};
       sessionStorage.setItem(formAnswerKey, JSON.stringify(receipt));
+      try {
+        await api('/api/form/answer-start', {session_id: sessionId, selector: field.selector, request_id: requestId});
+      } catch (error) {
+        if (error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408) {
+          clearFormAnswer(receipt);
+          throw error;
+        }
+        // The response may have been lost after admission. Read our ID without another start.
+        startError = error;
+      }
     }
 
     let outcome;
     do {
       await new Promise(resolve => setTimeout(resolve, 1000));
       if (!stillVisible()) return null;
-      outcome = await api('/api/form/answer-status', {task_id: receipt.task});
+      outcome = await api('/api/form/answer-status', {task_id: receipt.task,
+        ...(receipt.session == null ? {} : {session_id: receipt.session, selector: receipt.selector})});
       if (!stillVisible()) return null;
     } while (outcome?.status === 'running');
 
@@ -900,7 +909,10 @@ async function collectFormAnswer(sessionId = null, field = null, stillVisible = 
     clearFormAnswer(receipt);
     return {receipt, outcome};
   } catch (error) {
-    if (receipt && error.message === 'Answer draft not found') clearFormAnswer(receipt);
+    if (receipt && error.message === 'Answer draft not found') {
+      clearFormAnswer(receipt);
+      if (startError) throw startError;
+    }
     throw error;
   } finally {
     formAnswerFollowing = false;

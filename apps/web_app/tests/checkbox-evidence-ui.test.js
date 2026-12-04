@@ -13,7 +13,9 @@ assert.ok(checkboxStart >= 0 && controlEnd > checkboxStart && recoveryStart >= 0
 
 const key = 'waypoint-form-answer';
 const field = {selector: '#skill', label: 'Experience — Rust'};
-const receipt = {task: 'task', session: 'session', selector: field.selector, label: field.label};
+const requestId = 'b-0123456789abcdef0123456789abcdef';
+const receipt = {task: `form-answer-${requestId}`, session: 'session', selector: field.selector, label: field.label};
+const acknowledgement = {task_id: receipt.task};
 const complete = {status: 'complete', session_id: 'session', selector: field.selector,
   provenance_available: false, answer: {text: 'Relevant experience requires review.', sources: ['Fictional qualification']}};
 
@@ -26,7 +28,7 @@ function fixture(replies) {
     replaceChildren(...nodes) { this.children = nodes; },
     addEventListener(name, fn) { this.listeners[name] = fn; },
   });
-  const context = {element, showAnswerEvidence() {}, setWorkspaceView() {},
+  const context = {element, showAnswerEvidence() {}, setWorkspaceView() {}, newDraftRequestId: () => requestId,
     document: {querySelector: () => ({before: node => mounted.push(node)})}, setTimeout: fn => fn(),
     sessionStorage: {getItem: name => saved.get(name) || null,
       setItem: (name, value) => saved.set(name, value), removeItem: name => saved.delete(name)},
@@ -48,7 +50,7 @@ function fixture(replies) {
 }
 
 test('checkbox evidence shows its advice and leaves the checkbox untouched', async () => {
-  const f = fixture([{task_id: 'task'}, complete, {task_id: 'task'},
+  const f = fixture([acknowledgement, complete, acknowledgement,
     {status: 'failed', error: 'The model returned no answer; review this question manually'}]);
   await f.click();
   assert.deepEqual(f.routes(), ['start', 'status']);
@@ -62,25 +64,52 @@ test('checkbox evidence shows its advice and leaves the checkbox untouched', asy
 
 test('an incomplete or unrelated answer reply keeps the exact task for the same field', async () => {
   for (const reply of [{}, {...complete, selector: '#other'}, {...complete, answer: {text: 'Partial'}}]) {
-    const f = fixture([{task_id: 'task'}, reply, complete]);
+    const f = fixture([acknowledgement, reply, complete]);
     await f.click();
     assert.deepEqual(JSON.parse(f.saved.get(key)), receipt);
     assert.doesNotMatch(f.message(), /Relevant experience/);
     await f.click();
     assert.deepEqual(f.routes(), ['start', 'status', 'status']);
-    assert.equal(f.calls[1].body.task_id, 'task');
-    assert.equal(f.calls[2].body.task_id, 'task');
+    assert.equal(f.calls[1].body.task_id, receipt.task);
+    assert.equal(f.calls[2].body.task_id, receipt.task);
     assert.match(f.message(), /Fictional qualification/);
     assert.equal(f.saved.size, 0);
   }
 });
 
-test('an incomplete answer start receipt never issues a taskless status request', async () => {
-  const f = fixture([{}]);
+test('a missing, interrupted or unrelated start acknowledgement collects the preassigned task', async () => {
+  for (const reply of [{}, Error('Connection ended after acceptance'), {task_id: 'unrelated'},
+    Object.assign(Error('Start timed out'), {httpStatus: 408})]) {
+    const f = fixture([saved => {
+      assert.deepEqual(JSON.parse(saved.get(key)), receipt);
+      if (reply instanceof Error) throw reply;
+      return reply;
+    }, complete]);
+    await f.click();
+    assert.deepEqual(f.routes(), ['start', 'status']);
+    assert.equal(f.calls[0].body.request_id, requestId);
+    assert.equal(f.calls[1].body.task_id, receipt.task);
+    assert.equal(f.calls[1].body.session_id, receipt.session);
+    assert.equal(f.calls[1].body.selector, receipt.selector);
+    assert.equal(f.saved.size, 0);
+    assert.match(f.message(), /Fictional qualification/);
+  }
+});
+
+test('a definitive start refusal clears its receipt and makes no status request', async () => {
+  const f = fixture([Object.assign(Error('Form session expired'), {httpStatus: 400})]);
   await f.click();
   assert.deepEqual(f.routes(), ['start']);
   assert.equal(f.saved.size, 0);
-  assert.match(f.message(), /start reply was incomplete/);
+  assert.match(f.message(), /Form session expired/);
+});
+
+test('an uncertain start with no admitted task keeps the original error and clears its receipt', async () => {
+  const f = fixture([Object.assign(Error('Workspace is busy'), {httpStatus: 503}), Error('Answer draft not found')]);
+  await f.click();
+  assert.deepEqual(f.routes(), ['start', 'status']);
+  assert.equal(f.saved.size, 0);
+  assert.match(f.message(), /Workspace is busy/);
 });
 
 test('the restored tab can retry a legacy answer receipt with no duplicate start', async () => {

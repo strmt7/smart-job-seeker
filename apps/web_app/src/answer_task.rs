@@ -7,6 +7,7 @@ use waypoint_inference::{Inference, InferenceError};
 /// proposal while reporting a rejected factual revision separately.
 pub(crate) const FACTUAL_REVIEW_REQUIRED: &str =
     "Unsupported factual claims remain; review this question manually";
+pub(crate) const LIVE_ADMISSION_PREFIX: &str = "form-answer-";
 
 #[derive(Clone)]
 pub struct Inputs {
@@ -29,17 +30,17 @@ pub(crate) enum Purpose {
     SavedQuestion,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 struct Binding {
     purpose: Purpose,
     session: String,
     selector: String,
+    digest: String,
 }
 
 struct Task {
     id: String,
     binding: Binding,
-    digest: String,
     result: Option<Result<Value, String>>,
     completed_at: Option<std::time::Instant>,
 }
@@ -74,21 +75,38 @@ pub(crate) fn set_completed_fixture(purpose: Purpose, id: &str, input: Inputs, a
             purpose,
             session: input.session_id,
             selector: input.selector,
+            digest: input.digest,
         },
-        digest: input.digest,
         result: Some(Ok(answer)),
         completed_at: Some(std::time::Instant::now()),
     });
 }
 
+/// Starts `id` for the given `purpose`, `model` and exact `input`.
+/// An identical request can recover its live or recently collected admission.
+///
+/// # Errors
+/// Refuses mismatched inputs, unavailable worker state or a busy model.
 pub(crate) fn start(
     purpose: Purpose,
     id: String,
     model: Option<crate::model_preferences::NativeSelection>,
     input: Inputs,
 ) -> Result<(), String> {
-    let lease = crate::doc_suggest::lease()?;
+    let binding = Binding {
+        purpose,
+        session: input.session_id.clone(),
+        selector: input.selector.clone(),
+        digest: input.digest.clone(),
+    };
     let mut task = TASK.lock().map_err(|_| "Answer drafting unavailable")?;
+    if task.as_ref().is_some_and(|entry| {
+        entry
+            .completed_at
+            .is_some_and(|at| at.elapsed() > REPLAY_WINDOW)
+    }) {
+        *task = None;
+    }
     {
         let mut completed = COMPLETED
             .lock()
@@ -99,24 +117,31 @@ pub(crate) fn start(
         {
             *completed = None;
         }
+        let previous = task
+            .as_ref()
+            .filter(|entry| entry.id == id)
+            .map(|entry| &entry.binding)
+            .or_else(|| {
+                completed
+                    .as_ref()
+                    .filter(|entry| entry.id == id)
+                    .map(|entry| &entry.binding)
+            });
+        if let Some(previous) = previous {
+            return if *previous == binding {
+                Ok(())
+            } else {
+                Err("Answer request belongs to different inputs".into())
+            };
+        }
     }
-    if task.as_ref().is_some_and(|t| {
-        t.completed_at
-            .is_some_and(|at| at.elapsed() > REPLAY_WINDOW)
-    }) {
-        *task = None;
-    }
+    let lease = crate::doc_suggest::lease()?;
     if task.is_some() {
         return Err("An answer is running or awaiting its result".into());
     }
     *task = Some(Task {
         id: id.clone(),
-        binding: Binding {
-            purpose,
-            session: input.session_id.clone(),
-            selector: input.selector.clone(),
-        },
-        digest: input.digest.clone(),
+        binding,
         result: None,
         completed_at: None,
     });
@@ -334,7 +359,9 @@ pub(crate) fn poll(
         }
         let mut result = match &task.result {
             None => json!({"status":"running"}),
-            Some(Ok(answer)) => json!({"status":"complete","answer":answer,"digest":task.digest}),
+            Some(Ok(answer)) => {
+                json!({"status":"complete","answer":answer,"digest":task.binding.digest})
+            }
             Some(Err(error)) => json!({"status":"failed","error":error}),
         };
         result["session_id"] = json!(task.binding.session);
@@ -862,6 +889,69 @@ fn introduced_numeric_citations(original: &str, replacement: &str) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn live_admission_replays_only_the_same_review_field_and_inputs() {
+        use super::*;
+
+        let _guard = TEST_LOCK.lock().unwrap();
+        let id = "form-answer-b-0123456789abcdef0123456789abcdef";
+        let input = Inputs {
+            numeric_only: false,
+            session_id: "fictional-review".into(),
+            selector: "#question".into(),
+            digest: "original-evidence".into(),
+            question: "Why?".into(),
+            listing: "Fictional role".into(),
+            facts: vec![],
+            available_facts: 0,
+            instructions: String::new(),
+            max_length_utf16: None,
+            min_length_utf16: None,
+        };
+        let answer = json!({"text":"Fictional response","sources":[]});
+        set_completed_fixture(Purpose::LiveForm, id, input.clone(), answer.clone());
+        let collect = || {
+            poll(
+                id,
+                Purpose::LiveForm,
+                Some(&input.session_id),
+                Some(&input.selector),
+            )
+            .unwrap()
+        };
+        for already_collected in [false, true] {
+            if already_collected {
+                complete(id, collect()).unwrap();
+            }
+            start(Purpose::LiveForm, id.into(), None, input.clone()).unwrap();
+            assert_eq!(collect()["answer"], answer);
+            assert_eq!(pending_for_session(&input.session_id), !already_collected);
+            for changed in [
+                Inputs {
+                    session_id: "other-review".into(),
+                    ..input.clone()
+                },
+                Inputs {
+                    selector: "#other".into(),
+                    ..input.clone()
+                },
+                Inputs {
+                    digest: "changed-evidence".into(),
+                    ..input.clone()
+                },
+            ] {
+                let error = start(Purpose::LiveForm, id.into(), None, changed).unwrap_err();
+                assert_eq!(error, "Answer request belongs to different inputs");
+            }
+            assert_eq!(
+                start(Purpose::SavedQuestion, id.into(), None, input.clone()).unwrap_err(),
+                "Answer request belongs to different inputs"
+            );
+            assert_eq!(collect()["answer"], answer);
+        }
+        *COMPLETED.lock().unwrap() = None;
+    }
+
+    #[test]
     fn unsupported_style_claims_require_repair_and_cannot_escape_through_valid_citations() {
         use super::*;
         struct Model {
@@ -1314,8 +1404,8 @@ mod tests {
                 purpose: Purpose::Email,
                 session: input.session_id,
                 selector: input.selector,
+                digest: input.digest,
             },
-            digest: input.digest,
             result: Some(Ok(
                 json!({"text":"Research experience","facts":[1],"sources":["Experience with research"]}),
             )),
@@ -1392,8 +1482,8 @@ mod tests {
                 purpose: Purpose::LiveForm,
                 session: "expired-session".into(),
                 selector: "#question".into(),
+                digest: "stale".into(),
             },
-            digest: "stale".into(),
             result: Some(Ok(
                 json!({"text":"Research experience","facts":[1],"sources":["Experience with research"]}),
             )),
@@ -1433,6 +1523,7 @@ mod tests {
                 purpose: Purpose::Email,
                 session: job_id.as_str().into(),
                 selector: "email_body".into(),
+                digest: "expired-input".into(),
             },
             value: json!({"status":"complete"}),
             at: std::time::Instant::now() - std::time::Duration::from_secs(601),

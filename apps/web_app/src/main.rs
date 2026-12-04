@@ -5002,6 +5002,20 @@ fn serve_request(
         "/api/form/answer-start" => {
             let id = body["session_id"].as_str().ok_or("missing session")?;
             let selector = body["selector"].as_str().ok_or("missing field")?;
+            let task_id = match body.get("request_id") {
+                None => random_id()?,
+                Some(Value::String(request))
+                    if request.strip_prefix("b-").is_some_and(|suffix| {
+                        suffix.len() == 32
+                            && suffix
+                                .bytes()
+                                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+                    }) =>
+                {
+                    format!("{}{request}", answer_task::LIVE_ADMISSION_PREFIX)
+                }
+                _ => return Err("Invalid answer request ID".into()),
+            };
             let current = session
                 .as_mut()
                 .filter(|s| s.id == id)
@@ -5009,7 +5023,6 @@ fn serve_request(
             check_answer_page(current)?;
             let input = answer_inputs(ws, current, selector)?;
             let model = model_preferences::for_native(ws)?;
-            let task_id = random_id()?;
             answer_task::start(
                 answer_task::Purpose::LiveForm,
                 task_id.clone(),
@@ -5020,7 +5033,16 @@ fn serve_request(
         }
         "/api/form/answer-status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
-            let mut result = answer_task::poll(id, answer_task::Purpose::LiveForm, None, None)?;
+            let review = body["session_id"]
+                .as_str()
+                .filter(|id| !id.trim().is_empty());
+            let field = body["selector"].as_str().filter(|id| !id.trim().is_empty());
+            if id.starts_with(answer_task::LIVE_ADMISSION_PREFIX)
+                && (review.is_none() || field.is_none())
+            {
+                return Err("The answer task needs its review and field".into());
+            }
+            let mut result = answer_task::poll(id, answer_task::Purpose::LiveForm, review, field)?;
             if result["status"] == "complete" {
                 let current = session
                     .as_mut()
