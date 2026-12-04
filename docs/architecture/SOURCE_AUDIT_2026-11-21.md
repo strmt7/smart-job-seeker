@@ -2443,6 +2443,24 @@ candidate JavaScript suite passed 227 cases, including a retry response
 from another job, and the Linux workspace passed 1,580 Rust cases.
 [Draft review controller](../../apps/web_app/web/app.js) · [Draft recovery tests](../../apps/web_app/tests/draft-recovery-ui.test.js)
 
+At `c00ccd41`, the browser retains the unsaved draft's task and job IDs in
+the tab after collecting the result. This receipt is separate from the
+receipt for an in-progress request. The in-progress request takes priority.
+Otherwise, startup tries the retained unsaved task before asking the app
+for global pending work. A confirmed save or missing-task reply removes
+only the matching receipt. The retained text still comes from the app's
+generated result. Edits made in the browser still live in its current
+editor until a reviewed document is exported.
+
+At 1,280 and 412 pixels, the baseline opened an unrelated role after reload
+in all four paired scenarios. The candidate restored the original role in
+each. A background save and an explicit retry each cleared the correct
+receipt. The explicit retry preserved the editor changes made after reload.
+The compiled app made no generation starts or external browser requests.
+Both builds closed all ten workspace listeners. The candidate passed all
+227 JavaScript cases and 358 layout and zoom checks.
+[Draft recovery checks](../../apps/web_app/tests/draft-recovery-ui.test.js) · [Tab session storage](https://developer.mozilla.org/en-US/docs/Web/API/Window/sessionStorage)
+
 ### Recovering a redraft from a reviewed template
 
 At `4c36ca41`, redrafts using a style passage, reviewed transcription, a

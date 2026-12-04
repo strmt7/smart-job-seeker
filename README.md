@@ -62,7 +62,8 @@ be reopened when you reload the workspace.
 
 If the generated draft could not be saved, choose **Retry saving generated
 draft** in the review area. The app retries saving the generated version.
-You can keep editing the text you want to export.
+You can keep editing the text you want to export. Reloading the same tab
+can reopen the generated version while the app still has its result.
 
 After reviewing a draft, choose **Save reviewed CV as PDF** or **Save reviewed
 Cover letter as PDF**. If its local response is interrupted, **Retry saving PDF**

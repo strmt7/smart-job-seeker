@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU development checkpoint extends through `4c36ca41`. The
+`acc24cee`. The CPU development checkpoint extends through `c00ccd41`. The
 complete Windows CPU-bundle upgrade and installed package checks ran at `0e7fa97e`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/4c36ca419927802cbc7e10630dc52a2e7d233ead) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/c00ccd41f768346070a60df2e285bc6b11ea473b) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `4c36ca41` covers 286,109 physical lines across
-928 first-party source, test and configuration files. It maps 13,236
+The December source map for `c00ccd41` covers 286,160 physical lines across
+928 first-party source, test and configuration files. It maps 13,239
 function and callback spans. The route inventory includes 245 server
 addresses and 302 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -33,7 +33,7 @@ a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
 The latest CPU checkpoint passed 1,580 Rust workspace tests. The compiled
-layout run at `4c36ca41` passed all 358 layout and zoom checks and all three
+layout run at `c00ccd41` passed all 358 layout and zoom checks and all three
 keyboard dividers. The app exited cleanly. The JavaScript suite passed 227
 cases and the Python 3.13 tools passed 180. The local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
@@ -48,7 +48,8 @@ to the verified heading in the instruction revision it describes.
 A collected CV or cover-letter draft stays eligible for background storage
 when SQLite is busy. The draft review also offers an explicit retry. The
 compiled Chromium checks preserved unsaved editor text at both widths and
-reported success after checking the exact draft. The Windows encrypted
+reported success after checking the exact draft. Reloading also recovered
+the same generated draft in all four paired checks. The Windows encrypted
 writer test still needs a result from its push run.
 [Draft save workflow and evidence](architecture/SOURCE_AUDIT_2026-11-21.md#retrying-storage-for-a-generated-draft)
 
@@ -683,6 +684,13 @@ installed tools. The Windows suite passed 1,702 Rust cases and the optimized
 app passed all 358 browser layout and zoom checks.
 [Installed and upgrade evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-and-fresh-cpu-installation) · [Exact Windows job](https://github.com/strmt7/smart-job-seeker/actions/runs/47298011272/job/144922268584)
 [Combined CPU upgrade run](https://github.com/strmt7/smart-job-seeker/actions/runs/47306812591)
+
+The `1b5b97a8` qualifier reconstructs the interrupted directory state using
+the completed repair's actual staging and receipt. It exercises
+`-RestoreFrom` with the unmodified installer and checks the original program,
+the bundled CPU tools, and the shortcut on a standard account. The hosted
+installed run is queued.
+[Candidate standard-account run](https://github.com/strmt7/smart-job-seeker/actions/runs/47318048677) · [Directory move contract](https://learn.microsoft.com/en-us/dotnet/api/system.io.directory.move?view=net-10.0)
 
 Automatic PDF setup now verifies the bundled tools before downloading a
 private copy. The compiled Linux comparison checked exact interpreter reuse,
