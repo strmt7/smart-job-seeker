@@ -6,12 +6,17 @@ const start = source.indexOf('async function readRankedWorkspace(');
 const end = source.indexOf("document.querySelector('#document-filter').addEventListener", start);
 assert.ok(start >= 0 && end > start);
 const deferred = [];
-const select = {value:'',replaceChildren(){},append(){}};
+function selectControl() {
+  return {value: '', options: [], rebuilds: 0, replaceChildren(fragment) {
+    this.options = fragment.children;
+    this.rebuilds++;
+  }};
+}
 const nodes = new Map();
 const remembered = [];
 let recoveryEntries = 0;
 function node() { return {textContent:'',replaceChildren(){},append(){}}; }
-const form = {elements:{cv_template_id:select,cover_template_id:select,first_name:{value:''}}};
+const form = {elements:{cv_template_id:selectControl(),cover_template_id:selectControl(),first_name:{value:''}}};
 const context = {
   rankedRecovery:false,
   showRankedRecovery(){ recoveryEntries++; context.rankedRecovery = true; },
@@ -24,12 +29,12 @@ const context = {
   api:()=>new Promise((resolve,reject)=>deferred.push({resolve,reject})),
   resetReviewedOrder(){},renderProfileSummary(){},reconcileJobSelection(){},updateReviewSelection(){},renderJobs(){},renderReviewQueue(){},renderDocuments(){},scheduleAutomaticFit(){},
   qualificationCorrectionControl:node,qualificationSplitControl:()=>null,
-  element:node,Option:function(label,value){this.label=label;this.value=value;},FormData:function(form){return [['first_name',form.elements.first_name.value]];},
-  document:{createDocumentFragment:node,querySelector(selector){if(selector==='#profile-form')return form;if(!nodes.has(selector))nodes.set(selector,node());return nodes.get(selector);}},
+  element:node,Option:function(label,value){this.textContent=label;this.value=value;},FormData:function(form){return [['first_name',form.elements.first_name.value]];},
+  document:{createDocumentFragment(){return {children:[],append(child){this.children.push(child);}};},querySelector(selector){if(selector==='#profile-form')return form;if(!nodes.has(selector))nodes.set(selector,node());return nodes.get(selector);}},
 };
 vm.createContext(context);
 vm.runInContext(source.slice(source.indexOf('function jobNeedsAvailabilityReview('), source.indexOf('function reconcileJobSelection(')), context);
-vm.runInContext(source.split('\n').find(value => value.startsWith('function setTemplateOptions(')),context);
+vm.runInContext(source.slice(source.indexOf('function setTemplateOptions('), source.indexOf('function documentJobCheckLines(')),context);
 const templatesStart = source.indexOf('function currentDocumentTemplates(');
 vm.runInContext(source.slice(templatesStart,source.indexOf('function renderDocuments(',templatesStart)),context);
 vm.runInContext(source.slice(start, end),context);
@@ -162,12 +167,29 @@ assert.deepEqual(Array.from(context.selectedReviewJobIds(new Set(), prefixOnly()
   assert.equal(context.rankedRecovery, true);
   assert.equal(recoveryEntries, 3);
   assert.equal(context.rankedRefreshPending.size, 0);
-  const template = {value:'',options:[],replaceChildren(...options){this.options=options;},append(option){this.options.push(option);}};
-  context.setTemplateOptions(template,'missing-id',[{id:'present',name:'CV.pdf'}]);
+  const template = selectControl();
+  const saved = [{id:'present',name:'CV  draft.pdf'}, {id:'other',name:'Other.PDF'}];
+  context.setTemplateOptions(template,'missing-id',saved);
   assert.equal(template.value,'missing-id');
-  assert.match(template.options.find(option=>option.value==='missing-id').label,/Unavailable document/);
+  assert.match(template.options.at(-1).textContent,/Unavailable document/);
+  const previousOptions = template.options;
+  context.setTemplateOptions(template,'missing-id',saved.map(doc => ({...doc})));
+  assert.equal(template.options,previousOptions);
+  assert.equal(template.rebuilds,1);
   context.setTemplateOptions(template,'missing-id',[{id:'missing-id',name:'Restored.docx'}]);
-  assert.equal(template.options.find(option=>option.value==='missing-id').label,'Restored.docx');
+  assert.equal(template.options.at(-1).textContent,'Restored.docx');
+  assert.equal(template.value,'missing-id');
+  assert.equal(template.rebuilds,2);
+  context.setTemplateOptions(template,'',saved);
+  const ordered = template.options;
+  context.setTemplateOptions(template,'other',saved);
+  assert.equal(template.options,ordered);
+  assert.equal(template.value,'other');
+  context.setTemplateOptions(template,'other',saved.slice().reverse());
+  assert.deepEqual(template.options.map(option => option.value),['','other','present']);
+  assert.equal(template.value,'other');
+  context.setTemplateOptions(template,'other',[{id:'other',name:'Other revised.pdf'}, saved[0]]);
+  assert.equal(template.options[1].textContent,'Other revised.pdf');
   context.setTemplateOptions(template,'',[]);
   assert.equal(template.value,'');assert.equal(template.options.length,1);
   console.log('State refresh ordering checks passed.');

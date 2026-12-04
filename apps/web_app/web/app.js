@@ -3738,7 +3738,32 @@ function showAtsCheck(doc) {
   panel.scrollIntoView({block: 'start'});
 }
 function renderProfileSummary(profile){const summary=document.querySelector('#profile-summary');summary.replaceChildren();const name=profile.full_name || [profile.first_name,profile.last_name].filter(Boolean).join(' '),location=[profile.city,profile.region,profile.country].filter(Boolean).join(', ');const entries=[['Full name',name],['Preferred name',profile.preferred_name],['Phone',profile.phone],['Location',location],['Email',profile.email],['LinkedIn',profile.linkedin],['Website',profile.website]].filter(([,value])=>typeof value==='string' && value.trim());if(!entries.length)summary.append(element('p','No personal details saved yet. Select Edit to add them.','footnote'));for(const [label,value] of entries){const row=element('div','','profile-summary-row');row.append(element('span',label),element('span',value));summary.append(row);}const preferences=document.querySelector('#preferences-summary');preferences.replaceChildren();for(const [label,value] of [['Remote filter',profile.search_remote_only==='on'?'Remote roles':null],['Allowed locations',profile.search_locations],['Job search',profile.instructions],['Documents',profile.document_instructions]])if(typeof value==='string' && value.trim()){preferences.append(element('strong',label),element('p',value));}if(!preferences.childNodes.length)preferences.append(element('p','No instructions saved yet.','footnote'));}
-function setTemplateOptions(select,old,documents){select.replaceChildren(new Option('Choose a saved PDF or DOCX',''));let found=!old;for(const doc of documents.filter(doc=>/\.(pdf|docx)$/i.test(doc.name))){select.append(new Option(doc.name,doc.id));if(doc.id===old)found=true;}if(!found)select.append(new Option('Unavailable document — choose a replacement or clear',old));select.value=old;}
+/**
+ * Synchronizes a profile template selector with the saved order.
+ * @param {HTMLSelectElement} select Selector to update in place.
+ * @param {string} selected Current selection, including an unavailable ID, or an empty string.
+ * @param {{id: string, name: string}[]} templates Eligible PDF and DOCX metadata in library order.
+ * @returns {void} Keeps existing option nodes while their choices and labels match.
+ */
+function setTemplateOptions(select, selected, templates) {
+  const placeholder = 'Choose a saved PDF or DOCX';
+  const unavailableLabel = 'Unavailable document — choose a replacement or clear';
+  const missing = selected !== '' && !templates.some(doc => doc.id === selected);
+  const options = select.options;
+  const last = options[options.length - 1];
+  const matches = options.length === templates.length + (missing ? 2 : 1)
+    && options[0].value === '' && options[0].textContent === placeholder
+    && (!missing || (last.value === selected && last.textContent === unavailableLabel))
+    && templates.every(({id, name}, index) => options[index + 1].value === id && options[index + 1].textContent === name);
+  if (!matches) {
+    const choices = document.createDocumentFragment();
+    choices.append(new Option(placeholder, ''));
+    for (const {id, name} of templates) choices.append(new Option(name, id));
+    if (missing) choices.append(new Option(unavailableLabel, selected));
+    select.replaceChildren(choices);
+  }
+  if (select.value !== selected) select.value = selected;
+}
 function documentJobCheckLines(report){const lines=[];const p=report.provenance||{},v=report.visual||{};if(p.status==='found')lines.push(p.context_current===true?'Generated draft evidence matches the current saved job and profile context.':p.context_current===false?'The generated draft context has changed. Review or regenerate the document.':'Generated draft evidence was found, but its current context could not be verified.');else lines.push(p.status==='not_found'?'No matching generation evidence found in checked records. Imported PDFs may have no generation record.':'Generated draft records could not be inspected.');if(p.incomplete===true)lines.push('The draft-record lookup was incomplete.');if(v.status==='available'&&Number.isSafeInteger(v.recorded)&&v.recorded>=0&&Number.isSafeInteger(v.current_completed)&&v.current_completed>=0&&v.current_completed<=v.recorded)lines.push(`${v.current_completed} current completed visual review(s) among ${v.recorded} matching recorded review(s). Completed reviews may still contain findings.`);else lines.push('Visual-review records could not be inspected.');if(v.incomplete===true)lines.push('The visual-review lookup was incomplete.');return lines;}
 function renderSavedDocumentReview(output,saved){output.replaceChildren(element('h4','Saved visual findings'));output.append(element('p',saved.context_current===true?'The saved job context still matches. Findings remain advisory.':saved.context_current===false?'The job or profile context has changed since this review.':'The current job context could not be verified.','review-label'));if(saved.status!=='complete')output.append(element('p',`Saved review incomplete: ${saved.error||saved.status||'unknown status'}`,'review-label'));const r=saved.report||{};output.append(element('p',Number.isSafeInteger(r.pages_inspected)&&Number.isSafeInteger(r.pages)?`${r.pages_inspected} of ${r.pages} pages inspected.`:'Page coverage unavailable.','footnote'));if(r.complete!==true)output.append(element('p','The saved report is incomplete.','review-label'));const findings=Array.isArray(r.findings)?r.findings:[];for(const page of findings.slice(0,50)){output.append(element('strong',Number.isSafeInteger(page.page)?`Page ${page.page}`:'Page identifier unavailable'));output.append(element('p',`Vision check: ${page.vision_status||'unavailable'}`,'footnote'));const geometry=page.text_geometry;if(geometry?.status==='checked'&&Number.isSafeInteger(geometry.overlapping_pairs)&&Number.isSafeInteger(geometry.clipped_chars))output.append(element('p',`Text geometry: ${geometry.overlapping_pairs} overlapping pairs; ${geometry.clipped_chars} clipped characters.`,'footnote'));else output.append(element('p','Text geometry checks unavailable.','review-label'));if(!Array.isArray(page.issues)){output.append(element('p','Issue details unavailable.','review-label'));continue;}if(!page.issues.length)output.append(element('p','No model issues reported for this page; inspect it yourself.','footnote'));for(const issue of page.issues.slice(0,30))output.append(element('p',`${issue.category||'Finding'}: ${String(issue.description||'No detail recorded').slice(0,2000)}`,'footnote'));if(page.issues.length>30)output.append(element('p','Additional issues are omitted from this view.','review-label'));}if(findings.length>50)output.append(element('p','Additional page findings are omitted from this view.','review-label'));}
 /**
@@ -4022,10 +4047,16 @@ async function refresh() {
   scheduleAutomaticFit();
 }
 
+/**
+ * Refreshes both template choices without overwriting an open profile edit.
+ * @param {HTMLFormElement} form Candidate profile form with CV and letter selectors.
+ */
 function renderProfileTemplates(form) {
+  const templates = state.documents.filter(doc => /\.(pdf|docx)$/i.test(doc.name));
   for (const key of ['cv_template_id', 'cover_template_id']) {
     const select = form.elements[key];
-    setTemplateOptions(select, profileLoaded ? select.value : state.profile[key] || '', state.documents);
+    const selected = profileLoaded ? select.value : state.profile[key] || '';
+    setTemplateOptions(select, selected, templates);
   }
 }
 
