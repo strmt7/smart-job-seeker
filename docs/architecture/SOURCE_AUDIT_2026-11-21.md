@@ -158,8 +158,16 @@ batch append checks that its control still belongs to the mounted plan
 before it writes to the editor or clears the old plan.
 [Planner route owner](../../apps/web_app/src/search_plan_routes.rs) · [Compiled phrase ordering](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-manual-search-text-and-newer-phrase-choices)
 
-The structural map at `f98d8eb6` covers 935 first-party files, 289,984
-physical lines and 13,430 function and callback ranges. The parser reports
+The board collector reads `/api/discover/status` for one run and shows the
+stored board reports in order. The owner appends reports as each board and
+checkpoint commit. A full workspace read serves the regular dashboard.
+The collector now retains the next status read even if that separate
+read fails, and ranked mode skips the full request. The terminal report
+controls removal of the exact task from tab state.
+[Board task owner](../../apps/web_app/src/discovery_task.rs) · [Compiled board collection](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#collecting-board-reports-when-the-dashboard-cannot-refresh)
+
+The structural map at `30e0694b` covers 935 first-party files, 290,077
+physical lines and 13,436 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
 server addresses, 303 explicit browser calls and 28 indirect or unknown
 sites. The computed form snapshot call still expands to the documented
@@ -167,8 +175,8 @@ route options. The map locates remaining semantic review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `883e18553b78702ef7af83861b40ebae23e3e78cec32f49bf96008be9999d3e4` |
-| HTTP method ledger | `b1e7c213b0034e0be524a38557868365f6813887ac300df4c7d60c6f88234480` |
+| Structural map | `5bf17efa1268e8be70b483823549b3fdadfe0e7ebd99bc39d82608cc6b2a8558` |
+| HTTP method ledger | `32ddfd006f6ec6540534f7bd7b3df99590039b278ed57822306d089d0ab64b1d` |
 
 ### December 4 selected assessment batch review
 

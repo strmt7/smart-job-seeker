@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "f98d8eb6bc43fc296d6e113d642ff99372577250",
+    "code_checkpoint": "30e0694ba6e74b92c73be117c96e5346d9e13c88",
     "contract_documentation_checkpoint": "fa1ac8db1fce62d972a497a026bfab1231215e32",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
@@ -21,6 +21,25 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "board_discovery_dashboard_independence": {
+      "source": "30e0694ba6e74b92c73be117c96e5346d9e13c88",
+      "baseline_source": "f98d8eb6bc43fc296d6e113d642ff99372577250",
+      "javascript_tests": 245, "compiled_layout_cases": 358,
+      "compiled_browser_widths_px": [1280, 412], "same_task_status_requests": {"baseline": 1, "candidate": 2},
+      "start_requests_per_view": 1, "candidate_completed_reports_per_view": 2,
+      "dashboard_reads_during_run": {"regular_baseline": 1, "regular_candidate": 2,
+        "ranked_baseline": 1, "ranked_candidate": 0},
+      "regular_first_dashboard_failure_intercepted": true, "ranked_limit_response_intercepted": true,
+      "board_status_responses_simulated": true, "provider_fetches": 0, "model_starts": 0, "closed_listeners": 4,
+      "linux_executable_sha256": "9710db93e0d06c47cd8b5de22e34aab6a89ee3b0fd33b29508807cc3d842ac98",
+      "baseline_browser_sha256": "96b17cb4ea98fdf8a8749747af94b5c3560ade3916fe3ea6032cc27e2b3f09a9",
+      "candidate_browser_sha256": "14f1e8ea668bec9f8aaa786a9cb1f7b4e8c1baccfd5b2204dc6d660243519ed6",
+      "compiled_layout_sha256": "86ee4f0a5e5fa1c62ffa861a6941b9d8340b10599c89fefa6408040b9821595b",
+      "source_structure": {"first_party_files": 935, "lines": 290077, "functions": 13436,
+        "server_addresses": 245, "explicit_browser_calls": 303, "indirect_sites": 28,
+        "inventory_sha256": "5bf17efa1268e8be70b483823549b3fdadfe0e7ebd99bc39d82608cc6b2a8558",
+        "http_methods_sha256": "32ddfd006f6ec6540534f7bd7b3df99590039b278ed57822306d089d0ab64b1d"}
+    },
     "search_phrase_choice_order": {
       "source": "f98d8eb6bc43fc296d6e113d642ff99372577250",
       "baseline_source": "b3f5b108ae9c60416e5530f6995b837ecdc7fa55",
@@ -77,7 +96,10 @@
       "windows_coverage": {"job": 145229507430, "workspace_tests": 1722, "workspace_ignored": 468,
         "artifact_id": 15869981685, "artifact_archive_bytes": 957549},
       "windows_browser_first_attempt": {"job": 145229457013, "passed": 143, "failed": 2,
-        "filtered": 4, "failure": "Page.navigate timed out for two fictional radio fixtures"}
+        "filtered": 4, "failure": "Page.navigate timed out for two fictional radio fixtures"},
+      "linux_radio_fixture_replay": {"fixtures": 2, "repeats_per_fixture": 3, "passed": 6,
+        "prebuilt_test_executable_sha256": "a850468d98573ce572aeb0ad13f39176a110e65556b32069d55f6180468184d6",
+        "log_sha256": "109ca200f25618105fd9ab1f99109879c10527a2276757dc8b1a5dddcb6c589e"}
     },
     "selected_assessment_batch_refresh": {
       "source": "a26919451e2ece59b5be797cee0d878be9521705",

@@ -3625,6 +3625,11 @@ Windows browser attempt, 143 selected cases passed. Navigation to two
 fictional radio fixtures timed out before the form assertions ran.
 [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47386883022/job/145229507430) · [First Windows browser attempt](https://github.com/strmt7/smart-job-seeker/actions/runs/47386883076/job/145229457013)
 
+Both radio fixtures passed three isolated Chromium repeats each with the
+existing Linux test executable. The fixture and driver sources matched
+the previously qualified revision. This records six Linux replays of the
+two cases. The native Windows browser gate remains open for this revision.
+
 | Evidence | SHA-256 |
 | --- | --- |
 | Optimized executable | `7ed3127b46d7f0f9f2c04893e1ef9be4db11cd3886750ecdea15723f3d2dabb5` |
@@ -3690,3 +3695,34 @@ focused suites also passed with CRLF browser source.
 | Earlier browser receipt | `bf4854f64c828c3550fc4564c8f8cbf1d40f44967291755dd2bbfdeb43862ba2` |
 | Candidate browser receipt | `93c8ecc0a9a3d406d97d13e572ef1fd91f960e022ac4f20240eaa139c1b76cb6` |
 | Compiled layout matrix | `981b9aaca1d696c7c2e1922372f1ed48be6d1e55c0f531a67bc7307f1794debd` |
+
+## Collecting board reports when the dashboard cannot refresh
+
+4 December 2026 · R07
+
+Board discovery previously stopped collecting the current task if its
+full dashboard read failed. The regular view now continues collecting
+reports and shows a separate message if saved jobs still need a refresh.
+The ranked view uses the existing bounded batch refresh behavior. An
+incomplete status keeps the exact task ready to resume. An explicit
+terminal result retires the task after the reports have been shown.
+[Asynchronous status polling](https://learn.microsoft.com/en-us/azure/architecture/patterns/asynchronous-request-reply)
+
+The paired compiled browser started the same fictional two-board run once
+per view. The earlier build stopped after the first status reply and
+made one full dashboard read during each run. After an intercepted `503`,
+the 1,280-pixel candidate reached the second report and refreshed the
+workspace on its next read. The 412-pixel candidate entered ranked mode
+after an intercepted `413` during startup and reached the same completion
+with zero full dashboard reads during the run. Both candidates made two
+status reads for the original task. The fixture simulated board responses
+and made no provider requests or model starts. All four listeners closed.
+Linux passed 245 JavaScript tests and all 358 layout and zoom checks.
+[Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/30e0694ba6e74b92c73be117c96e5346d9e13c88)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized executable | `9710db93e0d06c47cd8b5de22e34aab6a89ee3b0fd33b29508807cc3d842ac98` |
+| Earlier browser receipt | `96b17cb4ea98fdf8a8749747af94b5c3560ade3916fe3ea6032cc27e2b3f09a9` |
+| Candidate browser receipt | `14f1e8ea668bec9f8aaa786a9cb1f7b4e8c1baccfd5b2204dc6d660243519ed6` |
+| Compiled layout matrix | `86ee4f0a5e5fa1c62ffa861a6941b9d8340b10599c89fefa6408040b9821595b` |
