@@ -500,6 +500,35 @@ Office and PDF interpreter. The active queue records the bundle,
 executable, converted PDF and preview image digests.
 [Compiled recovery qualifier](../../tools/qualify_workspace_backup.py) · [Installed package check](../../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Completed Windows package](https://github.com/strmt7/smart-job-seeker/actions/runs/47236760457/job/144717811917)
 
+### Recovering a conversion for the selected source document
+
+At `a11469e1`, the conversion worker reports the saved source document ID
+alongside its pending task. If the browser loses the start acknowledgement,
+it makes one lookup and collects the pending conversion only when the
+source ID matches the document the user selected. An HTTP refusal keeps its
+original error. The browser serializes the startup recovery check and
+manual conversion admission. Document cards keep the same format-specific
+actions, labels, button order and selected template markers.
+
+The compiled Linux fixture uploaded two distinct text files under an
+identical filename and let the app start real Office conversion before
+dropping its response. The earlier build left the task waiting. At 1,280
+and 412 pixels the candidate collected the exact source, saved one PDF,
+replayed the same receipt and downloaded the PDF with the matching
+selectable text. At both widths a second click sent no overlapping start
+request. A separate pending conversion for the same filename stayed with
+its own document ID. Four app listeners closed and the fixture made zero
+external requests.
+
+Two Linux package-layout runs also checked the pending source ID using
+real installed-style Office and PDF entries. Both passed normal and layout
+extraction, one replayed preview, both reviewed edits, and five restored
+packet PDFs. The same-app restore verified identical converted PDF bytes.
+The other fixture seeded the workspace with the preceding program. Four
+additional app listeners closed. The candidate executable SHA-256 was
+`174024da781712e09abc17492f50638003ce1a8c47de149733620275f743a65e`.
+[Source change](https://github.com/strmt7/smart-job-seeker/commit/a11469e1c171758c1a891fb416035ff68fda5cae) · [Recovery regression](../../apps/web_app/tests/conversion-recovery-ui.test.js) · [Installed qualification](../../tools/qualify_workspace_backup.py) · [Fetch response handling](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch)
+
 ### Qualifying reviewed edits with the installed tools
 
 At `bb456844`, the installed-workspace qualifier exercises a user-reviewed

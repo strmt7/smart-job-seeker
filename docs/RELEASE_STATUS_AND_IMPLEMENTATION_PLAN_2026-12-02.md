@@ -11,16 +11,16 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `82911335`. The
+`acc24cee`. The CPU application checkpoint extends through `a11469e1`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/82911335b09641ccd9a9720ea529c1b3cd2f57bc) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a11469e1c171758c1a891fb416035ff68fda5cae) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `82911335` covers 282,026 physical lines across
-925 first-party source, test and configuration files. It maps 13,021
+The December source map for `a11469e1` covers 282,284 physical lines across
+925 first-party source, test and configuration files. It maps 13,038
 function and callback spans. The route inventory includes 244 server
-addresses and 304 explicit browser calls. The review resolved 28 indirect
+addresses and 305 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
 The recorded manual reviews cover 45
 whole files at an earlier revision and eight archive, installation and
@@ -41,7 +41,7 @@ the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
-project documents and 1,834 internal links. The historical review now points
+project documents and 1,843 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
@@ -151,6 +151,7 @@ competing export and the committed WAL row fixture.
 | What should an independent evaluator inspect? | Keep truth outside the model input. Score the actual native output, exact field and artifact evidence. Explicitly count interruptions and missing receipts. A synthetic fit case with a numerically correct score and an opposing reviewer verdict reproduced a false pass in the previous grader. | [Inspect scorers](https://inspect.aisi.org.uk/scorers.html) · [Evaluation logs](https://inspect.aisi.org.uk/eval-logs.html) |
 | How should we measure prompt efficiency? | Follow the rendered template and measure the runtime's prompt and completion counters. Evaluate cold runs and common-prefix reuse separately. Record whether valid output still cites the same evidence and reaches the intended review state. | [llama.cpp server usage and cache behavior](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) · [Native usage validation](../crates/waypoint_inference/src/llama_cpp.rs) |
 | How should a growing document library handle browser rendering and keyboard focus? | Bound rendered card count independently of metadata size. Keep the chosen filters, announcement, page order and open preview working when focus moves between controls. Measure the affected part of the DOM with the same saved input. | [Chrome DOM size guidance](https://developer.chrome.com/docs/performance/insights/dom-size) · [W3C focus order](https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html) |
+| How should a document conversion recover an interrupted start? | A fetch can lose its response after the server accepts a conversion. Check the pending task against the exact original file ID, then collect that task. Preserve ordinary HTTP refusals. | [Fetch response and error handling](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch) · [Conversion recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-conversion-for-the-selected-source-document) |
 | When should a completed archive read replace the saved page order? | Carry the revision observed before scanning. Reserve the writer for a changed order and compare the observed revision before updating all ordinal rows. Keep reuse read-only when the order still matches. | [SQLite transaction isolation](https://sqlite.org/isolation.html) · [History publication evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-newest-published-application-history-order) |
 | How do current skills taxonomies cover multilingual and technical terms? | ESCO v1.2.1 describes 13,939 skills in 28 languages. O*NET 31.0 lists occupation-linked technology skills. Evaluate any future reviewed alias mapping against independent positive pairs, ambiguous pairs and locale variants. Keep the saved phrase and original evidence visible for every match. | [European Commission ESCO](https://esco.ec.europa.eu/en/about-esco/what-esco) · [O*NET 31.0](https://www.onetcenter.org/database.html) |
 | When is a copied database sufficient for recovery? | Refuse a live workspace and residual journal files. Verify a fresh, complete file copy, retain the key and securely reopen the relocated workspace using the same account. | [SQLite WAL files](https://www.sqlite.org/wal.html#the_wal_file) · [SQLite snapshot behavior](https://www.sqlite.org/lang_vacuum.html#vacuuminto) · [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) |
@@ -461,6 +462,15 @@ packet and the number of incorrect ready states are meaningful comparisons.
    remains slow, measure metadata reads and the selectors' initial mount
    before choosing a narrower change.
    [Compiled library evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-a-large-document-library) · [Compiled profile evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-profile-template-choices-across-refreshes)
+9. Verify conversion recovery with the final installed tools. Upload two
+   documents with the same filename and different selectable text. Lose the
+   first conversion acknowledgement after the worker admits the task. Ensure
+   the pending source ID matches the selected document, then collect the
+   task, replay its receipt and compare the PDF text and bytes. Simulate a
+   failed start while the other document is pending. Check that it keeps its
+   own task and result and that an explicit HTTP refusal retains its error.
+   Include the same-app and preceding-program restore paths.
+   [Linux browser and package-layout evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-conversion-for-the-selected-source-document)
 
 [Native document journey](../tools/qualify_document_journey.py) · [Email verifier](../tools/qualification_email.py) · [Experience storage](../crates/waypoint_workspace/src/form_experience.rs) · [Compiled recovery qualification](../tools/qualify_workspace_backup.py)
 

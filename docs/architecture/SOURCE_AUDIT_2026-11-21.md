@@ -1626,6 +1626,18 @@ The metadata endpoint and native template selectors remain separate
 possible sources of work when a library grows.
 [Library rendering](../../apps/web_app/web/app.js) · [Page controls](../../apps/web_app/web/index.html) · [Compiled evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-a-large-document-library)
 
+At `a11469e1`, the card constructs named controls and binds their callbacks
+to the displayed document ID. Download and conversion use dedicated
+handlers. The conversion worker retains the source document ID beside the
+pending task and its target filename. The conversion controller reads this
+ID when checking whether an interrupted start was accepted. The same task
+ID is used for status collection and terminal replay. All 219 unique
+explicit method-path pairs remain present. The change adds one explicit
+call to the existing pending endpoint. The compiled check covered actual
+conversion and download, separate files with the same filename, and a
+second click while the first admission was outstanding.
+[Document route owner](../../apps/web_app/src/document_read_routes.rs) · [Worker receipt](../../apps/web_app/src/convert_task.rs) · [Compiled conversion evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-conversion-for-the-selected-source-document)
+
 At `502da8b0`, both template selectors share the library-ordered PDF and
 DOCX projection. They keep the current selection, including an unavailable
 ID, as the same option identities and filenames survive a refresh. Changed
