@@ -5,6 +5,10 @@ use waypoint_domain::{JobIdentityId, Sha256Digest};
 use waypoint_store::StoredJob;
 use waypoint_workspace::Workspace;
 
+/// Returns the draft digest for the saved `job_id` and document `kind`.
+///
+/// # Errors
+/// Returns an error if the job or its draft inputs cannot be read.
 pub(crate) fn draft_context_digest(
     ws: &Workspace,
     job_id: &JobIdentityId,
@@ -13,20 +17,33 @@ pub(crate) fn draft_context_digest(
     draft_context_with_revision(ws, job_id, kind).map(|(digest, _)| digest)
 }
 
+/// Returns the draft digest and candidate revision for `job_id` and `kind`.
+/// Reads the job, description, qualifications, profile and template in one
+/// workspace snapshot. A caller that already owns a snapshot can use
+/// [`context_for_job`] with its captured job.
+///
+/// # Errors
+/// Returns an error if the job, document kind or a required input is unavailable.
 pub(crate) fn draft_context_with_revision(
     ws: &Workspace,
     job_id: &JobIdentityId,
     kind: &str,
 ) -> Result<(String, Sha256Digest), String> {
-    let job = ws
-        .job(job_id)
-        .map_err(|e| e.to_string())?
-        .ok_or("Job not found")?;
-    context_for_job(ws, &job, kind)
+    ws.read_snapshot(|ws| {
+        let job = ws
+            .job(job_id)
+            .map_err(|e| e.to_string())?
+            .ok_or("Job not found")?;
+        Ok(context_for_job(ws, &job, kind)?)
+    })
+    .map_err(|error: RequestError| error.to_string())
 }
 
 /// Returns the draft digest and candidate revision for a saved `job`.
 /// Callers that already captured the job can keep all inputs in the same snapshot.
+///
+/// # Errors
+/// Returns an error if the document kind or a required draft input is unavailable.
 pub(crate) fn context_for_job(
     ws: &Workspace,
     job: &StoredJob,
