@@ -12,9 +12,16 @@
 
   let timer;
   let leaving = false;
+  let requestVersion = 0;
   addEventListener('pagehide', () => {
     leaving = true;
     clearTimeout(timer);
+  });
+  addEventListener('pageshow', event => {
+    if (!event.persisted || !leaving || !token) return;
+    leaving = false;
+    retry.disabled = true;
+    void check();
   });
 
   function show(heading, message, canRetry = false) {
@@ -24,7 +31,14 @@
     retry.disabled = !canRetry;
   }
 
+  /**
+   * Refreshes the workspace opening or recovery state for this page.
+   * @param {boolean} reopen Whether the user requested another open attempt.
+   * @returns {Promise<void>} Displays the current state or continues into the workspace.
+   */
   async function check(reopen = false) {
+    if (leaving) return;
+    const version = ++requestVersion;
     const headers = {'X-Workspace-Token': token};
     const options = {headers, signal: AbortSignal.timeout(5000)};
     if (reopen) {
@@ -35,7 +49,7 @@
     try {
       const response = await fetch(reopen ? '/api/workspace/retry' : '/api/workspace/status', options);
       const result = await response.json();
-      if (leaving) return;
+      if (leaving || version !== requestVersion) return;
       if (result.error === 'unauthorized') {
         show('Workspace connection expired', 'Open Smart Jobseeker from the notification area to reconnect.');
       } else if (!response.ok) {
@@ -51,11 +65,12 @@
         throw new Error('Workspace status unavailable');
       }
     } catch (_) {
-      if (!leaving) show('Workspace unavailable', 'The local app did not respond.', true);
+      if (!leaving && version === requestVersion) show('Workspace unavailable', 'The local app did not respond.', true);
     }
   }
 
   retry.addEventListener('click', () => {
+    if (retry.disabled) return;
     retry.disabled = true;
     void check(true);
   });
