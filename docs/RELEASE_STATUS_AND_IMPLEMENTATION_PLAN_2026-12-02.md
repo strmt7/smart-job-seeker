@@ -40,20 +40,28 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `9151bbcb` covers 292,867 physical lines across
-937 first-party source, test and configuration files. It maps 13,704
+The December source map for `6fe2ab42` covers 293,021 physical lines across
+937 first-party source, test and configuration files. It maps 13,709
 function and callback spans. The route inventory includes 245 server
 addresses and 289 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
-one request function. The
-earlier targeted pass traced all 28
-flagged call sites and one computed form snapshot endpoint. Its 33 expanded
-requests map to 30 distinct route and method pairs. The recorded manual
+one request function. The current contextual pass traced 38 indirect
+requests and the three fixed snapshot POST variants. Together they map
+to 33 distinct route and method pairs. The recorded manual
 reviews cover 45 whole files at an earlier revision and eight archive,
 installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+
+At `6fe2ab42`, the browser records the answer identity before sending
+the start request. The compiled app found that same task after an empty,
+interrupted or unrelated acknowledgement and after a reload. Each of
+eight trials used one start and one status read. The live HTTP owner
+checked review and field scope. Linux passed 992 Rust app tests with 166
+ignored, including 21 focused answer tests. The CPU preflight
+reverified all 102 frozen cases.
+[Answer admission evaluation](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-answer-after-its-start-reply-is-lost)
 
 At `9151bbcb`, checkbox advice and text drafting keep the same answer
 task through an incomplete reply. A text draft can only be offered in
@@ -304,9 +312,17 @@ checkpoint passed 1,723 Rust tests with 468 ignored. All five CI
 jobs passed, including the optimized build and encrypted restore.
 [Section-label fixture evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-the-static-section-label-fixture-locally) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772900) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772876)
 
-At `24674905`, Windows passed 145 selected browser tests and 1,723
-coverage tests with 468 ignored. The optimized build and restore job was
-still running when the results were recorded.
+All five CI jobs passed at `9e6c5971`. Windows passed 145 selected
+browser cases and 358 compiled layout and zoom checks. The optimized
+build reopened the encrypted workspace and verified five PDFs and nine
+packet files. Coverage passed 1,723 Rust tests with 468 ignored.
+[Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47442873539) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47442873711) · [Windows restore job](https://github.com/strmt7/smart-job-seeker/actions/runs/47442873711/job/145424864718)
+
+All five CI jobs passed at `24674905`. Windows passed 145 selected
+browser tests and 1,723 coverage tests with 468 ignored. The optimized
+build passed 358 layout and zoom checks and restored 14 encrypted
+workspace files, including five PDFs and nine packet files.
+[Windows build and restore](https://github.com/strmt7/smart-job-seeker/actions/runs/47440326166/job/145416073816)
 [Hosted browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47440326166/job/145416074453) · [Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47440325661)
 
 All five CI jobs passed at `ed9f11d2`. Windows passed 145 selected
@@ -542,6 +558,7 @@ competing export and the committed WAL row fixture.
 
 | Research question | Consequence for the product | Primary source |
 | --- | --- | --- |
+| How can an answer start survive a missing acknowledgement? | Assign the identity before sending the request. Read status under that identity and reuse a retained admission only for the original review, field and inputs. | [Google AIP-155 request identification](https://google.aip.dev/155) |
 | How should the browser handle a missing form close acknowledgement? | Read the review owner again. Preserve the exact job and session until the owner confirms the state. Require an acknowledgement before starting a visible handoff. | [HTTP idempotent methods and retries](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) |
 | What confirms that the next form review can start? | Validate the review state and the identifiers it requires before enabling the queue. Replay an empty reply and an active reply missing the session, then verify that a retry returns the exact existing review. | [OpenAPI 3.2 discriminator](https://spec.openapis.org/oas/v3.2.0.html#discriminator-object) · [JSON Schema conditional validation](https://json-schema.org/understanding-json-schema/reference/conditionals) |
 | What compensation did the publisher actually specify? | Three Ashby feeds supplied 235 tiers, 510 tier-specific components and 180 summary components. Twelve individual Greenhouse responses exposed seven published ranges and five empty arrays. Two Discord ranges explicitly described on-target earnings. | [Matched public board evidence](g1/BOARD_SALARY_2026-12-02.md) · [Greenhouse Job Board API](https://docs.greenhouse.io/job-board.html) |
@@ -1856,10 +1873,18 @@ child's exit before completing shutdown.
    advice path and return a different field on the text path. Retry the
    original task once and confirm the field changes only after the user
    chooses **Use this draft**. Restore an older receipt and verify its
-   answer displays for reference. Admission recovery still needs a way
-   to identify an accepted answer whose start reply never reaches the
-   tab. Bind that lookup to the exact session, field and original input.
-   [Answer recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preserving-the-exact-answer-draft-through-incomplete-replies)
+   answer displays for reference. Withhold the acknowledgement from an
+   accepted start, abort transport after admission, and repeat with an
+   unrelated ID. Confirm each status check uses the preassigned task,
+   review and field. Reload before the first poll and recover the same
+   task without restarting. Repeat a retained admission with changed
+   input evidence and verify the worker refuses it.
+   [Answer status evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preserving-the-exact-answer-draft-through-incomplete-replies) · [Answer admission evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-answer-after-its-start-reply-is-lost)
+   Apply the same interrupted-reply checks to link ranking. Withhold its
+   start acknowledgement, poll with an incomplete status, and restore
+   the tab. Keep the ranking task bound to the reviewed session and
+   link snapshot. Check that the app displays previously suggested links
+   only when their labels and destinations still match.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

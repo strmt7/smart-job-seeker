@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `9151bbcb` covers 937 first-party files, 292,867
-physical lines and 13,704 function and callback ranges. The parser reports
+The structural map at `6fe2ab42` covers 937 first-party files, 293,021
+physical lines and 13,709 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
 server addresses, 289 explicit browser calls and 37 indirect or unknown
 sites. Eight literal call sites now pass through `startFormReview`.
@@ -198,13 +198,18 @@ opening and rescan. The three form close entry points use one explicit
 POST through their shared function. Page capture now reads its pending
 owner through one shared route call. Checkbox advice, live text drafts and
 startup recovery share the answer collector. The computed form snapshot
-call still expands to the
-documented routes. The map locates remaining semantic review work.
+call expands to three fixed POST routes. The earlier 28 indirect sites
+retain their source lines. Eight new sites call the form admission
+wrapper. A ninth literal selects inspection behavior in that wrapper.
+The 38 expanded indirect requests and three snapshot variants match
+33 distinct route and method pairs. The map locates remaining semantic
+review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `76037b1bc5f7de1cfbfc5a874d3a41ce186ab426078d9a84e3b3fcf167ebfcf0` |
-| HTTP method ledger | `9b91fc4d9719e4e3c1a3c39f93ae25e1d6317580456136d0902fd569a7aae5bf` |
+| Structural map | `6353fdd7a80427648f2950ec7759b43b7f4c7de4fc21b089df5ca1278f9639da` |
+| HTTP method ledger | `014db7fb9baabe016d46e3804cf134341c49501dea4535ef728b664e1bb8d7b1` |
+| Contextual request trace | `2f2a36c860738ec8aea25514511587afc4c85338ea3a1bbe8f9dd6f7052d06d0` |
 
 ### Native form geometry, readback and frame contracts
 
@@ -2540,6 +2545,15 @@ receipt. Incomplete status keeps it for another read, and the startup
 collector can display older receipts for reference. The backend still
 checks current input evidence before making a result available.
 [Answer worker](../../apps/web_app/src/answer_task.rs) · [Answer reply replay](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preserving-the-exact-answer-draft-through-incomplete-replies)
+
+Live answer admission accepts an optional browser request identity.
+The browser stores the derived task and field binding before sending
+the start. The owner compares the live or last recently collected
+task's purpose, review, field and input digest before reusing its
+admission. Status for those browser-assigned identities requires the
+exact review and field. Older receipts keep their task-only polling
+contract for reference recovery.
+[Answer admission replay](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-answer-after-its-start-reply-is-lost)
 [Session owner](../../apps/web_app/src/form_inspection_routes.rs) · [Session reply qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-the-session-check-before-opening-the-next-role)
 
 The structural map includes 276,561 physical lines, 12,677 spans and 909

@@ -4897,8 +4897,8 @@ All six controlled candidate trials passed at 1,280 and 412 pixels.
 They used no automatic field writes, model starts or external requests.
 Linux passed 284 JavaScript tests, 39 CRLF-source checks and 358
 compiled layout and zoom checks. Four page capture recovery trials
-also passed on the same executable. Admission recovery after a missing
-start acknowledgement remains a separate acceptance case.
+also passed on the same executable. At this checkpoint, admission
+recovery remained a separate acceptance case.
 [Answer recovery checkpoint](https://github.com/strmt7/smart-job-seeker/commit/9151bbcbdc5e855ed27123b92184818656bcc54c)
 
 | Evidence | SHA-256 |
@@ -4911,3 +4911,55 @@ start acknowledgement remains a separate acceptance case.
 | CRLF-source tests | `68bc5bfa986e17b802674e954d575c9db5539bdd99db22ca6e5e34e0e84f862e` |
 | Compiled layout matrix | `a6b48f9b05886581774aac641c36d7fc663cf6683991e41bf20bc27d1df50568` |
 | Same executable, page capture recovery | `17c44eb0146f63f33b494c06d3c966861b309e33a1c9ede7229666ff01f5e54f` |
+
+## Recovering an answer after its start reply is lost
+
+4 December 2026 · R04
+
+The browser saves the answer task ID and review binding before sending
+one start request. An interrupted or malformed acknowledgement leads
+to a status read for the saved task. A definitive application refusal
+clears the receipt. The Rust worker can reuse a live or last recently
+collected admission within its retention period when the request's
+purpose, session, field and input digest match.
+[Answer worker](../../apps/web_app/src/answer_task.rs) · [Google AIP-155 request identification](https://google.aip.dev/155)
+
+The earlier app lost the task after an empty or interrupted start reply.
+When a reply contained the wrong ID, it polled that unrelated ID. In the
+updated app, eight trials across 1,280 and 412 pixels made one start
+and one exact status read each. The restored tab recovered the same
+answer for reference after reloading before the first poll. The controlled
+browser scenarios made zero model starts, external requests or field
+writes. Each of the eight browser listeners closed.
+
+Five separate requests went to the actual compiled Rust owner. It
+refused an invalid admission ID, a review that had expired, and a
+browser-assigned task without its review and field. The scoped lookup
+and legacy task-only lookup both reported when their task was absent.
+The same executable passed six earlier answer-status recovery trials
+and all 358 layout and zoom checks. Linux passed 286 JavaScript tests
+and 41 CRLF-source checks. The exact optimized Rust test executable
+passed all 21 answer tests, then passed 992 app tests with 166 ignored.
+The new replay test kept the same response before and after collection.
+It refused changed review, field, evidence and task purpose. The same
+test executable passed the native Chromium recapture fixture across
+a stable page, a profile change and an unstable page. Intake preflight
+verified all 102 frozen inputs and produced zero native scores.
+[Answer admission checkpoint](https://github.com/strmt7/smart-job-seeker/commit/6fe2ab4285d75598d398cc5a0e8b651989d33e31)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `d2a6e3d88f2d70356a5f701e674686b3c9b71e6ac1ec0a3fddd61767a505f9ca` |
+| Earlier browser trials | `b38dadc3b70b5f26ff41b01ac83caae16164eb07c19c64688daf974bdd1e4a48` |
+| Candidate browser and HTTP trials | `0ce3dd1632f81f874dd647730ebf493e2d79263b1f6b329322459529f21a8696` |
+| Earlier focused failure | `f5447f670fac7ea2a42bda1d9d0b088f6a6c615126a735caae9b5e1edf660fd5` |
+| JavaScript suite | `4d233467fb20c4270570270165356c26634de7429c822424ae16d4930e0117b2` |
+| CRLF-source tests | `59addfa81ffb78a0fc64a55507fc5806b3fc26c6326b362b5a01431ea5dd63da` |
+| Compiled layout matrix | `cdc48e186fd87e289e58367a910e9d23884eab458df964c76140d17f24660738` |
+| Same executable, answer status recovery | `4419256466fcd4412df68500f1833d6ba4169e0ac7697fca766e99e73b71cb07` |
+| Request identification reference | `9f46656648b72974d70510d8f1a9e29daef0f166a8853ccb6398ab2f43e0059d` |
+| Frozen intake preflight | `a36cf1dcee5a164a80e8d51d725df6b0afa4539b544457fdf76f09d891cf0264` |
+| Optimized Rust test executable | `60131f346ff792fbc5d13079c4349405783cb754ce63e38943eecbfc5fc3af50` |
+| Focused answer Rust tests | `21bd0c0efcdc9a41c581c335ec074a4a277a4296531585f580542a75dc95da82` |
+| Complete Rust app tests | `4619693f3a92d37bb4580839dcc8b9b03b7f5b2c1616c749a61037bbbde6307a` |
+| Native Chromium recapture fixture | `5d03ba1cdc7c931d067e11ca98a2ed7e78bc7a1bce9119875454f410c32dc3da` |
