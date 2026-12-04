@@ -6,6 +6,7 @@ from contextlib import closing
 from dataclasses import dataclass
 import gzip
 import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -30,7 +31,9 @@ INSTALLED_TOOL_ROUTES = {"/api/tool-status", "/api/documents/convert-pdf-start",
                          "/api/documents/convert-pdf-status", "/api/documents/convert-pdf-pending",
                          "/api/documents/preview-start", "/api/documents/preview-status",
                          "/api/documents/extract", "/api/documents/extract-start",
-                         "/api/documents/extract-status", "/api/pdf-setup/start", "/api/pdf-setup/status"}
+                         "/api/documents/extract-status", "/api/pdf-setup/start", "/api/pdf-setup/status",
+                         "/api/documents/edit-template-start", "/api/documents/edit-template-pending",
+                         "/api/documents/edit-template-status"}
 RECIPIENT = "recovery@fixture.invalid"
 FACT = "I maintained a fictional district energy model."
 PROFILE = {"search_locations": "Montréal, Canada", "auto_assess_ai": "off"}
@@ -302,7 +305,8 @@ def verify_installed_cpu_tools(request, installation, folder):
     pdf_setup = verify_installed_pdf_setup(request, installation / expected["pdf_python"])
     smoke = run_path(str(REPO / "apps/web_app/src/runtime_setup_smoke.py"))
     smoke["prepare"](folder)
-    document = request("/api/documents/upload", (folder / "fictional.docx").read_bytes(), headers={
+    original_docx = (folder / "fictional.docx").read_bytes()
+    document = request("/api/documents/upload", original_docx, headers={
         "Content-Type": "application/octet-stream", "X-Document-Name": "Fictional package test.docx",
     })["id"]
     task = request("/api/documents/convert-pdf-start", {"id": document})["task_id"]
@@ -320,9 +324,85 @@ def verify_installed_cpu_tools(request, installation, folder):
     document_proof = smoke["pdf"](folder)
     document_proof["pdf_sha256"] = hashlib.sha256(pdf).hexdigest()
     document_proof.update(verify_converted_document_reads(request, id_, name))
+    original_pdf = editable_pdf("Fictional research and qualifications.")
+    pdf_template = request("/api/documents/upload", original_pdf, headers={
+        "Content-Type": "application/octet-stream", "X-Document-Name": "Fictional PDF template.pdf",
+    })["id"]
+    template_edits = {
+        "docx": verify_template_edit(
+            request, document, original_docx, "Fictional Candidate", "Fictional Engineer", with_docx=True,
+        ),
+        "pdf": verify_template_edit(
+            request, pdf_template, original_pdf, "Fictional research", "Fictional search", with_docx=False,
+        ),
+    }
     receipt = {"document": document_proof, "browser_path_verified": True,
-               "bundled_pdf_setup_verified": pdf_setup}
+               "bundled_pdf_setup_verified": pdf_setup, "reviewed_template_edits": template_edits}
     return id_, pdf, receipt
+
+
+def editable_pdf(text):
+    """Return a one-page fictional PDF with selectable Helvetica text."""
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=612, height=792)
+    font = DictionaryObject({
+        NameObject('/Type'): NameObject('/Font'),
+        NameObject('/Subtype'): NameObject('/Type1'),
+        NameObject('/BaseFont'): NameObject('/Helvetica'),
+    })
+    page[NameObject('/Resources')] = DictionaryObject({
+        NameObject('/Font'): DictionaryObject({NameObject('/F1'): font}),
+    })
+    stream = DecodedStreamObject()
+    escaped = text.replace('\\', '\\\\').replace('(', '\\(').replace(')', '\\)')
+    stream.set_data(f'BT /F1 14 Tf 50 700 Td ({escaped}) Tj ET\n'.encode('ascii'))
+    page[NameObject('/Contents')] = writer._add_object(stream)
+    output = BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
+
+def verify_template_edit(request, document_id, original, before, after, *, with_docx):
+    """Verify a reviewed replacement and return the output and replay receipt.
+
+    Args:
+        request: Authenticated loopback call for the installed app.
+        document_id: Saved fictional template ID.
+        original: Original bytes to verify after editing.
+        before: Selectable text to replace.
+        after: Expected replacement in the edited files.
+        with_docx: Whether the edit should save a DOCX alongside its PDF.
+
+    Returns:
+        Output digests and evidence of exact task replay and original preservation.
+
+    Raises:
+        RuntimeError: The edit, recovery, output text or original bytes differ.
+    """
+    pending = "/api/documents/edit-template-pending"
+    status = "/api/documents/edit-template-status"
+    body = {"id": document_id, "reviewed": True, "edits": [{"before": before, "after": after}]}
+    task = request("/api/documents/edit-template-start", body)["task_id"]
+    require(request(pending, {})["task_id"] == task, "Reviewed edit recovery changed task")
+    result = wait_for_report(request, status, task, timeout=60)
+    require(result["status"] == "complete", result.get("error") or "Reviewed edit failed")
+    require(request(status, {"task_id": task}) == result, "Reviewed edit terminal replay changed")
+    require(request(pending, {})["task_id"] is None, "The collected edit still owns the worker")
+    require(bool(result["docx_id"]) == with_docx, "The reviewed edit returned unexpected formats")
+    digests = {}
+    for kind in ("docx", "pdf") if with_docx else ("pdf",):
+        source = {"id": result[f"{kind}_id"]}
+        data = request("/api/documents/download", source, raw=True, max_bytes=PDF_BYTES)
+        extracted = request("/api/documents/extract", source)
+        require(extracted["id"] == source["id"] and after in extracted["text"] and before not in extracted["text"],
+                f"The edited {kind.upper()} lost the reviewed replacement")
+        digests[kind] = hashlib.sha256(data).hexdigest()
+    saved = request("/api/documents/download", {"id": document_id}, raw=True, max_bytes=PDF_BYTES)
+    require(saved == original, "The reviewed edit changed the original template")
+    return {"outputs": digests, "original_unchanged": True, "terminal_replayed": True}
 
 
 def plaintext_schema(workspace):

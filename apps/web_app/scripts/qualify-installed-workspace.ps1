@@ -3,7 +3,8 @@
 Exercises the compiled program and bundled PDF tools in a disposable install.
 .PARAMETER WithCpuTools
 Requires the packaged Chromium and document tools. Checks the installed
-browser viewport matrix and verifies conversion, extraction and preview.
+browser viewport matrix and verifies conversion, extraction, preview and
+reviewed PDF and DOCX editing.
 .PARAMETER PackagePath
 Path to a prepared Windows package ZIP. With no path, builds a disposable
 package from the current compiled source.
@@ -183,6 +184,17 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
             -not $restored.installed_cpu_tools.browser_path_verified -or
             -not $restored.installed_cpu_tools.bundled_pdf_setup_verified) {
             throw 'The recovery result is missing the installed CPU tools checks.'
+        }
+        $edits = $restored.installed_cpu_tools.reviewed_template_edits
+        foreach ($format in @('docx', 'pdf')) {
+            $edit = $edits.$format
+            if (-not $edit.original_unchanged -or -not $edit.terminal_replayed -or
+                $edit.outputs.pdf -notmatch '^[a-f0-9]{64}$') {
+                throw "The installed $format edit receipt is incomplete."
+            }
+        }
+        if ($edits.docx.outputs.docx -notmatch '^[a-f0-9]{64}$' -or $edits.pdf.outputs.docx) {
+            throw 'The installed template edits returned unexpected output formats.'
         }
         $browser = Join-Path $installed 'dependencies/chromium/chrome-headless-shell.exe'
         $layout = Join-Path $repo 'tools/qualify_layout.py'
