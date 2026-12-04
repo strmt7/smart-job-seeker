@@ -6978,7 +6978,7 @@ function renderReviewQueue(recheck = false) {
   }
   const canInspect = () => read === reviewQueueRead && read.jobs?.[0]?.status === 'ready'
     && read.jobs[0].id === reviewQueue[0] && reviewSessionChecked && !activeReviewSession
-    && !reviewQueueBusy && !pendingFormInspection();
+    && !reviewQueueBusy && !pendingFormInspection() && !pendingFormNavigation();
   const actions = [
     ['inspect', 'Inspect next queued job', !canInspect(), async () => {
       if (!canInspect()) return;
@@ -9585,7 +9585,10 @@ function hasReviewSessionStatus(result) {
   if (typeof result?.active !== 'boolean') return false;
   const hasId = value => typeof value === 'string' && value.trim().length > 0;
   if (result.active) return hasId(result.session_id) && hasId(result.job_id);
-  const recapture = result.recapture;
+  const {inspection, navigation, recapture} = result;
+  const hasTask = pending => hasId(pending.task) && hasId(pending.job);
+  if (inspection != null && (!hasTask(inspection) || typeof inspection.queued !== 'boolean')) return false;
+  if (navigation != null && !hasTask(navigation)) return false;
   return recapture == null || (typeof recapture.active === 'boolean'
     && (!recapture.active || hasId(recapture.session_id)));
 }
@@ -9715,6 +9718,7 @@ async function restorePendingReviewWork() {
           sessionStorage.removeItem('waypoint-form-navigation');
         }
         notify(error.message);
+        await recoverReviewSession();
       }
     }
   }

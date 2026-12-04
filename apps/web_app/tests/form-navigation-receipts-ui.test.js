@@ -88,3 +88,30 @@ test('inspection admission preserves a queued pointer until the owner returns a 
   assert.equal(accepted, 'confirmed-inspection');
   assert.deepEqual(JSON.parse(page.values.get(inspectionKey)), {task: accepted, job, queued: true});
 });
+
+test('the next queued inspection waits for pending navigation', async () => {
+  const render = source.match(/^function renderReviewQueue\([^]*?^}/m)?.[0];
+  assert.ok(render);
+  const controls = new Map();
+  const panel = {contains: () => false, replaceChildren: () => controls.clear(), append: node => {
+    if (node.tag === 'button') controls.set(node.text, node);
+  }};
+  const node = (tag, text) => ({tag, text, dataset: {}, append() {}, addEventListener(_event, fn) { this.activate = fn; }});
+  let navigation = {task, job};
+  const context = vm.createContext({
+    document: {querySelector: selector => selector === '#review-queue' ? panel : {}, querySelectorAll: () => [], createElement: node},
+    element: node, updateReviewSelection() {},
+    reviewQueue: [job], reviewQueueRead: {key: JSON.stringify([job]), jobs: [{id: job, status: 'ready'}]},
+    reviewQueueLabels: new Map(), reviewQueueSaved: true, reviewQueueBusy: false,
+    reviewSessionChecked: true, activeReviewSession: null,
+    pendingFormInspection: () => null, pendingFormNavigation: () => navigation,
+    startFormReview: () => assert.fail('A second review must not start while navigation is pending'),
+  });
+  vm.runInContext(`${render}\nrenderReviewQueue()`, context);
+  const button = () => controls.get('Inspect next queued job');
+  assert.equal(button().disabled, true);
+  await button().activate();
+  navigation = null;
+  context.renderReviewQueue();
+  assert.equal(button().disabled, false);
+});

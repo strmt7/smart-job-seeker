@@ -119,7 +119,8 @@ const {run, startup} = vm.runInNewContext(`${settle}\n${source.slice(start, end)
   assert.equal(context.activeReviewSession, 'review-opened-by-inspection');
 
   for (const reply of [{}, {active: 'false'}, {active: true, session_id: active.session_id},
-    {active: false, recapture: {active: true}}]) {
+    {active: false, recapture: {active: true}}, {active: false, navigation: {task: 'owner-task', job: ''}},
+    {active: false, inspection: {task: 'owner-task', job: active.job_id}}]) {
     context.api = async () => reply;
     await run();
     assert.equal(context.reviewSessionChecked, false);
@@ -132,5 +133,15 @@ const {run, startup} = vm.runInNewContext(`${settle}\n${source.slice(start, end)
   await run();
   assert.equal(context.reviewSessionChecked, true);
   assert.equal(context.activeReviewSession, null);
+
+  values.set('waypoint-form-navigation', JSON.stringify(navigation));
+  let sessionChecks = 0;
+  context.api = async () => { sessionChecks++; return {active: false}; };
+  context.followFormNavigation = async () => { throw Error('Navigation task not found'); };
+  context.notify = message => assert.equal(message, 'Navigation task not found');
+  await startup();
+  assert.equal(sessionChecks, 2);
+  assert.equal(values.has('waypoint-form-navigation'), false);
+  assert.deepEqual(panel.children, []);
   console.log('Form review recovery keeps exact inspection and navigation state.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
