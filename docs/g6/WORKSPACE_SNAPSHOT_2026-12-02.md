@@ -530,6 +530,16 @@ Chromium made zero external requests. The optimized executable SHA-256
 was `d6ac01cee00e95683c86566c5e265bd5fcee5b2f80c5e14055fff65a12f66a63`.
 [Form context](../../apps/web_app/src/form_review_context.rs) · [Picker regression](../../apps/web_app/tests/attachment-name-ui.test.js) · [Select value](https://developer.mozilla.org/en-US/docs/Web/API/HTMLSelectElement/value) · [WCAG form labels](https://www.w3.org/WAI/WCAG22/Understanding/labels-or-instructions.html)
 
+At `33ffae66`, reopening a form reads saved PDF metadata only if the
+current review offers an upload field. Context selection and attachment
+staging use the same test for a reviewable field. The text-only native
+fixture previously failed if the document table could not be read. It now
+reopened its role, profile and navigation task with an empty attachment
+list and completed the phone-country check. The same test also withheld the
+library for a file field requiring separate review, and returned the exact
+available PDF when that field was eligible.
+[Context owner](../../apps/web_app/src/form_review_context.rs) · [Native file inputs](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input/file)
+
 ### Checking converted PDFs with installed tools
 
 At `862bcb2a`, the installed-package check recovers conversion by its task

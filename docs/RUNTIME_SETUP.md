@@ -55,6 +55,11 @@ have separate lifecycles. DPAPI normally needs the same user credentials and
 computer to unwrap the copied workspace key. The app can verify the retained
 unsent email and open the stored PDFs after restoration. [SQLite WAL files](https://www.sqlite.org/wal.html#the_wal_file) · [Microsoft DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata)
 
+If the app closed during a large archive rebuild, open the role's application
+history and choose **Rebuild saved order** to continue the saved checkpoint.
+The previous order remains available while the new order is prepared.
+[Large archive restore evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#restoring-a-paused-large-archive-rebuild)
+
 For a development migration check, pass `--previous-executable` to
 `tools/qualify_workspace_backup.py`. The earlier binary creates the fictional
 workspace and the current binary opens the restored copy. The receipt binds

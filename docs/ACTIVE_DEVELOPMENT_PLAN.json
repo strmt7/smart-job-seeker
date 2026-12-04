@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "ba7685fb7f6f70a826a5c972a7f199feb3bf633f",
+    "code_checkpoint": "33ffae6653864610619b9d088ff9364ac160d3ca",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,7 +22,7 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "441eff5f0f7902eda5fac7c407121eeb8005e4e8",
+    "rust_checkpoint": "33ffae6653864610619b9d088ff9364ac160d3ca",
     "linux_workspace": {"passed": 1574, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "441eff5f0f7902eda5fac7c407121eeb8005e4e8"},
     "linux_python_tools": {"passed": 176, "failed": 0, "skipped": 19, "python": "3.13.18", "source": "ba7685fb7f6f70a826a5c972a7f199feb3bf633f"},
@@ -445,6 +445,18 @@
         "server_addresses": 244, "explicit_browser_calls": 305,
         "source_sha256": "67b15b77896fc3bb6bc73367b7aa44648802f3a8ba9fecab1a57b2a0965c9554",
         "method_sha256": "923d57e37acf69e145cb826adadc1dfc83a932b673a121f8164855612e796d03"},
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-form-review-and-finding-a-saved-pdf"
+    },
+    "form_pdf_projection_by_field": {
+      "source": "33ffae6653864610619b9d088ff9364ac160d3ca",
+      "text_only_reopened_while_document_table_unavailable": true,
+      "blocked_upload_field_skipped_library": true,
+      "reviewable_upload_preserved_selected_pdf_and_gap_count": true,
+      "same_role_profile_and_navigation": true,
+      "source_structure": {"first_party_files": 927, "lines": 284140, "functions": 13120,
+        "server_addresses": 245, "explicit_browser_calls": 306,
+        "source_sha256": "2e082a6aa34131b9c327c90ee949d748ea50c7052d922cdf623d2a96a7ec3a4e",
+        "method_sha256": "2d724eb583a9c82fc7ee19789b087ea57f1271a24fae229741ed3f097613dfd8"},
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-form-review-and-finding-a-saved-pdf"
     },
     "offline_qualification_model_input": {

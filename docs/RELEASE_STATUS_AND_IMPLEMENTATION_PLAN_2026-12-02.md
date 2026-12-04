@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU development checkpoint extends through `ba7685fb`. The
+`acc24cee`. The CPU development checkpoint extends through `33ffae66`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/ba7685fb7f6f70a826a5c972a7f199feb3bf633f) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/33ffae6653864610619b9d088ff9364ac160d3ca) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `ba7685fb` covers 284,088 physical lines across
-927 first-party source, test and configuration files. It maps 13,119
+The December source map for `33ffae66` covers 284,140 physical lines across
+927 first-party source, test and configuration files. It maps 13,120
 function and callback spans. The route inventory includes 245 server
 addresses and 306 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -41,7 +41,7 @@ the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
-project documents and 1,898 internal links. The historical review now points
+project documents and 1,900 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
@@ -556,6 +556,8 @@ packet and the number of incorrect ready states are meaningful comparisons.
     its reviewed findings visible. Verify the outgoing attachment request
     contains the chosen file ID and exact name expected at the destination.
     The native Linux context check and the compiled browser fixture passed.
+    The text-only and separately reviewed file controls also reopened
+    without issuing a document library read.
     Verify context, staging and archive reopening together on the final
     installed app.
     [Form PDF context and controls](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-form-review-and-finding-a-saved-pdf)
