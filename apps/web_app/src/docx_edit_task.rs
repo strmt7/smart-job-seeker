@@ -9,6 +9,18 @@ pub(crate) struct Edit {
     pub after: String,
     pub job_evidence: Option<crate::template_plan::BoundJobExcerpt>,
 }
+
+/// Inputs captured before a reviewed edit leaves the workspace owner.
+pub(crate) struct PreparedBatch {
+    document_id: String,
+    name: String,
+    source: Vec<u8>,
+    job_id: Option<String>,
+    context_digest: Option<String>,
+    edits: Vec<Edit>,
+    is_pdf: bool,
+}
+
 struct Task {
     id: String,
     document_id: String,
@@ -62,15 +74,19 @@ pub(crate) fn job_context_digest(
             .as_bytes(),
     ))
 }
-pub(crate) fn start_batch(
+/// Validates the reviewed edits and binds the selected job before processing.
+/// The caller may supply a workspace read snapshot to bind the inputs together.
+///
+/// # Errors
+/// Returns an error for unsupported formats, invalid passages or unavailable job context.
+pub(crate) fn prepare_batch(
     ws: &waypoint_workspace::Workspace,
-    id: String,
     document_id: String,
     name: String,
     source: Vec<u8>,
     job_id: Option<String>,
     edits: Vec<Edit>,
-) -> Result<(), String> {
+) -> Result<PreparedBatch, String> {
     if edits.is_empty() || edits.len() > 5 {
         return Err("Queue between one and five changes".into());
     }
@@ -91,6 +107,31 @@ pub(crate) fn start_batch(
         .as_deref()
         .map(|job| job_context_digest(ws, job))
         .transpose()?;
+    Ok(PreparedBatch {
+        document_id,
+        name,
+        source,
+        job_id,
+        context_digest,
+        edits,
+        is_pdf,
+    })
+}
+
+/// Starts the CPU edit and conversion for an admitted `batch` under task `id`.
+///
+/// # Errors
+/// Returns an error if another template edit is awaiting completion or collection.
+pub(crate) fn start_prepared_batch(id: String, batch: PreparedBatch) -> Result<(), String> {
+    let PreparedBatch {
+        document_id,
+        name,
+        source,
+        job_id,
+        context_digest,
+        edits,
+        is_pdf,
+    } = batch;
     let mut task = TASK.lock().map_err(|_| "Template editing unavailable")?;
     if task.is_some() {
         return Err("Finish or recover the previous template edit first".into());
@@ -144,6 +185,21 @@ pub(crate) fn start_batch(
     });
     Ok(())
 }
+
+#[cfg(test)]
+pub(crate) fn start_batch(
+    ws: &waypoint_workspace::Workspace,
+    id: String,
+    document_id: String,
+    name: String,
+    source: Vec<u8>,
+    job_id: Option<String>,
+    edits: Vec<Edit>,
+) -> Result<(), String> {
+    let batch = prepare_batch(ws, document_id, name, source, job_id, edits)?;
+    start_prepared_batch(id, batch)
+}
+
 pub fn poll(id: &str, ws: &waypoint_workspace::Workspace) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Template editing unavailable")?;
     let Some(task) = tasks.as_mut().filter(|t| t.id == id) else {

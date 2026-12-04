@@ -29,6 +29,7 @@ mod discovery_routes;
 mod discovery_task;
 mod doc_suggest;
 mod document_convert;
+mod document_edit_routes;
 mod document_extract;
 mod document_job_check;
 mod document_read_routes;
@@ -2031,10 +2032,8 @@ fn template_suggestion_inputs(
         return Err("Choose a single-line passage up to 1000 bytes".into());
     }
     let document = ws
-        .documents()
+        .document_info(document_id)
         .map_err(|e| e.to_string())?
-        .into_iter()
-        .find(|d| d.id == document_id)
         .ok_or("Document not found")?;
     if !document.name.to_ascii_lowercase().ends_with(".docx")
         && !document.name.to_ascii_lowercase().ends_with(".pdf")
@@ -2720,6 +2719,9 @@ fn serve_request(
     if let Some(result) = document_read_routes::reply(stream, ws, &path, &body) {
         return result;
     }
+    if let Some(result) = document_edit_routes::reply(stream, ws, &path, &body) {
+        return result;
+    }
     match path.as_str() {
         "/api/form-experiences/list" => {
             let entries = ws.form_experiences().map_err(|e| e.to_string())?;
@@ -3259,68 +3261,6 @@ fn serve_request(
                 }
             }
             json_reply(stream, "200 OK", result);
-        }
-        "/api/documents/edit-template-start" => {
-            if body["reviewed"].as_bool() != Some(true) {
-                return Err("Review the replacement before exporting".into());
-            }
-            let id = body["id"].as_str().ok_or("missing document id")?;
-            let info = ws
-                .documents()
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .find(|d| d.id == id)
-                .ok_or("Document not found")?;
-            if !info.name.to_ascii_lowercase().ends_with(".docx")
-                && !info.name.to_ascii_lowercase().ends_with(".pdf")
-            {
-                return Err("Choose a PDF or DOCX template".into());
-            }
-            let source = ws
-                .document_content(id)
-                .map_err(|e| e.to_string())?
-                .ok_or("Document not found")?;
-            let edits = match body.get("edits") {
-                Some(items) => items.as_array().ok_or("Invalid changes")?.as_slice(),
-                None => std::slice::from_ref(&body),
-            };
-            let job_id = match body
-                .get("job_id")
-                .and_then(Value::as_str)
-                .filter(|value| !value.is_empty())
-            {
-                Some(value) => {
-                    let job = JobIdentityId::new(value).map_err(|e| e.to_string())?;
-                    if ws.job(&job).map_err(|e| e.to_string())?.is_none() {
-                        return Err("Selected job not found".into());
-                    }
-                    Some(value.to_owned())
-                }
-                None => None,
-            };
-            let edits = validate_template_edit_bindings(ws, id, job_id.as_deref(), edits)?;
-            let task_id = random_id()?;
-            docx_edit_task::start_batch(
-                ws,
-                task_id.clone(),
-                id.to_owned(),
-                info.name,
-                source,
-                job_id,
-                edits,
-            )?;
-            json_reply(stream, "200 OK", json!({"task_id":task_id}));
-        }
-        "/api/documents/edit-template-pending" => {
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"task_id":docx_edit_task::pending()?}),
-            );
-        }
-        "/api/documents/edit-template-status" => {
-            let task_id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", docx_edit_task::poll(task_id, ws)?);
         }
         "/api/documents/transcribe-start" => {
             let id = body["id"].as_str().ok_or("missing document id")?;
