@@ -93,16 +93,63 @@ class PreparationPanelTests(unittest.TestCase):
         self.args.max_cases = 2
         self.assertTrue(self.run_segment(case))
         [directory] = self.root.glob("preparation-panel-*")
-        receipts = grader.panel_receipt_paths(directory, self.root, self.cases, "held_out", self.digest)
+        receipts, unfinished = grader.panel_segment_evidence(directory, self.root, self.cases, "held_out", self.digest)
         self.assertEqual(list(receipts.values()), ["first", "second"])
+        self.assertEqual(unfinished, {})
         with self.assertRaisesRegex(ValueError, "different corpus or partition"):
-            grader.panel_receipt_paths(directory, self.root, self.cases, "development", self.digest)
+            grader.panel_segment_evidence(directory, self.root, self.cases, "development", self.digest)
         manifest = directory / preparation.PANEL_RUN_NAME
         payload = json.loads(manifest.read_bytes())
         payload["cases"].reverse()
         manifest.write_text(json.dumps(payload), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "case order differs"):
-            grader.panel_receipt_paths(directory, self.root, self.cases, "held_out", self.digest)
+            grader.panel_segment_evidence(directory, self.root, self.cases, "held_out", self.digest)
+
+    def test_interrupted_receipt_publication_is_counted_without_scoring_the_case(self):
+        case_dir = None
+
+        def case(folder, args, *_flags, **_binding):
+            nonlocal case_dir
+            case_dir = folder
+            self.assertEqual(args.case_id, "first")
+            with patch.object(Path, "replace", side_effect=OSError("Interrupted before publication")):
+                preparation.publish_case_receipt(folder, {"complete": False})
+
+        with self.assertRaisesRegex(OSError, "Interrupted before publication"):
+            self.run_segment(case)
+        self.assertFalse((case_dir / preparation.RECEIPT_NAME).exists())
+        self.assertEqual(json.loads((case_dir / "qualification.pending").read_bytes()), {"complete": False})
+
+        self.corpus.touch()
+        for item in self.cases.values():
+            item.update(family="fictional", workflow={"terminal": {"kind": "final_review"}})
+        corpus = {"schema": 6, "corpus_id": "fictional-panel"}
+        with (patch.object(grader, "read_corpus", return_value=(corpus, self.digest)),
+              patch.object(grader, "validate_corpus", return_value=(self.cases, {}))):
+            summary = grader.summarize(self.corpus, [], "held_out", self.root,
+                                       compiled=True, receipt_directories=[case_dir.parent])
+            with self.assertRaisesRegex(ValueError, "collection evidence for the same case"):
+                grader.summarize(self.corpus, [], "held_out", self.root, compiled=True,
+                                 receipt_directories=[case_dir.parent, case_dir.parent])
+        self.assertEqual(summary["counts"]["cases_with_collection_evidence"], 1)
+        self.assertEqual(summary["counts"]["collections_without_receipt"], 1)
+        self.assertEqual(summary["counts"]["scored"], 0)
+        self.assertEqual(summary["counts"]["missing_receipts"], 3)
+        self.assertEqual(summary["counts"]["receipts_received"], 0)
+        self.assertEqual(summary["counts"]["final_review_rates"]["all_with_collection_evidence"],
+                         {"denominator": 1, "fraction": 0.0})
+        rows = {row["case"]: row for row in summary["cases"]}
+        self.assertEqual(rows["first"]["outcome"], "collection_without_receipt")
+        self.assertEqual(rows["first"]["case_directory"], case_dir.relative_to(self.root).as_posix())
+        self.assertEqual(rows["second"]["outcome"], "missing_receipt")
+
+    def test_published_receipt_is_complete_and_preserves_original(self):
+        original = {"complete": True, "steps": [{"name": "ui", "exit_code": 0}]}
+        preparation.publish_case_receipt(self.panel, original)
+        self.assertFalse((self.panel / "qualification.pending").exists())
+        with self.assertRaises(FileExistsError):
+            preparation.publish_case_receipt(self.panel, {"complete": False})
+        self.assertEqual(json.loads((self.panel / preparation.RECEIPT_NAME).read_bytes()), original)
 
 
 if __name__ == "__main__":

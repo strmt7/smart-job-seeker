@@ -21,7 +21,8 @@ RECEIPT_BYTES = 32 * 1024**2
 RELEASE_INTAKE_MINIMA = {'eligible': 60, 'manual': 24, 'families': 10, 'per_family': 4, 'locales': 2}
 INTERRUPTION_REASONS = ('host_ram_reserve', 'host_ram_unavailable', 'deadline',
                         'native_log_limit', 'command_log_limit')
-UNSCORED_OUTCOMES = {'missing_receipt', 'harness_failure'}
+MISSING_RECEIPT_OUTCOMES = {'missing_receipt', 'collection_without_receipt'}
+UNSCORED_OUTCOMES = {*MISSING_RECEIPT_OUTCOMES, 'harness_failure'}
 VERIFIED_OUTCOMES = {'verified_declared_final_review', 'verified_declared_manual_review'}
 PAIRED_OUTCOMES = {
     (True, True): 'both_verified',
@@ -174,13 +175,14 @@ def counts(rows):
     facts = Counter()
     for row in rows:
         facts.update(row.get('fields', {}))
-    received = len(rows) - outcomes['missing_receipt']
+    received = len(rows) - sum(outcomes[outcome] for outcome in MISSING_RECEIPT_OUTCOMES)
+    collected = received + outcomes['collection_without_receipt']
     eligible = [row for row in rows if row['expected'] == 'final_review']
-    eligible_received = sum(row['outcome'] != 'missing_receipt' for row in eligible)
+    eligible_received = sum(row['outcome'] not in MISSING_RECEIPT_OUTCOMES for row in eligible)
     eligible_scored = sum(row['outcome'] not in UNSCORED_OUTCOMES for row in eligible)
     verified = outcomes['verified_declared_final_review']
     denominators = {'eligible_planned': len(eligible), 'eligible_scored': eligible_scored,
-                    'all_received': received}
+                    'all_received': received, 'all_with_collection_evidence': collected}
     rates = {name: {'denominator': total, 'fraction': verified / total if total else None}
              for name, total in denominators.items()}
     rates['eligible_wilson_95'] = (
@@ -192,6 +194,8 @@ def counts(rows):
         'eligible_final_receipts_received': eligible_received,
         'eligible_final_cases_scored': eligible_scored,
         'expected_manual_reviews': sum(row['expected'] == 'manual_review' for row in rows),
+        'cases_with_collection_evidence': collected,
+        'collections_without_receipt': outcomes['collection_without_receipt'],
         'receipts_received': received,
         'scored': received - outcomes['harness_failure'],
         'verified_final_reviews': verified,
@@ -200,7 +204,7 @@ def counts(rows):
         'unqualified_journeys': outcomes['not_qualified'],
         'harness_failures': outcomes['harness_failure'],
         'interruptions': dict(Counter(row['interruption_reason'] for row in rows if 'interruption_reason' in row)),
-        'missing_receipts': outcomes['missing_receipt'],
+        'missing_receipts': len(rows) - received,
         'false_ready': sum(row.get('false_ready', False) for row in rows),
         'critical_entry_or_uncertainty': sum(row.get('critical_entry_or_uncertainty', 0) for row in rows),
         'scored_fields': dict(facts),
@@ -257,7 +261,7 @@ def compare_panels(baseline, candidate):
         raise ValueError('Paired panels contain different planned cases')
     require_independent_evidence([*baseline['cases'], *candidate['cases']])
 
-    evidence_keys = ('outcome', 'observed_workflow_completion', 'receipt', 'receipt_sha256',
+    evidence_keys = ('outcome', 'observed_workflow_completion', 'case_directory', 'receipt', 'receipt_sha256',
                      'native_evidence_sha256', 'native_attempt_id',
                      'interruption_reason', 'owned_tree_drained', 'false_ready',
                      'critical_entry_or_uncertainty')
@@ -443,8 +447,8 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
     return report
 
 
-def panel_receipt_paths(directory, root, cases, partition, corpus_digest):
-    """Collect only ordinary receipts in the segment's declared selection."""
+def panel_segment_evidence(directory, root, cases, partition, corpus_digest):
+    """Return receipt paths and allocated folders without receipts for the frozen selection."""
     if directory.is_symlink() or directory.is_junction():
         raise ValueError('Use an ordinary panel receipt directory')
     directory = directory.resolve(strict=True)
@@ -458,6 +462,7 @@ def panel_receipt_paths(directory, root, cases, partition, corpus_digest):
     if manifest['cases'] != planned:
         raise ValueError('Panel directory case order differs from frozen selection')
     receipts = {}
+    unfinished = {}
     for case_id in planned:
         folder = panel_case_folder(directory, case_id)
         path = folder / RECEIPT_NAME
@@ -465,7 +470,11 @@ def panel_receipt_paths(directory, root, cases, partition, corpus_digest):
             raise ValueError('Redirected panel case directory or receipt')
         if path.exists():
             receipts[private_file(path, root)] = case_id
-    return receipts
+        elif folder.exists():
+            if not folder.is_dir():
+                raise ValueError('Panel case path is not a directory')
+            unfinished[case_id] = folder.relative_to(root).as_posix()
+    return receipts, unfinished
 
 
 def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, receipt_directories=()):
@@ -487,11 +496,17 @@ def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, re
             rows[key]['provenance'] = case['provenance']
     if compiled:
         collected = {}
+        observed = set()
         for directory in receipt_directories:
-            receipts = panel_receipt_paths(directory, root, cases, partition, corpus_digest)
-            if collected.keys() & receipts.keys():
-                raise ValueError('Panel receipt directories contain the same receipt')
+            receipts, unfinished = panel_segment_evidence(directory, root, cases, partition, corpus_digest)
+            case_ids = set(receipts.values()) | unfinished.keys()
+            if observed & case_ids:
+                raise ValueError('Panel receipt directories contain collection evidence for the same case')
+            observed.update(case_ids)
             collected.update(receipts)
+            for case_id, folder in unfinished.items():
+                rows[case_id].update(outcome='collection_without_receipt', case_directory=folder,
+                                     collection_complete=False)
         return summarize_compiled(corpus, corpus_digest, selected, rows, [*receipt_paths, *collected],
                                   partition, root, collected)
     if receipt_directories:

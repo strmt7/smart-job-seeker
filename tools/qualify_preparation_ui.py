@@ -571,6 +571,19 @@ def panel_case_folder(output, case_id):
     return output / f"case-{case_id}-run"
 
 
+def publish_case_receipt(root, receipt):
+    """Write the case receipt in its private directory and publish it when complete."""
+    destination = root / RECEIPT_NAME
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError(destination)
+    pending = root / "qualification.pending"
+    with pending.open("x", encoding="utf-8") as file:
+        json.dump(receipt, file, indent=2)
+        file.flush()
+        os.fsync(file.fileno())
+    pending.replace(destination)
+
+
 def compiled_binding(case, corpus_digest):
     """Select the frozen fields needed to identify an original or seeded case."""
     return dict(corpus_sha256=corpus_digest, **{name: case[name] for name in (
@@ -803,8 +816,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         receipt["complete"] = True
         return True
     finally:
-        with (root / RECEIPT_NAME).open("x", encoding="utf-8") as file:
-            json.dump(receipt, file, indent=2)
+        publish_case_receipt(root, receipt)
 
 
 if __name__ == "__main__":

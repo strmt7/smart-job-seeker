@@ -798,7 +798,10 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         segment_receipt.unlink()
         missing_receipt = panel.summarize(path, [received], 'held_out', self.root, compiled=True,
                                           receipt_directories=[segment])
-        self.assertEqual(missing_receipt['cases'][1]['outcome'], 'missing_receipt')
+        self.assertEqual(missing_receipt['cases'][1]['outcome'], 'collection_without_receipt')
+        self.assertEqual(missing_receipt['counts']['missing_receipts'], 1)
+        self.assertEqual(missing_receipt['counts']['harness_failures'], 0)
+        self.assertEqual(missing_receipt['counts']['scored'], 1)
 
         receipt['receipt_version'] = 2
         self.write('compiled/qualification.private.json', json.dumps(receipt))
