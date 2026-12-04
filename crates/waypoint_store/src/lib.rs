@@ -900,6 +900,22 @@ impl Store {
         Ok(output)
     }
 
+    /// Reserves the SQLite writer before running `update` on this connection.
+    /// A returned error rolls back the operation. The callback uses store
+    /// methods that do not open their own transactions.
+    pub fn write_transaction<T, E: From<StoreError>>(
+        &self,
+        update: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E> {
+        let transaction = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let output = update()?;
+        transaction.commit()?;
+        Ok(output)
+    }
+
     fn existing_connection(
         conn: Connection,
         sealer: Option<Arc<dyn Sealer>>,

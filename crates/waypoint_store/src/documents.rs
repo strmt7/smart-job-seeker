@@ -172,6 +172,45 @@ mod tests {
         assert_eq!(store.document_content("existing").unwrap().unwrap(), b"x");
     }
 
+    #[test]
+    fn validation_and_document_writes_hold_one_writer_reservation() {
+        let folder = tempfile::tempdir().unwrap();
+        let database = folder.path().join("document-test.sqlite3");
+        let store = Store::open(&database).unwrap();
+        let other = Store::open_existing_nowait(&database, None).unwrap();
+        store
+            .add_document("source", "original.docx", b"source", 1)
+            .unwrap();
+
+        let failed = store.write_transaction(|| {
+            assert_eq!(
+                store.document_content("source")?.as_deref(),
+                Some(b"source".as_slice())
+            );
+            let blocked = other
+                .add_document("rival", "other.pdf", b"rival", 2)
+                .unwrap_err();
+            assert!(crate::is_database_busy(&blocked));
+            store.add_document("edited", "edited.docx", b"docx", 3)?;
+            store.add_document("source", "edited.pdf", b"pdf", 3)?;
+            Ok::<_, StoreError>(())
+        });
+        assert!(failed.is_err());
+        assert!(other.document_info("edited").unwrap().is_none());
+        assert_eq!(
+            other.document_content("source").unwrap().as_deref(),
+            Some(b"source".as_slice())
+        );
+
+        store
+            .write_transaction(|| {
+                store.add_document("edited", "edited.docx", b"docx", 3)?;
+                store.add_document("converted", "edited.pdf", b"pdf", 3)
+            })
+            .unwrap();
+        assert_eq!(other.documents().unwrap().len(), 3);
+    }
+
     #[cfg(windows)]
     #[test]
     fn dpapi_seals_new_and_migrated_files() {

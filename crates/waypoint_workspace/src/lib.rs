@@ -624,6 +624,15 @@ impl Workspace {
         self.store.read_snapshot(|| project(self))
     }
 
+    /// Applies `update` with one workspace database writer reservation.
+    /// Use operations that do not start nested transactions.
+    pub fn write_transaction<T, E: From<StoreError>>(
+        &self,
+        update: impl FnOnce(&Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.store.write_transaction(|| update(self))
+    }
+
     pub fn save_history_snapshot(
         &self,
         job: &JobIdentityId,

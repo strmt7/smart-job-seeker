@@ -200,6 +200,80 @@ pub(crate) fn start_batch(
     start_prepared_batch(id, batch)
 }
 
+struct PublishedEdit {
+    original: Vec<u8>,
+    docx: Option<(String, String)>,
+    pdf: (String, String),
+}
+
+enum EditPublication {
+    Saved(PublishedEdit),
+    Rejected(&'static str),
+}
+
+/// Rechecks the saved source for `task` and writes the generated files together.
+/// The writer reservation prevents the context from changing before publication.
+fn publish_edit(
+    ws: &waypoint_workspace::Workspace,
+    task: &Task,
+    docx: Option<&[u8]>,
+    pdf: &[u8],
+) -> Result<EditPublication, String> {
+    use crate::request_error::RequestError;
+
+    ws.write_transaction(|ws| -> Result<_, RequestError> {
+        let Some(original) = ws
+            .document_content(&task.document_id)
+            .map_err(|error| format!("Could not read template; retry status: {error}"))?
+        else {
+            return Ok(EditPublication::Rejected("Original template no longer exists"));
+        };
+        if sha256_hex(&original) != task.digest {
+            return Ok(EditPublication::Rejected(
+                "The template changed; review it again",
+            ));
+        }
+        if let Some(job) = task.job_id.as_deref() {
+            let context = job_context_digest(ws, job)
+                .map_err(|error| format!("Could not verify job context; retry status: {error}"))?;
+            if task.context_digest.as_deref() != Some(context.as_str()) {
+                return Ok(EditPublication::Rejected(
+                    "The job, qualifications or instructions changed during template editing; review again",
+                ));
+            }
+        }
+        let stem = task
+            .name
+            .rsplit_once('.')
+            .map(|(stem, _)| stem)
+            .unwrap_or("document");
+        let now = crate::now();
+        let save = |extension, bytes| -> Result<_, String> {
+            let id = crate::random_id()?;
+            let name = format!("{stem}-edited.{extension}");
+            ws.add_document(&id, &name, bytes, now)
+                .map_err(|error| error.to_string())?;
+            Ok((id, name))
+        };
+        let edited = (|| -> Result<_, String> {
+            let docx = docx.map(|bytes| save("docx", bytes)).transpose()?;
+            Ok(PublishedEdit {
+                original,
+                docx,
+                pdf: save("pdf", pdf)?,
+            })
+        })()
+        .map_err(|error| format!("Could not save edited files; retry status: {error}"))?;
+        Ok(EditPublication::Saved(edited))
+    })
+    .map_err(|error| match error {
+        RequestError::Message(message) => message,
+        other => format!("Could not save edited files; retry status: {other}"),
+    })
+}
+
+/// Returns the running state or the retained collection result for `id`.
+/// A storage failure keeps the exact rendered files available for retry.
 pub fn poll(id: &str, ws: &waypoint_workspace::Workspace) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Template editing unavailable")?;
     let Some(task) = tasks.as_mut().filter(|t| t.id == id) else {
@@ -214,109 +288,40 @@ pub fn poll(id: &str, ws: &waypoint_workspace::Workspace) -> Result<Value, Strin
     let Some(result) = task.result.take() else {
         return Ok(json!({"status":"running"}));
     };
-    match result {
-        Err(error) => {
-            let output = terminal(id, json!({"status":"failed","error":error}))?;
-            *tasks = None;
-            Ok(output)
-        }
-        Ok((docx, pdf, text_check)) => {
-            let current = match ws.document_content(&task.document_id) {
-                Ok(Some(value)) => value,
-                Ok(None) => {
-                    let output = terminal(
-                        id,
-                        json!({"status":"failed","error":"Original template no longer exists"}),
-                    )?;
-                    *tasks = None;
-                    return Ok(output);
-                }
-                Err(error) => {
-                    task.result = Some(Ok((docx, pdf, text_check)));
-                    return Err(format!("Could not read template; retry status: {error}"));
-                }
-            };
-            if sha256_hex(&current) != task.digest {
-                let output = terminal(
-                    id,
-                    json!({"status":"failed","error":"The template changed; review it again"}),
-                )?;
-                *tasks = None;
-                return Ok(output);
+    let response = match result {
+        Err(error) => json!({"status":"failed","error":error}),
+        Ok((docx, pdf, text_check)) => match publish_edit(ws, task, docx.as_deref(), &pdf) {
+            Ok(EditPublication::Rejected(error)) => json!({"status":"failed","error":error}),
+            Ok(EditPublication::Saved(edited)) => {
+                let record = task.job_id.as_deref().map(|job_id| {
+                    record_edit(
+                        ws,
+                        job_id,
+                        &task.name,
+                        &edited.original,
+                        (docx.as_deref(), &pdf, &text_check),
+                        &task.edits,
+                    )
+                });
+                let record_saved = record.as_ref().map(|result| result.is_ok());
+                let record_error = record.and_then(Result::err);
+                let (pdf_id, pdf_name) = edited.pdf;
+                json!({"status":"complete",
+                    "docx_id": edited.docx.as_ref().map(|(id, _)| id),
+                    "docx_name": edited.docx.as_ref().map(|(_, name)| name),
+                    "pdf_id": pdf_id, "pdf_name": pdf_name,
+                    "record_saved": record_saved, "record_error": record_error,
+                    "text_check": text_check})
             }
-            if let Some(job) = task.job_id.as_deref() {
-                let current_context = match job_context_digest(ws, job) {
-                    Ok(context) => context,
-                    Err(error) => {
-                        task.result = Some(Ok((docx, pdf, text_check)));
-                        return Err(format!(
-                            "Could not verify job context; retry status: {error}"
-                        ));
-                    }
-                };
-                if task.context_digest.as_deref() != Some(current_context.as_str()) {
-                    let output = terminal(
-                        id,
-                        json!({"status":"failed","error":"The job, qualifications or instructions changed during template editing; review again"}),
-                    )?;
-                    *tasks = None;
-                    return Ok(output);
-                }
+            Err(error) => {
+                task.result = Some(Ok((docx, pdf, text_check)));
+                return Err(error);
             }
-            let stem = task
-                .name
-                .rsplit_once('.')
-                .map(|(stem, _)| stem)
-                .unwrap_or("document");
-            let docx_name = format!("{stem}-edited.docx");
-            let pdf_name = format!("{stem}-edited.pdf");
-            let saved = (|| -> Result<(Option<String>, String), String> {
-                let pdf_id = crate::random_id()?;
-                let now = crate::now();
-                if let Some(docx) = &docx {
-                    let docx_id = crate::random_id()?;
-                    ws.add_documents_atomic(&[
-                        (&docx_id, &docx_name, docx, now),
-                        (&pdf_id, &pdf_name, &pdf, now),
-                    ])
-                    .map_err(|e| e.to_string())?;
-                    Ok((Some(docx_id), pdf_id))
-                } else {
-                    ws.add_document(&pdf_id, &pdf_name, &pdf, now)
-                        .map_err(|e| e.to_string())?;
-                    Ok((None, pdf_id))
-                }
-            })();
-            match saved {
-                Ok((docx_id, pdf_id)) => {
-                    let record = task.job_id.as_deref().map(|job_id| {
-                        record_edit(
-                            ws,
-                            job_id,
-                            &task.name,
-                            &current,
-                            (docx.as_deref(), &pdf, &text_check),
-                            &task.edits,
-                        )
-                    });
-                    let record_saved = record.as_ref().map(|result| result.is_ok());
-                    let record_error = record.and_then(Result::err);
-                    let output = terminal(
-                        id,
-                        json!({"status":"complete","docx_id":docx_id,"docx_name":docx_id.as_ref().map(|_| docx_name),"pdf_id":pdf_id,"pdf_name":pdf_name,"record_saved":record_saved,"record_error":record_error,"text_check":text_check}),
-                    )?;
-                    *tasks = None;
-                    Ok(output)
-                }
-                Err(error) => {
-                    task.result = Some(Ok((docx, pdf, text_check)));
-                    Err(format!(
-                        "Could not save edited files; retry status: {error}"
-                    ))
-                }
-            }
-        }
-    }
+        },
+    };
+    let output = terminal(id, response)?;
+    *tasks = None;
+    Ok(output)
 }
 
 fn record_edit(
