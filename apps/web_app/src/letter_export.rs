@@ -490,7 +490,8 @@ fn finish_receipt(ws: &Workspace, id: &str, request_hash: &str, outcome: &Value)
 
 /// Returns the running state, cached outcome or saved receipt for export `id`.
 /// A supplied `expected_job` must match before collection or replay.
-/// A database write failure keeps the converted PDF available for retry.
+/// A database write failure keeps the converted PDF available for retry. An
+/// archive failure keeps the published PDF and its pending receipt available.
 pub(crate) fn poll(
     id: &str,
     ws: &Workspace,
@@ -521,6 +522,7 @@ pub(crate) fn poll(
         return Ok(json!({"status":"running"}));
     };
     let job_id = JobIdentityId::new(&task.job_id).map_err(|error| error.to_string())?;
+    let mut use_completed_cache = true;
     let output = match result {
         Err(error) => json!({"status":"failed","error":error}),
         Ok((pdf, text_check)) => match publish_export(ws, task, &job_id, &pdf, &text_check) {
@@ -553,7 +555,13 @@ pub(crate) fn poll(
                 outcome["draft_provenance_saved"] =
                     json!(record_saved && task.draft_provenance.is_some());
                 if let Some(request_hash) = task.request_hash.as_deref() {
-                    finish_receipt(ws, id, request_hash, &outcome);
+                    if record_saved {
+                        finish_receipt(ws, id, request_hash, &outcome);
+                    } else {
+                        // The sealed receipt still has the exact inputs. The
+                        // next status read can retry without a new conversion.
+                        use_completed_cache = false;
+                    }
                 }
                 outcome
             }
@@ -565,13 +573,14 @@ pub(crate) fn poll(
             }
         },
     };
-    *COMPLETED.lock().map_err(|_| "Export state unavailable")? = Some(CompletedExport {
-        id: id.to_owned(),
-        job_id: task.job_id.clone(),
-        request_hash: task.request_hash.take(),
-        provenance_available: task.draft_provenance.is_some(),
-        outcome: output.clone(),
-    });
+    *COMPLETED.lock().map_err(|_| "Export state unavailable")? =
+        use_completed_cache.then(|| CompletedExport {
+            id: id.to_owned(),
+            job_id: task.job_id.clone(),
+            request_hash: task.request_hash.take(),
+            provenance_available: task.draft_provenance.is_some(),
+            outcome: output.clone(),
+        });
     *tasks = None;
     Ok(output)
 }
@@ -1027,8 +1036,21 @@ mod tests {
             .unwrap();
         assert_eq!(receipt_count, 0);
         reservation.rollback().unwrap();
+        let archive_root = root.path().join("application-records");
+        std::fs::write(&archive_root, "Fictional unavailable archive directory").unwrap();
+        let unavailable = collect().unwrap();
+        assert_eq!(unavailable["status"], "complete");
+        assert_eq!(unavailable["record_saved"], false);
+        assert!(unavailable["record_error"].is_string());
+        assert!(unavailable.get("archive_pending").is_none());
+        assert_eq!(super::pending().unwrap(), None);
+        assert_eq!(ws.documents().unwrap().len(), 1);
+        std::fs::remove_file(archive_root).unwrap();
+        assert!(super::poll(task_id, &ws, Some(&unrelated)).is_err());
         let first = collect().unwrap();
         assert_eq!(first["status"], "complete");
+        assert_eq!(first["record_saved"], true);
+        assert_eq!(first["id"], unavailable["id"]);
         assert_eq!(first["text_check"]["status"], "unavailable");
         start().unwrap();
         assert_eq!(collect().unwrap(), first);

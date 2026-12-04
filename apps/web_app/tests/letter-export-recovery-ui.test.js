@@ -130,9 +130,56 @@ async function checkScopedExport() {
  assert.equal(unavailable.storage.size, 1);
  assert.equal(unavailable.save.textContent, 'Retry saving PDF');
 }
+
+async function checkArchiveRetry() {
+ const sectionStart=source.indexOf('function showExportedPdf(');
+ const sectionEnd=source.indexOf('\n/**\n * Reads the exact pending PDF export',sectionStart);
+ const recorded=[], doc={activeElement:null};
+ let next;
+ const panel={children:[],
+  replaceChildren(...items){this.children=items;},append(...items){this.children.push(...items);},
+  contains(item){return this.children.includes(item);},
+  querySelector(tag){return this.children.find(item=>item.tag===tag);}};
+ const make=(tag,textContent='')=>({tag,textContent,isConnected:true,
+  addEventListener(_,listener){this.click=listener;},focus(){doc.activeElement=this;}});
+ const render=vm.runInNewContext(`${source.slice(sectionStart,sectionEnd)}; showExportedPdf`,{
+  element:make,document:doc,
+  followLetterExport:async(task,job)=>{recorded.push({task,job});return await next;},
+ });
+ const task='reviewed-07070707070707070707070707070707';
+ const saved={name:'Reviewed.pdf',kind:'cv',id:'this-document',job_id:'this-role',record_saved:false,record_error:'Archive unavailable'};
+ render(panel,saved,task);
+ const retry=panel.children.find(item=>item.textContent==='Retry saving application record');
+ const preview=panel.children.find(item=>item.textContent==='Preview saved PDF');
+ assert.ok(preview);
+ retry.focus();
+ next={...saved,id:'another-document',record_saved:true};
+ await retry.click();
+ assert.equal(doc.activeElement,retry);
+ assert.ok(panel.contains(preview));
+ assert.ok(panel.children.some(item=>item.textContent.includes('The saved export changed.')));
+ next={...saved,record_saved:true,record_error:null};
+ await retry.click();
+ assert.deepEqual(recorded,[{task,job:'this-role'},{task,job:'this-role'}]);
+ assert.equal(doc.activeElement.textContent,'Recheck PDF text');
+ assert.ok(!panel.contains(retry));
+
+ render(panel,saved,task);
+ const retired=panel.children.find(item=>item.textContent==='Retry saving application record');
+ let resolve;
+ next=new Promise(done=>{resolve=done;});
+ const delayed=retired.click();
+ const newer=make('p','Current role result');
+ panel.replaceChildren(newer);
+ resolve({...saved,record_saved:true});
+ await delayed;
+ assert.deepEqual(panel.children,[newer]);
+}
+
 (async()=>{
  checkDraftFraming();
  await checkScopedExport();
+ await checkArchiveRetry();
  const running=await fixture({task_id:'new-task',job_id:'fictional-job'}, null);
  assert.equal(running.recovered,true);assert.deepEqual(running.calls,['/api/letter/export-pending','new-task']);assert.equal(running.shown.length,1);assert.equal(running.storage.size,0);
  assert.equal(running.panel.hidden,false);

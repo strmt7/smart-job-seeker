@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
-const render = source.match(/^function showExportedPdf\(panel, result\) \{[\s\S]*?^\}/m)?.[0];
+const render = source.match(/^function showExportedPdf\([^\n]*\) \{[\s\S]*?^\}/m)?.[0];
 assert.ok(render);
 const element = (tag, textContent = '', className) => ({tag, textContent, className, addEventListener() {}});
 const show = vm.runInNewContext(`(${render})`, {element});

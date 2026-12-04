@@ -3821,9 +3821,10 @@ function letterExportControls(job, kind, contextDigest, draftId, editor, label) 
         task = started.task_id;
         request = null;
       }
-      const result = await followLetterExport(task, job);
+      const completedTask = task;
+      const result = await followLetterExport(completedTask, job);
       task = null;
-      showExportedPdf(status, result);
+      showExportedPdf(status, result, completedTask);
       await refreshDocumentLibrary().catch(error => notify(`Saved, but the document list could not refresh: ${error.message}`));
     } catch (error) {
       if (request && error.httpStatus >= 400 && error.httpStatus < 500 && ![408, 429].includes(error.httpStatus)) {
@@ -3876,8 +3877,9 @@ function appendSavedExportRecheck(entry,job,record){if(typeof record.export_docu
  * Renders the saved PDF and the actions available for its review evidence.
  * @param {HTMLElement} panel Status area for this completed export.
  * @param {object} result PDF identity, text check and application record result.
+ * @param {string} [task] Exact export task for retrying publication of its archive.
  */
-function showExportedPdf(panel, result) {
+function showExportedPdf(panel, result, task) {
   panel.replaceChildren(element('p', `${result.name} saved under Documents. Review its layout before attaching.`));
   const textStatus = result.text_check?.status;
   if (textStatus === 'matches') {
@@ -3909,7 +3911,41 @@ function showExportedPdf(panel, result) {
     });
     panel.append(recheck, recheckResult);
   } else if (result.record_saved === false) {
-    panel.append(element('p', `The PDF was saved in Documents, but the application record could not be completed: ${result.record_error || 'unknown error'}`, 'review-label'));
+    const message = element('p', '', 'review-label');
+    const reportUnavailable = reason => {
+      message.textContent = `The PDF is saved in Documents. The application record could not be completed. ${reason || ''}`.trim();
+    };
+    reportUnavailable(result.record_error);
+    panel.append(message);
+    if (/^reviewed-[0-9a-f]{32}$/i.test(task ?? '') && result.job_id) {
+      const retry = element('button', 'Retry saving application record');
+      retry.type = 'button';
+      retry.addEventListener('click', async () => {
+        const restoreFocus = document.activeElement === retry;
+        const stillCurrent = () => retry.isConnected && panel.contains(retry);
+        retry.disabled = true;
+        message.textContent = 'Saving the application record…';
+        try {
+          const current = await followLetterExport(task, result.job_id);
+          if (!stillCurrent()) return;
+          if (current.id !== result.id) throw new Error('The saved export changed.');
+          if (current.record_saved === true) {
+            showExportedPdf(panel, current, task);
+            if (restoreFocus) panel.querySelector('button')?.focus();
+          } else {
+            reportUnavailable(current.record_error);
+          }
+        } catch (error) {
+          if (stillCurrent()) reportUnavailable(error.message);
+        } finally {
+          if (stillCurrent()) {
+            retry.disabled = false;
+            if (restoreFocus) retry.focus();
+          }
+        }
+      });
+      panel.append(retry);
+    }
   }
   const doc = {id: result.id, name: result.name, job_id: result.job_id};
   const preview = element('button', 'Preview saved PDF');
@@ -3977,7 +4013,7 @@ async function recoverPendingLetterExport(panel) {
     if (error.message === 'Letter export not found') forgetLetterExport(pending.task);
     throw error;
   }
-  showExportedPdf(panel, result);
+  showExportedPdf(panel, result, pending.task);
   await refreshDocumentLibrary().catch(error => notify(`Saved, but the document list could not refresh: ${error.message}`));
   return true;
 }
