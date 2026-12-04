@@ -885,6 +885,45 @@ impl Workspace {
         Ok(self.store.reviewed_export_receipt(task_id)?)
     }
 
+    /// Stores the template edit receipt in the same transaction as the file at `pdf_id`.
+    pub fn add_template_edit_receipt(
+        &self,
+        task_id: &str,
+        pdf_id: &str,
+        pending_archive: bool,
+        outcome: &[u8],
+    ) -> Result<(), WorkspaceError> {
+        Ok(self
+            .store
+            .add_template_edit_receipt(task_id, pdf_id, pending_archive, outcome)?)
+    }
+
+    /// Reads the bound PDF identity and serialized edit receipt for `task_id`.
+    pub fn template_edit_receipt(
+        &self,
+        task_id: &str,
+    ) -> Result<Option<waypoint_store::template_edit_receipts::TemplateEditReceipt>, WorkspaceError>
+    {
+        Ok(self.store.template_edit_receipt(task_id)?)
+    }
+
+    /// Updates the exact pending `task_id` and `pdf_id` receipt after the archive check.
+    pub fn finish_template_edit_receipt(
+        &self,
+        task_id: &str,
+        pdf_id: &str,
+        outcome: &[u8],
+    ) -> Result<(), WorkspaceError> {
+        Ok(self
+            .store
+            .finish_template_edit_receipt(task_id, pdf_id, outcome)?)
+    }
+
+    /// Finds the latest published edit that still needs a job archive.
+    pub fn pending_template_edit_archive(&self) -> Result<Option<String>, WorkspaceError> {
+        Ok(self.store.pending_template_edit_archive()?)
+    }
+
     pub fn candidate_profile(&self) -> Result<Option<String>, WorkspaceError> {
         Ok(self.store.candidate_profile()?)
     }

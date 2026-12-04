@@ -1,10 +1,11 @@
 //! Save a reviewed DOCX replacement only after its PDF is generated.
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{path::PathBuf, sync::Mutex};
+use std::{path::Path, sync::Mutex};
 use waypoint_domain::{sha256_hex, JobIdentityId};
 use waypoint_workspace::Workspace;
 type EditedFiles = (Option<Vec<u8>>, Vec<u8>, Value);
-#[derive(Clone)]
+#[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Edit {
     pub before: String,
     pub after: String,
@@ -33,17 +34,26 @@ struct Task {
     result: Option<Result<EditedFiles, String>>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
-static COMPLETED: Mutex<Option<CompletedEdit>> = Mutex::new(None);
+static FAILED: Mutex<Option<(String, Value)>> = Mutex::new(None);
 
+#[derive(Deserialize, Serialize)]
 struct CompletedEdit {
     id: String,
     response: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pending_archive: Option<PendingArchive>,
 }
 
+#[derive(Deserialize, Serialize)]
 struct ArchiveFile {
     id: String,
     digest: String,
+}
+
+struct ArchiveMaterials<'a> {
+    original: &'a [u8],
+    docx: Option<&'a [u8]>,
+    pdf: &'a [u8],
 }
 
 impl ArchiveFile {
@@ -53,10 +63,29 @@ impl ArchiveFile {
             .document_content(&self.id)?
             .filter(|bytes| sha256_hex(bytes) == self.digest))
     }
+
+    /// Confirms the archived material at a single `name` matches the published digest.
+    fn confirm_material(&self, directory: &Path, name: &Value) -> Result<(), String> {
+        let name = name
+            .as_str()
+            .filter(|name| {
+                !name.contains(['/', '\\', ':'])
+                    && Path::new(name)
+                        .file_name()
+                        .is_some_and(|part| part == *name)
+            })
+            .ok_or("Invalid template edit material name")?;
+        let (digest, _) =
+            crate::recorded_preview::fingerprint_file(&directory.join(name), crate::MAX_DOCUMENT)?;
+        if digest != self.digest {
+            return Err("Archived template edit material changed".into());
+        }
+        Ok(())
+    }
 }
 
+#[derive(Deserialize, Serialize)]
 struct PendingArchive {
-    workspace: PathBuf,
     job: JobIdentityId,
     context_digest: String,
     original_name: String,
@@ -72,65 +101,21 @@ enum ArchiveRecovery {
 }
 
 impl PendingArchive {
-    /// Retains only the identities and digests needed to reopen committed edit files.
-    fn from_publication(
-        ws: &Workspace,
-        task: &Task,
-        job: JobIdentityId,
-        edited: &PublishedEdit,
-        docx: Option<&[u8]>,
-        pdf: &[u8],
-    ) -> Option<Self> {
-        let workspace = crate::attempt_record::archive_root(ws).ok()?.to_owned();
-        if matches!(
-            crate::attempt_record::application_archive_absent(ws, &job, &task.id),
-            Ok(false)
-        ) {
-            return None;
-        }
-        Some(Self {
-            workspace,
-            job,
-            context_digest: task.context_digest.clone()?,
-            original_name: task.name.clone(),
-            original: ArchiveFile {
-                id: task.document_id.clone(),
-                digest: task.digest.clone(),
-            },
-            docx: edited
-                .docx
-                .as_ref()
-                .zip(docx)
-                .map(|((id, _), bytes)| ArchiveFile {
-                    id: id.clone(),
-                    digest: sha256_hex(bytes),
-                }),
-            pdf: ArchiveFile {
-                id: edited.pdf.0.clone(),
-                digest: sha256_hex(pdf),
-            },
-            edits: task.edits.clone(),
-        })
-    }
-
     /// Restores only the missing job record for `attempt`, using a snapshot of
-    /// the original job context and exact published files. Leaves any existing
-    /// attempt directory in place.
+    /// the original job context and exact published files. Confirms a finalized
+    /// record if the filesystem write finished before its receipt was updated.
     fn recover(
         &self,
         ws: &Workspace,
         attempt: &str,
         text_check: &Value,
     ) -> Result<ArchiveRecovery, String> {
-        if crate::attempt_record::archive_root(ws)? != self.workspace.as_path() {
-            return Ok(ArchiveRecovery::Refused(
-                "This edit belongs to another workspace",
-            ));
-        }
         if !crate::attempt_record::application_archive_absent(ws, &self.job, attempt)? {
-            return Ok(ArchiveRecovery::Refused(
-                "The existing edit record is incomplete and needs review",
-            ));
+            return Ok(if self.confirm(ws, attempt, text_check).is_ok() {
+                ArchiveRecovery::Recorded
+            } else {
+                ArchiveRecovery::Refused("The existing edit record is incomplete and needs review")
+            });
         }
         ws.read_snapshot(|ws| -> Result<_, crate::request_error::RequestError> {
             if job_context_digest(ws, self.job.as_str())? != self.context_digest {
@@ -149,37 +134,79 @@ impl PendingArchive {
                 },
                 None => None,
             };
-            record_edit(ws, &self.job, attempt, &self.original_name, &original,
-                (docx.as_deref(), &pdf, text_check), &self.edits)?;
+            self.record(
+                ws, attempt,
+                ArchiveMaterials { original: &original, docx: docx.as_deref(), pdf: &pdf },
+                text_check,
+            )?;
             Ok(ArchiveRecovery::Recorded)
         }).map_err(|error| error.to_string())
+    }
+
+    /// Hashes the durable inputs and returned text comparison for the attempt event.
+    fn binding(&self, text_check: &Value) -> Result<String, String> {
+        let bytes = serde_json::to_vec(&("template_edit_archive_v1", self, text_check))
+            .map_err(|error| error.to_string())?;
+        Ok(sha256_hex(&bytes))
+    }
+
+    /// Checks the finalized attempt and all its exact material bytes against this receipt.
+    fn confirm(&self, ws: &Workspace, attempt: &str, text_check: &Value) -> Result<(), String> {
+        let (directory, event) =
+            crate::attempt_record::finalized_template_edit(ws, &self.job, attempt)?;
+        if event["receipt_sha256"].as_str() != Some(self.binding(text_check)?.as_str()) {
+            return Err("The job record does not match the template edit receipt".into());
+        }
+        crate::recorded_preview::directory(&directory)?;
+        self.original
+            .confirm_material(&directory, &event["original"])?;
+        self.pdf.confirm_material(&directory, &event["pdf"])?;
+        match &self.docx {
+            Some(docx) => docx.confirm_material(&directory, &event["docx"])?,
+            None if !event["docx"].is_null() => return Err("Unexpected archived DOCX".into()),
+            None => (),
+        }
+        Ok(())
     }
 }
 
 impl CompletedEdit {
-    /// Returns the same collection result after trying any pending archive write in `ws`.
-    fn replay(&mut self, ws: &Workspace) -> Value {
-        if let Some(archive) = self.pending_archive.as_ref() {
-            match archive.recover(ws, &self.id, &self.response["text_check"]) {
-                Ok(ArchiveRecovery::Recorded) => {
-                    self.response["record_saved"] = json!(true);
-                    self.response["record_error"] = Value::Null;
-                    self.pending_archive = None;
-                }
-                Ok(ArchiveRecovery::Refused(error)) => {
-                    self.response["record_error"] = json!(error);
-                    self.pending_archive = None;
-                }
-                Err(error) => self.response["record_error"] = json!(error),
+    /// Returns the published result after collecting a pending archive, if any.
+    fn collect(mut self, ws: &Workspace, rendered: Option<ArchiveMaterials<'_>>) -> Value {
+        let Some(archive) = self.pending_archive.take() else {
+            return self.response;
+        };
+        let text_check = &self.response["text_check"];
+        let result = match rendered {
+            Some(materials) => archive
+                .record(ws, &self.id, materials, text_check)
+                .map(|()| ArchiveRecovery::Recorded),
+            None => archive.recover(ws, &self.id, text_check),
+        };
+        match result {
+            Ok(ArchiveRecovery::Recorded) => {
+                self.response["record_saved"] = json!(true);
+                self.response["record_error"] = Value::Null;
             }
-            if self.pending_archive.is_none() {
-                self.response
-                    .as_object_mut()
-                    .expect("template result object")
-                    .remove("record_retryable");
+            Ok(ArchiveRecovery::Refused(error)) => self.response["record_error"] = json!(error),
+            Err(error) => {
+                self.response["record_error"] = json!(error);
+                return self.response;
             }
         }
-        self.response.clone()
+        if let Some(object) = self.response.as_object_mut() {
+            object.remove("record_retryable");
+        }
+        let finalized = serde_json::to_vec(&self)
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| {
+                ws.finish_template_edit_receipt(&self.id, &archive.pdf.id, &bytes)
+                    .map_err(|error| error.to_string())
+            });
+        if let Err(error) = finalized {
+            eprintln!("Could not update the template edit receipt: {error}");
+        }
+        self.response
     }
 }
 
@@ -346,22 +373,22 @@ pub(crate) fn start_batch(
 
 struct PublishedEdit {
     original: Vec<u8>,
-    docx: Option<(String, String)>,
-    pdf: (String, String),
+    receipt: CompletedEdit,
 }
 
 enum EditPublication {
-    Saved(PublishedEdit),
+    Saved(Box<PublishedEdit>),
     Rejected(&'static str),
 }
 
-/// Rechecks the saved source for `task` and writes the generated files together.
+/// Rechecks the saved source for `task` and publishes generated files and their receipt.
 /// The writer reservation prevents the context from changing before publication.
 fn publish_edit(
     ws: &waypoint_workspace::Workspace,
     task: &Task,
     docx: Option<&[u8]>,
     pdf: &[u8],
+    text_check: &Value,
 ) -> Result<EditPublication, String> {
     use crate::request_error::RequestError;
 
@@ -399,16 +426,42 @@ fn publish_edit(
                 .map_err(|error| error.to_string())?;
             Ok((id, name))
         };
-        let edited = (|| -> Result<_, String> {
-            let docx = docx.map(|bytes| save("docx", bytes)).transpose()?;
-            Ok(PublishedEdit {
-                original,
-                docx,
-                pdf: save("pdf", pdf)?,
-            })
-        })()
-        .map_err(|error| format!("Could not save edited files; retry status: {error}"))?;
-        Ok(EditPublication::Saved(edited))
+        let save_error = |error| format!("Could not save edited files; retry status: {error}");
+        let saved_docx = docx.map(|bytes| save("docx", bytes)).transpose().map_err(save_error)?;
+        let (pdf_id, pdf_name) = save("pdf", pdf).map_err(save_error)?;
+        let pending_archive = task.job_id.as_deref().zip(task.context_digest.as_deref())
+            .filter(|_| ws.db_path.is_some())
+            .map(|(job, context_digest)| -> Result<_, String> {
+                Ok(PendingArchive {
+                    job: JobIdentityId::new(job).map_err(|error| error.to_string())?,
+                    context_digest: context_digest.to_owned(),
+                    original_name: task.name.clone(),
+                    original: ArchiveFile { id: task.document_id.clone(), digest: task.digest.clone() },
+                    docx: saved_docx.as_ref().zip(docx).map(|((id,_), bytes)| ArchiveFile {
+                        id: id.clone(), digest: sha256_hex(bytes),
+                    }),
+                    pdf: ArchiveFile { id: pdf_id.clone(), digest: sha256_hex(pdf) },
+                    edits: task.edits.clone(),
+                })
+            }).transpose()?;
+        let record_error = pending_archive.as_ref().map(|_| "The edited files are saved and the job record is pending")
+            .or_else(|| task.job_id.as_ref().map(|_| "Application record requires a disk workspace"));
+        let mut response = json!({
+            "status":"complete",
+            "docx_id":saved_docx.as_ref().map(|(id,_)| id),
+            "docx_name":saved_docx.as_ref().map(|(_,name)| name),
+            "pdf_id":pdf_id, "pdf_name":pdf_name,
+            "record_saved":task.job_id.as_ref().map(|_| false),
+            "record_error":record_error, "text_check":text_check,
+        });
+        if pending_archive.is_some() {
+            response["record_retryable"] = json!(true);
+        }
+        let receipt = CompletedEdit { id: task.id.clone(), response, pending_archive };
+        let bytes = serde_json::to_vec(&receipt).map_err(|error| error.to_string())?;
+        ws.add_template_edit_receipt(&task.id, &pdf_id, receipt.pending_archive.is_some(), &bytes)
+            .map_err(|error| save_error(error.to_string()))?;
+        Ok(EditPublication::Saved(Box::new(PublishedEdit { original, receipt })))
     })
     .map_err(|error| match error {
         RequestError::Message(message) => message,
@@ -417,118 +470,123 @@ fn publish_edit(
 }
 
 /// Returns the running state or the retained collection result for `id`.
-/// A storage failure keeps the exact rendered files available for retry.
+/// A storage failure keeps the exact rendered files available for retry. A
+/// published result can reopen in `ws` after the app restarts.
 pub fn poll(id: &str, ws: &waypoint_workspace::Workspace) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Template editing unavailable")?;
     let Some(task) = tasks.as_mut().filter(|t| t.id == id) else {
-        return COMPLETED
+        if let Some((_, response)) = FAILED
             .lock()
             .map_err(|_| "Template editing unavailable")?
-            .as_mut()
-            .filter(|completed| completed.id == id)
-            .map(|completed| completed.replay(ws))
-            .ok_or("Template edit not found".into());
+            .as_ref()
+            .filter(|(failed_id, _)| failed_id == id)
+        {
+            return Ok(response.clone());
+        }
+        let saved = ws
+            .template_edit_receipt(id)
+            .map_err(|error| error.to_string())?
+            .ok_or("Template edit not found")?;
+        let receipt: CompletedEdit = serde_json::from_slice(&saved.outcome)
+            .map_err(|_| "The template edit receipt is unreadable")?;
+        if receipt.id != id
+            || receipt.response["status"] != "complete"
+            || receipt.response["pdf_id"].as_str() != Some(saved.pdf_id.as_str())
+            || receipt.pending_archive.as_ref().is_some_and(|archive| {
+                archive.pdf.id != saved.pdf_id
+                    || archive.docx.as_ref().map(|docx| docx.id.as_str())
+                        != receipt.response["docx_id"].as_str()
+            })
+        {
+            return Err("The template edit receipt does not match the published files".into());
+        }
+        return Ok(receipt.collect(ws, None));
     };
     let Some(result) = task.result.take() else {
         return Ok(json!({"status":"running"}));
     };
-    let mut pending_archive = None;
-    let mut response = match result {
+    let response = match result {
         Err(error) => json!({"status":"failed","error":error}),
-        Ok((docx, pdf, text_check)) => match publish_edit(ws, task, docx.as_deref(), &pdf) {
-            Ok(EditPublication::Rejected(error)) => json!({"status":"failed","error":error}),
-            Ok(EditPublication::Saved(edited)) => {
-                let record = task.job_id.as_deref().map(|job_id| {
-                    let job = JobIdentityId::new(job_id).map_err(|error| error.to_string())?;
-                    let archived = record_edit(
+        Ok((docx, pdf, text_check)) => {
+            match publish_edit(ws, task, docx.as_deref(), &pdf, &text_check) {
+                Ok(EditPublication::Rejected(error)) => json!({"status":"failed","error":error}),
+                Ok(EditPublication::Saved(edited)) => {
+                    *tasks = None;
+                    return Ok(edited.receipt.collect(
                         ws,
-                        &job,
-                        id,
-                        &task.name,
-                        &edited.original,
-                        (docx.as_deref(), &pdf, &text_check),
-                        &task.edits,
-                    );
-                    if archived.is_err() {
-                        pending_archive = PendingArchive::from_publication(
-                            ws,
-                            task,
-                            job,
-                            &edited,
-                            docx.as_deref(),
-                            &pdf,
-                        );
-                    }
-                    archived
-                });
-                let record_saved = record.as_ref().map(|result| result.is_ok());
-                let record_error = record.and_then(Result::err);
-                let (pdf_id, pdf_name) = edited.pdf;
-                json!({"status":"complete",
-                    "docx_id": edited.docx.as_ref().map(|(id, _)| id),
-                    "docx_name": edited.docx.as_ref().map(|(_, name)| name),
-                    "pdf_id": pdf_id, "pdf_name": pdf_name,
-                    "record_saved": record_saved, "record_error": record_error,
-                    "text_check": text_check})
+                        Some(ArchiveMaterials {
+                            original: &edited.original,
+                            docx: docx.as_deref(),
+                            pdf: &pdf,
+                        }),
+                    ));
+                }
+                Err(error) => {
+                    task.result = Some(Ok((docx, pdf, text_check)));
+                    return Err(error);
+                }
             }
-            Err(error) => {
-                task.result = Some(Ok((docx, pdf, text_check)));
-                return Err(error);
-            }
-        },
+        }
     };
-    if pending_archive.is_some() {
-        response["record_retryable"] = json!(true);
-    }
-    *COMPLETED
-        .lock()
-        .map_err(|_| "Template editing unavailable")? = Some(CompletedEdit {
-        id: id.to_owned(),
-        response: response.clone(),
-        pending_archive,
-    });
+    *FAILED.lock().map_err(|_| "Template editing unavailable")? =
+        Some((id.to_owned(), response.clone()));
     *tasks = None;
     Ok(response)
 }
 
-/// Saves the reviewed `edits` and exact input and output files for a new job attempt.
-fn record_edit(
-    ws: &waypoint_workspace::Workspace,
-    job: &JobIdentityId,
-    attempt_id: &str,
-    name: &str,
-    original: &[u8],
-    output: (Option<&[u8]>, &[u8], &Value),
-    edits: &[Edit],
-) -> Result<(), String> {
-    let (docx, pdf, text_check) = output;
-    if !crate::attempt_record::application_archive_absent(ws, job, attempt_id)? {
-        return Err("The existing edit record is incomplete and needs review".into());
+impl PendingArchive {
+    /// Writes a new `attempt` from the exact published input and output bytes.
+    /// A successful call records the receipt binding and marks manual review.
+    fn record(
+        &self,
+        ws: &Workspace,
+        attempt: &str,
+        materials: ArchiveMaterials<'_>,
+        text_check: &Value,
+    ) -> Result<(), String> {
+        let ArchiveMaterials {
+            original,
+            docx,
+            pdf,
+        } = materials;
+        if !crate::attempt_record::application_archive_absent(ws, &self.job, attempt)? {
+            return Err("The existing edit record is incomplete and needs review".into());
+        }
+        let binding = self.binding(text_check)?;
+        let mut record =
+            crate::attempt_record::AttemptRecord::start(ws, &self.job, attempt, crate::now())?
+                .ok_or("Application record requires a disk workspace")?;
+        let original_name =
+            record.material(&format!("original-{}", self.original_name), original)?;
+        let docx_name = docx
+            .map(|bytes| record.material("edited-template.docx", bytes))
+            .transpose()?;
+        let pdf_name = record.material("edited-template.pdf", pdf)?;
+        let changes: Vec<_> = self
+            .edits
+            .iter()
+            .map(|edit| (&edit.before, &edit.after))
+            .collect();
+        let job_evidence: Vec<_> = self
+            .edits
+            .iter()
+            .enumerate()
+            .filter_map(|(index, edit)| {
+                edit.job_evidence
+                    .as_ref()
+                    .map(|proof| json!({"change":index + 1,"evidence":proof}))
+            })
+            .collect();
+        record.event(json!({
+            "type":"template_edited","time":crate::now(),
+            "original":original_name,"docx":docx_name,"pdf":pdf_name,
+            "original_sha256":self.original.digest,"pdf_sha256":self.pdf.digest,
+            "receipt_sha256":binding, "edits":changes, "job_evidence":job_evidence,
+            "text_check":text_check, "note":"Reviewed template edit; no application was submitted."
+        }))?;
+        record.status("manual_review", crate::now())?;
+        Ok(())
     }
-    let mut record =
-        crate::attempt_record::AttemptRecord::start(ws, job, attempt_id, crate::now())?
-            .ok_or("Application record requires a disk workspace")?;
-    let original_name = record.material(&format!("original-{name}"), original)?;
-    let docx_name = docx
-        .map(|bytes| record.material("edited-template.docx", bytes))
-        .transpose()?;
-    let pdf_name = record.material("edited-template.pdf", pdf)?;
-    let changes: Vec<_> = edits
-        .iter()
-        .map(|edit| (&edit.before, &edit.after))
-        .collect();
-    let job_evidence: Vec<_> = edits
-        .iter()
-        .enumerate()
-        .filter_map(|(index, edit)| {
-            edit.job_evidence
-                .as_ref()
-                .map(|proof| json!({"change":index + 1,"evidence":proof}))
-        })
-        .collect();
-    record.event(json!({"type":"template_edited","time":crate::now(),"original":original_name,"docx":docx_name,"pdf":pdf_name,"original_sha256":sha256_hex(original),"pdf_sha256":sha256_hex(pdf),"edits":changes,"job_evidence":job_evidence,"text_check":text_check,"note":"Reviewed template edit; no application was submitted."}))?;
-    record.status("manual_review", crate::now())?;
-    Ok(())
 }
 
 #[cfg(test)]
@@ -648,10 +706,77 @@ mod tests {
     }
 
     #[test]
+    fn published_edit_recovers_its_job_record_after_the_app_reopens() {
+        let _guard = TASK_TEST_LOCK.lock().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let (ws, job, first) = publish_with_missing_archive(root.path());
+        drop(ws);
+        *FAILED.lock().unwrap() = None;
+        let ws = Workspace::open(root.path()).unwrap();
+
+        assert_eq!(
+            ws.pending_template_edit_archive().unwrap().as_deref(),
+            Some("retry-edit")
+        );
+        let recovered = poll("retry-edit", &ws).unwrap();
+        assert_eq!(recovered["record_saved"], true);
+        assert_eq!(recovered["docx_id"], first["docx_id"]);
+        assert_eq!(recovered["pdf_id"], first["pdf_id"]);
+        assert_eq!(ws.documents().unwrap().len(), 3);
+        let attempts = crate::attempt_record::list(&ws, &job).unwrap();
+        assert_eq!(attempts["attempts"].as_array().unwrap().len(), 1);
+        assert_eq!(attempts["attempts"][0]["attempt_id"], "retry-edit");
+        assert!(ws.pending_template_edit_archive().unwrap().is_none());
+    }
+
+    #[test]
+    fn archive_replay_checks_exact_materials_when_final_receipt_update_was_interrupted() {
+        let _guard = TASK_TEST_LOCK.lock().unwrap();
+        for material_changed in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let (ws, job, first) = publish_with_missing_archive(root.path());
+            let saved = ws.template_edit_receipt("retry-edit").unwrap().unwrap();
+            let receipt: CompletedEdit = serde_json::from_slice(&saved.outcome).unwrap();
+            let pending = receipt.pending_archive.unwrap();
+            assert!(matches!(
+                pending
+                    .recover(&ws, "retry-edit", &first["text_check"])
+                    .unwrap(),
+                ArchiveRecovery::Recorded
+            ));
+            if material_changed {
+                let (materials, event) =
+                    crate::attempt_record::finalized_template_edit(&ws, &job, "retry-edit")
+                        .unwrap();
+                std::fs::write(
+                    materials.join(event["pdf"].as_str().unwrap()),
+                    b"changed archived PDF",
+                )
+                .unwrap();
+            }
+            drop(ws);
+            let ws = Workspace::open(root.path()).unwrap();
+            let result = poll("retry-edit", &ws).unwrap();
+            assert_eq!(result["record_saved"], !material_changed);
+            assert_eq!(result["docx_id"], first["docx_id"]);
+            assert_eq!(result["pdf_id"], first["pdf_id"]);
+            assert!(result.get("record_retryable").is_none());
+            assert!(ws.pending_template_edit_archive().unwrap().is_none());
+            assert_eq!(ws.documents().unwrap().len(), 3);
+            assert_eq!(
+                std::fs::read_dir(root.path().join("application-records"))
+                    .unwrap()
+                    .count(),
+                1
+            );
+        }
+    }
+
+    #[test]
     fn archive_retry_rejects_revised_job_context_and_preserves_published_files() {
         let _guard = TASK_TEST_LOCK.lock().unwrap();
         let root = tempfile::tempdir().unwrap();
-        let (mut ws, _, first) = publish_with_missing_archive(root.path());
+        let (ws, _, first) = publish_with_missing_archive(root.path());
         ws.save_candidate_profile(
             &json!({"document_instructions":"Use a different style"}).to_string(),
         )
@@ -835,24 +960,44 @@ mod tests {
             listing_sha256: sha256_hex(listing.as_bytes()),
         };
         let evidence = crate::template_plan::BoundJobExcerpt::new(quote, &"a".repeat(64), "after");
-        record_edit(
-            &ws,
-            &job,
-            "fixture-edit-record",
-            "template.docx",
-            b"original",
-            (
-                Some(b"edited"),
-                b"%PDF-example",
-                &json!({"status":"differs"}),
-            ),
-            &[Edit {
+        let archive = PendingArchive {
+            job: job.clone(),
+            context_digest: job_context_digest(&ws, job.as_str()).unwrap(),
+            original_name: "template.docx".into(),
+            original: ArchiveFile {
+                id: "original".into(),
+                digest: sha256_hex(b"original"),
+            },
+            docx: Some(ArchiveFile {
+                id: "edited".into(),
+                digest: sha256_hex(b"edited"),
+            }),
+            pdf: ArchiveFile {
+                id: "edited-pdf".into(),
+                digest: sha256_hex(b"%PDF-example"),
+            },
+            edits: vec![Edit {
                 before: "before".into(),
                 after: "after".into(),
                 job_evidence: Some(evidence.clone()),
             }],
-        )
-        .unwrap();
+        };
+        let text_check = json!({"status":"differs"});
+        archive
+            .record(
+                &ws,
+                "fixture-edit-record",
+                ArchiveMaterials {
+                    original: b"original",
+                    docx: Some(b"edited"),
+                    pdf: b"%PDF-example",
+                },
+                &text_check,
+            )
+            .unwrap();
+        archive
+            .confirm(&ws, "fixture-edit-record", &text_check)
+            .unwrap();
         let records = crate::attempt_record::list(&ws, &job).unwrap();
         assert_eq!(records["attempts"].as_array().unwrap().len(), 1);
         let entry = std::fs::read_dir(root.path().join("application-records"))

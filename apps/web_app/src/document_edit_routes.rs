@@ -19,9 +19,11 @@ pub(crate) fn reply(
 ) -> Option<Result<(), RequestError>> {
     let result = match path {
         "/api/documents/edit-template-start" => start(ws, body),
-        "/api/documents/edit-template-pending" => docx_edit_task::pending()
-            .map(|task_id| json!({"task_id":task_id}))
-            .map_err(RequestError::from),
+        "/api/documents/edit-template-pending" => (|| -> Result<Value, RequestError> {
+            let task_id = docx_edit_task::pending()?;
+            let archive_task_id = ws.pending_template_edit_archive()?;
+            Ok(json!({"task_id":task_id,"archive_task_id":archive_task_id}))
+        })(),
         "/api/documents/edit-template-status" => body["task_id"]
             .as_str()
             .ok_or_else(|| RequestError::from("missing task id"))

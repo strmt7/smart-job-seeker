@@ -24,7 +24,7 @@ impl Store {
         provenance_available: bool,
         outcome: &[u8],
     ) -> Result<(), StoreError> {
-        let (outcome, sealed) = self.reviewed_export_outcome_bytes(outcome)?;
+        let (outcome, sealed) = self.encode_document_receipt(outcome)?;
         self.conn.execute(
             "INSERT INTO reviewed_export_receipts(
                 task_id,request_hash,job_id,document_id,provenance_available,outcome,sealed
@@ -49,7 +49,7 @@ impl Store {
         request_hash: &str,
         outcome: &[u8],
     ) -> Result<(), StoreError> {
-        let (outcome, sealed) = self.reviewed_export_outcome_bytes(outcome)?;
+        let (outcome, sealed) = self.encode_document_receipt(outcome)?;
         let changed = self.conn.execute(
             "UPDATE reviewed_export_receipts SET outcome=?1,sealed=?2 WHERE task_id=?3 AND request_hash=?4",
             params![outcome, sealed, task_id, request_hash],
@@ -71,39 +71,49 @@ impl Store {
              FROM reviewed_export_receipts WHERE task_id=?1",
                 [task_id],
                 |row| {
-                    let bytes: Vec<u8> = row.get(4)?;
-                    let outcome = if row.get::<_, bool>(5)? {
-                        self.sealer
-                            .as_ref()
-                            .ok_or_else(|| conversion(waypoint_seal::SealError::Unavailable))?
-                            .unseal(&bytes)
-                            .map_err(conversion)?
-                    } else {
-                        bytes
-                    };
                     Ok(ReviewedExportReceipt {
                         request_hash: row.get(0)?,
                         job_id: row.get(1)?,
                         document_id: row.get(2)?,
                         provenance_available: row.get(3)?,
-                        outcome,
+                        outcome: self.decode_document_receipt(row.get(4)?, row.get(5)?)?,
                     })
                 },
             )
             .optional()
     }
 
-    fn reviewed_export_outcome_bytes(&self, outcome: &[u8]) -> Result<(Vec<u8>, bool), StoreError> {
+    /// Bounds and optionally seals the serialized document workflow `outcome`.
+    pub(crate) fn encode_document_receipt(
+        &self,
+        outcome: &[u8],
+    ) -> Result<(Vec<u8>, bool), StoreError> {
         if !(1..=256 * 1024).contains(&outcome.len()) {
             return Err(conversion(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "Invalid reviewed export receipt length",
+                "Invalid document workflow receipt length",
             )));
         }
         match &self.sealer {
             Some(sealer) => Ok((sealer.seal(outcome).map_err(conversion)?, true)),
             None => Ok((outcome.to_vec(), false)),
         }
+    }
+
+    /// Reopens the serialized workflow receipt using its saved `sealed` marker.
+    pub(crate) fn decode_document_receipt(
+        &self,
+        bytes: Vec<u8>,
+        sealed: bool,
+    ) -> Result<Vec<u8>, StoreError> {
+        if !sealed {
+            return Ok(bytes);
+        }
+        self.sealer
+            .as_ref()
+            .ok_or_else(|| conversion(waypoint_seal::SealError::Unavailable))?
+            .unseal(&bytes)
+            .map_err(conversion)
     }
 
     /// Seals older plaintext receipts when this workspace enables its sealer.
@@ -121,7 +131,7 @@ impl Store {
             let Some((id, outcome)) = row else {
                 return Ok(migrated);
             };
-            let (outcome, sealed) = self.reviewed_export_outcome_bytes(&outcome)?;
+            let (outcome, sealed) = self.encode_document_receipt(&outcome)?;
             if !sealed {
                 return Ok(migrated);
             }

@@ -71,3 +71,24 @@ test('Retry leaves the active edit alone and explains when its saved files remai
   assert.equal(storage.get(editKey), 'new-edit');
   assert.match(fixture.status.textContent, /edited files are still saved/);
 });
+
+test('A fresh app page restores the archive pointer from the saved workspace', async () => {
+  const storage = new Map();
+  const statuses = [];
+  const recover = vm.runInNewContext(`
+    const templateArchiveKey = '${archiveKey}';
+    ${source.slice(a, b)}
+    recoverPendingTemplateEdit;
+  `, {
+    api: async () => ({task_id: null, archive_task_id: 'saved-edit'}),
+    sessionStorage: {
+      getItem: key => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+    },
+    updateTemplateArchiveControl: () => statuses.push(storage.get(archiveKey)),
+  });
+  assert.equal(await recover(), false);
+  assert.equal(storage.has(editKey), false);
+  assert.equal(storage.get(archiveKey), 'saved-edit');
+  assert.deepEqual(statuses, ['saved-edit']);
+});

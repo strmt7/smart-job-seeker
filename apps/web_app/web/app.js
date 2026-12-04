@@ -8630,6 +8630,10 @@ async function recoverPendingTemplateEdit(){
  templateEditRecovering=true;
  try{
   const active=await api('/api/documents/edit-template-pending',{});
+  if(active.archive_task_id && !sessionStorage.getItem(templateArchiveKey)){
+   sessionStorage.setItem(templateArchiveKey,active.archive_task_id);
+   updateTemplateArchiveControl();
+  }
   const task=active.task_id || sessionStorage.getItem('waypoint-template-edit');
   if(!task)return false;
   sessionStorage.setItem('waypoint-template-edit',task);

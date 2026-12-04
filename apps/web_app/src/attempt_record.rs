@@ -460,6 +460,26 @@ pub(crate) fn application_archive_absent(
     }
 }
 
+/// Opens the finalized template edit for `job` and `attempt`.
+/// Returns its materials directory and the event used to match the durable receipt.
+pub(crate) fn finalized_template_edit(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    attempt: &str,
+) -> Result<(PathBuf, Value), String> {
+    let (dir, info) = attempt_directory_metadata(archive_root(ws)?, job, attempt)?;
+    if info["status"] != "manual_review" || info["submitted_by_waypoint"] != false {
+        return Err("The template edit archive is incomplete".into());
+    }
+    let bytes = crate::recorded_preview::read(&dir.join("events.jsonl"), 256 * 1024)?;
+    let event: Value =
+        serde_json::from_slice(&bytes).map_err(|_| "Could not read the template edit event")?;
+    if event["type"] != "template_edited" {
+        return Err("Unexpected template archive event".into());
+    }
+    Ok((dir.join("materials"), event))
+}
+
 pub(crate) struct GeneratedEvidenceIndex {
     attempts: Vec<String>,
     incomplete: bool,

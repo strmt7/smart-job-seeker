@@ -591,6 +591,7 @@ const MIGRATIONS: &[&str] = &[
      UPDATE meta SET value='71' WHERE key='schema_version';",
     include_str!("archive_rebuild.sql"),
     include_str!("reviewed_export_receipts.sql"),
+    include_str!("template_edit_receipts.sql"),
 ];
 
 pub mod archive_history;
@@ -620,6 +621,7 @@ pub mod search_history;
 pub mod source_runs;
 #[cfg(feature = "sqlcipher")]
 pub mod sqlcipher;
+pub mod template_edit_receipts;
 pub mod work;
 pub use work::{StoredClaim, StoredGrant, StoredPacket};
 
@@ -1056,6 +1058,7 @@ impl Store {
         }
 
         migrated += self.seal_reviewed_export_receipts()?;
+        migrated += self.seal_template_edit_receipts()?;
 
         let profile: Option<Vec<u8>> = {
             use rusqlite::OptionalExtension;

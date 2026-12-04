@@ -218,8 +218,8 @@ jobs:
           QUALIFY_PREVIOUS_INSTALL: ${{ inputs.previous_install_upgrade }}
           QUALIFY_INSTALL_CPU_TOOLS: ${{ inputs.installed_workspace }}
         run: |
-          # Last development build before the reviewed export receipt migration.
-          $revision = '801c9ef4d646f8f71c286599398450ec45301cb8'
+          # Last code checkpoint before the template edit receipt migration.
+          $revision = '42302dc67db961e62cd080c86040907f7aa8ffff'
           $candidate = (Resolve-Path 'target/release/waypoint_web.exe').Path
           $root = Join-Path $env:RUNNER_TEMP 'smart-jobseeker-previous-workspace'
           $source = Join-Path $root 'source'
