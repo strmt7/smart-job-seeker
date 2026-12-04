@@ -136,5 +136,47 @@ const context={document:{querySelector:node},sessionStorage:{getItem:k=>storage.
  failOldRead(Error('Earlier dashboard read failed'));
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(node('#discovery-progress').textContent,'Stopped with 0 of 1 board report.');
+
+ nodes.clear();
+ let finishAdmission;
+ const admission=new Promise(resolve=>{finishAdmission=resolve;});
+ const admissionCalls=[];
+ const admitting={...context,api:async(path,body)=>{
+  admissionCalls.push([path.split('/').at(-1),body.task_id]);
+  if(path.endsWith('/start'))return admission;
+  if(path.endsWith('/pending'))return {active:true,task_id:'admitted-fixture'};
+  assert.equal(body.task_id,'admitted-fixture');
+  return {status:'complete',processed:0,total:1,cancelled:true,history:[]};
+ }};
+ vm.runInNewContext(source.slice(start,end),admitting);
+ const startOnce=vm.runInNewContext('startDiscovery',admitting);
+ const firstStart=startOnce([{source:'greenhouse',board:'fixture'}]);
+ const secondStart=startOnce([{source:'lever',board:'duplicate-click'}]);
+ assert.deepEqual(admissionCalls,[['start',undefined]],'a second click must not send another admission');
+ finishAdmission({});
+ await Promise.all([firstStart,secondStart]);
+ assert.deepEqual(admissionCalls,[['start',undefined],['pending',undefined],['status','admitted-fixture']]);
+ assert.equal(node('#discovery-progress').textContent,'Stopped with 0 of 1 board report.');
+ assert.equal(storage.has('waypoint-discovery'),false);
+
+ const pendingCalls=[];
+ let finishLookup;
+ const lookup=new Promise(resolve=>{finishLookup=resolve;});
+ const lookingUp={...context,api:async(path,body)=>{
+  pendingCalls.push(path.split('/').at(-1));
+  if(path.endsWith('/pending'))return lookup;
+  assert.ok(path.endsWith('/status'));
+  assert.equal(body.task_id,'recovered-fixture');
+  return {status:'complete',processed:0,total:1,cancelled:true,history:[]};
+ }};
+ vm.runInNewContext(source.slice(start,end),lookingUp);
+ const recoverOnce=vm.runInNewContext('recoverDiscovery',lookingUp);
+ const firstLookup=recoverOnce();
+ const secondLookup=recoverOnce();
+ const competingStart=vm.runInNewContext('startDiscovery',lookingUp)([]);
+ assert.deepEqual(pendingCalls,['pending'],'one pending lookup should own recovery');
+ finishLookup({active:true,task_id:'recovered-fixture'});
+ await Promise.all([firstLookup,secondLookup,competingStart]);
+ assert.deepEqual(pendingCalls,['pending','status']);
  console.log('Board discovery recovery UI checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -5927,6 +5927,7 @@ document.querySelector('#manual-job-form').addEventListener('submit', async even
   } finally { submit.disabled = false; }
 });
 let discoveryFollowing=false;
+let discoveryRequestPending = false;
 let shownDiscoveryId=null;
 let discoveryProgressVersion = 0;
 function boardCompletionText(result) {
@@ -5958,7 +5959,7 @@ function renderDiscoveryHistory(history){const box=document.querySelector('#disc
  * @returns {Promise<void>} Resolves after completion or showing an explicit collection retry.
  */
 async function followDiscovery(id) {
- if (discoveryFollowing) return;
+ if (discoveryFollowing || discoveryRequestPending) return;
  discoveryFollowing = true;
  const progressVersion = ++discoveryProgressVersion;
  const progress = document.querySelector('#discovery-progress');
@@ -6032,8 +6033,55 @@ async function followDiscovery(id) {
   cancel.hidden = true;
  }
 }
-async function recoverDiscovery(){if(discoveryFollowing)return;let id=sessionStorage.getItem('waypoint-discovery');if(!id){const pending=await api('/api/discover/pending',{});if(pending.active && typeof pending.task_id==='string')id=pending.task_id;else if(typeof pending.last?.task_id==='string' && pending.last.task_id!==shownDiscoveryId)id=pending.last.task_id;if(id)sessionStorage.setItem('waypoint-discovery',id);}if(id)await followDiscovery(id);}
-async function startDiscovery(targets,planDigest=null,listingId=null){if(discoveryFollowing){notify('A search is already running');return;}try{const result=await api('/api/discover/start',{targets,plan_digest:planDigest,listing_id:listingId});sessionStorage.setItem('waypoint-discovery',result.task_id);document.querySelector('#discovery-results').replaceChildren();await followDiscovery(result.task_id);}catch(e){notify(e.message);await recoverDiscovery().catch(()=>{});}}
+/**
+ * Resumes the tab's saved board task or discovers a run through the local owner.
+ * @returns {Promise<void>} Resolves after collecting any available run.
+ * @throws {Error} The pending run could not be checked.
+ */
+async function recoverDiscovery() {
+ if (discoveryFollowing || discoveryRequestPending) return;
+ const saved = sessionStorage.getItem('waypoint-discovery');
+ if (saved) return followDiscovery(saved);
+
+ discoveryRequestPending = true;
+ let pending;
+ try { pending = await api('/api/discover/pending', {}); }
+ finally { discoveryRequestPending = false; }
+ const id = pending?.active ? pending.task_id : pending?.last?.task_id;
+ if (typeof id !== 'string' || !id || (!pending.active && id === shownDiscoveryId)) return;
+ sessionStorage.setItem('waypoint-discovery', id);
+ await followDiscovery(id);
+}
+
+/**
+ * Starts one board run or recovers its task if the start receipt is interrupted.
+ * @param {Array<{source: string, board: string}>} targets Ordered boards to import.
+ * @param {string|null} [planDigest=null] Current phrase plan binding, when supplied.
+ * @param {string|null} [listingId=null] Exact saved listing for a source-board check.
+ * @returns {Promise<void>} Resolves after collecting the admitted run or reporting a failure.
+ */
+async function startDiscovery(targets, planDigest = null, listingId = null) {
+ if (discoveryFollowing || discoveryRequestPending) {
+  notify('A board search is already in progress.');
+  return;
+ }
+ discoveryRequestPending = true;
+ let id;
+ try {
+  const result = await api('/api/discover/start', {targets, plan_digest: planDigest, listing_id: listingId});
+  if (typeof result?.task_id !== 'string' || !result.task_id) throw new Error('Board search start receipt is incomplete');
+  id = result.task_id;
+ } catch (error) {
+  notify(error.message);
+ } finally { discoveryRequestPending = false; }
+ if (!id) {
+  await recoverDiscovery().catch(error => notify(`Could not recover board search: ${error.message}`));
+  return;
+ }
+ sessionStorage.setItem('waypoint-discovery', id);
+ renderDiscoveryHistory([]);
+ await followDiscovery(id);
+}
 document.querySelector('#discovery').addEventListener('submit',event=>{event.preventDefault();const form=event.currentTarget;startDiscovery([{source:form.elements.source.value,board:form.elements.board.value}]);});
 const pendingSearchPhraseChoices = new WeakMap();
 
