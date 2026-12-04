@@ -1,4 +1,6 @@
 """Prevent corpus leakage, stale bindings and inflated form-coverage accounting."""
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 import importlib.util
 import tempfile
@@ -22,6 +24,54 @@ def native_admission(digest='a' * 64):
             'weights_sha256': digest, 'projector_sha256': 'e' * 64, 'profile_sha256': 'f' * 64,
             'context_tokens': 65536, 'reasoning_effort': 'xhigh', 'verified_completions': 7,
             'mode': 'private', 'stopped': True, 'session_closed': True}
+
+
+class PanelOutputTests(unittest.TestCase):
+    def setUp(self):
+        private_repo = tempfile.TemporaryDirectory()
+        self.addCleanup(private_repo.cleanup)
+        self.repo = Path(private_repo.name).resolve()
+        self.root = self.repo / 'target'
+        self.root.mkdir()
+        self.output = self.root / 'summary.json'
+        self.report = {'counts': {'planned': 2, 'scored': 0}}
+
+    def run_grader(self):
+        argv = ['summarize_form_panel.py', '--corpus', str(self.root / 'corpus.json'),
+                '--partition', 'held_out', '--compiled', '--output', str(self.output)]
+        with (patch.object(panel, 'REPO', self.repo), patch.object(sys, 'argv', argv),
+              patch.object(panel, 'summarize', return_value=self.report),
+              redirect_stdout(StringIO()), redirect_stderr(StringIO())):
+            panel.main()
+
+    def test_interrupted_write_leaves_the_destination_available_for_retry(self):
+        def partial_write(_report, stream, **_kwargs):
+            stream.write('{"counts":')
+            self.assertFalse(self.output.exists(), 'A partial report must stay private')
+            raise OSError('Fictional interrupted write')
+
+        with patch.object(panel.json, 'dump', side_effect=partial_write), self.assertRaises(SystemExit) as error:
+            self.run_grader()
+        self.assertEqual(error.exception.code, 1)
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.run_grader()
+        self.assertEqual(json.loads(self.output.read_bytes()), self.report)
+        self.assertEqual(list(self.root.iterdir()), [self.output])
+
+    def test_report_publication_preserves_a_destination_created_while_writing(self):
+        competing = b'{"counts":{"planned":3}}\n'
+        serialize = json.dump
+
+        def competing_write(report, stream, **kwargs):
+            serialize(report, stream, **kwargs)
+            self.assertFalse(self.output.exists())
+            self.output.write_bytes(competing)
+
+        with patch.object(panel.json, 'dump', side_effect=competing_write), self.assertRaises(SystemExit) as error:
+            self.run_grader()
+        self.assertEqual(error.exception.code, 1)
+        self.assertEqual(self.output.read_bytes(), competing)
+        self.assertEqual(list(self.root.iterdir()), [self.output])
 
 
 class FormOutcomeGateTests(unittest.TestCase):

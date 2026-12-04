@@ -505,6 +505,13 @@ binding and carry neither hash. If it carries either hash, the scorer
 requires the complete pair. Use separate summaries for different
 builds or diagnostic retries of the same case. The scorer rejects
 duplicate collection evidence and reused native evidence.
+
+Select a new `--output` file under the private target directory. The grader
+stages and flushes the complete report before publishing the chosen path.
+If the process stops while writing, rerun with the same unused path.
+A stopped process can leave a `.panel-summary-*` staging directory beside
+the intended output. Use the published file for report analysis. Keep an
+existing published report and choose a new path for the next regrade.
 [Evaluation log recovery and rescoring](https://inspect.aisi.org.uk/eval-logs.html) · [Evaluation sets](https://inspect.aisi.org.uk/eval-sets.html)
 [Python 3.13 publication semantics](https://docs.python.org/3.13/library/os.html#os.replace)
 

@@ -5,8 +5,10 @@ from collections import Counter
 import hashlib
 import json
 from math import sqrt
+import os
 from pathlib import Path
 import runpy
+from tempfile import TemporaryDirectory
 
 from form_corpus import (MAX_BYTES, MAX_CANDIDATE_BYTES, SHA, bind_case, evaluate_saved_preview, exact_count,
                          model_evidence, read_corpus, validate_corpus)
@@ -584,6 +586,31 @@ def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, re
     return panel_result(corpus, corpus_digest, partition, rows, candidate, runtime)
 
 
+def publish_panel_summary(output: Path, summary: dict) -> None:
+    """Publish a complete report at a new destination.
+
+    Args:
+        output: New file under the private target directory.
+        summary: Independently regraded panel and any comparison.
+
+    Raises:
+        OSError: Staging or publication failed, or the destination exists.
+        TypeError: The summary contains a value that JSON cannot encode.
+    """
+    with TemporaryDirectory(prefix='.panel-summary-', dir=output.parent) as directory:
+        staged = Path(directory) / 'summary.json'
+        with staged.open('x', encoding='utf-8') as stream:
+            json.dump(summary, stream, indent=2)
+            stream.write('\n')
+            stream.flush()
+            os.fsync(stream.fileno())
+        if os.name == 'nt':
+            staged.rename(output)
+        else:
+            # POSIX rename can replace a report published by another process.
+            os.link(staged, output)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--corpus', type=Path, required=True)
@@ -625,9 +652,7 @@ def main():
             baseline = summarize(args.corpus, args.baseline_receipt, args.partition, root,
                                  compiled=args.compiled, receipt_directories=args.baseline_receipt_directory)
             summary['comparison'] = compare_panels(baseline, summary)
-        with output.open('x', encoding='utf-8') as stream:
-            json.dump(summary, stream, indent=2)
-            stream.write('\n')
+        publish_panel_summary(output, summary)
     except (KeyError, OSError, TypeError, ValueError) as error:
         parser.exit(1, f'Panel qualification failed: {error}\n')
     printed_counts = dict(summary['counts'])
