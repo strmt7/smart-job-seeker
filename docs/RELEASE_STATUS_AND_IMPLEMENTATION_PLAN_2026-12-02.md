@@ -30,7 +30,7 @@ batch eligibility at `c8875caa`, scoped assessment refreshes at
 recovery at `b3f5b108`, phrase choice ordering at `f98d8eb6`, board
 collection at `30e0694b`, and phrase recovery at `363cb358`. Windows qualification
 includes the CPU-bundle upgrade
-at `85cac3c5` and the installed-tool checks at `349053fd`. Each
+at `85cac3c5` and the installed-tool run at `47e1067f`. Each
 verification row records the source and workload it exercised. The queue
 retains all fourteen acceptance criteria and their historical evidence.
 The contract documentation checkpoint `56852c78` records native form
@@ -116,6 +116,12 @@ At `ce9b99d7`, a phrase result superseded by a profile or instructions
 change clears its saved task and asks for fresh phrases. Both compiled
 browser widths performed one status read and zero starts. The broader
 incomplete-reply path retains its retry. [Superseded plan evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#renewing-a-superseded-phrase-plan)
+
+All five CI jobs passed on the `47e1067f` installation run. The Windows
+build job checked the reviewed form and export, 90 installed viewports, bundled PDF
+and DOCX edits, encrypted workspace restore, interrupted repair and
+uninstall. The installed-package check ran under an administrator account.
+[Installed CPU package evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#qualifying-the-installed-cpu-package-and-reviewed-form)
 
 At `5bf5200f`, the CPU checkpoint passed 1,583 Rust workspace tests, with 332 ignored,
 and the compiled app passed 358 layout and zoom checks. The JavaScript

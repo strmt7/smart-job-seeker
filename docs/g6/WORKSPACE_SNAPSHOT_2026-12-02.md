@@ -3731,7 +3731,7 @@ Four separately controlled cases were filtered out. Windows coverage on
 the same revision passed 1,722 tests with 468 ignored.
 [Windows browser qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47391851433/job/145247015412) · [Windows workspace coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47391851315/job/145247071201)
 
-All five Windows CI jobs passed. The optimized build passed 358 layout
+All five CI jobs passed. The optimized Windows build passed 358 layout
 and zoom checks and restored 14 encrypted workspace files. It verified
 five PDFs, nine packet files, the exact 14,346,385-byte draft and the
 unchanged tracker. All three restore listeners closed.
@@ -3802,9 +3802,40 @@ pixels. It made one status read, left no stale retry action and started
 no plans per view. All three listeners closed. Linux passed 245
 JavaScript tests and 358 layout and zoom checks.
 
+The compiled app also served HTML, JavaScript and CSS byte for byte from
+the corresponding files at `ea5a4be1`. The private listener closed. The
+asset comparison receipt SHA-256 was
+`663f9146bedcc91de3ddb2ebb7dc2c2668d8e385ecc45fc9a2baefe106f7e639`.
+
 | Evidence | SHA-256 |
 | --- | --- |
 | Optimized executable | `96d9b4b62950bb7d553ba2abc40b436fd8c94170fafbff4e7f2d77ab2412b7f5` |
 | Earlier browser receipt | `d09ec705045b1537cd1ecf2fa280c2d85c66dc0bc6eef67c0e2ec7c3a1f71080` |
 | Candidate browser receipt | `0ead74a3247f490ba89662c1f078f84f8aab27e489de5489336695c688ba8cd5` |
 | Compiled layout matrix | `83c2f85d0ea9f4b5a03153ba6c17f38e86a2ff38977c149749704d4cf83fb735` |
+
+## Qualifying the installed CPU package and reviewed form
+
+4 December 2026
+
+The Windows CI dispatch on `47e1067f` passed all five jobs with
+`installed_workspace` and `reviewed_form_journey` enabled. The native
+reviewed-form test passed in Chromium with the saved application record
+and screenshot. The installed test used an administrator account and
+verified bundled PDF tools, edited DOCX and PDF templates, and passed
+one reviewed export test. The browser served 90 installed viewport cases.
+The optimized development build passed another 358 layout and zoom checks.
+
+The package check repaired the installation, recovered the previous
+program from an interrupted replacement, preserved the staged replacement,
+and uninstalled the tested program at the end. The encrypted restore
+reopened the profile and all 14 workspace files. It verified five PDFs,
+nine packet files and the unchanged tracker. All three restore listeners
+closed. [Windows installed package and reviewed form](https://github.com/strmt7/smart-job-seeker/actions/runs/47395279492/job/145259064566)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| CPU tool bundle | `7806fe1a17768e209cca21afe0553d3bcda64188bf73b97207c0e6fb265e268f` |
+| Windows executable | `89a8e41fb2339426cae449b17c62f5888b74a49dbdd10912529da4fbcb4d9aca` |
+| Installed viewport result | `2b4d2f4182d9d8ff217fe74f2942255674306a6ad18e0dd66d0a23911e92ac1f` |
+| Compiled layout and zoom result | `d48dbb5b0b3c676073856b5a2bb87d21ae9ef82f3cb7089e0b1997c02b448671` |

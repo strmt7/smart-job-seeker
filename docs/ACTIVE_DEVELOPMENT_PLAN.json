@@ -21,6 +21,20 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "windows_installed_cpu_and_reviewed_form": {
+      "source": "47e1067fc08209dc870cf390a39affdc6007f44a",
+      "run": 47395279492, "build_job": 145259064566, "ci_jobs_passed": 5,
+      "administrator_install": true, "reviewed_form_tests": 1, "reviewed_export_tests": 1,
+      "installed_viewport_cases": 90, "compiled_layout_cases": 358,
+      "pdf_tools_verified": true, "reviewed_template_formats": ["docx", "pdf"],
+      "repair_verified": true, "interrupted_repair_recovered": true, "uninstalled": true,
+      "restored_files": 14, "restored_pdfs": 5, "verified_packet_files": 9,
+      "profile_reopened": true, "tracker_unchanged": true, "closed_listeners": 3,
+      "bundle_sha256": "7806fe1a17768e209cca21afe0553d3bcda64188bf73b97207c0e6fb265e268f",
+      "windows_executable_sha256": "89a8e41fb2339426cae449b17c62f5888b74a49dbdd10912529da4fbcb4d9aca",
+      "installed_viewport_sha256": "2b4d2f4182d9d8ff217fe74f2942255674306a6ad18e0dd66d0a23911e92ac1f",
+      "compiled_layout_sha256": "d48dbb5b0b3c676073856b5a2bb87d21ae9ef82f3cb7089e0b1997c02b448671"
+    },
     "superseded_search_plan_collection": {
       "source": "ce9b99d7775d58ae5af80f899a37288b2e7e319c",
       "baseline_source": "363cb3581e44025b35643c2bc8d6f035a40956d3",
@@ -32,6 +46,8 @@
       "baseline_browser_sha256": "d09ec705045b1537cd1ecf2fa280c2d85c66dc0bc6eef67c0e2ec7c3a1f71080",
       "candidate_browser_sha256": "0ead74a3247f490ba89662c1f078f84f8aab27e489de5489336695c688ba8cd5",
       "compiled_layout_sha256": "83c2f85d0ea9f4b5a03153ba6c17f38e86a2ff38977c149749704d4cf83fb735",
+      "compiled_assets_matched": {"source": "ea5a4be1b73a68088314535c6879ff5c6a509048",
+        "files": 3, "receipt_sha256": "663f9146bedcc91de3ddb2ebb7dc2c2668d8e385ecc45fc9a2baefe106f7e639"},
       "source_structure": {"first_party_files": 935, "lines": 290245, "functions": 13457,
         "server_addresses": 245, "explicit_browser_calls": 303, "indirect_sites": 28,
         "inventory_sha256": "70878690707d3390feabbc64747f424f5ff7c73046e412c65becedc447a056a8",
