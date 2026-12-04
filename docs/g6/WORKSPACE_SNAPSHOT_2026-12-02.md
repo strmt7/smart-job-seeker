@@ -1298,6 +1298,31 @@ different 24-attempt role in the same archive kept its stable page order.
 Both listeners closed. This case is the baseline for resumable indexing.
 [Current scan budget](../../apps/web_app/src/attempt_record/history.rs) · [Rebuild plan](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md#3-prove-the-document-packet-and-the-effect-of-learning--r06-r09-r10)
 
+### Resuming a large application history rebuild
+
+At `441eff5f`, migration 72 adds a checkpoint and staged entries beside
+the published history index. The archive worker sorts matching attempt
+names, checks one batch of up to 512 records and returns the results to
+the workspace owner. The owner compares the prior order and checkpoint
+before it commits progress. Draft entries stay separate until the worker
+finishes reading the current membership and the owner publishes the order.
+
+The compiled Linux test scanned 512 records, closed the app, and resumed
+at 1,024. It replaced one member during indexing, restarted the rebuild
+for the changed membership, and verified all 16,501 identities across 331
+pages after publication and restart. The earlier order remained readable
+until publication. The app returned the same completion receipt twice and
+the original exact attempt was still available. Nine native listeners
+closed across this workload and the existing archive cases.
+
+In Chromium at 1,280 and 412 pixels, a person could page the earlier order
+while indexing ran. Selecting the rebuilt archive then opened the new
+first page and restored keyboard focus. Each view used 33 batches. Four
+browser fixture listeners closed and there were zero external requests.
+The optimized executable SHA-256 was
+`a06754a8467ef6f2e82cd51f0dcdd7f0eb366c1b1662cf54b4135f0b7f95d750`.
+[Archive qualifier](../../tools/qualify_attempt_history.py) · [Staging storage](../../crates/waypoint_store/src/archive_rebuild.rs) · [Directory enumeration order](https://doc.rust-lang.org/std/fs/fn.read_dir.html)
+
 ### Saving a reviewed export with its current context
 
 At `d1910c48`, collection checks the saved job, qualifications, profile

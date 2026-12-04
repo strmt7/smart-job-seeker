@@ -11,16 +11,16 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `afba2689`. The
+`acc24cee`. The CPU application checkpoint extends through `441eff5f`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/afba2689cabcd980692216f2a5ca1413e6e36ba4) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/441eff5f0f7902eda5fac7c407121eeb8005e4e8) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `afba2689` covers 283,234 physical lines across
-925 first-party source, test and configuration files. It maps 13,099
-function and callback spans. The route inventory includes 244 server
-addresses and 305 explicit browser calls. The review resolved 28 indirect
+The December source map for `441eff5f` covers 284,004 physical lines across
+927 first-party source, test and configuration files. It maps 13,118
+function and callback spans. The route inventory includes 245 server
+addresses and 306 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
 The recorded manual reviews cover 45
 whole files at an earlier revision and eight archive, installation and
@@ -32,8 +32,8 @@ arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
-The latest CPU checkpoint passed 1,573 Rust workspace tests. The compiled
-layout run at `a981ca30` passed all 358 layout and zoom checks and all three
+The latest CPU checkpoint passed 1,574 Rust workspace tests. The compiled
+layout run at `441eff5f` passed all 358 layout and zoom checks and all three
 keyboard dividers. The app exited cleanly. The JavaScript suite passed 227
 cases and the Python 3.13 tools passed 175. The local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
@@ -41,7 +41,7 @@ the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
-project documents and 1,886 internal links. The historical review now points
+project documents and 1,895 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
@@ -450,35 +450,33 @@ packet and the number of incorrect ready states are meaningful comparisons.
    healthy and 16 degraded pages. Repeat the check on the final installed
    app.
    [Application history source review](architecture/SOURCE_AUDIT_2026-11-21.md#application-history-and-document-evidence-reads) · [Compiled history evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-newest-published-application-history-order) · [Compiled archive gap evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#paging-through-readable-history-after-an-archive-gap)
-6. Make a scan that exceeds the current budget resumable across requests and
-   restarts. Keep direct attempt and packet reads available in every phase.
+6. Rebuild a large archive order in bounded metadata batches. The compiled
+   Linux test covers the 16,501-attempt role across interruption, restart,
+   an insertion, a deletion and all 331 final pages.
+   [Native archive rebuild evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-a-large-application-history-rebuild)
 
-   - Record the previously published revision when starting a rebuild for a
-     job. Discover matching attempt IDs and store membership by ID in an
-     unpublished generation. Reopened filesystem iterators can yield a
-     different order, so persisting an iterator position can skip records.
-     Measure name discovery separately from metadata and artifact reads.
+   - The worker records the previously published revision and derives
+     membership from sorted matching attempt IDs. Reopened filesystem
+     iterators can yield a different order. The durable checkpoint advances
+     by attempt ID. Name discovery remains a separate bounded pass.
      Both Rust's `read_dir` and Win32's `FindFirstFileW` leave ordering to the
      filesystem. [Rust directory reads](https://doc.rust-lang.org/std/fs/fn.read_dir.html) · [Win32 file search](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findfirstfilew)
-   - Read metadata in bounded batches from the persisted membership. Commit
-     each attempt's identity, ordering fields and read outcome alongside the
-     batch checkpoint. Resume at the next stored key. Keep progress and the
-     previous published order independently readable. Measure the DB query and
-     filesystem portions before changing the worker duration budget. Use
-     a composite seek if the work queue or published order uses multiple sort
-     keys. [SQLite scrolling queries](https://www.sqlite.org/rowvalue.html#scrolling_window_queries)
-   - Compare discovered membership again before publication. Include later
-     insertions and deletions before completing the order. Recheck the
-     previously observed revision inside the final writer transaction. Keep
-     readable record order, known unreadable count and rebuild progress
-     distinct fields. Continue verifying exact evidence when it is opened.
-   - Use the 16,501-attempt role that reproduced the current scan limit.
-     Its exact final attempt stayed available through the direct route. Stop
-     after a committed batch, restart and verify resumed progress. Interrupt
-     a second rebuild around an insertion and deletion. Compare every final
-     ID and its time and tie-break order. Keep the prior page and exact packet
-     available while the new generation is incomplete. Repeat with a second
-     browser tab and the installed Windows archive worker.
+   - The app commits each bounded batch's readable entries and any known
+     gaps with its checkpoint. The prior published order stays available.
+     Measure name discovery and SQLite work separately on the installed
+     host, especially near the configured membership limit.
+     [SQLite scrolling queries](https://www.sqlite.org/rowvalue.html#scrolling_window_queries)
+   - The final batch compares discovered membership again. Changed
+     membership restarts from the new identities. The writer compares the
+     observed order and checkpoint before publishing. A completed receipt
+     can be collected again, and the published pages continue to verify
+     their original files.
+   - Run the same 16,501-attempt fixture through the installed Windows
+     archive worker. Add a cold restore after a committed batch, with the
+     original workspace offline. Verify exact attempt and packet bytes,
+     the saved progress and the final chronological order in two tabs.
+     Measure interruption and recovery near the build's memory and time
+     limits before expanding them.
 7. The 4,051-record Linux and Windows checks cover tied times, later inserts,
    stale revisions, page 50 of a single job, and an older reviewed PDF hidden
    by unrelated reports. Next interrupt a rebuild on a populated installed

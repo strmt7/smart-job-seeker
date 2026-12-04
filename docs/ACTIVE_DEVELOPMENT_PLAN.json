@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "afba2689cabcd980692216f2a5ca1413e6e36ba4",
+    "code_checkpoint": "441eff5f0f7902eda5fac7c407121eeb8005e4e8",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,15 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "afba2689cabcd980692216f2a5ca1413e6e36ba4",
-    "linux_workspace": {"passed": 1573, "failed": 0, "ignored": 332, "sections": 43},
-    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "a981ca30e3fd439fcd9c797cdbb8191c0c56aa46"},
-    "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "python": "3.13.18", "source": "a7374cc16be37233f5029f05180373fab816e701"},
+    "rust_checkpoint": "441eff5f0f7902eda5fac7c407121eeb8005e4e8",
+    "linux_workspace": {"passed": 1574, "failed": 0, "ignored": 332, "sections": 43},
+    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "441eff5f0f7902eda5fac7c407121eeb8005e4e8"},
+    "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "python": "3.13.18", "source": "441eff5f0f7902eda5fac7c407121eeb8005e4e8"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "a981ca30e3fd439fcd9c797cdbb8191c0c56aa46", "passed": 358, "failed": 0,
+      "source": "441eff5f0f7902eda5fac7c407121eeb8005e4e8", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "d6ac01cee00e95683c86566c5e265bd5fcee5b2f80c5e14055fff65a12f66a63"
+      "executable_sha256": "a06754a8467ef6f2e82cd51f0dcdd7f0eb366c1b1662cf54b4135f0b7f95d750"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -373,6 +373,22 @@
         "source_sha256": "2bf1848c45dc394bbdc5db297ca50e120275b903233ad19baf0ef52b3260d48d",
         "method_sha256": "e585f53df2c3837ba1e91c74596602f8dabcb07e84691c667965a8d05cfa7c22"},
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#paging-through-readable-history-after-an-archive-gap"
+    },
+    "large_archive_rebuild": {
+      "source": "441eff5f0f7902eda5fac7c407121eeb8005e4e8", "migration": 72,
+      "linux_native": {"resumable_role_records": 16501, "verified_order_pages": 331,
+        "first_batch": 512, "resumed_at": 1024, "changed_membership_rebuilt": true,
+        "previous_order_opened_during_rebuild": true, "exact_attempt_reopened": true,
+        "completion_replayed": true, "closed_listeners": 9},
+      "linux_browser": {"widths_px": [1280, 412], "batches_per_view": 33,
+        "previous_order_available_during_rebuild": true, "new_order_opened": true,
+        "keyboard_focus_restored": true, "closed_listeners": 4, "external_requests": 0},
+      "layout_sha256": "d0a2524128ceeb6785ed52287676d77ebfbc2501fa27945911c79461893efbd0",
+      "source_structure": {"first_party_files": 927, "lines": 284004, "functions": 13118,
+        "server_addresses": 245, "explicit_browser_calls": 306,
+        "source_sha256": "a80560e1df17e6bbb96c05ccb1618d3485eb1a58ebaf8f3c55a63ceb6ed2a4da",
+        "method_sha256": "1363e34450c76f67da94da0f5595e8d655f3c9afa1f1d88aaacc6dd5e63f42e7"},
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-a-large-application-history-rebuild"
     },
     "selected_document_reads": {
       "source": "7de7b1054aaa2444345437bb3c36b31a11a25313",

@@ -1135,6 +1135,15 @@ count and preserves the exact healthy revision encoding.
 
 [Store and version upgrade regression](../../crates/waypoint_store/src/archive_history.rs) · [Compiled archive gap](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#paging-through-readable-history-after-an-archive-gap)
 
+At `441eff5f`, name discovery and candidate metadata reading have separate
+owners in the scanner. The rebuild path derives a stable membership digest
+and seeks from the prior candidate ID. The workspace owner compares both
+the saved order and the rebuild checkpoint before updating staged rows.
+The last scan rechecks membership. Publishing replaces the order and
+commits the final receipt before clearing the staged rows. Direct attempt
+reads retain their original file verification.
+[Rebuild storage and competing batch test](../../crates/waypoint_store/src/archive_rebuild.rs) · [Compiled rebuild qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-a-large-application-history-rebuild)
+
 ### Persisted visibility and qualification entry points
 
 | Complete source file | Physical lines | SHA-256 prefix |
