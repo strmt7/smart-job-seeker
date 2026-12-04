@@ -3731,6 +3731,12 @@ Four separately controlled cases were filtered out. Windows coverage on
 the same revision passed 1,722 tests with 468 ignored.
 [Windows browser qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47391851433/job/145247015412) · [Windows workspace coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47391851315/job/145247071201)
 
+All five Windows CI jobs passed. The optimized build passed 358 layout
+and zoom checks and restored 14 encrypted workspace files. It verified
+five PDFs, nine packet files, the exact 14,346,385-byte draft and the
+unchanged tracker. All three restore listeners closed.
+[Windows build and recovery](https://github.com/strmt7/smart-job-seeker/actions/runs/47391851433/job/145247015486)
+
 | Evidence | SHA-256 |
 | --- | --- |
 | Optimized executable | `9710db93e0d06c47cd8b5de22e34aab6a89ee3b0fd33b29508807cc3d842ac98` |
