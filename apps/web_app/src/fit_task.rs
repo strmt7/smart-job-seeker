@@ -30,6 +30,8 @@ struct Task {
     worker: Option<JoinHandle<Result<Value, String>>>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
+#[cfg(test)]
+static TEST_LOCK: Mutex<()> = Mutex::new(());
 struct CompletedTask {
     id: String,
     job_id: String,
@@ -506,6 +508,9 @@ pub fn cancel(id: &str, expected: Option<&JobIdentityId>) -> Result<Value, Strin
 /// # Errors
 /// Returns an error if the task state is unavailable or the worker panics.
 pub fn shutdown() -> Result<(), String> {
+    // In-process server tests share the task slot with assessment fixtures.
+    #[cfg(test)]
+    let _fixture = TEST_LOCK.lock().unwrap();
     let task = TASK.lock().map_err(|_| "Assessment unavailable")?.take();
     if let Some(mut task) = task {
         task.cancelled.store(true, Ordering::Release);
@@ -5412,8 +5417,6 @@ mod tests {
         current["assessment"]["rubric"][0]["status"] = json!("invented");
         assert!(repeatability_comparison(&prior, &current).is_none());
     }
-    static TEST_LOCK: Mutex<()> = Mutex::new(());
-
     #[test]
     fn first_pass_cannot_turn_partial_experience_into_a_conflict() {
         let facts = vec![
@@ -6903,7 +6906,7 @@ mod tests {
     fn api_defers_assessment_until_a_competing_profile_edit_commits() {
         use crate::{http_server::Request, request_error::RequestError};
         use rusqlite::{Connection, TransactionBehavior};
-        use std::time::Duration;
+        use std::{sync::mpsc, time::Duration};
         use waypoint_workspace::Workspace;
 
         let _guard = TEST_LOCK.lock().unwrap();
@@ -6961,6 +6964,19 @@ mod tests {
             "complete"
         );
 
+        let (shutdown_started, started) = mpsc::channel();
+        let (shutdown_finished, finished) = mpsc::channel();
+        let server_shutdown = std::thread::spawn(move || {
+            shutdown_started.send(()).unwrap();
+            shutdown().unwrap();
+            shutdown_finished.send(()).unwrap();
+        });
+        started.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert_eq!(
+            finished.recv_timeout(Duration::from_millis(500)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        );
+
         change.commit().unwrap();
         reply.clear();
         crate::serve_request(&mut reply, request(), &mut ws, &mut None, None).unwrap();
@@ -6976,6 +6992,9 @@ mod tests {
         assert!(ws.fit_assessment(&id).unwrap().is_none());
         assert_eq!(ws.fit_assessment_revision().unwrap(), 0);
         discard("fixture-competing-edit", Some(&id)).unwrap();
+        drop(_guard);
+        finished.recv_timeout(Duration::from_secs(3)).unwrap();
+        server_shutdown.join().unwrap();
     }
 
     #[test]
