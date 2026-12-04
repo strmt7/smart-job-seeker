@@ -1572,6 +1572,20 @@ callback nodes across 924 files. The method ledger retains 244 server
 addresses, 219 browser method and path pairs and 304 explicit calls.
 [Scoped job read](../../apps/web_app/src/workspace_read.rs) · [Browser tests](../../apps/web_app/tests/ranked-page-retry-ui.test.js) · [Compiled archive races](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retaining-the-newest-archive-revision-of-the-selected-job)
 
+### Reviewed template edit admission checkpoint
+
+At `c63c3c3e`, three reviewed edit routes share an HTTP owner. Admission
+selects the document by ID, captures the job binding and validates every
+queued change inside one read snapshot. The worker receives those prepared
+inputs after the read closes. Format, busy and stale-context outcomes were
+checked against the previous compiled app.
+
+The source map includes 281,483 physical lines and 12,986 function or
+callback nodes across 925 first-party files. The route inventory includes
+244 server addresses, 219 browser method and path pairs and 304 explicit
+browser calls.
+[Reviewed edit routes](../../apps/web_app/src/document_edit_routes.rs) · [Existing worker](../../apps/web_app/src/docx_edit_task.rs) · [Compiled fixture](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#capturing-the-source-for-reviewed-template-edits)
+
 ### Form inspection and field projection
 
 At `7d3da01c`, the DevTools inspector delegates schema projection once it

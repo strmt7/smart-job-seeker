@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "1252d0d024425edfdb593610c8c73f797dad2a8b",
+    "code_checkpoint": "c63c3c3ef4c4345449fe4ad14b0261c4aa16fb8b",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,15 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "1252d0d024425edfdb593610c8c73f797dad2a8b",
+    "rust_checkpoint": "c63c3c3ef4c4345449fe4ad14b0261c4aa16fb8b",
     "linux_workspace": {"passed": 1564, "failed": 0, "ignored": 332, "sections": 43},
-    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 226, "source": "1252d0d024425edfdb593610c8c73f797dad2a8b"},
+    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 226, "source": "c63c3c3ef4c4345449fe4ad14b0261c4aa16fb8b"},
     "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "8de8b57239c5395ea3a465d1b0eb3bc31e41be98"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "1252d0d024425edfdb593610c8c73f797dad2a8b", "passed": 358, "failed": 0,
+      "source": "c63c3c3ef4c4345449fe4ad14b0261c4aa16fb8b", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "28d9ebee23974420dec925216ed047d7c4c72f723afda73aada3f10bc46d75b8"
+      "executable_sha256": "ec31356dee938f25c1c22c52ca643203253b1195ee223a87b4f6d954f2c86959"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -538,6 +538,22 @@
       "source": "bfbb4d6960e331644b339cac783c9a44b5ea381f", "jobs_in_fixture": 120000, "widths": [1280,412],
       "exact_archive_binding": true, "edited_text_and_original_bytes_verified": true, "closed_listeners": 4,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#editing-a-template-for-a-saved-job--3-december-2026"
+    },
+    "reviewed_template_edit_snapshot": {
+      "source": "c63c3c3ef4c4345449fe4ad14b0261c4aa16fb8b", "owned_routes": 3,
+      "library_documents": 20003, "matched_errors": 17, "matched_real_edits": 2,
+      "files_reopened_with_exact_bytes": 3, "original_templates_reopened_with_exact_bytes": 2,
+      "stale_context_failure_replayed": true, "stale_result_added_no_files": true,
+      "unsupported_document_samples_per_build": 20, "median_unsupported_before_ms": [34.547, 13.639],
+      "median_unsupported_after_ms": [0.548, 0.418], "closed_listeners": 6, "external_requests": 0, "model_starts": 0,
+      "response_sha256": "a8cfc20dc3cfea21ec7f2f12a15b914a8935a3eaf1659c5a83a0c4bac2332f7d",
+      "executable_sha256": "ec31356dee938f25c1c22c52ca643203253b1195ee223a87b4f6d954f2c86959",
+      "layout_sha256": "839ab0def409258481c3e6418ed22aa2fff3ba7af90c66bed3c163f2ff96e92b",
+      "source_structure": {"first_party_files": 925, "lines": 281483, "functions": 12986,
+        "server_addresses": 244, "explicit_browser_calls": 304,
+        "source_sha256": "7ee4418c3b3c390eb59fbff23d3e53c9456d5b854991d47faf9269da5e63de70",
+        "method_sha256": "659f4b477e8f436272df50cb7b6db085dda25c2c0852dff73ca706161bca9053"},
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#capturing-the-source-for-reviewed-template-edits"
     },
     "duplicate_review_with_scoped_jobs": {
       "source": "662d10f97affc6bdbd16126874fe5b9f0cf86e8e", "jobs_in_fixture": 120000, "widths": [1280,412],

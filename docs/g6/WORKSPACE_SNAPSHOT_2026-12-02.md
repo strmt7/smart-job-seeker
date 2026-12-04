@@ -921,6 +921,29 @@ response limit. All six listeners closed, 195 JavaScript tests and 90
 compiled Chromium layout scenarios passed. The candidate SHA-256 was
 `d5fec4a00440f90920af1ebb218a21751a457b3718d4b57294396c5bd5f910d3`.
 
+### Capturing the source for reviewed template edits
+
+At `c63c3c3e`, reviewed PDF and DOCX edits select the template by indexed
+ID. The same snapshot supplies its original bytes, the queued change
+bindings and the optional job context. The local editor starts after
+the snapshot closes. Existing task IDs still resume and replay collection.
+
+Two compiled Linux executables started with separate 20,003-document
+libraries. They matched 17 error responses and two real editing receipts.
+A two-change DOCX export and a direct PDF edit both retained the expected
+text. Each app reopened its two original templates and three output files
+byte-for-byte after restart. Updating the job after admission caused both
+builds to return and replay the same failure during collection and saved
+no files for that task. Six app listeners closed. The fixture made no
+external requests and started no model.
+
+In two repetitions with 20 requests per build, median rejection of an
+unsupported text template took 13.6–34.5 ms before the change and 0.42–0.55 ms
+after it. This measures document lookup and format checking in that library.
+The matched receipt SHA-256 is
+`a8cfc20dc3cfea21ec7f2f12a15b914a8935a3eaf1659c5a83a0c4bac2332f7d`.
+[HTTP owner](../../apps/web_app/src/document_edit_routes.rs) · [SQLite read transactions](https://www.sqlite.org/lang_transaction.html#read_transactions_versus_write_transactions)
+
 ### Reopening the application review queue · 3 December 2026
 
 With 120,000 fictional jobs, the previous queue displayed all four saved
