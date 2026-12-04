@@ -8111,7 +8111,9 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
  for(const target of (result.links || [])){const row=element('div','','application-link');row.append(element('p',`Application link: ${target}`));const open=element('button','Open this application page');open.type='button';open.addEventListener('click',async()=>{open.disabled=true;try{const task=await startFormReview('/api/form/open-link-start',{session_id:result.session_id,target,reviewed:true},job.id);notify('Opening the selected application page');await followFormNavigation(task,job.id);}catch(e){notify(e.message);open.disabled=false;await recoverReviewSession();}});row.append(open);panel.append(row);}
  if(result.other_links_available===false)panel.append(element('p','Other page links could not be inspected; use the visible browser for manual navigation.','review-label'));
  const otherLinks=(result.other_links || []).filter(link=>link && typeof link.url==='string' && !(result.links || []).includes(link.url));
- if(otherLinks.length){const extra=document.createElement('details'),rank=element('button','Suggest application or next-step links with local AI'),rankStatus=element('p','','review-label'),linkRows=new Map();extra.className='application-link';rank.type='button';rankStatus.setAttribute('role','status');extra.append(element('summary','Other links found on this page'),element('p','These links are not verified applications. Review the destination carefully; opening a link may cause an action on the site. The list shows up to 30 links from the first 200 distinct page anchors and can miss content.','footnote'),rank,rankStatus);rank.addEventListener('click',async()=>{if(sessionStorage.getItem('waypoint-link-rank')){rankStatus.textContent='Recovering an earlier ranking above the review session.';void recoverLinkRank();return;}rank.disabled=true;rankStatus.textContent='Ranking page links locally…';try{const started=await api('/api/form/link-rank-start',{session_id:result.session_id});sessionStorage.setItem('waypoint-link-rank',JSON.stringify({task:started.task_id,session:result.session_id}));let outcome;do{await new Promise(resolve=>setTimeout(resolve,1000));if(!rankStatus.isConnected)return;outcome=await api('/api/form/link-rank-status',{task_id:started.task_id});if(outcome.session_unavailable)rankStatus.textContent='The review session ended or changed. Waiting for the local ranking to finish before releasing it.';}while(outcome.status==='running');sessionStorage.removeItem('waypoint-link-rank');if(outcome.status!=='complete')throw new Error(outcome.error || 'Link ranking failed');for(const item of linkRows.values())item.hint.textContent='';let shown=0;for(const [index,link] of (outcome.links || []).entries()){const item=linkRows.get(link.url);if(item && item.label===(link.label || '')){item.hint.textContent=`Local AI suggestion ${index+1}`;shown++;}}rankStatus.textContent=(shown?`${shown} suggestion(s). Review the labels and URLs; suggestions are not verified and nothing was opened. `:'No suggestions match the displayed links. ')+linkRankCoverage(outcome.coverage);}catch(e){if(/not found|session expired/i.test(e.message))sessionStorage.removeItem('waypoint-link-rank');rankStatus.textContent=`${e.message}. Inspect the page manually.`;}finally{rank.disabled=false;}});for(const link of otherLinks){const target=link.url,row=element('div','','web-candidate'),open=element('button','Open reviewed link'),hint=element('span','','review-label');linkRows.set(target,{hint,label:link.label || ''});row.append(element('strong',link.label || 'Unlabelled link'),hint,element('p',target));open.type='button';open.addEventListener('click',async()=>{open.disabled=true;try{const task=await startFormReview('/api/form/open-link-start',{session_id:result.session_id,target,reviewed:true,allow_other:true,reviewed_label:link.label || ''},job.id);notify('Opening the selected page');await followFormNavigation(task,job.id);}catch(e){notify(e.message);open.disabled=false;await recoverReviewSession();}});row.append(open);extra.append(row);}panel.append(extra);}
+ if (otherLinks.length) {
+   panel.append(formLinkSuggestions(otherLinks, result.session_id, job.id));
+ }
  const controlsBox=element('details','','application-link'),controlsButton=element('button','Suggest navigation or overlay controls with local AI'),controlsStatus=element('div','','review-label');controlsButton.type='button';const controlsFocus=element('div','','answer-draft');controlsBox.append(element('summary','Navigation and overlays'),element('p','Suggestions are advisory. Each pass selects up to five controls; obscured pages may have two passes. Other controls may be missed. Choose any cookie preference yourself. Locating a control scrolls the site but does not click it. Scrolling can change the page; a label does not prove what a button does. Hidden content, frames and controls beyond the inspection limit may be missed.','footnote'),controlsButton,controlsStatus,controlsFocus);panel.append(controlsBox);
  controlsButton.addEventListener('click',async()=>{controlsButton.disabled=true;controlsStatus.replaceChildren(element('p','Inspecting page controls locally; obscured pages or long lists may require additional passes…'));try{let pending;try{pending=JSON.parse(sessionStorage.getItem('waypoint-control-rank')||'null');}catch(_){}if(!pending){const active=await api('/api/form/control-rank-pending',{});if(active.active){pending={task:active.task_id,session:active.session_id};sessionStorage.setItem('waypoint-control-rank',JSON.stringify(pending));}}if(pending && pending.session!==result.session_id)throw new Error('Another session has control advice pending');if(!pending){const vision=await api('/api/form/control-vision-pending',{});if(vision.active&&vision.session_id===result.session_id&&typeof vision.rank_task_id==='string')pending={task:vision.rank_task_id,session:vision.session_id};}if(!pending){const started=await api('/api/form/control-rank-start',{session_id:result.session_id});pending={task:started.task_id,session:result.session_id};sessionStorage.setItem('waypoint-control-rank',JSON.stringify(pending));}let advice;do{await new Promise(resolve=>setTimeout(resolve,1000));if(!controlsStatus.isConnected)return;advice=await api('/api/form/control-rank-status',{task_id:pending.task});}while(advice.status==='running');sessionStorage.removeItem('waypoint-control-rank');if(advice.status!=='complete')throw new Error(advice.error || 'Control advice failed');if(!Array.isArray(advice.controls?.controls)||!Array.isArray(advice.indices))throw new Error('Invalid control advice');controlsStatus.replaceChildren(element('p',advice.indices.length?'Suggestions are advisory; inspect the site before acting.':'No navigation or overlay controls suggested; inspect the site manually.'));if(advice.controls.incomplete)controlsStatus.append(element('p','The control inventory was incomplete.','review-label'));if(advice.navigation_incomplete===true)controlsStatus.append(element('p','The additional navigation checks could not finish. These suggestions are incomplete; inspect the page manually.','review-label'));if(advice.response_at_limit===true)controlsStatus.append(element('p','The model returned its maximum number of suggestions. Other controls may be relevant; inspect the page manually.','review-label'));if(advice.omitted_submission_labels===true)controlsStatus.append(element('p','A model suggestion had an explicit submission label and was omitted. Other suggestions are still unverified; inspect the page manually.','review-label'));const nominated=new Set(advice.indices),labels=advice.controls.controls.map(control=>String(control.label || '').trim().toLowerCase());for(const [index,control] of advice.controls.controls.entries()){const row=element('div','','web-candidate'),locate=element('button','Locate on page'),inspect=element('button','Inspect control visually');locate.type=inspect.type='button';row.append(element('p',`${nominated.has(index)?'Suggested · ':''}${control.label}${control.disabled?' · disabled':''}${labels.filter(label=>label===labels[index]).length>1?' · label repeated':''}`),locate,inspect);inspect.addEventListener('click',async()=>{if(fillInProgress||controlsButton.disabled||visualButton.disabled)return;inspect.disabled=controlsButton.disabled=visualButton.disabled=true;if(fillButton)fillButton.disabled=true;controlsFocus.replaceChildren(element('p','Inspecting the captured control area locally…'));try{let task;try{task=JSON.parse(sessionStorage.getItem('waypoint-control-vision')||'null');}catch(_){}if(!task||task.rank===undefined||task.index===undefined){const active=await api('/api/form/control-vision-pending',{});task=active.active?{task:active.task_id,session:active.session_id,rank:active.rank_task_id,index:active.control_index}:null;}if(task&&(task.session!==result.session_id||task.rank!==pending.task||task.index!==index))throw new Error('Another control has a visual review pending; return to that control');if(!task){const started=await api('/api/form/control-vision-start',{task_id:pending.task,index});task={task:started.task_id,session:result.session_id,rank:pending.task,index};}sessionStorage.setItem('waypoint-control-vision',JSON.stringify(task));let outcome;do{await new Promise(resolve=>setTimeout(resolve,1000));if(!controlsFocus.isConnected)return;outcome=await api('/api/form/control-vision-status',{task_id:task.task});}while(outcome.status==='running');sessionStorage.removeItem('waypoint-control-vision');if(outcome.status!=='complete')throw new Error(outcome.error||'Visual review failed');if(outcome.session_id!==result.session_id||outcome.rank_task_id!==pending.task||outcome.control_index!==index)throw new Error('Visual review does not match this control; inspect again');const messages={label_observed:'The model transcribed the same label. This does not establish which control it is or what it does.',ambiguous:'The label is repeated or ambiguous; inspect the control manually.',not_observed:'The model did not transcribe the expected label; inspect the control manually.',stale:'The page or capture changed; inspect again.'};const capture=document.createElement('img');capture.alt='Control area sent to the local vision model';capture.className='form-screenshot';capture.src=`data:image/png;base64,${outcome.screenshot}`;controlsFocus.replaceChildren(element('p',messages[outcome.comparison]||'The result is uncertain; inspect manually.','review-label'),element('p',`Model transcription: ${(outcome.buttons||[]).join(' · ')||'(no button text)'}`),element('p','The model can make mistakes. Check the live page; no control was clicked.','footnote'),capture);if(outcome.capture_saved===false||outcome.result_saved===false)controlsFocus.append(element('p','The capture or result was not saved to an application record.','review-label'));if(outcome.comparison!=='label_observed')await refresh().catch(()=>{});}catch(error){if(/not found|session expired|session ended/i.test(error.message))sessionStorage.removeItem('waypoint-control-vision');controlsFocus.replaceChildren(element('p',`${error.message}. Inspect the live page manually.`,'review-label'));await refresh().catch(()=>{});}finally{inspect.disabled=controlsButton.disabled=visualButton.disabled=false;if(fillButton&&!fillCompleted)fillButton.disabled=false;}});locate.addEventListener('click',async()=>{if(fillInProgress || controlsButton.disabled || visualButton.disabled)return;locate.disabled=controlsButton.disabled=visualButton.disabled=true;if(fillButton)fillButton.disabled=true;controlsFocus.replaceChildren(element('p','Locating control; this scrolls the page…'));visualPanel.replaceChildren(element('p','Locating a control may scroll the page; earlier visual review is no longer current.','review-label'));try{const focused=await api('/api/form/control-focus',{task_id:pending.task,index});const image=document.createElement('img');image.alt=`Page after scrolling toward ${control.label}`;image.className='form-screenshot';image.src=`data:image/png;base64,${focused.screenshot}`;controlsFocus.replaceChildren(element('p',focused.page_unchanged?'The browser scrolled toward this control. No click was made; check the live page and the button’s effect before acting.':'The page changed during location. Inspect it manually; earlier advice is no longer current.','review-label'),image);visualPanel.replaceChildren(element('p','The page was scrolled; earlier visual review is no longer current.','review-label'));if(focused.record_saved===false)controlsFocus.append(element('p','The capture was not saved to an application record.','review-label'));if(focused.failed_fields?.length || focused.unverified_count || focused.failed_attachments || focused.unverified_attachments || focused.page_unchanged!==true){controlsFocus.append(element('p',`${focused.verified_count} filled fields checked; ${focused.unverified_count} not checked, ${focused.failed_fields?.length || 0} need review, ${focused.failed_attachments || 0} attachments unconfirmed, ${focused.unverified_attachments || 0} not checked.`,'review-label'));if(Array.isArray(focused.failed_details))for(const detail of focused.failed_details)controlsFocus.append(element('p',detail,'review-label'));await refresh().catch(()=>{});}}catch(error){controlsFocus.replaceChildren(element('p',`${error.message}. Inspect the live page manually.`, 'review-label'));await refresh().catch(()=>{});}finally{locate.disabled=controlsButton.disabled=visualButton.disabled=false;if(fillButton && !fillCompleted)fillButton.disabled=false;}});controlsStatus.append(row);}}catch(error){if(/not found|session expired|session ended/i.test(error.message))sessionStorage.removeItem('waypoint-control-rank');controlsStatus.replaceChildren(element('p',`${error.message}. Inspect the page manually.`,'review-label'));await refresh().catch(()=>{});}finally{controlsButton.disabled=false;}});
  const visualPanel=element('div','','answer-draft'),visualButton=element('button','Inspect visible fields with local vision');visualButton.type='button';panel.append(recaptureControl(result.session_id));
@@ -10138,16 +10140,233 @@ async function recoverFormAnswer() {
 void recoverFormAnswer();
 void recoverFormRecapture();
 
-let recoveringLinkRank=false;
-function linkRankCoverage(c){if(!c||![c.total,c.examined,c.failed_batches,c.nominated,c.finalists].every(Number.isSafeInteger)||c.total<0||c.examined<0||c.examined>c.total||c.failed_batches<0||c.nominated<0||c.finalists<0||c.finalists>c.nominated)return 'Ranking coverage unavailable; inspect all links manually.';let text=`Local model considered ${c.examined} of ${c.total} displayed links`;if(c.failed_batches)text+=`; ${c.failed_batches} batch failed`;if(c.nominated>c.finalists)text+=`; ${c.nominated-c.finalists} nominated links were omitted from the final comparison`;if(c.global_ranking==='unavailable')text+='; final comparison unavailable';if(c.query_redacted)text+='; URL queries and fragments were omitted from model input';if(c.details_limited)text+='; some link or page details were shortened';return `${text}. Suggestions can be wrong or incomplete; inspect all links manually.`;}
-async function recoverLinkRank(){
- if(recoveringLinkRank)return;
- let pending;try{pending=JSON.parse(sessionStorage.getItem('waypoint-link-rank')||'null');}catch(_){sessionStorage.removeItem('waypoint-link-rank');return;}
- if(!pending || typeof pending.task!=='string' || typeof pending.session!=='string'){if(pending)sessionStorage.removeItem('waypoint-link-rank');return;}
- setWorkspaceView('applications');recoveringLinkRank=true;
- const panel=element('div','','notice');panel.setAttribute('aria-live','polite');panel.append(element('p','Recovering local link suggestions…'));document.querySelector('#session-recovery').before(panel);
- try{let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/form/link-rank-status',{task_id:pending.task});if(result.session_unavailable)panel.firstElementChild.textContent='The review session ended or changed. Waiting for the local ranking to finish before releasing it.';}while(result.status==='running');sessionStorage.removeItem('waypoint-link-rank');if(result.status!=='complete')throw new Error(result.error || 'Link ranking failed');panel.replaceChildren(element('h3','Recovered link suggestions'),element('p','These suggestions describe an earlier page snapshot. Resume the review session and inspect the current page before choosing a link. Nothing was opened.','footnote'));panel.append(element('p',linkRankCoverage(result.coverage),'review-label'));if(!result.links?.length)panel.append(element('p','No likely application links were suggested.'));for(const link of result.links || [])panel.append(element('p',`${link.label || 'Unlabelled link'} · ${link.url}`));}
- catch(error){if(/not found|session expired/i.test(error.message))sessionStorage.removeItem('waypoint-link-rank');panel.replaceChildren(element('p',`Could not recover link suggestions: ${error.message}`,'review-label'));if(sessionStorage.getItem('waypoint-link-rank')){const retry=element('button','Retry recovering link suggestions');retry.type='button';retry.addEventListener('click',()=>{panel.remove();void recoverLinkRank();});panel.append(retry);}}finally{recoveringLinkRank=false;}
+const linkRankKey = 'waypoint-link-rank';
+const linkRankLabel = 'Suggest application or next-step links with local AI';
+const linkRankEnded = 'The review session ended or changed. Waiting for the local ranking to finish before releasing it.';
+let linkRankFollowing = false;
+let recoveringLinkRank = false;
+let linkRankRecoveryPanel = null;
+
+/** @returns {{task: string, session: string}|null} The pending ranking and its review session. */
+function savedLinkRank() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(linkRankKey) || 'null');
+    if (typeof saved?.task === 'string' && saved.task.trim()
+      && typeof saved.session === 'string' && saved.session.trim()) return saved;
+  } catch (_) {}
+  sessionStorage.removeItem(linkRankKey);
+  return null;
+}
+
+/**
+ * Clears a receipt if it still represents the task that was followed.
+ * @param {{task: string, session: string}} receipt Expected task and review session.
+ * @returns {void}
+ */
+function clearLinkRank(receipt) {
+  const saved = savedLinkRank();
+  if (saved?.task === receipt.task && saved.session === receipt.session) sessionStorage.removeItem(linkRankKey);
+}
+
+/**
+ * Collects the pending link ranking or admits one for a live review.
+ * @param {string|null} [session=null] Review session for a live ranking.
+ * @param {() => boolean} [stillVisible] Whether the result still has a destination.
+ * @param {() => void} [onEnded] Reports a review that ended while its worker stops.
+ * @returns {Promise<object|null>} Validated ranking or null when collection yields.
+ */
+async function collectLinkRank(session = null, stillVisible = () => true, onEnded = () => {}) {
+  if (linkRankFollowing) throw new Error('Link suggestions are already being checked');
+  let receipt = savedLinkRank();
+  if (!receipt && !session) return null;
+  if (session && receipt && receipt.session !== session) throw new Error('Recover the earlier link ranking first');
+  linkRankFollowing = true;
+  let startError;
+  try {
+    if (!receipt) {
+      const requestId = newDraftRequestId();
+      receipt = {task: `form-link-rank-${requestId}`, session};
+      sessionStorage.setItem(linkRankKey, JSON.stringify(receipt));
+      try {
+        await api('/api/form/link-rank-start', {session_id: session, request_id: requestId});
+      } catch (error) {
+        if (error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408) {
+          clearLinkRank(receipt);
+          throw error;
+        }
+        // Admission may have succeeded before the response was interrupted.
+        startError = error;
+      }
+    }
+
+    while (stillVisible()) {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      if (!stillVisible()) return null;
+      let result;
+      try {
+        result = await api('/api/form/link-rank-status', {task_id: receipt.task, session_id: receipt.session});
+      } catch (error) {
+        if (error.httpStatus === 400 && error.message === 'Link ranking not found') {
+          clearLinkRank(receipt);
+          throw startError || error;
+        }
+        throw error;
+      }
+      if (!stillVisible()) return null;
+      if (result?.session_id !== receipt.session) {
+        throw new Error('The link ranking status did not match this review session.');
+      }
+      if (result.status === 'running') {
+        if (result.session_unavailable === true) onEnded();
+        continue;
+      }
+      if (result.status === 'failed' && typeof result.error === 'string' && result.error.trim()) {
+        clearLinkRank(receipt);
+        throw new Error(result.error);
+      }
+      if (result.status !== 'complete' || !Array.isArray(result.links)
+        || result.links.some(link => typeof link?.url !== 'string' || !link.url.trim() || typeof link.label !== 'string')) {
+        throw new Error('The link ranking status reply was incomplete.');
+      }
+      clearLinkRank(receipt);
+      return result;
+    }
+    return null;
+  } finally {
+    linkRankFollowing = false;
+  }
+}
+
+/**
+ * Describes how much of the discovered link set the model considered.
+ * @param {object} coverage Counts and limits reported by the ranking worker.
+ * @returns {string} Advisory coverage explanation.
+ */
+function linkRankCoverage(coverage) {
+  if (!coverage) return 'Ranking coverage unavailable. Inspect all links manually.';
+  const {total, examined, failed_batches, nominated, finalists, global_ranking, query_redacted, details_limited} = coverage;
+  if (![total, examined, failed_batches, nominated, finalists].every(value => Number.isSafeInteger(value) && value >= 0)
+    || examined > total || finalists > nominated) return 'Ranking coverage unavailable. Inspect all links manually.';
+  const details = [`Local model considered ${examined} of ${total} displayed links`];
+  if (failed_batches) details.push(`${failed_batches} failed ${failed_batches === 1 ? 'batch' : 'batches'}`);
+  if (nominated > finalists) details.push(`${nominated - finalists} nominated links omitted from the final comparison`);
+  if (global_ranking === 'unavailable') details.push('final comparison unavailable');
+  if (query_redacted) details.push('URL queries and fragments omitted from model input');
+  if (details_limited) details.push('some link or page details shortened');
+  return `${details.join(' · ')}. Suggestions can be wrong or incomplete. Inspect all links manually.`;
+}
+
+/**
+ * Builds the live list and annotates suggestions matching both the URL and label.
+ * @param {{url: string, label: string}[]} links Links displayed in the review.
+ * @param {string} session Live review session ID.
+ * @param {string} jobId Job ID used to follow a manually opened link.
+ * @returns {HTMLDetailsElement} Expandable list of links and ranking controls.
+ */
+function formLinkSuggestions(links, session, jobId) {
+  const details = document.createElement('details');
+  details.className = 'application-link';
+  const rank = element('button', linkRankLabel);
+  rank.type = 'button';
+  const status = element('p', '', 'review-label');
+  status.setAttribute('role', 'status');
+  details.append(element('summary', 'Other links found on this page'),
+    element('p', 'Review labels and destinations before opening a link. Opening a link may cause an action on the site. The list shows up to 30 links from the first 200 distinct page anchors and can miss content.', 'footnote'),
+    rank, status);
+  const rows = new Map();
+  for (const link of links) {
+    const url = link.url;
+    const label = typeof link.label === 'string' ? link.label : '';
+    const row = element('div', '', 'web-candidate');
+    const hint = element('span', '', 'review-label');
+    const open = element('button', 'Open reviewed link');
+    open.type = 'button';
+    rows.set(url, {hint, label});
+    row.append(element('strong', label || 'Unlabelled link'), hint, element('p', url), open);
+    open.addEventListener('click', async () => {
+      open.disabled = true;
+      try {
+        const task = await startFormReview('/api/form/open-link-start', {
+          session_id: session, target: url, reviewed: true, allow_other: true, reviewed_label: label
+        }, jobId);
+        notify('Opening the selected page');
+        await followFormNavigation(task, jobId);
+      } catch (error) {
+        notify(error.message);
+        open.disabled = false;
+        await recoverReviewSession();
+      }
+    });
+    details.append(row);
+  }
+  rank.addEventListener('click', async () => {
+    const pending = savedLinkRank();
+    if (pending && (pending.session !== session || recoveringLinkRank)) {
+      status.textContent = 'Check the earlier ranking above the review session.';
+      void recoverLinkRank();
+      return;
+    }
+    if (linkRankFollowing) return;
+    linkRankRecoveryPanel?.remove();
+    rank.disabled = true;
+    status.textContent = pending ? 'Checking link suggestion status…' : 'Ranking page links locally…';
+    for (const {hint} of rows.values()) hint.textContent = '';
+    try {
+      const result = await collectLinkRank(session,
+        () => status.isConnected && activeReviewSession === session,
+        () => {status.textContent = linkRankEnded;});
+      if (!result) return;
+      let shown = 0;
+      for (const [index, link] of result.links.entries()) {
+        const item = rows.get(link.url);
+        if (item?.label === link.label && !item.hint.textContent) {
+          item.hint.textContent = `Local AI suggestion ${index + 1}`;
+          shown++;
+        }
+      }
+      const summary = shown ? `${shown} ${shown === 1 ? 'suggestion' : 'suggestions'}. Review the labels and URLs before opening a link.`
+        : 'No suggestions match the displayed links.';
+      status.textContent = `${summary} ${linkRankCoverage(result.coverage)}`;
+    } catch (error) {
+      status.textContent = `${error.message} Inspect the page manually.`;
+    } finally {
+      rank.disabled = false;
+      rank.textContent = savedLinkRank()?.session === session ? 'Retry link suggestion status' : linkRankLabel;
+    }
+  });
+  return details;
+}
+
+/** @returns {Promise<void>} Recovers a saved ranking for reference and offers a status retry. */
+async function recoverLinkRank() {
+  if (recoveringLinkRank || linkRankFollowing || !savedLinkRank()) return;
+  setWorkspaceView('applications');
+  recoveringLinkRank = true;
+  linkRankRecoveryPanel?.remove();
+  const panel = element('div', '', 'notice');
+  linkRankRecoveryPanel = panel;
+  panel.setAttribute('aria-live', 'polite');
+  panel.append(element('p', 'Recovering local link suggestions…'));
+  document.querySelector('#session-recovery').before(panel);
+  try {
+    const result = await collectLinkRank(null, () => panel.isConnected,
+      () => {panel.firstElementChild.textContent = linkRankEnded;});
+    if (!result) return;
+    panel.replaceChildren(element('h3', 'Recovered link suggestions'),
+      element('p', 'These suggestions describe an earlier page snapshot. Resume the review and inspect the current page before choosing a link.', 'footnote'),
+      element('p', linkRankCoverage(result.coverage), 'review-label'));
+    if (!result.links.length) panel.append(element('p', 'No likely application links were suggested.'));
+    for (const link of result.links) panel.append(element('p', `${link.label || 'Unlabelled link'} · ${link.url}`));
+  } catch (error) {
+    panel.replaceChildren(element('p', `Could not recover link suggestions: ${error.message}`, 'review-label'));
+    if (!savedLinkRank()) return;
+    const retry = element('button', 'Retry recovering link suggestions');
+    retry.type = 'button';
+    retry.addEventListener('click', () => {void recoverLinkRank();});
+    panel.append(retry);
+  } finally {
+    recoveringLinkRank = false;
+  }
 }
 void recoverLinkRank();
 

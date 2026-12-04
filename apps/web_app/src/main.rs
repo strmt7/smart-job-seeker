@@ -500,6 +500,28 @@ fn random_id() -> Result<String, String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// Derives the task ID from an optional browser nonce or issues a legacy random ID.
+///
+/// # Errors
+/// Rejects invalid nonce formats or propagates a system randomness error.
+fn form_admission_id(body: &Value, prefix: &str, invalid: &str) -> Result<String, String> {
+    let Some(request) = body.get("request_id") else {
+        return random_id();
+    };
+    let request = request
+        .as_str()
+        .filter(|request| {
+            request.strip_prefix("b-").is_some_and(|suffix| {
+                suffix.len() == 32
+                    && suffix
+                        .bytes()
+                        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+            })
+        })
+        .ok_or(invalid)?;
+    Ok(format!("{prefix}{request}"))
+}
+
 fn experience_snapshot_current(
     revisions: &[(String, u64)],
     current: &[waypoint_workspace::form_experience::ExperienceMatch],
@@ -4347,27 +4369,36 @@ fn serve_request(
         }
         "/api/form/link-rank-start" => {
             let id = body["session_id"].as_str().ok_or("missing session")?;
+            let task_id = form_admission_id(
+                &body,
+                link_rank::ADMISSION_PREFIX,
+                "Invalid link ranking request ID",
+            )?;
             let current = session
                 .as_mut()
                 .filter(|s| s.id == id && s.created.elapsed() <= s.ttl)
                 .ok_or("Form session expired")?;
             let (context, links, snapshot_digest) = link_rank::snapshot(&mut current.driver)?;
-            let model = model_preferences::ModelSelection::configured(ws)?;
-            let task_id = random_id()?;
             link_rank::start(
                 task_id.clone(),
                 current.id.clone(),
-                model,
                 links,
                 context,
                 snapshot_digest,
+                || model_preferences::ModelSelection::configured(ws),
             )?;
             current.created = Instant::now();
             json_reply(stream, "200 OK", json!({"task_id":task_id}));
         }
         "/api/form/link-rank-status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
-            let mut result = link_rank::poll(id)?;
+            let review = body["session_id"]
+                .as_str()
+                .filter(|id| !id.trim().is_empty());
+            if id.starts_with(link_rank::ADMISSION_PREFIX) && review.is_none() {
+                return Err("The link ranking task needs its review session".into());
+            }
+            let mut result = link_rank::poll(id, review)?;
             if matches!(result["status"].as_str(), Some("running" | "complete")) {
                 let current = session.as_mut().filter(|s| {
                     Some(s.id.as_str()) == result["session_id"].as_str()
@@ -5002,20 +5033,11 @@ fn serve_request(
         "/api/form/answer-start" => {
             let id = body["session_id"].as_str().ok_or("missing session")?;
             let selector = body["selector"].as_str().ok_or("missing field")?;
-            let task_id = match body.get("request_id") {
-                None => random_id()?,
-                Some(Value::String(request))
-                    if request.strip_prefix("b-").is_some_and(|suffix| {
-                        suffix.len() == 32
-                            && suffix
-                                .bytes()
-                                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-                    }) =>
-                {
-                    format!("{}{request}", answer_task::LIVE_ADMISSION_PREFIX)
-                }
-                _ => return Err("Invalid answer request ID".into()),
-            };
+            let task_id = form_admission_id(
+                &body,
+                answer_task::LIVE_ADMISSION_PREFIX,
+                "Invalid answer request ID",
+            )?;
             let current = session
                 .as_mut()
                 .filter(|s| s.id == id)

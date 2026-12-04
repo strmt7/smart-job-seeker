@@ -3,28 +3,58 @@ use crate::model_preferences::ModelSelection;
 use crate::review_inference::{Lifetime, ENDED};
 use serde_json::{json, Value};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use waypoint_applications::driver::{BrowserDriver, PageLink};
 use waypoint_applications::form_mapping::FormSchema;
 use waypoint_domain::Sha256Digest;
 use waypoint_inference::Inference;
 
+pub(crate) const ADMISSION_PREFIX: &str = "form-link-rank-";
+const REPLAY_WINDOW: Duration = Duration::from_secs(600);
+
+#[derive(Clone, PartialEq, Eq)]
+struct Binding {
+    session: String,
+    snapshot_digest: String,
+}
+
 struct Task {
     id: String,
-    session: String,
+    binding: Binding,
     result: Option<Result<RankReport, String>>,
-    completed: Option<std::time::Instant>,
-    snapshot_digest: String,
+    completed_at: Option<Instant>,
     lifetime: Lifetime,
 }
-static TASK: Mutex<Option<Task>> = Mutex::new(None);
-static COMPLETED: Mutex<Option<(String, Value, std::time::Instant)>> = Mutex::new(None);
 
+struct Completed {
+    id: String,
+    binding: Binding,
+    value: Value,
+    at: Instant,
+}
+
+#[derive(Default)]
+struct Rankings {
+    active: Option<Task>,
+    completed: Option<Completed>,
+}
+
+static RANKINGS: Mutex<Rankings> = Mutex::new(Rankings {
+    active: None,
+    completed: None,
+});
+
+/// Reports whether the given review session still owns the ranking worker.
+///
+/// # Errors
+/// Returns an error if the shared ranking state is unavailable.
 pub fn pending_for_session(session: &str) -> Result<bool, String> {
-    Ok(TASK
+    Ok(RANKINGS
         .lock()
         .map_err(|_| "Link ranking unavailable")?
+        .active
         .as_ref()
-        .is_some_and(|task| task.session == session))
+        .is_some_and(|task| task.binding.session == session))
 }
 
 pub(crate) struct RankReport {
@@ -87,38 +117,66 @@ pub fn snapshot(
     Ok((page_context(&live.origin, &live.schema), links, digest))
 }
 
+/// Admits a ranking for the exact session and snapshot, or replays its admission.
+/// Resolves the model and reserves the worker only when admitting a new request.
+///
+/// # Errors
+/// Refuses changed inputs, unavailable links, a busy worker or an unavailable model.
 pub fn start(
     id: String,
     session: String,
-    model: ModelSelection,
     links: Vec<PageLink>,
     context: PageContext,
     snapshot_digest: String,
+    configure_model: impl FnOnce() -> Result<ModelSelection, String>,
 ) -> Result<(), String> {
+    let binding = Binding {
+        session,
+        snapshot_digest,
+    };
+    let mut rankings = RANKINGS.lock().map_err(|_| "Link ranking unavailable")?;
+    if rankings.active.as_ref().is_some_and(|task| {
+        task.completed_at
+            .is_some_and(|at| at.elapsed() > REPLAY_WINDOW)
+    }) {
+        rankings.active = None;
+    }
+    let retained = rankings
+        .active
+        .as_ref()
+        .filter(|task| task.id == id)
+        .map(|task| &task.binding)
+        .or_else(|| {
+            rankings
+                .completed
+                .as_ref()
+                .filter(|task| task.id == id && task.at.elapsed() <= REPLAY_WINDOW)
+                .map(|task| &task.binding)
+        });
+    if let Some(retained) = retained {
+        return if *retained == binding {
+            Ok(())
+        } else {
+            Err("Link ranking request belongs to a different review or page snapshot".into())
+        };
+    }
     if links.is_empty() || links.len() > 30 {
         return Err("No bounded page links are available".into());
     }
-    let lease = crate::doc_suggest::lease()?;
-    let mut task = TASK.lock().map_err(|_| "Link ranking unavailable")?;
-    if task.as_ref().is_some_and(|task| {
-        task.completed
-            .is_some_and(|at| at.elapsed() > std::time::Duration::from_secs(600))
-    }) {
-        *task = None;
-    }
-    if task.is_some() {
+    if rankings.active.is_some() {
         return Err("A link ranking is running or awaiting its result".into());
     }
+    let model = configure_model()?;
+    let lease = crate::doc_suggest::lease()?;
     let lifetime = Lifetime::default();
-    *task = Some(Task {
+    rankings.active = Some(Task {
         id: id.clone(),
-        session,
+        binding,
         result: None,
-        completed: None,
-        snapshot_digest,
+        completed_at: None,
         lifetime: lifetime.clone(),
     });
-    drop(task);
+    drop(rankings);
     std::thread::spawn(move || {
         let result = std::panic::catch_unwind(|| {
             let guard = lifetime.request_guard();
@@ -130,84 +188,97 @@ pub fn start(
         })
         .unwrap_or_else(|_| Err("Link ranking stopped unexpectedly".into()));
         drop(lease);
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(task) = task.as_mut().filter(|task| task.id == id) {
+        if let Ok(mut rankings) = RANKINGS.lock() {
+            if let Some(task) = rankings.active.as_mut().filter(|task| task.id == id) {
                 task.result = Some(result);
-                task.completed = Some(std::time::Instant::now());
+                task.completed_at = Some(Instant::now());
             }
         }
     });
     Ok(())
 }
 
-pub fn poll(id: &str) -> Result<Value, String> {
-    let mut tasks = TASK.lock().map_err(|_| "Link ranking unavailable")?;
-    let Some(task) = tasks.as_mut().filter(|task| task.id == id) else {
-        return COMPLETED
-            .lock()
-            .map_err(|_| "Link ranking unavailable")?
+/// Returns the status for an exact task and, when supplied, its originating session.
+///
+/// # Errors
+/// Returns an error if the task expired, the session mismatches or state is unavailable.
+pub fn poll(id: &str, session: Option<&str>) -> Result<Value, String> {
+    let rankings = RANKINGS.lock().map_err(|_| "Link ranking unavailable")?;
+    let matches = |binding: &Binding| session.is_none_or(|id| id == binding.session);
+    let Some(task) = rankings.active.as_ref().filter(|task| task.id == id) else {
+        return rankings
+            .completed
             .as_ref()
-            .filter(|(task_id, _, at)| {
-                task_id == id && at.elapsed() <= std::time::Duration::from_secs(600)
+            .filter(|task| {
+                task.id == id && task.at.elapsed() <= REPLAY_WINDOW && matches(&task.binding)
             })
-            .map(|(_, result, _)| result.clone())
+            .map(|task| task.value.clone())
             .ok_or_else(|| "Link ranking not found".into());
     };
+    if !matches(&task.binding) {
+        return Err("Link ranking not found".into());
+    }
+    let session = &task.binding.session;
     let Some(result) = task.result.as_ref() else {
-        return Ok(json!({"status":"running","session_id":task.session}));
+        return Ok(json!({"status":"running","session_id":session}));
     };
-    let session = task.session.clone();
     if task.lifetime.ended() {
         return Ok(json!({"status":"failed","session_id":session,"error":ENDED}));
     }
-    let snapshot_digest = task.snapshot_digest.clone();
     Ok(match result {
         Ok(report) => {
-            json!({"status":"complete","session_id":session,"links":report.links,"coverage":{"total":report.total,"examined":report.examined,"failed_batches":report.failed_batches,"nominated":report.nominated,"finalists":report.finalists,"global_ranking":report.global_ranking,"query_redacted":report.query_redacted,"details_limited":report.details_limited},"snapshot_digest":snapshot_digest,"inference":report.inference})
+            json!({"status":"complete","session_id":session,"links":report.links,"coverage":{"total":report.total,"examined":report.examined,"failed_batches":report.failed_batches,"nominated":report.nominated,"finalists":report.finalists,"global_ranking":report.global_ranking,"query_redacted":report.query_redacted,"details_limited":report.details_limited},"snapshot_digest":task.binding.snapshot_digest,"inference":report.inference})
         }
         Err(error) => json!({"status":"failed","session_id":session,"error":error}),
     })
 }
 
+/// Retains the validated result and frees the worker for another ranking.
+///
+/// # Errors
+/// Returns an error if the task has no result or the ranking state is unavailable.
 pub fn complete(id: &str, result: Value) -> Result<(), String> {
-    let mut tasks = TASK.lock().map_err(|_| "Link ranking unavailable")?;
-    let mut completed = COMPLETED.lock().map_err(|_| "Link ranking unavailable")?;
-    if tasks
+    let mut rankings = RANKINGS.lock().map_err(|_| "Link ranking unavailable")?;
+    if rankings
+        .active
         .as_ref()
         .is_some_and(|task| task.id == id && task.result.is_some())
     {
-        *completed = Some((id.to_owned(), result, std::time::Instant::now()));
-        *tasks = None;
-        Ok(())
-    } else if completed
-        .as_ref()
-        .is_some_and(|(task_id, _, _)| task_id == id)
-    {
-        *completed = Some((id.to_owned(), result, std::time::Instant::now()));
-        Ok(())
+        let task = rankings.active.take().expect("matching active task");
+        rankings.completed = Some(Completed {
+            id: task.id,
+            binding: task.binding,
+            value: result,
+            at: Instant::now(),
+        });
+    } else if let Some(completed) = rankings.completed.as_mut().filter(|task| task.id == id) {
+        completed.value = result;
+        completed.at = Instant::now();
     } else {
-        Err("Link ranking not found".into())
+        return Err("Link ranking not found".into());
     }
+    Ok(())
 }
 
-/// Interrupt a worker whose review session ended and wait for verified
-/// teardown before releasing its task reservation.
+/// Interrupts a worker whose review session ended and frees it after teardown.
+///
+/// # Errors
+/// Returns an error if the shared ranking state is unavailable.
 pub fn collect_orphaned(active_session: Option<&str>) -> Result<(), String> {
-    let mut tasks = TASK.lock().map_err(|_| "Link ranking unavailable")?;
-    if let Some(task) = tasks
-        .as_ref()
-        .filter(|task| task.lifetime.end_if_orphaned(&task.session, active_session))
-    {
-        if task.result.is_none() {
-            return Ok(());
-        }
-        let mut completed = COMPLETED.lock().map_err(|_| "Link ranking unavailable")?;
-        *completed = Some((
-            task.id.clone(),
-            json!({"status":"failed","session_id":task.session,"error":ENDED}),
-            std::time::Instant::now(),
-        ));
-        *tasks = None;
+    let mut rankings = RANKINGS.lock().map_err(|_| "Link ranking unavailable")?;
+    let retired = rankings.active.as_ref().is_some_and(|task| {
+        task.lifetime
+            .end_if_orphaned(&task.binding.session, active_session)
+            && task.result.is_some()
+    });
+    if retired {
+        let task = rankings.active.take().expect("retired active task");
+        rankings.completed = Some(Completed {
+            id: task.id,
+            value: json!({"status":"failed","session_id":task.binding.session,"error":ENDED}),
+            binding: task.binding,
+            at: Instant::now(),
+        });
     }
     Ok(())
 }
@@ -468,50 +539,121 @@ mod tests {
     #[test]
     fn ranking_result_is_retained_until_acknowledged_and_can_be_replayed() {
         let _guard = TEST_LOCK.lock().unwrap();
-        *TASK.lock().unwrap() = Some(Task {
+        RANKINGS.lock().unwrap().active = Some(Task {
             id: "fixture-ranking".into(),
-            session: "fixture-session".into(),
+            binding: Binding {
+                session: "fixture-session".into(),
+                snapshot_digest: "fixture-digest".into(),
+            },
             result: Some(Ok(report(vec![PageLink {
                 url: "https://example.org/section".into(),
                 label: "Continue".into(),
             }]))),
-            completed: Some(std::time::Instant::now()),
-            snapshot_digest: "fixture-digest".into(),
+            completed_at: Some(std::time::Instant::now()),
             lifetime: Lifetime::default(),
         });
-        let first = poll("fixture-ranking").unwrap();
-        assert_eq!(poll("fixture-ranking").unwrap(), first);
+        let first = poll("fixture-ranking", None).unwrap();
+        assert_eq!(poll("fixture-ranking", None).unwrap(), first);
         complete("fixture-ranking", first.clone()).unwrap();
-        assert_eq!(poll("fixture-ranking").unwrap(), first);
+        assert_eq!(poll("fixture-ranking", None).unwrap(), first);
         let stale =
             json!({"status":"failed","session_id":"fixture-session","error":"Page changed"});
         complete("fixture-ranking", stale.clone()).unwrap();
-        assert_eq!(poll("fixture-ranking").unwrap(), stale);
+        assert_eq!(poll("fixture-ranking", None).unwrap(), stale);
+    }
+
+    #[test]
+    fn replay_matches_the_review_and_snapshot_before_configuring_the_model() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let id = format!("{ADMISSION_PREFIX}b-0123456789abcdef0123456789abcdef");
+        *RANKINGS.lock().unwrap() = Rankings {
+            active: Some(Task {
+                id: id.clone(),
+                binding: Binding {
+                    session: "review".into(),
+                    snapshot_digest: "original".into(),
+                },
+                result: None,
+                completed_at: None,
+                lifetime: Lifetime::default(),
+            }),
+            completed: None,
+        };
+        let start_for = |session: &str, digest: &str| {
+            start(
+                id.clone(),
+                session.into(),
+                vec![PageLink {
+                    url: "https://example.invalid/apply".into(),
+                    label: "Apply".into(),
+                }],
+                PageContext {
+                    origin: "https://example.invalid".into(),
+                    field_labels: vec![],
+                    multi_step: false,
+                },
+                digest.into(),
+                || Err("Fixture model configuration attempted".into()),
+            )
+        };
+        assert!(start_for("review", "original").is_ok());
+        assert_ne!(
+            start_for("review", "changed").unwrap_err(),
+            "Fixture model configuration attempted"
+        );
+        assert!(start_for("other", "original").is_err());
+        assert_eq!(poll(&id, Some("review")).unwrap()["status"], "running");
+        assert_eq!(
+            poll(&id, Some("other")).unwrap_err(),
+            "Link ranking not found"
+        );
+        {
+            let mut rankings = RANKINGS.lock().unwrap();
+            let task = rankings.active.as_mut().unwrap();
+            task.result = Some(Err("Fictional model stopped".into()));
+            task.completed_at = Some(Instant::now());
+        }
+        let failed = poll(&id, Some("review")).unwrap();
+        complete(&id, failed.clone()).unwrap();
+        assert_eq!(poll(&id, Some("review")).unwrap(), failed);
+        assert!(poll(&id, Some("other")).is_err());
+        assert!(start_for("review", "original").is_ok());
+        assert!(start_for("review", "changed").is_err());
+        RANKINGS.lock().unwrap().completed.as_mut().unwrap().at =
+            Instant::now() - REPLAY_WINDOW - Duration::from_secs(5);
+        assert!(poll(&id, Some("review")).is_err());
+        assert_eq!(
+            start_for("review", "original").unwrap_err(),
+            "Fixture model configuration attempted"
+        );
+        *RANKINGS.lock().unwrap() = Rankings::default();
     }
 
     #[test]
     fn orphaned_ranking_releases_only_after_worker_finishes() {
         let _guard = TEST_LOCK.lock().unwrap();
-        *TASK.lock().unwrap() = Some(Task {
+        RANKINGS.lock().unwrap().active = Some(Task {
             id: "orphaned-ranking".into(),
-            session: "closed-session".into(),
+            binding: Binding {
+                session: "closed-session".into(),
+                snapshot_digest: "fixture".into(),
+            },
             result: None,
-            completed: None,
-            snapshot_digest: "fixture".into(),
+            completed_at: None,
             lifetime: Lifetime::default(),
         });
         collect_orphaned(None).unwrap();
-        assert_eq!(poll("orphaned-ranking").unwrap()["status"], "running");
+        assert_eq!(poll("orphaned-ranking", None).unwrap()["status"], "running");
         {
-            let mut task = TASK.lock().unwrap();
-            let task = task.as_mut().unwrap();
+            let mut rankings = RANKINGS.lock().unwrap();
+            let task = rankings.active.as_mut().unwrap();
             assert!(task.lifetime.ended());
             task.result = Some(Ok(report(vec![])));
-            task.completed = Some(std::time::Instant::now());
+            task.completed_at = Some(Instant::now());
         }
         collect_orphaned(Some("closed-session")).unwrap();
-        assert!(TASK.lock().unwrap().is_none());
-        assert_eq!(poll("orphaned-ranking").unwrap()["status"], "failed");
+        assert!(RANKINGS.lock().unwrap().active.is_none());
+        assert_eq!(poll("orphaned-ranking", None).unwrap()["status"], "failed");
     }
 
     #[test]
@@ -519,12 +661,14 @@ mod tests {
         use std::io::{Read, Write};
         use std::net::{TcpListener, TcpStream};
         let _guard = TEST_LOCK.lock().unwrap();
-        *TASK.lock().unwrap() = Some(Task {
+        RANKINGS.lock().unwrap().active = Some(Task {
             id: "fixture-expired".into(),
-            session: "expired-session".into(),
+            binding: Binding {
+                session: "expired-session".into(),
+                snapshot_digest: "fixture".into(),
+            },
             result: None,
-            completed: None,
-            snapshot_digest: "fixture".into(),
+            completed_at: None,
             lifetime: Lifetime::default(),
         });
         let mut workspace = waypoint_workspace::Workspace::in_memory().unwrap();
@@ -551,10 +695,10 @@ mod tests {
                 serde_json::from_str::<Value>(response.split_once("\r\n\r\n").unwrap().1).unwrap(),
             );
             if iteration == 0 {
-                let mut task = TASK.lock().unwrap();
-                let task = task.as_mut().unwrap();
+                let mut rankings = RANKINGS.lock().unwrap();
+                let task = rankings.active.as_mut().unwrap();
                 task.result = Some(Ok(report(vec![])));
-                task.completed = Some(std::time::Instant::now());
+                task.completed_at = Some(Instant::now());
             }
         }
         assert_eq!(responses[0]["status"], "running");
@@ -565,7 +709,7 @@ mod tests {
             responses[1]["error"],
             "The review session ended or changed; inspect the page again"
         );
-        assert!(TASK.lock().unwrap().is_none());
+        assert!(RANKINGS.lock().unwrap().active.is_none());
     }
     impl Inference for Fake {
         fn probe(&mut self) -> Result<CapabilityReport, InferenceError> {
