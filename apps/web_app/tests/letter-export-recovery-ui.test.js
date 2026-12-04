@@ -33,16 +33,20 @@ function checkDraftFraming(){
  show({id:'fixture',title:'Scientist',employer:'Example Lab'},{...body,signature:{status:'invalid'}},'fixture');
  assert.ok(children.some(item=>String(item.text).includes('profile name could not be used')));
 }
-async function fixture(active, saved, newer){
+async function fixture(active, saved, newer, duringDiscovery, returnedJob){
  const storage=new Map(saved ? [['waypoint-letter-export',JSON.stringify(saved)]] : []), calls=[], shown=[];
  const panel={hidden:true,replaceChildren(){},append(){}};
  const context={sessionStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},element:()=>({}),
   api:async(path,body)=>{
-   if(path==='/api/letter/export-pending'){calls.push(path);return active;}
+   if(path==='/api/letter/export-pending'){
+    calls.push(path);
+    if(duringDiscovery)storage.set('waypoint-letter-export',JSON.stringify(duringDiscovery));
+    return active;
+   }
    assert.equal(path,'/api/letter/export-status');
    calls.push(body.task_id);
    if(newer)storage.set('waypoint-letter-export',JSON.stringify(newer));
-   return {status:'complete',id:'fictional',name:'fictional.pdf'};
+   return {status:'complete',id:'fictional',name:'fictional.pdf',job_id:returnedJob || saved?.job || active?.job_id};
   },setTimeout:resolve=>resolve(),
   showExportedPdf:(_,result)=>shown.push(result),refreshDocumentLibrary:async()=>{},notify:()=>{}};
  const recover=vm.runInNewContext(`${follow}\n${source.slice(start,end)}; recoverPendingLetterExport`,context);
@@ -57,7 +61,9 @@ function exportControlsFixture(send, poll, draftId) {
   replaceChildren(...children) { this.children = children; },
   addEventListener(_, listener) { this.click = listener; }});
  let next = 0;
- const context = {api: send, followLetterExport: poll, element, forgetLetterExport: () => {},
+ const pendingLetterExport = () => JSON.parse(storage.get('waypoint-letter-export') ?? 'null');
+ const context = {api: send, followLetterExport: poll, element, pendingLetterExport, letterExportRequestRevision:0,
+  forgetLetterExport(task) { if (pendingLetterExport()?.task===task) storage.delete('waypoint-letter-export'); },
   crypto: {getRandomValues: bytes => bytes.fill(++next)},
   sessionStorage: {setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key)},
   showExportedPdf: (_, result) => shown.push(result), refreshDocumentLibrary: async () => {}};
@@ -87,7 +93,8 @@ async function checkScopedExport() {
  assert.equal(requests[0], requests[1]);
  assert.equal(interrupted.editor.readOnly, true);
  assert.equal(interrupted.save.textContent, 'Retry saving PDF');
- assert.equal(interrupted.storage.size, 0);
+ assert.deepEqual(JSON.parse(interrupted.storage.get('waypoint-letter-export')),
+  {task:`reviewed-${requests[0].request_id}`,job:'fictional-job'});
  await interrupted.save.click();
  assert.equal(requests[2], requests[0]);
  assert.equal(interrupted.storage.size, 1);
@@ -111,6 +118,16 @@ async function checkScopedExport() {
  assert.equal(busy.editor.readOnly, false);
  assert.equal(busy.status.children[0].textContent, 'An export is running or awaiting its result');
  assert.equal(busy.shown.length, 0);
+ assert.equal(busy.storage.size, 0);
+
+ const unavailable = exportControlsFixture(async () => {
+  const error = new Error('Try again shortly');
+  error.httpStatus = 503;
+  throw error;
+ }, () => assert.fail('A transient start reply leaves the exact receipt available'), 'fictional-draft');
+ await unavailable.save.click();
+ assert.equal(unavailable.storage.size, 1);
+ assert.equal(unavailable.save.textContent, 'Retry saving PDF');
 }
 (async()=>{
  checkDraftFraming();
@@ -124,6 +141,11 @@ async function checkScopedExport() {
  const concurrent=await fixture({task_id:null},{task:'saved-task',job:'fictional-job'},newer);
  assert.equal(concurrent.recovered,true);
  assert.deepEqual(JSON.parse(concurrent.storage.get('waypoint-letter-export')),newer);
+ const racing=await fixture({task_id:'other-task',job_id:'other-job'},null,null,newer);
+ assert.equal(racing.recovered,false);
+ assert.deepEqual(racing.calls,['/api/letter/export-pending']);
+ assert.deepEqual(JSON.parse(racing.storage.get('waypoint-letter-export')),newer);
+ await assert.rejects(fixture({task_id:null},{task:'saved-task',job:'fictional-job'},null,null,'another-role'), /different role/);
  const empty=await fixture({task_id:null},null);assert.equal(empty.recovered,false);assert.equal(empty.shown.length,0);
  assert.equal(empty.panel.hidden,true);
  console.log('PDF export recovery UI checks passed.');

@@ -3796,6 +3796,7 @@ function letterExportControls(job, kind, contextDigest, draftId, editor, label) 
     try {
       if (!task) {
         if (!request) {
+          if (pendingLetterExport()) throw new Error('Reload this tab to recover the pending PDF export.');
           const bytes = crypto.getRandomValues(new Uint8Array(16));
           const requestId = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
           request = {
@@ -3807,23 +3808,28 @@ function letterExportControls(job, kind, contextDigest, draftId, editor, label) 
             reviewed: true,
             request_id: requestId,
           };
+          ++letterExportRequestRevision;
         }
+        const expectedTask = `reviewed-${request.request_id}`;
+        sessionStorage.setItem('waypoint-letter-export', JSON.stringify({task: expectedTask, job}));
         const start = () => api('/api/letter/export-start', request);
         const started = await start().catch(error => {
           if (error.httpStatus) throw error;
           return start();
         });
-        if (started?.task_id !== `reviewed-${request.request_id}`) throw new Error('Could not confirm the requested PDF export.');
+        if (started?.task_id !== expectedTask) throw new Error('Could not confirm the requested PDF export.');
         task = started.task_id;
         request = null;
-        sessionStorage.setItem('waypoint-letter-export', JSON.stringify({task, job}));
       }
-      const result = await followLetterExport(task);
+      const result = await followLetterExport(task, job);
       task = null;
       showExportedPdf(status, result);
       await refreshDocumentLibrary().catch(error => notify(`Saved, but the document list could not refresh: ${error.message}`));
     } catch (error) {
-      if (request && error.httpStatus) request = null;
+      if (request && error.httpStatus >= 400 && error.httpStatus < 500 && ![408, 429].includes(error.httpStatus)) {
+        forgetLetterExport(`reviewed-${request.request_id}`);
+        request = null;
+      }
       if (error.terminal || error.message === 'Letter export not found') {
         forgetLetterExport(task);
         task = null;
@@ -3840,10 +3846,11 @@ function letterExportControls(job, kind, contextDigest, draftId, editor, label) 
 /**
  * Polls the exact reviewed PDF export and clears only its matching session receipt.
  * @param {string} task The task's admission ID.
+ * @param {string} [job] Saved role that owns the export.
  * @returns {Promise<object>} The completed PDF and its reviewed-text result.
  * @throws {Error} A transport failure or terminal conversion or publication error.
  */
-async function followLetterExport(task) {
+async function followLetterExport(task, job) {
   let result;
   do {
     await new Promise(resolve => setTimeout(resolve, 1000));
@@ -3852,6 +3859,11 @@ async function followLetterExport(task) {
   forgetLetterExport(task);
   if (result.status !== 'complete') {
     const error = new Error(result.error || 'PDF export failed');
+    error.terminal = true;
+    throw error;
+  }
+  if (job && result.job_id !== job) {
+    const error = new Error('The saved PDF belongs to a different role.');
     error.terminal = true;
     throw error;
   }
@@ -3939,6 +3951,8 @@ function forgetLetterExport(task) {
   if (task && pendingLetterExport()?.task === task) sessionStorage.removeItem('waypoint-letter-export');
 }
 
+let letterExportRequestRevision = 0;
+
 /**
  * Recovers a known export, or discovers an active export when the tab has no receipt.
  * @param {HTMLElement} panel Dedicated recovery status beside the draft editor.
@@ -3947,16 +3961,18 @@ function forgetLetterExport(task) {
 async function recoverPendingLetterExport(panel) {
   let pending = pendingLetterExport();
   if (!pending) {
+    const revision = letterExportRequestRevision;
     const active = await api('/api/letter/export-pending', {});
+    if (revision !== letterExportRequestRevision || pendingLetterExport()) return false;
     if (typeof active?.task_id !== 'string' || !active.task_id) return false;
     pending = {task: active.task_id, job: active.job_id};
-    if (!pendingLetterExport()) sessionStorage.setItem('waypoint-letter-export', JSON.stringify(pending));
+    sessionStorage.setItem('waypoint-letter-export', JSON.stringify(pending));
   }
   panel.hidden = false;
   panel.replaceChildren(element('p', 'Recovering PDF export…'));
   let result;
   try {
-    result = await followLetterExport(pending.task);
+    result = await followLetterExport(pending.task, pending.job);
   } catch (error) {
     if (error.message === 'Letter export not found') forgetLetterExport(pending.task);
     throw error;
