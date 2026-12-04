@@ -2,8 +2,8 @@
 .SYNOPSIS
 Exercises the compiled program and bundled PDF tools in a disposable install.
 .PARAMETER WithCpuTools
-Requires the packaged Chromium and document converter. Checks the installed
-browser viewport matrix and converts and renders a fictional document.
+Requires the packaged Chromium and document tools. Checks the installed
+browser viewport matrix and verifies conversion, extraction and preview.
 .PARAMETER PackagePath
 Path to a prepared Windows package ZIP. With no path, builds a disposable
 package from the current compiled source.
@@ -176,7 +176,11 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
     $viewport = $null
     $reviewedExport = $null
     if ($WithCpuTools) {
-        if (-not $restored.installed_cpu_tools.document.rendered -or -not $restored.installed_cpu_tools.browser_path_verified -or
+        $documentProof = $restored.installed_cpu_tools.document
+        if (-not $documentProof.rendered -or $documentProof.preview_pages -ne 1 -or
+            ($documentProof.extraction_modes -join ',') -ne 'normal,layout' -or
+            (-not $priorBundle -and -not $documentProof.unchanged_after_restore) -or
+            -not $restored.installed_cpu_tools.browser_path_verified -or
             -not $restored.installed_cpu_tools.bundled_pdf_setup_verified) {
             throw 'The recovery result is missing the installed CPU tools checks.'
         }

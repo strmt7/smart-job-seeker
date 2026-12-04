@@ -1,6 +1,7 @@
 """Reopen a cold workspace copy with the compiled app and verify its original unsent packet."""
 
 import argparse
+import base64
 from contextlib import closing
 from dataclasses import dataclass
 import gzip
@@ -26,8 +27,10 @@ ROUTES = {"/api/jobs/add", "/api/shortlist", "/api/jobs/visibility", "/api/docum
 STARTUP_STATUS = "/api/workspace/status"
 STARTUP_RETRY = "/api/workspace/retry"
 INSTALLED_TOOL_ROUTES = {"/api/tool-status", "/api/documents/convert-pdf-start",
-                         "/api/documents/convert-pdf-status", "/api/pdf-setup/start",
-                         "/api/pdf-setup/status"}
+                         "/api/documents/convert-pdf-status", "/api/documents/convert-pdf-pending",
+                         "/api/documents/preview-start", "/api/documents/preview-status",
+                         "/api/documents/extract", "/api/documents/extract-start",
+                         "/api/documents/extract-status", "/api/pdf-setup/start", "/api/pdf-setup/status"}
 RECIPIENT = "recovery@fixture.invalid"
 FACT = "I maintained a fictional district energy model."
 PROFILE = {"search_locations": "Montréal, Canada", "auto_assess_ai": "off"}
@@ -236,8 +239,54 @@ def verify_installed_pdf_setup(request, python):
     return True
 
 
+def verify_converted_document_reads(request, document_id, name):
+    """Verify the saved PDF's selectable text, layout and page preview.
+
+    Args:
+        request: Authenticated loopback call for the installed app.
+        document_id: Exact ID returned by conversion.
+        name: Saved PDF filename returned by conversion.
+
+    Returns:
+        Receipt for the two extraction modes and the rendered PNG.
+
+    Raises:
+        RuntimeError: A read lost document identity, text, page coverage or the image.
+    """
+    source = {"id": document_id}
+    original = request("/api/documents/extract", source)
+    require(original["id"] == document_id and original["name"] == name,
+            "Text extraction opened a different document")
+    modes = ("normal", "layout")
+    for mode in modes:
+        started = request("/api/documents/extract-start", {**source, "mode": mode})
+        require(started["id"] == document_id and started["name"] == name,
+                "Background extraction opened a different document")
+        status = "/api/documents/extract-status"
+        extracted = wait_for_report(request, status, started["task_id"])
+        require(extracted["status"] == "complete", extracted.get("error") or "Extraction failed")
+        require("Fictional Candidate" in extracted["text"] and "Systems Engineer" in extracted["text"]
+                and extracted["coverage"]["pages"] == 1
+                and extracted["coverage"]["pages_without_selectable_text"] == [],
+                f"The {mode} extraction lost text or page coverage")
+        require(request(status, {"task_id": started["task_id"]}) == extracted,
+                "Extraction terminal replay changed")
+        if mode == "normal":
+            require(all(original[key] == extracted[key] for key in ("text", "coverage")),
+                    "The two normal extraction endpoints returned different evidence")
+    preview = request("/api/documents/preview-start", {**source, "page": 0})
+    result = wait_for_report(request, "/api/documents/preview-status", preview["task_id"])
+    require(result["status"] == "complete", result.get("error") or "PDF preview failed")
+    page = result["page"]
+    png = base64.b64decode(page["image"], validate=True)
+    require(page["page"] == 0 and page["pages"] == 1 and png.startswith(b"\x89PNG\r\n\x1a\n"),
+            "The saved PDF preview did not render its first page as PNG")
+    return {"extraction_modes": list(modes), "preview_pages": 1,
+            "preview_png_sha256": hashlib.sha256(png).hexdigest()}
+
+
 def verify_installed_cpu_tools(request, installation, folder):
-    """Validate the app's selected tools and convert a fictional document."""
+    """Verify bundled tools and return the retained PDF ID, bytes and receipt."""
     runtime = request("/api/tool-status", method="GET")
     expected = {
         "libreoffice": "dependencies/libreoffice/program/soffice.com",
@@ -254,21 +303,24 @@ def verify_installed_cpu_tools(request, installation, folder):
     document = request("/api/documents/upload", (folder / "fictional.docx").read_bytes(), headers={
         "Content-Type": "application/octet-stream", "X-Document-Name": "Fictional package test.docx",
     })["id"]
-    started = request("/api/documents/convert-pdf-start", {"id": document})
-    deadline = time.monotonic() + 60
-    while True:
-        converted = request("/api/documents/convert-pdf-status", {"task_id": started["task_id"]})
-        if converted["status"] == "complete":
-            break
-        require(converted["status"] == "running", converted.get("error") or "Package conversion failed")
-        require(time.monotonic() < deadline, "Package conversion timed out")
-        time.sleep(0.1)
-    pdf = request("/api/documents/download", {"id": converted["id"]}, raw=True, max_bytes=PDF_BYTES)
+    task = request("/api/documents/convert-pdf-start", {"id": document})["task_id"]
+    pending = request("/api/documents/convert-pdf-pending", {})
+    require(pending["active"] and pending["task_id"] == task
+            and pending["name"] == "Fictional package test.pdf", "Conversion recovery changed its source")
+    status = "/api/documents/convert-pdf-status"
+    converted = wait_for_report(request, status, task, timeout=60)
+    require(converted["status"] == "complete", converted.get("error") or "Package conversion failed")
+    require(request(status, {"task_id": task}) == converted, "Conversion terminal replay changed")
+    id_, name = converted["id"], converted["name"]
+    require(name == pending["name"], "Conversion saved a different filename")
+    pdf = request("/api/documents/download", {"id": id_}, raw=True, max_bytes=PDF_BYTES)
     (folder / "fictional.pdf").write_bytes(pdf)
     document_proof = smoke["pdf"](folder)
     document_proof["pdf_sha256"] = hashlib.sha256(pdf).hexdigest()
-    return {"document": document_proof, "browser_path_verified": True,
-            "bundled_pdf_setup_verified": pdf_setup}
+    document_proof.update(verify_converted_document_reads(request, id_, name))
+    receipt = {"document": document_proof, "browser_path_verified": True,
+               "bundled_pdf_setup_verified": pdf_setup}
+    return id_, pdf, receipt
 
 
 def plaintext_schema(workspace):
@@ -318,7 +370,9 @@ def exercise(executable, folder, large_packet=False, with_installed_cpu_tools=Fa
         else:
             raise RuntimeError("The backup admitted an active application workspace")
         if check_tools_before:
-            installed_tools = verify_installed_cpu_tools(request, executable.parent, folder)
+            converted_id, converted_pdf, installed_tools = verify_installed_cpu_tools(
+                request, executable.parent, folder,
+            )
         packet = seed_packet(request, large_packet)
         expected_tracker = tracker_fixture(request, packet)
         original_tracker = verify_tracker_export(request, expected_tracker)
@@ -337,8 +391,13 @@ def exercise(executable, folder, large_packet=False, with_installed_cpu_tools=Fa
         restored_pdfs, packet_files = verify_restored_packet(request, source, recovered, packet)
         restored_tracker = verify_tracker_export(request, expected_tracker)
         require(restored_tracker == original_tracker, "The restored tracker bytes differ from the original")
+        if check_tools_before:
+            reopened = request("/api/documents/download", {"id": converted_id},
+                               raw=True, max_bytes=PDF_BYTES)
+            require(reopened == converted_pdf, "The converted PDF changed after workspace restore")
+            installed_tools["document"]["unchanged_after_restore"] = True
         if check_tools_after:
-            installed_tools = verify_installed_cpu_tools(request, executable.parent, folder)
+            _, _, installed_tools = verify_installed_cpu_tools(request, executable.parent, folder)
     key_recovery = None
     if encrypted:
         key_recovery = exercise_encrypted_key_recovery(
