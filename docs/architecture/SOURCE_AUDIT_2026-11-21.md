@@ -1110,6 +1110,22 @@ still use independently verified files.
 
 [Archive scan and bounded response](../../apps/web_app/src/attempt_record/history.rs) · [Order publication](../../crates/waypoint_store/src/archive_history.rs) · [Completion](../../apps/web_app/src/attempt_history.rs)
 
+At `a7374cc1`, a finished archive scan can publish an order with known
+gaps. The store returns its total, unreadable count and requested attempt
+identities from one snapshot. The route checks the files for the returned
+page. A cursor for an order that a completed repair has replaced requests
+refresh. A scan ending at its time, byte or entry limit remains unpinned.
+Migration 71 gives previously published orders the historical zero-gap
+count and preserves the exact healthy revision encoding.
+
+| Reviewed owner at `a7374cc1` | Physical lines | SHA-256 prefix |
+| --- | ---: | --- |
+| `apps/web_app/src/attempt_history.rs` | 605 | `74fe1319d508` |
+| `apps/web_app/src/attempt_record/history.rs` | 383 | `2704a9992a36` |
+| `crates/waypoint_store/src/archive_history.rs` | 301 | `ea1fb7748ca0` |
+
+[Store and version upgrade regression](../../crates/waypoint_store/src/archive_history.rs) · [Compiled archive gap](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#paging-through-readable-history-after-an-archive-gap)
+
 ### Persisted visibility and qualification entry points
 
 | Complete source file | Physical lines | SHA-256 prefix |

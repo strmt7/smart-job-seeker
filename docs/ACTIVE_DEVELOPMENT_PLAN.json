@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "f6ffa692a2b78fb85f8f6721975829f9aac46ce3",
+    "code_checkpoint": "a7374cc16be37233f5029f05180373fab816e701",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,15 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "f6ffa692a2b78fb85f8f6721975829f9aac46ce3",
-    "linux_workspace": {"passed": 1571, "failed": 0, "ignored": 332, "sections": 43},
-    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 226, "source": "f6ffa692a2b78fb85f8f6721975829f9aac46ce3"},
-    "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "a11469e1c171758c1a891fb416035ff68fda5cae"},
+    "rust_checkpoint": "a7374cc16be37233f5029f05180373fab816e701",
+    "linux_workspace": {"passed": 1572, "failed": 0, "ignored": 332, "sections": 43},
+    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 226, "source": "a7374cc16be37233f5029f05180373fab816e701"},
+    "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "python": "3.13.18", "source": "a7374cc16be37233f5029f05180373fab816e701"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "f6ffa692a2b78fb85f8f6721975829f9aac46ce3", "passed": 358, "failed": 0,
+      "source": "a7374cc16be37233f5029f05180373fab816e701", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "cf74459546850c89fd2d4bda391964a2cb1a0f3ad80556e1ba63658b60279a4b"
+      "executable_sha256": "7c03405e1453781096c4123346c605809f81b1cd75f17ef87c3e5295c3163a1f"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -348,6 +348,21 @@
         "source_sha256": "bad2bcc1daf171784d2362e48f5236b44247d0250576bd23ef705fbf5b9ca91c",
         "method_sha256": "3056656dae46c31ab976aae3c22ad64de07bd05aae6010c3a9aaeeddfe411667"},
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#finding-attachments-in-a-large-pdf-library"
+    },
+    "degraded_application_history_order": {
+      "source": "a7374cc16be37233f5029f05180373fab816e701",
+      "legacy_order_preserved_by_migration": true, "migration": 71,
+      "records": 4051, "healthy_pages": 82, "degraded_role_records": 801, "degraded_pages": 16,
+      "count_and_order_pinned_after_restart": true, "repaired_order_restored": true,
+      "superseded_degraded_order_refused": true, "older_pdf_review_recovered": true,
+      "native_closed_listeners": 5, "browser_closed_listeners": 6,
+      "browser_widths_px": [1280, 412], "browser_external_requests": 0,
+      "layout_sha256": "1ecc16e9bf65b9fc0ac772a77ed39def3097669007c265f35c12a0b45c3d84b2",
+      "source_structure": {"first_party_files": 925, "lines": 282949, "functions": 13084,
+        "server_addresses": 244, "explicit_browser_calls": 305,
+        "source_sha256": "2bf1848c45dc394bbdc5db297ca50e120275b903233ad19baf0ef52b3260d48d",
+        "method_sha256": "e585f53df2c3837ba1e91c74596602f8dabcb07e84691c667965a8d05cfa7c22"},
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#paging-through-readable-history-after-an-archive-gap"
     },
     "selected_document_reads": {
       "source": "7de7b1054aaa2444345437bb3c36b31a11a25313",

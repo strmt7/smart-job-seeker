@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `f6ffa692`. The
+`acc24cee`. The CPU application checkpoint extends through `a7374cc1`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f6ffa692a2b78fb85f8f6721975829f9aac46ce3) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a7374cc16be37233f5029f05180373fab816e701) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `f6ffa692` covers 282,735 physical lines across
-925 first-party source, test and configuration files. It maps 13,080
+The December source map for `a7374cc1` covers 282,949 physical lines across
+925 first-party source, test and configuration files. It maps 13,084
 function and callback spans. The route inventory includes 244 server
 addresses and 305 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -32,16 +32,16 @@ arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
-The latest CPU checkpoint passed 1,571 Rust workspace tests and all 358
+The latest CPU checkpoint passed 1,572 Rust workspace tests and all 358
 compiled layout and zoom checks. The app exited cleanly and all three
 keyboard dividers passed. The JavaScript suite passed 226 cases and the
-Python tools passed 175. The current local Chromium suite passed 143 cases
+Python 3.13 tools passed 175. The current local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
 the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
-project documents and 1,872 internal links. The historical review now points
+project documents and 1,877 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
@@ -442,20 +442,41 @@ packet and the number of incorrect ready states are meaningful comparisons.
 5. Per-job history publishes a revision and ordinal entries after a complete
    bounded scan. Later pages reopen the exact files. A completing scan checks
    the published revision it observed before reading the archive. A newer
-   completed order remains available when an older scan finishes late. Rerun
-   the completion races using the final installed app's archive-worker path.
-   [Application history source review](architecture/SOURCE_AUDIT_2026-11-21.md#application-history-and-document-evidence-reads) · [Compiled history evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-newest-published-application-history-order)
+   completed order remains available when an older scan finishes late.
+   A finished scan also preserves the readable order and known unreadable
+   count when an individual attempt cannot be read. The compiled Linux app
+   kept that order across restart and reopened the original order after the
+   record was repaired. Rerun both cases on the final installed app's
+   archive-worker path.
+   [Application history source review](architecture/SOURCE_AUDIT_2026-11-21.md#application-history-and-document-evidence-reads) · [Compiled history evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-newest-published-application-history-order) · [Compiled archive gap evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#paging-through-readable-history-after-an-archive-gap)
 6. Make a scan that exceeds the current budget resumable across requests and
-   restarts. Start one rebuild per job and record its source revision. Store
-   scanned attempt IDs, ordering data, and unreadable counts in bounded
-   batches. Preserve the last complete order and expose rebuild progress
-   independently. Filesystem enumeration order varies, so qualify resumption
-   by identity after reopening the archive. Compare membership after a late
-   insertion or deletion before publishing a replacement. Replace the order
-   only if it still has the observed revision. Keep direct attempt and exact
-   packet reads available during rebuilding. Use a fixture beyond the scan
-   cap, interrupt after a committed batch, reopen at the same job, and verify
-   all final IDs, their ordering, and the exact original packet.
+   restarts. Keep direct attempt and packet reads available in every phase.
+
+   - Record the previously published revision when starting a rebuild for a
+     job. Discover matching attempt IDs and store membership by ID in an
+     unpublished generation. Reopened filesystem iterators can yield a
+     different order, so persisting an iterator position can skip records.
+     Measure name discovery separately from metadata and artifact reads.
+     Both Rust's `read_dir` and Win32's `FindFirstFileW` leave ordering to the
+     filesystem. [Rust directory reads](https://doc.rust-lang.org/std/fs/fn.read_dir.html) · [Win32 file search](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findfirstfilew)
+   - Read metadata in bounded batches from the persisted membership. Commit
+     each attempt's identity, ordering fields and read outcome alongside the
+     batch checkpoint. Resume at the next stored key. Keep progress and the
+     previous published order independently readable. Measure the DB query and
+     filesystem portions before changing the worker duration budget. Use
+     a composite seek if the work queue or published order uses multiple sort
+     keys. [SQLite scrolling queries](https://www.sqlite.org/rowvalue.html#scrolling_window_queries)
+   - Compare discovered membership again before publication. Include later
+     insertions and deletions before completing the order. Recheck the
+     previously observed revision inside the final writer transaction. Keep
+     readable record order, known unreadable count and rebuild progress
+     distinct fields. Continue verifying exact evidence when it is opened.
+   - Exercise at least one role beyond the current per-order limit. Stop
+     after a committed batch, restart and verify resumed progress. Interrupt
+     a second rebuild around an insertion and deletion. Compare every final
+     ID and its time and tie-break order. Keep the prior page and exact packet
+     available while the new generation is incomplete. Repeat with a second
+     browser tab and the installed Windows archive worker.
 7. The 4,051-record Linux and Windows checks cover tied times, later inserts,
    stale revisions, page 50 of a single job, and an older reviewed PDF hidden
    by unrelated reports. Next interrupt a rebuild on a populated installed
@@ -506,8 +527,10 @@ packet and the number of incorrect ready states are meaningful comparisons.
     Select a healthy PDF, stage it on the fictional form and reopen the
     attempt. Verify that the selected file ID, captured name, staged bytes
     and archived filename match. Exercise both a missing source and an
-    unsupported format before the staging operation.
-    [Indexed file reads and platform stops](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-selected-files-in-job-specific-document-tools)
+    unsupported format before the staging operation. The Windows fixture
+    at `26e82416` now checks both refusals, one staged result and its exact
+    archived metadata and bytes. The hosted run is in progress.
+    [Indexed file reads and platform stops](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-selected-files-in-job-specific-document-tools) · [Windows fixture run](https://github.com/strmt7/smart-job-seeker/actions/runs/47284956481)
 12. Reopen email preparation with one unreadable document in the library.
     Keep the available PDF selectable and the unreadable count visible.
     Save an unsent local draft, parse its sole recipient and exact attachment

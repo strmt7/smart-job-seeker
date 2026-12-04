@@ -1227,6 +1227,28 @@ app listeners closed. The candidate SHA-256 was
 `e56b481e9f0fbed6e0f2d398260b5bc097ef2b9c39cdc84ae15cb0a804076a8d`.
 [Source change](https://github.com/strmt7/smart-job-seeker/commit/82911335b09641ccd9a9720ea529c1b3cd2f57bc) · [History qualification](../../tools/qualify_attempt_history.py) · [SQLite transaction isolation](https://sqlite.org/isolation.html)
 
+### Paging through readable history after an archive gap
+
+At `a7374cc1`, a scan that reaches the end of the archive can pin the
+order of its readable attempts and carry the known unreadable count on
+every page. A scan that hits its budget still reports incomplete coverage.
+Each pinned page verifies its original attempt files. Migration 71 adds a
+default unreadable count of zero to existing orders and preserves their
+revisions. Repairing a record and refreshing can restore the original
+healthy order and expire the order with the gap.
+
+The compiled baseline reported the unreadable record but supplied no page
+revision. The candidate checked 4,051 attempts across 82 healthy pages,
+then checked 16 degraded pages for an 801-attempt role. It kept the count
+and exact page IDs after reopening the app. After repair, every page
+matched the original order and the old revision requested a refresh. All
+five listeners closed. At 1,280 and 412 pixels, a separate Chromium fixture
+confirmed the gap stayed visible while paging and pressing Enter on Refresh
+restored the repaired record. Six listeners closed across its baseline and
+candidate runs, with zero external requests. The optimized executable
+SHA-256 was `7c03405e1453781096c4123346c605809f81b1cd75f17ef87c3e5295c3163a1f`.
+[Source change](https://github.com/strmt7/smart-job-seeker/commit/a7374cc16be37233f5029f05180373fab816e701) · [History qualifier](../../tools/qualify_attempt_history.py) · [SQLite column migration](https://www.sqlite.org/lang_altertable.html#altertabaddcol)
+
 ### Saving a reviewed export with its current context
 
 At `d1910c48`, collection checks the saved job, qualifications, profile
