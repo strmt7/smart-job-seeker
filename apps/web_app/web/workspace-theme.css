@@ -189,8 +189,8 @@ dialog { border-radius: 12px; border-color: var(--line); }
 #document-intake .document-upload label { flex: 1; }
 #document-intake .document-help { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--line); }
 #document-intake .document-help>summary { min-height: 30px; padding-block: 4px; }
-#document-upload-status { margin: 6px 0 12px; }
-#document-upload-status:empty { margin: 0; }
+#document-upload-status, #template-archive-status { margin: 6px 0 12px; }
+#document-upload-status:empty, #template-archive-status:empty { margin: 0; }
 #document-library-warning:empty { margin: 0 !important; padding: 0; border: 0; }
 #document-library-empty { padding-inline: 0; }
 .document-library-filters { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; margin: 14px 0 20px; padding: 0 16px; }

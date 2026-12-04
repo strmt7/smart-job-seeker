@@ -413,7 +413,7 @@ fn resume_export_archive(
     pending: &Value,
 ) -> Result<(), String> {
     let document_id = &saved.document_id;
-    if !crate::attempt_record::reviewed_export_archive_absent(ws, job, document_id)? {
+    if !crate::attempt_record::application_archive_absent(ws, job, document_id)? {
         return Err("The existing reviewed export archive is incomplete".into());
     }
     let kind = outcome["kind"]
@@ -1153,7 +1153,7 @@ mod tests {
         );
         assert!(super::admission(&reopened, id, &"0".repeat(64)).is_err());
         assert_eq!(reopened.documents().unwrap().len(), 1);
-        assert!(crate::attempt_record::reviewed_export_archive_absent(
+        assert!(crate::attempt_record::application_archive_absent(
             &reopened,
             &job,
             &published.document_id
@@ -1317,9 +1317,7 @@ mod tests {
 
         let oversized = "06060606060606060606060606060606";
         assert!(archive(oversized, &json!({"draft":"x".repeat(LIMIT)})).is_err());
-        assert!(
-            crate::attempt_record::reviewed_export_archive_absent(&ws, &job, oversized).unwrap()
-        );
+        assert!(crate::attempt_record::application_archive_absent(&ws, &job, oversized).unwrap());
     }
 
     #[test]

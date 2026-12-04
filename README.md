@@ -75,6 +75,12 @@ Saved PDFs stay available in **Documents** when you reopen the app. Check
 the PDF layout before attaching it.
 [Reviewed PDF workflow](docs/architecture/SOURCE_AUDIT_2026-11-21.md#reopening-a-reviewed-pdf-after-an-app-restart)
 
+When a reviewed template edit saves its files but the job record still
+needs to be saved, open **Documents** and choose **Retry saving template
+job record**. The app uses the edited files already in the library. You
+can reload the same tab while the app stays open and retry its latest
+collected edit.
+
 To assess several roles, select them in Jobs and choose **Assess selected
 with local AI**. The batch works through up to 100 roles one at a time. If
 the full jobs view reaches its size limit, open **Browse ranked pages** to

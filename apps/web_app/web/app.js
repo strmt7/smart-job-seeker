@@ -7568,7 +7568,74 @@ function gpuStatusText(result) {
   return `${lines.join(' · ')}.${detail} Dedicated memory usage can change before model load.`;
 }
 document.querySelector('#gpu-status').addEventListener('click',async()=>{const button=document.querySelector('#gpu-status'),info=document.querySelector('#gpu-info');button.disabled=true;try{info.textContent=gpuStatusText(await api('/api/gpu-status'));}catch(e){info.textContent=`GPU memory could not be checked: ${e.message}`;}finally{button.disabled=false;}});
-async function followTemplateEdit(task){let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/documents/edit-template-status',{task_id:task});}while(result.status==='running');sessionStorage.removeItem('waypoint-template-edit');if(result.status!=='complete'){const error=new Error(result.error || 'Template edit failed');error.terminal=true;throw error;}return result;}
+const templateArchiveKey = 'waypoint-template-archive';
+
+/** @param {string} [message] Current result of collecting the job record. */
+function updateTemplateArchiveControl(message) {
+  const pending = sessionStorage.getItem(templateArchiveKey);
+  document.querySelector('#resume-template-archive').hidden = !pending;
+  document.querySelector('#template-archive-status').textContent = message ??
+    (pending ? 'Edited files are saved. The job record still needs to be saved.' : '');
+}
+
+/**
+ * @param {string} task Template edit task identifier.
+ * @returns {Promise<object>} Collected document IDs and job record status.
+ * @throws {Error} If polling or the template edit fails.
+ */
+async function followTemplateEdit(task) {
+  let result;
+  do {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    result = await api('/api/documents/edit-template-status', {task_id: task});
+  } while (result.status === 'running');
+  if (sessionStorage.getItem('waypoint-template-edit') === task) {
+    sessionStorage.removeItem('waypoint-template-edit');
+  }
+  if (result.status !== 'complete') {
+    const error = new Error(result.error || 'Template edit failed');
+    error.terminal = true;
+    throw error;
+  }
+  if (result.record_retryable === true) {
+    sessionStorage.setItem(templateArchiveKey, task);
+    updateTemplateArchiveControl();
+  } else if (sessionStorage.getItem(templateArchiveKey) === task) {
+    sessionStorage.removeItem(templateArchiveKey);
+    updateTemplateArchiveControl();
+  }
+  return result;
+}
+
+/** @returns {Promise<void>} Rechecks the retained job record and reports its status in Documents. */
+async function retryTemplateArchive() {
+  const task = sessionStorage.getItem(templateArchiveKey);
+  if (!task) return;
+  const button = document.querySelector('#resume-template-archive');
+  button.disabled = true;
+  try {
+    const result = await api('/api/documents/edit-template-status', {task_id: task});
+    if (sessionStorage.getItem(templateArchiveKey) !== task) return;
+    if (result.record_retryable === true) {
+      updateTemplateArchiveControl('Edited files are saved. Restore access to the application archive and try again.');
+      return;
+    }
+    sessionStorage.removeItem(templateArchiveKey);
+    updateTemplateArchiveControl(result.record_saved === true
+      ? 'Job record saved for the edited template.'
+      : `Edited files are saved. ${result.record_error || 'The job record could not be completed.'}`);
+  } catch (error) {
+    if (sessionStorage.getItem(templateArchiveKey) !== task) return;
+    if (error.message === 'Template edit not found') {
+      sessionStorage.removeItem(templateArchiveKey);
+      updateTemplateArchiveControl('This retry is no longer available. The edited files are still saved.');
+    } else {
+      updateTemplateArchiveControl('Could not check the job record. Try again.');
+    }
+  } finally {
+    button.disabled = false;
+  }
+}
 function templateTextCheck(result){if(!result.docx_name)return '';const status=result.text_check?.status,notice=result.text_check?.accepted_revision_view===true?' The PDF uses a temporary accepted view of removed revisions; the saved DOCX keeps its revision history.':'',coverage=pdfExtractionCoverageNotice(result.text_check?.pdf_coverage),setup=result.text_check?.reason_code==='missing_pdf_tools'?' Set up PDF tools in Settings > Local tools and setup, or check the configured Python override, then export again to check its text.':'';return (status==='matches'?'Selectable PDF text matches extracted DOCX text after whitespace normalization. This does not verify layout or all content.':status==='differs'?'Selectable PDF text differs from extracted DOCX text; inspect both documents carefully.':'Selectable PDF text could not be compared with the DOCX; inspect both documents carefully.')+(coverage?` ${coverage}`:'')+notice+setup;}
 async function followTemplateSuggestion(task,endpoint='/api/documents/template-suggest-status'){let failures=0;for(let attempts=0;attempts<1200;attempts++){await new Promise(resolve=>setTimeout(resolve,1000));try{const result=await api(endpoint,{task_id:task});failures=0;if(result.status!=='running')return result;}catch(error){if(++failures>=3)throw error;}}throw new Error('Suggestion is still running; try again later');}
 function showTemplateSuggestionReview(container,suggestion,original){if(suggestion.cosmetic_retry==='revised')container.append(element('p','A second drafting attempt produced this alternative; review its wording and evidence.','review-label'));else if(['failed','needs_review','unchanged'].includes(suggestion.cosmetic_retry))container.append(element('p','A second drafting attempt did not produce an accepted alternative; the first suggestion is shown.','review-label'));if(suggestion.text===original)container.append(element('p','The model returned the original passage unchanged. You can edit it manually or try different writing instructions.','review-label'));else if(typeof suggestion.text==='string'&&typeof original==='string'&&suggestion.text.replaceAll('’',"'").replace(/\s+/gu,' ').trim()===original.replaceAll('’',"'").replace(/\s+/gu,' ').trim())container.append(element('p','Only spacing or apostrophe style changed. Review the passage or try different writing instructions.','review-label'));if(suggestion.first_person_opening_changed)container.append(element('p','The suggestion changed whether the passage begins with “I” or “we”. Check its voice and tense; this change may be intentional.','review-label'));if(suggestion.additional_sources_cited){container.append(element('p','The initial or final draft cites qualifications beyond the selected passage. Check whether the suggestion adds information you intended to include.','review-label'));if(Array.isArray(suggestion.initial_draft_sources))for(const source of suggestion.initial_draft_sources)container.append(element('p',`Initial draft source: ${source}`,'footnote'));}container.append(element('p','A supported claim may rely on the selected template passage, which has not been independently verified. Check the original evidence.','footnote'));showAnswerEvidence(container,suggestion);}
@@ -8555,6 +8622,8 @@ async function offerListingRecovery(message=''){
  const panel=document.querySelector('#listing-inspection-recovery');try{const pending=await api('/api/listing-inspect/pending',{});panel.replaceChildren();if(!pending.task_id){if(message)panel.append(element('p',message,'review-label'));return;}const id=pending.task_id;panel.append(element('p',message || 'A listing inspection is still pending. Resume it or discard the finished result.','review-label'));if(candidateBatch?.task===id){panel.append(element('p','This inspection belongs to the selected-listings queue. Use Resume inspections in that queue.','footnote'));return;}const retry=element('button','Resume listing inspection'),discard=element('button','Discard finished inspection');retry.type=discard.type='button';retry.addEventListener('click',async()=>{retry.disabled=discard.disabled=true;try{sessionStorage.setItem('waypoint-listing-inspection',id);await followListingInspection(id);panel.replaceChildren();}catch(error){await offerListingRecovery(error.message);}finally{retry.disabled=discard.disabled=false;}});discard.addEventListener('click',async()=>{retry.disabled=discard.disabled=true;try{await api('/api/listing-inspect/discard',{task_id:id});clearListingInspectionReference(id);panel.replaceChildren();notify('Finished listing inspection discarded.');}catch(error){await offerListingRecovery(error.message);}finally{retry.disabled=discard.disabled=false;}});panel.append(retry,discard);}catch(error){panel.replaceChildren(element('p',`Could not check pending listing inspection: ${error.message}`,'review-label'));}}
 const pendingListing=sessionStorage.getItem('waypoint-listing-inspection');if(pendingListing)followListingInspection(pendingListing).catch(e=>{if(e.message==='Listing inspection not found')clearListingInspectionReference(pendingListing);void offerListingRecovery(e.message);});else void offerListingRecovery();
 
+updateTemplateArchiveControl();
+document.querySelector('#resume-template-archive').addEventListener('click', retryTemplateArchive);
 let templateEditRecovering=false;
 async function recoverPendingTemplateEdit(){
  if(templateEditRecovering)return false;

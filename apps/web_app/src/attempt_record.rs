@@ -437,15 +437,15 @@ pub(crate) fn finalized_reviewed_export(
         .ok_or_else(|| "The reviewed export archive is incomplete".into())
 }
 
-/// Checks whether recovery can create the archive for this exact PDF.
+/// Checks whether recovery can create the archive for `job` and `attempt_id`.
 /// An existing directory belongs to a prior attempt and stays in place.
-pub(crate) fn reviewed_export_archive_absent(
+pub(crate) fn application_archive_absent(
     ws: &Workspace,
     job: &JobIdentityId,
-    document_id: &str,
+    attempt_id: &str,
 ) -> Result<bool, String> {
-    if !valid_attempt_id(document_id) {
-        return Err("Invalid export archive ID".into());
+    if !valid_attempt_id(attempt_id) {
+        return Err("Invalid application archive ID".into());
     }
     let records = archive_root(ws)?.join("application-records");
     match fs::symlink_metadata(&records) {
@@ -453,7 +453,7 @@ pub(crate) fn reviewed_export_archive_absent(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(true),
         Err(error) => return Err(error.to_string()),
     }
-    match fs::symlink_metadata(attempt_path(&records, job, document_id)) {
+    match fs::symlink_metadata(attempt_path(&records, job, attempt_id)) {
         Ok(_) => Ok(false),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(true),
         Err(error) => Err(error.to_string()),
