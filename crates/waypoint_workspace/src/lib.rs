@@ -841,6 +841,50 @@ impl Workspace {
         Ok(self.store.add_documents_atomic(documents)?)
     }
 
+    /// Records a keyed reviewed export while the caller owns the PDF's writer transaction.
+    pub fn add_reviewed_export_receipt(
+        &self,
+        task_id: &str,
+        request_hash: &str,
+        job_id: &JobIdentityId,
+        document_id: &str,
+        provenance_available: bool,
+        outcome: &[u8],
+    ) -> Result<(), WorkspaceError> {
+        self.store.add_reviewed_export_receipt(
+            task_id,
+            request_hash,
+            job_id.as_str(),
+            document_id,
+            provenance_available,
+            outcome,
+        )?;
+        Ok(())
+    }
+
+    /// Records the archive outcome for the exact published request.
+    pub fn finish_reviewed_export_receipt(
+        &self,
+        task_id: &str,
+        request_hash: &str,
+        outcome: &[u8],
+    ) -> Result<(), WorkspaceError> {
+        self.store
+            .finish_reviewed_export_receipt(task_id, request_hash, outcome)?;
+        Ok(())
+    }
+
+    /// Reads the durable receipt for the exact reviewed export `task_id`.
+    pub fn reviewed_export_receipt(
+        &self,
+        task_id: &str,
+    ) -> Result<
+        Option<waypoint_store::reviewed_export_receipts::ReviewedExportReceipt>,
+        WorkspaceError,
+    > {
+        Ok(self.store.reviewed_export_receipt(task_id)?)
+    }
+
     pub fn candidate_profile(&self) -> Result<Option<String>, WorkspaceError> {
         Ok(self.store.candidate_profile()?)
     }

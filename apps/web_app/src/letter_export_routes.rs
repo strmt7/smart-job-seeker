@@ -76,7 +76,9 @@ fn start(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
             let bytes = serde_json::to_vec(&(id.as_str(), kind, text, digest, draft_id))
                 .map_err(|error| error.to_string())?;
             let request_hash = waypoint_domain::sha256_hex(&bytes);
-            if let Some(provenance_available) = letter_export::admission(&task_id, &request_hash)? {
+            if let Some(provenance_available) =
+                letter_export::admission(ws, &task_id, &request_hash)?
+            {
                 return Ok(json!({"task_id":task_id,"provenance_available":provenance_available}));
             }
             Some((task_id, request_hash))

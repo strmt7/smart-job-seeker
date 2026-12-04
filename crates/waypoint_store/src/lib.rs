@@ -590,6 +590,7 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE archive_history_snapshots ADD COLUMN unreadable INTEGER NOT NULL DEFAULT 0 CHECK(unreadable >= 0);
      UPDATE meta SET value='71' WHERE key='schema_version';",
     include_str!("archive_rebuild.sql"),
+    include_str!("reviewed_export_receipts.sql"),
 ];
 
 pub mod archive_history;
@@ -614,6 +615,7 @@ pub mod profile;
 pub mod published_salary;
 pub mod ranked_pages;
 pub mod review;
+pub mod reviewed_export_receipts;
 pub mod search_history;
 pub mod source_runs;
 #[cfg(feature = "sqlcipher")]
@@ -1052,6 +1054,8 @@ impl Store {
             )?;
             migrated += 1;
         }
+
+        migrated += self.seal_reviewed_export_receipts()?;
 
         let profile: Option<Vec<u8>> = {
             use rusqlite::OptionalExtension;

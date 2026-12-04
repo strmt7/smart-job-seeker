@@ -1,4 +1,5 @@
 //! Explicit user-reviewed cover letter export. The original template is not modified.
+use crate::request_error::RequestError;
 use serde_json::{json, Value};
 use std::{
     io::{Cursor, Write},
@@ -144,10 +145,24 @@ pub fn pending() -> Result<Option<(String, String)>, String> {
         .map(|task| (task.id.clone(), task.job_id.clone())))
 }
 /// Recovers the provenance flag for a keyed export `id` and `request_hash`.
-/// A different input using the same ID is refused. No worker or write starts.
-pub(crate) fn admission(id: &str, request_hash: &str) -> Result<Option<bool>, String> {
+/// A different input using the same ID is refused. Reads a saved receipt when
+/// the process no longer holds the request.
+pub(crate) fn admission(
+    ws: &Workspace,
+    id: &str,
+    request_hash: &str,
+) -> Result<Option<bool>, RequestError> {
     let task = TASK.lock().map_err(|_| "Export state unavailable")?;
-    retained_admission(task.as_ref(), id, request_hash)
+    let active = retained_admission(task.as_ref(), id, request_hash)?;
+    drop(task);
+    if active.is_some() {
+        return Ok(active);
+    }
+    match ws.reviewed_export_receipt(id)? {
+        Some(saved) if saved.request_hash == request_hash => Ok(Some(saved.provenance_available)),
+        Some(_) => Err("This export request ID belongs to a different reviewed draft".into()),
+        None => Ok(None),
+    }
 }
 
 fn retained_admission(
@@ -254,8 +269,8 @@ pub(crate) fn start(request: ExportRequest) -> Result<bool, String> {
 }
 struct PublishedExport {
     document_id: String,
-    name: String,
     template: Result<Option<crate::draft_review::ExportTemplate>, String>,
+    outcome: Value,
 }
 
 enum ExportPublication {
@@ -263,16 +278,15 @@ enum ExportPublication {
     Rejected(&'static str),
 }
 
-/// Rechecks the saved context of `task` and publishes `pdf` with the same
-/// workspace writer reservation. The receipt uses the captured template.
+/// Rechecks the saved context of `task` and publishes `pdf` and its keyed
+/// receipt in the same writer transaction. The archive uses the captured template.
 fn publish_export(
     ws: &Workspace,
     task: &Task,
     job_id: &JobIdentityId,
     pdf: &[u8],
-) -> Result<ExportPublication, crate::request_error::RequestError> {
-    use crate::request_error::RequestError;
-
+    text_check: &Value,
+) -> Result<ExportPublication, RequestError> {
     ws.write_transaction(|ws| {
         let source = match crate::draft_review::read_export_source(ws, job_id, &task.kind) {
             Ok(source) if source.digest == task.digest => source,
@@ -301,26 +315,60 @@ fn publish_export(
         let name = format!("{prefix}-{}-{}.pdf", safe(&job.employer), safe(&job.title));
         let document_id = crate::random_id()?;
         ws.add_document(&document_id, &name, pdf, crate::now())?;
+        let outcome = json!({
+            "status": "complete", "id": document_id, "name": name,
+            "job_id": task.job_id, "kind": task.kind,
+            "record_saved": false, "draft_provenance_saved": false,
+            "record_error": "Confirmation of the application record is unavailable. The PDF is saved.",
+            "text_check": text_check,
+        });
+        if let Some(request_hash) = task.request_hash.as_deref() {
+            let bytes = serde_json::to_vec(&outcome).map_err(|error| error.to_string())?;
+            ws.add_reviewed_export_receipt(
+                &task.id, request_hash, job_id, &document_id, task.draft_provenance.is_some(), &bytes,
+            )?;
+        }
         Ok(ExportPublication::Saved(PublishedExport {
             document_id,
-            name,
             template: source.template,
+            outcome,
         }))
     })
 }
 
-/// Returns the running state or retained outcome for the exact export `id`.
+fn saved_export_outcome(ws: &Workspace, id: &str) -> Result<Value, String> {
+    let saved = ws
+        .reviewed_export_receipt(id)
+        .map_err(|error| error.to_string())?
+        .ok_or("Letter export not found")?;
+    let outcome: Value = serde_json::from_slice(&saved.outcome)
+        .map_err(|_| "The saved export receipt is unreadable")?;
+    if outcome["status"] != "complete"
+        || outcome["job_id"].as_str() != Some(saved.job_id.as_str())
+        || outcome["id"].as_str() != Some(saved.document_id.as_str())
+    {
+        return Err("The saved export receipt does not match the published PDF".into());
+    }
+    Ok(outcome)
+}
+
+/// Returns the running state, cached outcome or saved receipt for export `id`.
 /// A database write failure keeps the converted PDF available for retry.
 pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Export state unavailable")?;
     let Some(task) = tasks.as_mut().filter(|task| task.id == id) else {
-        return COMPLETED
+        let recent = COMPLETED
             .lock()
             .map_err(|_| "Export state unavailable")?
             .as_ref()
             .filter(|completed| completed.id == id)
-            .map(|completed| completed.outcome.clone())
-            .ok_or("Letter export not found".into());
+            .map(|completed| completed.outcome.clone());
+        drop(tasks);
+        return match recent {
+            Some(outcome) => Ok(outcome),
+            None if id.len() == 41 && id.starts_with("reviewed-") => saved_export_outcome(ws, id),
+            None => Err("Letter export not found".into()),
+        };
     };
     let Some(result) = task.result.take() else {
         return Ok(json!({"status":"running"}));
@@ -328,7 +376,7 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
     let job_id = JobIdentityId::new(&task.job_id).map_err(|error| error.to_string())?;
     let output = match result {
         Err(error) => json!({"status":"failed","error":error}),
-        Ok((pdf, text_check)) => match publish_export(ws, task, &job_id, &pdf) {
+        Ok((pdf, text_check)) => match publish_export(ws, task, &job_id, &pdf, &text_check) {
             Ok(ExportPublication::Rejected(error)) => json!({"status":"failed","error":error}),
             Ok(ExportPublication::Saved(export)) => {
                 let record = export.template.and_then(|template| {
@@ -348,10 +396,25 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
                     )
                 });
                 let record_saved = record.is_ok();
-                let record_error = record.err();
-                json!({"status":"complete","id":export.document_id,"name":export.name,
-                    "job_id":task.job_id,"kind":task.kind,"record_saved":record_saved,"record_error":record_error,
-                    "draft_provenance_saved":record_saved && task.draft_provenance.is_some(),"text_check":text_check})
+                let mut outcome = export.outcome;
+                outcome["record_saved"] = json!(record_saved);
+                outcome["record_error"] = json!(record.err());
+                outcome["draft_provenance_saved"] =
+                    json!(record_saved && task.draft_provenance.is_some());
+                if let Some(request_hash) = task.request_hash.as_deref() {
+                    // The initial receipt already identifies the PDF. An archive
+                    // confirmation failure must leave the published PDF replayable.
+                    let updated = serde_json::to_vec(&outcome)
+                        .map_err(|error| error.to_string())
+                        .and_then(|bytes| {
+                            ws.finish_reviewed_export_receipt(id, request_hash, &bytes)
+                                .map_err(|error| error.to_string())
+                        });
+                    if let Err(error) = updated {
+                        eprintln!("Could not update the reviewed export receipt: {error}");
+                    }
+                }
+                outcome
             }
             Err(error) => {
                 task.result = Some(Ok((pdf, text_check)));
@@ -793,6 +856,12 @@ mod tests {
             })
             .unwrap();
         assert_eq!(count, 0);
+        let receipt_count = reservation
+            .query_row("SELECT COUNT(*) FROM reviewed_export_receipts", [], |row| {
+                row.get::<_, usize>(0)
+            })
+            .unwrap();
+        assert_eq!(receipt_count, 0);
         reservation.rollback().unwrap();
         let first = collect().unwrap();
         assert_eq!(first["status"], "complete");
@@ -801,6 +870,84 @@ mod tests {
         assert_eq!(collect().unwrap(), first);
         assert_eq!(ws.documents().unwrap().len(), 1);
         assert!(super::poll("other", &ws).is_err());
+
+        // A restart loses the process cache but keeps the request and its PDF.
+        *super::COMPLETED.lock().unwrap() = None;
+        drop(competing);
+        drop(ws);
+        let mut reopened = Workspace::open(root.path()).unwrap();
+        assert_eq!(super::poll(task_id, &reopened).unwrap(), first);
+        assert_eq!(
+            post(&mut reopened, "/api/letter/export-start", &body)["task_id"],
+            task_id
+        );
+        assert!(super::pending().unwrap().is_none());
+        assert_eq!(reopened.documents().unwrap().len(), 1);
+        let refusal = crate::letter_export_routes::reply(
+            &mut Vec::new(),
+            &reopened,
+            "/api/letter/export-start",
+            &changed,
+        )
+        .unwrap()
+        .unwrap_err();
+        assert!(refusal.to_string().contains("different reviewed draft"));
+    }
+
+    #[test]
+    fn interrupted_archive_keeps_the_published_pdf_and_its_request() {
+        let _guard = TASK_TEST_LOCK.lock().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open(root.path()).unwrap();
+        let job = crate::manual_job::add(
+            &mut ws,
+            &json!({"url":"https://example.invalid/interrupted-export","title":"Fictional editor","employer":"Fictional press"}),
+            1,
+        ).unwrap();
+        let job = waypoint_domain::JobIdentityId::new(job["id"].as_str().unwrap()).unwrap();
+        ws.set_state(&job, waypoint_domain::ApplicationState::Shortlisted)
+            .unwrap();
+        let id = "reviewed-01010101010101010101010101010101";
+        let request_hash = "1".repeat(64);
+        let task = super::Task {
+            id: id.into(),
+            request_hash: Some(request_hash.clone()),
+            job_id: job.as_str().into(),
+            kind: "cv".into(),
+            digest: crate::draft_context_digest(&ws, &job, "cv").unwrap(),
+            reviewed_text: "Reviewed fictional text".into(),
+            draft_provenance: None,
+            result: None,
+        };
+        let pdf = b"%PDF-fictional";
+        let published =
+            super::publish_export(&ws, &task, &job, pdf, &json!({"status":"unavailable"})).unwrap();
+        let super::ExportPublication::Saved(published) = published else {
+            panic!("PDF publication failed");
+        };
+        assert!(
+            super::publish_export(&ws, &task, &job, pdf, &json!({"status":"unavailable"})).is_err()
+        );
+        assert_eq!(ws.documents().unwrap().len(), 1);
+        drop(ws);
+        let reopened = Workspace::open(root.path()).unwrap();
+        let result = super::poll(id, &reopened).unwrap();
+        assert_eq!(result, published.outcome);
+        assert_eq!(result["status"], "complete");
+        assert_eq!(result["record_saved"], false);
+        assert_eq!(
+            reopened
+                .document_content(&published.document_id)
+                .unwrap()
+                .as_deref(),
+            Some(&pdf[..])
+        );
+        assert_eq!(
+            super::admission(&reopened, id, &request_hash).unwrap(),
+            Some(false)
+        );
+        assert!(super::admission(&reopened, id, &"0".repeat(64)).is_err());
+        assert_eq!(reopened.documents().unwrap().len(), 1);
     }
     #[test]
     fn generated_record_includes_template_reviewed_text_and_pdf() {
@@ -1102,7 +1249,11 @@ mod tests {
         use waypoint_store::StoredJob;
         let _guard = TASK_TEST_LOCK.lock().unwrap();
         let root = tempfile::tempdir().unwrap();
-        let mut ws = waypoint_workspace::Workspace::open(root.path()).unwrap();
+        #[cfg(all(windows, feature = "sqlcipher"))]
+        let open = Workspace::open_encrypted;
+        #[cfg(not(all(windows, feature = "sqlcipher")))]
+        let open = Workspace::open;
+        let mut ws = open(root.path()).unwrap();
         let job = JobIdentityId::new("fictional-provenance-export").unwrap();
         ws.import_manual_job(
             StoredJob {
@@ -1210,6 +1361,30 @@ mod tests {
         assert_eq!(crate::attempt_record::list(&ws, &job).unwrap(), attempts);
         let events = std::fs::read_to_string(record.join("events.jsonl")).unwrap();
         assert_eq!(events.matches("export_text_rechecked").count(), 1);
+
+        let document_id = result["id"].as_str().unwrap();
+        let pdf = ws.document_content(document_id).unwrap().unwrap();
+        drop(ws);
+        *super::COMPLETED.lock().unwrap() = None;
+        let mut reopened = open(root.path()).unwrap();
+        assert_eq!(
+            post(&mut reopened, "/api/letter/export-status", &started),
+            result
+        );
+        body["request_id"] = json!("0123456789abcdef0123456789abcdef");
+        assert_eq!(
+            post(&mut reopened, "/api/letter/export-start", &body),
+            started
+        );
+        assert_eq!(
+            reopened.document_content(document_id).unwrap().unwrap(),
+            pdf
+        );
+        assert_eq!(reopened.documents().unwrap().len(), 2);
+        assert_eq!(
+            crate::attempt_record::list(&reopened, &job).unwrap(),
+            attempts
+        );
     }
     #[test]
     fn document_preserves_unicode_and_xml_characters() {
