@@ -1502,6 +1502,19 @@ publication and after restart, then reopened the matching PDF and record.
 The two compiled Chromium widths repeated the interrupted-reply recovery.
 [Status route](../../apps/web_app/src/letter_export_routes.rs) · [Task and receipt scope](../../apps/web_app/src/letter_export.rs)
 
+At `bc5e2b09`, a sealed pending receipt retains the original reviewed text,
+draft evidence and template name until the application archive is confirmed.
+If the exact archive folder is absent after restart, recovery checks the
+current source context and the saved PDF digest before recreating that
+archive. An existing partial folder remains available for review. A changed
+source context leaves the archived outcome unconfirmed and the PDF available.
+The compiled LibreOffice check reopened the exact 13,116-byte PDF from a
+disposable schema 72→73 workspace, recreated one missing archive under the
+same document ID and cleared the pending receipt. Repeating the request kept
+one PDF and one archive. All five listeners closed. The Rust suite passed
+1,582 cases, and compiled Chromium passed all 358 layout and zoom checks.
+[Archive recovery](../../apps/web_app/src/letter_export.rs) · [Attempt folder creation](https://doc.rust-lang.org/std/fs/fn.create_dir.html)
+
 ### Reviewed export HTTP owner
 
 At `325decc4`, one POST owner handles export admission, pending recovery,
