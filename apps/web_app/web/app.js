@@ -9575,6 +9575,21 @@ void recoverEmailAnswer().catch(error => notify(`Could not recover email draft: 
 void recoverPendingDraft().catch(error => notify(`Could not recover draft: ${error.message}`));
 
 let reviewRecoveryRequest = 0;
+
+/**
+ * Checks whether an owner reply establishes the current review session state.
+ * @param {unknown} result Reply from the form session status route.
+ * @returns {boolean} Whether the reply establishes an open review, a recapture or an idle session.
+ */
+function hasReviewSessionStatus(result) {
+  if (typeof result?.active !== 'boolean') return false;
+  const hasId = value => typeof value === 'string' && value.trim().length > 0;
+  if (result.active) return hasId(result.session_id) && hasId(result.job_id);
+  const recapture = result.recapture;
+  return recapture == null || (typeof recapture.active === 'boolean'
+    && (!recapture.active || hasId(recapture.session_id)));
+}
+
 /** @returns {Promise<void>} Restores controls for the latest review, inspection or navigation. */
 async function recoverReviewSession() {
   const request = ++reviewRecoveryRequest;
@@ -9587,6 +9602,7 @@ async function recoverReviewSession() {
   try {
     const result = await api('/api/form/session-status', {});
     if (!current()) return;
+    if (!hasReviewSessionStatus(result)) throw new Error('The form session reply was incomplete.');
     statusApplied = true;
     reviewSessionChecked = true;
     const recoveredNavigation = recoverNavigationPointer(result);

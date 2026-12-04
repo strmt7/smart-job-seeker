@@ -117,5 +117,20 @@ const {run, startup} = vm.runInNewContext(`${settle}\n${source.slice(start, end)
   responses[2]({active: false});
   await inFlight;
   assert.equal(context.activeReviewSession, 'review-opened-by-inspection');
+
+  for (const reply of [{}, {active: 'false'}, {active: true, session_id: active.session_id},
+    {active: false, recapture: {active: true}}]) {
+    context.api = async () => reply;
+    await run();
+    assert.equal(context.reviewSessionChecked, false);
+    assert.equal(context.activeReviewSession, 'review-opened-by-inspection');
+    assert.ok(panel.children.some(node => node.text === 'Retry session check'));
+    assert.ok(panel.children.some(node => node.text.includes('session reply was incomplete')));
+  }
+
+  context.api = async () => ({active: false, recapture: {active: false}});
+  await run();
+  assert.equal(context.reviewSessionChecked, true);
+  assert.equal(context.activeReviewSession, null);
   console.log('Form review recovery keeps exact inspection and navigation state.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
