@@ -339,6 +339,50 @@ class PreparationPanelTests(unittest.TestCase):
         self.assertEqual(rows["first"]["case_directory"], case_dir.relative_to(self.root).as_posix())
         self.assertEqual(rows["second"]["outcome"], "missing_receipt")
 
+    def test_interrupted_receipts_keep_build_identity_without_scoring(self):
+        self.corpus.touch()
+        for case in self.cases.values():
+            case.update(family="fictional", workflow={"terminal": {"kind": "final_review"}})
+        corpus = {"schema": 6, "corpus_id": "fictional-panel"}
+        first = self.root / "first-receipt.json"
+        second = self.root / "second-receipt.json"
+        binary = {"app_sha256": "a" * 64, "browser_sha256": "b" * 64}
+
+        def write_receipt(path, case_id, executables):
+            payload = dict(
+                executables, complete=False, receipt_version=4, scenario="history",
+                source_sha256="c" * 64, sources={"tools/qualify_preparation_ui.py": "d" * 64},
+                original_case=preparation.compiled_binding(self.cases[case_id], self.digest),
+                steps=[
+                    {"name": "seed", "exit_code": 0},
+                    {"name": "build", "exit_code": 0},
+                    {"name": "ui", "interruption": {"reason": "operator_interrupt", "owned_tree_drained": True}},
+                ],
+            )
+            path.write_text(json.dumps(payload), encoding="utf-8")
+
+        def summarize():
+            return grader.summarize(self.corpus, [first, second], "held_out", self.root, compiled=True)
+
+        with (patch.object(grader, "read_corpus", return_value=(corpus, self.digest)),
+              patch.object(grader, "validate_corpus", return_value=(self.cases, {}))):
+            write_receipt(first, "first", binary)
+            for bad in ({"app_sha256": binary["app_sha256"]}, dict(binary, browser_sha256="bad")):
+                write_receipt(second, "second", bad)
+                with self.assertRaisesRegex(ValueError, "binary or UI identity"):
+                    summarize()
+            write_receipt(second, "second", dict(binary, app_sha256="e" * 64))
+            with self.assertRaisesRegex(ValueError, "different app or browser binaries"):
+                summarize()
+            write_receipt(second, "second", binary)
+            report = summarize()
+
+        self.assertEqual(report["binary_identity"], binary)
+        self.assertEqual(report["counts"]["scored"], 0)
+        self.assertEqual(report["counts"]["interruptions"], {"operator_interrupt": 2})
+        self.assertEqual([row["binary_identity"] for row in report["cases"] if "receipt" in row],
+                         [binary, binary])
+
     def test_published_receipt_is_complete_and_preserves_original(self):
         original = {"complete": True, "steps": [{"name": "ui", "exit_code": 0}]}
         preparation.publish_case_receipt(self.panel, original)

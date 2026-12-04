@@ -815,6 +815,23 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.assertEqual(result['cases'][0]['binary_identity'], binary)
         failed_workflow = result
 
+        interrupted_ui = json.loads(interrupted.read_bytes())
+        interrupted_ui.update(binary, receipt_version=4, steps=[
+            {'name': 'seed', 'exit_code': 0},
+            {'name': 'build', 'exit_code': 0},
+            {'name': 'ui', 'interruption': {'reason': 'operator_interrupt', 'owned_tree_drained': True}},
+        ])
+        segment_receipt.write_text(json.dumps(interrupted_ui), encoding='utf-8')
+        rejoined = panel.summarize(path, [received], 'held_out', self.root, compiled=True,
+                                   receipt_directories=[segment])
+        self.assertEqual(rejoined['counts'], result['counts'])
+        self.assertEqual(rejoined['cases'][1]['binary_identity'], binary)
+        interrupted_ui['browser_sha256'] = '8' * 64
+        segment_receipt.write_text(json.dumps(interrupted_ui), encoding='utf-8')
+        for receipts in ([received, segment_receipt], [segment_receipt, received]):
+            with self.assertRaisesRegex(ValueError, 'different app or browser binaries'):
+                panel.summarize(path, receipts, 'held_out', self.root, compiled=True)
+
         with self.assertRaisesRegex(ValueError, 'repeats a case'):
             panel.summarize(path, [received, received], 'held_out', self.root, compiled=True)
         recovery['additional_observation'] = 'edited after collection'

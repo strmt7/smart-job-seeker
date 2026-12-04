@@ -282,6 +282,22 @@ def compare_panels(baseline, candidate):
 
 
 def compiled_case_result(path, receipt, root, corpus, case):
+    """Regrade one bound case or account for an unfinished compiled attempt.
+
+    Args:
+        path: Finalized case receipt path.
+        receipt: Parsed receipt with the case and build-source binding checked.
+        root: Private directory containing the retained evidence.
+        corpus: Independently frozen corpus used to validate the seeded inputs.
+        case: Original frozen case selected by the receipt.
+
+    Returns:
+        A case outcome and its model and runtime identities when scored.
+        An unscored outcome carries any retained app and browser hashes.
+
+    Raises:
+        ValueError: Stages, identities or retained evidence disagree.
+    """
     steps = receipt['steps']
     planned_steps = ['seed', 'build', 'ui']
     if (not isinstance(steps, list) or len(steps) > len(planned_steps)
@@ -292,6 +308,20 @@ def compiled_case_result(path, receipt, root, corpus, case):
     version = receipt.get('receipt_version', 1)
     if type(version) is not int or version not in (1, 2, 3, 4):
         raise ValueError('Unsupported compiled receipt version')
+    should_regrade = evaluation is not None or receipt['complete']
+    binary_keys = ('app_sha256', 'browser_sha256')
+    identity_bound = any(key in receipt for key in binary_keys) or (
+        should_regrade and (version >= 2 or receipt['complete'] or 'ui_sha256' in receipt)
+    )
+    binary = None
+    if identity_bound:
+        if any(not isinstance(receipt.get(key), str) or not SHA.fullmatch(receipt[key])
+               for key in binary_keys):
+            raise ValueError('Compiled receipt lacks a valid binary or UI identity')
+        binary = {key: receipt[key] for key in binary_keys}
+    unfinished = {'outcome': 'harness_failure', 'collection_complete': False}
+    if binary is not None:
+        unfinished['binary_identity'] = binary
     interruptions = [step['interruption'] for step in steps if 'interruption' in step]
     if interruptions:
         stop = steps[-1].get('interruption')
@@ -299,13 +329,15 @@ def compiled_case_result(path, receipt, root, corpus, case):
                 or not isinstance(stop, dict) or stop.get('reason') not in INTERRUPTION_REASONS
                 or type(stop.get('owned_tree_drained')) is not bool):
             raise ValueError('Compiled interruption lacks its stop reason or worker lifecycle state')
-        return (dict(outcome='harness_failure', collection_complete=False,
-                     interruption_reason=stop['reason'], owned_tree_drained=stop['owned_tree_drained']),
-                None, None)
-    if evaluation is None and not receipt['complete']:
-        return {'outcome': 'harness_failure', 'collection_complete': False}, None, None
+        unfinished.update(interruption_reason=stop['reason'], owned_tree_drained=stop['owned_tree_drained'])
+        return unfinished, None, None
+    if not should_regrade:
+        return unfinished, None, None
     if len(steps) != len(planned_steps) or not all(exact_count(step.get('exit_code'), 0) for step in steps):
         raise ValueError('Scored compiled receipt lacks completed build and UI stages')
+    if identity_bound and (not isinstance(receipt.get('ui_sha256'), str)
+                           or not SHA.fullmatch(receipt['ui_sha256'])):
+        raise ValueError('Compiled receipt lacks a valid binary or UI identity')
 
     folder = path.parent
     _, fixture, _ = private_object(folder / 'fixture.private.json', root)
@@ -320,11 +352,6 @@ def compiled_case_result(path, receipt, root, corpus, case):
         raise ValueError('Compiled fixture does not match the frozen candidate profile')
     _, terminal, terminal_sha = private_object(folder / 'terminal.private.json', root)
     _, recovery, recovery_sha = private_object(folder / 'recovery.private.json', root)
-    identity_keys = ('app_sha256', 'browser_sha256', 'ui_sha256')
-    identity_bound = version >= 2 or receipt['complete'] or any(key in receipt for key in identity_keys)
-    if identity_bound and any(not isinstance(receipt.get(key), str) or not SHA.fullmatch(receipt[key])
-                              for key in identity_keys):
-        raise ValueError('Scored compiled receipt lacks its binary or UI identity')
     if (terminal_sha != receipt['terminal_sha256']
             or (identity_bound and recovery_sha != receipt['ui_sha256'])
             or terminal['status'] != 'complete' or terminal['kind'] != 'recorded_preview'
@@ -369,7 +396,6 @@ def compiled_case_result(path, receipt, root, corpus, case):
         raise ValueError('Compiled receipt lacks owned native inference')
     model = {'engine': 'llama.cpp', 'model': admission['model'], 'digest': grade['model_digest']}
     runtime = runtime_identity(admission)
-    binary = {key: receipt[key] for key in ('app_sha256', 'browser_sha256')} if identity_bound else None
     outcome = workflow if regraded['passed'] else 'not_qualified'
     issues = list(grade['journey']['issues'])
     if outcome != workflow:
@@ -417,12 +443,12 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
             raise ValueError('Compiled panel receipts use different or invalid build inputs')
         source, qualifier = digest, sources
         outcome, model, effective_runtime = compiled_case_result(path, receipt, root, corpus, case)
-        if model is not None:
-            observed_binary = outcome['binary_identity']
-            if binary is not None and observed_binary is not None and binary != observed_binary:
+        observed_binary = outcome.get('binary_identity')
+        if observed_binary is not None:
+            if binary is not None and binary != observed_binary:
                 raise ValueError('Compiled panel receipts use different app or browser binaries')
-            if observed_binary is not None:
-                binary = observed_binary
+            binary = observed_binary
+        if model is not None:
             model['source_sha256'] = source
             if candidate is not None and (model != candidate or runtime != effective_runtime):
                 raise ValueError('Compiled panel receipts use different effective runtime settings')

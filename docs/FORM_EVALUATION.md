@@ -498,10 +498,13 @@ finalized receipt can establish a reported interruption reason, process
 exit or scored outcome.
 
 After confirming teardown, continue from the last allocated case and keep
-prior segments in the same summary. The scorer checks
-receipts against their case IDs and rejects duplicate collection evidence or
-reused native evidence. Use a separate diagnostic summary for a retry of the
-same case.
+prior segments in the same summary. The scorer checks case IDs and
+compares every retained app and browser hash pair, including pairs in
+unscored interruption receipts. A receipt can predate executable
+binding and carry neither hash. If it carries either hash, the scorer
+requires the complete pair. Use separate summaries for different
+builds or diagnostic retries of the same case. The scorer rejects
+duplicate collection evidence and reused native evidence.
 [Evaluation log recovery and rescoring](https://inspect.aisi.org.uk/eval-logs.html) · [Evaluation sets](https://inspect.aisi.org.uk/eval-sets.html)
 [Python 3.13 publication semantics](https://docs.python.org/3.13/library/os.html#os.replace)
 
