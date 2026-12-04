@@ -14161,6 +14161,9 @@ mod tests {
                 .iter()
                 .any(|reason| reason.revision == inspection_pending_revision));
             drop(stream);
+            let (mut stream, _) = listener.accept().unwrap();
+            serve(&mut stream, &mut ws, &mut session, "test-token", port).unwrap();
+            drop(stream);
             for expected in ["Document not found", "Choose a PDF"] {
                 let (mut stream, _) = listener.accept().unwrap();
                 let error =
@@ -14706,6 +14709,26 @@ mod tests {
             .iter()
             .any(|warning| warning == "A separate issue needs review"));
         assert!(payload["screenshot"].as_str().unwrap().starts_with("iVBOR"));
+        let body = r#"{"session_id":"test-session","job_id":"fixture-web"}"#;
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(stream, "POST /api/form/review-context HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: test-token\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+        let context: Value =
+            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let documents = context["documents"].as_array().unwrap();
+        assert_eq!(context["session_id"], "test-session");
+        assert_eq!(context["job"]["id"], "fixture-web");
+        assert_eq!(context["inspection_task_id"], "fixture-inspection");
+        assert_eq!(context["profile"]["first_name"], "Synthetic");
+        assert!(context["review_only_reason"].is_null());
+        assert_eq!(context["unreadable_documents"], 1);
+        assert_eq!(documents.len(), 1);
+        let selected = &documents[0];
+        let staged_name = attempt_record::attachment_filename(&format!("{}.pdf", "x".repeat(251)));
+        assert_eq!(selected["id"], "fictional-doc");
+        assert_eq!(selected["attachment_name"], staged_name);
         for (document_id, expected) in [
             ("missing-document", "Document not found"),
             ("fixture-template", "Choose a PDF"),
@@ -14730,8 +14753,7 @@ mod tests {
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
         assert!(response.contains("Attachment filename changed"));
-        let staged_name = attempt_record::attachment_filename(&format!("{}.pdf", "x".repeat(251)));
-        let body = json!({"session_id":"test-session","reviewed":true,"selector":"#resume","document_id":"fictional-doc","visual_review_attempt":"0123456789abcdef0123456789abcdef","reviewed_visual_findings":true,"expected_attachment_name":staged_name}).to_string();
+        let body = json!({"session_id":"test-session","reviewed":true,"selector":"#resume","document_id":selected["id"],"visual_review_attempt":"0123456789abcdef0123456789abcdef","reviewed_visual_findings":true,"expected_attachment_name":selected["attachment_name"]}).to_string();
         let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
         write!(stream, "POST /api/form/attach HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: test-token\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
         let mut response = String::new();
