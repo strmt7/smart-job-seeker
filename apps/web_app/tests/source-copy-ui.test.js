@@ -25,13 +25,71 @@ function harness(api, onFinished, latest = () => null) {
     return api(route, body);
   };
   return {
-    actions: (id, attempt, documents=[]) => window.WaypointSourceCopies.previewAction(id, attempt, {api:sourceApi, documents:()=>documents, element, onFinished}),
+    actions: (id, attempt, documents=[]) => window.WaypointSourceCopies.previewAction(id, attempt, {api:sourceApi, documents:typeof documents === 'function' ? documents : () => documents, element, onFinished}),
     preview: (preview, options) => window.WaypointSourceCopies.previewView(preview, element, options),
     create: (id, disclosure, documents=[]) => window.WaypointSourceCopies.create({ id }, { api:sourceApi, element, onFinished, disclosure, documents:()=>documents }),
     saved: (id, attempt) => window.WaypointSourceCopies.savedPageDetails(id, attempt, {api, element, onFinished}),
     tick: async () => { assert(timers.length, 'Expected a scheduled status poll'); timers.shift()(); await settle(); },
   };
 }
+(async () => {
+  const documents = Array.from({length: 5003}, (_, index) => ({
+    id: `saved-${index}`, name: `Candidate PDF ${String(index).padStart(4, '0')}.pdf`, size: 1024,
+  }));
+  const checkId = 'c7'.repeat(16);
+  let submitted;
+  const instance = harness(async (route, body) => {
+    if (route.endsWith('/visual-review-candidates')) {
+      assert.equal(body.document_id, 'saved-204');
+      return {reviews: [{attempt_id: checkId, started_at: 1, context_current: true,
+        status: 'complete', report: {complete: true}}]};
+    }
+    if (route.endsWith('/pending')) return {active: false};
+    if (route.endsWith('/preview-start')) {
+      submitted = body;
+      return {task_id: 'picked-pdfs'};
+    }
+    if (route.endsWith('/status')) return {task_id: 'picked-pdfs', job_id: 'long-library', status: 'complete'};
+    throw Error(`Unexpected route ${route}`);
+  });
+  let libraryReads = 0;
+  const picker = instance.actions('long-library', 'source', () => { libraryReads++; return documents; });
+  assert.equal(libraryReads, 0, 'Closed PDF pickers defer scanning the library');
+  const add = button(picker, 'Add PDF');
+  add.listeners.click();
+  const list = find(picker, node => node.className === 'source-document-list');
+  const selectedFile = row => find(row, node => node.attributes['aria-label'] === 'Selected PDF');
+  const cv = selectedFile(list.children[0]);
+  assert.equal(cv.children.length, 51, 'Opening a row mounts only 50 available PDFs and the placeholder');
+  assert(!cv.children.some(option => option.value === 'saved-204'));
+  const next = button(picker, 'Next PDFs');
+  for (let page = 1; page < 5; page++) next.listeners.click();
+  assert(find(picker, node => node.textContent === 'Page 5 of 101'));
+  assert(cv.children.some(option => option.value === 'saved-204'));
+  cv.value = 'saved-204';
+  cv.listeners.change();
+  await button(list.children[0], 'Find saved visual check').listeners.click();
+  const review = find(list.children[0], node => node.attributes['aria-label'] === 'Saved visual check');
+  review.value = checkId;
+  add.listeners.click();
+  const letter = selectedFile(list.children[1]);
+  const purpose = find(list.children[1], node => node.attributes['aria-label'] === 'Document purpose');
+  purpose.value = 'cover_letter';
+  purpose.listeners.change();
+  const search = find(picker, node => node.attributes['aria-label'] === 'Find a saved PDF');
+  search.value = '5002';
+  search.listeners.input();
+  assert.equal(cv.value, 'saved-204');
+  assert.equal(review.value, checkId);
+  assert.deepEqual(letter.children.map(option => option.value), ['', 'saved-5002']);
+  letter.value = 'saved-5002';
+  letter.listeners.change();
+  await button(picker, 'Rehearse autofill').listeners.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(submitted.selected_documents)), [
+    {document_id: 'saved-204', role: 'cv', purpose: '', visual_attempt: checkId},
+    {document_id: 'saved-5002', role: 'cover_letter', purpose: ''},
+  ]);
+})().catch(error => { console.error(error); process.exitCode = 1; });
 (async () => {
   let recovering = true, pendingReads = 0, savedReads = 0;
   const h = harness(async route => {

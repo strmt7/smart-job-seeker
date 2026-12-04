@@ -616,28 +616,57 @@
     describeSelection();
     return section;
   }
+  /**
+   * Builds the saved PDF picker for an offline rehearsal.
+   * @param {string} jobId Saved role that owns the linked visual reviews.
+   * @param {object} dependencies Element factory, current library reader and workspace API.
+   * @returns {{panel: HTMLElement, selection: function(): object[]}} Picker and validated selections in row order.
+   */
   function documentPicker(jobId, { element: el, documents: getDocuments, api }) {
     const panel=el('details','','source-document-picker'), summary=el('summary','Candidate PDFs'),
       searchLabel=el('label','Find a saved PDF'), search=el('input'), list=el('div','','source-document-list'),
       add=el('button','Add PDF','button-secondary'), notice=el('p','','footnote');
+    const pages = el('nav', '', 'multi-paging'), previous = el('button', 'Previous PDFs'),
+      next = el('button', 'Next PDFs'), pageStatus = el('span');
+    pages.setAttribute('aria-label', 'Candidate PDF pages');
+    pageStatus.setAttribute('aria-live', 'polite');
+    previous.type = next.type = 'button';
+    pages.hidden = true;
+    pages.append(previous, pageStatus, next);
     search.type='search'; search.placeholder='Search documents'; search.setAttribute('aria-label','Find a saved PDF'); searchLabel.append(search);
     add.type='button'; const rows=[];
+    const pageSize = 50;
+    let page = 0;
     const catalog=()=>{const values=typeof getDocuments==='function'?getDocuments():[];return Array.isArray(values)?values.filter(doc=>doc&&typeof doc.id==='string'&&typeof doc.name==='string'&&/\.pdf$/i.test(doc.name)):[];};
     function update(){
       const documents=catalog(), query=String(search.value||'').trim().toLocaleLowerCase();
-      const matches=documents.filter(doc=>!query||doc.name.toLocaleLowerCase().includes(query));
+      const byId = new Map(documents.map(doc => [doc.id, doc]));
+      const matches = query ? documents.filter(doc => doc.name.toLocaleLowerCase().includes(query)) : documents;
+      const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
+      page = Math.min(page, pageCount - 1);
+      const visible = matches.slice(page * pageSize, (page + 1) * pageSize);
+      pages.hidden = pageCount === 1;
+      pageStatus.textContent = `Page ${page + 1} of ${pageCount}`;
+      previous.disabled = page === 0;
+      next.disabled = page === pageCount - 1;
       notice.textContent = documents.length
-        ? `${matches.length} matching ${matches.length === 1 ? 'PDF' : 'PDFs'}.${matches.length > 200 ? ' Search to narrow the list to 200 results.' : ''}`
+        ? `${matches.length} matching ${matches.length === 1 ? 'PDF' : 'PDFs'}.`
         : 'Save or export a PDF in Documents first.';
-      for(const row of rows){
-        const selected=row.file.value||'', options=matches.slice(0,200);
-        const pinned=documents.find(doc=>doc.id===selected);if(pinned&&!options.some(doc=>doc.id===selected))options.unshift(pinned);
-        row.file.replaceChildren();const empty=el('option','Choose a saved PDF');empty.value='';row.file.append(empty);
-        for(const doc of options){const option=el('option',doc.name);option.value=doc.id;row.file.append(option);}
-        row.file.value=pinned?selected:'';
+      for (const row of rows) {
+        const selected = row.file.value;
+        const pinned = byId.get(selected);
+        const options = pinned && !visible.includes(pinned) ? [pinned, ...visible] : visible;
+        const empty = el('option', 'Choose a saved PDF');
+        empty.value = '';
+        row.file.replaceChildren(empty, ...options.map(doc => {
+          const option = el('option', doc.name);
+          option.value = doc.id;
+          return option;
+        }));
+        row.file.value = pinned?.id || '';
+        if (selected && !pinned) row.resetCheck();
       }
       add.disabled=rows.length>=16;summary.textContent=rows.length?`Candidate PDFs (${rows.length})`:'Candidate PDFs';
-      list.replaceChildren(...rows.map(row=>row.root));
     }
     add.addEventListener('click',()=>{
       if(rows.length>=16)return;
@@ -656,7 +685,7 @@
       role.value='cv';role.setAttribute('aria-label','Document purpose');file.setAttribute('aria-label','Selected PDF');
       purpose.type='text';purpose.maxLength=64;purpose.placeholder='For example, professional registration';purposeLabel.hidden=true;
       roleLabel.append(role);fileLabel.append(file);purposeLabel.append(purpose);remove.type='button';root.append(roleLabel,fileLabel,purposeLabel,remove,reviewPanel);
-      const row={root,role,file,purpose,purposeLabel,review};rows.push(row);
+      const row={root,role,file,purpose,purposeLabel,review,resetCheck};rows.push(row);
       let reviewRequest = 0, reviewCoverage = '';
       function resetCheck() {
         reviewRequest++;
@@ -710,13 +739,22 @@
         }
       });
       role.addEventListener('change',()=>{purposeLabel.hidden=role.value!=='supporting';});
-      remove.addEventListener('click',()=>{rows.splice(rows.indexOf(row),1);update();});
+      remove.addEventListener('click', () => {
+        const index = rows.indexOf(row);
+        rows.splice(index, 1);
+        list.replaceChildren(...rows.map(item => item.root));
+        update();
+        (rows[index]?.file || rows.at(-1)?.file || add).focus();
+      });
+      list.append(root);
       update();
     });
-    search.addEventListener('input',update);
+    search.addEventListener('input', () => { page = 0; update(); });
+    previous.addEventListener('click', () => { page--; update(); if (previous.disabled) next.focus(); });
+    next.addEventListener('click', () => { page++; update(); if (next.disabled) previous.focus(); });
+    panel.addEventListener('toggle', () => { if (panel.open) update(); });
     panel.append(summary,el('p','Choose PDFs for the offline rehearsal. You can link a saved visual check to each PDF.','footnote'),
-      searchLabel,notice,list,add,el('p','Upload names: resume.pdf, cover-letter.pdf or supporting-N.pdf. Up to 16 PDFs, 10 MiB each and 64 MiB total. With PDFs selected, contacts stay empty unless you enable saved contact details.','footnote'));
-    update();
+      searchLabel,notice,pages,list,add,el('p','Upload names: resume.pdf, cover-letter.pdf or supporting-N.pdf. Up to 16 PDFs, 10 MiB each and 64 MiB total. With PDFs selected, contacts stay empty unless you enable saved contact details.','footnote'));
     return {panel,selection(){
       const result=rows.map(row=>({
         document_id:row.file.value,
@@ -724,9 +762,9 @@
         purpose:row.role.value==='supporting'?String(row.purpose.value||'').trim():'',
         ...(row.review.value ? {visual_attempt:row.review.value} : {}),
       }));
-      const ids=new Set(), roles=new Set(), documents=catalog();let total=0;
+      const ids=new Set(), roles=new Set(), documents=new Map(catalog().map(doc=>[doc.id,doc]));let total=0;
       for(const item of result){
-        const doc=documents.find(doc=>doc.id===item.document_id);
+        const doc=documents.get(item.document_id);
         if(!doc)throw Error('Choose a saved PDF for every row, or remove the empty row.');
         if(ids.has(item.document_id))throw Error('Choose each PDF only once.');ids.add(item.document_id);
         if(item.role!=='supporting'&&roles.has(item.role))throw Error('Choose only one CV and one cover letter.');roles.add(item.role);
