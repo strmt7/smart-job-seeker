@@ -126,8 +126,9 @@ fn start(ws: &Workspace) -> Result<Value, RequestError> {
     Ok(json!({"task_id":id}))
 }
 
-/// Reads the task in `body`. A completed result is checked against the exact
-/// current candidate inputs in `ws` and carries their source coverage.
+/// Reads the task in `body` and returns its current or terminal status.
+/// A completed plan carries source coverage from `ws` when the inputs still
+/// match. Changed inputs produce a terminal `stale` reply.
 fn status(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let id = body["task_id"].as_str().ok_or("missing task id")?;
     let mut result = search_planner::poll(id)?;

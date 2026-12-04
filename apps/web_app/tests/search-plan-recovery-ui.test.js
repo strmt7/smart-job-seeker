@@ -155,5 +155,11 @@ async function fixture(saved, active, current = true, query = 'Fictional enginee
         ['generated-plan', 'generated-plan', 'generated-plan']);
     assert.ok(generated.panel.rows.some(row => row.children?.some(child => child.text === 'Original suggestion')));
     assert.ok(generated.button.focused);
+
+    const changed = await fixture('superseded-plan', null, true, 'An earlier phrase', false,
+        {statuses: [{status: 'stale', error: 'Search instructions changed; generate new phrases.'}]});
+    assert.equal(changed.storage.has('waypoint-search-plan'), false);
+    assert.deepEqual(changed.panel.rows.map(row => row.text), ['Search instructions changed; generate new phrases.']);
+    assert.ok(!changed.calls.some(([path]) => path.endsWith('/start')));
     console.log('Search-plan recovery UI checks passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

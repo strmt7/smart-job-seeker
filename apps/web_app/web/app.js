@@ -6197,7 +6197,7 @@ function appendSearchTaskRetry(panel, label, submit, ownsTask, collect) {
  * Collects the selected phrase plan and renders its verified input binding.
  * @param {string} id Exact phrase planning task to collect or replay.
  * @returns {Promise<void>} Resolves after showing the plan or a confirmed cancellation.
- * @throws {Error} Collection failed or the receipt was incomplete.
+ * @throws {Error} Collection failed, the plan was superseded, or the receipt was incomplete.
  */
 async function followSearchPlan(id) {
  if (searchPlanFollowing) return;
@@ -6211,12 +6211,15 @@ async function followSearchPlan(id) {
    await new Promise(resolve => setTimeout(resolve, 1500));
    result = await api('/api/search-plan/status', {task_id: id});
   } while (result?.status === 'running');
-  if (result?.status === 'cancelled' || result?.status === 'failed') {
+  if (['cancelled', 'failed', 'stale'].includes(result?.status)) {
    const key = 'waypoint-search-plan';
    if (sessionStorage.getItem(key) === id) sessionStorage.removeItem(key);
-   if (result.status === 'failed') throw new Error(result.error || 'Search planning failed');
-   panel.replaceChildren(element('p', 'Search planning stopped.'));
-   return;
+   if (result.status === 'cancelled') {
+    panel.replaceChildren(element('p', 'Search planning stopped.'));
+    return;
+   }
+   const fallback = result.status === 'stale' ? 'Search inputs changed; generate new phrases.' : 'Search planning failed';
+   throw new Error(result.error || fallback);
   }
   if (result?.status !== 'complete' || typeof result.input_digest !== 'string' || !result.input_digest
       || !Array.isArray(result.queries) || result.queries.some(query => typeof query !== 'string')) {
