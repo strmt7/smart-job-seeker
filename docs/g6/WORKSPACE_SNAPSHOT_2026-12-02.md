@@ -995,6 +995,29 @@ and reload requested the ranking. All four listeners closed, 195 JavaScript
 tests and 90 compiled Chromium layout cases passed. The candidate SHA-256
 was `39c9d9145d2e509341ae1a1b110d0a88e4c211c950410154e3649a2e25171060`.
 
+### Maintaining selected jobs for the form review queue
+
+The dashboard at `34c78922` reads job eligibility only for the items
+selected for review. It skips an empty selection and stops when every
+selected ID is accounted for. The selected checkboxes retain their
+insertion order. Adding them to the queue preserves the saved-job row
+order and checks the resulting IDs through the scoped queue route.
+
+With 90,000 fictional jobs, the baseline and candidate selected three
+roles before another database connection archived one. The next refresh
+removed that selection and retained the shortlisted and prepared roles.
+At 1,280 and 412 pixels the candidate saved those two roles in the same
+queue order as the baseline. Each view made two dashboard requests and one
+scoped queue read. Four app listeners closed and no external request ran.
+
+A separate local JavaScript benchmark matched all outputs across 120,000
+rows, including empty, early, late and stale selections. In two repetitions
+with 20 samples per case, median empty-selection reconciliation fell from
+17.9–19.4 ms to under 0.001 ms. Creating a queue with stale selected IDs
+still scans the rows and had variable timings, 2.4–6.1 ms after the change
+and 3.5–4.1 ms before. These are controller timings with in-memory rows.
+[Refresh regression](../../apps/web_app/tests/state-refresh-order-ui.test.js)
+
 ### Rechecking a single shortlist action · 3 December 2026
 
 A second session archived the job while Shortlist was visible. The previous

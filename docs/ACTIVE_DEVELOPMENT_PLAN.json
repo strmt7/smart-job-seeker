@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "8de8b57239c5395ea3a465d1b0eb3bc31e41be98",
+    "code_checkpoint": "34c78922c32cd63dc59e90fc8ab4a41b797fdb2f",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,15 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "8de8b57239c5395ea3a465d1b0eb3bc31e41be98",
+    "rust_checkpoint": "34c78922c32cd63dc59e90fc8ab4a41b797fdb2f",
     "linux_workspace": {"passed": 1564, "failed": 0, "ignored": 332, "sections": 43},
-    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 222, "source": "8de8b57239c5395ea3a465d1b0eb3bc31e41be98"},
+    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 222, "source": "34c78922c32cd63dc59e90fc8ab4a41b797fdb2f"},
     "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "8de8b57239c5395ea3a465d1b0eb3bc31e41be98"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "8de8b57239c5395ea3a465d1b0eb3bc31e41be98", "passed": 358, "failed": 0,
+      "source": "34c78922c32cd63dc59e90fc8ab4a41b797fdb2f", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "08efd183331fc74d501ce22b829717e2d00426cfa6a5fa3ce069178c9c6efcb0"
+      "executable_sha256": "9a7b1d7e14c1a674014cda18e6ef9abf0ca56ec6d94520268c130811696560b3"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -447,6 +447,21 @@
         "source_sha256": "f2b1527f82997c6cde0842a4d8b64c2b36871418fc82332c51f981c7ce422814",
         "method_sha256": "1ce515a9fd336427903a8fc366c85ce4e37e15b1ca39c9a93637ffd92bde88a9"},
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-rendered-pdf-page-after-a-lost-response"
+    },
+    "selected_review_reconciliation": {
+      "source": "34c78922c32cd63dc59e90fc8ab4a41b797fdb2f", "browser_jobs": 90000,
+      "widths": [1280, 412], "retained_queue_ids": 2, "archived_selections_removed": 1,
+      "dashboard_reads_per_view": 2, "queue_reads_per_view": 1, "closed_listeners": 4,
+      "benchmark_rows": 120000, "samples_per_workload": 20, "repetitions": 2,
+      "empty_reconciliation_medians_before_ms": [17.8901, 19.3776],
+      "empty_reconciliation_medians_after_ms": [0.0004, 0.0004],
+      "executable_sha256": "9a7b1d7e14c1a674014cda18e6ef9abf0ca56ec6d94520268c130811696560b3",
+      "layout_sha256": "d7d59e5bbdeee3aa21d27ebf0b3e7c29a54dd30db26e865d9776d6c0a8abed14",
+      "source_structure": {"first_party_files": 924, "lines": 281308, "functions": 12971,
+        "server_addresses": 244, "explicit_browser_calls": 304,
+        "source_sha256": "e98124a173c009b1e7130d77db0fbd7410d79b6c170b1d32f4281dad82334146",
+        "method_sha256": "128c48833d3840707247440d1c3cc297348baa900ab48afb35036eb18ebc0136"},
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#maintaining-selected-jobs-for-the-form-review-queue"
     },
     "selected_job_recovery": {
       "source": "86496be3138107451642dd8b74a30a42f4f5bbb0", "jobs_in_fixture": 120000, "widths": [1280,412],

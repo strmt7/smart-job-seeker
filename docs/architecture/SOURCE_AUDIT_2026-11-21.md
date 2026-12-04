@@ -1531,6 +1531,19 @@ same 924 files. The 244 server addresses, 219 browser method and path pairs
 and 304 explicit calls remain mapped at the new source.
 [Preview worker](../../apps/web_app/src/pdf_preview_task.rs) · [Lost-response qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-rendered-pdf-page-after-a-lost-response)
 
+### Review selection checkpoint
+
+At `34c78922`, a bounded selection drives queue eligibility and queue
+construction from the complete dashboard response. Confirmed selections
+keep their order. The recorded queue uses dashboard row order and its
+separate scoped validation. The Chromium comparison exercised archive
+changes, shortlist and prepared stages, and queue persistence.
+
+The source map now includes 281,308 physical lines and 12,971 function or
+callback nodes across 924 first-party files. It retains 244 server
+addresses, 219 browser method and path pairs, and 304 explicit calls.
+[Refresh and selection check](../../apps/web_app/tests/state-refresh-order-ui.test.js) · [Compiled queue comparison](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#maintaining-selected-jobs-for-the-form-review-queue)
+
 ### Form inspection and field projection
 
 At `7d3da01c`, the DevTools inspector delegates schema projection once it
