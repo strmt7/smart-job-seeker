@@ -39,6 +39,15 @@ ambiguous and unsupported controls remain unfilled. The job snapshot is
 saved with the rehearsal, while the prepared candidate draft stays in its
 existing location.
 
+Open **Candidate PDFs** to choose saved documents for this rehearsal. Use
+**Add PDF** to select a CV, cover letter or supporting document. Browse with
+**Previous PDFs** and **Next PDFs**, or search the filenames. Each page shows
+up to 50 available choices per row and keeps the selected PDF available
+when it falls outside the current page or search. If you linked a saved
+visual check, it follows that PDF until you choose a different one. The
+rehearsal request keeps the selected rows in their original order.
+[Compiled picker check](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-candidate-pdfs-for-offline-rehearsal)
+
 For each field, the driver checks the current document, frame lease and form
 schema, respects existing values and browser constraints, and uses the browser
 driver's typed commands. Exact visible DOM readback is required before and

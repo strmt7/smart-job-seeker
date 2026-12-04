@@ -1381,6 +1381,26 @@ The optimized Windows executable SHA-256 was
 `b62e01cf3fc5d3375715df2f6b9102cc143697e4028395ea3ff6bdb0504e83e2`.
 [Hosted cold restore and form review](https://github.com/strmt7/smart-job-seeker/actions/runs/47293856095/job/144908514905)
 
+### Browsing candidate PDFs for offline rehearsal
+
+At `bbbb441e`, the offline rehearsal picker defers scanning the loaded document
+library until the picker opens or a row needs it. Search and paging share
+the same available results across rows. Every native select displays up to
+50 available PDFs and retains its exact selected ID and linked visual check.
+Browsers select an option by its value. The picker preserves the value when
+it replaces the available options. [HTML select value](https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-value) · [Accessible status messages](https://www.w3.org/WAI/WCAG22/Techniques/aria/ARIA22)
+
+A matched compiled Chromium comparison used 5,003 saved PDFs. The earlier
+picker mounted 201 options on the first row and offered search. The revised
+picker opened with 51 options and browsed to page five. At 1,280 and 412
+pixels, it kept keyboard focus on the paging control and retained the later
+CV and its linked visual check when the user searched for the last PDF.
+The recorded rehearsal admission received the exact two document IDs,
+their CV and cover-letter roles and the linked check ID. No browser made
+external requests. Four local listeners closed. The optimized executable
+SHA-256 was `bfeef1c8fc3ccf38ca79b7264ea49dfdc8c400750208bbf74065ea93f936ec1c`.
+[Picker implementation](../../apps/web_app/web/source-copy.js) · [Browser controller regression](../../apps/web_app/tests/source-copy-ui.test.js)
+
 ### Saving a reviewed export with its current context
 
 At `d1910c48`, collection checks the saved job, qualifications, profile

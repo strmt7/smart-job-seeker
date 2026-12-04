@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "8295c586ae9430f71d6549f67a7274c4ecf7bb3b",
+    "code_checkpoint": "bbbb441e892591b19d7225c5dd5343d2aaccdb9f",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,15 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "8295c586ae9430f71d6549f67a7274c4ecf7bb3b",
+    "rust_checkpoint": "bbbb441e892591b19d7225c5dd5343d2aaccdb9f",
     "linux_workspace": {"passed": 1576, "failed": 0, "ignored": 332, "sections": 43},
-    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "cd42c66fedf05139b650d03f58343383e287f4fb"},
+    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "bbbb441e892591b19d7225c5dd5343d2aaccdb9f"},
     "linux_python_tools": {"passed": 180, "failed": 0, "skipped": 20, "python": "3.13.18", "source": "4a3b187d71a6813b675e2abfa4043f90d2c1220b"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "cd42c66fedf05139b650d03f58343383e287f4fb", "passed": 358, "failed": 0,
+      "source": "bbbb441e892591b19d7225c5dd5343d2aaccdb9f", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "b7828e0464136b3b2433f36fbc10f6a80bef01071f9b177e167055e8ef23ae7c"
+      "executable_sha256": "bfeef1c8fc3ccf38ca79b7264ea49dfdc8c400750208bbf74065ea93f936ec1c"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -502,6 +502,19 @@
         "source_sha256": "4344704d240c71d4705b4d4b9e4f1fd952308777d84b609982a6c1878c747484",
         "method_sha256": "3ebe3a903e0045ce217aa4353a7bf2f343cfc9382828ef653df5241a3e7a4a48"},
       "evidence": "docs/g1/BOARD_SALARY_2026-12-02.md#recovering-a-selected-posting-check--4-december-2026"
+    },
+    "offline_rehearsal_pdf_picker": {
+      "source": "bbbb441e892591b19d7225c5dd5343d2aaccdb9f", "fictional_library_pdfs": 5003,
+      "opening_baseline_options": 201, "opening_candidate_options": 51, "local_browser_widths_px": [1280, 412],
+      "deferred_closed_library_scan": true, "retained_linked_check": true,
+      "exact_documents_and_roles_in_request": true, "recorded_task_responses": true,
+      "closed_listeners": 4, "external_requests": 0,
+      "layout_sha256": "3fa978c6228f28125aa39cea1a2598ceeaf859479e6b946b7bb4f09f20fdf15c",
+      "source_structure": {"first_party_files": 928, "lines": 284869, "functions": 13182,
+        "server_addresses": 245, "explicit_browser_calls": 305,
+        "source_sha256": "b64bba86fa8de14d82f24d0a649b36dc3878d0ff84ecac1c0583a908281fb86d",
+        "method_sha256": "994704d2b6ac0dd927a56a1c36a7fdacf1b88b85f0787e0839254fdc6df0a1e6"},
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-candidate-pdfs-for-offline-rehearsal"
     },
     "listing_evidence_http_owner": {
       "source": "8295c586ae9430f71d6549f67a7274c4ecf7bb3b", "registered_paths_moved": 8,
