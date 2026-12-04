@@ -40,19 +40,26 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `4fc48f9b` covers 293,510 physical lines across
-937 first-party source, test and configuration files. It maps 13,739
+The December source map for `f64641fe` covers 293,777 physical lines across
+938 first-party source, test and configuration files. It maps 13,769
 function and callback spans. The route inventory includes 245 server
-addresses and 288 explicit browser calls. Eight inspection and navigation
+addresses and 286 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
-one request function. The current contextual pass traced 38 indirect
-requests and the three fixed snapshot POST variants. Together they map
-to 33 distinct route and method pairs. The recorded manual
+one request function. The current contextual pass traced 41 indirect
+requests and three fixed snapshot POST variants. Together they map
+to 35 distinct route and method pairs. The recorded manual
 reviews cover 45 whole files at an earlier revision and eight archive,
 installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+
+At `f64641fe`, control advice recovers from the existing owner and keeps
+its receipt through incomplete and foreign-session replies. Twelve
+compiled browser trials passed, including status-only collection of
+a restored receipt. The JavaScript suite passed 297 tests and the
+compiled app passed 358 layout and zoom checks.
+[Control advice recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-control-advice-without-a-second-ranking)
 
 At `4fc48f9b`, interactive link ranking saves its task and session before
 the start request. Twelve compiled browser trials recovered or retried
@@ -1897,18 +1904,15 @@ child's exit before completing shutdown.
    the manual-review reason visible. Check the restored panel with keyboard
    and screen-reader focus in the installed app.
    [Link ranking trials](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-link-suggestions-for-the-reviewed-page)
-   Next, fix the control-advice receipt. Three controlled trials on
-   `4fc48f9b` confirmed the existing pending route recovers an interrupted
-   acknowledgement, a malformed completion can start a second ranking,
-   and a response from another review can currently mark a control.
-   Preserve the working pending lookup. Then interrupt status, return
-   incomplete controls and indices, and return a valid result for a
-   different review. Keep
-   the saved task until it produces a valid terminal reply. Test that
-   reopening the control panel restores that task before considering
-   another start. Retain the rank task reference used by an existing
-   focused review. During the CPU checks, supply fictional advice and
-   verify zero control clicks, form writes and inference calls.
+   Control advice now passes interrupted and empty admission, malformed
+   and foreign status, restored receipts and unconfirmed pending-owner
+   replies at both widths. Repeat the cases on the installed Windows
+   app and verify that retries keep the task ID. Check that keyboard
+   users can reach the controls after a matching result. Reopen the
+   same review while a focused check owns the ranking and confirm that
+   it keeps the original rank and control index. Check manual-review
+   guidance after the live page replaces or disables a control.
+   [Control advice trials](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-control-advice-without-a-second-ranking)
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

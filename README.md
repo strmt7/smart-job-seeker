@@ -88,6 +88,12 @@ Recovered suggestions describe the earlier snapshot. Inspect the current
 page and review each destination before opening it.
 [Link suggestion recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-link-suggestions-for-the-reviewed-page)
 
+In **Navigation and overlays**, use **Retry control advice status** when
+an incomplete reply leaves the existing check pending. Resume the same
+review after a reload and reopen the panel to collect it. The app only
+shows control suggestions for the current review.
+[Control advice recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-control-advice-without-a-second-ranking)
+
 If the reply to a CV, cover-letter or template redraft start is interrupted,
 the app checks the exact request for that role. A retained request can also
 be reopened when you reload the workspace.

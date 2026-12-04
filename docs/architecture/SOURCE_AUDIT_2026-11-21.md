@@ -188,23 +188,22 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `4fc48f9b` covers 937 first-party files, 293,510
-physical lines and 13,739 function and callback ranges. The parser reports
+The structural map at `f64641fe` covers 938 first-party files, 293,777
+physical lines and 13,769 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
-server addresses, 217 browser route-method pairs, 288 explicit browser
-calls and 37 indirect or unknown sites. Link ranking now uses one status
-call in a shared collector. The reviewed-link open request moved with its
-row control and retains the same session, destination, reviewed label and
-manual confirmation arguments. The other 36 indirect source lines match
-the prior reviewed checkpoint. The 38 expanded indirect requests and
-three fixed snapshot variants map to 33 distinct route-method pairs.
-The structural map locates remaining semantic review work.
+server addresses, 216 explicit browser route-method pairs and 286 explicit
+calls. It flags 40 indirect or unknown sites. The 37 previously reviewed
+source lines match. Three added calls POST to the control or focused
+review owner through a shared helper. The contextual review expanded
+41 indirect requests, classified one literal and confirmed three fixed
+snapshot POST variants across 35 distinct route-method pairs. The
+structural map locates remaining semantic review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `073cbcad64e98cbf8e7a5b590b970e293b0a9ed945a82f24ed5022f2006b9e69` |
-| HTTP method ledger | `30f1bccf108a9271b1017853caa75f02989d541ded4a3e7f324e80f0a0e95f95` |
-| Contextual request trace | `f1d4b0b3dbb5afe4eabecf7f7c312337d12fd2dd58d246f5d374624ad0e7f255` |
+| Structural map | `32384c85b985614c874264aa9c17d0ff062a1a1abc40adfa78559bdd11004221` |
+| HTTP method ledger | `b4c52f26b43ef1a848f50fbfff992a594467d3ed00c2c23e2a0e24d063607393` |
+| Contextual request trace | `cee598a4e5faa34cf7794695bf7493e41e29aa553b4087d945f6ebcc54d4834d` |
 
 ### Native form geometry, readback and frame contracts
 
@@ -2561,6 +2560,15 @@ status replies leave the receipt available for retry. Live suggestions
 mark a displayed row only when its destination and label both match.
 Startup recovery displays the earlier snapshot as reference text.
 [Link ranking worker](../../apps/web_app/src/link_rank.rs) · [Link ranking recovery](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-link-suggestions-for-the-reviewed-page)
+
+Control advice first checks the pending ranking or the ranking that started
+an existing focused review. Uncertain admission rechecks that owner once.
+The collector keeps its task and session through malformed status and
+requires a matching session, an inventory response and valid indices
+before rendering actions. Locating and inspecting a control keep using
+the exact ranking and index. Recovered advice from another review can be
+retired without rendering its controls in the current review.
+[Control advice recovery trials](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-control-advice-without-a-second-ranking)
 
 The structural map includes 276,561 physical lines, 12,677 spans and 909
 first-party files. Its SHA-256 was

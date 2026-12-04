@@ -5021,3 +5021,53 @@ native scores.
 | Compiled layout matrix | `e55ef463fe782e274a8a7b558a7347463bab72fb4dc3ebaf71f508b727dd2a78` |
 | Answer admission regression | `21486f1853b16b07e64a44993c2ef2550d75252dee5180487b20dd928d30fd18` |
 | Frozen intake preflight | `a36cf1dcee5a164a80e8d51d725df6b0afa4539b544457fdf76f09d891cf0264` |
+
+## Recovering control advice without a second ranking
+
+4 December 2026 · R04
+
+The control advice collector checks the original task and session,
+validates the inventory and verifies that each nominated index is
+present and enabled before showing control actions. After interrupted
+admission, it finds the task through the existing pending route. An
+incomplete or unrelated response keeps the receipt and offers **Retry
+control advice status**. It also reuses a ranking from an active
+focused review.
+[Source checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f64641fe18cd287d294f19a53b20f2b2eb9e9fca) · [W3C disclosure pattern](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/)
+
+Three desktop trials on the earlier executable confirmed that an
+interrupted start recovered on a second click, an incomplete completion
+could cause another start and a result from another session could
+expose controls. Twelve updated trials across 1,280 and 412 pixels
+covered interrupted and empty start replies, incomplete and foreign
+status, a supplied restored receipt, and an unconfirmed owner. At
+each width, the interrupted and empty starts recovered with one start
+each. The malformed and foreign status cases kept the receipt and
+exposed control actions only after a matching result. A restored
+receipt used status alone. An unconfirmed owner started no task.
+Twelve trial listeners closed. The trials made zero control actions,
+external requests and inference calls.
+
+The executable passed all 358 layout and zoom checks, plus the 12
+earlier link-ranking browser trials and five real link HTTP checks.
+Linux passed 297 JavaScript tests and 30 focused CRLF-source checks.
+The control advice change touched the browser and its tests.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `df6c8a1445dac59f5d7dbb0fde1ce403ca9b4dd64975530e4cd7237c52513717` |
+| Earlier browser trials | `6cb1f973250a5583a6c87910230c3d9112c9d5a52a0e022e6358f5699fd11099` |
+| Candidate browser trials | `e20f622f8aa400d3173291c318aa4c03e36d0649342cd27a3436606920188f0f` |
+| Link ranking regression | `239cc90142b7f621293d0771c53112b3086e99a086b29f0af6d94ff3f0a4517f` |
+| JavaScript suite | `8681d94845b8ac4645327f64b0008ddca8f9c53b8a5b5d9af637889f8cebea66` |
+| CRLF-source tests | `1ce4ad6fe2f6b89c5064db8aff939098b7661a060bd86427b030af39efd21657` |
+| Compiled layout and zoom | `e6f570259d5576450e69467831442f1786341ae4faf3fc48f23702e4cc0cae3a` |
+
+## Hosted coverage for answer admission
+
+4 December 2026 · `711d6947`
+
+The completed Windows coverage job ran 1,724 workspace tests with zero
+failures and 468 ignored. GitHub retained the 958,564-byte report archive.
+The archive's aggregate coverage percentage remains unverified.
+[Hosted Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47446141758/job/145435967247)
