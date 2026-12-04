@@ -28,18 +28,44 @@ const context = {
   document:{createDocumentFragment:node,querySelector(selector){if(selector==='#profile-form')return form;if(!nodes.has(selector))nodes.set(selector,node());return nodes.get(selector);}},
 };
 vm.createContext(context);
+vm.runInContext(source.slice(source.indexOf('function jobNeedsAvailabilityReview('), source.indexOf('function reconcileJobSelection(')), context);
 vm.runInContext(source.split('\n').find(value => value.startsWith('function setTemplateOptions(')),context);
 const templatesStart = source.indexOf('function currentDocumentTemplates(');
 vm.runInContext(source.slice(templatesStart,source.indexOf('function renderDocuments(',templatesStart)),context);
 vm.runInContext(source.slice(start, end),context);
 const data = marker => ({jobs:[],facts:[],reviews:[],documents:[],profile:{},sealing:marker});
+const staged = (id, state = 'shortlisted', rest = {}) => ({ job: { id, state }, ...rest });
+const reviewRows = [
+  staged('known-prepared', 'prepared'),
+  staged('archived', 'shortlisted', { archived: true }),
+  staged('closed', 'shortlisted', { jobicy_status: { status: 'closed' } }),
+  staged('unknown', 'shortlisted', { jobicy_status: { status: 'unknown' } }),
+  staged('discovered', 'discovered'),
+  staged('known-shortlist'),
+];
+assert.deepEqual(Array.from(context.selectedReviewJobIds(
+  new Set(['known-shortlist', 'archived', 'closed', 'unknown', 'known-prepared', 'discovered', 'missing']),
+  reviewRows,
+)), ['known-prepared', 'known-shortlist']);
+function* prefixOnly() {
+  yield reviewRows[0];
+  yield reviewRows.at(-1);
+  throw new Error('Unexpected scan after all selected reviews were found');
+}
+assert.deepEqual(Array.from(context.selectedReviewJobIds(
+  new Set(['known-shortlist', 'known-prepared']), prefixOnly(),
+)), ['known-prepared', 'known-shortlist']);
+assert.deepEqual(Array.from(context.selectedReviewJobIds(new Set(), prefixOnly())), []);
 (async()=>{
+  context.reviewSelectedJobs = new Set(['archived', 'known-shortlist', 'missing', 'known-prepared']);
   const first=context.refresh(),second=context.refresh();
   assert.deepEqual([...context.rankedRefreshPending],[1,2]);
-  deferred[1].resolve(data('newer'));
+  deferred[1].resolve({...data('newer'), jobs: reviewRows});
   await second;
+  assert.deepEqual([...context.reviewSelectedJobs], ['known-shortlist', 'known-prepared']);
   deferred[0].resolve(data('older'));
   await first;
+  assert.deepEqual([...context.reviewSelectedJobs], ['known-shortlist', 'known-prepared']);
   assert.equal(context.rankedRefreshPending.size,0);
   assert.equal(context.state.sealing,'newer');
   assert.equal(context.stateRefreshApplied,2);

@@ -65,6 +65,32 @@ function saveJobSelection(storage, selection) {
 function jobNeedsAvailabilityReview(row) { const status = row?.jobicy_status?.status; return status === 'closed' || status === 'unknown'; }
 function activeWorkspaceJob(row) { return row?.archived !== true && !jobNeedsAvailabilityReview(row); }
 
+/** Returns whether a saved job can enter application preparation. */
+function canSelectJobForReview(row) {
+  const stage = row?.job?.state;
+  return (stage === 'shortlisted' || stage === 'prepared') && activeWorkspaceJob(row);
+}
+
+/**
+ * Resolve selected review jobs in the order of the complete workspace rows.
+ * @param {Set<string>} selection Current review selection.
+ * @param {object[]} rows Complete workspace snapshot, including archived jobs.
+ * @returns {string[]} Selected IDs that can still enter preparation.
+ */
+function selectedReviewJobIds(selection, rows) {
+  const ids = [];
+  if (!selection.size) return ids;
+  const remaining = new Set(selection);
+  for (const row of rows) {
+    const id = row?.job?.id;
+    if (!remaining.has(id) || !canSelectJobForReview(row)) continue;
+    ids.push(id);
+    remaining.delete(id);
+    if (!remaining.size) break;
+  }
+  return ids;
+}
+
 /**
  * Removes selections absent from the authoritative list of active discovered jobs.
  * @param {Set<string>} selection Selection to update in place, preserving its order.
@@ -2774,7 +2800,7 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
    label.append(checkbox, document.createTextNode(' Select job'));
    details.append(label);
  }
- if(activeWorkspaceJob(row)&&['shortlisted','prepared'].includes(job.state)){const label=element('label','','job-review-select'),checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=reviewSelectedJobs.has(job.id);checkbox.setAttribute('aria-label',`Select ${job.title} at ${job.employer} for review`);checkbox.addEventListener('change',()=>{if(checkbox.checked){if(reviewSelectedJobs.size>=20){checkbox.checked=false;notify('Select at most 20 jobs for one queue');return;}reviewSelectedJobs.add(job.id);}else reviewSelectedJobs.delete(job.id);updateReviewSelection();});label.append(checkbox,document.createTextNode(' Select for review'));details.append(label);}
+ if(canSelectJobForReview(row)){const label=element('label','','job-review-select'),checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=reviewSelectedJobs.has(job.id);checkbox.setAttribute('aria-label',`Select ${job.title} at ${job.employer} for review`);checkbox.addEventListener('change',()=>{if(checkbox.checked){if(reviewSelectedJobs.size>=20){checkbox.checked=false;notify('Select at most 20 jobs for one queue');return;}reviewSelectedJobs.add(job.id);}else reviewSelectedJobs.delete(job.id);updateReviewSelection();});label.append(checkbox,document.createTextNode(' Select for review'));details.append(label);}
  const title=element('h3'),selectJob=element('button',job.title,'job-title');selectJob.type='button';selectJob.setAttribute('aria-label',`Show details for ${job.title} at ${job.employer}`);selectJob.setAttribute('aria-pressed',String(job.id===activeJobId));selectJob.addEventListener('click',()=>openJobDetails(job.id));title.append(selectJob);details.append(title,element('p',job.employer),element('p',job.location ? job.location.split('\n').join(' · ') : 'Location not stated'),element('p',remoteStatusText(row.remote_status),'footnote'),element('p',jobicyStatusText(row)||listingObservationText(row.observation,observationElapsed),jobNeedsAvailabilityReview(row)||currentListingObservation(row.observation,observationElapsed).status==='old'?'review-label':'footnote'));if(jobObservationNeedsReview(row.observation,observationElapsed)){const refreshBoard=refreshSourceBoard(job,row.source_board);if(refreshBoard)details.append(refreshBoard);}for(const reason of row.excluded_reasons || [])details.append(element('p',`Outside search criteria: ${reason}`,'review-label'));for(const reason of row.unknown_constraints || [])details.append(element('p',`Search criterion needs review: ${reason}`,'review-label'));
  const compactCount=details.childNodes.length;const more=document.createElement('details');more.className='job-more';more.dataset.jobId=job.id;more.open=expandedRecords.has(job.id) || pendingApplicationCheck()?.job===job.id || applicationChecks.has(job.id) || duplicateBatch?.job===job.id;if(job.canonical_url){const a=element('a',job.source==='jobicy'?'View Jobicy listing':'View original job');a.href=job.canonical_url;a.target='_blank';a.rel='noopener noreferrer';details.append(a,savedListingReinspection(job));if(window.WaypointSourceCopies)details.append(window.WaypointSourceCopies.create(job,{api,element,disclosure:more,onFinished:refresh,documents:()=>state.documents,renderEvidence:showAnswerEvidence}));}
  const sourceRoute=sourceApplicationLink(row,job);if(sourceRoute)details.append(sourceRoute);
@@ -3959,9 +3985,7 @@ async function refresh() {
   renderProfileSummary(state.profile || {});
   reconcileJobSelection(selectedJobs, state.jobs);
   selectionReconciled = true;
-  const reviewEligible = new Set(state.jobs
-    .filter(row => activeWorkspaceJob(row) && ['shortlisted', 'prepared'].includes(row.job.state))
-    .map(row => row.job.id));
+  const reviewEligible = new Set(selectedReviewJobIds(reviewSelectedJobs, state.jobs));
   for (const id of reviewSelectedJobs) {
     if (!reviewEligible.has(id)) reviewSelectedJobs.delete(id);
   }
@@ -5467,7 +5491,16 @@ function renderReviewQueue(recheck = false) {
 }
 document.querySelector('#select-visible-review').addEventListener('click',()=>{let omitted=0;for(const box of document.querySelectorAll('#jobs .job-review-select input')){if(box.checked)continue;if(reviewSelectedJobs.size>=20){omitted++;continue;}box.checked=true;box.dispatchEvent(new Event('change'));}if(omitted)notify(`Selected up to 20 jobs; ${omitted} visible ${omitted===1?"job was":"jobs were"} not selected.`);});
 document.querySelector('#clear-review-selection').addEventListener('click',()=>{reviewSelectedJobs.clear();renderJobs();});
-document.querySelector('#queue-reviews').addEventListener('click',()=>{if(reviewQueue.length||reviewQueueBusy||!reviewSelectedJobs.size||reviewSelectedJobs.size>20)return;reviewQueue=state.jobs.filter(row=>activeWorkspaceJob(row)&&reviewSelectedJobs.has(row.job.id)&&['shortlisted','prepared'].includes(row.job.state)).map(row=>row.job.id);reviewSelectedJobs.clear();saveReviewQueue();renderJobs();renderReviewQueue();setWorkspaceView('applications');document.querySelector('#review-queue').scrollIntoView({behavior:'smooth',block:'start'});});
+document.querySelector('#queue-reviews').addEventListener('click', () => {
+  if (reviewQueue.length || reviewQueueBusy || !reviewSelectedJobs.size || reviewSelectedJobs.size > 20) return;
+  reviewQueue = selectedReviewJobIds(reviewSelectedJobs, state.jobs);
+  reviewSelectedJobs.clear();
+  saveReviewQueue();
+  renderJobs();
+  renderReviewQueue();
+  setWorkspaceView('applications');
+  document.querySelector('#review-queue').scrollIntoView({behavior: 'smooth', block: 'start'});
+});
 let formInspectionFollowing=false;
 function pendingFormInspection() {
   try {
