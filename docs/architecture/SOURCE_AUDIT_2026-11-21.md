@@ -1687,6 +1687,15 @@ review acknowledgements and read attachment IDs in library order. The
 paired compiled fixture verified both UI widths and the saved MIME body.
 [Picker and composer source](../../apps/web_app/web/app.js) · [Compiled paging and selection](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#finding-attachments-in-a-large-pdf-library)
 
+At `a981ca30`, active form review reads the same tolerant library projection
+inside its session snapshot. The browser verifies the originating task before
+using the count or mounting the document picker. The renderer projects the
+same PDF metadata to each field, retaining its exact selected ID while replacing
+only the available options. Scoped review requests stay bound to the selected
+file. The paired native route and compiled browser checks cover context and
+attachment selection separately.
+[Form context owner](../../apps/web_app/src/form_review_context.rs) · [Compiled form picker](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-form-review-and-finding-a-saved-pdf)
+
 At `7de7b105`, the selected-document reader checks one ID and validates
 the saved filename before loading bytes for format-restricted operations.
 The form attachment handler uses the returned name for its managed copy

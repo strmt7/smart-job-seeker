@@ -490,6 +490,38 @@ listeners closed across three loopback runs. The candidate binary SHA-256
 was `4fc15882d329316f43b1bf65f790ce6c2ac64f93b935d18aec2f94a05a4569b5`.
 [Source change](https://github.com/strmt7/smart-job-seeker/commit/7de7b1054aaa2444345437bb3c36b31a11a25313) · [Scoped reader](../../apps/web_app/src/document_read_routes.rs) · [SQLite query planner](https://www.sqlite.org/queryplanner.html)
 
+The Windows route fixture at `26e82416` opened the staging route with one
+unreadable saved filename. Missing and unsupported IDs left the fictional
+file input empty. The reviewed PDF produced one attachment. The browser
+verified the staged filename, and the fixture reopened the attempt and
+checked its exact document ID, filename, PDF bytes and manifest digest.
+The test ran from the compiled Windows test target. Repeat through the
+installed app with the final review-context renderer.
+[Windows route check](https://github.com/strmt7/smart-job-seeker/actions/runs/47284956481/job/144879287593)
+
+### Reopening form review and finding a saved PDF
+
+At `a981ca30`, the current form review reads available PDF metadata and
+the unreadable library count in the same workspace snapshot. The existing
+role, session, navigation task and profile checks still apply. The browser
+shows the unreadable count beside file controls. Each field has its own
+search and pages, and its selected PDF, expected website filename and
+review remain bound to that field while the available options change.
+
+The compiled Linux form-route test previously failed when an unrelated
+DOCX filename could not be decoded. It now reopens the same role, profile
+and navigation task with the known gap and the readable PDF. Repairing the
+filename returns the original response. A separate Chromium fixture used
+compiled assets with recorded fictional inspection and attachment responses.
+With 5,003 saved PDFs and two file fields, the baseline mounted 5,004
+options per field including the prompt. The candidate mounted 51 per
+field, retained the earlier PDF while the user searched, and sent one
+request with the exact selected ID, adjusted filename and acknowledged
+review. Both 1,280 and 412 pixels passed. Four app listeners closed and
+Chromium made zero external requests. The optimized executable SHA-256
+was `d6ac01cee00e95683c86566c5e265bd5fcee5b2f80c5e14055fff65a12f66a63`.
+[Form context](../../apps/web_app/src/form_review_context.rs) · [Picker regression](../../apps/web_app/tests/attachment-name-ui.test.js) · [Select value](https://developer.mozilla.org/en-US/docs/Web/API/HTMLSelectElement/value) · [WCAG form labels](https://www.w3.org/WAI/WCAG22/Understanding/labels-or-instructions.html)
+
 ### Checking converted PDFs with installed tools
 
 At `862bcb2a`, the installed-package check recovers conversion by its task

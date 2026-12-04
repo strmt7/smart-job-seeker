@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "a7374cc16be37233f5029f05180373fab816e701",
+    "code_checkpoint": "a981ca30e3fd439fcd9c797cdbb8191c0c56aa46",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,15 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "a7374cc16be37233f5029f05180373fab816e701",
+    "rust_checkpoint": "a981ca30e3fd439fcd9c797cdbb8191c0c56aa46",
     "linux_workspace": {"passed": 1572, "failed": 0, "ignored": 332, "sections": 43},
-    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 226, "source": "a7374cc16be37233f5029f05180373fab816e701"},
+    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "a981ca30e3fd439fcd9c797cdbb8191c0c56aa46"},
     "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "python": "3.13.18", "source": "a7374cc16be37233f5029f05180373fab816e701"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "a7374cc16be37233f5029f05180373fab816e701", "passed": 358, "failed": 0,
+      "source": "a981ca30e3fd439fcd9c797cdbb8191c0c56aa46", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "7c03405e1453781096c4123346c605809f81b1cd75f17ef87c3e5295c3163a1f"
+      "executable_sha256": "d6ac01cee00e95683c86566c5e265bd5fcee5b2f80c5e14055fff65a12f66a63"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -377,6 +377,30 @@
         "source_sha256": "59d02d7cddd149c68909ad7e4c58e2149abf9cf174f64cf34d85251d2af89691",
         "method_sha256": "19d38c1d144e08185430f7deae2038bdf08d73c46ddc311fd8cdee583825f246"},
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-selected-files-in-job-specific-document-tools"
+    },
+    "windows_reviewed_form_attachment": {
+      "source": "26e8241604cf9c42d156ea37d585f292534f69b7",
+      "run": 47284956481, "build_job": 144879287593, "step": "success", "tests_passed": 1,
+      "unreadable_library_rows": 1, "missing_and_unsupported_documents_refused": true,
+      "exact_staged_and_archived_pdf_verified": true, "archived_manifest_verified": true,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-selected-files-in-job-specific-document-tools"
+    },
+    "form_pdf_picker_reopen": {
+      "source": "a981ca30e3fd439fcd9c797cdbb8191c0c56aa46",
+      "native_route_regression": {"baseline_unreadable_metadata_error": true,
+        "same_saved_role_profile_task_and_pdf": true, "unreadable_count": 1,
+        "original_payload_after_repair": true},
+      "compiled_browser": {"recorded_inspection_and_attachment_outcomes": true, "widths_px": [1280, 412],
+        "library_documents": 5003, "file_fields": 2, "baseline_options_per_field": 5004,
+        "candidate_options_per_field": 51, "picked_id_filename_and_review_verified": true,
+        "closed_listeners": 4, "external_requests": 0},
+      "compiled_app_js_sha256": "260ba30d9aead5cafbedace1826544641e3b5d329b8ca41c80509040c7b06093",
+      "layout_sha256": "137a27be8fc9cc72a856b74a9efac65a81a278d3bda9e96d40bbaad9361e6b3b",
+      "source_structure": {"first_party_files": 925, "lines": 283093, "functions": 13096,
+        "server_addresses": 244, "explicit_browser_calls": 305,
+        "source_sha256": "67b15b77896fc3bb6bc73367b7aa44648802f3a8ba9fecab1a57b2a0965c9554",
+        "method_sha256": "923d57e37acf69e145cb826adadc1dfc83a932b673a121f8164855612e796d03"},
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-form-review-and-finding-a-saved-pdf"
     },
     "conversion_receipt_history": {
       "source": "f39e99395c353c4b49718f2e5ec766715440a08a", "recent_receipt_limit": 8,

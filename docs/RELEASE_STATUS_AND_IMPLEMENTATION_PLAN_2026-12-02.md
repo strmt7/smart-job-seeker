@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `a7374cc1`. The
+`acc24cee`. The CPU application checkpoint extends through `a981ca30`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a7374cc16be37233f5029f05180373fab816e701) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a981ca30e3fd439fcd9c797cdbb8191c0c56aa46) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `a7374cc1` covers 282,949 physical lines across
-925 first-party source, test and configuration files. It maps 13,084
+The December source map for `a981ca30` covers 283,093 physical lines across
+925 first-party source, test and configuration files. It maps 13,096
 function and callback spans. The route inventory includes 244 server
 addresses and 305 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -34,14 +34,14 @@ a workflow test below.
 
 The latest CPU checkpoint passed 1,572 Rust workspace tests and all 358
 compiled layout and zoom checks. The app exited cleanly and all three
-keyboard dividers passed. The JavaScript suite passed 226 cases and the
+keyboard dividers passed. The JavaScript suite passed 227 cases and the
 Python 3.13 tools passed 175. The current local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
 the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
-project documents and 1,877 internal links. The historical review now points
+project documents and 1,883 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
@@ -528,9 +528,10 @@ packet and the number of incorrect ready states are meaningful comparisons.
     attempt. Verify that the selected file ID, captured name, staged bytes
     and archived filename match. Exercise both a missing source and an
     unsupported format before the staging operation. The Windows fixture
-    at `26e82416` now checks both refusals, one staged result and its exact
-    archived metadata and bytes. The hosted run is in progress.
-    [Indexed file reads and platform stops](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-selected-files-in-job-specific-document-tools) · [Windows fixture run](https://github.com/strmt7/smart-job-seeker/actions/runs/47284956481)
+    at `26e82416` passed both refusals, one staged result and its exact
+    archived metadata and bytes. Repeat through the final installed review
+    context after opening a degraded library.
+    [Indexed file reads and platform stops](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-selected-files-in-job-specific-document-tools) · [Windows fixture job](https://github.com/strmt7/smart-job-seeker/actions/runs/47284956481/job/144879287593)
 12. Reopen email preparation with one unreadable document in the library.
     Keep the available PDF selectable and the unreadable count visible.
     Save an unsent local draft, parse its sole recipient and exact attachment
@@ -547,6 +548,16 @@ packet and the number of incorrect ready states are meaningful comparisons.
     The compiled Linux app passed at both widths with 50 available PDF rows
     mounted on opening. Repeat against the final Windows installed build.
     [Large attachment picker evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#finding-attachments-in-a-large-pdf-library)
+14. Reopen form review with an unreadable document elsewhere in the library.
+    Confirm that the same inspection or navigation task uses only the saved
+    role, profile and readable PDFs. With two file fields, search and page
+    in one field while leaving the other alone. Keep the chosen filename and
+    its reviewed findings visible. Verify the outgoing attachment request
+    contains the chosen file ID and exact name expected at the destination.
+    The native Linux context check and the compiled browser fixture passed.
+    Verify context, staging and archive reopening together on the final
+    installed app.
+    [Form PDF context and controls](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-form-review-and-finding-a-saved-pdf)
 
 [Native document journey](../tools/qualify_document_journey.py) · [Email verifier](../tools/qualification_email.py) · [Experience storage](../crates/waypoint_workspace/src/form_experience.rs) · [Compiled recovery qualification](../tools/qualify_workspace_backup.py)
 
