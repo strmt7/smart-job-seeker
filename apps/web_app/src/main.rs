@@ -6848,7 +6848,12 @@ fn run(headless: bool) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn save_uncollected_draft(ws: &Workspace) -> Result<bool, String> {
+/// Stores one finished draft and acknowledges its exact task after the write.
+/// Returns false when all retained results have already been saved.
+///
+/// # Errors
+/// Returns a draft state, serialization or workspace write error.
+fn save_completed_draft(ws: &Workspace) -> Result<bool, String> {
     let Some((id, result)) = draft_task::completed_for_save()? else {
         return Ok(false);
     };
@@ -7020,7 +7025,7 @@ fn serve_open_workspace(
         }
         if Instant::now() >= next_draft_save {
             next_draft_save = Instant::now()
-                + match save_uncollected_draft(&ws) {
+                + match save_completed_draft(&ws) {
                     Ok(_) => Duration::from_secs(1),
                     Err(error) => {
                         eprintln!("Completed draft could not be saved securely: {error}");
@@ -8855,12 +8860,11 @@ mod tests {
             &digest,
             json!({"kind":"cv","paragraphs":[]}),
         );
-        assert!(save_uncollected_draft(&ws).unwrap());
-        assert!(!save_uncollected_draft(&ws).unwrap());
-        assert_eq!(
-            draft_task::poll("uncollected", Some(&id), Some("cv")).unwrap()["status"],
-            "complete"
-        );
+        assert!(save_completed_draft(&ws).unwrap());
+        assert!(!save_completed_draft(&ws).unwrap());
+        let collected = draft_task::poll("uncollected", Some(&id), Some("cv")).unwrap();
+        assert_eq!(collected.result["status"], "complete");
+        assert!(collected.saved);
         drop(ws);
         let mut ws = Workspace::open_encrypted(dir.path()).unwrap();
         assert!(ws.generated_draft("uncollected", &id).unwrap().is_some());
@@ -8898,8 +8902,8 @@ mod tests {
             })
             .unwrap();
         drop(competing);
-        assert!(save_uncollected_draft(&ws).unwrap());
-        assert!(!save_uncollected_draft(&ws).unwrap());
+        assert!(save_completed_draft(&ws).unwrap());
+        assert!(!save_completed_draft(&ws).unwrap());
         assert_eq!(
             request(
                 &mut ws,

@@ -707,16 +707,25 @@ pub(crate) fn set_uncollected_fixture(id: &str, job: &str, digest: &str, draft: 
         saved: false,
     });
 }
+
+pub(crate) struct PolledDraft {
+    /// Progress or the exact terminal result for this task.
+    pub result: Value,
+    /// The workspace already acknowledged storage of this exact result.
+    pub saved: bool,
+}
+
 /// Returns progress or collects the terminal result for `id`. When supplied,
 /// `expected_job` and `expected_kind` must match before the result is collected.
+/// A terminal result retains its durable-save confirmation when replayed.
 ///
 /// # Errors
 /// Returns an error if task state is unavailable or the requested scope does not match.
-pub fn poll(
+pub(crate) fn poll(
     id: &str,
     expected_job: Option<&waypoint_domain::JobIdentityId>,
     expected_kind: Option<&str>,
-) -> Result<Value, String> {
+) -> Result<PolledDraft, String> {
     let mut tasks = TASK.lock().map_err(|_| "Draft state unavailable")?;
     let Some(task) = tasks.as_mut().filter(|task| task.id == id) else {
         let mut completed = COMPLETED.lock().map_err(|_| "Draft state unavailable")?;
@@ -729,7 +738,10 @@ pub fn poll(
                         .is_none_or(|job| draft.result["job_id"].as_str() == Some(job.as_str()))
                     && expected_kind.is_none_or(|kind| draft.result["kind"].as_str() == Some(kind))
             })
-            .map(|draft| draft.result.clone())
+            .map(|draft| PolledDraft {
+                result: draft.result.clone(),
+                saved: draft.saved,
+            })
             .ok_or("Draft task not found".into());
     };
     if expected_job.is_some_and(|job| job.as_str() != task.job_id)
@@ -738,7 +750,10 @@ pub fn poll(
         return Err("Draft task not found".into());
     }
     let Some(result) = task.result.take() else {
-        return Ok(json!({"status":"running"}));
+        return Ok(PolledDraft {
+            result: json!({"status":"running"}),
+            saved: false,
+        });
     };
     let output = match result {
         Ok(draft) => {
@@ -748,14 +763,18 @@ pub fn poll(
             json!({"status":"failed","error":error,"job_id":task.job_id,"kind":task.kind})
         }
     };
+    let saved = task.saved;
     *COMPLETED.lock().map_err(|_| "Draft state unavailable")? = Some(CompletedDraft {
         id: id.to_owned(),
         result: output.clone(),
         collected_at: Instant::now(),
-        saved: task.saved,
+        saved,
     });
     *tasks = None;
-    Ok(output)
+    Ok(PolledDraft {
+        result: output,
+        saved,
+    })
 }
 
 /// Bind retained draft evidence to the same job, kind and context. The check
@@ -2329,14 +2348,20 @@ mod tests {
             Some(("fictional-draft".into(), "fictional-job".into()))
         );
         let first = poll("fictional-draft", None, None).unwrap();
-        assert_eq!(first["status"], "complete");
-        assert_eq!(poll("fictional-draft", None, None).unwrap(), first);
+        assert_eq!(first.result["status"], "complete");
+        assert!(!first.saved);
+        let replay = poll("fictional-draft", None, None).unwrap();
+        assert_eq!(replay.result, first.result);
+        assert!(!replay.saved);
         assert_eq!(
             completed_for_save().unwrap(),
-            Some(("fictional-draft".into(), first))
+            Some(("fictional-draft".into(), first.result.clone()))
         );
         mark_saved("fictional-draft").unwrap();
         assert!(completed_for_save().unwrap().is_none());
+        let saved = poll("fictional-draft", None, None).unwrap();
+        assert_eq!(saved.result, first.result);
+        assert!(saved.saved);
         assert!(poll("different", None, None).is_err());
         *COMPLETED.lock().unwrap() = Some(CompletedDraft {
             id: "expired".into(),

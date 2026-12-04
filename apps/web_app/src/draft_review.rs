@@ -180,22 +180,16 @@ fn stored(ws: &Workspace, job: &JobIdentityId, id: &str) -> Result<Option<Value>
     Ok(Some(value))
 }
 
-struct Resolved {
-    result: Value,
-    stored: bool,
-}
-
+/// Resolves the exact active, cached or stored draft with its save confirmation.
+/// A cold read requires the expected job, and a supplied kind applies to all paths.
 fn resolve(
     ws: &Workspace,
     id: &str,
     expected: Option<&JobIdentityId>,
     expected_kind: Option<&str>,
-) -> Result<Resolved, RequestError> {
+) -> Result<draft_task::PolledDraft, RequestError> {
     match draft_task::poll(id, expected, expected_kind) {
-        Ok(result) => Ok(Resolved {
-            result,
-            stored: false,
-        }),
+        Ok(draft) => Ok(draft),
         Err(error) if error == "Draft task not found" => {
             let job = expected.ok_or_else(|| error.clone())?;
             let result = stored(ws, job, id)?
@@ -203,9 +197,9 @@ fn resolve(
                     expected_kind.is_none_or(|kind| result["kind"].as_str() == Some(kind))
                 })
                 .ok_or(error)?;
-            Ok(Resolved {
+            Ok(draft_task::PolledDraft {
                 result,
-                stored: true,
+                saved: true,
             })
         }
         Err(error) => Err(error.into()),
@@ -262,12 +256,13 @@ pub(crate) fn status(ws: &Workspace, body: &Value) -> Result<Value, RequestError
             _ => Err("Unknown draft type"),
         })
         .transpose()?;
-    let Resolved { mut result, stored } = resolve(ws, id, expected.as_ref(), expected_kind)?;
+    let draft_task::PolledDraft { mut result, saved } =
+        resolve(ws, id, expected.as_ref(), expected_kind)?;
     if result["status"] == "complete" {
         let job = selected_job(&result["job_id"])?;
         let kind = result["kind"].as_str().ok_or("missing draft type")?;
         let (current, header) = review(ws, &job, kind, &result)?;
-        let saved = if stored {
+        let saved = if saved {
             true
         } else {
             let bytes = serde_json::to_vec(&result).map_err(|_| "Could not serialize draft")?;
