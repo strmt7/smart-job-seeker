@@ -54,7 +54,21 @@ def runtime_identity(admission):
 
 
 def verify_archive_intake(corpus_path, archive_root, root):
-    """Verify the archived entry bodies independently of URLs and ancestry labels."""
+    """Verify the opening-page bytes for each case in the corpus.
+
+    Args:
+        corpus_path: Frozen corpus JSON under the private root.
+        archive_root: Private directory containing each case's source-page archive.
+        root: Resolved private root shared by the corpus and archives.
+
+    Returns:
+        Corpus digest, counts by partition and exact opening-page reuse groups.
+
+    Raises:
+        ValueError: A case archive differs from the corpus or an opening-page
+            body is shared across partitions.
+        OSError: A required corpus or archive file cannot be read.
+    """
     archive_root = Path(archive_root)
     if archive_root.is_symlink() or archive_root.is_junction():
         raise ValueError('Use an ordinary private archive directory')
@@ -98,7 +112,18 @@ def verify_archive_intake(corpus_path, archive_root, root):
 
 
 def release_intake(summary, archives):
-    """Report declared held-out coverage before any model or workflow runs."""
+    """Check the held-out corpus composition against the release minima.
+
+    Args:
+        summary: Panel report containing the held-out cases and their provenance.
+        archives: Independently verified archive inventory for the same corpus.
+
+    Returns:
+        Planned coverage, remaining requirements and reused held-out openings.
+
+    Raises:
+        ValueError: The corpus identities differ or the case provenance is missing.
+    """
     if summary['partition'] != 'held_out' or archives['corpus_sha256'] != summary['corpus_sha256']:
         raise ValueError('Release intake requires verified archives for the exact held-out corpus')
     rows = summary['cases']
@@ -122,7 +147,15 @@ def release_intake(summary, archives):
 
 
 def form_outcome_gate(summary, intake):
-    """Apply the proposed R02 thresholds to the independently regraded receipts."""
+    """Apply the proposed R02 release thresholds to the regraded panel.
+
+    Args:
+        summary: Held-out outcomes with overall counts and counts by family.
+        intake: Verified held-out composition for the same corpus.
+
+    Returns:
+        Gate results, required final reviews and outstanding evidence.
+    """
     observed = summary['counts']
     eligible = observed['eligible_final_reviews']
     required = (9 * eligible + 9) // 10
@@ -160,6 +193,15 @@ def wilson_95(verified, total):
 
 
 def counts(rows):
+    """Calculate outcomes and their denominators for a set of cases.
+
+    Args:
+        rows: Planned case rows with an outcome and expected endpoint.
+
+    Returns:
+        Planned, collected and scored counts, error counts, and review rates.
+        Rates with an empty denominator have a null fraction.
+    """
     outcomes = Counter(row['outcome'] for row in rows)
     facts = Counter()
     for row in rows:
@@ -240,7 +282,18 @@ def comparison_counts(cases):
 
 
 def compare_panels(baseline, candidate):
-    """Compare two independently regraded panels over the same frozen inputs."""
+    """Pair independently regraded panels by frozen case ID.
+
+    Args:
+        baseline: Earlier panel report.
+        candidate: Separate panel report for the same partition and execution method.
+
+    Returns:
+        Both panel identities, overall and family comparisons, and case evidence.
+
+    Raises:
+        ValueError: Frozen inputs differ or the panels share collected evidence.
+    """
     identity = ('schema', 'corpus_id', 'corpus_sha256', 'partition', 'execution')
     if any(baseline.get(key) != candidate.get(key) for key in identity):
         raise ValueError('Paired panels require the same frozen partition and execution method')
@@ -420,6 +473,25 @@ def compiled_case_result(path, receipt, root, corpus, case):
 
 def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, partition, root,
                        expected_paths):
+    """Combine compiled receipts and bind their retained execution identities.
+
+    Args:
+        corpus: Validated schema 6 corpus with exact candidate inputs.
+        corpus_digest: Digest of the original frozen corpus file.
+        selected: Mapping from case IDs to frozen cases in the partition.
+        rows: Report rows indexed by case ID, updated with receipt outcomes.
+        receipt_paths: Finalized case receipts to regrade.
+        partition: Frozen partition reported by this run.
+        root: Resolved private evidence root.
+        expected_paths: Case ID expected for each receipt collected by directory.
+
+    Returns:
+        Panel report with the retained binary pair and any scored model identity.
+
+    Raises:
+        ValueError: Receipts repeat a case or use incompatible evidence or identities.
+        OSError: A required receipt or evidence file cannot be read.
+    """
     if corpus['schema'] != 6:
         raise ValueError('Compiled panels require exact saved candidate inputs')
     source = qualifier = candidate = runtime = binary = None
@@ -463,7 +535,24 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
 
 
 def panel_segment_evidence(directory, root, cases, partition, corpus_digest):
-    """Return receipt paths and allocated folders without receipts for the frozen selection."""
+    """Find finalized receipts and unfinished allocations in a compiled segment.
+
+    Args:
+        directory: Directory containing the saved segment manifest.
+        root: Resolved private evidence root.
+        cases: Frozen corpus cases indexed by case ID.
+        partition: Partition expected by the scorer.
+        corpus_digest: Expected digest of the frozen corpus file.
+
+    Returns:
+        Receipt paths mapped to case IDs, and unfinished case IDs mapped to
+        their paths relative to the private root.
+
+    Raises:
+        ValueError: The directory, manifest or allocation differs from the
+            expected frozen segment.
+        OSError: A required directory or file cannot be read.
+    """
     directory, planned = panel_segment_selection(directory, root, cases, partition, corpus_digest)
     receipts = {}
     unfinished = {}
@@ -482,6 +571,25 @@ def panel_segment_evidence(directory, root, cases, partition, corpus_digest):
 
 
 def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, receipt_directories=()):
+    """Account for every planned case and independently regrade its receipts.
+
+    Args:
+        corpus_path: Frozen whole-journey corpus under the private root.
+        receipt_paths: Explicit finalized case receipts.
+        partition: Frozen partition to report.
+        root: Private directory containing the corpus, receipts and evidence.
+        compiled: Whether the receipts came from the compiled Windows app.
+        receipt_directories: Compiled segment directories to collect in addition
+            to the explicit paths.
+
+    Returns:
+        Counts for the entire frozen partition, individual outcomes, and
+        retained model identity and effective runtime settings.
+
+    Raises:
+        ValueError: The corpus, evidence or reported identities disagree.
+        OSError: A required receipt or evidence file cannot be read.
+    """
     root = Path(root).resolve(strict=True)
     corpus, corpus_digest = read_corpus(private_file(corpus_path, root))
     cases, partitions = validate_corpus(corpus)
