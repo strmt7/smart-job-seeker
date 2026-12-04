@@ -698,14 +698,19 @@ def main():
         parser.error("Provide PowerShell, a Node executable, and playwright-core")
     target = REPO / "target"
     target.mkdir(exist_ok=True)
-    if args.run_panel is not None:
-        if not run_panel(args, package, node, playwright, model_directory):
-            parser.exit(1, "The panel contains unqualified outcomes. Regrade the retained receipts.\n")
-        return
-    root = Path(tempfile.mkdtemp(prefix="preparation-ui-", dir=target))
-    print(f"Preparation qualification: {root}", flush=True)
-    if not run_case(root, args, package, node, playwright, model_directory):
-        raise RuntimeError("The fictional journey did not meet its independent outcome checks")
+    try:
+        if args.run_panel is not None:
+            if not run_panel(args, package, node, playwright, model_directory):
+                parser.exit(1, "The panel contains unqualified outcomes. Regrade the retained receipts.\n")
+            return
+        root = Path(tempfile.mkdtemp(prefix="preparation-ui-", dir=target))
+        print(f"Preparation qualification: {root}", flush=True)
+        if not run_case(root, args, package, node, playwright, model_directory):
+            raise RuntimeError("The fictional journey did not meet its independent outcome checks")
+    except QualificationInterrupted as stop:
+        if stop.details['reason'] != 'operator_interrupt':
+            raise
+        parser.exit(130, "Qualification interrupted. Check the retained receipt for process teardown.\n")
 
 
 def run_case(root, args, package, node, playwright, model_directory, *, expected_binding=None):

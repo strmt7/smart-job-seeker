@@ -11,6 +11,7 @@ from ctypes import wintypes
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -33,11 +34,15 @@ def spawn(mode, folder):
 
 
 def fixture(mode, folder):
-    if mode == '--qualification':
+    if mode in ('--qualification', '--qualification-interrupt'):
         reserve = 6 * 1024**3
 
         def available():
-            return reserve - 1 if (folder / 'stop').is_file() else 2 * reserve
+            if not (folder / 'stop').is_file():
+                return 2 * reserve
+            if mode == '--qualification-interrupt':
+                signal.raise_signal(signal.SIGINT)
+            return reserve - 1
 
         with patch.object(qualify_rehearsal, 'available_physical_bytes', side_effect=available):
             try:
@@ -49,7 +54,7 @@ def fixture(mode, folder):
             except qualify_rehearsal.QualificationInterrupted as stopped:
                 (folder / 'interruption.json').write_text(json.dumps(stopped.result), encoding='utf-8')
                 return
-        raise RuntimeError('The recordable RAM interruption was not observed')
+        raise RuntimeError('The qualification interruption was not observed')
     if mode == '--leaf':
         time.sleep(30)
         return
@@ -80,7 +85,7 @@ def fixture(mode, folder):
 
 @unittest.skipUnless(os.name == 'nt', 'Windows job objects required')
 class NativeOwnedLifecycle(unittest.TestCase):
-    def exercise(self, abrupt, qualification=False):
+    def exercise(self, abrupt, interruption_reason=None):
         kernel = ctypes.WinDLL('kernel32', use_last_error=True)
         kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
         kernel.OpenProcess.restype = wintypes.HANDLE
@@ -93,7 +98,11 @@ class NativeOwnedLifecycle(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='sjs-owned-lifecycle-') as temp:
             folder = Path(temp)
             budget = admit_child_memory_bytes(256 * 1024**2)
-            controller = spawn('--qualification' if qualification else '--controller', folder)
+            mode = {
+                'host_ram_reserve': '--qualification', 'operator_interrupt': '--qualification-interrupt',
+                None: '--controller',
+            }[interruption_reason]
+            controller = spawn(mode, folder)
             try:
                 outer = ChildContainment(controller, budget)
                 resume_owned_child(controller)
@@ -120,12 +129,12 @@ class NativeOwnedLifecycle(unittest.TestCase):
                     self.assertNotEqual(code, 0)
                 else:
                     self.assertEqual(code, 0)
-                if qualification:
+                if interruption_reason:
                     result = json.loads((folder / 'interruption.json').read_bytes())
-                    self.assertEqual(result['interruption'], {
-                        'reason': 'host_ram_reserve', 'available_bytes': 6 * 1024**3 - 1,
-                        'required_bytes': 6 * 1024**3, 'owned_tree_drained': True,
-                    })
+                    expected = {'reason': interruption_reason, 'owned_tree_drained': True}
+                    if interruption_reason == 'host_ram_reserve':
+                        expected.update(available_bytes=6 * 1024**3 - 1, required_bytes=6 * 1024**3)
+                    self.assertEqual(result['interruption'], expected)
                     self.assertNotEqual(result['exit_code'], 0)
                 for handle in handles:
                     self.assertEqual(kernel.WaitForSingleObject(handle, 5000), 0,
@@ -150,7 +159,10 @@ class NativeOwnedLifecycle(unittest.TestCase):
         self.exercise(abrupt=True)
 
     def test_qualification_ram_interruption_drains_owned_descendants(self):
-        self.exercise(abrupt=False, qualification=True)
+        self.exercise(abrupt=False, interruption_reason='host_ram_reserve')
+
+    def test_operator_interrupt_drains_owned_descendants(self):
+        self.exercise(abrupt=False, interruption_reason='operator_interrupt')
 
     def test_failed_qualification_child_releases_private_scratch_after_exit(self):
         script = """
@@ -219,7 +231,9 @@ os._exit(7)
 
 
 if __name__ == '__main__':
-    if len(sys.argv) == 3 and sys.argv[1] in {'--controller', '--branch', '--leaf', '--qualification'}:
+    if len(sys.argv) == 3 and sys.argv[1] in {
+        '--controller', '--branch', '--leaf', '--qualification', '--qualification-interrupt',
+    }:
         fixture(sys.argv[1], Path(sys.argv[2]))
     else:
         unittest.main()

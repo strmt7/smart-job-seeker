@@ -14,13 +14,12 @@ from qualify_preparation_ui import (ORIGINAL_CANDIDATE_NAME, PANEL_RUN_NAME, PAR
                                     RECEIPT_NAME, archive_record, compiled_binding, grade_frozen_case,
                                     panel_case_folder, preparation_archive_issue, private_file,
                                     selected_panel_cases, verify_seeded_candidate)
+from qualify_rehearsal import INTERRUPTION_REASONS
 
 REPO = Path(__file__).resolve().parents[1]
 RECEIPT_BYTES = 32 * 1024**2
 # Held-out composition from the stable release execution plan.
 RELEASE_INTAKE_MINIMA = {'eligible': 60, 'manual': 24, 'families': 10, 'per_family': 4, 'locales': 2}
-INTERRUPTION_REASONS = ('host_ram_reserve', 'host_ram_unavailable', 'deadline',
-                        'native_log_limit', 'command_log_limit')
 MISSING_RECEIPT_OUTCOMES = {'missing_receipt', 'collection_without_receipt'}
 UNSCORED_OUTCOMES = {*MISSING_RECEIPT_OUTCOMES, 'harness_failure'}
 VERIFIED_OUTCOMES = {'verified_declared_final_review', 'verified_declared_manual_review'}

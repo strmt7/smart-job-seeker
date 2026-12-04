@@ -27,6 +27,10 @@ from internet_canary import InternetCanary
 REPO = Path(__file__).resolve().parents[1]
 HOST_RESERVE_BYTES = 3 * 1024**3
 LOG_LIMIT_BYTES = 8 * 1024**2
+INTERRUPTION_REASONS = frozenset({
+    'host_ram_reserve', 'host_ram_unavailable', 'deadline', 'native_log_limit',
+    'command_log_limit', 'operator_interrupt',
+})
 FIXTURE = '''<!doctype html><meta charset="utf-8"><title>Fictional rehearsal</title>
 <label for="name">Applicant name</label><input id="name">
 <button type="button" id="next" onclick="document.querySelector('#section').hidden=false">Continue</button>
@@ -96,6 +100,24 @@ def ensure_host_reserve(required_bytes: int = HOST_RESERVE_BYTES):
 def run(command: list[str], environment: dict[str, str], log: Path, seconds: int = 240,
         memory_limit_bytes: int = 4 * 1024**3, *,
         host_reserve_bytes: int | None = None, watched_logs: tuple[Path, ...] = ()) -> dict:
+    """Run an owned qualification command and return its exit and resource observations.
+
+    Args:
+        command: Executable followed by arguments, run from the repository root.
+        environment: Complete child process environment.
+        log: New file for combined standard output and error.
+        seconds: Deadline in seconds for the command.
+        memory_limit_bytes: Aggregate commit budget for the owned Windows job.
+        host_reserve_bytes: Required available host memory, in bytes.
+        watched_logs: Native logs checked against the per-file output budget.
+
+    Returns:
+        Exit status, elapsed seconds, process memory observations and log digest.
+
+    Raises:
+        QualificationInterrupted: The active command stopped at a budget or
+            an operator interrupt. Its result includes the owned teardown outcome.
+    """
     if type(seconds) is not int or seconds < 1:
         raise ValueError('Command timeout must be a positive integer')
     if host_reserve_bytes is None:
@@ -154,6 +176,8 @@ def run(command: list[str], environment: dict[str, str], log: Path, seconds: int
                 time.sleep(.05)
         except QualificationInterrupted as error:
             interruption = error
+        except KeyboardInterrupt:
+            interruption = QualificationInterrupted('operator_interrupt', 'Qualification interrupted by the operator')
         finally:
             try:
                 try:

@@ -772,14 +772,14 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             'complete': False, 'source_sha256': receipt['source_sha256'],
             'scenario': 'mixed', 'sources': receipt['sources'],
             'original_case': panel.compiled_binding(other, corpus.sha(path)),
-            'steps': [{'name': 'seed', 'interruption': {'reason': 'deadline', 'owned_tree_drained': True}}],
+            'steps': [{'name': 'seed', 'interruption': {'reason': 'operator_interrupt', 'owned_tree_drained': True}}],
         }))
         result = panel.summarize(path, [received, interrupted], 'held_out', self.root, compiled=True)
         self.assertEqual(result['counts']['planned'], 2)
         self.assertEqual(result['counts']['scored'], 1)
         self.assertEqual(result['counts']['unqualified_journeys'], 1)
         self.assertEqual(result['counts']['false_ready'], 1)
-        self.assertEqual(result['counts']['interruptions'], {'deadline': 1})
+        self.assertEqual(result['counts']['interruptions'], {'operator_interrupt': 1})
         self.assertIsNone(result['cases'][0]['binary_identity'])
         segment = self.root / 'segment'
         panel.panel_case_folder(segment, 'interrupted').mkdir(parents=True)
@@ -894,7 +894,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         improved = panel.compare_panels(failed_workflow, reviewed)
         self.assertEqual(improved['by_family']['two-page']['candidate_only_verified'], 1)
         self.assertTrue(improved['cases'][0]['baseline']['false_ready'])
-        self.assertEqual(improved['cases'][1]['baseline']['interruption_reason'], 'deadline')
+        self.assertEqual(improved['cases'][1]['baseline']['interruption_reason'], 'operator_interrupt')
         self.assertEqual(improved['cases'][1]['candidate']['outcome'], 'missing_receipt')
 
         pending = panel.summarize(path, [], 'held_out', self.root, compiled=True)

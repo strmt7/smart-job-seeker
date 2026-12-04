@@ -1,12 +1,13 @@
 """Verify sequential collection and independent grading of panel segments."""
 
 import argparse
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -150,6 +151,27 @@ class PreparationPanelTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             preparation.publish_case_receipt(self.panel, {"complete": False})
         self.assertEqual(json.loads((self.panel / preparation.RECEIPT_NAME).read_bytes()), original)
+
+    def test_operator_interrupt_returns_the_cli_interrupt_status(self):
+        package, node, playwright, model = self.flags
+        for folder in (package, playwright, model):
+            folder.mkdir()
+        node.touch()
+        (playwright / "package.json").touch()
+        stop = preparation.QualificationInterrupted("operator_interrupt", "Fictional operator interrupted")
+        argv = ["qualify_preparation_ui.py", "--run-panel", str(self.panel), "--partition", "held_out",
+                "--corpus", str(self.corpus), "--package", str(package), "--node", str(node),
+                "--playwright", str(playwright), "--model-directory", str(model)]
+        error = StringIO()
+        with (patch.object(preparation, "REPO", self.repo),
+              patch.object(preparation, "os", SimpleNamespace(name="nt")),
+              patch.object(preparation.shutil, "which", return_value="fictional-pwsh"),
+              patch.object(preparation, "run_panel", side_effect=stop), patch.object(sys, "argv", argv),
+              redirect_stderr(error)):
+            with self.assertRaises(SystemExit) as exited:
+                preparation.main()
+        self.assertEqual(exited.exception.code, 130)
+        self.assertIn("Check the retained receipt for process teardown", error.getvalue())
 
 
 if __name__ == "__main__":

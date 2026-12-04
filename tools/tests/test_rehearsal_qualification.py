@@ -174,6 +174,35 @@ class TestQualificationDenominators(unittest.TestCase):
             child.wait.assert_called_once_with(timeout=5)
             child.kill.assert_not_called()
 
+    def test_operator_interrupt_retains_the_log_and_owned_process_outcome(self):
+        gib = 1024**3
+        for cleanup_error in (None, OSError('shutdown proof unavailable')):
+            child = MagicMock()
+            child.poll.return_value = None
+            child.wait.return_value = 1
+            containment = MagicMock()
+            containment.peak_job_commit_bytes.return_value = gib
+            containment.close.side_effect = cleanup_error
+            with self.subTest(cleanup_error=cleanup_error), tempfile.TemporaryDirectory() as temp, \
+                    patch.object(qualification, 'available_physical_bytes', return_value=16 * gib), \
+                    patch.object(qualification.subprocess, 'CREATE_NO_WINDOW', 0x08000000, create=True), \
+                    patch.object(qualification.subprocess, 'Popen', return_value=child), \
+                    patch.object(qualification, 'ChildContainment', return_value=containment), \
+                    patch.object(qualification, 'resume_owned_child'), \
+                    patch.object(qualification.time, 'sleep', side_effect=KeyboardInterrupt):
+                log = Path(temp) / 'run.log'
+                with self.assertRaises(qualification.QualificationInterrupted) as stopped:
+                    qualification.run(['fictional-child'], {}, log, memory_limit_bytes=4 * gib,
+                                      host_reserve_bytes=6 * gib)
+                result = stopped.exception.result
+                self.assertEqual(result['interruption']['reason'], 'operator_interrupt')
+                self.assertIs(result['interruption']['owned_tree_drained'], cleanup_error is None)
+                self.assertEqual(result['log_sha256'], qualification.digest(log))
+                self.assertIs(stopped.exception.__cause__, cleanup_error)
+            containment.close.assert_called_once()
+            child.wait.assert_called_once_with(timeout=5)
+            child.kill.assert_not_called()
+
     def test_exact_rust_and_python_runs_are_counted(self):
         self.assertEqual(qualification.test_denominator(
             'test result: \x1b[32mok\x1b[0m. 2 passed; 0 failed; 0 ignored; 0 measured;', 'rust', 2),
