@@ -592,3 +592,33 @@ first page and the selected job independently. A successful explicit full
 read restores the regular view. The ranked worker passed the opt-in native
 120,000-job check. The release plan tracks the remaining scoped workflows
 and installed Windows evidence required for a default-view change. [Implementation steps](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
+
+## December 4 generated document lifecycle
+
+```mermaid
+flowchart LR
+    Action[Start a CV, cover letter or template redraft] --> Scope[Retain request ID and saved job in the tab]
+    Scope --> Start[Admit from a current workspace snapshot]
+    Start --> Result[Local worker returns a scoped result]
+    Result --> Review[Check the current review context]
+    Result --> Save[Save the generated draft in the workspace]
+    Save -->|Write failed| Retry[Retry the same result while the task is available]
+    Retry --> Save
+    Save -->|Confirmed| History[Reopen from saved drafts by task and job]
+    Review --> Editor[Review and edit the generated text]
+    Editor --> Export[Save the reviewed text as a separate PDF]
+```
+
+| Function boundary | Inputs and output |
+| --- | --- |
+| Draft admission | Receives a saved job, document kind, reviewed qualification priorities and a request ID. A template redraft can include the source draft ID, a style passage or reviewed scan fields. The owner captures the source inputs and returns the admitted task ID. [Admission](../../apps/web_app/src/draft_start.rs) |
+| Collection and save | Receives the task ID and optional expected job and kind. It returns progress or the exact terminal result. The status route checks the current workspace digest and reports save confirmation separately. A failed write is retried against the same result. [Task owner](../../apps/web_app/src/draft_task.rs) · [Status route](../../apps/web_app/src/draft_review.rs) |
+| Browser recovery | Holds separate in-progress and unsaved task receipts for the tab. Startup tries the tab's in-progress request first, then its unsaved result, then app-wide discovery. A confirmed save clears the matching receipt. The original generated text can reopen from the workspace. [Recovery and tests](SOURCE_AUDIT_2026-11-21.md#retrying-storage-for-a-generated-draft) |
+| Reviewed PDF | Receives the saved job, kind, current context digest, reviewed editor text, and optional source draft ID. It creates a separate PDF and records the reviewed material and available source evidence. [Export owner](../../apps/web_app/src/letter_export.rs) · [Exact request evidence](SOURCE_AUDIT_2026-11-21.md#reviewed-pdf-export-request-identity) |
+
+The in-process terminal cache retains the latest collected result for ten
+minutes or until a new draft is admitted. After the cache expires, recovery
+uses the persisted draft when it was saved and the browser has its role and
+task ID. The acceptance check covers interrupted admission, initial storage
+contention, tab reload, explicit retry, a competing role, and reopening the
+saved draft in a restarted workspace.

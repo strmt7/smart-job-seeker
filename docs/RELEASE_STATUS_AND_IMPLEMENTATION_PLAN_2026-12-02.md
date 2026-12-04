@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU development checkpoint extends through `c00ccd41`. The
+`acc24cee`. The CPU development checkpoint extends through `b37b8263`. The
 complete Windows CPU-bundle upgrade and installed package checks ran at `0e7fa97e`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/c00ccd41f768346070a60df2e285bc6b11ea473b) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/b37b8263f77f6495d76aa6136e93b3b46c6981cf) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `c00ccd41` covers 286,160 physical lines across
-928 first-party source, test and configuration files. It maps 13,239
+The December source map for `b37b8263` covers 286,255 physical lines across
+929 first-party source, test and configuration files. It maps 13,240
 function and callback spans. The route inventory includes 245 server
 addresses and 302 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -33,7 +33,7 @@ a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
 The latest CPU checkpoint passed 1,580 Rust workspace tests. The compiled
-layout run at `c00ccd41` passed all 358 layout and zoom checks and all three
+layout run at `b37b8263` passed all 358 layout and zoom checks and all three
 keyboard dividers. The app exited cleanly. The JavaScript suite passed 227
 cases and the Python 3.13 tools passed 180. The local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
@@ -42,7 +42,7 @@ rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The browser crate also passed Clippy with
 warnings denied at `98223d77`. The Markdown link review covered 405
-project documents and 1,954 internal links. The historical review now points
+project documents and 1,976 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 A collected CV or cover-letter draft stays eligible for background storage
@@ -50,13 +50,25 @@ when SQLite is busy. The draft review also offers an explicit retry. The
 compiled Chromium checks preserved unsaved editor text at both widths and
 reported success after checking the exact draft. Reloading also recovered
 the same generated draft in all four paired checks. The Windows encrypted
-writer test still needs a result from its push run.
-[Draft save workflow and evidence](architecture/SOURCE_AUDIT_2026-11-21.md#retrying-storage-for-a-generated-draft)
+writer test passed at `3ace6524`. Replaying an acknowledged save now reuses
+its confirmation and still checks the current job context.
+[Draft save workflow and evidence](architecture/SOURCE_AUDIT_2026-11-21.md#retrying-storage-for-a-generated-draft) · [Encrypted-writer qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47315106946/job/144980012473)
 
 All four template redraft actions now use the same request recovery as a new
 CV or cover letter. The compiled browser recovered eight interrupted starts
 at two widths and preserved the original editor on two explicit refusals.
 [Template redraft verification](architecture/SOURCE_AUDIT_2026-11-21.md#recovering-a-redraft-from-a-reviewed-template)
+
+The numeric evidence parser matched 6,196 detections on 1,200 fictional
+inputs with 33.6% fewer allocations and reallocations. The document lifecycle
+reference now describes the inputs, output and retry boundaries.
+[Parser comparison](architecture/SOURCE_AUDIT_2026-11-21.md#numeric-evidence-parsing-allocations) · [Document lifecycle](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-4-generated-document-lifecycle)
+
+One module now handles all five draft routes. The compiled comparison
+matched all 29 HTTP responses. The preceding compiled `00f15b94` checkpoint
+also reopened all 102 seeded workspaces, verified the 14 archived PDFs and
+closed every owned listener. Held-out model scores remain at zero.
+[Draft route comparison](architecture/SOURCE_AUDIT_2026-11-21.md#draft-endpoint-ownership) · [CPU fixture reopen](architecture/SOURCE_AUDIT_2026-11-21.md#compiled-fixture-seeding-for-panel-runs)
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
 1,687 Rust cases and recorded 468 opt-in cases as ignored. Chromium passed
@@ -689,7 +701,7 @@ The `1b5b97a8` qualifier reconstructs the interrupted directory state using
 the completed repair's actual staging and receipt. It exercises
 `-RestoreFrom` with the unmodified installer and checks the original program,
 the bundled CPU tools, and the shortcut on a standard account. The hosted
-installed run is queued.
+installed run is in progress.
 [Candidate standard-account run](https://github.com/strmt7/smart-job-seeker/actions/runs/47318048677) · [Directory move contract](https://learn.microsoft.com/en-us/dotnet/api/system.io.directory.move?view=net-10.0)
 
 Automatic PDF setup now verifies the bundled tools before downloading a
@@ -1072,7 +1084,10 @@ child's exit before completing shutdown.
    widths. The older response could not change either attachment's status or
    acknowledgement. Startup PDF recovery now leaves the current editor and
    selected workspace view in place. Single-draft admission binds the task
-   before starting and recovers by the exact task and job. Compile the next
+   before starting and recovers by the exact task and job. The same browser
+   controller now handles all four template redraft actions. A temporary
+   storage failure retains the generated result and its tab receipt. The
+   compiled views verified retry, reload and exact role recovery. Compile the next
    installed candidate and exercise both recoveries across a cold restart.
    [Attachment retry qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-a-linked-pdf-review--3-december-2026) · [PDF startup evidence](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-pdf-export-request-identity) · [Single draft evidence](architecture/SOURCE_AUDIT_2026-11-21.md#recovering-the-requested-single-draft)
 2. The form preview now delegates replacement approval to one control. It
@@ -1155,8 +1170,28 @@ child's exit before completing shutdown.
    the library had no partial PDF, then observed one save and the exact
    replay after release. At `3d0759f5` a lost start reply also recovers the
    exact reviewed draft, while an explicit refusal shows no other role's
-   result. Qualify loss of the response across a process restart and resolve
-   the outcome from the saved exports and application records.
+   result. Complete the cold-restart check in this order.
+
+   1. Run the exact installed export fixture with a disposable workspace
+      and package hashes. Interrupt the reply after PDF publication, close
+      the app and reopen the same encrypted workspace. Capture the saved
+      PDF content hash, reviewed text hash and application evidence before
+      and after reopening. Repeat with the interruption before publication.
+   2. Add a durable export receipt keyed by the exact request. Bind it to
+      the job, kind and reviewed-input digest. Commit the receipt and PDF
+      in the same workspace transaction. A retry of that request can return
+      the existing file. Reusing the request ID for different inputs must
+      fail before a conversion starts.
+   3. Record whether the application archive is still pending, complete or
+      unavailable. Exercise an interruption between the database commit
+      and archive publication. Reconcile only the recorded PDF and evidence
+      under that request, with one application record per export.
+   4. Qualify both interruption points, an unrelated role, a changed review
+      digest and the previous-schema upgrade. Verify that only one PDF is
+      stored for the same request and that the reviewed text, evidence and
+      final packet reopen byte-for-byte. Report archival errors separately
+      from the PDF's storage result.
+
    [Draft startup review](architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot) · [Export collection contract](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-collection) · [Admission verification](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-admission-snapshot) · [Publication and retry](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Recheck verification](architecture/SOURCE_AUDIT_2026-11-21.md#recovering-a-pdf-text-recheck) · [Installed tool qualification](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-with-installed-tools) · [Windows package run](https://github.com/strmt7/smart-job-seeker/actions/runs/47226984119)
    [Reviewed request recovery](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-pdf-export-request-identity)
 7. Six form inspection and review-session endpoints share one HTTP owner.

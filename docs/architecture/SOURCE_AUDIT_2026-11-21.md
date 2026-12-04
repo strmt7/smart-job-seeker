@@ -591,6 +591,12 @@ closed. The run lasted 36.84 seconds and collected zero native model scores.
 The executable SHA-256 was
 `f628a1f954331d98e670cbecc0259f34364bd790170f5cdb5dc52615efffd449`.
 
+At `00f15b94`, a fresh set of disposable copies repeated the 102 workspace
+reopens and 14 byte-for-byte PDF checks. All 102 listeners closed in 36.84
+seconds. The executable SHA-256 was
+`fbb0f827db9ed96bbfe8272e10749060ac0075a921ecd23bdd462e2479ed4d76`.
+No native model scores were collected.
+
 ### Saved form archive read and publication
 
 Reviewed each line of the archive-worker and candidate snapshot owners,
@@ -2423,8 +2429,10 @@ the save acknowledgment. It also dropped the expired result. The full Linux
 workspace passed 1,580 Rust cases. The native Windows fixture reserves a
 competing encrypted writer, collects the draft with `saved: false`, releases
 the writer, and checks one save and exact recovery after reopening the
-workspace. The Windows result still needs qualification at this source.
+workspace. The fixture passed on exact `3ace6524` in the five-job Windows
+push run.
 [Task state](../../apps/web_app/src/draft_task.rs) · [Status and persistence](../../apps/web_app/src/draft_review.rs) · [SQLite writer contention](https://www.sqlite.org/rescode.html#busy)
+[Encrypted-writer qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47315106946/job/144980012473)
 
 At `5f8d89bf`, the current or historical draft review offers a keyboard-
 operable retry when the status explicitly reports `saved: false`. The
@@ -2461,6 +2469,42 @@ Both builds closed all ten workspace listeners. The candidate passed all
 227 JavaScript cases and 358 layout and zoom checks.
 [Draft recovery checks](../../apps/web_app/tests/draft-recovery-ui.test.js) · [Tab session storage](https://developer.mozilla.org/en-US/docs/Web/API/Window/sessionStorage)
 
+At `debd95f0`, the task owner's typed status carries the save confirmation
+with the exact result. Collecting an already saved task preserves that
+confirmation. Replaying a confirmed task avoids serializing the same draft
+and reading and unsealing it again just to repeat the save. The review still
+checks the current job context. A cold read continues to validate the stored
+scope, and an unconfirmed task still attempts a save. The focused set passed
+47 cases with one opt-in case ignored, and the Linux workspace passed all
+1,580 cases.
+[Task collection](../../apps/web_app/src/draft_task.rs) · [Status and persistence](../../apps/web_app/src/draft_review.rs) · [Sealed draft storage](../../crates/waypoint_store/src/generated_drafts.rs)
+
+At `00f15b94`, independent draft-context reads used by email, form attachments
+and saved-document checks obtain the saved job, description, qualifications,
+profile and template in one SQLite snapshot. Callers that already own a
+transaction continue to pass their captured job to the same context reader.
+The digest inputs, serialization and candidate revision are unchanged. The
+Linux workspace passed 1,580 Rust cases and the compiled app passed 358
+layout and zoom checks.
+[Context read](../../apps/web_app/src/draft_review.rs) · [Document evidence caller](../../apps/web_app/src/document_job_check.rs) · [SQLite isolation](https://www.sqlite.org/isolation.html)
+
+### Draft endpoint ownership
+
+At `b37b8263`, the five draft POST routes moved from the main dispatcher to
+one HTTP boundary. Admission remains in `draft_start`, task state remains in
+`draft_task`, and persisted reads and context checks remain in `draft_review`.
+The new owner selects the route, passes the decoded inputs and writes the
+result. The main dispatcher still checks the HTTP method and parses the JSON.
+
+A paired comparison of the compiled apps matched the HTTP status and exact
+response bytes on 29 requests. It included all five routes, wrong methods,
+malformed JSON, missing tasks, unavailable drafts, invalid scope and empty
+saved history. Both listeners closed and the fixture started zero models.
+The source inventory still lists 245 server addresses and 302 explicit
+browser calls. All 1,580 Linux workspace tests and 358 compiled layout checks
+passed.
+[Draft HTTP owner](../../apps/web_app/src/draft_routes.rs) · [Architecture](CURRENT_ARCHITECTURE_2026-11-21.md#december-4-generated-document-lifecycle)
+
 ### Recovering a redraft from a reviewed template
 
 At `4c36ca41`, redrafts using a style passage, reviewed transcription, a
@@ -2481,6 +2525,22 @@ The checks used fictional template and task results, with no external browser
 requests or model starts. All 227 JavaScript and 358 compiled layout checks
 passed. The route inventory shows four fewer copies of the draft start call.
 [Draft start owner](../../apps/web_app/src/draft_start.rs) · [Browser controller](../../apps/web_app/web/app.js) · [Fetch response handling](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch#checking_response_status)
+
+### Numeric evidence parsing allocations
+
+At `8209f335`, the literal evidence checker emits the first normalized word
+and an optional hyphenated duration unit directly into the shared word list.
+Each input word previously allocated its own intermediate vector. Existing
+unit identities, order, repeated values and English compound numbers retain
+the same outputs. The controlled comparison matched all 6,196 detections
+across 1,200 varied fictional excerpts.
+
+Nine alternating CPU trials ran 36,000 parses per implementation in each
+trial. Allocations and reallocations fell from 1,949,640 to 1,293,960 per
+trial. The median with allocation counting enabled fell from 103.183 to
+87.760 ms. The workspace passed 1,580 Rust cases and the compiled browser
+passed 358 layout and zoom checks.
+[Numeric evidence parser](../../apps/web_app/src/draft_task.rs) · [Structured review context](CURRENT_ARCHITECTURE_2026-11-21.md#december-4-generated-document-lifecycle)
 
 ### Resolving names and validation references in a form snapshot
 
