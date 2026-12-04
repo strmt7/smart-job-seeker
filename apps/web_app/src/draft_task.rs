@@ -888,8 +888,9 @@ pub(crate) fn numeric_unit(word: &str) -> &'static str {
     }
 }
 
-/// Extract ASCII numeric literals and common English written durations with
-/// a small set of unit distinctions. This is not semantic verification.
+/// Extracts ASCII numeric literals and English written durations from `text`.
+/// Returns numeric-text and canonical-unit pairs in scan order, including
+/// repeated occurrences. The result supports literal evidence checks.
 pub(crate) fn numeric_literals(text: &str) -> Vec<(String, &'static str)> {
     let bytes = text.as_bytes();
     let mut out = Vec::new();
@@ -971,15 +972,18 @@ pub(crate) fn numeric_literals(text: &str) -> Vec<(String, &'static str)> {
             let word = word
                 .trim_matches(|c: char| !c.is_alphanumeric())
                 .to_ascii_lowercase();
-            if let Some((number, suffix)) = word.rsplit_once('-') {
-                if matches!(
-                    numeric_unit(suffix),
-                    "second" | "minute" | "hour" | "day" | "week" | "month" | "year"
-                ) {
-                    return vec![number.to_owned(), suffix.to_owned()];
+            let (first, second) = match word.rsplit_once('-') {
+                Some((number, suffix))
+                    if matches!(
+                        numeric_unit(suffix),
+                        "second" | "minute" | "hour" | "day" | "week" | "month" | "year"
+                    ) =>
+                {
+                    (number.to_owned(), Some(suffix.to_owned()))
                 }
-            }
-            vec![word]
+                _ => (word, None),
+            };
+            std::iter::once(first).chain(second)
         })
         .collect();
     for (position, pair) in words.windows(2).enumerate() {
