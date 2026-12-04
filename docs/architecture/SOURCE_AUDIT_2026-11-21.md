@@ -1588,6 +1588,9 @@ closed. In paired Chromium checks at 1,280 and 412 pixels, a keyboard retry
 made one scoped status request and restored focus to Recheck PDF text after
 confirmation. Both widths kept the original document ID and bytes, and
 neither issued another export start. All eight workspace listeners closed.
+Another run dropped the successful archive reply at both widths. The next
+keyboard retry recovered the confirmation for the same document. Each view
+retained one archived PDF and made zero new export starts. Four listeners closed.
 The compiled app then reopened copies of all 102 frozen panel workspaces.
 It verified the exact 14 archived PDFs, totaling 6,104 bytes, and closed
 all 102 app listeners. The panel still has zero native model scores.
@@ -1598,8 +1601,21 @@ step failed because the new test expected LF between two source markers
 and the Windows checkout supplied CRLF. At `af8f0fa5`, the test normalizes
 the input lines and checks its extracted boundary. All 178 UI scripts
 passed with CRLF supplied to their app source reads, and the complete 227
-JavaScript checks passed on Linux.
-[Windows web review result](https://github.com/strmt7/smart-job-seeker/actions/runs/47334699685/job/145046999161) · [Corrected test](../../apps/web_app/tests/letter-export-recovery-ui.test.js) · [Git line-ending conversion](https://git-scm.com/docs/gitattributes#_end_of_line_conversion)
+JavaScript checks passed on Linux. On the Windows checkout the corrected
+web review passed, and the workflow passed all five jobs.
+[Initial Windows web review](https://github.com/strmt7/smart-job-seeker/actions/runs/47334699685/job/145046999161) · [Passing Windows web review](https://github.com/strmt7/smart-job-seeker/actions/runs/47336696636/job/145053783308) · [Corrected test](../../apps/web_app/tests/letter-export-recovery-ui.test.js) · [Git line-ending conversion](https://git-scm.com/docs/gitattributes#_end_of_line_conversion)
+
+The structural map at `af8f0fa5` covers 287,468 physical lines and 13,280
+function or callback spans across 932 first-party files. The HTTP inventory
+records 245 server addresses and 302 explicit browser calls. The contextual
+pass traced all 28 flagged call sites through their actual request helpers.
+Listing inspection and application checking each use a fixed start and
+status pair. Workspace opening reads status with GET and requests a retry
+with POST. Form replacement expands its computed snapshot call to selection,
+text and choice POST handlers. The 33 expanded requests mapped to 30
+distinct route and method pairs. This pass records dispatcher ownership
+and request method for those sites.
+[Structure and method fingerprints](../ACTIVE_DEVELOPMENT_PLAN.json)
 
 ### Reviewed export HTTP owner
 

@@ -3168,3 +3168,35 @@ same commit passed all five jobs. The retry ran only the failed browser
 job. It passed the WebSocket fixture and all 145 selected browser cases.
 The original workflow then concluded successfully with all five jobs passed.
 [Installed and migration job](https://github.com/strmt7/smart-job-seeker/actions/runs/47325549962/job/145015679848) · [First browser result](https://github.com/strmt7/smart-job-seeker/actions/runs/47325549962/job/145015679928) · [Browser retry](https://github.com/strmt7/smart-job-seeker/actions/runs/47325549962/job/145048764017) · [Same-source standard run](https://github.com/strmt7/smart-job-seeker/actions/runs/47325490531)
+
+## Reopening the 120,000-role tracker after the PDF archive change
+
+4 December 2026 · `5bf5200f`. The optimized Linux app ran the compiled
+120,000-role workspace qualifier after the assessment input and PDF archive
+changes. The current ranking retained the archived role, refused stale
+view, sort and assessment cursors and reopened its current order across a
+process restart. Automatic assessment eligibility returned 48,000 saved roles.
+
+The cold ranked page took 1,299.63 ms, the next page 1.36 ms and the
+reopened page 78.46 ms. An independent storage request completed during the
+cold read. The tracker returned 120,000 rows, including 24,001 archived roles.
+Its 53,786,938 decoded bytes were independently checked and both workspace
+listeners closed. The fixture started no model.
+[Compiled qualification driver](../../tools/qualify_ranked_workspace.py)
+
+## Current Windows build and encrypted restore
+
+4 December 2026 · `af8f0fa5`. All five standard Windows CI jobs passed.
+The workspace passed 1,708 Rust tests, with 468 ignored, and three separate
+control tests also passed. The browser job passed 145 cases with four
+filtered out. The optimized Windows executable passed 358 rendered layout
+and zoom checks.
+
+The restore fixture relocated 14 encrypted workspace files totaling
+36,065,928 bytes. The app verified five PDFs, nine packet members and the
+exact 14,346,385-byte unsent draft. The candidate profile and decoded
+tracker reopened, and the tracker digest matched the original. With the
+original key absent, reads and writes were blocked while the database
+remained unchanged. Restoring the key reopened the draft. The original,
+relocated and missing-key listeners all closed.
+[Finished workflow](https://github.com/strmt7/smart-job-seeker/actions/runs/47336696636) · [Windows build and restore](https://github.com/strmt7/smart-job-seeker/actions/runs/47336696636/job/145053783308) · [Native Chromium](https://github.com/strmt7/smart-job-seeker/actions/runs/47336696636/job/145053783778)

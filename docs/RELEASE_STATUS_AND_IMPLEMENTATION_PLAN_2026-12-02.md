@@ -11,39 +11,42 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU development checkpoint extends through `2ab8773c`. The
-complete Windows CPU-bundle upgrade and installed package checks ran at `0e7fa97e`. Each verification row
-records the source and workload it exercised. The queue retains all fourteen
-acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/2ab8773c943ed81c0bab717ee28e427f8de6f2df) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+`acc24cee`. The archive retry and fit-input refactors are in the CPU checkpoint
+at `5bf5200f`. The complete Windows CPU-bundle upgrade and installed package
+checks ran at `85cac3c5`. Each verification row records the source and workload
+it exercised. The queue retains all fourteen acceptance criteria and their
+historical evidence.
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/5bf5200f9795d8b502cbbabea7c9c84be3af8cd7) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `2ab8773c` covers 286,892 physical lines across
-931 first-party source, test and configuration files. It maps 13,257
+The December source map for `af8f0fa5` covers 287,468 physical lines across
+932 first-party source, test and configuration files. It maps 13,280
 function and callback spans. The route inventory includes 245 server
-addresses and 302 explicit browser calls. The review resolved 28 indirect
-entries to 30 concrete method checks and traced eight computed form endpoints.
-The recorded manual reviews cover 45
-whole files at an earlier revision and eight archive, installation and
-document files at a later revision, with overlap. The latest targeted pass
-traced dispatcher entry, deferred responses, live answer collection, the
-production form preview through fill and readback, and the browser's
-bounded section label collection. Continue with the remaining dispatcher
-arms and browser extraction paths. Each refactor has an entry point and
-a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+addresses and 302 explicit browser calls. The targeted pass traced all 28
+flagged call sites and one computed form snapshot endpoint. Its 33 expanded
+requests map to 30 distinct route and method pairs. The recorded manual
+reviews cover 45 whole files at an earlier revision and eight archive,
+installation and document files at a later revision, with overlap. Remaining
+semantic review includes dispatcher arms and browser extraction paths. Each
+refactor below records its normal entry point and workflow test.
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#reopening-a-reviewed-pdf-after-an-app-restart) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
-The latest CPU checkpoint passed 1,582 Rust workspace tests. The compiled
-layout run at `2ab8773c` passed all 358 layout and zoom checks and all three
-keyboard dividers. The app exited cleanly. The JavaScript suite passed 227
-cases and the Python 3.13 tools passed 180. The local Chromium suite passed 143 cases
-with four filtered out. The Rust workspace contained 332 ignored cases and
-the Python runner skipped 20. Separate local app fixtures passed the wizard
-rescan and phone-country recovery. All 408 tracked Markdown files rendered,
-and Rustdoc generated all 16 crate references with broken
-intra-doc links treated as errors. The browser crate also passed Clippy with
-warnings denied with the revised document walk. The Markdown link review
-covered 405 project documents and 1,982 internal links. The historical review now points
-to the verified heading in the instruction revision it describes.
+The CPU checkpoint passed 1,583 Rust workspace tests, with 332 ignored,
+and the compiled app passed 358 layout and zoom checks. The JavaScript
+suite passed 227 cases, including 178 UI scripts also verified with CRLF
+source. The Python 3.13 tools passed 180 with 20 skipped. At `307c90b4`,
+the local Chromium suite passed 143 cases with four filtered out, and
+the browser crate passed Clippy with warnings denied. Separate local app
+fixtures passed the wizard rescan and phone-country recovery. All 408
+tracked Markdown files rendered, and Rustdoc generated all 16 crate
+references with broken intra-doc links treated as errors.
+
+All five hosted Windows CI jobs passed at `af8f0fa5`. The workspace
+passed 1,708 Rust tests with 468 ignored. The native Chromium job passed
+145 tests with four filtered out, and the optimized app passed 358 layout
+and zoom checks. The same optimized executable reopened the exact unsent
+packet from a relocated encrypted workspace. The installed-package upgrade
+below was qualified separately at `85cac3c5`.
+[Current Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47336696636) · [Current Windows restore](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#current-windows-build-and-encrypted-restore)
 
 A collected CV or cover-letter draft stays eligible for background storage
 when SQLite is busy. The draft review also offers an explicit retry. The
@@ -203,6 +206,7 @@ competing export and the committed WAL row fixture.
 | What compensation did the publisher actually specify? | Three Ashby feeds supplied 235 tiers, 510 tier-specific components and 180 summary components. Twelve individual Greenhouse responses exposed seven published ranges and five empty arrays. Two Discord ranges explicitly described on-target earnings. | [Matched public board evidence](g1/BOARD_SALARY_2026-12-02.md) · [Greenhouse Job Board API](https://docs.greenhouse.io/job-board.html) |
 | How do other products help users focus on current applications? | Implemented reversible archiving with a separate visibility revision. A stale tab cannot discard a more recent choice. Check retained stage, history, packet and keyboard focus together. | [Teal application tracking](https://help.tealhq.com/en/articles/14435727-how-to-track-your-job-applications) |
 | What does it mean to collect materials for one application? | Treat the vacancy, chosen documents, recipient and attempt as one retrievable packet. After restart or restore, download and independently parse the returned bytes. | [Huntr application packets](https://help.huntr.co/en/articles/14367332-application-hub-and-packets) |
+| What should a reviewed export comparison measure? | Teal documents PDF export with the associated resume and job-match context. Huntr documents job-linked packets. Reactive Resume documents several portable formats. Use one fictional role and reviewed text across products. Count published PDFs and application records after each interrupted action, compare reopened PDF bytes with the original published file, and record where the keyboard retry returns focus. | [Teal export guide](https://help.tealhq.com/en/articles/9519151-export-your-resume-cover-letter) · [Huntr application packets](https://help.huntr.co/en/articles/14367332-application-hub-and-packets) · [Reactive Resume formats](https://rxresu.me/) |
 | Which local workflows already overlap with Smart Jobseeker? | JobOps documents self-hosted search, tailoring, tracking and applicant-owned submission. Career Ops documents local tracking and tailored PDFs citing the base CV. Compare the time to verify a changed listing, explain a score with an exact source excerpt, recover a reviewed packet, and resume after interruption. Keep equivalent input and independently checked artifacts for every scored workflow. | [JobOps workflow](https://jobops.app/open-source-job-search) · [Career Ops documentation](https://github.com/career-ops-hq/career-ops-docs/blob/main/content/docs/introduction/what-is-career-ops.mdx) |
 | How should users carry work between installations? | Reactive Resume documents PDF, Word and reimportable JSON alongside its job tracker. Smart Jobseeker now measures exact PDF and application history recovery on the original Windows account. A future study should measure portable resume text separately from exact application packet recovery across accounts. | [Reactive Resume](https://rxresu.me/) |
 | How should a form correction survive a delayed page read? | Keep the current value and the proposed answer visible together. A change to the selection, answer or approval state invalidates the corresponding read. Announce the reason without moving keyboard focus. | [W3C input assistance](https://www.w3.org/WAI/WCAG22/Understanding/error-prevention-legal-financial-data.html) · [W3C status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html) |
@@ -1315,7 +1319,13 @@ run their normal checks. Record the verified source commit in assessment
 documents so later records can cite the exact code that ran.
 The documentation-only run at `079d0f4d` was canceled after the source
 and link checks. Its application code matches `cf0234a9`.
-[GitHub Actions path filtering](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpull_request_targetpathspaths-ignore)
+The separate coverage workflow measured, uploaded and retained its LCOV
+report at `b4554152`, whose application and test inputs match `af8f0fa5`.
+Its instrumented Windows run passed 1,708 Rust tests with 468 ignored.
+GitHub retained the 951,401-byte report archive. The GitHub connector
+retrieved it after the command-line download was denied. An aggregate
+coverage percentage was not independently recalculated in this checkpoint.
+[GitHub Actions path filtering](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpull_request_targetpathspaths-ignore) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47337172934/job/145055455327)
 
 ### Portable saved jobs
 
@@ -1402,11 +1412,19 @@ The ordered candidate and archive binding digest is
 The intake report initially records 84 missing held-out receipts. Store all
 new run output beside the extracted panel or in the qualifier's own freshly
 allocated directory under `target`. Preserve the input tree for repetition.
+The CPU documentation check parsed all seven PowerShell blocks and checked
+the flags for all 14 Python invocations against the current tools. It ran
+the intake block in PowerShell 7.6.5 using Linux's Python 3.13 equivalent of
+the `py` launcher. The source archive verified and all 84 receipts were
+still missing. The native run commands require Windows and the reviewed model.
 
 For the first development rehearsal, select the verified extracted Windows
 package's **app directory**, the actual Node executable, the local
-`playwright-core` module directory and the reviewed model directory. In
-Settings check the exact Qwen3.8-27B weights and matching vision projector
+`playwright-core` module directory and the reviewed model directory. The
+qualifier prepares its browser and runtime from that package and builds the
+workspace app from the current checkout. The receipt binds the build input,
+app executable and browser digests. In Settings check the exact Qwen3.8-27B
+weights and matching vision projector
 under the owned loopback llama.cpp runtime. Use the reviewed 65,536-token
 configuration with its supported reasoning setting. The default profile
 requires at least 23 GiB free system RAM at startup and a 6 GiB host reserve.
@@ -1461,11 +1479,28 @@ $revision = (Get-Content -Raw apps/web_app/native-model.json | ConvertFrom-Json)
 $model = (Resolve-Path (Join-Path $firstRun "appdata/smart-job-seeker-control/native-models/$revision")).Path
 ```
 
-After the development rehearsals, run the held-out partition through the same
-compiled launcher. The command below uses one worker and runs all 84 cases in
-sorted case ID order. For shorter sessions add `--max-cases` with a positive
-count. Retain the printed segment directory even when the command exits with
-a failed grade or harness error.
+Run the full development partition in one ordered segment. It includes a
+fresh `packet` attempt. Regrade the segment as one collection, with all 18
+cases as the planned denominator. Compare the earlier packet rehearsal
+separately. Check the first failure and teardown for any unqualified journey
+before proceeding to held-out work.
+
+```powershell
+py -3.13 -B tools/qualify_preparation_ui.py --run-panel $panel --partition development `
+  --corpus $corpus --package $package --node $nodeExe --playwright $playwright --model-directory $model
+
+$development = (Resolve-Path (Read-Host 'Printed development panel qualification directory')).Path
+py -3.13 -B tools/summarize_form_panel.py --compiled --partition development `
+  --corpus $corpus --archive-root $panel --receipt-directory $development `
+  --output (Join-Path $root.FullName 'development-panel.private.json')
+if ($LASTEXITCODE -ne 0) { throw 'Development panel receipts could not be regraded' }
+```
+
+After reviewing the development results, run the held-out partition through
+the same compiled launcher. The command below uses one worker and runs all
+84 cases in sorted case ID order. For shorter sessions add `--max-cases` with
+a positive count. Retain the printed segment directory even when the command
+exits with a failed grade or harness error.
 
 ```powershell
 py -3.13 -B tools/qualify_preparation_ui.py --run-panel $panel --partition held_out `
