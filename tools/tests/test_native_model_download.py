@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import runpy
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -43,6 +44,10 @@ class NativeDownloadTests(unittest.TestCase):
         self.root = Path(folder.name).resolve()
         self.weights = b'GGUF-fictitious-weights'
         self.projector = b'GGUF-fictitious-vision'
+        self.required_space = WORKER['DISK_RESERVE'] + len(self.weights) + len(self.projector)
+        self.disk_usage = self.enterContext(patch('shutil.disk_usage', return_value=SimpleNamespace(
+            free=self.required_space,
+        )))
 
         def part(name, data):
             return {'name': name, 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
@@ -176,9 +181,9 @@ class NativeDownloadTests(unittest.TestCase):
 
     def test_free_space_gate_refuses_network_when_the_pair_cannot_fit(self):
         source = FixtureSource([])
-        with patch('shutil.disk_usage', return_value=type('Usage', (), {'free': 0})()):
-            with self.assertRaisesRegex(ValueError, 'free space'):
-                self.install(source)
+        self.disk_usage.return_value = SimpleNamespace(free=self.required_space - 1)
+        with self.assertRaisesRegex(ValueError, 'free space'):
+            self.install(source)
         self.assertFalse(source.requests)
         self.assertFalse(self.active.exists())
 
