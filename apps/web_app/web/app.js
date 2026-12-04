@@ -3522,7 +3522,122 @@ function documentJobPicker(label, preferredId, {disabledId, filterArchive = fals
 
 function showDocumentVisual(doc){const panel=openDocumentEvidencePanel(doc);panel.replaceChildren(element('h3',`Visual review: ${doc.name}`),element('p','Inspect the PDF page by page with the local vision model and review the results yourself. This does not certify accuracy.','footnote'));const pending=pendingDocumentVisual();const {field,select}=documentJobPicker('Job for visual document review',pending?.doc===doc.id?pending.job:doc.job_id);const stopper=visualReviewStopControl(doc);const button=element('button',pending?.doc===doc.id?'Resume visual review':'Review PDF pages with local vision'),preview=element('button','Open PDF preview'),edit=element('button','Open document editor'),output=element('div','','answer-draft');button.type=preview.type=edit.type='button';preview.addEventListener('click',()=>previewPdf(doc));edit.addEventListener('click',()=>reviewDocumentText(doc,edit,{jobId:select.value}));button.addEventListener('click',async()=>{if(!select.value){notify('Choose a saved job');return;}button.disabled=true;field.disabled=true;const job=select.selectedOptions[0].textContent;output.replaceChildren(element('p','Reviewing pages sequentially. This may take several minutes…'));try{let pending=pendingDocumentVisual();if(pending && (pending.doc!==doc.id || pending.job!==select.value))throw new Error('Resume the pending visual review for its original document and job first');if(!pending){const started=await api('/api/documents/visual-review-start',{id:doc.id,job_id:select.value});pending={task:started.task_id,doc:doc.id,job:select.value};sessionStorage.setItem('waypoint-document-visual',JSON.stringify(pending));stopper.stop.disabled=false;}let result;do{await new Promise(resolve=>setTimeout(resolve,1500));result=await api('/api/documents/visual-review-status',{task_id:pending.task});if(result.status==='running')output.replaceChildren(element('p',`Reviewing pages sequentially: ${result.pages_processed || 0} completed. This may take several minutes…`));}while(result.status==='running');sessionStorage.removeItem('waypoint-document-visual');stopper.stop.disabled=true;if(result.status!=='complete')throw new Error(result.error || 'Visual review failed');button.textContent='Review PDF pages with local vision';const report=result.report;output.replaceChildren(element('p',result.record_saved?'Review and the exact PDF were saved in this job’s application records.':'The review finished, but its report could not be saved.','review-label'),element('p',`Snapshot for ${job}: ${report.pages_inspected} of ${report.pages} pages reviewed. ${report.complete?'All pages were sent to the model.':'Some pages were not reviewed; inspect them manually.'}`,'review-label'),element('p','Model findings may be wrong or incomplete. Check every page and claim yourself, revise the document, and run the review again.','footnote'));if(!report.complete && report.error)output.append(element('p',`Review stopped: ${report.error}`, 'review-label'));if(typeof report.reference_date_utc==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(report.reference_date_utc))output.append(element('p',`Review date: ${report.reference_date_utc} (UTC).`,'footnote'));const coverage=report.source_coverage;if(coverage&&Number.isSafeInteger(coverage.supplied)&&Number.isSafeInteger(coverage.available)&&Number.isSafeInteger(coverage.omitted))output.append(element('p',`${coverage.supplied} of ${coverage.available} candidate sources supplied; ${coverage.omitted} omitted. Source coverage does not verify the claims.`,'footnote'));for(const page of report.findings){output.append(element('h4',`Page ${page.page}`));showTextGeometryWarning(output,page.text_geometry);showPageVisionFindings(output,page);}}catch(e){if(e.message==='Document visual review not found'){sessionStorage.removeItem('waypoint-document-visual');stopper.stop.disabled=true;}const pending=pendingDocumentVisual();button.textContent=pending?.doc===doc.id?'Resume visual review':'Review PDF pages with local vision';output.replaceChildren(element('p',`${e.message}. Visual review is incomplete; inspect the PDF manually. ${pending?.doc===doc.id?'Use Resume visual review to retry.':'Check the job’s application records for any saved failure report.'}`,'review-label'));}finally{button.disabled=false;field.disabled=false;await refresh().catch(()=>{});}});panel.append(field,button,stopper.stop,stopper.notice,preview,edit,output);panel.scrollIntoView({block:'start'});}
 function pendingAtsCheck(){try{const p=JSON.parse(sessionStorage.getItem('waypoint-ats-check')||'null');return p && typeof p.task==='string' && typeof p.doc==='string' && typeof p.job==='string'?p:null;}catch(_){return null;}}
-function showAtsCheck(doc){const panel=openDocumentEvidencePanel(doc);panel.replaceChildren(element('h3',`CV readability check: ${doc.name}`),element('p','Choose the posting for a local text extraction and literal term comparison. This is not a score from an employer’s screening system.','footnote'));const saved=pendingAtsCheck();const {field,select}=documentJobPicker('Job for CV check',saved?.doc===doc.id?saved.job:doc.job_id);const button=element('button',saved?.doc===doc.id?'Resume CV check':'Check CV against job'),output=element('div','','answer-draft');button.type='button';button.addEventListener('click',async()=>{if(!select.value){notify('Choose a saved job');return;}button.disabled=true;field.disabled=true;const jobLabel=select.selectedOptions[0].textContent;output.replaceChildren(element('p','Checking the document locally…'));try{let pending=pendingAtsCheck();if(!pending){const active=(await api('/api/documents/ats-check-active',{})).active;if(active)pending={task:active.task_id,doc:active.document_id,job:active.job_id};}if(pending && (pending.doc!==doc.id || pending.job!==select.value))throw new Error('Resume the pending CV check for its original document and job first');if(!pending){const task=await api('/api/documents/ats-check-start',{id:doc.id,job_id:select.value});pending={task:task.task_id,doc:doc.id,job:select.value};}sessionStorage.setItem('waypoint-ats-check',JSON.stringify(pending));let result;do{await new Promise(resolve=>setTimeout(resolve,500));result=await api('/api/documents/ats-check-status',{task_id:pending.task});}while(result.status==='running');sessionStorage.removeItem('waypoint-ats-check');if(result.status!=='complete'){const error=new Error(result.error || 'CV check failed');error.terminal=true;throw error;}button.textContent='Check CV against job';const r=result.report;output.replaceChildren(element('p',`Snapshot for ${jobLabel}. Run this check again after changing the document or posting.`, 'footnote'),element('p',`Extracted ${r.extracted_words} words and ${r.extracted_characters} characters. Review the extracted order and compare it with the original PDF.`),element('p',r.limitations,'footnote'));for(const note of r.structure_notes)output.append(element('p',note,'review-label'));output.append(element('h4','Extracted reading order: first 12 lines'));for(const line of r.reading_order_preview)output.append(element('p',line));if(r.preview_line_truncated)output.append(element('p','Some preview lines are shortened to 240 characters.','footnote'));output.append(element('h4','Frequent words in the posting'));for(const term of r.terms){output.append(element('p',`${term.term} · ${term.present?'found in CV':'not found in CV'} · ${term.posting_occurrences} occurrences`));if(!term.present){for(const fact of term.matching_qualifications || [])output.append(element('p',`Reviewed qualification containing this word: ${fact}`,'footnote'));if(term.qualifications_truncated)output.append(element('p','Additional matching qualifications are not shown.','footnote'));}}output.append(element('p','A shared word does not prove relevance or a qualification. Add only claims that are accurate and supported.','footnote'));if(r.terms_truncated)output.append(element('p','Showing only 30 terms.','footnote'));}catch(e){if(e.message==='CV check not found')sessionStorage.removeItem('waypoint-ats-check');button.textContent=e.terminal?'Check CV against job':'Resume CV check';output.replaceChildren(element('p',e.terminal?e.message:`${e.message}. Retry to recover a pending check.`, 'review-label'));}finally{button.disabled=false;field.disabled=false;}});const edit=element('button','Open CV editor for this job');edit.type='button';edit.addEventListener('click',()=>{if(!select.value){notify('Choose a saved job');return;}void reviewDocumentText(doc,edit,{jobId:select.value});});panel.append(field,button,edit,output);panel.scrollIntoView({block:'start'});}
+/**
+ * Removes the tab's saved CV check when it still identifies `completed`.
+ * @param {{task: string, doc: string, job: string}|null} completed Finished or missing check.
+ */
+function clearPendingAtsCheck(completed) {
+  const saved = pendingAtsCheck();
+  if (completed && saved && saved.task === completed.task && saved.doc === completed.doc && saved.job === completed.job) {
+    sessionStorage.removeItem('waypoint-ats-check');
+  }
+}
+
+/**
+ * Opens the local readability check for a saved CV and a chosen posting.
+ * @param {{id: string, name: string, job_id?: string}} doc Document and optional preferred role.
+ */
+function showAtsCheck(doc) {
+  const panel = openDocumentEvidencePanel(doc);
+  const generation = documentReviewGeneration;
+  const isCurrent = () => documentReviewGeneration === generation;
+  panel.replaceChildren(element('h3', `CV readability check: ${doc.name}`),
+    element('p', 'Choose the posting for a local text extraction and literal term comparison. This is not a score from an employer’s screening system.', 'footnote'));
+  const saved = pendingAtsCheck();
+  const button = element('button', saved?.doc === doc.id ? 'Resume CV check' : 'Check CV against job');
+  const output = element('div', '', 'answer-draft');
+  let selectedJob = '';
+  const {field, select} = documentJobPicker('Job for CV check', saved?.doc === doc.id ? saved.job : doc.job_id, {
+    onSelectionChange(jobId) {
+      if (!isCurrent() || jobId === selectedJob) return;
+      selectedJob = jobId;
+      output.replaceChildren();
+      const pending = pendingAtsCheck();
+      button.textContent = pending?.doc === doc.id && pending.job === jobId ? 'Resume CV check' : 'Check CV against job';
+    },
+  });
+  button.type = 'button';
+  button.addEventListener('click', async () => {
+    if (button.disabled || !isCurrent()) return;
+    const jobId = select.value;
+    if (!jobId) { notify('Choose a saved job'); return; }
+    const ownsPanel = () => isCurrent() && select.value === jobId;
+    const jobLabel = select.selectedOptions[0].textContent;
+    button.disabled = field.disabled = true;
+    output.replaceChildren(element('p', 'Checking the document locally…'));
+    let pending = pendingAtsCheck();
+    try {
+      if (!pending) {
+        const {active} = await api('/api/documents/ats-check-active', {});
+        if (active) pending = {task: active.task_id, doc: active.document_id, job: active.job_id};
+      }
+      if (pending && (pending.doc !== doc.id || pending.job !== jobId)) {
+        throw new Error('Resume the pending CV check for its original document and job first');
+      }
+      if (!pending) {
+        if (!ownsPanel()) return;
+        const started = await api('/api/documents/ats-check-start', {id: doc.id, job_id: jobId});
+        pending = {task: started.task_id, doc: doc.id, job: jobId};
+      }
+      const savedNow = pendingAtsCheck();
+      if (!savedNow || (savedNow.task === pending.task && savedNow.doc === pending.doc && savedNow.job === pending.job)) {
+        sessionStorage.setItem('waypoint-ats-check', JSON.stringify(pending));
+      }
+      let result;
+      do {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        result = await api('/api/documents/ats-check-status', {task_id: pending.task});
+      } while (result.status === 'running');
+      clearPendingAtsCheck(pending);
+      if (!ownsPanel()) return;
+      if (result.status !== 'complete') {
+        const error = new Error(result.error || 'CV check failed');
+        error.terminal = true;
+        throw error;
+      }
+      button.textContent = 'Check CV against job';
+      const report = result.report;
+      output.replaceChildren(
+        element('p', `Snapshot for ${jobLabel}. Run this check again after changing the document or posting.`, 'footnote'),
+        element('p', `Extracted ${report.extracted_words} words and ${report.extracted_characters} characters. Review the extracted order and compare it with the original PDF.`),
+        element('p', report.limitations, 'footnote'),
+      );
+      for (const note of report.structure_notes) output.append(element('p', note, 'review-label'));
+      output.append(element('h4', 'Extracted reading order: first 12 lines'));
+      for (const line of report.reading_order_preview) output.append(element('p', line));
+      if (report.preview_line_truncated) output.append(element('p', 'Some preview lines are shortened to 240 characters.', 'footnote'));
+      output.append(element('h4', 'Frequent words in the posting'));
+      for (const term of report.terms) {
+        output.append(element('p', `${term.term} · ${term.present ? 'found in CV' : 'not found in CV'} · ${term.posting_occurrences} occurrences`));
+        if (!term.present) {
+          for (const fact of term.matching_qualifications || []) {
+            output.append(element('p', `Reviewed qualification containing this word: ${fact}`, 'footnote'));
+          }
+          if (term.qualifications_truncated) output.append(element('p', 'Additional matching qualifications are not shown.', 'footnote'));
+        }
+      }
+      output.append(element('p', 'A shared word does not prove relevance or a qualification. Add only claims that are accurate and supported.', 'footnote'));
+      if (report.terms_truncated) output.append(element('p', 'Showing only 30 terms.', 'footnote'));
+    } catch (error) {
+      if (error.message === 'CV check not found') clearPendingAtsCheck(pending);
+      if (ownsPanel()) {
+        button.textContent = error.terminal ? 'Check CV against job' : 'Resume CV check';
+        output.replaceChildren(element('p', error.terminal ? error.message : `${error.message}. Retry to recover a pending check.`, 'review-label'));
+      }
+    } finally {
+      button.disabled = field.disabled = false;
+    }
+  });
+  const edit = element('button', 'Open CV editor for this job');
+  edit.type = 'button';
+  edit.addEventListener('click', () => {
+    if (!isCurrent()) return;
+    if (!select.value) { notify('Choose a saved job'); return; }
+    void reviewDocumentText(doc, edit, {jobId: select.value});
+  });
+  panel.append(field, button, edit, output);
+  panel.scrollIntoView({block: 'start'});
+}
 function renderProfileSummary(profile){const summary=document.querySelector('#profile-summary');summary.replaceChildren();const name=profile.full_name || [profile.first_name,profile.last_name].filter(Boolean).join(' '),location=[profile.city,profile.region,profile.country].filter(Boolean).join(', ');const entries=[['Full name',name],['Preferred name',profile.preferred_name],['Phone',profile.phone],['Location',location],['Email',profile.email],['LinkedIn',profile.linkedin],['Website',profile.website]].filter(([,value])=>typeof value==='string' && value.trim());if(!entries.length)summary.append(element('p','No personal details saved yet. Select Edit to add them.','footnote'));for(const [label,value] of entries){const row=element('div','','profile-summary-row');row.append(element('span',label),element('span',value));summary.append(row);}const preferences=document.querySelector('#preferences-summary');preferences.replaceChildren();for(const [label,value] of [['Remote filter',profile.search_remote_only==='on'?'Remote roles':null],['Allowed locations',profile.search_locations],['Job search',profile.instructions],['Documents',profile.document_instructions]])if(typeof value==='string' && value.trim()){preferences.append(element('strong',label),element('p',value));}if(!preferences.childNodes.length)preferences.append(element('p','No instructions saved yet.','footnote'));}
 function setTemplateOptions(select,old,documents){select.replaceChildren(new Option('Choose a saved PDF or DOCX',''));let found=!old;for(const doc of documents.filter(doc=>/\.(pdf|docx)$/i.test(doc.name))){select.append(new Option(doc.name,doc.id));if(doc.id===old)found=true;}if(!found)select.append(new Option('Unavailable document — choose a replacement or clear',old));select.value=old;}
 function documentJobCheckLines(report){const lines=[];const p=report.provenance||{},v=report.visual||{};if(p.status==='found')lines.push(p.context_current===true?'Generated draft evidence matches the current saved job and profile context.':p.context_current===false?'The generated draft context has changed. Review or regenerate the document.':'Generated draft evidence was found, but its current context could not be verified.');else lines.push(p.status==='not_found'?'No matching generation evidence found in checked records. Imported PDFs may have no generation record.':'Generated draft records could not be inspected.');if(p.incomplete===true)lines.push('The draft-record lookup was incomplete.');if(v.status==='available'&&Number.isSafeInteger(v.recorded)&&v.recorded>=0&&Number.isSafeInteger(v.current_completed)&&v.current_completed>=0&&v.current_completed<=v.recorded)lines.push(`${v.current_completed} current completed visual review(s) among ${v.recorded} matching recorded review(s). Completed reviews may still contain findings.`);else lines.push('Visual-review records could not be inspected.');if(v.incomplete===true)lines.push('The visual-review lookup was incomplete.');return lines;}

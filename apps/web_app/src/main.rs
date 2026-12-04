@@ -5,6 +5,7 @@ mod application_check;
 mod application_check_routes;
 pub mod application_email;
 mod ats_check;
+mod ats_check_routes;
 #[cfg(any(windows, test))]
 mod attachment_mapping;
 mod attempt_history;
@@ -2712,6 +2713,9 @@ fn serve_request(
     if let Some(result) = letter_export_routes::reply(stream, ws, &path, &body) {
         return result;
     }
+    if let Some(result) = ats_check_routes::reply(stream, ws, &path, &body) {
+        return result;
+    }
     match path.as_str() {
         "/api/form-experiences/list" => {
             let entries = ws.form_experiences().map_err(|e| e.to_string())?;
@@ -3467,57 +3471,6 @@ fn serve_request(
                 "200 OK",
                 json!({"requested":document_visual::cancel(id)?}),
             );
-        }
-        "/api/documents/ats-check-start" => {
-            let id = body["id"].as_str().ok_or("missing document id")?;
-            let job = JobIdentityId::new(body["job_id"].as_str().ok_or("missing job id")?)
-                .map_err(|e| e.to_string())?;
-            let job_data = ws
-                .job(&job)
-                .map_err(|e| e.to_string())?
-                .ok_or("Job not found")?;
-            let description = ws
-                .job_description(&job)
-                .map_err(|e| e.to_string())?
-                .filter(|s| !s.trim().is_empty())
-                .ok_or("This job has no saved description to compare")?;
-            if description.len() > 200_000 {
-                return Err("Job description exceeds the CV check limit".into());
-            }
-            let info = ws
-                .documents()
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .find(|doc| doc.id == id)
-                .ok_or("Document not found")?;
-            if !info.name.to_ascii_lowercase().ends_with(".pdf")
-                && !info.name.to_ascii_lowercase().ends_with(".docx")
-            {
-                return Err("Choose a PDF or DOCX CV".into());
-            }
-            let bytes = ws
-                .document_content(id)
-                .map_err(|e| e.to_string())?
-                .ok_or("Document not found")?;
-            let facts = fit_inputs(ws, &job)?.0;
-            let task_id = random_id()?;
-            ats_check::start(
-                task_id.clone(),
-                id.to_owned(),
-                job.as_str().to_owned(),
-                info.name,
-                bytes,
-                format!("{}\n{}", job_data.title, description),
-                facts,
-            )?;
-            json_reply(stream, "200 OK", json!({"task_id":task_id}));
-        }
-        "/api/documents/ats-check-active" => {
-            json_reply(stream, "200 OK", json!({"active":ats_check::active()?}));
-        }
-        "/api/documents/ats-check-status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", ats_check::poll(id)?);
         }
         "/api/documents/extract-start" => {
             let id = body["id"].as_str().ok_or("missing document id")?;
