@@ -57,7 +57,8 @@ test('Jobicy retries interrupted local reads with the same admission identity', 
   let starting = 0, checking = 0, refreshed = 0;
   const button = {dataset: {}, setAttribute() {}, removeAttribute() {},
    addEventListener(event, callback) { this[event] = callback; }};
-  const render = vm.runInNewContext(`(${match})`, {
+  const publicChecks = source.slice(source.indexOf('async function startPublicCheck('), source.indexOf('function pendingApplicationCheck('));
+  const render = vm.runInNewContext(`${publicChecks}\n(${match})`, {
    checkingJobicy: false, element: () => button,
    document: {querySelector: () => button},
    crypto: {getRandomValues: bytes => bytes.fill(17)},

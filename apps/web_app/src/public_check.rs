@@ -4,6 +4,22 @@ use crate::request_error::RequestError;
 use serde_json::{json, Value};
 use std::sync::mpsc;
 
+/// Reads the optional local admission identity from the request `body`.
+/// Returns `None` for a caller without an identity and therefore no replay.
+///
+/// # Errors
+/// Returns a request error when a supplied identity is not 32 hexadecimal characters.
+pub(crate) fn request_id(body: &Value) -> Result<Option<&str>, RequestError> {
+    body.get("request_id")
+        .map(|value| {
+            value
+                .as_str()
+                .filter(|id| id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
+                .ok_or_else(|| "Invalid public check request identity".into())
+        })
+        .transpose()
+}
+
 pub enum State<T> {
     Fetching(mpsc::Receiver<T>),
     Ready(T),

@@ -41,11 +41,6 @@ fn start_with_fetch(
     request_id: Option<&str>,
     fetch: impl FnOnce(&Check) -> Observation + Send + 'static,
 ) -> Result<Value, RequestError> {
-    if request_id
-        .is_some_and(|id| id.len() != 32 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()))
-    {
-        return Err("Invalid Jobicy check request identity".into());
-    }
     let mut slot = TASK
         .lock()
         .map_err(|_| "Jobicy availability checks are unavailable")?;

@@ -158,14 +158,52 @@ async function api(path, body) {
     options.body = JSON.stringify(body);
   }
   const response = await fetch(path, options);
-  const data = await response.json();
+  const data = await response.json().catch(error => {
+    if (response.ok) throw error;
+    return null;
+  });
   if (!response.ok) {
-    const error = new Error(data.error || 'Request failed');
+    const error = new Error(data?.error || 'Request failed');
     error.httpStatus = response.status;
-    if (typeof data.code === 'string') error.code = data.code;
+    if (typeof data?.code === 'string') error.code = data.code;
     throw error;
   }
   return data;
+}
+/**
+ * Start a public check, reusing its generated local ID after an interrupted reply.
+ * @param {function(object): Promise<object>} send Submit the request and return its admission.
+ * @param {object} listing Saved listing identity required by the endpoint.
+ * @returns {Promise<object>} The admitted task ID and any provider-specific metadata.
+ * @throws {Error} An HTTP refusal, or a second interrupted reply.
+ */
+async function startPublicCheck(send, listing) {
+  const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+  const request = {...listing, request_id: requestId};
+  try { return await send(request); }
+  catch (error) {
+    if (error.httpStatus) throw error;
+    return send(request);
+  }
+}
+/**
+ * Read the same task while it is running or its local reads are interrupted.
+ * @param {function(): Promise<object>} poll Read the admitted task's current status.
+ * @param {boolean} [delayFirst=false] Wait 750 ms before the first read.
+ * @returns {Promise<object|null>} The terminal result, or null after 60 reads.
+ * @throws {Error} A definitive HTTP refusal other than a temporary 503.
+ */
+async function waitForPublicCheck(poll, delayFirst = false) {
+  for (let attempt = 0; attempt < 60; attempt++) {
+    if (attempt || delayFirst) await new Promise(resolve => setTimeout(resolve, 750));
+    try {
+      const result = await poll();
+      if (result.status !== 'running') return result;
+    } catch (error) {
+      if (error.httpStatus && error.httpStatus !== 503) throw error;
+    }
+  }
+  return null;
 }
 function pendingApplicationCheck(){try{const pending=JSON.parse(sessionStorage.getItem('waypoint-application-check')||'null');return pending && typeof pending.task==='string' && typeof pending.job==='string'?pending:null;}catch(_){return null;}}
 function applicationCheckState(result){
@@ -481,12 +519,9 @@ function showGreenhousePay(panel, observation, job, reloadListing) {
     notice.textContent = 'Checking this posting with Greenhouse…';
     try {
       const displayed = listingEvidenceRequest(job);
-      const {task_id} = await api('/api/greenhouse-pay/check', displayed);
-      let result = await api('/api/greenhouse-pay/poll', {task_id});
-      while (result.status === 'running') {
-        await new Promise(resolve => setTimeout(resolve, 500));
-        result = await api('/api/greenhouse-pay/poll', {task_id});
-      }
+      const {task_id} = await startPublicCheck(request => api('/api/greenhouse-pay/check', request), displayed);
+      const result = await waitForPublicCheck(() => api('/api/greenhouse-pay/poll', {task_id}));
+      if (!result) throw new Error('The pay check is still being saved. Reopen pay details to see the result.');
       if (result.status === 'changed') { await reloadListing(); return; }
       if (result.status !== 'complete') throw new Error(result.error || 'Greenhouse pay check failed.');
       const current = await api('/api/listing-salary-evidence', displayed);
@@ -1702,24 +1737,10 @@ function jobicyStatusButton(row) {
     checkingJobicy = true;
     button.setAttribute('aria-disabled', 'true');
     try {
-      const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
-      const request = {id: row.job.id, request_id: requestId};
-      const started = await api('/api/jobicy-status/start', request).catch(error => {
-        if (error.httpStatus) throw error;
-        return api('/api/jobicy-status/start', request);
-      });
-      const {task_id: task, listings} = started;
+      const {task_id: task, listings} = await startPublicCheck(request => api('/api/jobicy-status/start', request), {id: row.job.id});
       notify(`Checking ${listings} saved Jobicy ${listings === 1 ? 'listing' : 'listings'}…`);
-      let outcome;
-      for (let poll = 0; poll < 60 && (!outcome || outcome.status === 'running'); poll++) {
-        await new Promise(resolve => setTimeout(resolve, 750));
-        try {
-          outcome = await api('/api/jobicy-status/poll', {task_id: task});
-        } catch (error) {
-          if (error.httpStatus && error.httpStatus !== 503) throw error;
-        }
-      }
-      if (!outcome || outcome.status === 'running') throw new Error('Jobicy availability is still being saved. Reopen saved jobs to see the result.');
+      const outcome = await waitForPublicCheck(() => api('/api/jobicy-status/poll', {task_id: task}), true);
+      if (!outcome) throw new Error('Jobicy availability is still being saved. Reopen saved jobs to see the result.');
       if (outcome.status !== 'complete') throw new Error(outcome.error || 'Jobicy availability could not be checked');
       await refresh();
       notify('Jobicy availability check complete.');

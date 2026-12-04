@@ -67,6 +67,17 @@ impl Workspace {
 }
 
 impl Check {
+    /// Returns whether `job` matches the exact saved posting bound to this check.
+    pub fn covers_saved_listing(&self, job: &StoredJob) -> bool {
+        let bound = &self.job;
+        job.id == bound.id
+            && job.source == bound.source
+            && job.canonical_url == bound.canonical_url
+            && job.content_hash == bound.content_hash
+            && job.title == bound.title
+            && job.employer == bound.employer
+    }
+
     pub fn fetch(&self) -> Result<GreenhousePay, String> {
         let body = crate::public_discovery::get_greenhouse_pay(&self.endpoint)?;
         self.parse(&body)
@@ -121,8 +132,10 @@ mod tests {
         let pending = check(&first, &job, "during-outage");
         assert!(pending.parse(br#"{"error":"unavailable"}"#).is_err());
         assert_eq!(first.greenhouse_pay(&id).unwrap().unwrap().pay, pay);
+        assert!(pending.covers_saved_listing(&job));
         job.content_hash = Some("new content".into());
         first.import_job(job.clone()).unwrap();
+        assert!(!pending.covers_saved_listing(&job));
         assert!(!first.record_greenhouse_pay(&pending, 102, &pay).unwrap());
         assert!(first.greenhouse_pay(&id).unwrap().is_none());
         let revised = check(&first, &job, "updated");

@@ -67,12 +67,14 @@ async function greenhouseChecks() {
   const routes = [];
   const replies = [];
   let reloads = 0;
-  const showGreenhouse = vm.runInNewContext(`(${source.slice(end, future)})`, {
+  const publicChecks = source.slice(source.indexOf('async function startPublicCheck('), source.indexOf('function pendingApplicationCheck('));
+  const showGreenhouse = vm.runInNewContext(`${publicChecks}\n(${source.slice(end, future)})`, {
     element,
     setTimeout: resolve => resolve(),
+    crypto: {getRandomValues: bytes => bytes.fill(12)},
     listingEvidenceRequest: job => ({id: job.id, expected_listing: {title: job.title}}),
     api: async (route, body) => {
-      routes.push([route, body.id || body.task_id]);
+      routes.push([route, body.id || body.task_id, body.request_id]);
       const response = replies.shift();
       if (response instanceof Error) throw response;
       return response;
@@ -89,11 +91,14 @@ async function greenhouseChecks() {
       maximum_cents: '900719925474099309', disclosure: 'Includes variable commission.'},
     {title: 'Base pay', currency: 'EUR', maximum_cents: '55'},
   ], incomplete: false}};
-  replies.push({task_id:'task'}, {status:'running'}, {status:'complete'}, {greenhouse_pay:saved});
+  replies.push(new TypeError('Local admission reply interrupted'), {task_id:'task'},
+    new TypeError('Local poll reply interrupted'), {status:'running'}, {status:'complete'}, {greenhouse_pay:saved});
   await Promise.all([button.click(), button.click()]);
   assert.deepEqual(routes, [
-    ['/api/greenhouse-pay/check','selected'], ['/api/greenhouse-pay/poll','task'],
-    ['/api/greenhouse-pay/poll','task'], ['/api/listing-salary-evidence','selected'],
+    ['/api/greenhouse-pay/check','selected','0c'.repeat(16)],
+    ['/api/greenhouse-pay/check','selected','0c'.repeat(16)],
+    ['/api/greenhouse-pay/poll','task',undefined], ['/api/greenhouse-pay/poll','task',undefined],
+    ['/api/greenhouse-pay/poll','task',undefined], ['/api/listing-salary-evidence','selected',undefined],
   ]);
   assert.match(results.children[0].textContent, /2023-11-14 22:13 UTC/);
   assert.equal(results.children[1].textContent, 'On Target Earnings · 9007199254740993.01–9007199254740993.09 · USD');
@@ -112,5 +117,12 @@ async function greenhouseChecks() {
   replies.push({task_id:'task4'}, {status:'changed'});
   await button.click();
   assert.equal(reloads, 1);
+  routes.length = 0;
+  replies.push({task_id:'pending-task'}, ...Array.from({length: 60}, () => ({status:'running'})));
+  await button.click();
+  assert.equal(routes.length, 61);
+  assert.ok(routes.slice(1).every(([route, id]) => route === '/api/greenhouse-pay/poll' && id === 'pending-task'));
+  assert.match(status.textContent, /still being saved/);
+  assert.match(results.children[1].textContent, /no published pay ranges/);
 }
 greenhouseChecks().catch(error => { console.error(error); process.exitCode = 1; });
