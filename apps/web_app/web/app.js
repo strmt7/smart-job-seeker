@@ -8397,7 +8397,6 @@ document.querySelector('#gmail-cancel').addEventListener('click',async()=>{try{a
 document.querySelector('#gmail-disconnect').addEventListener('click',async()=>{try{await api('/api/gmail/disconnect',{});await gmailStatus();notify('Saved Gmail credentials removed locally.');}catch(e){notify(e.message);}});
 const pendingGmail=sessionStorage.getItem('waypoint-gmail-connect');if(pendingGmail)followGmail(pendingGmail);else gmailStatus().catch(()=>{});
 
-async function storageStatus(){const result=await api('/api/storage/status',{}),form=document.querySelector('#storage-form'),temporary=result.process_override===true;document.querySelector('#storage-info').textContent=temporary?`Active temporary workspace: ${result.active || 'unavailable'}. This process uses a workspace override; restart without it to change the saved folder.`:`Active: ${result.active || 'unavailable'} · Configured: ${result.configured}`;form.elements.path.value=result.configured;form.elements.path.disabled=temporary;form.querySelector('button').disabled=temporary;}
 document.querySelector('#job-tracker-export').addEventListener('click', async event => {
   const button = event.currentTarget, status = document.querySelector('#job-tracker-export-status');
   if (button.getAttribute('aria-disabled') === 'true') return;
@@ -8424,8 +8423,66 @@ document.querySelector('#job-tracker-export').addEventListener('click', async ev
     button.removeAttribute('aria-disabled');
   }
 });
-document.querySelector('#storage-form').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget,button=form.querySelector('button');button.disabled=true;try{await api('/api/storage/configure',{path:form.elements.path.value.trim()});await storageStatus();notify('Folder saved. Restart Smart Jobseeker to use it; existing data stays where it is.');}catch(e){notify(e.message);}finally{button.disabled=false;}});
-storageStatus().catch(e=>{document.querySelector('#storage-info').textContent=e.message;});
+/**
+ * Displays the active workspace and saves the folder for the next restart.
+ * @param {HTMLFormElement} form Workspace folder input and save button.
+ * @param {HTMLElement} info Status showing the active and configured folders.
+ * @returns {void} Registers input and save handlers and reads startup status.
+ */
+function setupStorageFolder(form, info) {
+  const path = form.elements.path, button = form.querySelector('button');
+  const initialPath = path.value;
+  let status = null, savedFolder = null, editRevision = 0, saving = false;
+
+  function updateControls() {
+    const temporary = status?.process_override === true;
+    path.disabled = temporary;
+    button.disabled = temporary || saving;
+    if (temporary) {
+      info.textContent = `Active temporary workspace: ${status.active || 'unavailable'}. This process uses a workspace override; restart without it to change the saved folder.`;
+    } else if (status || savedFolder !== null) {
+      info.textContent = `Active: ${status?.active || 'unavailable'} · Configured: ${savedFolder ?? status.configured}`;
+    }
+  }
+
+  path.addEventListener('input', () => { editRevision++; });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (saving || status?.process_override) return;
+    const enteredPath = path.value, revision = editRevision;
+    saving = true;
+    updateControls();
+    try {
+      const result = await api('/api/storage/configure', {path: enteredPath.trim()});
+      if (typeof result?.configured !== 'string' || !result.configured || result.restart_required !== true) {
+        throw new Error('The folder save response was incomplete.');
+      }
+      savedFolder = result.configured;
+      if (editRevision === revision && path.value === enteredPath) path.value = savedFolder;
+      notify('Folder saved. Restart Smart Jobseeker to use it; existing data stays where it is.');
+    } catch (error) {
+      notify(error.message);
+    } finally {
+      saving = false;
+      updateControls();
+    }
+  });
+
+  void api('/api/storage/status', {}).then(result => {
+    if (typeof result?.configured !== 'string' || !result.configured || typeof result.process_override !== 'boolean') {
+      throw new Error('The storage status response was incomplete.');
+    }
+    status = result;
+    if (status.process_override || (savedFolder === null && editRevision === 0 && path.value === initialPath)) {
+      path.value = status.configured;
+    }
+    updateControls();
+  }).catch(error => {
+    if (savedFolder === null) info.textContent = error.message;
+  });
+}
+
+setupStorageFolder(document.querySelector('#storage-form'), document.querySelector('#storage-info'));
 
 updateConversionControl();void recoverPendingConversion().catch(conversionError);
 
