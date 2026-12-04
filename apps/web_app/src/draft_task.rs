@@ -37,6 +37,10 @@ pub(crate) fn set_completed_fixture(id: &str, result: Value) {
         saved: false,
     });
 }
+/// Returns the active task ID and its saved job ID, if a draft is awaiting collection.
+///
+/// # Errors
+/// Returns an error if task state is unavailable.
 pub fn pending() -> Result<Option<(String, String)>, String> {
     Ok(TASK
         .lock()
@@ -662,6 +666,9 @@ fn expire_completed(completed: &mut Option<CompletedDraft>) {
 
 /// Returns the next finished draft that still needs a durable save. A result
 /// collected by the UI stays eligible while retained in the recent-task cache.
+///
+/// # Errors
+/// Returns an error if the active or recently collected task state is unavailable.
 pub fn completed_for_save() -> Result<Option<(String, Value)>, String> {
     let tasks = TASK.lock().map_err(|_| "Draft state unavailable")?;
     if let Some(task) = tasks.as_ref().filter(|task| !task.saved) {
@@ -681,6 +688,10 @@ pub fn completed_for_save() -> Result<Option<(String, Value)>, String> {
 }
 
 /// Acknowledges durable storage of the finished draft with this exact `id`.
+/// Returns successfully when the task has already left the owner's cache.
+///
+/// # Errors
+/// Returns an error if the active or recently collected task state is unavailable.
 pub fn mark_saved(id: &str) -> Result<(), String> {
     let mut tasks = TASK.lock().map_err(|_| "Draft state unavailable")?;
     if let Some(task) = tasks

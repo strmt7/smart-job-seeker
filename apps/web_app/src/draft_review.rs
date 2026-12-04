@@ -223,6 +223,11 @@ fn resolve(
     }
 }
 
+/// Returns the generated draft data for the exact saved `job` and task `id`.
+/// A recent result can come from the task cache. A cold read uses sealed history.
+///
+/// # Errors
+/// Returns an error when the task is unavailable, out of scope or unreadable.
 pub(crate) fn load_draft_result(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -298,6 +303,12 @@ pub(crate) fn status(ws: &Workspace, body: &Value) -> Result<Value, RequestError
     Ok(result)
 }
 
+/// Returns up to 50 saved draft summaries for the job `id` in `body`.
+/// An optional `start` draft ID selects the first entry on a later page. The
+/// response includes the next start ID when more entries are available.
+///
+/// # Errors
+/// Returns an error for an invalid job or cursor, a stale page, or a store read failure.
 pub(crate) fn list(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let job = selected_job(&body["id"])?;
     let mut entries = match body.get("start") {
@@ -332,6 +343,11 @@ pub(crate) fn list(ws: &Workspace, body: &Value) -> Result<Value, RequestError> 
     Ok(json!({"drafts":drafts,"next_start":next_start,"truncated":next_start.is_some()}))
 }
 
+/// Reads the sealed `draft_id` for job `id` in `body`. Returns the saved result,
+/// the job header and whether the current workspace still matches its inputs.
+///
+/// # Errors
+/// Returns an error for an invalid request or a missing or unreadable saved draft.
 pub(crate) fn read(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let job = selected_job(&body["id"])?;
     let id = body["draft_id"].as_str().ok_or("missing draft id")?;
