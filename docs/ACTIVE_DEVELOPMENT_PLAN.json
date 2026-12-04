@@ -25,7 +25,7 @@
     "rust_checkpoint": "c63c3c3ef4c4345449fe4ad14b0261c4aa16fb8b",
     "linux_workspace": {"passed": 1564, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 226, "source": "c63c3c3ef4c4345449fe4ad14b0261c4aa16fb8b"},
-    "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "8de8b57239c5395ea3a465d1b0eb3bc31e41be98"},
+    "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "bb456844b718821642a0e0d7df884c8f9c8756fb"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
       "source": "c63c3c3ef4c4345449fe4ad14b0261c4aa16fb8b", "passed": 358, "failed": 0,
@@ -445,8 +445,24 @@
       "extraction_modes": ["normal", "layout"], "preview_pages_per_branch": 1,
       "preview_png_sha256": "0aae7f5b93da33c21a266add5de14f94541acae365feeb0f2c142dd9f2d780b3",
       "converted_pdf_matched_after_restore": true, "powershell_syntax_verified": true,
-      "installed_windows_run": 47236760457, "installed_windows_status": "in_progress",
+      "installed_windows_run": 47236760457, "installed_windows_status": "success",
+      "installed_windows_job": 144717811917, "installed_windows_viewport_cases": 90,
+      "installed_windows_converted_pdf_reopened_exact": true, "installed_windows_closed_listeners": 3,
+      "installed_windows_bundle_sha256": "edc41a3803638a77ed737935bcab89bfcba706672a3a132e0a6a41b5a4149cb4",
+      "installed_windows_executable_sha256": "25dde198ee8852467fc315af7c6f3e054a05f407857a3efcd232d05b45b24a04",
+      "installed_windows_converted_pdf_sha256": "98b221e42ff22970b71eae3aa7f3a1bbf2e40362ce1a16ce1bab57f840e1b1da",
+      "installed_windows_preview_png_sha256": "31680515570c3d483535b732c5017140e555b03c4461d8c079157f38160fe201",
+      "installed_windows_reviewed_export_cases": 1,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#checking-converted-pdfs-with-installed-tools"
+    },
+    "installed_reviewed_template_edits": {
+      "source": "bb456844b718821642a0e0d7df884c8f9c8756fb",
+      "application_source": "c63c3c3ef4c4345449fe4ad14b0261c4aa16fb8b",
+      "linux_package_layout_branches_passed": 2, "edits_per_branch": 2,
+      "originals_verified_per_branch": 2, "terminal_replays_verified_per_branch": 2,
+      "linux_closed_listeners": 4, "powershell_receipt_cases_passed": 2,
+      "installed_windows_run": 47241155180, "installed_windows_status": "queued",
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#qualifying-reviewed-edits-with-the-installed-tools"
     },
     "pdf_preview_replay": {
       "source": "8de8b57239c5395ea3a465d1b0eb3bc31e41be98", "widths": [1280, 412],

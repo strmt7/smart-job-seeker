@@ -41,7 +41,7 @@ the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
-project documents and 1,797 internal links. The historical review now points
+project documents and 1,800 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
@@ -56,9 +56,12 @@ and retained the same profile, five PDFs, nine packet members, exact draft
 bytes and tracker. Both restore fixtures closed all owned listeners. The
 compiled candidate-view run also passed the encrypted 120,000-job ranking
 fixture. At `007bf0ab`, the installed conversion and reviewed-export fixture
-also passed. Later export admission and document changes still need their
-final Windows candidate run. The held-out model scoring remains open.
+also passed. At `862bcb2a`, all five Windows jobs passed with the additional
+normal and layout extraction, first-page preview and exact converted PDF
+restore. The next installed candidate is queued at `bb456844` with preview
+replay and reviewed template edits. Held-out model scoring remains open.
 [Exact Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979) · [Build and recovery](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979/job/144629810155) · [Browser cases](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979/job/144629809648)
+[Completed installed document checks](https://github.com/strmt7/smart-job-seeker/actions/runs/47236760457/job/144717811917) · [Queued installed edit qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47241155180)
 
 One Windows browser run stopped on a private-profile sharing violation
 after 143 cases passed. At `025dbd73`, shutdown retries only Windows
@@ -573,10 +576,12 @@ child's exit before completing shutdown.
    first-page preview and exact converted bytes after workspace restore.
    Check those items in `restored.installed_cpu_tools.document` and compare
    `restored.binary_sha256` with the package manifest. Verify package repair
-   and uninstall separately in the same receipt. The first expanded Windows
-   run is in progress. In the next native candidate, also require
-   `preview_replayed`. Chromium at both widths recovered a dropped response
+   and uninstall separately in the same receipt. The expanded Windows run
+   passed these checks at `862bcb2a`. In the next native candidate, require
+   `preview_replayed` and `reviewed_template_edits`. Chromium at both widths recovered a dropped response
    by polling the original task, then rendered the next page on a new task.
+   The installed edit qualifier checks replacement text, exact task replay
+   and unchanged original bytes for DOCX and PDF.
    Reviewed template edit admission now binds the selected template and
    saved job together. Repeat the paired DOCX and PDF editing fixture on
    the final native build, including a job update between admission and
@@ -594,7 +599,7 @@ child's exit before completing shutdown.
    settings. Compare
    the rendered state with the application's persisted state and retain any
    screenshot or accessibility disagreement by screen and action.
-   [Selection boundary evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-full-shortlist-selection-after-reload) · [Bulk review selection evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#maintaining-selected-jobs-for-the-form-review-queue) · [Saved PDF report recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-saved-document-checks-with-the-selected-job) · [CV check qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-and-resuming-the-exact-cv-check) · [CPU document tool qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-only-the-requested-document-for-cpu-tools) · [Installed document tool gate](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#checking-converted-pdfs-with-installed-tools) · [Lost preview response evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-rendered-pdf-page-after-a-lost-response) · [Reviewed edit qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#capturing-the-source-for-reviewed-template-edits)
+   [Selection boundary evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-full-shortlist-selection-after-reload) · [Bulk review selection evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#maintaining-selected-jobs-for-the-form-review-queue) · [Saved PDF report recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-saved-document-checks-with-the-selected-job) · [CV check qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-and-resuming-the-exact-cv-check) · [CPU document tool qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-only-the-requested-document-for-cpu-tools) · [Installed document tool gate](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#checking-converted-pdfs-with-installed-tools) · [Lost preview response evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-rendered-pdf-page-after-a-lost-response) · [Reviewed edit qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#capturing-the-source-for-reviewed-template-edits) · [Installed edit qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#qualifying-reviewed-edits-with-the-installed-tools)
 5. Continue form-session qualification from the independent review-context
    read. Existing checks cover inspection recovery, mismatched session and
    role, edited profile and printable file names. Recovery now distinguishes

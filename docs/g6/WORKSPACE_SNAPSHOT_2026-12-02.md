@@ -488,9 +488,33 @@ Office and Python runtimes attached to local package-layout entry points.
 Both paths extracted the expected text and returned the same preview PNG
 digest. The first reopened the converted PDF byte-for-byte. Four owned
 listeners closed. The Python suite passed 175 tests with 19 skipped, and
-the PowerShell qualifier parsed. The Windows package run at `862bcb2a`
-started with the installed-app check enabled.
-[Compiled recovery qualifier](../../tools/qualify_workspace_backup.py) · [Installed package check](../../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47236760457)
+the PowerShell qualifier parsed.
+
+All five Windows jobs passed at `862bcb2a`. The installed app converted one
+DOCX, completed normal and layout extraction and rendered one preview page.
+The relocated workspace reopened the converted PDF byte-for-byte along
+with five application attachments in 14 workspace files. Its three
+listeners closed. The package passed repair, uninstall and 90 installed
+viewport cases. The reviewed-export test also passed with the bundled
+Office and PDF interpreter. The active queue records the bundle,
+executable, converted PDF and preview image digests.
+[Compiled recovery qualifier](../../tools/qualify_workspace_backup.py) · [Installed package check](../../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Completed Windows package](https://github.com/strmt7/smart-job-seeker/actions/runs/47236760457/job/144717811917)
+
+### Qualifying reviewed edits with the installed tools
+
+At `bb456844`, the installed-workspace qualifier exercises a user-reviewed
+DOCX replacement and a direct PDF replacement through the compiled
+application. It checks each pending task ID, replays the completed result,
+checks the replacement in the resulting files and compares the original
+bytes. The DOCX edit saves a DOCX and PDF. The direct PDF edit saves one
+PDF. The package gate checks these formats and the output digests.
+
+Both Linux package-layout runs used real local Office and PDF runtimes.
+The same-app and predecessor-path runs each verified both originals and
+both terminal replays. All four listeners closed. The PowerShell check
+accepted the valid receipt and refused a DOCX output on the direct PDF
+result. The corresponding installed Windows run at `bb456844` is queued.
+[Document qualification](../../tools/qualify_workspace_backup.py) · [Installed receipt check](../../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Expanded Windows qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47241155180)
 
 ### Recovering a rendered PDF page after a lost response
 
