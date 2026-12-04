@@ -4712,3 +4712,99 @@ a model start.
 | Same executable, navigation reply recovery | `1bfc991eeb1a806b556757bc5bf0988152a257e135380969917824a87adcbcb8` |
 | Same executable, inspection admission recovery | `ca780f73c6c8a40f590f6c02141bddb64647bc87bf4150e1ac1fca97fb60eccb` |
 | Same executable, idle Rust session | `9db385a73cf70530d157412a34551ff9ba9a9e7e9f988fecb834a767f45e4e5b` |
+
+## Checking what happened after an incomplete form close reply
+
+4 December 2026 · R03
+
+The client checks the close acknowledgement for the exact review before
+clearing its state or starting a visible handoff. When the reply is
+incomplete, it reads the owner again. This follows HTTP guidance to
+establish what happened before retrying a state-changing request.
+[Close owner](../../apps/web_app/src/form_inspection_routes.rs) · [HTTP idempotent methods and retries](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
+
+The earlier compiled app treated an empty reply as a close. It unlocked
+the queue without checking the owner and attempted a visible inspection
+after an unacknowledged close. The updated app kept the queue disabled
+when the owner still held the review. An explicit second close received
+a valid acknowledgement. In a separate trial, the first status lookup
+failed and **Retry session check** confirmed the idle owner. That result
+cleared the exact recovered inspection receipt and kept its queue entry.
+
+The preview close also checked the owner after the incomplete reply.
+When the owner confirmed the session had ended, the preview kept the
+answers visible with its controls disabled. The visible handoff made no
+inspection request after the incomplete reply and left the still-active
+review open. Eight candidate trials passed across 1,280 and 412 pixels.
+They used controlled worker replies and made zero automatic close retries,
+model starts or external requests. All eight listeners closed.
+
+Linux passed 271 JavaScript tests, 24 CRLF-source checks, and 358 layout
+and zoom checks.
+[Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/24e18342d8e81fbc3b5f7af9f36d8a693c18815e)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `10e683a30d5e8f49042888a9a6b293138143384786d19b2f2a841df89ab31453` |
+| Earlier browser trials | `71cbd5adc1e622749ff1d79b84064490991c6687340099707a175865993e1e5b` |
+| Candidate browser trials | `7d08c985f22aafafd98134a1151e5772c79b4d74ec9bd02e239020102d06367c` |
+| Earlier focused failures | `a95eae4b116eec2a3acb87e164cdb1b07a8a2ff58baa8cd0fa807077d0f49a07` |
+| JavaScript suite | `36d53cbddf8c380cd7ff6f413ec2d6bad250655a61676d144f718e60b0dbb155` |
+| CRLF-source tests | `96534c57854edbb15444f1ced7c7f8f3a967099aa1c6ff0bbeea02c3f33b7a34` |
+| Compiled layout matrix | `adc06751f8a8383e9ce7b85537e458596a8dbe169f02cd23e4acf3c83117e961` |
+| RFC 9110 capture | `90b4521371ec996cd469f7d89a245106ec69bf52ddf30adcd0be936b9eb1dede` |
+
+## Windows build and restore after form receipt recovery
+
+4 December 2026 · `6facbf9f`
+
+All five hosted CI jobs passed. Windows passed 145 selected browser
+checks and 1,723 coverage tests with 468 ignored. The optimized build
+passed 358 layout and zoom cases. The encrypted restore verified
+14 files totaling 36,082,312 bytes, five PDFs and nine packet files.
+The restored draft measured 14,346,385 bytes. All three listeners closed.
+[Windows build and restore](https://github.com/strmt7/smart-job-seeker/actions/runs/47435145611/job/145398278684) · [Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47435145493)
+
+| Evidence | Identifier |
+| --- | --- |
+| Windows executable SHA-256 | `f41eece6cf8c29d7c9973e969c8f504c8c4f515c24751641c1ce650c66442b55` |
+| Layout matrix SHA-256 | `ecf7e1b8e2c80bbdc3afa9d4fb9f69af0241f86b4a44f56e0575d51bc92200ec` |
+| Restored manifest SHA-256 | `06ac3e386d9610aa0b7bc2b00b510132e9bfe342b83002ca959eaf765a6b1c5c` |
+| Layout artifact | `15895444695` |
+| Coverage artifact | `15895148930` |
+
+## Rechecking the owner after a failed startup inspection
+
+4 December 2026 · R03
+
+A saved inspection may disappear or end before the browser restores it.
+The startup collector now checks the current owner before releasing the
+queue. A newer active review keeps the next role disabled. An unavailable
+lookup leaves the same role waiting and offers **Retry session check**.
+[Browser controller](../../apps/web_app/web/app.js)
+
+The earlier optimized app left a stale **Resume pending form inspection**
+control and enabled the queue after the saved task failed. The updated
+app requested the same task once in each trial. In one scenario the
+owner reported a newer review, and closing that exact session reopened
+the queue. In the other, a failed owner lookup left the queue disabled
+until retry confirmed idle. Both variants passed at 1,280 and 412
+pixels. Each used the same waiting role, made zero new inspection
+requests and cleared its stale recovery control. All four listeners
+closed. The controlled trials made zero model starts or external requests.
+
+Linux passed 272 JavaScript tests, 25 CRLF-source checks and 358 layout
+and zoom checks. The same executable also passed eight close-recovery
+browser trials.
+[Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/4dee17ad18b4dd46672a831df0e763b6211598ec)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `b8e8e2ffd8b4284353fb619d370a3add82937139aa9c6f7bcd122c168abec269` |
+| Earlier browser trials | `bd76f0ed0f36cb394e5759fc1c4a57a53bf98c83368b44f292e46ac955fdb9fe` |
+| Candidate browser trials | `33e87470f1476fa57001e8dcc779a60a8465e85b9941a9ad95a849639fc60df6` |
+| Earlier focused failure | `93d20be2fa606ea9244e003d121154f35ac531d8362ff935a60e525c4720b287` |
+| JavaScript suite | `6adb85fcecd9c3230fd6da15432374a56a15468c75c019a6aba5b5b2371d2364` |
+| CRLF-source tests | `6cb6b3fca0a40f6fbcaf282717dbf12fc2de313e9cef09134cf6be9b25f28948` |
+| Compiled layout matrix | `32a3a58c34e75f831bf537991885fa8f51e14b75fda43b9160406b999528bf7d` |
+| Same executable, close recovery | `07188f1a65d1671fde2eee50339b5376c216507a6aa21f25e8216765a7464c23` |

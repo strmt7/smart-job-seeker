@@ -188,19 +188,20 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `606c7da9` covers 937 first-party files, 292,137
-physical lines and 13,645 function and callback ranges. The parser reports
+The structural map at `4dee17ad` covers 937 first-party files, 292,296
+physical lines and 13,663 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
-server addresses, 295 explicit browser calls and 37 indirect or unknown
+server addresses, 293 explicit browser calls and 37 indirect or unknown
 sites. Eight literal call sites now pass through `startFormReview`.
 Tracing them reaches the existing POST routes for inspection, reviewed-link
-opening and rescan. The computed form snapshot call still expands to the
+opening and rescan. The three form close entry points use one explicit
+POST through their shared function. The computed form snapshot call still expands to the
 documented routes. The map locates remaining semantic review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `777e3a4de8ca4881b5ce54fa3fcf55a39d8bf1c6c162830923593cf9ca545589` |
-| HTTP method ledger | `c03f88e32feea1cb9f304ad15a029306d602bfeae9b686989818f35646663e9c` |
+| Structural map | `d324fd85d92199f60d84f76cff83daa063308da6f678f8003c708a56ae72be7d` |
+| HTTP method ledger | `0c10bdc04d0d4e59c50bf2522e7c872b68d2595ba4b1b5df386d7b82a4e60dfc` |
 
 ### Native form geometry, readback and frame contracts
 
@@ -2508,6 +2509,18 @@ that carries pending work must identify its task and job. The inspection
 receipt also carries its queue origin. Pending navigation reserves the
 same review slot as inspection. If a resumed navigation fails, the
 client rechecks the owner before enabling the next queued role.
+Startup inspection collection uses the same owner recheck after a
+missing or failed task. Until that recheck finishes, the queue stays
+busy. A failed owner read offers a retry and keeps the queue disabled.
+[Startup inspection replay](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#rechecking-the-owner-after-a-failed-startup-inspection)
+
+Preview close, recovered close and visible handoff share the exact
+session close request and check its acknowledgement. An interrupted
+acknowledgement triggers a fresh session read. A fully idle owner
+response can settle the matching inspection and navigation receipts
+without advancing the queue. If the original preview no longer has a
+live session, the browser preserves its displayed answers for reference.
+[Form close replay](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#checking-what-happened-after-an-incomplete-form-close-reply)
 [Session owner](../../apps/web_app/src/form_inspection_routes.rs) · [Session reply qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-the-session-check-before-opening-the-next-role)
 
 The structural map includes 276,561 physical lines, 12,677 spans and 909

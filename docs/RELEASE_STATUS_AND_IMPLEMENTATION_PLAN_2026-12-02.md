@@ -40,11 +40,12 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `606c7da9` covers 292,137 physical lines across
-937 first-party source, test and configuration files. It maps 13,645
+The December source map for `4dee17ad` covers 292,296 physical lines across
+937 first-party source, test and configuration files. It maps 13,663
 function and callback spans. The route inventory includes 245 server
-addresses and 295 explicit browser calls. Eight inspection and navigation
-starts now pass literal routes through a shared admission function. The
+addresses and 293 explicit browser calls. Eight inspection and navigation
+starts share an admission function, and three close entry points share
+one request function. The
 earlier targeted pass traced all 28
 flagged call sites and one computed form snapshot endpoint. Its 33 expanded
 requests map to 30 distinct route and method pairs. The recorded manual
@@ -53,6 +54,22 @@ installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+
+At `4dee17ad`, a failed startup inspection rechecks the form owner
+before releasing the queue. The compiled app kept the next queued role
+disabled when another review was open or the lookup was unavailable.
+It removed the stale recovery control after a confirmed idle reply or
+an acknowledged close of the current review. Linux passed 272 JavaScript
+tests, 25 CRLF-source checks and 358 compiled layout and zoom checks.
+[Startup inspection evaluation](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#rechecking-the-owner-after-a-failed-startup-inspection)
+
+At `24e18342`, all form-close entry points require an acknowledgement.
+If the reply is incomplete, the browser checks the owner's state before
+changing the preview or queue. The compiled app retained a still-open
+review, recovered a close after an interrupted status check, and kept
+a closed preview for reference. A visible handoff waited for the
+acknowledgement. Eight candidate trials passed at 1,280 and 412 pixels.
+[Form close evaluation](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#checking-what-happened-after-an-incomplete-form-close-reply)
 
 At `606c7da9`, the next queued inspection waits for a pending form
 navigation. When a saved navigation is gone, the browser rechecks the
@@ -265,9 +282,11 @@ checkpoint passed 1,723 Rust tests with 468 ignored. All five CI
 jobs passed, including the optimized build and encrypted restore.
 [Section-label fixture evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-the-static-section-label-fixture-locally) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772900) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772876)
 
-At `6facbf9f`, Windows passed 145 selected browser tests. The coverage
-run passed 1,723 workspace tests with 468 ignored. The optimized build
-and restore job was still running when the results were recorded.
+All five CI jobs passed at `6facbf9f`. Windows passed 145 selected
+browser tests and 1,723 coverage tests with 468 ignored. The optimized
+executable passed 358 layout and zoom checks. The encrypted restore
+reopened five verified PDFs and nine packet files, including the same draft.
+[Windows optimized build and restore](https://github.com/strmt7/smart-job-seeker/actions/runs/47435145611/job/145398278684)
 [Hosted browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47435145611/job/145398278593) · [Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47435145493)
 
 All five CI jobs passed at `68a82423`. The Windows browser job passed
@@ -489,6 +508,7 @@ competing export and the committed WAL row fixture.
 
 | Research question | Consequence for the product | Primary source |
 | --- | --- | --- |
+| How should the browser handle a missing form close acknowledgement? | Read the review owner again. Preserve the exact job and session until the owner confirms the state. Require an acknowledgement before starting a visible handoff. | [HTTP idempotent methods and retries](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) |
 | What confirms that the next form review can start? | Validate the review state and the identifiers it requires before enabling the queue. Replay an empty reply and an active reply missing the session, then verify that a retry returns the exact existing review. | [OpenAPI 3.2 discriminator](https://spec.openapis.org/oas/v3.2.0.html#discriminator-object) · [JSON Schema conditional validation](https://json-schema.org/understanding-json-schema/reference/conditionals) |
 | What compensation did the publisher actually specify? | Three Ashby feeds supplied 235 tiers, 510 tier-specific components and 180 summary components. Twelve individual Greenhouse responses exposed seven published ranges and five empty arrays. Two Discord ranges explicitly described on-target earnings. | [Matched public board evidence](g1/BOARD_SALARY_2026-12-02.md) · [Greenhouse Job Board API](https://docs.greenhouse.io/job-board.html) |
 | How do other products help users focus on current applications? | Implemented reversible archiving with a separate visibility revision. A stale tab cannot discard a more recent choice. Check retained stage, history, packet and keyboard focus together. | [Teal application tracking](https://help.tealhq.com/en/articles/14435727-how-to-track-your-job-applications) |
@@ -1778,6 +1798,18 @@ child's exit before completing shutdown.
    the unchanged queued role. Confirm zero inspection starts during
    both trials.
    [Queue and navigation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-next-inspection-behind-pending-navigation)
+   Repeat recovery close, preview close and visible handoff with incomplete
+   acknowledgements. Exercise a still-open owner and an idle owner after
+   an interrupted status read. Keep queued jobs in their original order.
+   Verify that a retry reads the owner and that a visible inspection starts
+   only after a confirmed close. Use the installed bundle for this replay.
+   [Form close evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#checking-what-happened-after-an-incomplete-form-close-reply)
+   Restore a tab with a saved inspection. Return a missing-task response
+   and verify the owner can still report a newer active review. Repeat
+   with an unavailable lookup, then confirm idle on retry. The queue
+   should retain the same role with zero new inspection attempts in
+   both trials.
+   [Startup inspection evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#rechecking-the-owner-after-a-failed-startup-inspection)
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered
