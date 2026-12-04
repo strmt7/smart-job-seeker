@@ -12,7 +12,7 @@ fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
 `acc24cee`. The CPU development checkpoint extends through `902ded0c`. The
-Windows package upgrade ran at `e7dc41d5`. Each verification row
+Windows package upgrade and fresh CPU installation ran at `d26d7835`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
 [CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/902ded0c87e0c445041d0e3e99065eb0fc28787a) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
@@ -651,6 +651,19 @@ packet members, the original 14,346,385-byte unsent draft, identical tracker
 bytes and missing-key recovery. The default shortcut, three listener
 closures, uninstall and account and profile cleanup passed.
 [Cross-version data evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-previous-version-workspace) · [Windows workspace migration](https://github.com/strmt7/smart-job-seeker/actions/runs/47156983148) · [Completed standard-account upgrade](https://github.com/strmt7/smart-job-seeker/actions/runs/47172253783/job/144488494140)
+
+On 4 December all five hosted jobs at `d26d7835` passed. The minimal package
+upgraded under a standard account and recovered the expected 14 encrypted
+files. A separate fresh standard-account installation used the CPU bundle
+with Chromium, Office and PDF tools. It passed 90 installed viewport cases,
+repair, reviewed DOCX and PDF edits, conversion, selectable-text extraction in
+both modes, a replayed page preview and encrypted restore. Both paths reopened
+the five PDFs, nine packet members and the same 14,346,385-byte unsent draft.
+Each closed three workspace listeners and removed its test installation,
+account and profile. The upgrade used the minimal bundle and the fresh
+installation used the CPU bundle. A single upgrade with the complete bundle
+remains an acceptance step.
+[Installed and upgrade evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-and-fresh-cpu-installation) · [Exact Windows job](https://github.com/strmt7/smart-job-seeker/actions/runs/47298011272/job/144922268584)
 
 Automatic PDF setup now verifies the bundled tools before downloading a
 private copy. The compiled Linux comparison checked exact interpreter reuse,

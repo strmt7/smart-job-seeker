@@ -3071,3 +3071,31 @@ all 358 compiled Chromium layout and zoom cases. The optimized executable
 SHA-256 was
 `3002c41c955f8cb2d37b7a0f32699f74cc542c730ac47607c4bf5e7656c1bad5`.
 [Individual job open commit](https://github.com/strmt7/smart-job-seeker/commit/e1d75d5888c7ac4538c863b9c3bbb14d07ec7114) · [Search result regression](../../apps/web_app/tests/web-candidate-inspection-status-ui.test.js)
+
+## Standard-account upgrade and fresh CPU installation
+
+4 December 2026 · `d26d7835`. All five hosted Windows jobs passed. The two
+installation steps used separate disposable standard-account profiles and
+the same optimized application with SHA-256
+`93c97f1e84b300244dee9d3d25881267fe7e41e3206dec1e36bf0aef54f7d329`.
+
+| Installed fixture | Upgrade from preceding minimal package | Fresh package with CPU tools |
+| --- | --- | --- |
+| Bundle SHA-256 | `c8e885148117f1d2a1314a4b3ef45a7963fc36612a272b4c3d13385d5d5b4007` | `492d4849cfb873b23d96cc7ea31ac763db9ee45084d649166fc4a440b8213659` |
+| Closed encrypted workspace | 14 files, 36,037,256 bytes | 14 files, 36,110,984 bytes |
+| Recovery manifest SHA-256 | `0bf5d6c21a60761f315fa6afa6c4efa0dd694504850c0399d962a68af9a2d7fe` | `28fe2f22194bab3d7a70be65d91d222c2d1ca9e3403cd33780d3ffcc2474096d` |
+| Packet and profile | 5 PDFs, 9 verified packet members, exact unsent draft and tracker | 5 PDFs, 9 verified packet members, exact unsent draft and tracker |
+| Installed checks | Default shortcut and upgrade | Default shortcut, repair, 90 viewport cases, bundled Chromium and PDF setup |
+| Cleanup | Uninstall, 3 listeners closed, disposable account and profile removed | Uninstall, 3 listeners closed, disposable account and profile removed |
+
+The upgraded predecessor bundle was
+`b3721a47b49e4f9e4b4f1142851398d494e9226b1eaf583f14e39b56fc71c7e1`.
+Both runs reopened the 14,346,385-byte unsent draft and returned the same
+tracker digest. A missing key blocked reads and writes until restored. The
+fresh package rendered the converted PDF, verified the conversion source,
+passed normal and layout text extraction, and replayed the page preview.
+It also preserved both reviewed template originals and replayed the DOCX
+and PDF edit results. The converted bytes were unchanged after restore.
+The next installed run should exercise in-place upgrade of the complete CPU
+bundle and use the exact candidate package to check interrupted repair.
+[Hosted upgrade and installed results](https://github.com/strmt7/smart-job-seeker/actions/runs/47298011272/job/144922268584)

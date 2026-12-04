@@ -585,6 +585,9 @@
       "source": "4a3b187d71a6813b675e2abfa4043f90d2c1220b", "reason": "operator_interrupt",
       "baseline_generic_interrupt": true, "retained_owned_tree_result_and_log_digest": true,
       "unconfirmed_teardown_retained": true, "preparation_cli_exit_status": 130, "interrupted_case_scored": false,
+      "native_windows": {"source": "26b0e6f4cca9ace6a89b6af591f8de63bb7cbd49",
+        "run": 47298799900, "job": 144924861135, "passed": 198, "skipped": 2,
+        "operator_interrupt_drains_two_owned_descendants": true},
       "source_structure": {"first_party_files": 927, "lines": 284670, "functions": 13157,
         "server_addresses": 245, "explicit_browser_calls": 305,
         "source_sha256": "e4e3a1b266a0ab03603cfd590a76e3dd7a54aad601307450b9785e1a19a4f983",
@@ -1351,6 +1354,22 @@
         "disposable_account_and_profile_removed": true, "bundle_scope": "minimal with system PATH tools"
       },
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-previous-version-workspace"
+    },
+    "standard_account_upgrade_and_cpu_install": {
+      "source": "d26d7835c2e604a0fa62c15d62bfb8c0108d7628", "run": 47298011272,
+      "build_job": 144922268584, "successful_jobs": 5,
+      "executable_sha256": "93c97f1e84b300244dee9d3d25881267fe7e41e3206dec1e36bf0aef54f7d329",
+      "minimal_upgrade": {"bundle_sha256": "c8e885148117f1d2a1314a4b3ef45a7963fc36612a272b4c3d13385d5d5b4007",
+        "previous_bundle_sha256": "b3721a47b49e4f9e4b4f1142851398d494e9226b1eaf583f14e39b56fc71c7e1",
+        "restored_files": 14, "restored_bytes": 36037256, "upgraded": true, "closed_listeners": 3},
+      "fresh_cpu_install": {"bundle_sha256": "492d4849cfb873b23d96cc7ea31ac763db9ee45084d649166fc4a440b8213659",
+        "restored_files": 14, "restored_bytes": 36110984, "installed_viewport_cases": 90,
+        "repair": true, "preview_replayed": true, "reviewed_docx_and_pdf_edits_replayed": true,
+        "extraction_modes": ["normal","layout"], "closed_listeners": 3},
+      "both_paths": {"administrator": false, "default_shortcut_verified": true, "restored_pdfs": 5,
+        "verified_packet_files": 9, "draft_bytes": 14346385, "missing_key_retry_verified": true,
+        "tracker_bytes_equal": true, "uninstalled": true, "disposable_account_and_profile_removed": true},
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-and-fresh-cpu-installation"
     },
     "email_composer_context_race": {
       "source": "2b7e3501356fc8d8637a710826e2647c0d37ea80", "jobs_in_fixture": 120000, "widths": [1280,412],

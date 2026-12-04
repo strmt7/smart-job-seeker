@@ -460,8 +460,9 @@ with status 130 after retaining the case receipt. Its last stage records
 Check `owned_tree_drained` before starting a new segment. The scorer reports
 the reason separately and keeps the case unscored. CPU fixtures cover both
 confirmed cleanup and an unavailable teardown result. The Windows suite also
-includes a fixture that signals the controller while two owned descendants
-are live. [Python interrupt handling](https://docs.python.org/3.13/library/signal.html#execution-of-python-signal-handlers) · [Windows job objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
+passed its native fixture that signals the controller while two owned
+descendants are live. The same hosted run passed the exit-status and receipt
+tests. [Native Windows and runner results](https://github.com/strmt7/smart-job-seeker/actions/runs/47298799900/job/144924861135) · [Python interrupt handling](https://docs.python.org/3.13/library/signal.html#execution-of-python-signal-handlers) · [Windows job objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
 
 Pass each printed segment directory to `summarize_form_panel.py` with
 `--receipt-directory`. Pass `--receipt` for an individually run case and use
