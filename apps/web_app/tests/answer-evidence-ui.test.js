@@ -4,8 +4,10 @@ const vm = require('node:vm');
 const source = fs.readFileSync('apps/web_app/web/app.js','utf8');
 const line = source.split('\n').find(x=>x.startsWith('function showAnswerEvidence('));
 assert.ok(line);
+const omissions = source.match(/^function showAnswerOmissions\([^]*?^}/m)?.[0];
+assert.ok(omissions);
 const element=(tag,text,cls)=>({tag,textContent:text,className:cls});
-const show=vm.runInNewContext(`(${line})`,{element,selectedFactsDetails:()=>null,factCrossCheckMessage:()=>''});
+const show=vm.runInNewContext(`${omissions}\n(${line})`,{element,selectedFactsDetails:()=>null,factCrossCheckMessage:()=>''});
 const panel=()=>({items:[],append(item){this.items.push(item)}});
 const factualRepair=panel();show(factualRepair,{factual_repair_used:true,evidence_check:{status:'completed',claims:[]}});assert.match(factualRepair.items[0].textContent,/revised after unsupported claims/);assert.equal(factualRepair.items[0].className,'review-label');
 const failed=panel();show(failed,{evidence_check:{status:'invalid'}});assert.match(failed.items[0].textContent,/unavailable or incomplete/);
@@ -22,5 +24,6 @@ const all=panel();show(all,{selection:{method:'all_pool_facts',examined:5,pool:5
 const template=panel();show(template,{selection:{method:'all_pool_facts',examined:5,pool:5,selected:5,available_bounded:5,selected_passage_retained:true,selected_passage_displaced_fact:true},evidence_check:{status:'invalid'}});assert.match(template.items[0].textContent,/passage is included but is not independently verified/);assert.match(template.items[0].textContent,/displaced to retain the passage/);
 const templateScope=panel();show(templateScope,{selection:{method:'all_pool_facts',examined:1,pool:1,selected:1,available_bounded:2,selected_passage_retained:true,template_context_omitted:1},evidence_check:{status:'invalid'}});assert.match(templateScope.items[1].textContent,/1 other qualification was left out/);
 const omission=panel();show(omission,{omission_check:{status:'completed',omissions:[{source_index:1,source:'Worked three years in research',excerpt:'three years',reason:'Duration'}]},evidence_check:{status:'invalid'}});assert.match(omission.items[0].textContent,/Possible missing details: 1/);assert.match(omission.items[1].textContent,/Qualification 1: three years/);assert.match(omission.items[1].textContent,/full qualification: Worked three years in research/);assert.match(omission.items[2].textContent,/unavailable or incomplete/);
+const verbatim=panel();show(verbatim,{omission_check:{status:'verbatim_covered',sources_supplied:2},evidence_check:{status:'invalid'}});assert.match(verbatim.items[0].textContent,/full text of every supplied qualification/);assert.match(verbatim.items[1].textContent,/unavailable or incomplete/);
 assert.ok(source.includes('showAnswerEvidence(draft,answer)'));assert.match(source,/showAnswerEvidence\(draft,\s*outcome\.answer\)/);assert.ok(source.includes('showAnswerEvidence(panel,outcome.answer)'));
 console.log('Answer evidence UI checks passed.');
