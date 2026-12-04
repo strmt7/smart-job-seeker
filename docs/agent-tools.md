@@ -136,6 +136,12 @@ cargo test -p waypoint_browser --test cdp_live -- --ignored --test-threads=1 --s
 cargo test -p waypoint_connectors -- --ignored
 ```
 
+Pushes that only update the active plan, dated release status, architecture
+Markdown or workspace evidence skip the build and Rust coverage workflows.
+Mixed source and evidence updates run on `main`. Pull requests and manual
+dispatches can also run coverage.
+[Coverage workflow](../.github/workflows/coverage.yml) · [GitHub path filters](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpull_request_targetpathspaths-ignore)
+
 Qualify the current default model through the owned production path described in
 [local model qualification](../.agents/skills/local-model-qualification/SKILL.md).
 Select a specific owned native qualification case. Keep its declared
