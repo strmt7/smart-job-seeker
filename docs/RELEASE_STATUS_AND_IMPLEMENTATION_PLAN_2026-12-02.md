@@ -15,14 +15,17 @@ through `acc24cee`. CPU work on archive retry ran at `5bf5200f`. The
 assessment publication and listing metadata checkpoints are `8b03a3aa`
 and `f8f5658e`. The saved-question checkpoint is `a13641ce`. The durable
 template edit archive retry ran at `dcacfa2b`. The PDF glyph comparison
-ran at `349053fd`. Windows qualification includes the CPU-bundle upgrade
+ran at `349053fd`. The browser archive queue passed at `09fbea8e`, draft
+batch eligibility at `c8875caa`, and scoped assessment refreshes at
+`a2691945`. Windows qualification
+includes the CPU-bundle upgrade
 at `85cac3c5` and the installed-tool checks at `349053fd`. Each
 verification row records the source and workload it exercised. The queue
 retains all fourteen acceptance criteria and their historical evidence.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `349053fd` covers 288,923 physical lines across
-934 first-party source, test and configuration files. It maps 13,343
+The December source map for `a2691945` covers 289,310 physical lines across
+934 first-party source, test and configuration files. It maps 13,365
 function and callback spans. The route inventory includes 245 server
 addresses and 303 explicit browser calls. The earlier targeted pass traced all 28
 flagged call sites and one computed form snapshot endpoint. Its 33 expanded
@@ -31,7 +34,28 @@ reviews cover 45 whole files at an earlier revision and eight archive,
 installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-pdf-glyph-mapping-review) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-selected-assessment-batch-review) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+
+At `09fbea8e`, Documents advances to the next pending job record after a
+successful template archive retry. A paired compiled check verified that
+the tab can save two records in order with uninterrupted keyboard access.
+Linux passed 1,594 Rust workspace tests, 234 JavaScript tests and 358
+compiled Chromium layout and zoom checks. [Template archive queue qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-several-template-job-records)
+
+At `c8875caa`, batch drafting reads and rechecks the exact role before
+admission. Chromium at both tested widths skipped a closed role and an
+unverified role, then collected the next fictional result. The admitted
+draft response was simulated and the listing checks used the compiled
+local app. Linux passed 1,595 Rust tests, 237 JavaScript tests, and 358
+compiled Chromium layout and zoom checks. [Batch eligibility qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#rechecking-role-eligibility-before-batch-drafting)
+
+At `a2691945`, selected assessment batches update each job after collection.
+The compiled regular view made one full read during a three-role batch.
+The earlier build made three. The 100-item simulation reduced 100 full
+refreshes to one and kept one assessment in flight. With 5,003 saved roles,
+compressed full-response bytes during the batch fell by 898,371 bytes.
+Linux passed 1,596 Rust tests, 237 JavaScript tests, and 358 compiled layout and zoom checks.
+[Selected assessment evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-selected-assessment-refreshes-scoped)
 
 At `5bf5200f`, the CPU checkpoint passed 1,583 Rust workspace tests, with 332 ignored,
 and the compiled app passed 358 layout and zoom checks. The JavaScript
@@ -224,10 +248,11 @@ competing export and the committed WAL row fixture.
 | Check where a remote job can be done | Jobicy's published eligibility can resolve an exact requested location. The selected job names the publisher as the evidence source. | Ambiguous or unconfirmed locations stay visible for review. Work authorization remains a separate requirement. |
 | Inspect advertised pay | Jobicy and Lever ranges retain their amount, period and currency. Ashby compensation retains the publisher’s tier, component and currency, including bonus and equity. The optimized Windows executable reopened all 114 jobs from three live Ashby boards. | Ambiguous period, pay category, gross/net basis and geographic eligibility still require review. |
 | Resume an email suggestion | The composer opens the selected role and its PDF list even when the dashboard exceeds its size limit. The user must choose to copy the suggestion into the message. Two compiled browser journeys downloaded the expected unsent email and exact PDF. | Unused suggestions have a ten-minute in-process replay window. Saved unsent email files persist in the application record. |
+| Continue a document batch | Each new document uses the saved role's current preparation eligibility. The batch records a skip and moves on if the role is archived or its listing is closed or unverified. A lost start reply keeps the role and request ID for recovery. | The CPU comparison simulated the eligible draft response. Installed qualification still needs a reviewed local model and final document review. |
 | Decide whether a role fits | A score can be traced to a listing excerpt and a reviewed candidate fact. The panel verifies each supported or contradicted row against the native review request, exact pair and verdict, including any reconciliation. | Historical native trial scored 57% and 50% on two inventory cases whose expected score was 79%. Neither passed and three of the five cases remained unassessed. |
 | Reopen a past application | History keeps its page order as new attempts arrive. A user can return to an earlier review for the selected PDF, even after many reviews of other files. | A scan that reaches its I/O or time budget reports incomplete coverage. A fresh complete scan can replace the cached order. |
 | Prepare and inspect PDFs | Native rendering exposes saved form values and annotation coverage. A text edit is checked against the original's rendered pages. A 50-page French sample isolated a changed page at page 29. | Readable text extraction and a valid PDF do not establish factual accuracy. Final CV and letter still need an installed model and full visual review. |
-| Save the job record for a template edit | If the edited files are already saved, **Retry saving template job record** uses their exact saved bytes and the original edit ID. Documents restores the latest pending receipt after app restart. | The receipt begins when the edited files are published. Changed context and partial records require review. |
+| Save the job record for a template edit | If the edited files are already saved, **Retry saving template job record** uses their exact saved bytes and the original edit ID. Documents restores the latest pending receipt after app restart and offers the next one after a successful retry. | The receipt begins when the edited files are published. Changed context and partial records require review. |
 | Reuse reviewed form advice | Retrieval, mapping and the last pre-entry check account for expiry, changed advice and competing reports. Only the selected batches that actually contributed to a prompt affect its freshness. | Acceptance requires a measured benefit on unfamiliar forms. Expired and revoked material stays in history. |
 | Prepare a role-specific email | Saved-contact use rechecks the full current listing, including reuse of its URL for a different vacancy. The app can reopen the exact unsent MIME file from history. A compiled case retained five PDFs in a 14,346,249-byte email. | Delivery is outside the product workflow. A reviewed recipient and an identical archive establish the preparation outcome. |
 | Recover a workspace | The cold-backup tool locks a closed workspace, verifies every member, and restores into a new directory. The compiled app recovered an archived shortlist entry, a candidate fact, two PDFs, an attempt and its exact draft with the original folder offline. | The supported Windows proof uses SQLCipher and the original account's DPAPI key. Recovery after losing that account or computer needs a separate design. |
@@ -265,6 +290,9 @@ competing export and the committed WAL row fixture.
 | How should the workspace respond to an unreadable document row? | Keep the readable records and report an exact count of unavailable metadata. Expose it as a status message when a newer library response applies. Preserve the error when the database query fails. | [SQLite data types](https://www.sqlite.org/datatype3.html) · [W3C status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html) |
 | What can a template archive retry safely recreate? | The archive claims one directory using the edit ID. Rust's exclusive directory creation leaves an existing attempt in place. The Documents status reports which phase completed without requiring focus. | [Rust directory creation](https://doc.rust-lang.org/std/fs/fn.create_dir.html) · [W3C status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html) |
 | Which edit data must survive an interrupted archive write? | Commit the edited files and the retry receipt in one SQLite transaction. Reopen the exact receipt and confirm an existing archive before acknowledging it. | [SQLite atomic commit](https://www.sqlite.org/atomiccommit.html) · [Template edit receipt](../crates/waypoint_store/src/template_edit_receipts.rs) |
+| Where should keyboard focus go when another template archive is pending? | Keep the user on the same retry action if it still applies and disabling the control moved focus to the page body. Preserve focus the user moved elsewhere. Verify consecutive retries with a real browser. | [W3C focus order](https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html) · [Keyboard retry evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-several-template-job-records) |
+| When should a saved draft batch begin work for the next role? | Read preparation eligibility by saved ID, then check it again inside the snapshot used to admit the draft. A definitive availability refusal can advance the saved batch. An interrupted start keeps its original request for recovery. | [Jobicy batch status](https://jobicy.com/jobs-rss-feed#japi-status-check) · [SQLite transaction isolation](https://www.sqlite.org/isolation.html) |
+| How much workspace data should an assessment completion refresh? | Apply the collected result to its owning job and verify pending roles using scoped reads. Measure refresh counts alongside ordered collection and visible status. | [TanStack mutation-response guidance](https://tanstack.com/query/latest/docs/framework/react/guides/updates-from-mutation-responses) · [Matched batch results](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-selected-assessment-refreshes-scoped) |
 | When can a PDF extraction match while the visible glyph differs? | Check the selected byte against a standard font's glyph assignment before writing. Retain the separate render, bounds and text verification. The visual review still applies to every accepted output. | [pypdf extraction guidance](https://pypdf.readthedocs.io/en/stable/user/extract-text.html) · [PDF specification archive](https://pdfa.org/resource/pdf-specification-archive/) |
 | When should a completed archive read replace the saved page order? | Carry the revision observed before scanning. Reserve the writer for a changed order and compare the observed revision before updating all ordinal rows. Keep reuse read-only when the order still matches. | [SQLite transaction isolation](https://sqlite.org/isolation.html) · [History publication evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-newest-published-application-history-order) |
 | How do current skills taxonomies cover multilingual and technical terms? | ESCO v1.2.1 describes 13,939 skills in 28 languages. O*NET 31.0 lists occupation-linked technology skills. Evaluate any future reviewed alias mapping against independent positive pairs, ambiguous pairs and locale variants. Keep the saved phrase and original evidence visible for every match. | [European Commission ESCO](https://esco.ec.europa.eu/en/about-esco/what-esco) · [O*NET 31.0](https://www.onetcenter.org/database.html) |
@@ -917,7 +945,14 @@ child's exit before completing shutdown.
       revision and compare the profile, tracker, saved PDFs and draft.
       Repeat the Documents interaction with the installed converter and
       check the status and keyboard retry at both viewport widths.
-   6. Run the PDF charmap, selection, page-limit, geometry and extraction
+   6. Publish edits for two saved roles while archive writing is unavailable.
+      Reopen Documents with the older task cached, restore the directory
+      and verify the latest receipt appears first. Start both retries with
+      the keyboard. Require the exact three materials and one manual-review
+      record per role. Delay the next-pending response and verify a newer
+      tab selection survives. Interrupt the lookup once and verify replay
+      still confirms the exact task. [Queue and keyboard evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-several-template-job-records)
+   7. Run the PDF charmap, selection, page-limit, geometry and extraction
       suites. Use paired selectable-text fixtures with the same original
       render. Require manual review when a known standard glyph differs
       from the requested replacement. Compare the saved bytes for the
@@ -1073,12 +1108,23 @@ child's exit before completing shutdown.
    tasks, control response times and listener cleanup. Keep opt-in while
    evaluating the effect of a default change on large workspaces.
 
-   A saved document batch can now be resumed on ranked pages. It collects the
-   matching document kind, verifies the next saved role by ID, and skips an
-   archived or missing role. Qualify multi-document drafts and a lost start
-   response together on the installed Windows workspace with a reviewed local
-   model. Keep the CPU transport and control receipts for comparison.
-   [Ranked document batch evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-an-exact-document-batch-from-ranked-pages)
+   A saved document batch can resume on regular or ranked pages. Qualify
+   both on the installed Windows workspace with a reviewed local model.
+   Select three eligible roles and queue a CV and cover letter per role.
+   Archive the first role after selection. Commit an unverified posting for
+   the second while its scoped response is held. Require skips with zero
+   admissions for either role. Interrupt the third role's start reply and
+   recover the same request, kind and saved output. Repeat after reloading
+   the tab and verify the batch order, exact filenames and listener cleanup.
+   [Ranked document batch evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-an-exact-document-batch-from-ranked-pages) · [Batch eligibility qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#rechecking-role-eligibility-before-batch-drafting)
+
+   Repeat the scoped assessment batch on an installed workspace. Start
+   with the same saved roles at both viewport widths. Compare the saved task
+   IDs, collection order and visible result against the status responses.
+   Change availability after a scoped read. Verify a definitive skip and
+   record full-response counts and bytes. Interrupt collection, reopen the
+   tab and verify that the same task is collected before the next start.
+   Recheck ordinary single-role assessment and the fit sort. [Matched transport qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-selected-assessment-refreshes-scoped)
 
    The selected-listing inspection queue uses its saved-listing checkpoint
    to continue to the application check when the full dashboard reaches

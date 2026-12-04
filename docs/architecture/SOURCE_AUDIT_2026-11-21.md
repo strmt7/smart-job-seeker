@@ -86,6 +86,75 @@ The Markdown renderer processed 408 tracked documents. The project link
 check parsed 405 documents and verified all 2,054 local targets and
 heading fragments.
 
+### December 4 template archive queue review
+
+This focused review followed archive status from the receipt-backed
+Documents endpoint to the saved browser pointer, status announcement and
+button focus. The existing terminal response still identifies the completed
+edit. The browser asks for the latest pending ID in a separate read, guards
+the tab value across the request and retains a retry action when that read
+fails. The compiled comparison reopened two saved jobs, verified both
+archives and exercised the keyboard at both tested widths. [Workflow and evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-several-template-job-records)
+
+The structural map at `09fbea8e` covers 934 first-party files, 289,055
+physical lines and 13,344 function and callback ranges. The 13 parser
+diagnostics remain in the same six first-party paths. The 245 server
+addresses map against 304 explicit browser calls. The added call matches
+the existing pending-template POST. The previously traced 28 indirect
+sites and the computed form snapshot endpoint retain their routes.
+
+| Private inventory | SHA-256 |
+| --- | --- |
+| Structural map | `913f6a8e4a52a912e8cba7c11739af88715e65ad91e7531514e0f08bd8ddce20` |
+| HTTP method ledger | `b36a6c83f12294f4b080975027b9c5ae11a99d2b7280ef6f48bbd18fdd55d975` |
+
+### December 4 batch draft admission review
+
+This pass followed the saved batch ID and kind into the review-queue read,
+admission snapshot, pending request and terminal collection. The scoped
+read validates every requested identity and carries one eligibility result
+per role in request order. The admission snapshot reads the same eligibility
+before it captures facts, profile, template or description. The browser
+advances on a definitive refusal and preserves its exact request after a
+lost reply. The existing single-role request retains its earlier admission
+rules. [Admission owner](../../apps/web_app/src/draft_start.rs) · [Collection owner](../../apps/web_app/src/draft_review.rs) · [Paired workflow evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#rechecking-role-eligibility-before-batch-drafting)
+
+The structural map at `c8875caa` covers 934 first-party files, 289,237
+physical lines and 13,361 function and callback ranges. The earlier 13
+diagnostics remain in six parser inputs. The 245 server addresses and 304
+explicit browser calls retain their earlier route inventory. The 28 indirect
+sites and computed form snapshot endpoint retain their traced paths.
+
+| Private inventory | SHA-256 |
+| --- | --- |
+| Structural map | `050b6d97fc4bd52b02423c0a95b32872a962d3555bfb96da6de62ac32dfb85f7` |
+| HTTP method ledger | `7d55fb6df0838fa83e456cc803da803ceef9d8c6bc7a282bf1b4275f6ad0328d` |
+
+### December 4 selected assessment batch review
+
+This pass followed selected IDs from the tab through shortlist context,
+assessment admission, pending task recovery and collection. The scoped
+context retains the saved role order. Batch admission verifies current
+availability and captures model inputs in one snapshot. The browser
+updates the owning badge after a saved result and refreshes the regular
+workspace when the batch finishes. Ranked pagination retains its bounded
+reads. [Admission owner](../../apps/web_app/src/fit_routes.rs) · [Matched workflow](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-selected-assessment-refreshes-scoped)
+
+The structural map at `a2691945` covers 934 first-party files, 289,310
+physical lines and 13,365 function and callback ranges. The 13 diagnostics
+remain in six first-party paths. The old selected-row call was removed
+from this batch. The 245 server addresses and 303 explicit browser calls
+retain the earlier computed endpoint and 28 traced indirect call sites.
+
+| Private inventory | SHA-256 |
+| --- | --- |
+| Structural map | `4de5070b75e7aad938de8349d3a71fcfc998ba97f694c6b2fa6181cfc5086b70` |
+| HTTP method ledger | `0a2e1052775fbe6f6c0fa721a008d55797a44d109bfda9dbfdaf5ddcafb6ae6c` |
+
+After the documentation update, all 408 tracked Markdown files rendered.
+The link checker read 405 documents and verified 2,071 local targets and
+heading fragments, with zero invalid references.
+
 ### November 26 runtime recheck
 
 Commit `4d2c8091` has 1,432 tracked files. Since the initial audit, 127

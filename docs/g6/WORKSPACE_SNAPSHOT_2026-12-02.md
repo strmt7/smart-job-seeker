@@ -3441,3 +3441,126 @@ PDF export test passed with the installed tools. The installed browser
 passed 90 viewport cases. Repair and uninstall passed, and all three
 workspace listeners closed.
 [Installed Windows CPU bundle](https://github.com/strmt7/smart-job-seeker/actions/runs/47364720345/job/145151292767)
+
+## Retrying several template job records
+
+4 December 2026 · R06, R13
+
+The compiled browser comparison preserved two published DOCX edits with
+pending job records. On the earlier build, completing the newest retry
+hid the action while the earlier record remained pending. At `09fbea8e`,
+startup replaced an older cached pointer with the latest saved receipt.
+Retrying that receipt exposed the earlier pending record in the same
+tab. Chromium at 1,280 and 412 pixels saved both records with Enter twice
+after focusing the action once. The second retry emptied the queue.
+
+Each job had one manual-review attempt. Its archived original, edited
+DOCX and edited PDF matched the exact library bytes. The browser used the
+saved task IDs and started zero edits or models after opening the queue.
+All three app listeners closed. Focused JavaScript tests also held a
+pending lookup while a newer tab selection appeared and retried after
+an interrupted lookup. Linux passed 1,594 Rust workspace tests with 332
+ignored, 234 JavaScript tests and 358 Chromium layout and zoom checks.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Earlier optimized executable | `7f7d13c20ef42ef928170ca8343d383982480af4aa00bc1a7582bae5afbf104c` |
+| Current optimized executable | `6b47057bd3b29664a4fe61879975569ad4451b7d60efd10b1bc1b372ddfa662c` |
+| Compiled two-record browser comparison | `97d59987dbb359c3fff09ab70f6789d704ea5581d8689748abab958a10122a86` |
+| Compiled layout matrix | `3a6e0dda5dc3ae5c4e65aa4c64642b0fe6e7a6dcf8205d710e524cb5238883eb` |
+
+[Template archive queue checkpoint](https://github.com/strmt7/smart-job-seeker/commit/09fbea8e67722a4600b9bc62ec9e831e3dae06fb) · [W3C focus order](https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html)
+
+Windows workspace tests and coverage for that exact revision each passed
+1,720 tests with 468 ignored. The optimized Windows executable passed 358
+layout and zoom checks. It restored 14 encrypted workspace files, five
+PDFs, nine packet files and the exact 14,346,385-byte unsent draft. The
+tracker matched and all three restore listeners closed.
+[Windows build and restore](https://github.com/strmt7/smart-job-seeker/actions/runs/47372901160/job/145180245653) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47372901019/job/145180321293)
+
+The first native browser attempt passed 142 cases and timed out
+during two browser starts and one navigation. Two involved unconfirmed
+browser exit. The isolated Linux browser passed both affected caption and
+autocomplete cases on the later draft batch checkpoint, which kept the
+browser crate and those fixtures byte-identical. [First Windows browser attempt](https://github.com/strmt7/smart-job-seeker/actions/runs/47372901160/job/145180245663)
+
+## Rechecking role eligibility before batch drafting
+
+4 December 2026 · R06, R13
+
+A fictional saved shortlist included a role whose posting was closed, a
+role whose observation changed while the browser held its eligibility
+reply, and an eligible role. The baseline batch tried to start the closed
+role and paused before the other two. The candidate recorded one skip
+using the current scoped read. A second real admission refused the raced
+role after it became unverified. The batch advanced to the eligible ID
+and collected the matching fictional draft response. A direct single-role
+request produced the same response across both builds.
+
+Headless Chromium exercised the compiled app at 1,280 and 412 pixels. The
+narrow run used an intercepted response-limit error to enter ranked pages.
+Each width made one full read at startup and three exact eligibility reads.
+The closed and raced roles used the real local API. The eligible role's
+start and terminal result were simulated so qualification required no model.
+All three app listeners closed. Linux passed 1,595 Rust tests with 332
+ignored, 237 JavaScript tests, and 358 compiled layout and zoom checks.
+The system Chromium refused the layout runner's unpacked zoom controller.
+The existing isolated test browser ran the same matrix and closed cleanly.
+The Rust regression verified both a
+closed and an unverified posting using stored Jobicy observations. The
+JavaScript regressions also verified a mismatched eligibility read and
+recovery of an interrupted start.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Candidate optimized executable | `fae3cad9f54b47ad033bc095d8fca12eea65044d0a227ae830dc32248cad78db` |
+| Earlier browser result | `cf160f73be0a48bc14fff22780d3fb1ecbfba510e98ed81ae8b7b2b05c684614` |
+| Candidate browser result | `29effeadb0401a8e12d99257de6b2013316b289ea800102f22c84cb53b44e6d2` |
+| Compiled layout matrix | `63b1680743e673b7ac3c07f99267d8cb1488a91743a6ceb21a05295535cbfcb4` |
+
+[Draft batch checkpoint](https://github.com/strmt7/smart-job-seeker/commit/c8875caaf54e3e357e3ea0de6417fa55de14f93c) · [Jobicy batch status](https://jobicy.com/jobs-rss-feed#japi-status-check) · [SQLite transaction isolation](https://www.sqlite.org/isolation.html)
+
+Windows coverage passed 1,721 tests with 468 ignored, including the new
+batch admission regression. The first Windows browser attempt passed 144
+cases. One fictional loopback WebSocket fixture failed to connect. The
+browser crate and that fixture were unchanged by this checkpoint.
+[Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47376248756/job/145191999807) · [First Windows browser attempt](https://github.com/strmt7/smart-job-seeker/actions/runs/47376248959/job/145192000336)
+
+## Keeping selected assessment refreshes scoped
+
+4 December 2026 · R02, R13
+
+In a 100-item browser-script fixture, the earlier regular assessment batch
+made 100 full dashboard refreshes. The candidate made one after collecting
+the batch and kept one assessment in flight. The paired compiled browser
+case worked through the same three saved IDs and reduced full dashboard
+reads during the batch from three to one. The initial workspace read stayed
+at one in each build.
+
+With 5,003 saved roles, the compressed bodies of the full dashboard
+responses during the batch fell from 1,347,837 bytes to 449,466 bytes.
+That measure excludes the startup read and the candidate's three scoped
+eligibility responses. The paired assessment starts and results were
+simulated, and both workspace listeners closed.
+
+Two additional candidate cases changed the second posting to unverified
+after the scoped read. The real admission handler skipped that exact job.
+The batch collected the simulated results for the first and third jobs in
+order. The 1,280-pixel regular view refreshed once after the batch. The
+412-pixel ranked view made zero full reads during the batch after an
+intercepted startup limit response. No model started, and each of the four
+owned app and browser sessions closed. Linux passed 1,596 Rust tests with
+332 ignored, 237 JavaScript tests, and 358 compiled layout and zoom checks.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Candidate optimized executable | `a4b244411cb8c1b50fe25dd52366cd87a8b6fc7b43dfeeba3ed6bded169111f8` |
+| Earlier regular browser result | `a26183b4887365e408bcb9791a92e041f535f67f4a10bba7ceb597b1d98f8eb8` |
+| Candidate regular browser result | `a8039528062a21b383c0e152e988a711afcdcf84cc210ca67e1cb7cd3373426d` |
+| Regular admission race | `fa5fb0594c59b6d980f86d496fb17ab0ab82dcc83f63af25fb9e78b37fe15d22` |
+| Ranked admission race | `efcb0f2b3d16bd43e8ac416cda3b12fa2fc10a84b79c3ad0dfa448431d1fb55d` |
+| Compiled layout matrix | `f33cfdc9f3dbb33cc0afd57a49c3486ca35724dbaff67c947fd403fb36fbe91e` |
+| Earlier regular browser at 5,003 roles | `b5d58210ed9fd42124c0f7da2be1da900c459adaca57c7238f3a9c680084a9b5` |
+| Candidate regular browser at 5,003 roles | `3d59e8641a64047639c432e155f05fb3d71b9d727da2de4e0c86352d9ee5b378` |
+
+[Selected assessment checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a26919451e2ece59b5be797cee0d878be9521705) · [Targeted update guidance](https://tanstack.com/query/latest/docs/framework/react/guides/updates-from-mutation-responses)
