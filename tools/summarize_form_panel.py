@@ -304,6 +304,7 @@ def compare_panels(baseline, candidate):
     require_independent_evidence([*baseline['cases'], *candidate['cases']])
 
     evidence_keys = ('outcome', 'observed_workflow_completion', 'case_directory', 'receipt', 'receipt_sha256',
+                     'package_manifest_sha256',
                      'native_evidence_sha256', 'native_attempt_id',
                      'interruption_reason', 'owned_tree_drained', 'false_ready',
                      'critical_entry_or_uncertainty')
@@ -326,9 +327,9 @@ def compare_panels(baseline, candidate):
             'candidate': {key: row[key] for key in evidence_keys if key in row},
         })
 
+    baseline_keys = ('candidate', 'runtime', 'binary_identity', 'package_manifest_sha256', 'counts')
     return {
-        'baseline': {key: baseline[key] for key in ('candidate', 'runtime', 'binary_identity', 'counts')
-                     if key in baseline},
+        'baseline': {key: baseline[key] for key in baseline_keys if key in baseline},
         'counts': comparison_counts(comparisons),
         'by_family': {family: comparison_counts([row for row in comparisons if row['family'] == family])
                       for family in candidate['by_family']},
@@ -486,7 +487,8 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
         expected_paths: Case ID expected for each receipt collected by directory.
 
     Returns:
-        Panel report with the retained binary pair and any scored model identity.
+        Panel report with the retained package and executable identities and
+        any scored model identity.
 
     Raises:
         ValueError: Receipts repeat a case or use incompatible evidence or identities.
@@ -494,7 +496,7 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
     """
     if corpus['schema'] != 6:
         raise ValueError('Compiled panels require exact saved candidate inputs')
-    source = qualifier = candidate = runtime = binary = None
+    source = qualifier = candidate = runtime = binary = package = None
     for receipt_path in receipt_paths:
         path, receipt, receipt_digest = private_object(receipt_path, root)
         sources = receipt['sources']
@@ -516,6 +518,13 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
                 or (qualifier is not None and qualifier != sources)):
             raise ValueError('Compiled panel receipts use different or invalid build inputs')
         source, qualifier = digest, sources
+        if 'package_manifest_sha256' in receipt:
+            observed_package = receipt['package_manifest_sha256']
+            if (not isinstance(observed_package, str) or not SHA.fullmatch(observed_package)
+                    or (package is not None and package != observed_package)):
+                raise ValueError('Compiled panel receipts use a different or invalid package manifest')
+            package = observed_package
+            rows[identity]['package_manifest_sha256'] = package
         outcome, model, effective_runtime = compiled_case_result(path, receipt, root, corpus, case)
         observed_binary = outcome.get('binary_identity')
         if observed_binary is not None:
@@ -531,6 +540,8 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
     report = panel_result(corpus, corpus_digest, partition, rows, candidate, runtime)
     report['execution'] = 'compiled_windows_preparation'
     report['binary_identity'] = binary
+    if package is not None:
+        report['package_manifest_sha256'] = package
     return report
 
 

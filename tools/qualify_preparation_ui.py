@@ -29,6 +29,7 @@ PARTITIONS = ("development", "held_out")
 RECEIPT_NAME = "qualification.private.json"
 PANEL_RUN_NAME = "panel-run.private.json"
 PANEL_RECEIPT_BYTES = 32 * 1024**2
+PACKAGE_MANIFEST = "package-manifest.json"
 PREPARATION_MANIFEST = 'preparation-manifest.json'
 PREPARATION_MANIFEST_BYTES = 512 * 1024
 PREPARATION_MAX_FILES = 2_000
@@ -444,8 +445,27 @@ def prepare_native_model(root, package, included, model_directory):
     stage_reviewed_model(root, model_directory)
 
 
-def prepare_runtime(root, package, model_directory):
-    included = json.loads((package / "package-manifest.json").read_text(encoding="utf-8-sig"))
+def prepare_runtime(root, package, model_directory, expected_manifest_sha256=None):
+    """Stage the bundled runtime using a single verified manifest read.
+
+    Args:
+        root: Private case directory receiving the staged runtime.
+        package: Extracted package providing the manifest and listed files.
+        model_directory: Reviewed model cache, or None for manual-review cases.
+        expected_manifest_sha256: Package manifest digest fixed by the panel.
+
+    Returns:
+        Staged browser path and digest of the manifest used for staging.
+
+    Raises:
+        RuntimeError: The manifest changed after being bound to the panel.
+        ValueError: The package metadata or one of its listed files is invalid.
+    """
+    manifest = (package / PACKAGE_MANIFEST).read_bytes()
+    manifest_sha256 = hashlib.sha256(manifest).hexdigest()
+    if expected_manifest_sha256 is not None and manifest_sha256 != expected_manifest_sha256:
+        raise RuntimeError("Qualification package manifest changed before staging")
+    included = json.loads(manifest.decode("utf-8-sig"))
     control = root / "appdata/smart-job-seeker-control"
     control.mkdir(parents=True)
     runtime_id = "1" * 32
@@ -457,7 +477,7 @@ def prepare_runtime(root, package, model_directory):
     browser = install_tool(control, package, "browser", "dependencies/chromium", included["chromium_files"], runtime_id)
     if model_directory:
         prepare_native_model(root, package, included, model_directory)
-    return browser / "chrome-headless-shell.exe"
+    return browser / "chrome-headless-shell.exe", manifest_sha256
 
 
 def grade_journey(root):
@@ -655,13 +675,14 @@ def preparation_source_digest(sources: dict[str, str]) -> str:
 
 @dataclass
 class PanelExecution:
-    """Bind the segment's cases to one source state and pair of executables."""
+    """Bind the segment to one source state, package and executable pair."""
 
     source_state: tuple[dict[str, str], dict[str, str]]
     binaries: tuple[str, str] | None = None
+    package_manifest_sha256: str | None = None
 
 
-def resume_after_receipt(path, cases, partition, corpus_digest, source_state):
+def resume_after_receipt(path, cases, partition, corpus_digest, source_state, package_manifest_sha256):
     """Bind the next segment to the last allocated case's finalized receipt.
 
     Args:
@@ -670,9 +691,10 @@ def resume_after_receipt(path, cases, partition, corpus_digest, source_state):
         partition: Partition selected for the continuation.
         corpus_digest: Digest of the frozen corpus.
         source_state: Current build inputs and qualification tools.
+        package_manifest_sha256: Digest of the selected runtime package manifest.
 
     Returns:
-        The previous case ID and source and binary identity for the continuation.
+        The previous case ID and bound execution identity for the continuation.
 
     Raises:
         ValueError: The receipt, segment, build identity or teardown is unsuitable.
@@ -713,10 +735,13 @@ def resume_after_receipt(path, cases, partition, corpus_digest, source_state):
     if (receipt.get("source_sha256") != preparation_source_digest(source_state[0])
             or receipt.get("sources") != source_state[1]):
         raise ValueError("Resume receipt used different build inputs or qualification tools")
+    if ("package_manifest_sha256" in receipt
+            and receipt["package_manifest_sha256"] != package_manifest_sha256):
+        raise ValueError("Resume receipt used a different package manifest")
     binaries = (receipt.get("app_sha256"), receipt.get("browser_sha256"))
     if any(not isinstance(value, str) or not SHA.fullmatch(value) for value in binaries):
         raise ValueError("Resume receipt lacks app or browser identity")
-    return case_id, PanelExecution(source_state, binaries)
+    return case_id, PanelExecution(source_state, binaries, package_manifest_sha256)
 
 
 def run_panel(args, package, node, playwright, model_directory):
@@ -737,11 +762,14 @@ def run_panel(args, package, node, playwright, model_directory):
             identity changed.
     """
     root, corpus, cases, corpus_digest = frozen_panel_inputs(args.run_panel, args.corpus)
+    package_manifest = package / PACKAGE_MANIFEST
+    package_manifest_sha256 = digest(package_manifest)
     after_case = args.after_case
     execution = None
     if getattr(args, "after_receipt", None) is not None:
         after_case, execution = resume_after_receipt(args.after_receipt, cases, args.partition,
-                                                      corpus_digest, preparation_source_state())
+                                                      corpus_digest, preparation_source_state(),
+                                                      package_manifest_sha256)
     selected = selected_panel_cases(cases, args.partition, after_case, args.max_cases)
     verify_panel_inputs(root, corpus, cases, corpus_digest)
     output = Path(tempfile.mkdtemp(prefix="preparation-panel-", dir=REPO / "target"))
@@ -752,9 +780,11 @@ def run_panel(args, package, node, playwright, model_directory):
     model_revision = json.loads(CATALOGUE.read_bytes())["revision"]
     unqualified = 0
     for index, case_id in enumerate(selected, 1):
+        if digest(package_manifest) != package_manifest_sha256:
+            raise RuntimeError("Qualification package manifest changed between panel cases")
         source_state = preparation_source_state()
         if execution is None:
-            execution = PanelExecution(source_state)
+            execution = PanelExecution(source_state, package_manifest_sha256=package_manifest_sha256)
         elif execution.source_state != source_state:
             raise RuntimeError("Qualification sources changed between panel cases")
         case_args = argparse.Namespace(interrupt=False, **panel_case_arguments(root, corpus, case_id))
@@ -867,7 +897,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         playwright: Local Playwright module.
         model_directory: Reviewed model cache, or None for manual-review fixtures.
         expected_binding: Original frozen case binding from panel preflight.
-        execution: Source state and executable pair to preserve across cases.
+        execution: Source state, package manifest and executable pair to preserve.
 
     Returns:
         Whether the attempt met its independently graded outcome.
@@ -901,7 +931,8 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
             receipt["original_case"] = original_binding
         else:
             (root / "candidate.pdf").write_bytes(fictional_pdf())
-        browser = prepare_runtime(root, package, model_directory)
+        expected_package = execution.package_manifest_sha256 if execution is not None else None
+        browser, receipt["package_manifest_sha256"] = prepare_runtime(root, package, model_directory, expected_package)
         env = {key: value for key, value in os.environ.items()
                if not key.upper().startswith(("WAYPOINT_", "LLAMA_ARG_", "GGML_"))}
         env.update(CARGO_NET_OFFLINE="true", CARGO_BUILD_JOBS="2", CARGO_TERM_COLOR="never",

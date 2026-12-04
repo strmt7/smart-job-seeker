@@ -41,6 +41,9 @@ class PreparationPanelTests(unittest.TestCase):
         self.args = argparse.Namespace(run_panel=self.panel, corpus=self.corpus, partition="held_out",
                                        after_case=None, max_cases=None)
         self.flags = [self.root / name for name in ("package", "node", "playwright", "model")]
+        self.flags[0].mkdir()
+        self.package_manifest = self.flags[0] / "package-manifest.json"
+        self.package_manifest.write_bytes(b'{"fixture":"original"}')
 
     def run_segment(self, run_case, source_states=None):
         inputs = (self.panel, self.corpus, self.cases, self.digest)
@@ -105,6 +108,65 @@ class PreparationPanelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "different build inputs"):
             self.run_segment(unexpected)
         self.assertFalse(list(self.root.glob("preparation-panel-*")))
+
+    def test_package_manifest_change_stops_before_allocating_another_case(self):
+        launched = []
+        self.args.max_cases = 2
+
+        def case(_folder, args, *_flags, **_binding):
+            launched.append(args.case_id)
+            self.package_manifest.write_bytes(b'{"fixture":"replacement"}')
+            return True
+
+        with self.assertRaisesRegex(RuntimeError, "package manifest changed between panel cases"):
+            self.run_segment(case)
+        self.assertEqual(launched, ["first"])
+        [segment] = self.root.glob("preparation-panel-*")
+        self.assertFalse(preparation.panel_case_folder(segment, "second").exists())
+
+    def test_receipt_resume_refuses_a_different_package_manifest(self):
+        self.args.after_receipt = self.previous_receipt(
+            interruption={"reason": "operator_interrupt", "owned_tree_drained": True})
+        receipt = json.loads(self.args.after_receipt.read_bytes())
+        receipt["package_manifest_sha256"] = hashlib.sha256(self.package_manifest.read_bytes()).hexdigest()
+        self.args.after_receipt.write_text(json.dumps(receipt), encoding="utf-8")
+        self.package_manifest.write_bytes(b'{"fixture":"replacement"}')
+
+        def unexpected(*_args, **_kwargs):
+            self.fail("A changed package must stop before launching a case")
+
+        with self.assertRaisesRegex(ValueError, "different package manifest"):
+            self.run_segment(unexpected)
+        self.assertFalse(list(self.root.glob("preparation-panel-*")))
+
+    def test_runtime_staging_uses_the_verified_manifest_bytes(self):
+        files = {
+            "dependencies/python/python.exe": b"fictional-python",
+            "dependencies/chromium/chrome-headless-shell.exe": b"fictional-browser",
+        }
+        for relative, content in files.items():
+            file = self.flags[0] / relative
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(content)
+        manifest = {
+            manifest_key: {path: hashlib.sha256(data).hexdigest() for path, data in files.items()
+                           if path.startswith(prefix)}
+            for manifest_key, prefix in (("python_files", "dependencies/python/"),
+                                         ("chromium_files", "dependencies/chromium/"))
+        }
+        original = json.dumps(manifest).encode()
+        identity = hashlib.sha256(original).hexdigest()
+        self.package_manifest.write_bytes(original)
+        work = self.root / "runtime-original"
+        browser, observed = preparation.prepare_runtime(work, self.flags[0], None, identity)
+        self.assertEqual(browser.read_bytes(), files["dependencies/chromium/chrome-headless-shell.exe"])
+        self.assertEqual(observed, identity)
+
+        self.package_manifest.write_bytes(original + b"\n")
+        rejected = self.root / "runtime-rejected"
+        with self.assertRaisesRegex(RuntimeError, "package manifest changed before staging"):
+            preparation.prepare_runtime(rejected, self.flags[0], None, identity)
+        self.assertFalse(rejected.exists())
 
     def test_receipt_resume_rejects_a_case_with_a_later_allocation(self):
         self.args.after_receipt = self.previous_receipt()
@@ -203,7 +265,7 @@ class PreparationPanelTests(unittest.TestCase):
 
         with (patch.object(preparation, "source_snapshot", side_effect=[{"tracked": "old"}, {"tracked": "new"}]),
               patch.object(preparation, "digest", return_value="a" * 64),
-              patch.object(preparation, "prepare_runtime", return_value=work / "browser"),
+              patch.object(preparation, "prepare_runtime", return_value=(work / "browser", "f" * 64)),
               patch.object(preparation, "run", side_effect=run),
               redirect_stdout(StringIO())):
             with self.assertRaisesRegex(RuntimeError, "Qualification sources changed"):
@@ -226,7 +288,7 @@ class PreparationPanelTests(unittest.TestCase):
                 work.mkdir()
                 with (patch.object(preparation, "preparation_source_state", return_value=state),
                       patch.object(preparation, "digest", side_effect=observed),
-                      patch.object(preparation, "prepare_runtime", return_value=work / "browser"),
+                      patch.object(preparation, "prepare_runtime", return_value=(work / "browser", "f" * 64)),
                       patch.object(preparation, "run", return_value={"exit_code": 0, "seconds": 0.0}) as run,
                       redirect_stdout(StringIO())):
                     with self.assertRaisesRegex(RuntimeError, "app or browser changed between panel cases"):
@@ -247,7 +309,7 @@ class PreparationPanelTests(unittest.TestCase):
             work.mkdir()
             with (patch.object(preparation, "preparation_source_state", return_value=state),
                   patch.object(preparation, "digest", side_effect=[*expected, *expected, "c" * 64]),
-                  patch.object(preparation, "prepare_runtime", return_value=work / "browser"),
+                  patch.object(preparation, "prepare_runtime", return_value=(work / "browser", "f" * 64)),
                   patch.object(preparation, "run", return_value={"exit_code": 0, "seconds": 0.0}) as run,
                   redirect_stdout(StringIO())):
                 self.assertTrue(preparation.run_case(work, args, *self.flags[:3], None, execution=execution))
@@ -270,7 +332,7 @@ class PreparationPanelTests(unittest.TestCase):
                        "interruption": {"reason": "operator_interrupt", "owned_tree_drained": True}}
         with (patch.object(preparation, "preparation_source_state", return_value=state),
               patch.object(preparation, "digest", side_effect=expected),
-              patch.object(preparation, "prepare_runtime", return_value=work / "browser"),
+              patch.object(preparation, "prepare_runtime", return_value=(work / "browser", "f" * 64)),
               patch.object(preparation, "run", side_effect=[finished, finished, stop]),
               redirect_stdout(StringIO())):
             with self.assertRaises(preparation.QualificationInterrupted):
@@ -278,6 +340,7 @@ class PreparationPanelTests(unittest.TestCase):
         receipt = json.loads((work / preparation.RECEIPT_NAME).read_bytes())
         self.assertFalse(receipt["complete"])
         self.assertEqual((receipt["app_sha256"], receipt["browser_sha256"]), expected)
+        self.assertEqual(receipt["package_manifest_sha256"], "f" * 64)
         self.assertEqual(receipt["steps"][-1]["interruption"], stop.result["interruption"])
         self.assertNotIn("ui_sha256", receipt)
 
@@ -374,10 +437,17 @@ class PreparationPanelTests(unittest.TestCase):
             write_receipt(second, "second", dict(binary, app_sha256="e" * 64))
             with self.assertRaisesRegex(ValueError, "different app or browser binaries"):
                 summarize()
-            write_receipt(second, "second", binary)
+            package = "4" * 64
+            write_receipt(first, "first", dict(binary, package_manifest_sha256=package))
+            for different in ("5" * 64, None):
+                write_receipt(second, "second", dict(binary, package_manifest_sha256=different))
+                with self.assertRaisesRegex(ValueError, "different or invalid package manifest"):
+                    summarize()
+            write_receipt(second, "second", dict(binary, package_manifest_sha256=package))
             report = summarize()
 
         self.assertEqual(report["binary_identity"], binary)
+        self.assertEqual(report["package_manifest_sha256"], package)
         self.assertEqual(report["counts"]["scored"], 0)
         self.assertEqual(report["counts"]["interruptions"], {"operator_interrupt": 2})
         self.assertEqual([row["binary_identity"] for row in report["cases"] if "receipt" in row],
@@ -393,7 +463,7 @@ class PreparationPanelTests(unittest.TestCase):
 
     def test_operator_interrupt_returns_the_cli_interrupt_status(self):
         package, node, playwright, model = self.flags
-        for folder in (package, playwright, model):
+        for folder in (playwright, model):
             folder.mkdir()
         node.touch()
         (playwright / "package.json").touch()

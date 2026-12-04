@@ -438,14 +438,15 @@ runtime. Later cases in a segment hard-link the first staged model pair on
 the qualification volume. Keep space for each case's runtime files and
 retained archives.
 
-The first case binds the segment's build inputs and qualification tools.
-After the build, it binds the app and browser hashes before starting the UI.
-Later cases use the same hashes. A source change between cases stops the
+The runner binds the selected package manifest before the first case.
+Each case hashes the manifest bytes it uses to stage the listed files.
+The first case also binds the segment's build inputs and qualification
+tools. After the build, it binds the app and browser hashes before
+starting the UI. A source or package change between cases stops the
 segment before it allocates the next workspace. Source or binary drift
 detected after a build stops that case before the UI and retains its
-incomplete receipt. The runner also rechecks the inputs and executables
-after the UI completes. Only combine segments that used the same build
-inputs and effective runtime settings.
+incomplete receipt. The runner also rechecks the sources and executables
+after the UI completes.
 [Panel source drift evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-one-build-through-a-qualification-segment)
 
 Each case directory under `target/preparation-panel-*/` uses the frozen case
@@ -465,7 +466,9 @@ receipt from the planned end of that segment, a recorded UI failure, or
 an interruption with confirmed worker teardown. The launcher checks the
 receipt against its case, segment and source inputs. It compares the
 recorded app and browser hashes with the next build before opening the UI.
-An interrupted UI receipt now preserves those hashes.
+It compares any recorded package manifest hash with the selected package
+before allocating a workspace. An interrupted UI receipt preserves
+these identities once staging and building have finished.
 
 If publication was interrupted, the receipt lacks executable identity,
 or the controller stopped between cases, confirm teardown and use
@@ -500,11 +503,13 @@ exit or scored outcome.
 After confirming teardown, continue from the last allocated case and keep
 prior segments in the same summary. The scorer checks case IDs and
 compares every retained app and browser hash pair, including pairs in
-unscored interruption receipts. A receipt can predate executable
-binding and carry neither hash. If it carries either hash, the scorer
-requires the complete pair. Use separate summaries for different
-builds or diagnostic retries of the same case. The scorer rejects
-duplicate collection evidence and reused native evidence.
+unscored interruption receipts. A receipt can predate executable binding
+and carry neither hash. If it carries either hash, the scorer requires
+the complete pair. It also compares every retained package manifest
+hash. The report leaves that field absent on older receipts and on
+attempts that stopped before staging completed. Use separate summaries
+for different packages, builds or diagnostic retries of the same case.
+The scorer rejects duplicate collection evidence and reused native evidence.
 
 Select a new `--output` file under the private target directory. The grader
 stages and flushes the complete report before publishing the chosen path.
