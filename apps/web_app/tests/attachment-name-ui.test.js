@@ -39,14 +39,14 @@ function element(tag, textContent = '') {
   };
   const helperStart = source.indexOf('function linkedPdfReviews(');
   const helperEnd = source.indexOf('function emailAttachment(', helperStart);
-  const formStart = source.indexOf('function appendFormAttachment(');
+  const formStart = source.indexOf('function formAttachmentDocumentPicker(');
   const formEnd = source.indexOf('function replacementReviewKind(', formStart);
   vm.runInNewContext(`
     ${source.slice(helperStart, helperEnd)}
     ${source.slice(formStart, formEnd)}
     appendFormAttachment(panel, 'job-a', 'form-a', {label: 'Resume', selector: '#file'},
-      [{id:'first', name:'CON.pdf', attachment_name:'_CON.pdf'},
-       {id:'second', name:'Letter.pdf', attachment_name:'Letter.pdf'}, {id:'other', name:'Notes.docx'}]);
+      new Map([['first', {id:'first', name:'CON.pdf', attachment_name:'_CON.pdf'}],
+       ['second', {id:'second', name:'Letter.pdf', attachment_name:'Letter.pdf'}]]));
   `, ctx);
   const [row] = panel.children;
   const [, select, filename, , reviews, details, ackLabel, attach] = row.children;
@@ -91,6 +91,29 @@ function element(tag, textContent = '') {
   assert.equal(attach.disabled, true);
   assert.equal(ack.checked, false);
   assert.match(panel.children.at(-1).textContent, /Attached Letter.pdf to Resume/);
+  const {select: picker, searchControls: [searchLabel, pages]} = vm.runInContext(`
+    formAttachmentDocumentPicker('Another file', new Map(Array.from({length: 105}, (_, index) => {
+      const id = 'id-' + index;
+      return [id, {id, name: 'Fictional PDF ' + index + '.pdf'}];
+    })))
+  `, ctx);
+  const [search] = searchLabel.children;
+  const [previous, status, next] = pages.children;
+  assert.equal(picker.children.length, 51);
+  next.events.click();
+  picker.value = 'id-62';
+  next.events.click();
+  assert.equal(status.textContent, 'Page 3 of 3');
+  assert.equal(previous.focused, true);
+  assert.equal(picker.value, 'id-62');
+  search.value = ' pdf 103 ';
+  search.events.input();
+  assert.deepEqual(picker.children.map(item => item.value), ['', 'id-62', 'id-103']);
+  assert.equal(picker.value, 'id-62');
+  search.value = 'no match';
+  search.events.input();
+  assert.equal(status.textContent, 'No PDFs match this search.');
+  assert.deepEqual(picker.children.map(item => item.value), ['', 'id-62']);
   console.log('Attachment filename, review ownership and retry checks passed.');
 })().catch(error => {
   console.error(error);

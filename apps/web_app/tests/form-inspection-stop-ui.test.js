@@ -19,6 +19,8 @@ function fixture(cancel, readContext){
  }};
  const reader=source.indexOf('async function readWorkspace(');
  vm.runInNewContext(source.slice(reader,source.indexOf('\nfunction ',reader)),context);
+ const count=source.indexOf('function unreadableDocumentCount(');
+ vm.runInNewContext(source.slice(count,source.indexOf('\n}',count)+2),context);
  vm.runInNewContext(source.slice(start,end),context);
  return {context,panel,buttons,calls,messages,storage,timers,rendered,setStatuses:s=>statuses=s,get previews(){return rendered.length;},follow:(id='task')=>context.followFormInspection(id,'job')};
 }
@@ -141,12 +143,20 @@ test('a late context cannot replace the review mounted by a newer task', async (
  const opening=f.context.renderCompletedFormReview('job',{session_id:'session'},{task:'first'});
  const navigating=f.context.renderCompletedFormReview('job',{session_id:'session'},{task:'newer',navigation:true});
  const context={session_id:'session',job:{id:'job'},profile:{},documents:[],inspection_task_id:'first'};
- replies[1]({...context,navigation_task_id:'newer'});
+ replies[1]({...context,navigation_task_id:'newer',unreadable_documents:1});
  await navigating;
- replies[0](context);
+ replies[0]({...context,unreadable_documents:-1});
  await assert.rejects(opening,/changed while opening/);
  assert.equal(f.previews,1);
  assert.equal(f.rendered[0][3].navigation_task_id,'newer');
+ assert.equal(f.rendered[0][3].unreadable_documents,1);
+});
+test('an invalid document status cannot mount a current form', async () => {
+ const f=fixture(()=>{},()=>({session_id:'session',job:{id:'job'},profile:{},documents:[],
+  inspection_task_id:'task',unreadable_documents:-1}));
+ await assert.rejects(f.context.renderCompletedFormReview('job',{session_id:'session'},{task:'task'}),
+  /Invalid document library count/);
+ assert.equal(f.previews,0);
 });
 test('a different session keeps the inspection pointer and a revised form is review only',async()=>{
  const pointer=JSON.stringify({task:'task',job:'job'});

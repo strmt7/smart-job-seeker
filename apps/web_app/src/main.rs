@@ -12520,6 +12520,37 @@ mod tests {
         assert_eq!(context["documents"].as_array().unwrap().len(), 1);
         assert_eq!(context["profile"], profile);
         assert!(context["review_only_reason"].is_null());
+        assert!(context.get("unreadable_documents").is_none());
+        {
+            let database = rusqlite::Connection::open(ws.db_path.as_ref().unwrap()).unwrap();
+            let filename: Vec<u8> = database
+                .query_row(
+                    "SELECT name FROM documents WHERE id='fixture-docx'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let patch_filename = |name: &[u8]| {
+                database
+                    .execute(
+                        "UPDATE documents SET name=?1 WHERE id='fixture-docx'",
+                        [name],
+                    )
+                    .unwrap();
+            };
+            patch_filename(&[0xff]);
+            assert!(ws.documents().is_err());
+            let partial =
+                context_request(&mut ws, &mut session, "phone-session", "phone-hold-fixture")
+                    .unwrap();
+            assert_eq!(partial["unreadable_documents"], 1);
+            assert_eq!(partial["documents"], context["documents"]);
+            assert_eq!(partial["job"], context["job"]);
+            assert_eq!(partial["profile"], context["profile"]);
+            assert_eq!(partial["navigation_task_id"], context["navigation_task_id"]);
+            assert!(partial["review_only_reason"].is_null());
+            patch_filename(&filename);
+        }
         let mut status_reply = Vec::new();
         serve_request(
             &mut status_reply,

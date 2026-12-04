@@ -45,8 +45,12 @@ impl CompletedReviewPage {
 }
 
 /// Reads the exact active `session` in `request` against one `workspace` snapshot.
-/// Returns the originating task IDs, saved role, candidate profile and PDFs.
+/// Returns the task IDs, role, profile, available PDFs and any unreadable count.
 /// A changed or inactive role keeps its review context with preparation withheld.
+///
+/// # Errors
+/// Returns a request error for an expired or mismatched session, a missing
+/// saved job or a workspace read that cannot be completed.
 pub(super) fn read(
     workspace: &Workspace,
     session: Option<&ReviewSession>,
@@ -73,14 +77,16 @@ pub(super) fn read(
         let current = review_queue_status(ws, &job)? == ReviewQueueStatus::Ready
             && crate::form_destination_current(ws,&job,&session.url,session.listing_binding.as_ref())?
             && Sha256Digest::of(&profile.to_string()) == session.profile_digest;
-        let documents = if current {
-            document_entries(ws.documents()?.into_iter().filter(|document| {
+        let (documents, unreadable) = if current {
+            let library = ws.document_library()?;
+            let documents = document_entries(library.documents.into_iter().filter(|document| {
                 document.name.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("pdf"))
-            }))
+            }));
+            (documents, library.unreadable)
         } else {
-            Vec::new()
+            (Vec::new(), 0)
         };
-        Ok(json!({
+        let mut context = json!({
             "session_id": session.id,
             "inspection_task_id": session.inspection_task_id,
             "navigation_task_id": session.navigation_task_id,
@@ -88,6 +94,10 @@ pub(super) fn read(
             "profile": if current { profile } else {json!({})},
             "documents": documents,
             "review_only_reason": (!current).then_some(crate::form_preview::CHANGED_INFORMATIONAL_PREVIEW),
-        }))
+        });
+        if unreadable > 0 {
+            context["unreadable_documents"] = json!(unreadable);
+        }
+        Ok(context)
     })
 }
