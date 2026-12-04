@@ -7,6 +7,46 @@ const start = source.indexOf('function rankedRecoveryPages(');
 const end = source.indexOf('\nfunction renderSavedJobCard(', start);
 assert.ok(start >= 0 && end > start);
 
+async function checkSelectedRefresh() {
+  const refreshStart = source.indexOf('  async function refreshSelectedJob(');
+  const refreshEnd = source.indexOf('\n  }', refreshStart) + 4;
+  assert.ok(refreshStart >= 0 && refreshEnd > refreshStart);
+  const replies = [];
+  const row = (archived, archive_revision) => ({row: {job: {id: 'saved-job'}, archived, archive_revision}});
+  const view = {
+    activeJobId: 'saved-job',
+    panel: {dataset: {jobId: 'saved-job'}},
+    selectionRequest: 1,
+    selectedRevision: 1,
+    recheckRequest: 0,
+    selectedDetails: row(false, 0),
+    selectedStatus: {textContent: ''},
+    recheckError: undefined,
+    isCurrentRecovery: () => true,
+    readSelected: () => new Promise((resolve, reject) => replies.push({resolve, reject})),
+    updateSelectedDetails(details) {
+      view.selectedDetails = details;
+      view.selectedRevision++;
+    },
+  };
+  const refresh = vm.runInNewContext(`(${source.slice(refreshStart, refreshEnd)})`, view);
+  const beforeArchive = refresh('saved-job');
+  view.updateSelectedDetails(row(true, 1));
+  replies.shift().resolve(row(false, 0));
+  await beforeArchive;
+  assert.deepEqual(view.selectedDetails, row(true, 1));
+
+  const earlier = refresh('saved-job', true);
+  const newer = refresh('saved-job');
+  const current = replies.pop();
+  current.resolve(row(false, 2));
+  await newer;
+  replies.shift().reject(new Error('An earlier request failed'));
+  await earlier;
+  assert.deepEqual(view.selectedDetails, row(false, 2));
+  assert.equal(view.selectedStatus.textContent, '');
+}
+
 function element(tag, textContent = '') {
   const attributes = new Map();
   return {
@@ -168,4 +208,6 @@ const titles = () => rows.children.map(row => row.children[0].textContent);
   assert.equal(titles()[0], confirmed.title);
   assert.equal(reset.hidden, true);
   assert.match(fitStatus.textContent, /Fit information changed/);
+
+  await checkSelectedRefresh();
 })().catch(error => { console.error(error); process.exitCode = 1; });

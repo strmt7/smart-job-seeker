@@ -2251,13 +2251,9 @@ function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
     const {job} = row;
     const id = job.id;
     const stillShowing = () => isCurrentRecovery() && activeJobId === id && panel.dataset.jobId === id;
-    const updateDetails = updated => {
-      if (!stillShowing()) return;
-      updateSelectedDetails(updated);
-    };
     const refreshJob = async () => {
-      updateDetails(await readSelected(id));
-      ranked.refresh();
+      await refreshSelectedJob(id);
+      if (isCurrentRecovery()) ranked.refresh();
     };
     const duplicateActions = {
       refreshPair: refreshJob,
@@ -2275,7 +2271,9 @@ function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
     };
     const visibilityAction = jobVisibilityButton(row, {
       apply(saved) {
-        updateDetails({...selected, row: {...row, ...saved}});
+        if (stillShowing() && (selectedDetails.row.archive_revision ?? 0) < saved.archive_revision) {
+          updateSelectedDetails({...selectedDetails, row: {...selectedDetails.row, ...saved}});
+        }
         if (reviewQueue.includes(id)) renderReviewQueue(true);
         if (isCurrentRecovery()) void reloadRoles();
         ranked.refresh();
@@ -2318,13 +2316,14 @@ function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
   }
 
   /**
-   * Rechecks the displayed job after a ranked update. A later selection or
-   * redraw keeps its own details. The refresh retains the active view and focus.
-   * @returns {Promise<void>} Resolves after updating the details or showing a read failure.
+   * Refreshes the displayed saved job while its selection, render and read are current.
+   * @param {string} id Exact saved job shown when the refresh starts.
+   * @param {boolean} [reportFailure=false] Show a read failure in the selected-job status.
+   * @returns {Promise<void>} Resolves after refreshing, reporting a failure or yielding to a newer view.
+   * @throws {Error} A current read failed and the caller owns its error message.
    */
-  async function recheckSelectedJob() {
-    const id = activeJobId;
-    if (!id || panel.dataset.jobId !== id) return;
+  async function refreshSelectedJob(id, reportFailure = false) {
+    if (!isCurrentRecovery() || !id || activeJobId !== id || panel.dataset.jobId !== id) return;
     const selection = selectionRequest;
     const revision = selectedRevision;
     const request = ++recheckRequest;
@@ -2338,6 +2337,7 @@ function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
       recheckError = undefined;
     } catch (error) {
       if (!current()) return;
+      if (!reportFailure) throw error;
       recheckError = `Could not refresh the selected job. ${error.message}`;
       selectedStatus.textContent = recheckError;
     }
@@ -2386,7 +2386,7 @@ function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
   const ranked = rankedRecoveryPages(selectSavedJob, () => {
     shortlist.sync();
     updateSelection();
-  }, remember, recheckSelectedJob);
+  }, remember, () => refreshSelectedJob(activeJobId, true));
   jobs.replaceChildren(field, open, retry, message, ranked.panel, shortlist.panel);
   const fitPanel = rankedBatchPanel('#fit-batch-status', ['#assess-selected', '#stop-fit-batch'], null, renderFitBatch);
   fitPanel.prepend(element('p', `Assess up to ${FIT_BATCH_LIMIT} selected jobs sequentially.`, 'footnote'));
