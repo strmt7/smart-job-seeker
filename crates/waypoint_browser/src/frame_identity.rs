@@ -51,12 +51,17 @@ pub(crate) struct InlineFrameCompleteness {
 }
 
 impl InlineFrameInspections {
+    /// Records a completed inspection of the native `document` under `owner`.
+    /// A zero identifier or duplicate owner invalidates the entire record.
     pub(crate) fn inspected(&mut self, owner: u64, document: u64) {
         if owner == 0 || document == 0 || self.inspected.insert(owner, document).is_some() {
             self.invalid = true;
         }
     }
 
+    /// Compares the native frame census `before` and `after` the document walk.
+    /// Returns completeness evidence only when the census stayed stable and all
+    /// required visible documents match the inspected owner and document IDs.
     pub(crate) fn certify(
         &self,
         before: &FrameInspectionIdentity,
@@ -100,6 +105,10 @@ impl InlineFrameInspections {
 }
 
 impl InlineFrameCompleteness {
+    /// Hashes the versioned native census and exact map of inspected documents.
+    ///
+    /// # Errors
+    /// Returns a review error if the evidence cannot be serialized.
     pub(crate) fn digest(&self) -> Result<String, DriverError> {
         let bytes =
             serde_json::to_vec(&json!({"kind":"inline_frame_inspection_v1","evidence":self}))
@@ -545,6 +554,10 @@ impl FrameInspectionIdentity {
         }
     }
 
+    /// Binds the DOM `root` and native frame `tree` within the optional session `lease`.
+    ///
+    /// # Errors
+    /// Returns a review error when the tree or owner census is incomplete or inconsistent.
     fn parse(
         root: &Value,
         tree: &Value,

@@ -1,3 +1,11 @@
+/**
+ * Reads the rendered context of one connected control without changing the page.
+ * @this {Element} Native or recorded control to inspect.
+ * @param {boolean} [tightFileLabels=false] Use the native file chooser's text ranges for visible labels.
+ * @param {boolean} [projectInline=true] Translate verified same-origin frame bounds to the top viewport.
+ * @param {'native'|'recorded'|'caption'} [mode='native'] Select native bounds, recorded label and section bounds, or an inferred select caption.
+ * @returns {object|string|null} Observed bounds and viewport, an unavailable marker, an inferred caption, or null when the requested view cannot be verified.
+ */
 function waypointFieldLabelContext(tightFileLabels = false, projectInline = true, mode = 'native') {
     // Fixed read-only geometry query. No field values, expected labels, model
     // instructions, scrolling, focus or page mutation enter this operation.

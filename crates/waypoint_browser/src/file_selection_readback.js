@@ -1,3 +1,9 @@
+/**
+ * Verifies an existing native file selection against its ordered metadata and bytes.
+ * @param {object[]} specs Expected name, size and digest for each file, with the input's form requirement.
+ * @param {...(HTMLInputElement|HTMLFormElement|null)} nodes Alternating input and expected form for each specification.
+ * @returns {Promise<object[]>} One ordered verdict per input, with the current accept hint for verified selections.
+ */
 async function(specs, ...nodes) {
   const selections = specs.map(({ expected, requireForm }, index) => {
     const input = nodes[2 * index];
