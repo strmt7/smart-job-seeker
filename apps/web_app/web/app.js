@@ -7129,6 +7129,24 @@ async function renderCompletedFormReview(jobId, result, {task, navigation = fals
   renderReviewQueue();
   if (stateRefreshApplied > 0 && result.manual_review?.length) void refresh().catch(() => {});
 }
+
+/**
+ * Validates the owner's progress or terminal response before collecting a review.
+ * @param {unknown} result Reply from the inspection or navigation status route.
+ * @param {'inspection'|'navigation'} work Review operation named in the error.
+ * @returns {object} The progress, recorded failure or completed review.
+ * @throws {Error} The reply cannot establish the state of the pending task.
+ */
+function checkedFormReviewStatus(result, work) {
+  if (result?.status === 'running' || result?.status === 'failed') return result;
+  if (result?.status === 'complete' && typeof result.session_id === 'string' && result.session_id.trim()
+      && typeof result.origin === 'string' && result.origin.trim()
+      && Array.isArray(result.fields) && Array.isArray(result.suggestions) && Array.isArray(result.manual_review)) {
+    return result;
+  }
+  throw new Error(`The form ${work} status reply was incomplete. Resume the pending ${work} to check again.`);
+}
+
 async function followFormInspection(task,jobId){
  if(formInspectionFollowing)throw new Error('Form inspection is already being checked');
  formInspectionFollowing=true;
@@ -7148,7 +7166,7 @@ async function followFormInspection(task,jobId){
   let result;
   do{
    await new Promise(resolve=>setTimeout(resolve,1000));
-   result=await api('/api/form/inspect-status',{task_id:task});
+   result=checkedFormReviewStatus(await api('/api/form/inspect-status',{task_id:task}), 'inspection');
    if(result.status==='running'){
     if(result.phase==='stopping'){stopping=true;stop.disabled=true;}
     message.textContent=stopping?'Stopping inspection…':({checking_model:'Checking the local model…',opening:'Opening the application page…',assessing:'Reviewing form questions…',checking_form:'Checking the current form…'}[result.phase] || 'Inspecting the application page…');
@@ -7253,17 +7271,12 @@ async function followFormNavigation(task, jobId, previous = null) {
     let result;
     do {
       await new Promise(resolve => setTimeout(resolve, 1000));
-      result = await api('/api/form/open-link-status', {task_id: task});
-    } while (result?.status === 'running');
-    if (result?.status === 'failed') {
+      result = checkedFormReviewStatus(await api('/api/form/open-link-status', {task_id: task}), 'navigation');
+    } while (result.status === 'running');
+    if (result.status === 'failed') {
       const pending = pendingFormNavigation();
       if (pending?.task === task && pending.job === jobId) sessionStorage.removeItem('waypoint-form-navigation');
       throw new Error(result.error || 'Navigation failed');
-    }
-    if (result?.status !== 'complete' || typeof result.session_id !== 'string' || !result.session_id.trim()
-        || typeof result.origin !== 'string' || !result.origin.trim()
-        || !Array.isArray(result.fields) || !Array.isArray(result.suggestions) || !Array.isArray(result.manual_review)) {
-      throw new Error('The form navigation status reply was incomplete. Resume the pending navigation to check again.');
     }
     await renderCompletedFormReview(jobId, result, {task, navigation: true, previous});
   } finally { formNavigationFollowing = false; }

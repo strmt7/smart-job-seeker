@@ -10,7 +10,15 @@ function fixture(cancel, readContext){
  const context={performance,stateRefreshApplied:0,formInspectionFollowing:false,document:{querySelector:()=>panel},element,sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},pendingFormNavigation:()=>null,reviewQueue:[],saveReviewQueue(){},renderReviewQueue(){},notify:m=>messages.push(m),refresh:async()=>{calls.push(['ranking']);throw Error('Oversized jobs response');},showFormPreview(...args){rendered.push(args);},setTimeout:fn=>timers.push(fn),api:async(path,body)=>{
   calls.push([path,body]);
   if(path==='/api/form/inspect-cancel')return cancel();
-  if(path==='/api/form/inspect-status'){polledTask=body.task_id;assert.ok(statuses.length);const status=statuses.shift();if(status instanceof Error)throw status;return {session_id:'session',...status};}
+  if(path==='/api/form/inspect-status'){
+   polledTask=body.task_id;
+   assert.ok(statuses.length);
+   const status=statuses.shift();
+   if(status instanceof Error)throw status;
+   return status.status==='complete'
+     ? {session_id:'session',origin:'https://example.invalid',fields:[],suggestions:[],manual_review:[],...status}
+     : status;
+  }
   if(path==='/api/form/review-context')return readContext ? readContext() : {
    session_id:'session',job:{id:'job'},profile:{},documents:[],
    inspection_task_id:polledTask,
@@ -27,6 +35,33 @@ function fixture(cancel, readContext){
 
 const queueBusyAtStartup = source.match(/^let reviewQueueBusy = [^\n]+$/m)[0];
 const startupInspection = 'waypoint-form-inspection';
+test('incomplete inspection replies keep the queued task available for collection', async () => {
+ for (const incomplete of [{}, {status:'complete', fields:null}]) {
+  const f = fixture(() => {});
+  const pointer = {task:'task', job:'job', queued:true};
+  f.context.reviewQueue = ['job','next'];
+  f.storage.set(startupInspection, JSON.stringify(pointer));
+  f.setStatuses([incomplete]);
+  const initial = f.follow();
+  const rejected = assert.rejects(initial, /inspection status reply was incomplete/);
+  f.timers.shift()();
+  await rejected;
+  assert.deepEqual(JSON.parse(f.storage.get(startupInspection)), pointer);
+  assert.deepEqual(f.context.reviewQueue, ['job','next']);
+  assert.equal(f.previews, 0);
+
+  f.setStatuses([{status:'complete', origin:'https://example.invalid', fields:[], suggestions:[], manual_review:[]}]);
+  const retry = f.follow();
+  f.timers.shift()();
+  await retry;
+  assert.equal(f.previews, 1);
+  assert.deepEqual(f.context.reviewQueue, ['next']);
+  assert.equal(f.storage.has(startupInspection), false);
+  assert.deepEqual(f.calls.filter(([route]) => route === '/api/form/inspect-status')
+    .map(([,body]) => body.task_id), ['task','task']);
+ }
+});
+
 test('recovering a lost inspection start only advances the matching queued job', async () => {
  for (const [queued, queue, remaining] of [
   [true, ['job', 'next-job'], ['next-job']],

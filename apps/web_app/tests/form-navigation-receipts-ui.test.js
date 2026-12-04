@@ -8,7 +8,8 @@ const pointerStart = source.indexOf('let formNavigationFollowing=false;');
 const pointerEnd = source.indexOf('\nfunction formRescanDifference', pointerStart);
 const statusStart = source.indexOf('async function followFormNavigation(');
 const statusEnd = source.indexOf('\nfunction attachmentNameNotice', statusStart);
-assert.ok(pointerStart >= 0 && pointerEnd > pointerStart && statusStart >= 0 && statusEnd > statusStart);
+const statusCheck = source.match(/^function checkedFormReviewStatus\([^]*?^}/m)?.[0];
+assert.ok(statusCheck && pointerStart >= 0 && pointerEnd > pointerStart && statusStart >= 0 && statusEnd > statusStart);
 const storageKey = 'waypoint-form-navigation';
 const task = 'current-navigation';
 const job = 'saved-role';
@@ -25,7 +26,7 @@ function fixture(replies) {
     setTimeout: callback => queueMicrotask(callback),
     renderCompletedFormReview: async (_job, result, options) => { rendered.push({result, options}); },
   });
-  vm.runInContext(`${source.slice(pointerStart, pointerEnd)}\n${source.slice(statusStart, statusEnd)}`, context);
+  vm.runInContext(`${statusCheck}\n${source.slice(pointerStart, pointerEnd)}\n${source.slice(statusStart, statusEnd)}`, context);
   return {calls, values, rendered, follow: context.followFormNavigation, start: context.startFormNavigation,
     pending: context.pendingFormNavigation, recover: context.recoverNavigationPointer};
 }
