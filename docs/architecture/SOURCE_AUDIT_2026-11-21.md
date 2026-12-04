@@ -1380,7 +1380,28 @@ and reallocations fell from 48,080 to 1,040 per trial. The measurement
 covers CPU serialization and hashing. Both compiled apps matched all 20
 HTTP replies across eight assessment routes and closed their listeners.
 The focused fit selection passed 100 tests. No model started.
-[Digest source](../../apps/web_app/src/main.rs) · [Serde JSON map ordering](https://docs.rs/serde_json/latest/serde_json/map/struct.Map.html#method.sort_keys)
+[Digest source](../../apps/web_app/src/fit_input.rs) · [Serde JSON map ordering](https://docs.rs/serde_json/latest/serde_json/map/struct.Map.html#method.sort_keys)
+
+At `75422739`, one assessment input module owns the saved listing,
+candidate qualifications, source coverage, digest and excerpt. Assessment,
+CV checks, email drafting, source questions and search planning use the
+same input functions. The module reads the full source for identity and
+citation checks while assembling the existing four passages from slices.
+
+The paired sample matched all 70 byte comparisons across the cutoff, ASCII,
+multilingual text, combining marks and emoji. In eleven alternating trials
+of 120 excerpts from three synthetic 262,144-character listings, median
+time fell from 13.172 to 6.520 ms and allocations and reallocations fell
+from 3,840 to 120 per trial. A direct `char_indices` variant also matched
+all 70 excerpts and took longer than the baseline, so the checked-in
+version advances a `Chars` iterator and borrows the remaining text.
+
+The compiled apps matched 20 assessment route replies and seven responses
+covering a real DOCX text check and its replay, search-plan freshness,
+assessment lookup and non-Windows model admission outcomes. All four
+listeners closed. The 100 focused fit tests, 1,583 workspace tests and 358
+compiled layout and zoom checks passed.
+[Input module](../../apps/web_app/src/fit_input.rs) · [Assessment routes](../../apps/web_app/src/fit_routes.rs) · [Rust character iterator](https://doc.rust-lang.org/std/str/struct.Chars.html#method.as_str)
 
 At `e9e70900`, the structural inventory covers 274,930 first-party lines in
 905 files, with 12,635 function and callback spans. Its SHA-256 was

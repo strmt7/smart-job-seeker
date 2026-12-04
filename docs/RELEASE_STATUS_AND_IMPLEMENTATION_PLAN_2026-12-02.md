@@ -1164,7 +1164,11 @@ child's exit before completing shutdown.
    prompt limit and a later change to the reviewed facts. The paired
    executable comparison preserved all 20 responses and started no model.
    The supported Windows replay fixture now checks the exact stored
-   coverage alongside the assessment and review revision. Next, measure
+      coverage alongside the assessment and review revision. A shared input
+      module now owns the full listing, reviewed qualifications, excerpt
+      and digest. Compiled apps matched 27 replies, including a real DOCX
+      text check and its replay. The revised excerpt also matched all 70
+      paired byte comparisons. Next, measure
    the lifetime of the read transaction and
    assessment freshness during concurrent saved-profile and listing updates.
    Follow with the largest form and document route families after their callers

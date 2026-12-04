@@ -1591,6 +1591,23 @@
       "layout_sha256": "3fc1620af33f3ef2f0d65ec2d6d6d42e937eb09ff473c9b5616a47f2f72d1f2f",
       "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#assessment-input-snapshot"
     },
+    "assessment_input_owner": {
+      "source": "754227393e64678350d2e32238b749a3f3a8694a", "focused_tests": 100,
+      "workspace_rust_tests": 1583, "frontend_checks": 227, "compiled_layout_cases": 358,
+      "identical_assessment_route_replies": 20, "matched_additional_responses": 7,
+      "real_docx_text_check_and_replay": true, "closed_listeners": 4, "native_model_starts": 0,
+      "sampled_text_matched_byte_cases": 70, "benchmark_trials": 11, "excerpts_per_trial": 120,
+      "benchmark_characters_per_listing": 262144, "median_ms": [13.172,6.520],
+      "allocations_and_reallocations": [3840,120],
+      "benchmark_sha256": "43cdfeab6968af38a41259e3742240f6da036b62a67013f2497e71f5f9ddb783",
+      "cv_and_followup_responses_sha256": "f03aa908c0dcaf0ace9619bcb573e3de97ae6ca8c65462d7852ee7ec496d21a2",
+      "layout_sha256": "5c20d6026819e632f10c55048220d26e6e84355ec7ac2a53c96dc326fe9371e5",
+      "source_structure": {"first_party_files": 932, "lines": 287362, "functions": 13262,
+        "server_addresses": 245, "explicit_browser_calls": 302,
+        "source_sha256": "719272e202900dc8e12f974944c06977ccd30a1664735a4a3e7ae0bfa2a40dc5",
+        "method_sha256": "e9cf4557c56ee002999bdc66f1a40873c81c570306bed1233b864c5d3b22cafa"},
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#assessment-input-snapshot"
+    },
     "shortlist_response_reconciliation": {
       "source": "e9e70900f4c55243830b06659c387675875fcf57", "jobs_in_fixture": 120000,
       "widths": [1280,412], "writes_per_width": 1,
