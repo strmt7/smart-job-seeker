@@ -36,6 +36,10 @@ runs in the Windows notification area. Use the tray menu to reopen it or exit.
    archived roles. Use the closed-workspace backup tool to preserve the wider
    workspace, including application records and documents.
 
+In **Documents**, search by filename or filter for PDFs, convertible files,
+or selected templates. Use **Previous page** and **Next page** to browse more
+matches while keeping the current preview open.
+
 [Saved-job comparison](docs/g1/CPU_DUPLICATE_REVIEW_2026-12-02.md) · [Workspace backup and restore](docs/RUNTIME_SETUP.md#back-up-and-restore-a-closed-workspace) · [Verified workflows](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
 
 ## Use local model assistance

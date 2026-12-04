@@ -695,6 +695,35 @@ verified at both widths was
 `1caa5053fb8d167eb4161c40ba20a25769209f7a83e2e5e2bd707775144d6fdd`.
 [Workspace route](../../apps/web_app/src/workspace_read.rs) · [Refresh ordering regression](../../apps/web_app/tests/state-refresh-order-ui.test.js)
 
+### Browsing a large document library
+
+At `4de7cc8c`, the library filters the complete saved metadata and renders up
+to 50 matching cards in saved order. The filename and format filters return
+to the first page. After a refresh, an out-of-range page moves to the last
+available page. The page controls announce the new page and move focus to
+the usable control when reaching an endpoint. If the page controls disappear
+while focused, the filename filter takes focus. An open document preview
+stays bound to the file the user opened.
+
+The compiled fixture seeded 5,001 fictional local documents. The previous
+build rendered 5,001 initial cards with 57,514 descendant elements. The
+candidate rendered 50 cards and 575 descendant elements at 1,280 and 412
+pixels. All three runs returned the same complete metadata in the same
+order, with normalized JSON SHA-256
+`8cb0fe0f16226a4e306ba5914b6f18ca2f557e569f6deb7200f8d21ec1c5da41`.
+At both widths the candidate verified all 120 filename matches across
+three pages, 61 matching PDFs across two pages, the empty and selected
+template filters, and clamping after library shrinkage. It opened the real
+PDF on page two by keyboard, retained its preview through navigation, and
+downloaded bytes identical to the upload. Four app listeners closed. The
+fixture made zero external requests. These counts describe the card list.
+The API still reads the complete metadata and the profile retains its
+separate template controls.
+
+The compiled executable SHA-256 was
+`4973880d036e5e1f0d159ac5326ccacb1c7d301627c99c22a0a6f9f250b5a8e9`.
+[Source change](https://github.com/strmt7/smart-job-seeker/commit/4de7cc8c5899d339a7b6b2a848bc8330cbbe3f08) · [Regression](../../apps/web_app/tests/document-library-filters-ui.test.js) · [Chrome DOM size guidance](https://developer.chrome.com/docs/performance/insights/dom-size) · [W3C focus order](https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html)
+
 ### Seeking document role pages · 3 December 2026
 
 The next step for document checks is a bounded role selector independent of

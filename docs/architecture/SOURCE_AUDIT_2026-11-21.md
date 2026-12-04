@@ -1594,6 +1594,21 @@ pairs and 304 explicit calls. The structural pass maps 281,644 physical
 lines and 12,992 function and callback nodes across 925 first-party files.
 [Document writer](../../crates/waypoint_store/src/lib.rs) · [Compiled collection](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-edited-files-with-the-current-template-and-job)
 
+### Document library rendering boundary
+
+At `4de7cc8c`, `renderDocuments` reads the current library, applies the
+existing filename and format filters, and builds at most 50 action cards.
+The page controls share that filtered order and the selected-template
+markers share the current saved bindings. A library refresh keeps the page
+when it still exists. The existing download, preview, text and conversion
+actions still receive the selected document object. The preview and review
+panes have separate rendering owners. The focused regression covers first
+and last pages, filter reset, refresh clamping and focus recovery. The
+compiled check also verifies an exact PDF preview and download after paging.
+The metadata endpoint and native template selectors remain separate
+possible sources of work when a library grows.
+[Library rendering](../../apps/web_app/web/app.js) · [Page controls](../../apps/web_app/web/index.html) · [Compiled evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-a-large-document-library)
+
 ### Reviewed export publication checkpoint
 
 At `d1910c48`, export collection reads the saved draft context and adds the

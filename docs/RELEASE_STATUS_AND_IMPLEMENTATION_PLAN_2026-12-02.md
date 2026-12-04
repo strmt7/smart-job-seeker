@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `d1910c48`. The
+`acc24cee`. The CPU application checkpoint extends through `4de7cc8c`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/d1910c48cbf39ef3d7e0d03ccefe3925e01c243c) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/4de7cc8c5899d339a7b6b2a848bc8330cbbe3f08) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `d1910c48` covers 281,680 physical lines across
-925 first-party source, test and configuration files. It maps 12,994
+The December source map for `4de7cc8c` covers 281,813 physical lines across
+925 first-party source, test and configuration files. It maps 13,016
 function and callback spans. The route inventory includes 244 server
 addresses and 304 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -30,7 +30,7 @@ production form preview through fill and readback, and the browser's
 bounded section label collection. Continue with the remaining dispatcher
 arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
 The latest CPU checkpoint passed 1,565 Rust workspace tests and all 358
 compiled layout and zoom checks. The app exited cleanly and all three
@@ -41,7 +41,7 @@ the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
-project documents and 1,810 internal links. The historical review now points
+project documents and 1,819 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
@@ -147,6 +147,7 @@ competing export and the committed WAL row fixture.
 | What must a failed local setup preserve? | Keep verification, runtime publication and activation distinct. A failed pointer replacement now removes only the candidate directory and allows the same ID to retry. Check use of packaged tools and failure with a missing artifact as separate outcomes. | [Atomic temporary-file publication](https://docs.rs/tempfile/latest/tempfile/struct.NamedTempFile.html#method.persist) · [Microsoft offline installation guidance](https://learn.microsoft.com/en-us/visualstudio/install/install-visual-studio-in-offline-environment) |
 | What should an independent evaluator inspect? | Keep truth outside the model input. Score the actual native output, exact field and artifact evidence. Explicitly count interruptions and missing receipts. A synthetic fit case with a numerically correct score and an opposing reviewer verdict reproduced a false pass in the previous grader. | [Inspect scorers](https://inspect.aisi.org.uk/scorers.html) · [Evaluation logs](https://inspect.aisi.org.uk/eval-logs.html) |
 | How should we measure prompt efficiency? | Follow the rendered template and measure the runtime's prompt and completion counters. Evaluate cold runs and common-prefix reuse separately. Record whether valid output still cites the same evidence and reaches the intended review state. | [llama.cpp server usage and cache behavior](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) · [Native usage validation](../crates/waypoint_inference/src/llama_cpp.rs) |
+| How should a growing document library handle browser rendering and keyboard focus? | Bound rendered card count independently of metadata size. Keep the chosen filters, announcement, page order and open preview working when focus moves between controls. Measure the affected part of the DOM with the same saved input. | [Chrome DOM size guidance](https://developer.chrome.com/docs/performance/insights/dom-size) · [W3C focus order](https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html) |
 | How do current skills taxonomies cover multilingual and technical terms? | ESCO v1.2.1 describes 13,939 skills in 28 languages. O*NET 31.0 lists occupation-linked technology skills. Evaluate any future reviewed alias mapping against independent positive pairs, ambiguous pairs and locale variants. Keep the saved phrase and original evidence visible for every match. | [European Commission ESCO](https://esco.ec.europa.eu/en/about-esco/what-esco) · [O*NET 31.0](https://www.onetcenter.org/database.html) |
 | When is a copied database sufficient for recovery? | Refuse a live workspace and residual journal files. Verify a fresh, complete file copy, retain the key and securely reopen the relocated workspace using the same account. | [SQLite WAL files](https://www.sqlite.org/wal.html#the_wal_file) · [SQLite snapshot behavior](https://www.sqlite.org/lang_vacuum.html#vacuuminto) · [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) |
 | Can a user keep the model on a second drive? | Windows hard links require the same volume. The qualification tools now copy to the test volume when needed, verify the copied files against the catalogue and remove an incomplete revision before retry. | [Microsoft hard links and junctions](https://learn.microsoft.com/en-us/windows/win32/fileio/hard-links-and-junctions) |
@@ -161,6 +162,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Check | Result and scope |
 | --- | --- |
 | Earlier ranked-page and keyboard checkpoint | Linux passed 1,550 Rust tests, zero failed and 332 ignored in 43 sections at `a196bce8`. At `9e3d947a`, all 198 JavaScript cases and 358 Chromium zoom cases passed. The Windows `734f3ff6` keyboard check passed 358 actual zoom cases and all three dividers. [Windows keyboard evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/47128313126) |
+| Large document library | At `4de7cc8c`, the first page for 5,001 documents mounted 50 cards and 575 card elements, down from 5,001 and 57,514. The complete library response, filtered order and exact PDF preview and download checks passed at both candidate widths. [Document library qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-a-large-document-library) |
 | Duplicate review across Unicode encodings | A composed and decomposed French title now reach the same proposal from either saved listing. The original 104-case cohort retained the same 86 proposals, exact reasons and archived draft bytes. [Unicode duplicate qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#comparing-canonically-equivalent-role-names--3-december-2026) |
 | Requisition evidence from public boards | The compiled before/after comparison of 36 distinct internal jobs from one Greenhouse board reduced pending comparisons from 630 to four. A genuine shared requisition and the original 104-case outcomes survived. [Greenhouse qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-greenhouse-requisition-references-out-of-duplicate-suggestions--3-december-2026) |
 | Archived requisition correction and held-out duplicates | A historical Greenhouse reference became a verified identifier on the same archived, shortlisted job and survived restart. Across five boards, review found 23 of 25 related pairs and also proposed all 21 purposely selected same-title pairs with distinct internal IDs. The sample had zero automatic decisions. [Correction and sampling method](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archived-correction-and-held-out-related-postings) |
@@ -431,6 +433,15 @@ packet and the number of incorrect ready states are meaningful comparisons.
    and compare exact attempt identities, current context, packet bytes and
    unreadable counts with independent truth. A missing file must stay visible
    as an evidence gap. [History qualification](../tools/qualify_attempt_history.py)
+7. Qualify browsing, filtering and opening exact documents when the installed
+   workspace has thousands of files. First page through more than 100 matching
+   filenames, then narrow by format. Check keyboard focus at both ends and
+   after a scoped refresh leaves fewer pages. Open a PDF from a later page,
+   return to the first page, and compare the preview and downloaded bytes with
+   the uploaded file. Measure rendering and metadata separately. Check whether
+   the two profile template selectors rebuild on unchanged metadata and retain
+   current edits when a template is missing or becomes available again.
+   [Compiled Linux evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-a-large-document-library)
 
 [Native document journey](../tools/qualify_document_journey.py) · [Email verifier](../tools/qualification_email.py) · [Experience storage](../crates/waypoint_workspace/src/form_experience.rs) · [Compiled recovery qualification](../tools/qualify_workspace_backup.py)
 
