@@ -2355,3 +2355,38 @@ through these owners. Next, inject a response loss across an app restart and
 use the saved document record to qualify recovery after the in-process
 receipt expires.
 [Reviewed export routes](../../apps/web_app/src/letter_export_routes.rs) · [Export owner and fixture](../../apps/web_app/src/letter_export.rs) · [Browser controller fixture](../../apps/web_app/tests/letter-export-recovery-ui.test.js) · [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
+
+### Resolving names and validation references in a form snapshot
+
+At `eb42edbc`, document inspection collects the required IDs after identifying relevant
+controls. Accessible names use bounded DOM text. Validation messages keep
+the native node IDs for the separate rendered text check. A shared resolver
+walks the current document once when either set has references. A duplicate
+ID makes the requested reference ambiguous in each result, while an absent
+ID has no entry. The existing field-name and section budgets still apply in
+visible control order. Links and possible next-step controls reuse the name
+projection with their original sets of requested IDs.
+
+An optimized CPU comparison exercised the same 25,000 synthetic elements
+with seven attributes each. Across nine alternating trials, the median for
+five calls went from 170.236 to 23.645 ms. Both paths resolved the same 160
+names and 32 error IDs. With empty reference sets the new helper returned
+without visiting the document. These measurements cover the parser and
+projection, with no browser launch or inference in the timing.
+
+A paired compiled driver opened four fictional Chromium forms and returned
+identical JSON for all 18 fields and six review messages. These include an
+ID used for both a label and validation, duplicate error IDs, a hidden
+message and a caption assembled from two elements. The broader fictional
+Chromium suite passed 143 cases, and the workspace passed 1,578 Rust tests.
+The optimized app passed 358 layout and zoom checks including all three
+keyboard dividers. The structural map covers 285,432 physical lines and
+13,218 functions and callbacks across 928 first-party files.
+
+Continue the semantic review at native control discovery, rendered geometry,
+and the final mapping to the form schema. Keep accessible names and rendered
+validation messages independently checkable as nested frames and stateful
+controls change. The W3C computation and error reference specifications
+describe the expected inputs. Native browser observations remain the test
+oracle for the project's supported projection.
+[Reference resolver](../../crates/waypoint_browser/src/lib.rs) · [Accessible name computation](https://www.w3.org/TR/accname-1.2/#computation-steps) · [ARIA error message reference](https://www.w3.org/TR/wai-aria-1.2/#aria-errormessage)

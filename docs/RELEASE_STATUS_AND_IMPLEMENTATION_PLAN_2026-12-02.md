@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU development checkpoint extends through `3d0759f5`. The
+`acc24cee`. The CPU development checkpoint extends through `eb42edbc`. The
 Windows package upgrade and fresh CPU installation ran at `d26d7835`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/3d0759f52d7f9c8c61204ff0abfc857f3ee54708) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/eb42edbceed9a683741c32468eec59e7c5eb4508) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `3d0759f5` covers 285,349 physical lines across
-928 first-party source, test and configuration files. It maps 13,215
+The December source map for `eb42edbc` covers 285,432 physical lines across
+928 first-party source, test and configuration files. It maps 13,218
 function and callback spans. The route inventory includes 245 server
 addresses and 305 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -32,8 +32,8 @@ arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
-The latest CPU checkpoint passed 1,577 Rust workspace tests. The compiled
-layout run at `3d0759f5` passed all 358 layout and zoom checks and all three
+The latest CPU checkpoint passed 1,578 Rust workspace tests. The compiled
+layout run at `eb42edbc` passed all 358 layout and zoom checks and all three
 keyboard dividers. The app exited cleanly. The JavaScript suite passed 227
 cases and the Python 3.13 tools passed 180. The local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
@@ -1064,11 +1064,14 @@ child's exit before completing shutdown.
 3. Keep DOM observation and schema projection separate. The extracted field
    projection matched 71 fields and 10 review messages across 12 fictional
    Chromium forms. All 142 native cases passed before and after the extraction.
+   A shared reference resolver now reads captions and validation references
+   in one pass. Four paired Chromium fixtures matched all 18 fields and six
+   review messages. The complete fictional selection passed 143 cases.
    Next, map the remaining Rust collection phases, embedded browser
    expressions and consumers. Preserve field identity, order, accessible name,
    repeated groups, missing values and truncation metadata. Add a fixture for
    each demonstrated mismatch and rerun the compiled capture.
-   [DOM projection evidence](architecture/SOURCE_AUDIT_2026-11-21.md#form-inspection-and-field-projection)
+   [DOM projection evidence](architecture/SOURCE_AUDIT_2026-11-21.md#form-inspection-and-field-projection) · [Reference resolution evidence](architecture/SOURCE_AUDIT_2026-11-21.md#resolving-names-and-validation-references-in-a-form-snapshot)
 4. Record each reviewed file and digest. Distinguish structural coverage,
    full semantic reads and exercised workflows. Revisit changed files at
    the next checkpoint. Use the actual host language to resolve parser

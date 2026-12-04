@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "3d0759f52d7f9c8c61204ff0abfc857f3ee54708",
+    "code_checkpoint": "eb42edbceed9a683741c32468eec59e7c5eb4508",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,15 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "3d0759f52d7f9c8c61204ff0abfc857f3ee54708",
-    "linux_workspace": {"passed": 1577, "failed": 0, "ignored": 332, "sections": 43},
+    "rust_checkpoint": "eb42edbceed9a683741c32468eec59e7c5eb4508",
+    "linux_workspace": {"passed": 1578, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "3d0759f52d7f9c8c61204ff0abfc857f3ee54708"},
     "linux_python_tools": {"passed": 180, "failed": 0, "skipped": 20, "python": "3.13.18", "source": "4a3b187d71a6813b675e2abfa4043f90d2c1220b"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "3d0759f52d7f9c8c61204ff0abfc857f3ee54708", "passed": 358, "failed": 0,
+      "source": "eb42edbceed9a683741c32468eec59e7c5eb4508", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "64132c167ca0b202ed98914d237a3e3cf1609b3d57c37924d7c2e9a0a5e9b889"
+      "executable_sha256": "b291b409501cfa641ec8ebc97d17c5f01cfa045cb13a2ad943e8364e6816fe4a"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -553,6 +553,20 @@
         "source_sha256": "4ca30ae5421afc80c9a2c964cb9c473ac3a46d0de1baf166d1ec895ae3c19de9",
         "method_sha256": "8c0062229fa072da44bb8eba75dd61e0f440e67bceda51086b48c543d753bcfb"},
       "evidence": "docs/g1/BOARD_SALARY_2026-12-02.md#reopening-publisher-pay-beside-an-unreadable-capture"
+    },
+    "form_document_reference_resolution": {
+      "source": "eb42edbceed9a683741c32468eec59e7c5eb4508", "browser_cases_passed": 143, "browser_cases_filtered": 4,
+      "paired_fixtures": 4, "fields_matched": 18, "review_messages_matched": 6,
+      "paired_browser_sha256": "8ff87f2dd5781dff726c7f09d0bd79f7a03a34a0ad3a77c80d8ba7e82e7a8545",
+      "layout_sha256": "f29b44295b64ee485e60fc4706af55af0f77d7c873b17165698982ae18588aa7",
+      "parser_comparison": {"elements": 25000, "trials": 9, "calls_per_trial": 5,
+        "names_matched": 160, "validation_ids_matched": 32, "median_microseconds": [170236,23645],
+        "skips_empty_reference_walk": true},
+      "source_structure": {"first_party_files": 928, "lines": 285432, "functions": 13218,
+        "server_addresses": 245, "explicit_browser_calls": 305,
+        "source_sha256": "3c90804755766cbc74b2a0e9fb83244047d685084ad0619358cf9066a740f130",
+        "method_sha256": "1cebc45262229a0602997d29a826c4fc98da0b38fccef583e7912d7e5bca7be9"},
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#resolving-names-and-validation-references-in-a-form-snapshot"
     },
     "reviewed_pdf_export_request_identity": {
       "source": "3d0759f52d7f9c8c61204ff0abfc857f3ee54708", "widths_px": [1280,412],
