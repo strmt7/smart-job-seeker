@@ -1,3 +1,62 @@
+STANDARD_LATIN_FONTS = {
+    '/Courier', '/Courier-Bold', '/Courier-Oblique', '/Courier-BoldOblique',
+    '/Helvetica', '/Helvetica-Bold', '/Helvetica-Oblique', '/Helvetica-BoldOblique',
+    '/Times-Roman', '/Times-Bold', '/Times-Italic', '/Times-BoldItalic',
+}
+
+
+def verify_standard_replacement_glyphs(font, replacement, text):
+    """Checks the visual glyph names for replacement ASCII letters and digits.
+
+    Args:
+        font: The simple font used by the selected text-show operation.
+        replacement: One byte per character in text.
+        text: The requested replacement.
+
+    Raises:
+        RuntimeError: A standard font explicitly draws a different known glyph
+            for a replacement byte. The caller must surface manual review.
+    """
+    from pypdf._codecs import adobe_glyphs
+    from pypdf.generic import ArrayObject, DictionaryObject
+
+    if font.get('/Subtype') != '/Type1' or font.get('/BaseFont') not in STANDARD_LATIN_FONTS:
+        return
+    if font.get('/ToUnicode') is None:
+        return
+    descriptor = font.get('/FontDescriptor')
+    if descriptor is not None:
+        descriptor = descriptor.get_object()
+        if not isinstance(descriptor, DictionaryObject) or any(
+            key in descriptor for key in ('/FontFile', '/FontFile2', '/FontFile3')
+        ):
+            return
+    encoding = font.get('/Encoding')
+    if encoding is None or not isinstance(encoding.get_object(), DictionaryObject):
+        return
+    differences = encoding.get_object().get('/Differences')
+    if differences is None or not isinstance(differences.get_object(), ArrayObject):
+        return
+
+    requested = {
+        code: char for code, char in zip(replacement, text)
+        if char.isascii() and char.isalnum()
+    }
+    if not requested:
+        return
+    code = -1
+    glyphs = {}
+    for entry in differences.get_object():
+        if isinstance(entry, int):
+            code = entry
+            continue
+        if code in requested:
+            glyphs[code] = adobe_glyphs.get(str(entry))
+        code += 1
+    if any(glyph is not None and glyph != requested[code] for code, glyph in glyphs.items()):
+        raise RuntimeError('Replacement text maps to a different visible glyph in the original font; review manually')
+
+
 # Rewrite one PDF text-show operation while retaining surrounding operators.
 # Returns None if the font encoding or structure cannot be mapped unambiguously.
 def edit_pdf_stream(reader, page_index, before, after):
@@ -141,6 +200,7 @@ def edit_pdf_stream(reader, page_index, before, after):
     if any(char not in reverse or (char in ambiguous and len(selected_codes.get(char, ())) != 1) for char in after):
         return None
     replacement = bytes(reverse[char] for char in after)
+    verify_standard_replacement_glyphs(font, replacement, after)
     operands, op = stream.operations[op_index]
     elements = operands[0] if op == b'TJ' else operands
     position = 0

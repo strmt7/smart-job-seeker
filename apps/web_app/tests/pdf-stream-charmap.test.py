@@ -106,4 +106,29 @@ repeated = io.BytesIO(); writer2.write(repeated)
 output_repeated = module.edit_pdf_stream(PdfReader(io.BytesIO(repeated.getvalue())), 0, 'ABCD', 'A BCD')
 assert output_repeated is not None
 assert len(PdfReader(io.BytesIO(output_repeated)).pages[0]['/Resources']['/Font'].get_object()) == 1
+
+# The extracted letter agrees with the Unicode map even when the displayed
+# glyph assigned to that byte is a different standard glyph.
+def standard_font_with_replacement_glyph(glyph):
+    encoding = DictionaryObject({
+        NameObject('/BaseEncoding'): NameObject('/WinAnsiEncoding'),
+        NameObject('/Differences'): ArrayObject([NumberObject(68), NameObject(glyph)]),
+    })
+    font[NameObject('/Encoding')] = encoding
+    content.set_data(b'BT /F1 12 Tf 20 200 Td (ABCC) Tj ET')
+    fixture = io.BytesIO()
+    writer.write(fixture)
+    return PdfReader(io.BytesIO(fixture.getvalue()))
+
+try:
+    module.edit_pdf_stream(standard_font_with_replacement_glyph('/bullet'), 0, 'BC', 'BD')
+except RuntimeError as error:
+    assert 'glyph' in str(error)
+else:
+    raise AssertionError('A visibly different glyph must require manual review')
+
+compatible = module.edit_pdf_stream(standard_font_with_replacement_glyph('/D'), 0, 'BC', 'BD')
+assert compatible is not None
+assert PdfReader(io.BytesIO(compatible)).pages[0].extract_text() == 'ABDC'
+
 print("Fictional PDF charmap stream checks passed.")
