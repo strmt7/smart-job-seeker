@@ -58,10 +58,13 @@ compiled candidate-view run also passed the encrypted 120,000-job ranking
 fixture. At `007bf0ab`, the installed conversion and reviewed-export fixture
 also passed. At `862bcb2a`, all five Windows jobs passed with the additional
 normal and layout extraction, first-page preview and exact converted PDF
-restore. The next installed candidate is building at `bb456844` with preview
-replay and reviewed template edits. Held-out model scoring remains open.
+restore. The expanded `bb456844` run passed all five jobs with preview replay
+and both installed template edits. It verified their original files, the
+expected output formats, and both terminal replays. This run exercised the
+exact `bb456844` build. Later CPU changes have separate Linux receipts.
+Held-out model scoring remains open.
 [Exact Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979) · [Build and recovery](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979/job/144629810155) · [Browser cases](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979/job/144629809648)
-[Completed installed document checks](https://github.com/strmt7/smart-job-seeker/actions/runs/47236760457/job/144717811917) · [Running installed edit qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47241155180)
+[Completed installed document checks](https://github.com/strmt7/smart-job-seeker/actions/runs/47236760457/job/144717811917) · [Completed installed edit qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47241155180/job/144732764225)
 
 One Windows browser run stopped on a private-profile sharing violation
 after 143 cases passed. At `025dbd73`, shutdown retries only Windows

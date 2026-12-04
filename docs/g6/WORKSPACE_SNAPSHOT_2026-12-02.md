@@ -513,8 +513,19 @@ Both Linux package-layout runs used real local Office and PDF runtimes.
 The same-app and predecessor-path runs each verified both originals and
 both terminal replays. All four listeners closed. The PowerShell check
 accepted the valid receipt and refused a DOCX output on the direct PDF
-result. The corresponding installed Windows run at `bb456844` has started.
-[Document qualification](../../tools/qualify_workspace_backup.py) · [Installed receipt check](../../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Expanded Windows qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47241155180)
+result.
+
+All five Windows jobs passed at `bb456844`. The installed DOCX edit saved
+one DOCX and one PDF. The direct PDF edit saved one PDF. Both originals
+matched the uploaded bytes and both terminal responses replayed. The
+installed app ran the reviewed-export test, extracted normal and layout
+text, rendered one preview page and replayed that result. The encrypted
+restore reopened the converted PDF with identical bytes, five application
+PDFs and 14 workspace files. The installed package also passed 90 viewport
+cases, repair and uninstall. All three app listeners closed. The active
+queue records the installed binary, bundle and output hashes for this
+source revision.
+[Document qualification](../../tools/qualify_workspace_backup.py) · [Installed receipt check](../../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Expanded Windows qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47241155180/job/144732764225)
 
 ### Recovering a rendered PDF page after a lost response
 

@@ -511,7 +511,23 @@
       "linux_package_layout_branches_passed": 2, "edits_per_branch": 2,
       "originals_verified_per_branch": 2, "terminal_replays_verified_per_branch": 2,
       "linux_closed_listeners": 4, "powershell_receipt_cases_passed": 2,
-      "installed_windows_run": 47241155180, "installed_windows_status": "in_progress",
+      "installed_windows_run": 47241155180, "installed_windows_job": 144732764225,
+      "installed_windows_status": "success", "successful_jobs": 5, "installed_windows_viewport_cases": 90,
+      "installed_windows_bundle_sha256": "6a71cd6a3742fdbac9fe93db4b3ba5f20073789a9668b9acab7ddcd9e313f0c2",
+      "installed_windows_executable_sha256": "9c2a34831a80e0f60cdbbd86aba880d84407ded91144e874830b92a17434522c",
+      "installed_windows_originals_verified": 2, "installed_windows_terminal_replays": 2,
+      "installed_windows_edit_outputs": {
+        "docx_edit_docx_sha256": "6dbb3a3f92804e10b9d5004e6ea6ed9a8eb461141eb5d8f8f262b5c3353732d8",
+        "docx_edit_pdf_sha256": "1b16741ba192ad941886b31c6a99302ecff4ca8665739649b4ab8fd19f8f982c",
+        "pdf_edit_pdf_sha256": "3fb013d72ae2231e5daa446c4268d992173eb8bd5cb7ee34d881e52a341ccda7"
+      },
+      "installed_windows_extraction_modes": ["normal", "layout"],
+      "installed_windows_preview_pages": 1, "installed_windows_preview_replayed": true,
+      "installed_windows_preview_png_sha256": "31680515570c3d483535b732c5017140e555b03c4461d8c079157f38160fe201",
+      "installed_windows_converted_pdf_sha256": "cd61c7cff7ab3d21d4708cb6351b81e232946c68b9c8c4a97a2bdb5193941813",
+      "installed_windows_converted_pdf_reopened_exact": true, "installed_windows_reviewed_export_cases": 1,
+      "installed_windows_restored_workspace_files": 14, "installed_windows_restored_packet_pdfs": 5,
+      "installed_windows_repair": true, "installed_windows_uninstall": true, "installed_windows_closed_listeners": 3,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#qualifying-reviewed-edits-with-the-installed-tools"
     },
     "pdf_preview_replay": {
