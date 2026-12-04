@@ -70,6 +70,11 @@ queue advances after the recovered review opens. Resume an open review to
 finish your work, then close it before inspecting the next queued role.
 [Form inspection recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-admitted-form-inspection)
 
+If a page capture is interrupted, use **Capture current page again** in
+the open review to check the same task. After a reload, use **Retry page
+capture status** when the recovery panel offers it.
+[Page capture recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-page-capture-after-an-incomplete-reply)
+
 If the reply to a CV, cover-letter or template redraft start is interrupted,
 the app checks the exact request for that role. A retained request can also
 be reopened when you reload the workspace.

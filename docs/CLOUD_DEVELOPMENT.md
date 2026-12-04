@@ -81,6 +81,13 @@ in the result. The installed Windows app has a separate qualification
 runner and covers its own package and workspace behavior.
 [Compiled Linux checks](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-selected-assessment-refreshes-scoped) · [Windows build and package guide](../apps/web_app/README.md)
 
+When a Rust browser fixture exits before its debugging endpoint is ready,
+check whether Chromium reports **Socket path too long**. Its Unix socket
+path includes `TMPDIR` and the Chromium directory name. Use a short,
+private temporary directory for that test process. The page recapture
+fixture passed all three fictional scenarios with a 21-character `TMPDIR`.
+[Page capture and temporary path evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-page-capture-after-an-incomplete-reply)
+
 ### Recreate Windows preparation fixtures
 
 On a dedicated Windows runner, use the [Windows build and packaging steps](../apps/web_app/README.md)

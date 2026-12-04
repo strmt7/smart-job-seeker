@@ -4829,3 +4829,47 @@ preflight reverified all 102 frozen cases and produced zero native scores.
 | Earlier tools suite | `930782cf03473eb4d128371e21cb9826219ab7ad789aae669b360939e41424d1` |
 | Updated tools suite | `0a4dd98d71d7961e212b305537c381760727ed387161101a868442c40a50702d` |
 | Intake preflight | `a36cf1dcee5a164a80e8d51d725df6b0afa4539b544457fdf76f09d891cf0264` |
+
+## Recovering a page capture after an incomplete reply
+
+4 December 2026 · R03
+
+The capture button and startup recovery collect the same owner-held
+task. The browser records a receipt with both the task and its review
+session. An incomplete result keeps that receipt available. A restored
+tab provides a status retry and presents capture status in a polite live
+region.
+[Capture owner](../../apps/web_app/src/form_capture_task.rs) · [WCAG status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)
+
+The earlier executable sent one status request without a task ID after
+an incomplete start reply. The updated app made one start and zero
+taskless status requests at both widths. The capture button then
+recovered the exact task and displayed its result. In the separate
+startup trial, the earlier app marked an incomplete result as seen
+and erased its receipt. The updated app kept the receipt and collected
+the same result with the status retry. No new capture started in the
+startup trials. All four listeners closed. The paired browser tests
+used controlled capture replies and made zero model or external
+requests.
+
+Linux passed 280 JavaScript tests, 34 focused checks with CRLF source
+and 358 compiled layout and zoom checks. A separate test in the
+previously built Rust test executable passed the stable page, profile
+change and unstable page scenarios. Its first run hit Chromium's
+Unix socket path limit. Chromium reproduced the error with the long
+temporary directory, and the same native test passed with a short
+private temporary directory.
+[Page capture checkpoint](https://github.com/strmt7/smart-job-seeker/commit/63faa1674e35b4a5ad0ea87b957e2194b984f39e) · [Cloud browser checks](../CLOUD_DEVELOPMENT.md#check-the-compiled-linux-workspace-in-chromium)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `6454b2473d68c00dc2b39611b33c91bff72703ff27e5792900e9805592fd4238` |
+| Earlier browser trials | `1e96fd7d499bfe4fef74387e0380fd7a0a66234cf1f909ba9595acbdf8b4a1f5` |
+| Candidate browser trials | `7930b474647a619dc2a87d2559579ae1c36e2e01c0df4fce9ebe86d0ba2835cb` |
+| Earlier focused failures | `e72628ef0c34312fba9e9afb2c48e8895596a9fcfd2bd30e8bf6f113d3e27782` |
+| JavaScript suite | `0ee5a94dcbd8b81af3feae64594ea352f6f802197d9058c864aaeac66161f84f` |
+| CRLF-source tests | `12281129d2d41191130194657854d01c9c55d3580d7af21dfd65f9b6f57481b4` |
+| Compiled layout matrix | `555eb566c7f86eb10482664aff352bf1147ede8f5bb96af32bd621c01cd2fd4c` |
+| WCAG status message capture | `1c3273b3464c53318cda916f83ee2624334d4abd76461df281b8bf59b036a1d9` |
+| Existing native fixture with short temporary directory | `295134185796b33430bd94ef426733ae2c4d953d97a6365139923ab6d32aa955` |
+| Chromium temporary path comparison | `18e5b87190626fcdd177fa35d1e0adcd7d0809978f93eaf509264552687f26b7` |

@@ -188,20 +188,21 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `737ba5d4` covers 937 first-party files, 292,301
-physical lines and 13,663 function and callback ranges. The parser reports
+The structural map at `63faa167` covers 937 first-party files, 292,619
+physical lines and 13,686 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
-server addresses, 293 explicit browser calls and 37 indirect or unknown
+server addresses, 292 explicit browser calls and 37 indirect or unknown
 sites. Eight literal call sites now pass through `startFormReview`.
 Tracing them reaches the existing POST routes for inspection, reviewed-link
 opening and rescan. The three form close entry points use one explicit
-POST through their shared function. The computed form snapshot call still expands to the
+POST through their shared function. Page capture now reads its pending
+owner through one shared route call. The computed form snapshot call still expands to the
 documented routes. The map locates remaining semantic review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `a81aef722a2bbca4fc0087e37ed257f890075c69596a90e95ddc96727a156f71` |
-| HTTP method ledger | `19b286879de91d0a3c82fe2e1de79a7b6bf3401d7dcb1b1e851f4608c22ed1bc` |
+| Structural map | `2697d06fa77064aa5b3757501de471e750042c44a2387e5179d7b0270a8646fe` |
+| HTTP method ledger | `46f83bf14feb4c40f1c21d7ac1e4c2f19a6d5f3fd1b0c83c1a60f21f0b4fc862` |
 
 ### Native form geometry, readback and frame contracts
 
@@ -2521,6 +2522,14 @@ response can settle the matching inspection and navigation receipts
 without advancing the queue. If the original preview no longer has a
 live session, the browser preserves its displayed answers for reference.
 [Form close replay](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#checking-what-happened-after-an-incomplete-form-close-reply)
+
+The page capture control and startup recovery share admission and
+collection. A capture receipt binds its task to a review session.
+A terminal reply must return that session and either the six capture
+and check flags or a recorded outcome requiring manual review.
+An incomplete reply preserves the receipt, with a status-only retry
+available after browser restoration.
+[Capture worker](../../apps/web_app/src/form_capture_task.rs) · [Page capture replay](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-page-capture-after-an-incomplete-reply)
 [Session owner](../../apps/web_app/src/form_inspection_routes.rs) · [Session reply qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-the-session-check-before-opening-the-next-role)
 
 The structural map includes 276,561 physical lines, 12,677 spans and 909
