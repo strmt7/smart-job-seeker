@@ -195,14 +195,17 @@ impl Fetcher for BoundedFetcher {
         LiveFetcher { timeout_ms: 15_000 }.get_with_limit(url, 4 * 1024 * 1024)
     }
 }
-fn send_bounded(sender: &SyncSender<Message>, mut message: Message, cancel: &AtomicBool) -> bool {
+/// Sends a completed report or terminal message within the delivery deadline.
+/// A stop request prevents new fetches while the worker delivers this message.
+/// Returns false when delivery times out or the receiver disconnects.
+fn send_bounded(sender: &SyncSender<Message>, mut message: Message) -> bool {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         match sender.try_send(message) {
             Ok(()) => return true,
             Err(TrySendError::Full(m)) => {
                 message = m;
-                if cancel.load(Ordering::Acquire) || Instant::now() >= deadline {
+                if Instant::now() >= deadline {
                     return false;
                 }
                 std::thread::sleep(Duration::from_millis(100));
@@ -283,7 +286,7 @@ fn start_with_fetcher(
             }
             let provider = discovery_provider(&target.source);
             if limited_sources.contains(provider) {
-                if !send_bounded(&tx, Message::Skipped(target), &worker_cancel) {
+                if !send_bounded(&tx, Message::Skipped(target)) {
                     return;
                 }
                 continue;
@@ -304,7 +307,6 @@ fn start_with_fetcher(
                             result,
                             observed_at,
                         },
-                        &worker_cancel,
                     ) {
                         return;
                     }
@@ -319,14 +321,13 @@ fn start_with_fetcher(
                             result,
                             observed_at: crate::now(),
                         },
-                        &worker_cancel,
                     ) {
                         return;
                     }
                 }
             }
         }
-        let _ = send_bounded(&tx, Message::Done, &AtomicBool::new(false));
+        let _ = send_bounded(&tx, Message::Done);
     }).map_err(|error| format!("Could not start the board discovery worker: {error}"))?;
     let reserve = || -> Result<(), String> {
         if let Some(workspace) = workspace {
@@ -583,6 +584,90 @@ mod tests {
         );
         assert_eq!(poll(id, &mut reopened).unwrap(), result);
         assert_eq!(reopened.job_count().unwrap(), 1);
+    }
+
+    #[test]
+    fn stopping_keeps_the_current_fetch_when_a_previous_report_is_queued() {
+        let _guard = TASK_FIXTURE_LOCK.lock().unwrap();
+        struct HeldBoard {
+            routes: StaticFetcher,
+            held_url: String,
+            fetched: mpsc::Sender<String>,
+            release: Mutex<Receiver<()>>,
+        }
+        impl Fetcher for HeldBoard {
+            fn get(&self, url: &str) -> Result<String, FetchFailure> {
+                self.fetched.send(url.to_owned()).unwrap();
+                if url == self.held_url {
+                    self.release
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(3))
+                        .unwrap();
+                }
+                self.routes.get(url)
+            }
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open(directory.path()).unwrap();
+        let mut targets = Vec::new();
+        let mut urls = Vec::new();
+        let mut routes = StaticFetcher::default();
+        for (board, posting) in [("queued", 123), ("current", 456), ("later", 789)] {
+            let Message::Board {
+                target,
+                url,
+                result,
+                ..
+            } = board_fixture(board, posting)
+            else {
+                unreachable!();
+            };
+            routes = routes.route(&url, &result.unwrap());
+            targets.push(target);
+            urls.push(url);
+        }
+        let (fetched, fetches) = mpsc::channel();
+        let (release, held) = mpsc::channel();
+        let id = "board-stop-with-buffered-report";
+        start_with_fetcher(
+            id.into(),
+            targets,
+            Arc::new(HeldBoard {
+                routes,
+                held_url: urls[1].clone(),
+                fetched,
+                release: Mutex::new(held),
+            }),
+            Some(&mut ws),
+            None,
+        )
+        .unwrap();
+        for url in &urls[..2] {
+            assert_eq!(fetches.recv_timeout(Duration::from_secs(3)).unwrap(), *url);
+        }
+        assert_eq!(ws.job_count().unwrap(), 0);
+        cancel(id).unwrap();
+        release.send(()).unwrap();
+        // The channel is full until collection begins. A worker that discards
+        // the in-flight response can exit before the receiver drains it.
+        assert!(fetches.recv_timeout(Duration::from_millis(500)).is_err());
+        let result = finished(id, &mut ws);
+        assert_eq!(result["cancelled"], true);
+        assert_eq!(result["total"], 3);
+        assert_eq!(result["processed"], 2);
+        assert_eq!(result["history"][0]["board"], "queued");
+        assert_eq!(result["history"][1]["board"], "current");
+        assert_eq!(
+            fetches.recv_timeout(Duration::from_secs(3)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        );
+        assert_eq!(ws.job_count().unwrap(), 2);
+        COMPLETED.lock().unwrap().take();
+        drop(ws);
+        let mut reopened = Workspace::open(directory.path()).unwrap();
+        assert_eq!(poll(id, &mut reopened).unwrap(), result);
+        assert_eq!(reopened.job_count().unwrap(), 2);
     }
 
     #[test]
