@@ -1654,6 +1654,14 @@ The status region persists through refreshes and the empty-state label
 appears only when the library has no readable or unreadable entries.
 [Store projection](../../crates/waypoint_store/src/documents.rs) · [Dashboard and scoped read](../../apps/web_app/src/workspace_read.rs) · [Compiled failure and recovery](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-readable-files-in-a-partial-document-library)
 
+At `4f11fa1a`, the email composer reads PDF names and the unreadable count
+through the same tolerant storage projection. The browser passes one
+verified context through draft recovery, contact prefill and ordinary
+preparation. Late responses retain the current choices and count. The
+compiled fixture verified the saved recipient, attachment bytes and exact
+archived draft from the normal preparation entry point.
+[Composer context](../../apps/web_app/src/email_answer.rs) · [Compiled email evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preparing-an-email-with-a-partial-attachment-library)
+
 At `7de7b105`, the selected-document reader checks one ID and validates
 the saved filename before loading bytes for format-restricted operations.
 The form attachment handler uses the returned name for its managed copy

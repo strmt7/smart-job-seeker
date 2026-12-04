@@ -685,6 +685,26 @@ list and read requests. The Linux candidate SHA-256 was
 `5d6b9995227ec11daed6db6030abb49e71cba1beef62402dfbac293f1093651f`.
 [SQLite row-value comparisons](https://www.sqlite.org/rowvalue.html)
 
+### Preparing an email with a partial attachment library
+
+At `4f11fa1a`, the composer reads the selected job and the available PDF
+names and IDs in one snapshot. It uses the library's unreadable count to
+show a status message beside attachment choices. Recovery and explicit
+preparation apply the same response and preserve the exact selected job.
+A delayed composer response cannot replace the newer choices or count.
+
+The compiled baseline reopened the healthy library and returned HTTP 400
+after a fictional filename became unreadable. At 1,280 and 412 pixels the
+candidate displayed the unavailable record count, kept the healthy PDF
+selectable and saved one unsent draft. An independent MIME parser found
+one recipient and one attachment. The filename and PDF bytes matched the
+upload. The archive returned the exact downloaded message bytes. Five
+app listeners closed across the baseline and candidate fixtures. The
+browser made zero external requests and saved no Gmail packets.
+The optimized executable SHA-256 was
+`78958b57ee4034a75bb0bcf68f850a00248d3c23559a727954bd7d425588cefb`.
+[Source change](https://github.com/strmt7/smart-job-seeker/commit/4f11fa1a931e90fb51d26cc216cccc843e066729) · [Composer receipt regression](../../apps/web_app/tests/email-answer-recovery-ui.test.js) · [Python MIME parser](https://docs.python.org/3.13/library/email.parser.html)
+
 ### Reopening an email suggestion and its attachments
 
 When a tab reopens an email suggestion, the composer now reads the selected

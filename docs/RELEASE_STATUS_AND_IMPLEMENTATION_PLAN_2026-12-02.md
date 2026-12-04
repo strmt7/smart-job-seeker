@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `7de7b105`. The
+`acc24cee`. The CPU application checkpoint extends through `4f11fa1a`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/7de7b1054aaa2444345437bb3c36b31a11a25313) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/4f11fa1a931e90fb51d26cc216cccc843e066729) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `7de7b105` covers 282,546 physical lines across
-925 first-party source, test and configuration files. It maps 13,048
+The December source map for `4f11fa1a` covers 282,608 physical lines across
+925 first-party source, test and configuration files. It maps 13,054
 function and callback spans. The route inventory includes 244 server
 addresses and 305 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -41,7 +41,7 @@ the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
-project documents and 1,861 internal links. The historical review now points
+project documents and 1,866 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
@@ -71,6 +71,13 @@ checkpoint `a11469e1`. The installed package verified the pending conversion
 source ID and reopened the same converted PDF after restore. Its optimized
 binary also verified 4,051 attempts across 82 history pages. The compiled
 Linux checks below cover later source changes. [Windows package and history qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47248873082/job/144759105242)
+
+Two later push runs failed strict Clippy on an unused `mut` in the
+document-library regression. The `7de7b105` checkpoint removed it, and push
+run `47282243107` passed strict Clippy. Two earlier browser jobs each
+passed 144 cases but failed to connect a fictional loopback fixture socket.
+The opt-in run at `ca3e5961` passed the browser job on the same source as
+one of those observations. [Current Windows push](https://github.com/strmt7/smart-job-seeker/actions/runs/47282243107) · [Offline fixture result](https://github.com/strmt7/smart-job-seeker/actions/runs/47248872322/job/144759095299) · [WebSocket fixture result](https://github.com/strmt7/smart-job-seeker/actions/runs/47250324993/job/144764102664)
 
 One Windows browser run stopped on a private-profile sharing violation
 after 143 cases passed. At `025dbd73`, shutdown retries only Windows
@@ -501,6 +508,14 @@ packet and the number of incorrect ready states are meaningful comparisons.
     and archived filename match. Exercise both a missing source and an
     unsupported format before the staging operation.
     [Indexed file reads and platform stops](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-selected-files-in-job-specific-document-tools)
+12. Reopen email preparation with one unreadable document in the library.
+    Keep the available PDF selectable and the unreadable count visible.
+    Save an unsent local draft, parse its sole recipient and exact attachment
+    independently, and reopen the same message from application history.
+    Confirm a late composer response leaves the newer count and choices in
+    place. The compiled Linux browser verified preparation and reopening at
+    both widths. The browser regression verified the late response.
+    [Partial attachment library evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preparing-an-email-with-a-partial-attachment-library)
 
 [Native document journey](../tools/qualify_document_journey.py) · [Email verifier](../tools/qualification_email.py) · [Experience storage](../crates/waypoint_workspace/src/form_experience.rs) · [Compiled recovery qualification](../tools/qualify_workspace_backup.py)
 

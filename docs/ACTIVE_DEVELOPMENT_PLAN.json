@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "7de7b1054aaa2444345437bb3c36b31a11a25313",
+    "code_checkpoint": "4f11fa1a931e90fb51d26cc216cccc843e066729",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,15 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "7de7b1054aaa2444345437bb3c36b31a11a25313",
+    "rust_checkpoint": "4f11fa1a931e90fb51d26cc216cccc843e066729",
     "linux_workspace": {"passed": 1571, "failed": 0, "ignored": 332, "sections": 43},
-    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 226, "source": "bf5c4fee1ccc9f9f4828808fced4db13a65d1a0a"},
+    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 226, "source": "4f11fa1a931e90fb51d26cc216cccc843e066729"},
     "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "a11469e1c171758c1a891fb416035ff68fda5cae"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "7de7b1054aaa2444345437bb3c36b31a11a25313", "passed": 358, "failed": 0,
+      "source": "4f11fa1a931e90fb51d26cc216cccc843e066729", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "4fc15882d329316f43b1bf65f790ce6c2ac64f93b935d18aec2f94a05a4569b5"
+      "executable_sha256": "78958b57ee4034a75bb0bcf68f850a00248d3c23559a727954bd7d425588cefb"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -323,6 +323,19 @@
       "history": {"records": 4051, "pages": 82, "largest_role_records": 2451,
         "same_order_after_restart": true, "superseded_order_refused": true,
         "older_pdf_review_recovered": true, "changed_pdf_refused": true, "closed_listeners": 3}
+    },
+    "partial_email_attachment_library": {
+      "source": "4f11fa1a931e90fb51d26cc216cccc843e066729", "widths_px": [1280, 412],
+      "baseline_degraded_context_http_status": 400, "unreadable_count_shown": true,
+      "exact_recipient_and_pdf_verified": true, "exact_unsent_archive_reopened": true,
+      "draft_writes_per_view": 1, "closed_listeners": 5, "external_requests": 0,
+      "pdf_sha256": "1caa5053fb8d167eb4161c40ba20a25769209f7a83e2e5e2bd707775144d6fdd",
+      "layout_sha256": "00f98efbcf93210367a433bfd642c7e4aa27ed156456f4915adbac03d8bb9133",
+      "source_structure": {"first_party_files": 925, "lines": 282608, "functions": 13054,
+        "server_addresses": 244, "explicit_browser_calls": 305,
+        "source_sha256": "5c619f53e4a1ba745ae10d222d810ea08c5d892f2e6858e6d997a89813a063f9",
+        "method_sha256": "fe679902e17681e9fe4bfcb56e63462886ca29cbd9b779e6b5b2f6efccfc7e3d"},
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preparing-an-email-with-a-partial-attachment-library"
     },
     "selected_document_reads": {
       "source": "7de7b1054aaa2444345437bb3c36b31a11a25313",
