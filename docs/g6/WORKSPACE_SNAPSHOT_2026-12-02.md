@@ -492,6 +492,27 @@ the PowerShell qualifier parsed. The Windows package run at `862bcb2a`
 is queued with the installed-app check enabled.
 [Compiled recovery qualifier](../../tools/qualify_workspace_backup.py) · [Installed package check](../../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Queued Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47236760457)
 
+### Recovering a rendered PDF page after a lost response
+
+The preview worker at `8de8b572` retains one terminal result until
+another preview starts. The browser repeats a failed status read up to
+twice for consecutive transport failures, sending the same task ID.
+The next successful read resets the retry count. An HTTP refusal returns
+immediately. The browser generation still binds a result to the open
+document panel.
+
+The loopback Chromium fixture allowed the server to finish a real PDF
+preview and then dropped the response before it reached the browser.
+The baseline displayed an error. At 1,280 and 412 pixels the candidate
+replayed the same PNG for the original task, opened page two by keyboard,
+and received the expected missing-task response for the replaced page.
+Each candidate rendered two requested pages with no extra render for the
+retry. Four app listeners closed, with no external requests or model starts.
+The package-layout qualifier on Linux also replayed a preview in both
+its normal and predecessor-path runs. The installed Windows gate now
+requires that terminal replay when run on this source.
+[Bounded preview worker](../../apps/web_app/src/pdf_preview_task.rs) · [Browser status checks](../../apps/web_app/tests/document-extraction-retry-ui.test.js) · [Browser response handling](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch#handling_the_response)
+
 ### Recovering a completed document independently of the jobs list
 
 A pending CV or letter now polls with its draft task ID and job ID. A live

@@ -1523,6 +1523,14 @@ The earlier resolution of the computed form routes still applies. The
 active queue records the hashes of both ledgers.
 [Document tool HTTP owner](../../apps/web_app/src/document_read_routes.rs) · [Paired native evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-only-the-requested-document-for-cpu-tools)
 
+At `8de8b572`, the preview worker retains the latest terminal state and
+serves it by task ID until a new preview starts. The browser uses the same
+bounded status-read loop as text extraction. The source map includes
+281,249 physical lines and 12,971 function and callback nodes across the
+same 924 files. The 244 server addresses, 219 browser method and path pairs
+and 304 explicit calls remain mapped at the new source.
+[Preview worker](../../apps/web_app/src/pdf_preview_task.rs) · [Lost-response qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-rendered-pdf-page-after-a-lost-response)
+
 ### Form inspection and field projection
 
 At `7d3da01c`, the DevTools inspector delegates schema projection once it

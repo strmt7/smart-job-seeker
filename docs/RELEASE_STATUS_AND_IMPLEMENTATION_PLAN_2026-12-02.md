@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `3aa6f62e`. The
+`acc24cee`. The CPU application checkpoint extends through `8de8b572`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/3aa6f62e35af51fcd01a24655daa5c82151206d0) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8de8b57239c5395ea3a465d1b0eb3bc31e41be98) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `3aa6f62e` covers 281,042 physical lines across
-924 first-party source, test and configuration files. It maps 12,968
+The December source map for `8de8b572` covers 281,249 physical lines across
+924 first-party source, test and configuration files. It maps 12,971
 function and callback spans. The route inventory includes 244 server
 addresses and 304 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -32,16 +32,16 @@ arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#cpu-document-tools-route-checkpoint)
 
-The latest CPU checkpoint passed 1,563 Rust workspace tests and all 358
+The latest CPU checkpoint passed 1,564 Rust workspace tests and all 358
 compiled layout and zoom checks. The app exited cleanly and all three
-keyboard dividers passed. The JavaScript suite passed 220 cases and the
+keyboard dividers passed. The JavaScript suite passed 222 cases and the
 Python tools passed 175. The current local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
 the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
-project documents and 1,766 internal links. The historical review now points
+project documents and 1,772 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
@@ -574,7 +574,9 @@ child's exit before completing shutdown.
    Check those items in `restored.installed_cpu_tools.document` and compare
    `restored.binary_sha256` with the package manifest. Verify package repair
    and uninstall separately in the same receipt. The first expanded Windows
-   run is queued.
+   run is queued. In the next native candidate, also require
+   `preview_replayed`. Chromium at both widths recovered a dropped response
+   by polling the original task, then rendered the next page on a new task.
    The regular and ranked lists enforce one saved-selection limit. Both browser widths
    retained all 10,000 selected roles after keyboard replacement and reload.
    The snapshot reconciler skips empty selections and stops as soon as it
@@ -584,7 +586,7 @@ child's exit before completing shutdown.
    settings. Compare
    the rendered state with the application's persisted state and retain any
    screenshot or accessibility disagreement by screen and action.
-   [Selection boundary evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-full-shortlist-selection-after-reload) · [Saved PDF report recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-saved-document-checks-with-the-selected-job) · [CV check qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-and-resuming-the-exact-cv-check) · [CPU document tool qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-only-the-requested-document-for-cpu-tools) · [Installed document tool gate](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#checking-converted-pdfs-with-installed-tools)
+   [Selection boundary evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-full-shortlist-selection-after-reload) · [Saved PDF report recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-saved-document-checks-with-the-selected-job) · [CV check qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-and-resuming-the-exact-cv-check) · [CPU document tool qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-only-the-requested-document-for-cpu-tools) · [Installed document tool gate](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#checking-converted-pdfs-with-installed-tools) · [Lost preview response evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-rendered-pdf-page-after-a-lost-response)
 5. Continue form-session qualification from the independent review-context
    read. Existing checks cover inspection recovery, mismatched session and
    role, edited profile and printable file names. Recovery now distinguishes
