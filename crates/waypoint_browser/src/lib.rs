@@ -4909,7 +4909,6 @@ impl CdpDriver {
                 "Form has too many controls for one inspection; manual review is needed".into(),
             ));
         }
-        let mut next_labels: HashMap<String, Option<String>> = HashMap::new();
         let mut wanted_next = std::collections::HashSet::new();
         for (_, ids) in &next_references {
             for id in ids.split_whitespace().take(16) {
@@ -4923,23 +4922,7 @@ impl CdpDriver {
                 }
             }
         }
-        walk(root, false, &mut |node, _| {
-            let attrs = attributes(node);
-            if let Some(id) = attrs.get("id").filter(|id| wanted_next.contains(*id)) {
-                if next_labels.contains_key(id) {
-                    next_labels.insert(id.clone(), None);
-                } else {
-                    let mut label = String::new();
-                    collect_text(node, false, &mut label);
-                    let label = label.split_whitespace().collect::<Vec<_>>().join(" ");
-                    next_labels.insert(
-                        id.clone(),
-                        (!label.is_empty() && label.len() <= 1000).then_some(label),
-                    );
-                }
-            }
-            true
-        });
+        let next_labels = read_document_references(root, &wanted_next, None).names;
         for (node, ids) in next_references {
             let parts: Option<Vec<_>> = if ids.split_whitespace().count() > 16 {
                 None
@@ -5269,31 +5252,13 @@ impl CdpDriver {
             }
             wanted.insert(id.to_owned());
         }
-        let mut referenced: HashMap<String, Option<String>> = HashMap::new();
-        walk(root, false, &mut |node, _| {
-            let attrs = attributes(node);
-            if let Some(id) = attrs.get("id").filter(|id| wanted.contains(*id)) {
-                if referenced.contains_key(id) {
-                    referenced.insert(id.clone(), None);
-                } else {
-                    let mut label = String::new();
-                    collect_text(node, false, &mut label);
-                    let label = label.split_whitespace().collect::<Vec<_>>().join(" ");
-                    referenced.insert(
-                        id.clone(),
-                        (!label.is_empty() && label.len() <= 1000).then_some(label),
-                    );
-                }
-            }
-            true
-        });
         let mut fields = vec![];
         if group_scan_incomplete {
             wall_flags.push("Form section context exceeded the inspection budget; review the complete form manually".into());
         }
         let mut walls = wall_flags;
-        // Error references are read only for visible fields, and are resolved
-        // separately from accessible names so duplicate IDs cannot be guessed.
+        // Only visible fields can request error details. The current native
+        // node references stay separate from the captured accessible names.
         let mut wanted_errors = std::collections::HashSet::new();
         for control in &controls {
             if control.attrs.get("aria-invalid").is_some_and(|value| {
@@ -5313,18 +5278,10 @@ impl CdpDriver {
                 }
             }
         }
-        let mut error_nodes: HashMap<String, Option<u64>> = HashMap::new();
-        walk(root, false, &mut |node, _| {
-            let attrs = attributes(node);
-            if let Some(id) = attrs.get("id").filter(|id| wanted_errors.contains(*id)) {
-                if error_nodes.contains_key(id) {
-                    error_nodes.insert(id.clone(), None);
-                } else {
-                    error_nodes.insert(id.clone(), node.get("nodeId").and_then(Value::as_u64));
-                }
-            }
-            true
-        });
+        let DocumentReferences {
+            names: referenced,
+            error_nodes,
+        } = read_document_references(root, &wanted, Some(&wanted_errors));
         let mut checked_errors: HashMap<u64, Option<String>> = HashMap::new();
         let error_check_started = Instant::now();
         let page_text_joined = text
@@ -8028,6 +7985,103 @@ fn attributes(node: &Value) -> HashMap<String, String> {
     out
 }
 
+#[derive(Default)]
+struct DocumentReferences {
+    names: HashMap<String, Option<String>>,
+    error_nodes: HashMap<String, Option<u64>>,
+}
+
+/// Resolves `names` and optional validation `errors` in one fresh CDP DOM `root`.
+/// The returned maps omit missing IDs and record ambiguous or unusable matches
+/// as `None`. Error entries retain native node IDs for a separate rendered check.
+fn read_document_references(
+    root: &Value,
+    names: &HashSet<String>,
+    errors: Option<&HashSet<String>>,
+) -> DocumentReferences {
+    let mut references = DocumentReferences::default();
+    if names.is_empty() && errors.is_none_or(HashSet::is_empty) {
+        return references;
+    }
+    walk(root, false, &mut |node, _| {
+        let Some(id) = node
+            .get("attributes")
+            .and_then(Value::as_array)
+            .and_then(|attributes| {
+                attributes.chunks_exact(2).rev().find_map(|pair| {
+                    pair[0]
+                        .as_str()
+                        .filter(|name| name.eq_ignore_ascii_case("id"))?;
+                    pair[1].as_str()
+                })
+            })
+        else {
+            return true;
+        };
+        if names.contains(id) {
+            references
+                .names
+                .entry(id.to_owned())
+                .and_modify(|label| *label = None)
+                .or_insert_with(|| {
+                    let mut text = String::new();
+                    collect_text(node, false, &mut text);
+                    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                    (!text.is_empty() && text.len() <= 1000).then_some(text)
+                });
+        }
+        if errors.is_some_and(|ids| ids.contains(id)) {
+            references
+                .error_nodes
+                .entry(id.to_owned())
+                .and_modify(|identity| *identity = None)
+                .or_insert_with(|| node.get("nodeId").and_then(Value::as_u64));
+        }
+        true
+    });
+    references
+}
+
+#[test]
+fn document_references_keep_names_and_native_nodes_distinct() {
+    let root = json!({"children":[
+        {"attributes":["id","shared"],"nodeId":1,"children":[
+            {"nodeName":"#text","nodeValue":"A  verified label"}
+        ]},
+        {"attributes":["id","duplicate"],"nodeId":2},
+        {"attributes":["ID","duplicate"],"nodeId":3,"children":[
+            {"nodeName":"#text","nodeValue":"A different label"}
+        ]},
+        {"attributes":["id","name-only"],"children":[
+            {"nodeName":"#text","nodeValue":"No native node"}
+        ]},
+        {"attributes":["id","error-only"],"nodeId":4}
+    ]});
+    let names = ["shared", "duplicate", "name-only", "missing"]
+        .map(str::to_owned)
+        .into();
+    let errors = ["shared", "duplicate", "name-only", "error-only", "missing"]
+        .map(str::to_owned)
+        .into();
+    let references = read_document_references(&root, &names, Some(&errors));
+    assert_eq!(
+        references.names["shared"].as_deref(),
+        Some("A verified label")
+    );
+    assert_eq!(references.error_nodes["shared"], Some(1));
+    assert_eq!(references.names["duplicate"], None);
+    assert_eq!(references.error_nodes["duplicate"], None);
+    assert_eq!(
+        references.names["name-only"].as_deref(),
+        Some("No native node")
+    );
+    assert_eq!(references.error_nodes["name-only"], None);
+    assert_eq!(references.error_nodes["error-only"], Some(4));
+    assert!(!references.names.contains_key("error-only"));
+    assert!(!references.names.contains_key("missing"));
+    assert!(!references.error_nodes.contains_key("missing"));
+}
+
 fn anchor_references(root: &Value) -> HashMap<String, Option<String>> {
     control_references(root, false)
 }
@@ -8059,25 +8113,7 @@ fn control_references(root: &Value, buttons: bool) -> HashMap<String, Option<Str
         }
         true
     });
-    let mut referenced: HashMap<String, Option<String>> = HashMap::new();
-    walk(root, false, &mut |node, _| {
-        let attrs = attributes(node);
-        if let Some(id) = attrs.get("id").filter(|id| wanted.contains(*id)) {
-            if referenced.contains_key(id) {
-                referenced.insert(id.clone(), None);
-            } else {
-                let mut text = String::new();
-                collect_text(node, false, &mut text);
-                let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                referenced.insert(
-                    id.clone(),
-                    (!text.is_empty() && text.len() <= 1000).then_some(text),
-                );
-            }
-        }
-        true
-    });
-    referenced
+    read_document_references(root, &wanted, None).names
 }
 
 fn anchor_label(
