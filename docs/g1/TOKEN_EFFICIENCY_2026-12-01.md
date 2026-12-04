@@ -82,3 +82,24 @@ available 24 calls. The fixture supplied recorded responses. Run the same
 case with the pinned native model to measure rendered prompt tokens, retries
 and correct final reviews. Record cold and warm runs independently.
 [Offline qualification owner and fixture](../../apps/web_app/src/rehearsal_facts.rs) · [Native runtime counters](https://github.com/ggml-org/llama.cpp/tree/master/tools/server)
+
+## Keeping unresolved evidence in advisory answer repair
+
+4 December 2026. A wording pass can introduce a claim that the candidate's
+facts fail to establish. The one permitted repair now receives the exact
+unsupported and uncertain excerpts, their recorded reasons, the numeric
+review flag, the original question and the selected facts. Earlier checks
+have already accepted the other excerpts against those facts. The repaired
+answer still undergoes the original citation validation and independent
+evidence check before it can return to the user.
+
+One matched fictional fixture contained six supported excerpts, one
+unsupported claim and one uncertain claim. The previous app assembled a
+10,693-byte repair and stopped at its 8,000-byte limit. The revised path
+sent 5,550 bytes, retained both unresolved excerpts, and ran the final
+independent check on the corrected answer. The reconstructed fixture text
+measured 1,809 and 966 bare Qwen tokens with the tokenizer named above.
+The recorded responses establish the admission and validation behavior.
+Native rendered tokens, quality and latency need a paired model run on the
+same long-answer case and a separate numeric-only rejection.
+[Answer repair owner and regression](../../apps/web_app/src/answer_task.rs) · [Published tokenizer](https://huggingface.co/Qwen/Qwen3.8-27B/resolve/main/tokenizer.json)

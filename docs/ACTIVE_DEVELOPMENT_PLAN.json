@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "f83d2c518d4f53e6bf8872a83a55a5b302e06a9a",
+    "code_checkpoint": "ebcbe6119790fa5d005a7b9dca0109e274d07054",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,8 +22,8 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "f83d2c518d4f53e6bf8872a83a55a5b302e06a9a",
-    "linux_workspace": {"passed": 1574, "failed": 0, "ignored": 332, "sections": 43},
+    "rust_checkpoint": "ebcbe6119790fa5d005a7b9dca0109e274d07054",
+    "linux_workspace": {"passed": 1575, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "f83d2c518d4f53e6bf8872a83a55a5b302e06a9a"},
     "linux_python_tools": {"passed": 178, "failed": 0, "skipped": 19, "python": "3.13.18", "source": "0215b421a7953e755190d23449761d8dfec70a89"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -495,6 +495,19 @@
         "source_sha256": "4344704d240c71d4705b4d4b9e4f1fd952308777d84b609982a6c1878c747484",
         "method_sha256": "3ebe3a903e0045ce217aa4353a7bf2f343cfc9382828ef653df5241a3e7a4a48"},
       "evidence": "docs/g1/BOARD_SALARY_2026-12-02.md#recovering-a-selected-posting-check--4-december-2026"
+    },
+    "advisory_answer_repair_evidence": {
+      "source": "ebcbe6119790fa5d005a7b9dca0109e274d07054", "focused_cases_passed": 19,
+      "recorded_response_fixture": {"baseline_context_limit_stop": true, "repair_limit_bytes": 8000,
+        "baseline_repair_bytes": 10693, "candidate_repair_bytes": 5550, "unresolved_excerpts_retained": 2,
+        "candidate_second_evidence_check_ran": true, "candidate_supported_excerpts_verified": 6},
+      "bare_reconstructed_tokens": {"tokenizer_sha256": "0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3",
+        "baseline": 1809, "candidate": 966},
+      "source_structure": {"first_party_files": 927, "lines": 284577, "functions": 13154,
+        "server_addresses": 245, "explicit_browser_calls": 305,
+        "source_sha256": "1692d61dbc2214ab5b92ec9e74dbe7ebd633279bf0d8223ee2619a5420aff82b",
+        "method_sha256": "2a90bbae97c117a8c5fd3a8ac8b763c030b0310217487bbd0dd68da3e3cc0be2"},
+      "evidence": "docs/g1/TOKEN_EFFICIENCY_2026-12-01.md#keeping-unresolved-evidence-in-advisory-answer-repair"
     },
     "interrupted_panel_receipt_publication": {
       "source": "0215b421a7953e755190d23449761d8dfec70a89",

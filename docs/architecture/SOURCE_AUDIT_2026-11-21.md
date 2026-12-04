@@ -2281,3 +2281,25 @@ draft rechecks archive membership before entering the model runtime. Seven
 saved-question tests passed. The app test's local Chromium wizard
 verified that a reviewed fact correction changed the exact live answer
 binding while preserving the selected question. [Live answer and visual context](../../apps/web_app/src/main.rs) · [Saved-question context](../../apps/web_app/src/source_answer.rs) · [Wizard regression](../../apps/web_app/src/form_links.rs)
+
+### Public check admission and advisory repair · 4 December 2026
+
+The public check review traced browser request construction, HTTP refusal
+decoding, revision validation, retained task admission, polling, and the
+workspace write. Jobicy replays the original job and address within the
+current batch. Greenhouse also rechecks the title, employer and content
+digest of one posting. Both record provider evidence in the workspace so
+the originating tab can close. The Chromium comparison exercised both
+controllers and the Rust fixtures independently counted provider callbacks.
+[Jobicy recovery](../g1/JOBICY_AVAILABILITY_2026-12-02.md#recovering-an-interrupted-local-response) · [Greenhouse recovery](../g1/BOARD_SALARY_2026-12-02.md#recovering-a-selected-posting-check--4-december-2026)
+
+The advisory answer review followed fact selection, exact citation lookup,
+the initial answer, style revision and its two independent evidence checks.
+It traced the numeric guard and the fallback for a length-limited answer.
+The repair request retains the unresolved excerpts and checked numeric
+flag. The output follows the same validation path as the original revision.
+The matched fixture failed at the earlier repair limit and passed with the
+smaller request. Latest automatic coverage spans 927 first-party files and
+13,154 function or callback nodes. This targeted reading covers the changed
+owners and their callers. Additional manual review of the dispatcher and
+browser extraction remains open. [Answer task](../../apps/web_app/src/answer_task.rs) · [Matched repair fixture](../g1/TOKEN_EFFICIENCY_2026-12-01.md#keeping-unresolved-evidence-in-advisory-answer-repair)
