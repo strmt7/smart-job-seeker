@@ -59,6 +59,30 @@ check. Create fresh fictional inputs and run receipts on the current
 runner. Keep real candidate records, credentials, screen captures, model
 files and private caches outside Git.
 
+### Check the compiled Linux workspace in Chromium
+
+Build the optimized web app and use a local Chromium executable intended
+for isolated testing. The layout runner creates its own fictional workspace
+and browser profile under `target/`. The Node script's help lists the
+Playwright dependency it expects under `target/layout-qa`.
+
+```bash
+cargo build --locked --release -p waypoint_web
+node apps/web_app/scripts/qualify-layout.cjs --help
+node apps/web_app/scripts/qualify-layout.cjs \
+  --browser /absolute/path/to/qa-chromium \
+  --executable "$PWD/target/release/waypoint_web"
+```
+
+The full matrix uses a development extension for browser zoom. If your
+test browser cannot load it, `--geometry-only` checks viewport geometry.
+Report which mode ran and verify the exit, executable hash and case count
+in the result. The installed Windows app has a separate qualification
+runner and covers its own package and workspace behavior.
+[Compiled Linux checks](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-selected-assessment-refreshes-scoped) · [Windows build and package guide](../apps/web_app/README.md)
+
+### Recreate Windows preparation fixtures
+
 On a dedicated Windows runner, use the [Windows build and packaging steps](../apps/web_app/README.md)
 to build and extract a new development ZIP. Use the
 [runtime setup](RUNTIME_SETUP.md) to provision the reviewed Qwen GGUF and
