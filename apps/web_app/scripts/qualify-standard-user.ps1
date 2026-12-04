@@ -6,7 +6,8 @@ Includes and exercises the packaged Chromium and document converter alongside
 the PDF tools present in every package.
 .PARAMETER PreviousPackagePath
 Path to the earlier development ZIP. If supplied, tests replacement of that
-install and opens its encrypted workspace with the candidate.
+install and opens its encrypted workspace with the candidate. WithCpuTools
+requires both packages to include Chromium and LibreOffice.
 .PARAMETER OfflinePdfSetup
 Blocks HTTPS for an isolated copy of the installed program and qualifies PDF
 setup failure, restart and recovery from the packaged tools.
@@ -160,6 +161,11 @@ try {
             if (-not $result.upgraded -or $result.previous_bundle_sha256 -ne $expectedPreviousHash -or
                 $result.restored.original_binary_sha256 -eq $result.restored.binary_sha256) {
                 throw 'The receipt does not identify the standard-user upgrade and predecessor.'
+            }
+            if ($WithCpuTools -and (-not $result.previous_cpu_tool_sha256 -or
+                $result.previous_cpu_tool_sha256.'dependencies/chromium/chrome-headless-shell.exe' -notmatch '^[a-f0-9]{64}$' -or
+                $result.previous_cpu_tool_sha256.'dependencies/libreoffice/program/soffice.com' -notmatch '^[a-f0-9]{64}$')) {
+                throw 'The upgrade receipt is missing the retained predecessor CPU tools.'
             }
         } elseif (-not $result.repaired) {
             throw 'The standard-user install did not verify repair.'

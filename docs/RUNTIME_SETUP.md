@@ -67,6 +67,10 @@ both executables and independently checks the profile, tracker, PDFs and
 unsent draft. The optional `previous_workspace` CI input runs this on Windows
 with the earlier schema's executable. `previous_install_upgrade` also
 installs and upgrades compiled packages under a disposable standard account.
+Enable `installed_workspace` in the same dispatch to upgrade between two
+packages with bundled Chromium, LibreOffice and PDF tools. The receipt binds
+the previous browser and converter to the retained installation and checks
+document operations with the upgraded package.
 [Migration evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-previous-version-workspace)
 
 ## Runtime lifetime

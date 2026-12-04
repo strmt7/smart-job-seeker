@@ -36,7 +36,7 @@ on:
         type: boolean
         default: false
       previous_install_upgrade:
-        description: Upgrade the previous compiled package from a fresh standard account and verify workspace recovery
+        description: Upgrade a previous package as a standard user (enable installed_workspace for bundled CPU tools)
         type: boolean
         default: false
       reviewed_form_journey:
@@ -207,13 +207,16 @@ jobs:
       - name: Restore a large encrypted workspace and reopen its unsent packet
         timeout-minutes: 3
         run: python -B tools/qualify_workspace_backup.py --executable target/release/waypoint_web.exe --large-packet
+      - name: Prepare the development browser qualification driver
+        run: npm install --prefix target/layout-qa --no-save --ignore-scripts playwright-core@1.65.0
       - name: Qualify restore or installation upgrade from the previous schema
         if: inputs.previous_workspace || inputs.previous_install_upgrade
-        timeout-minutes: 35
+        timeout-minutes: 45
         shell: pwsh
         env:
           QUALIFY_PREVIOUS_WORKSPACE: ${{ inputs.previous_workspace }}
           QUALIFY_PREVIOUS_INSTALL: ${{ inputs.previous_install_upgrade }}
+          QUALIFY_INSTALL_CPU_TOOLS: ${{ inputs.installed_workspace }}
         run: |
           $revision = 'c5f6d6ea419de28d3b5b8ab36565c5e4568d167d'
           $candidate = (Resolve-Path 'target/release/waypoint_web.exe').Path
@@ -243,11 +246,15 @@ jobs:
               $packageDirectory = Join-Path $source 'qualification-package'
               New-Item -ItemType Directory -Path $packageDirectory | Out-Null
               $package = Join-Path $packageDirectory 'previous.zip'
-              python -B (Join-Path $source 'apps/web_app/scripts/package-windows.py') --release --no-llama-cpp --no-chromium --no-libreoffice --build-dir (Split-Path -Parent $previous) --output $package
+              $withCpuTools = $env:QUALIFY_INSTALL_CPU_TOOLS -eq 'true'
+              $packageArguments = @('-B', (Join-Path $source 'apps/web_app/scripts/package-windows.py'),
+                '--release', '--no-llama-cpp', '--build-dir', (Split-Path -Parent $previous), '--output', $package)
+              if (-not $withCpuTools) { $packageArguments += @('--no-chromium', '--no-libreoffice') }
+              python @packageArguments
               if ($LASTEXITCODE -ne 0) { throw 'Could not package the previous executable.' }
               $env:CARGO_TARGET_DIR = $previousTarget
               $qualifier = (Resolve-Path 'apps/web_app/scripts/qualify-standard-user.ps1').Path
-              & $qualifier -PreviousPackagePath $package
+              & $qualifier -PreviousPackagePath $package -WithCpuTools:$withCpuTools
             }
           } finally {
             $env:CARGO_TARGET_DIR = $previousTarget
@@ -261,8 +268,6 @@ jobs:
         if: inputs.large_ranked_workspace
         timeout-minutes: 6
         run: python -B tools/qualify_ranked_workspace.py --executable target/release/waypoint_web.exe
-      - name: Prepare the development browser qualification driver
-        run: npm install --prefix target/layout-qa --no-save --ignore-scripts playwright-core@1.65.0
       - name: Qualify the Windows package with bundled CPU tools
         if: inputs.installed_workspace && !inputs.standard_user_install && !inputs.offline_pdf_setup
         timeout-minutes: 15

@@ -77,6 +77,34 @@ $installer = Join-Path $extracted 'install.ps1'
 $backupQualifier = Join-Path $repo 'tools/qualify_workspace_backup.py'
 $previousPath = $env:PATH
 
+function Get-VerifiedCpuToolHashes($Directory, $Manifest) {
+    <#
+    .SYNOPSIS
+    Verifies the Chromium and Office entry points against a package manifest.
+    .PARAMETER Directory
+    Installed program directory or retained copy after replacement.
+    .PARAMETER Manifest
+    Parsed manifest for the package originally installed at that directory.
+    .OUTPUTS
+    The verified SHA-256 values keyed by the executable paths relative to Directory.
+    #>
+    $browser = 'dependencies/chromium/chrome-headless-shell.exe'
+    $office = 'dependencies/libreoffice/program/soffice.com'
+    $expected = @{
+        $browser = $Manifest.chromium_files.$browser
+        $office = $Manifest.libreoffice_files.$office
+    }
+    foreach ($path in $expected.Keys) {
+        $file = Join-Path $Directory $path
+        if ($expected[$path] -notmatch '^[a-f0-9]{64}$' -or
+            -not (Test-Path -LiteralPath $file -PathType Leaf) -or
+            (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected[$path]) {
+            throw "The installed CPU tool differs from its package: $path"
+        }
+    }
+    return $expected
+}
+
 New-Item -ItemType Directory -Path $scratch | Out-Null
 try {
     if (-not $PackagePath) {
@@ -91,6 +119,7 @@ try {
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 
     $priorBundleHash = $null
+    $priorCpuToolHashes = $null
     $priorProgramHash = $manifest.executable_sha256
     if ($priorBundle) {
         $priorBundleHash = (Get-FileHash -LiteralPath $priorBundle -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -104,6 +133,9 @@ try {
         }
         if ($shortcut -and -not (Test-Path -LiteralPath $shortcut -PathType Leaf)) {
             throw 'The predecessor did not create its Start Menu shortcut.'
+        }
+        if ($WithCpuTools) {
+            $priorCpuToolHashes = Get-VerifiedCpuToolHashes $installed $priorManifest
         }
         & $installer @installOptions -UpgradeFrom $priorExtracted
     } else {
@@ -253,6 +285,9 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
         (Get-FileHash -LiteralPath $previousProgram -Algorithm SHA256).Hash -ne $priorProgramHash) {
         throw 'Uninstall did not remove the current program and preserve the previous copy.'
     }
+    if ($priorCpuToolHashes) {
+        $null = Get-VerifiedCpuToolHashes (Split-Path -Parent $previousProgram) $priorManifest
+    }
     @{
         scope = if ($WithCpuTools) { 'CPU bundle, system PATH, fictional workspace' } else { 'Minimal bundle, system PATH, fictional workspace' }
         bundle_sha256 = $bundleHash
@@ -262,6 +297,7 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
         repaired = -not $priorBundle
         upgraded = [bool]$priorBundle
         previous_bundle_sha256 = $priorBundleHash
+        previous_cpu_tool_sha256 = $priorCpuToolHashes
         uninstalled = $true
         restored = $restored
         viewport = $viewport
