@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "eb42edbceed9a683741c32468eec59e7c5eb4508",
+    "code_checkpoint": "a02f5298647d4c8ddffce245ca60db12a98422cd",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,16 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "eb42edbceed9a683741c32468eec59e7c5eb4508",
-    "linux_workspace": {"passed": 1578, "failed": 0, "ignored": 332, "sections": 43},
+    "rust_checkpoint": "98223d774f1e22e169d2458f3ce192eb26635baf",
+    "browser_clippy_warnings_denied": {"source": "98223d774f1e22e169d2458f3ce192eb26635baf", "passed": true},
+    "linux_workspace": {"passed": 1580, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "3d0759f52d7f9c8c61204ff0abfc857f3ee54708"},
     "linux_python_tools": {"passed": 180, "failed": 0, "skipped": 20, "python": "3.13.18", "source": "4a3b187d71a6813b675e2abfa4043f90d2c1220b"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "eb42edbceed9a683741c32468eec59e7c5eb4508", "passed": 358, "failed": 0,
+      "source": "a02f5298647d4c8ddffce245ca60db12a98422cd", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "b291b409501cfa641ec8ebc97d17c5f01cfa045cb13a2ad943e8364e6816fe4a"
+      "executable_sha256": "f628a1f954331d98e670cbecc0259f34364bd790170f5cdb5dc52615efffd449"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -553,6 +554,34 @@
         "source_sha256": "4ca30ae5421afc80c9a2c964cb9c473ac3a46d0de1baf166d1ec895ae3c19de9",
         "method_sha256": "8c0062229fa072da44bb8eba75dd61e0f440e67bceda51086b48c543d753bcfb"},
       "evidence": "docs/g1/BOARD_SALARY_2026-12-02.md#reopening-publisher-pay-beside-an-unreadable-capture"
+    },
+    "native_browser_text_lengths": {
+      "source": "0f6b9e3d2bc60859da228aecbd8cca5544f2fc4d", "fields": 15, "length_attributes": 30,
+      "mismatches_to_chromium": [18,0], "other_field_properties_unchanged": true,
+      "independent_native_values_sha256": "c392c94767b41a7305a05876942a8f4eddb28243e1ae460b71beb485bdcbedd7",
+      "baseline_projection_sha256": "a58fa2af3f9f5276786b74d7c9177a48f1c6634433970f8f3c29ba05ef83355f",
+      "candidate_projection_sha256": "1b70649b5eabf1459f382db915a5469a259c0d944f595fa3af2a7b8d2bef53a9",
+      "layout_sha256": "360cafbe3407ceeb0d155c96f4263221779493fb3778eccb5a3ab56b5f587374",
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#native-text-limits-and-attachment-readback"
+    },
+    "streamed_native_attachment_expectation": {
+      "source": "a02f5298647d4c8ddffce245ca60db12a98422cd", "input_bytes": 10485760, "paired_trials": 7,
+      "median_peak_reader_rss_kib": [11428,1120], "file_name_length_and_digest_match": true,
+      "same_length_edit_and_over_limit_refused": true, "native_browser_attachment_tests_passed": 5,
+      "reader_receipt_sha256": "3e141a57235369f1442559f6395fe969c89b0e75756357fbd4f8b2febd754d51",
+      "layout_sha256": "60001bdb3a1f9a6dd50eb5dfa4ffde52c394dd4c35f758874935e236b33acdf7",
+      "source_structure": {"first_party_files": 928, "lines": 285495, "functions": 13221,
+        "server_addresses": 245, "explicit_browser_calls": 305,
+        "source_sha256": "28d4bda39e0eac6b44edddc72fc7b8de982939144cae56b212b56d1273388373",
+        "method_sha256": "7199123f70e339b9213744e23bf9e85a0116b320f25912b23054a1dd9a9ee14a"},
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#native-text-limits-and-attachment-readback"
+    },
+    "latest_seeded_form_reopen": {
+      "source": "a02f5298647d4c8ddffce245ca60db12a98422cd", "development_cases": 18, "held_out_cases": 84,
+      "app_exits_and_listener_closures": 102, "pdfs": 14, "pdf_bytes": 6104, "seconds": 36.84,
+      "fixture_copies_used": true, "native_model_scores": 0,
+      "receipt_sha256": "bd30806d6a68af186fbbc1e2f1aa3d83fbab11c374f214dc8b389abc6945f575",
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#compiled-fixture-seeding-for-panel-runs"
     },
     "form_document_reference_resolution": {
       "source": "eb42edbceed9a683741c32468eec59e7c5eb4508", "browser_cases_passed": 143, "browser_cases_filtered": 4,
@@ -1399,7 +1428,7 @@
         "verified_packet_files": 9, "draft_bytes": 14346385, "missing_key_retry_verified": true,
         "tracker_bytes_equal": true, "uninstalled": true, "disposable_account_and_profile_removed": true},
       "combined_cpu_upgrade_follow_up": {"source": "0e7fa97e5cb832ddd1520490ec1c99b1412d4c07",
-        "run": 47306812591, "last_observed_status": "queued", "local_powershell_versions": ["7.5.4","7.6.5"],
+        "run": 47306812591, "last_observed_status": "in_progress", "local_powershell_versions": ["7.5.4","7.6.5"],
         "verified_both_predecessor_tool_hashes_in_fixture": true, "changed_and_missing_tools_refused": true},
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-and-fresh-cpu-installation"
     },

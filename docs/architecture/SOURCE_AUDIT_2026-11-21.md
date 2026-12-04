@@ -583,6 +583,14 @@ model scores. The optimized executable SHA-256 was
 `524ffeea95823f9ab04ed02ef3b6cc29938590c8685e8093298948bacebf9928`.
 It used SQLite on Linux. [Evaluation scope](../FORM_EVALUATION.md#sequential-native-panel-runs)
 
+At `a02f5298`, a second run used a separate disposable copy of each seeded
+workspace and the current optimized app. All 18 development and 84 held-out
+copies returned the expected job, candidate, source inventory and attempt.
+All 14 PDFs matched their original bytes and each of the 102 listeners
+closed. The run lasted 36.84 seconds and collected zero native model scores.
+The executable SHA-256 was
+`f628a1f954331d98e670cbecc0259f34364bd790170f5cdb5dc52615efffd449`.
+
 ### Saved form archive read and publication
 
 Reviewed each line of the archive-worker and candidate snapshot owners,
@@ -2390,3 +2398,35 @@ controls change. The W3C computation and error reference specifications
 describe the expected inputs. Native browser observations remain the test
 oracle for the project's supported projection.
 [Reference resolver](../../crates/waypoint_browser/src/lib.rs) · [Accessible name computation](https://www.w3.org/TR/accname-1.2/#computation-steps) · [ARIA error message reference](https://www.w3.org/TR/wai-aria-1.2/#aria-errormessage)
+
+### Native text limits and attachment readback
+
+The form projection at `0f6b9e3d` uses the browser's effective text limits.
+It accepts a decimal prefix after ASCII whitespace, includes the reflected
+zero case and treats values outside the native property's range as absent.
+The normal entry point still limits length projection to the supported
+native text controls and uses UTF-16 units. A new inspection rebinds the
+limits to the current form schema.
+
+The paired compiled driver examined 15 fictional fields. An independent
+Chromium read of `minLength` and `maxLength` supplied the expected values.
+The earlier projection disagreed for 18 of 30 attributes. The revised projection
+agreed for all 30, and the other field properties matched. The ordinary
+native Chromium limit test also passed. The full Linux workspace passed
+1,579 Rust tests.
+[Text field projection](../../crates/waypoint_browser/src/document_field.rs) · [HTML integer parsing](https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-non-negative-integers)
+
+At `a02f5298`, attachment verification reads the selected file through the existing
+bounded digest stream. The metadata size, actual bytes read, file name
+and any pinned digest still have to agree with the intended attachment.
+Browser readback independently verifies the selected native file list.
+
+Seven alternating Linux runs of the isolated Rust reader used the same
+10 MiB synthetic file. Each returned the same name, length and SHA-256.
+Median peak resident memory fell from 11,428 to 1,120 KiB. This measures the
+reader process only. The focused case refused a same-length changed file
+and an attachment over the size limit. Five native Chromium regressions
+passed, including retention of a selected document and a group of PDFs.
+The separate Linux workspace passed 1,580 Rust tests, and the compiled
+app passed all 358 layout and zoom checks with clean exit.
+[Local attachment reader](../../crates/waypoint_browser/src/file_readback.rs) · [Browser readback fixture](../../crates/waypoint_browser/tests/cdp_live.rs)
