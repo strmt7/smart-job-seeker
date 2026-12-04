@@ -724,6 +724,33 @@ The compiled executable SHA-256 was
 `4973880d036e5e1f0d159ac5326ccacb1c7d301627c99c22a0a6f9f250b5a8e9`.
 [Source change](https://github.com/strmt7/smart-job-seeker/commit/4de7cc8c5899d339a7b6b2a848bc8330cbbe3f08) · [Regression](../../apps/web_app/tests/document-library-filters-ui.test.js) · [Chrome DOM size guidance](https://developer.chrome.com/docs/performance/insights/dom-size) · [W3C focus order](https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html)
 
+### Keeping profile template choices across refreshes
+
+At `502da8b0`, the profile prepares one ordered list of eligible PDFs and
+DOCX files for both template selectors. Each selector retains its option
+elements when the identifiers and full filenames match. When a selected
+document disappears, its unavailable entry still carries the chosen ID. A
+later library refresh replaces that entry with the exact returned filename.
+The same refresh preserves the user's current selection and profile edits.
+
+The paired compiled Chromium fixture supplied 5,003 fictional saved
+documents and 3,338 options per selector, including the empty choice. It
+issued one scoped library refresh and one full dashboard refresh without
+changing the records. The previous build removed 6,676 and added 6,676
+nodes per selector across the two refreshes. At 1,280 and 412 pixels the
+new build removed and added zero. All three runs matched the full ordered
+choice list with normalized JSON SHA-256
+`aa426de447dc68c4810a77c20a90a5a944872469ea25c359fa61bf9541b00e44`.
+The exact text with consecutive spaces survived a document's disappearance
+and return, the other selector and unsaved first name were retained, and
+the saved profile remained the original. Five app listeners closed. The
+fixture made zero external requests. The count measures changes to the two
+select elements during refresh.
+
+The compiled executable SHA-256 was
+`7cfd56e00d9161c9b48fa89e70cb42c88256451181c15ccef60c987c16c8774a`.
+[Source change](https://github.com/strmt7/smart-job-seeker/commit/502da8b06d81cefbf119d8d52097ad6c20d69286) · [Regression](../../apps/web_app/tests/state-refresh-order-ui.test.js) · [MDN document fragments](https://developer.mozilla.org/en-US/docs/Web/API/DocumentFragment)
+
 ### Seeking document role pages · 3 December 2026
 
 The next step for document checks is a bounded role selector independent of

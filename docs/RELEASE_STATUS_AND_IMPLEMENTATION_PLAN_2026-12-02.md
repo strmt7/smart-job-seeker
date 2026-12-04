@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `4de7cc8c`. The
+`acc24cee`. The CPU application checkpoint extends through `502da8b0`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/4de7cc8c5899d339a7b6b2a848bc8330cbbe3f08) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/502da8b06d81cefbf119d8d52097ad6c20d69286) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `4de7cc8c` covers 281,813 physical lines across
-925 first-party source, test and configuration files. It maps 13,016
+The December source map for `502da8b0` covers 281,866 physical lines across
+925 first-party source, test and configuration files. It maps 13,017
 function and callback spans. The route inventory includes 244 server
 addresses and 304 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -41,7 +41,7 @@ the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
-project documents and 1,819 internal links. The historical review now points
+project documents and 1,825 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
@@ -163,6 +163,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | --- | --- |
 | Earlier ranked-page and keyboard checkpoint | Linux passed 1,550 Rust tests, zero failed and 332 ignored in 43 sections at `a196bce8`. At `9e3d947a`, all 198 JavaScript cases and 358 Chromium zoom cases passed. The Windows `734f3ff6` keyboard check passed 358 actual zoom cases and all three dividers. [Windows keyboard evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/47128313126) |
 | Large document library | At `4de7cc8c`, the first page for 5,001 documents mounted 50 cards and 575 card elements, down from 5,001 and 57,514. The complete library response, filtered order and exact PDF preview and download checks passed at both candidate widths. [Document library qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-a-large-document-library) |
+| Profile template choices | At `502da8b0`, a scoped library refresh and a dashboard refresh kept all 3,338 option nodes per selector at both browser widths. A removed template retained its selected ID and reopened under its restored filename. Unsaved profile edits survived. [Template selector qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-profile-template-choices-across-refreshes) |
 | Duplicate review across Unicode encodings | A composed and decomposed French title now reach the same proposal from either saved listing. The original 104-case cohort retained the same 86 proposals, exact reasons and archived draft bytes. [Unicode duplicate qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#comparing-canonically-equivalent-role-names--3-december-2026) |
 | Requisition evidence from public boards | The compiled before/after comparison of 36 distinct internal jobs from one Greenhouse board reduced pending comparisons from 630 to four. A genuine shared requisition and the original 104-case outcomes survived. [Greenhouse qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-greenhouse-requisition-references-out-of-duplicate-suggestions--3-december-2026) |
 | Archived requisition correction and held-out duplicates | A historical Greenhouse reference became a verified identifier on the same archived, shortlisted job and survived restart. Across five boards, review found 23 of 25 related pairs and also proposed all 21 purposely selected same-title pairs with distinct internal IDs. The sample had zero automatic decisions. [Correction and sampling method](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archived-correction-and-held-out-related-postings) |
@@ -438,10 +439,14 @@ packet and the number of incorrect ready states are meaningful comparisons.
    filenames, then narrow by format. Check keyboard focus at both ends and
    after a scoped refresh leaves fewer pages. Open a PDF from a later page,
    return to the first page, and compare the preview and downloaded bytes with
-   the uploaded file. Measure rendering and metadata separately. Check whether
-   the two profile template selectors rebuild on unchanged metadata and retain
-   current edits when a template is missing or becomes available again.
-   [Compiled Linux evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-a-large-document-library)
+   the uploaded file. Measure rendering and metadata separately. In the same
+   installed build, refresh the library and full dashboard during a profile
+   edit, verify no replacement of unchanged options, then remove and restore
+   the current template and check the exact ID and filename. Linux already
+   passed both scenarios on the compiled app. If the installed refresh
+   remains slow, measure metadata reads and the selectors' initial mount
+   before choosing a narrower change.
+   [Compiled library evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-a-large-document-library) · [Compiled profile evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-profile-template-choices-across-refreshes)
 
 [Native document journey](../tools/qualify_document_journey.py) · [Email verifier](../tools/qualification_email.py) · [Experience storage](../crates/waypoint_workspace/src/form_experience.rs) · [Compiled recovery qualification](../tools/qualify_workspace_backup.py)
 

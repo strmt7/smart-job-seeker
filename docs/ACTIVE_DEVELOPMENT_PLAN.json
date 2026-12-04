@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "4de7cc8c5899d339a7b6b2a848bc8330cbbe3f08",
+    "code_checkpoint": "502da8b06d81cefbf119d8d52097ad6c20d69286",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,15 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "4de7cc8c5899d339a7b6b2a848bc8330cbbe3f08",
+    "rust_checkpoint": "502da8b06d81cefbf119d8d52097ad6c20d69286",
     "linux_workspace": {"passed": 1565, "failed": 0, "ignored": 332, "sections": 43},
-    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 226, "source": "4de7cc8c5899d339a7b6b2a848bc8330cbbe3f08"},
+    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 226, "source": "502da8b06d81cefbf119d8d52097ad6c20d69286"},
     "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "bb456844b718821642a0e0d7df884c8f9c8756fb"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "4de7cc8c5899d339a7b6b2a848bc8330cbbe3f08", "passed": 358, "failed": 0,
+      "source": "502da8b06d81cefbf119d8d52097ad6c20d69286", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "4973880d036e5e1f0d159ac5326ccacb1c7d301627c99c22a0a6f9f250b5a8e9"
+      "executable_sha256": "7cfd56e00d9161c9b48fa89e70cb42c88256451181c15ccef60c987c16c8774a"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -306,6 +306,18 @@
       "installed_windows_office_sha256": "4f133aba4d8db66122ec34bc17eeaa8b274cfa5ded03feb384953f6ae357d4cf",
       "installed_windows_pdf_python_sha256": "d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd",
       "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-with-installed-tools"
+    },
+    "profile_template_options": {
+      "source": "502da8b06d81cefbf119d8d52097ad6c20d69286", "fictional_documents": 5003,
+      "widths_px": [1280, 412], "selectors": 2, "options_per_selector": 3338, "unchanged_refreshes": 2,
+      "baseline_nodes_added_and_removed_each": 6676, "candidate_nodes_added_and_removed_each": 0,
+      "exact_order_matched": true, "editor_focus_and_draft_retained": true,
+      "removed_and_returned_selection_verified": true, "closed_listeners": 5, "external_requests": 0,
+      "options_sha256": "aa426de447dc68c4810a77c20a90a5a944872469ea25c359fa61bf9541b00e44",
+      "layout_sha256": "26e35b28e480fe4f54899cd80e1882b16657a120ad729703e9688691c73d11de",
+      "source_structure": {"first_party_files": 925, "lines": 281866, "functions": 13017,
+        "source_sha256": "dfd9ef3996ced3041291ad51022837ad45829f2622c79be260c73c18d4aa8395"},
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-profile-template-choices-across-refreshes"
     },
     "document_library_pages": {
       "source": "4de7cc8c5899d339a7b6b2a848bc8330cbbe3f08", "fictional_documents": 5001,

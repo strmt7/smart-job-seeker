@@ -1609,6 +1609,14 @@ The metadata endpoint and native template selectors remain separate
 possible sources of work when a library grows.
 [Library rendering](../../apps/web_app/web/app.js) · [Page controls](../../apps/web_app/web/index.html) · [Compiled evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-a-large-document-library)
 
+At `502da8b0`, both template selectors share the library-ordered PDF and
+DOCX projection. They keep the current selection, including an unavailable
+ID, as the same option identities and filenames survive a refresh. Changed
+lists are prepared in a fragment and installed together. The compiled
+comparison verified both the scoped library read and the dashboard read,
+then removed and restored an active template while a profile edit stayed
+open. [Template refresh regression](../../apps/web_app/tests/state-refresh-order-ui.test.js) · [Compiled selector evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-profile-template-choices-across-refreshes)
+
 ### Reviewed export publication checkpoint
 
 At `d1910c48`, export collection reads the saved draft context and adds the
