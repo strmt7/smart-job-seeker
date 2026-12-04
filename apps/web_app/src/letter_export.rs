@@ -380,6 +380,12 @@ struct ExportRecord<'a> {
     text_check: &'a Value,
 }
 
+/// Writes the reviewed text, PDF and supplied source evidence for `job_id`.
+/// The application record links the published document by its exact ID and
+/// records the digests of the original bytes written to the archive.
+///
+/// # Errors
+/// Returns an error when the disk workspace or evidence record cannot be written.
 fn write_generated_record(
     ws: &Workspace,
     job_id: &JobIdentityId,
@@ -407,24 +413,45 @@ fn write_generated_record(
         .transpose()?;
     let text_name = record.material(&format!("reviewed-{kind}.txt"), text.as_bytes())?;
     let pdf_name = record.material(&format!("reviewed-{kind}.pdf"), pdf)?;
-    let provenance_name = draft_provenance
+    let (provenance_name, evidence_sha) = draft_provenance
         .map(|value| {
-            serde_json::to_vec_pretty(value)
-                .map_err(|e| e.to_string())
-                .and_then(|bytes| record.material("generated-draft-evidence.json", &bytes))
+            let bytes = serde_json::to_vec_pretty(value).map_err(|error| error.to_string())?;
+            let name = record.material("generated-draft-evidence.json", &bytes)?;
+            Ok::<_, String>((name, waypoint_domain::sha256_hex(&bytes)))
         })
-        .transpose()?;
+        .transpose()?
+        .unzip();
     let template_hash = template.map(|template| waypoint_domain::sha256_hex(&template.bytes));
-    {
-        let evidence_sha = draft_provenance
-            .map(|value| {
-                serde_json::to_vec_pretty(value).map(|bytes| waypoint_domain::sha256_hex(&bytes))
-            })
-            .transpose()
-            .map_err(|e| e.to_string())?;
-        record.document_export_receipt(&json!({"document_id":document_id,"kind":kind,"pdf":pdf_name,"pdf_sha256":waypoint_domain::sha256_hex(pdf),"context_sha256":context_digest,"reviewed_text":text_name,"reviewed_text_sha256":waypoint_domain::sha256_hex(text.as_bytes()),"evidence":provenance_name,"evidence_sha256":evidence_sha,"template":template_name,"template_sha256":template_hash,"template_original_name":template.map(|template| &template.name)}))?;
-    }
-    record.event(json!({"type":"draft_exported","time":crate::now(),"kind":kind,"template":template_name,"template_sha256":template_hash,"reviewed_text":text_name,"pdf":pdf_name,"pdf_sha256":waypoint_domain::sha256_hex(pdf),"context_sha256":context_digest,"draft_provenance":provenance_name,"draft_edited":draft_provenance.map(|value| value["edited"].clone()),"text_check":text_check,"note":"Reviewed text exported in a simple layout. Template formatting is not preserved; no application was submitted."}))?;
+    let pdf_hash = waypoint_domain::sha256_hex(pdf);
+    record.document_export_receipt(&json!({
+        "document_id": document_id,
+        "kind": kind,
+        "pdf": pdf_name,
+        "pdf_sha256": pdf_hash,
+        "context_sha256": context_digest,
+        "reviewed_text": text_name,
+        "reviewed_text_sha256": waypoint_domain::sha256_hex(text.as_bytes()),
+        "evidence": provenance_name,
+        "evidence_sha256": evidence_sha,
+        "template": template_name,
+        "template_sha256": template_hash,
+        "template_original_name": template.map(|template| &template.name),
+    }))?;
+    record.event(json!({
+        "type": "draft_exported",
+        "time": crate::now(),
+        "kind": kind,
+        "template": template_name,
+        "template_sha256": template_hash,
+        "reviewed_text": text_name,
+        "pdf": pdf_name,
+        "pdf_sha256": pdf_hash,
+        "context_sha256": context_digest,
+        "draft_provenance": provenance_name,
+        "draft_edited": draft_provenance.map(|value| value["edited"].clone()),
+        "text_check": text_check,
+        "note": "Reviewed text exported in a simple layout. Template formatting is not preserved; no application was submitted.",
+    }))?;
     record.status("manual_review", crate::now())?;
     Ok(())
 }
@@ -844,6 +871,10 @@ mod tests {
         assert_eq!(event["type"], "draft_exported");
         assert_eq!(event["draft_edited"], true);
         assert_eq!(event["text_check"]["status"], "matches");
+        assert_eq!(
+            event["pdf_sha256"],
+            waypoint_domain::sha256_hex(b"%PDF-fictional")
+        );
         let evidence: serde_json::Value = serde_json::from_slice(
             &std::fs::read(
                 dir.join("materials")
@@ -882,6 +913,10 @@ mod tests {
             .is_err()
         );
         assert!(!matched.incomplete);
+        assert_eq!(
+            linked.evidence,
+            Some(serde_json::to_vec_pretty(&provenance).unwrap())
+        );
         assert_eq!(linked.kind, "cv");
         assert_eq!(linked.context_sha256, context.as_str());
         assert_eq!(
