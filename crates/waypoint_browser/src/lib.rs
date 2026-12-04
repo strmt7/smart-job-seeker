@@ -8677,11 +8677,14 @@ fn document_has_form_controls(document: &Value) -> bool {
     found
 }
 
+/// Visits `node` and its ordinary children in document order with their
+/// inherited control and visibility flags. Returning false from `visit`
+/// skips the current node's children.
 fn walk_with_visibility<F: FnMut(&Value, bool, bool) -> bool>(
     node: &Value,
     in_control: bool,
     hidden: bool,
-    cb: &mut F,
+    visit: &mut F,
 ) {
     let mut pending = vec![(node, in_control, hidden)];
     while let Some((current, inside_control, parent_hidden)) = pending.pop() {
@@ -8691,9 +8694,12 @@ fn walk_with_visibility<F: FnMut(&Value, bool, bool) -> bool>(
             || attrs
                 .get("aria-hidden")
                 .is_some_and(|value| value.eq_ignore_ascii_case("true"));
-        if !cb(current, inside_control, hidden) {
+        if !visit(current, inside_control, hidden) {
             continue;
         }
+        let Some(children) = current.get("children").and_then(Value::as_array) else {
+            continue;
+        };
         let tag = current
             .get("nodeName")
             .and_then(Value::as_str)
@@ -8702,19 +8708,17 @@ fn walk_with_visibility<F: FnMut(&Value, bool, bool) -> bool>(
             || ["input", "textarea", "select"]
                 .iter()
                 .any(|kind| tag.eq_ignore_ascii_case(kind))
-            || supported_editing_host(&tag.to_ascii_lowercase(), &attributes(current))
+            || supported_editing_host(&tag.to_ascii_lowercase(), &attrs)
             || (!tag.eq_ignore_ascii_case("select")
-                && attributes(current)
+                && attrs
                     .get("role")
                     .is_some_and(|role| role.eq_ignore_ascii_case("combobox")));
-        if let Some(children) = current.get("children").and_then(Value::as_array) {
-            pending.extend(
-                children
-                    .iter()
-                    .rev()
-                    .map(|child| (child, child_in_control, hidden)),
-            );
-        }
+        pending.extend(
+            children
+                .iter()
+                .rev()
+                .map(|child| (child, child_in_control, hidden)),
+        );
     }
 }
 
