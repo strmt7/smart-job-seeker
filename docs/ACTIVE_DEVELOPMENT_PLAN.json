@@ -20,6 +20,21 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "native_label_association": {
+      "source": "307c90b445e41541523bc7fdf047a08048718e1a", "fields": 10,
+      "incorrect_captions_corrected": 5, "incorrect_required_markers_corrected": 4,
+      "correct_captions_preserved": 5, "hidden_inputs_excluded": 2,
+      "native_browser_cases": 143, "browser_cases_filtered": 4, "external_requests": 0,
+      "browser_clippy_denies_warnings": true,
+      "baseline_sha256": "4b30a05d13fe6ab9b135552ac8123a328f0b72140499fc0b31b545b7e9607eaa",
+      "candidate_sha256": "d80bd233303bd6cf7d9a2c44dcf0c39d00d5198e5a6e75c380954ec71eb32913",
+      "chromium_association_sha256": "14cef8ceabd5a90584c92baf648793d8de78de535dc53935ef5a6c61114d8b6f",
+      "source_structure": {"first_party_files": 931, "lines": 287289, "functions": 13262,
+        "server_addresses": 245, "explicit_browser_calls": 302,
+        "source_sha256": "2dce9de0646fb8c444e5958f851295be938162c9793fab8a0b225c1cc832c90a",
+        "method_sha256": "c128a2d3c07e545ff799513cf927dc7ca20adadb28dff97700ff0d17659acfed"},
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#keeping-labels-with-their-native-form-controls"
+    },
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
     "rust_checkpoint": "2ab8773c943ed81c0bab717ee28e427f8de6f2df",

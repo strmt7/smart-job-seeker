@@ -78,6 +78,12 @@ allocations and reallocations. The PDF archive writer also reuses the bytes
 it serialized for evidence and the digest it computed for the PDF.
 [Document traversal evidence](architecture/SOURCE_AUDIT_2026-11-21.md#reusing-parsed-attributes-in-the-document-walk) · [PDF archive evidence](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-collection)
 
+Native form inspection now verifies which control owns a rendered label.
+A paired fictional Chromium form corrected five captions and four inferred
+required markers while preserving the ten-field order. The 143-case local
+browser regression selection passed.
+[Native label evidence](architecture/SOURCE_AUDIT_2026-11-21.md#keeping-labels-with-their-native-form-controls)
+
 Reviewed PDF exports now recover their exact saved request after a full app
 restart. The LibreOffice comparison created one PDF and one application
 record across repeated starts, reopened the exact bytes, and refused an

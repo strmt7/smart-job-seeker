@@ -2654,6 +2654,24 @@ selection passed 143 cases, with four cases filtered out. Warnings-denied
 Clippy passed for the browser crate.
 [Document walk](../../crates/waypoint_browser/src/lib.rs) · [HTML fieldset behavior](https://html.spec.whatwg.org/multipage/form-elements.html#attr-fieldset-disabled)
 
+### Keeping labels with their native form controls
+
+At `307c90b4`, the native label check confirms the browser's associated
+control before using rendered caption text or an inferred required marker.
+The structural pass treats an explicit `for` as an explicit association.
+A nearby marker can still be advisory when one field matches an unbound
+caption. A caption owned by another control stays with that control.
+
+A fictional Chromium comparison used an external target, two controls
+inside one label, a button, an empty `for`, and hidden inputs. Independent
+reads of `label.control` and each control's `labels` list identified five
+incorrect captions and four false required markers in the earlier report.
+The candidate corrected all five captions and all four markers and kept
+the five correct captions and the same ten-field order. The independent
+browser made no external requests and closed. All 143 local browser cases
+passed, with four cases filtered out. Browser Clippy denied warnings.
+[Native browser implementation](../../crates/waypoint_browser/src/lib.rs) · [Regression fixture](../../crates/waypoint_browser/tests/fixtures/form_associated_markers.html) · [HTML label association](https://html.spec.whatwg.org/multipage/forms.html#the-label-element)
+
 ### Resolving names and validation references in a form snapshot
 
 At `eb42edbc`, document inspection collects the required IDs after identifying relevant
