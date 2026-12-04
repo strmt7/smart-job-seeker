@@ -719,7 +719,8 @@ fn read_fit_assessment_inputs(
     let listing = FitListingRead::from_saved(saved_listing);
     let coverage =
         fact_coverage.map(|counts| listing.coverage(&instructions, &full_instructions, counts));
-    let (pool, digest) = listing.digest(&facts, &instructions, &full_instructions, &facts_digest);
+    let (pool, digest) =
+        listing.digest(&facts, &instructions, &full_instructions, &facts_digest)?;
     let distinct = facts.iter().collect::<std::collections::HashSet<_>>().len();
     let pool = fit_task::FactPool {
         facts: pool,
@@ -749,6 +750,28 @@ struct FitListingRead {
     excerpt: String,
     used_chars: usize,
     total_chars: usize,
+}
+
+// Serde emits these fields in declaration order. Keep the v77 digest's
+// existing alphabetical key order, including the nested role object.
+#[derive(serde::Serialize)]
+struct FitDigestInputs<'a> {
+    active_facts_digest: &'a str,
+    facts: &'a [String],
+    full_description: &'a str,
+    full_instructions: &'a str,
+    instructions: &'a str,
+    listing: &'a str,
+    pool: &'a [String],
+    role: FitDigestRole<'a>,
+    scoring_version: &'static str,
+}
+
+#[derive(serde::Serialize)]
+struct FitDigestRole<'a> {
+    requisition: Option<&'a str>,
+    source: &'a str,
+    url: Option<&'a str>,
 }
 
 impl FitListingRead {
@@ -814,24 +837,35 @@ impl FitListingRead {
         })
     }
 
+    /// Returns the selected qualification pool and v77 digest for this listing.
+    /// The digest binds the reviewed `facts`, active `facts_digest`, bounded
+    /// `instructions` and their complete source in `full_instructions`.
+    /// Returns an error if the digest inputs cannot be serialized.
     fn digest(
         &self,
         facts: &[String],
         instructions: &str,
         full_instructions: &str,
         facts_digest: &str,
-    ) -> (Vec<String>, String) {
+    ) -> Result<(Vec<String>, String), String> {
         let pool = fit_semantic_pool(facts, &self.excerpt);
-        let inputs = json!({
-            "scoring_version":"criteria-v2-semantic-pool-v77",
-            "role":{"source":self.job.source,"url":self.job.canonical_url,"requisition":self.job.requisition_id},
-            "active_facts_digest":facts_digest,"facts":facts,"pool":pool,"instructions":instructions,
-            "listing":self.excerpt,"full_description":self.description,"full_instructions":full_instructions,
-        });
-        (
-            pool,
-            Sha256Digest::of(&inputs.to_string()).as_str().to_owned(),
-        )
+        let inputs = FitDigestInputs {
+            active_facts_digest: facts_digest,
+            facts,
+            full_description: &self.description,
+            full_instructions,
+            instructions,
+            listing: &self.excerpt,
+            pool: &pool,
+            role: FitDigestRole {
+                requisition: self.job.requisition_id.as_deref(),
+                source: &self.job.source,
+                url: self.job.canonical_url.as_deref(),
+            },
+            scoring_version: "criteria-v2-semantic-pool-v77",
+        };
+        let bytes = serde_json::to_string(&inputs).map_err(|error| error.to_string())?;
+        Ok((pool, Sha256Digest::of(&bytes).as_str().to_owned()))
     }
 
     /// Describes this captured listing and how much of the candidate input was used.
@@ -871,7 +905,7 @@ fn fit_assessment_digest(
 ) -> Result<(Vec<String>, String, String), String> {
     let source = FitListingRead::load(ws, job_id)?;
     let full_instructions = load_fit_instructions(ws)?;
-    let (pool, digest) = source.digest(facts, instructions, &full_instructions, facts_digest);
+    let (pool, digest) = source.digest(facts, instructions, &full_instructions, facts_digest)?;
     Ok((pool, source.excerpt, digest))
 }
 
@@ -1326,7 +1360,7 @@ fn read_fit_with_context(
                 &candidate.instructions,
                 &candidate.full_instructions,
                 &candidate.facts_digest,
-            );
+            )?;
             if value["input_digest"].as_str() == Some(digest.as_str()) {
                 let mut assessment = value["assessment"].clone();
                 if !assessment.is_object() {
@@ -9892,12 +9926,14 @@ mod tests {
             "listing":expected_excerpt,"full_description":description,
         });
         let listing = FitListingRead::load(&ws, &id).unwrap();
-        let (pool, digest) = listing.digest(
-            &candidate.facts,
-            &candidate.instructions,
-            &candidate.full_instructions,
-            &candidate.facts_digest,
-        );
+        let (pool, digest) = listing
+            .digest(
+                &candidate.facts,
+                &candidate.instructions,
+                &candidate.full_instructions,
+                &candidate.facts_digest,
+            )
+            .unwrap();
         assert_eq!(digest, Sha256Digest::of(&prior_input.to_string()).as_str());
         assert_eq!(pool, candidate.facts);
         assert_eq!(listing.excerpt, expected_excerpt);
