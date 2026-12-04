@@ -188,7 +188,7 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `f005f958` covers 935 first-party files, 290,730
+The structural map at `74dd6569` covers 935 first-party files, 290,749
 physical lines and 13,488 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
 server addresses, 303 explicit browser calls and 28 indirect or unknown
@@ -197,8 +197,8 @@ route options. The map locates remaining semantic review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `37aacf1078c09c243f4f41d7ebe82ea4848fd7e174b6ad797a9309e7d176f920` |
-| HTTP method ledger | `570d91a47745714f07b7125f637e57a6ee0c35d5e2d34846f17eeac48df54d1b` |
+| Structural map | `dfcc70f283b90c72c25cccc2ca2afba73f081d529d0d2ab49881a60c90e9f463` |
+| HTTP method ledger | `bb9bc22d972beb6ef0b5de092b89a747e1312c91caabe2c5fb7b183c6b3ee5f4` |
 
 ### Native form geometry, readback and frame contracts
 

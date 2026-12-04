@@ -4039,3 +4039,45 @@ endpoint was unreachable, and the canonical documentation returned HTTP 200.
 | Held-out intake summary | `1af11badfd5346e021313a44d4c3fc44d7ec094f8d5e4925e0ec3114a7618eaf` |
 | Inspect reference capture | `6b7375139a1caf550ed90541fab4cdbf41c7a5c744cc6d17d8b52116f6ddfd4f` |
 | MLflow reference capture | `50357ed983227a1b930e3efc6499720b2775ba46e59feb1e767c86dac9d1c0c6` |
+
+## Keeping assessment fixtures isolated during server shutdown
+
+4 December 2026 · R08
+
+The Windows workspace test job at `0db5ac37` failed when an assessment
+retry returned “Assessment not found” after its competing profile edit
+committed. The email-worker server fixture finished immediately before
+that failure. Five other assessment tests then received a poisoned
+fixture lock. The separate Windows coverage job passed 1,723 tests,
+including the assessment retry, and the browser job passed its 145
+selected cases.
+[Windows test failure](https://github.com/strmt7/smart-job-seeker/actions/runs/47410281031/job/145311638762) · [Windows workspace coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47410280963)
+
+The in-process fixtures used the same assessment task slot. The
+server's shutdown routine could clear a task while an unrelated test
+still owned it. A reduced Rust fixture executed the exact shutdown bodies
+against a held task. The earlier body cancelled the task and removed it.
+The revised body waited on the existing assessment fixture lock and left
+the task available until the test released it. The guard compiles only
+in tests.
+[Assessment owner](../../apps/web_app/src/fit_task.rs) · [Rust test parallelism](https://doc.rust-lang.org/book/ch11-02-running-tests.html) · [Mutex poisoning](https://doc.rust-lang.org/stable/std/sync/struct.Mutex.html#poisoning)
+
+The assessment regression now starts shutdown while it has a busy
+workspace transaction. It confirms the task is still available, commits
+the competing profile edit, confirms the retry reports stale inputs and
+saves no assessment, then releases the fixture so shutdown can finish.
+The old Linux binary passed all 36 ordinary repeats of the assessment
+and server tests together. Windows exposed the race in the full workspace
+run, and the reduced fixture reproduced it with controlled timing.
+The updated optimized Linux app passed 991 tests with 166 ignored under
+parallel execution, and the selected assessment and server tests passed
+12 further parallel replays. Windows confirmation remains open.
+[Test isolation checkpoint](https://github.com/strmt7/smart-job-seeker/commit/74dd656952b46f1faac3b2b0fa851c31157f15a0)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Controlled shutdown comparison | `8acedf987d2acc63ac4fc8207ec8eda2633523baecf3fb4ec1acb81183fb0455` |
+| Parallel Linux app tests | `c68c89097be0bab2b059455d2c23ffba203f703ea8ad94e51c202f3432a1dac3` |
+| Parallel assessment and server replays | `39feaf2e6dbd6ec691b33cf164fbddd7efa54e7f5d87806718ba227013ac0951` |
+| Rust test parallelism capture | `ebbcca864b123c03714f4c47bf902ff70bf35138880dbc292ec5d66b6221fce0` |
+| Rust mutex poisoning capture | `061f4bf99ef99f7cfb3da038841b524502cd7fccfb9f17b1fcd55f794db816f6` |

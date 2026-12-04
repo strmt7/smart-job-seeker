@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "f005f95853b78364ce1129e8c77aa50e695abc6e",
+    "code_checkpoint": "74dd656952b46f1faac3b2b0fa851c31157f15a0",
     "contract_documentation_checkpoint": "56852c78f022f3766de26ca1d15dca918169ff84",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
@@ -21,6 +21,25 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "assessment_fixture_shutdown_isolation": {
+      "source": "74dd656952b46f1faac3b2b0fa851c31157f15a0",
+      "windows_failure_source": "0db5ac37cb5996c521023f972582ef57bafa3f38",
+      "windows_failure_run": 47410281031, "windows_failure_job": 145311638762,
+      "windows_assessment_failures": 6, "windows_secondary_lock_errors": 5,
+      "parallel_old_linux_trials_without_failure": 36,
+      "parallel_candidate_linux_trials": 12,
+      "parallel_linux_app_tests": 991, "parallel_linux_app_tests_ignored": 166,
+      "controlled_task_retained": {"baseline": false, "candidate": true},
+      "controlled_task_cancelled": {"baseline": true, "candidate": false},
+      "guard_compiled_only_for_tests": true,
+      "controlled_comparison_sha256": "8acedf987d2acc63ac4fc8207ec8eda2633523baecf3fb4ec1acb81183fb0455",
+      "parallel_app_suite_log_sha256": "c68c89097be0bab2b059455d2c23ffba203f703ea8ad94e51c202f3432a1dac3",
+      "parallel_fixture_repeats_log_sha256": "39feaf2e6dbd6ec691b33cf164fbddd7efa54e7f5d87806718ba227013ac0951",
+      "source_structure": {"first_party_files": 935, "lines": 290749, "functions": 13488,
+        "server_addresses": 245, "explicit_browser_calls": 303, "indirect_sites": 28,
+        "inventory_sha256": "dfcc70f283b90c72c25cccc2ca2afba73f081d529d0d2ab49881a60c90e9f463",
+        "http_methods_sha256": "bb9bc22d972beb6ef0b5de092b89a747e1312c91caabe2c5fb7b183c6b3ee5f4"}
+    },
     "preparation_panel_build_identity": {
       "source": "f005f95853b78364ce1129e8c77aa50e695abc6e",
       "baseline_source": "0db5ac37cb5996c521023f972582ef57bafa3f38",
@@ -65,6 +84,7 @@
       "dashboard_recheck_browser_sha256": "5374fe723f6878165d19ea1a3e16435787bf44da497be6339e79fafd85ebb021",
       "compiled_layout_sha256": "f71289578da6caf93bfbe99f8d07d2d4b006208d3db52cfa8ee089736c8982c4",
       "windows_qualification_source": "0db5ac37cb5996c521023f972582ef57bafa3f38",
+      "windows_ci_conclusion": "failure", "windows_ci_jobs_passed": 4,
       "windows_browser": {"run": 47410281031, "job": 145311638760, "passed": 145,
         "filtered": 4, "artifact_id": 15882761600},
       "windows_coverage": {"run": 47410280963, "job": 145311637624, "workspace_tests": 1723,

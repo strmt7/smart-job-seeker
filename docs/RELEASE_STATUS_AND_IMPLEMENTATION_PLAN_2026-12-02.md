@@ -40,7 +40,7 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `f005f958` covers 290,730 physical lines across
+The December source map for `74dd6569` covers 290,749 physical lines across
 935 first-party source, test and configuration files. It maps 13,488
 function and callback spans. The route inventory includes 245 server
 addresses and 303 explicit browser calls. The earlier targeted pass traced all 28
@@ -147,6 +147,13 @@ before starting each UI. The paired CPU fixture stopped a two-case segment
 after one deliberately unscored receipt and kept it readable by the grader.
 The 102 frozen inputs reverified. Native qualification remains at 0 of 84.
 [Panel build evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-one-build-through-a-qualification-segment)
+
+The Windows build job at `0db5ac37` failed in the assessment fixtures.
+Its separate browser and coverage jobs passed. At `74dd6569`, the tests
+serialize an in-process server's shutdown with fixtures that use the same
+assessment slot. The controlled replay kept the assessment available until
+the fixture released it. The fix needs a fresh parallel Windows CI pass.
+[Assessment fixture evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-assessment-fixtures-isolated-during-server-shutdown)
 
 All five CI jobs passed on the `47e1067f` installation run. The Windows
 build job checked the reviewed form and export, 90 installed viewports, bundled PDF
