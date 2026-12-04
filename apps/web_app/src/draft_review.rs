@@ -271,8 +271,13 @@ pub(crate) fn status(ws: &Workspace, body: &Value) -> Result<Value, RequestError
             true
         } else {
             let bytes = serde_json::to_vec(&result).map_err(|_| "Could not serialize draft")?;
-            ws.save_generated_draft(id, &job, kind, crate::now(), &bytes)
-                .is_ok()
+            let saved = ws
+                .save_generated_draft(id, &job, kind, crate::now(), &bytes)
+                .is_ok();
+            if saved {
+                draft_task::mark_saved(id)?;
+            }
+            saved
         };
         result["saved"] = json!(saved);
         result["current"] = json!(current);

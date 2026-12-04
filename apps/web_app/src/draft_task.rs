@@ -4,7 +4,10 @@
 mod history_qualification;
 use crate::model_preferences::{ModelSelection, NativeSelection};
 use serde_json::{json, Value};
-use std::sync::Mutex;
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 use waypoint_inference::Inference;
 struct Task {
     id: String,
@@ -15,12 +18,24 @@ struct Task {
     saved: bool,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
-static COMPLETED: Mutex<Option<(String, Value, std::time::Instant)>> = Mutex::new(None);
+struct CompletedDraft {
+    id: String,
+    result: Value,
+    collected_at: Instant,
+    saved: bool,
+}
+static COMPLETED: Mutex<Option<CompletedDraft>> = Mutex::new(None);
+const COMPLETED_RETENTION: Duration = Duration::from_secs(600);
 #[cfg(test)]
 pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
 #[cfg(test)]
 pub(crate) fn set_completed_fixture(id: &str, result: Value) {
-    *COMPLETED.lock().unwrap() = Some((id.to_owned(), result, std::time::Instant::now()));
+    *COMPLETED.lock().unwrap() = Some(CompletedDraft {
+        id: id.to_owned(),
+        result,
+        collected_at: Instant::now(),
+        saved: false,
+    });
 }
 pub fn pending() -> Result<Option<(String, String)>, String> {
     Ok(TASK
@@ -636,20 +651,36 @@ fn generate_with_selection(
     crate::draft_identity::attach(&mut draft, &input.kind, &input.signature)?;
     Ok(draft)
 }
-// Snapshot without consuming the result, so the UI can still collect it.
+fn expire_completed(completed: &mut Option<CompletedDraft>) {
+    if completed
+        .as_ref()
+        .is_some_and(|draft| draft.collected_at.elapsed() > COMPLETED_RETENTION)
+    {
+        *completed = None;
+    }
+}
+
+/// Returns the next finished draft that still needs a durable save. A result
+/// collected by the UI stays eligible while retained in the recent-task cache.
 pub fn completed_for_save() -> Result<Option<(String, Value)>, String> {
     let tasks = TASK.lock().map_err(|_| "Draft state unavailable")?;
-    let Some(task) = tasks.as_ref().filter(|task| !task.saved) else {
-        return Ok(None);
-    };
-    let Some(Ok(draft)) = &task.result else {
-        return Ok(None);
-    };
-    Ok(Some((
-        task.id.clone(),
-        json!({"status":"complete","draft":draft,"job_id":task.job_id,"kind":task.kind,"digest":task.digest}),
-    )))
+    if let Some(task) = tasks.as_ref().filter(|task| !task.saved) {
+        if let Some(Ok(draft)) = &task.result {
+            return Ok(Some((
+                task.id.clone(),
+                json!({"status":"complete","draft":draft,"job_id":task.job_id,"kind":task.kind,"digest":task.digest}),
+            )));
+        }
+    }
+    let mut completed = COMPLETED.lock().map_err(|_| "Draft state unavailable")?;
+    expire_completed(&mut completed);
+    Ok(completed
+        .as_ref()
+        .filter(|draft| !draft.saved && draft.result["status"] == "complete")
+        .map(|draft| (draft.id.clone(), draft.result.clone())))
 }
+
+/// Acknowledges durable storage of the finished draft with this exact `id`.
 pub fn mark_saved(id: &str) -> Result<(), String> {
     let mut tasks = TASK.lock().map_err(|_| "Draft state unavailable")?;
     if let Some(task) = tasks
@@ -657,6 +688,11 @@ pub fn mark_saved(id: &str) -> Result<(), String> {
         .filter(|task| task.id == id && matches!(task.result, Some(Ok(_))))
     {
         task.saved = true;
+        return Ok(());
+    }
+    let mut completed = COMPLETED.lock().map_err(|_| "Draft state unavailable")?;
+    if let Some(draft) = completed.as_mut().filter(|draft| draft.id == id) {
+        draft.saved = true;
     }
     Ok(())
 }
@@ -684,21 +720,16 @@ pub fn poll(
     let mut tasks = TASK.lock().map_err(|_| "Draft state unavailable")?;
     let Some(task) = tasks.as_mut().filter(|task| task.id == id) else {
         let mut completed = COMPLETED.lock().map_err(|_| "Draft state unavailable")?;
-        if completed
-            .as_ref()
-            .is_some_and(|(_, _, at)| at.elapsed() > std::time::Duration::from_secs(600))
-        {
-            *completed = None;
-        }
+        expire_completed(&mut completed);
         return completed
             .as_ref()
-            .filter(|(task_id, result, _)| {
-                task_id == id
+            .filter(|draft| {
+                draft.id == id
                     && expected_job
-                        .is_none_or(|job| result["job_id"].as_str() == Some(job.as_str()))
-                    && expected_kind.is_none_or(|kind| result["kind"].as_str() == Some(kind))
+                        .is_none_or(|job| draft.result["job_id"].as_str() == Some(job.as_str()))
+                    && expected_kind.is_none_or(|kind| draft.result["kind"].as_str() == Some(kind))
             })
-            .map(|(_, result, _)| result.clone())
+            .map(|draft| draft.result.clone())
             .ok_or("Draft task not found".into());
     };
     if expected_job.is_some_and(|job| job.as_str() != task.job_id)
@@ -717,8 +748,12 @@ pub fn poll(
             json!({"status":"failed","error":error,"job_id":task.job_id,"kind":task.kind})
         }
     };
-    *COMPLETED.lock().map_err(|_| "Draft state unavailable")? =
-        Some((id.to_owned(), output.clone(), std::time::Instant::now()));
+    *COMPLETED.lock().map_err(|_| "Draft state unavailable")? = Some(CompletedDraft {
+        id: id.to_owned(),
+        result: output.clone(),
+        collected_at: Instant::now(),
+        saved: task.saved,
+    });
     *tasks = None;
     Ok(output)
 }
@@ -2296,12 +2331,20 @@ mod tests {
         let first = poll("fictional-draft", None, None).unwrap();
         assert_eq!(first["status"], "complete");
         assert_eq!(poll("fictional-draft", None, None).unwrap(), first);
+        assert_eq!(
+            completed_for_save().unwrap(),
+            Some(("fictional-draft".into(), first))
+        );
+        mark_saved("fictional-draft").unwrap();
+        assert!(completed_for_save().unwrap().is_none());
         assert!(poll("different", None, None).is_err());
-        *COMPLETED.lock().unwrap() = Some((
-            "expired".into(),
-            json!({"status":"complete"}),
-            std::time::Instant::now() - std::time::Duration::from_secs(601),
-        ));
+        *COMPLETED.lock().unwrap() = Some(CompletedDraft {
+            id: "expired".into(),
+            result: json!({"status":"complete"}),
+            collected_at: Instant::now() - Duration::from_secs(601),
+            saved: false,
+        });
+        assert!(completed_for_save().unwrap().is_none());
         assert!(poll("expired", None, None).is_err());
         assert!(COMPLETED.lock().unwrap().is_none());
     }

@@ -8879,14 +8879,27 @@ mod tests {
             client.read_to_string(&mut response).unwrap();
             serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
         };
-        assert_eq!(
-            request(
-                &mut ws,
-                "/api/draft/status",
-                json!({"task_id":"draft-fixture"})
-            )["saved"],
-            true
-        );
+        // Keep the real encrypted writer occupied while the UI reads the draft.
+        ws.set_store_busy_timeout(Duration::ZERO).unwrap();
+        let competing =
+            Workspace::open_workspace_rank_worker(ws.db_path.as_ref().unwrap()).unwrap();
+        competing
+            .write_transaction(|_| -> Result<(), waypoint_workspace::WorkspaceError> {
+                let first = request(
+                    &mut ws,
+                    "/api/draft/status",
+                    json!({"task_id":"draft-fixture"}),
+                );
+                assert_eq!(first["saved"], false);
+                assert_eq!(first["current"], true);
+                assert_eq!(first["draft"], result["draft"]);
+                assert!(ws.generated_draft("draft-fixture", &id).unwrap().is_none());
+                Ok(())
+            })
+            .unwrap();
+        drop(competing);
+        assert!(save_uncollected_draft(&ws).unwrap());
+        assert!(!save_uncollected_draft(&ws).unwrap());
         assert_eq!(
             request(
                 &mut ws,
