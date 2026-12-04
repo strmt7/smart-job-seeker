@@ -67,8 +67,8 @@ and reduced allocations in the isolated encoding and hashing benchmark.
 [Parser comparison](architecture/SOURCE_AUDIT_2026-11-21.md#numeric-evidence-parsing-allocations) · [Document lifecycle](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-4-generated-document-lifecycle) · [Assessment digest verification](architecture/SOURCE_AUDIT_2026-11-21.md#assessment-input-snapshot)
 
 One module now handles all five draft routes. The compiled comparison
-matched all 29 HTTP responses. The preceding compiled `00f15b94` checkpoint
-also reopened all 102 seeded workspaces, verified the 14 archived PDFs and
+matched all 29 HTTP responses. Compiled checkpoints `00f15b94` and `5bf5200f`
+each reopened all 102 seeded workspaces, verified the 14 archived PDFs and
 closed every owned listener. Held-out model scores remain at zero.
 [Draft route comparison](architecture/SOURCE_AUDIT_2026-11-21.md#draft-endpoint-ownership) · [CPU fixture reopen](architecture/SOURCE_AUDIT_2026-11-21.md#compiled-fixture-seeding-for-panel-runs)
 
@@ -89,10 +89,11 @@ restart. The LibreOffice comparison created one PDF and one application
 record across repeated starts, reopened the exact bytes, and refused an
 edited request that reused the ID. Both browser widths retried a temporary
 application-record failure against that same PDF and focused the next review
-action. The Windows schema 72 to 73 upgrade step passed. The installed CPU
-tools qualification is still running. Both browser widths also reopened
+action. The Windows schema 72 to 73 upgrade and installed CPU tooling
+checks passed. The workflow completed successfully after its browser retry
+passed all 145 selected cases. Both compiled browser widths also reopened
 the correct role when the two original admission replies were lost.
-[Cold-restart evidence](architecture/SOURCE_AUDIT_2026-11-21.md#reopening-a-reviewed-pdf-after-an-app-restart) · [Windows installation and migration](https://github.com/strmt7/smart-job-seeker/actions/runs/47325549962)
+[Cold-restart evidence](architecture/SOURCE_AUDIT_2026-11-21.md#reopening-a-reviewed-pdf-after-an-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73)
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
 1,687 Rust cases and recorded 468 opt-in cases as ignored. Chromium passed
@@ -1167,11 +1168,12 @@ child's exit before completing shutdown.
       module now owns the full listing, reviewed qualifications, excerpt
       and digest. Compiled apps matched 27 replies, including a real DOCX
       text check and its replay. The revised excerpt also matched all 70
-      paired byte comparisons. Next, measure
-   the lifetime of the read transaction and
-   assessment freshness during concurrent saved-profile and listing updates.
-   Follow with the largest form and document route families after their callers
-   are mapped.
+      paired byte comparisons. With 240 concurrent profile and listing
+      revisions, all 300 captures used a complete version. The current read
+      snapshot's 95th percentile was 7.795 ms in the CPU fixture. Next,
+      verify concurrent changes between result collection and its final
+      save on a Windows SQLCipher workspace. Continue through the mapped
+      form and document route families.
    [Assessment route module](../apps/web_app/src/fit_routes.rs) · [Route qualification](architecture/SOURCE_AUDIT_2026-11-21.md#assessment-route-module) · [Assessment input snapshot](architecture/SOURCE_AUDIT_2026-11-21.md#assessment-input-snapshot)
 6. Draft startup now reads the exact template ID and shares its captured
    job, candidate and template evidence with the saved review digest. An

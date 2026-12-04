@@ -3132,3 +3132,39 @@ draft and unchanged tracker. Missing-key recovery, three listener closures,
 uninstall, profile cleanup and account cleanup passed. The same optimized
 binary passed 358 separate layout and zoom checks.
 [Standard-account interrupted repair](https://github.com/strmt7/smart-job-seeker/actions/runs/47318048677/job/144990068300)
+
+## Standard-account upgrade to schema 73
+
+4 December 2026 · `85cac3c5`. The Windows build and package job passed.
+It built the predecessor at `801c9ef4`, which uses schema 72, and upgraded
+its complete CPU bundle under a disposable standard account. A separate
+fresh CPU bundle under an administrator profile passed the installed
+LibreOffice and PDF tooling fixture. That fixture reopened the encrypted
+workspace and collected the exact reviewed PDF receipt after restart.
+
+| Check | Upgrade from schema 72 | Fresh bundle with installed tools |
+| --- | --- | --- |
+| Package SHA-256 | `8a994151e9b782812c18f933aa37d9cefa457a072f6b15634d157cc9b02be288` | `ce444a1c7e042306c756b04ed93cf2ade9bc4773d533d311268b2f9a6cc06229` |
+| Closed SQLCipher and DPAPI workspace | 14 files, 36,057,736 bytes | 14 files, 36,119,176 bytes |
+| Restore manifest SHA-256 | `30984273782548ec959a6eb72405b3d5673c86a4c1402d340e617cc4eae57863` | `4b350fbacec5469177419e1811e4eaf50213988b9cae4521be5b2fb35c715dfe` |
+| Workspace evidence | 5 PDFs, 9 packet members, exact unsent draft and tracker | 5 PDFs, 9 packet members, exact unsent draft and tracker |
+| Installed checks | Default shortcut and upgrade, 90 viewport cases, predecessor tool hashes | Repair, 90 viewport cases and the reviewed export fixture |
+| Cleanup | Uninstall, 3 listeners closed, disposable profile and account removed | Uninstall and 3 listeners closed |
+
+Both paths ran the executable with SHA-256
+`67d039927ec34bb0e9d6aa2fc30c5750cce25e8c9a8bc4bea9a894233cad8985`.
+The upgraded predecessor package had SHA-256
+`573ae31d9afbc587bcb4f11dd9f07ccfd6ea3c0141ba1e2bb2198e403b86decd`.
+Both workspaces reopened the 14,346,385-byte unsent draft and returned
+identical decoded tracker bytes. A missing key blocked reads and writes
+without changing the database, and restoring the key recovered the draft.
+The Windows workspace suite passed 1,707 tests with 468 opt-in tests
+ignored. A separate run of the optimized app passed 358 layout and zoom checks.
+
+In the first workflow attempt, four jobs passed and the separate browser
+job stopped at a fictional local WebSocket fixture that did not connect.
+That job reported 144 passed and one failed. A previous standard run at the
+same commit passed all five jobs. The retry ran only the failed browser
+job. It passed the WebSocket fixture and all 145 selected browser cases.
+The original workflow then concluded successfully with all five jobs passed.
+[Installed and migration job](https://github.com/strmt7/smart-job-seeker/actions/runs/47325549962/job/145015679848) · [First browser result](https://github.com/strmt7/smart-job-seeker/actions/runs/47325549962/job/145015679928) · [Browser retry](https://github.com/strmt7/smart-job-seeker/actions/runs/47325549962/job/145048764017) · [Same-source standard run](https://github.com/strmt7/smart-job-seeker/actions/runs/47325490531)

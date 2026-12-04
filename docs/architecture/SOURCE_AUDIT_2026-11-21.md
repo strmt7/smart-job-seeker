@@ -1403,6 +1403,16 @@ listeners closed. The 100 focused fit tests, 1,583 workspace tests and 358
 compiled layout and zoom checks passed.
 [Input module](../../apps/web_app/src/fit_input.rs) · [Assessment routes](../../apps/web_app/src/fit_routes.rs) · [Rust character iterator](https://doc.rust-lang.org/std/str/struct.Chars.html#method.as_str)
 
+A CPU stress fixture used the same saved input owner with 500 reviewed
+facts and a separate SQLite writer. Each of 240 writes changed the profile
+and listing together. All 300 captures with the production snapshot matched
+one of the two complete input versions. The comparison with the snapshot
+removed mixed versions in 20 of 300 captures. The current snapshot took
+3.896 ms at the median and 7.795 ms at the 95th percentile. Including source
+projection and hashing took 6.606 and 12.714 ms. These measurements used a
+disposable Linux SQLite workspace in WAL mode.
+[Input capture](../../apps/web_app/src/fit_input.rs) · [SQLite snapshot isolation](https://sqlite.org/isolation.html)
+
 At `e9e70900`, the structural inventory covers 274,930 first-party lines in
 905 files, with 12,635 function and callback spans. Its SHA-256 was
 `e470b796c187ff9ee532e2e294b9209c1dca5e907215de16f84b5527a0903d61`.
@@ -1507,7 +1517,9 @@ The compiled Linux comparison upgraded a schema 72 workspace, retained the
 same 13,116-byte PDF and one application record, and closed all four
 workspace listeners. The migration test preserved an existing PDF. The
 workspace passed 1,582 Rust tests and the scoped store and workspace Clippy
-check denied warnings. The native Windows SQLCipher run is tracked separately.
+check denied warnings. Native Windows later passed the schema 72 upgrade
+and the installed, encrypted reviewed-export check.
+[Windows schema upgrade evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73)
 
 At `bbdd96f4`, keyed exports also use their generated document ID to find the
 matching application archive. If the archive finished before the final
@@ -1576,7 +1588,18 @@ closed. In paired Chromium checks at 1,280 and 412 pixels, a keyboard retry
 made one scoped status request and restored focus to Recheck PDF text after
 confirmation. Both widths kept the original document ID and bytes, and
 neither issued another export start. All eight workspace listeners closed.
+The compiled app then reopened copies of all 102 frozen panel workspaces.
+It verified the exact 14 archived PDFs, totaling 6,104 bytes, and closed
+all 102 app listeners. The panel still has zero native model scores.
 [Archive retry owner](../../apps/web_app/src/letter_export.rs) · [Browser action](../../apps/web_app/web/app.js) · [Recovery regressions](../../apps/web_app/tests/letter-export-recovery-ui.test.js)
+
+Windows CI on `5bf5200f` passed the 145-case browser job. Its web review
+step failed because the new test expected LF between two source markers
+and the Windows checkout supplied CRLF. At `af8f0fa5`, the test normalizes
+the input lines and checks its extracted boundary. All 178 UI scripts
+passed with CRLF supplied to their app source reads, and the complete 227
+JavaScript checks passed on Linux.
+[Windows web review result](https://github.com/strmt7/smart-job-seeker/actions/runs/47334699685/job/145046999161) · [Corrected test](../../apps/web_app/tests/letter-export-recovery-ui.test.js) · [Git line-ending conversion](https://git-scm.com/docs/gitattributes#_end_of_line_conversion)
 
 ### Reviewed export HTTP owner
 
