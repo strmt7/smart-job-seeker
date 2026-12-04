@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `8a5318d8` covers 291,621 physical lines across
-935 first-party source, test and configuration files. It maps 13,559
+The December source map for `d73d8d24` covers 291,870 physical lines across
+936 first-party source, test and configuration files. It maps 13,601
 function and callback spans. The route inventory includes 245 server
 addresses and 303 explicit browser calls. The earlier targeted pass traced all 28
 flagged call sites and one computed form snapshot endpoint. Its 33 expanded
@@ -224,10 +224,13 @@ native scores.
 
 Windows at `b7c5dc16` passed 1,723 coverage tests with 468 ignored.
 Its browser job passed 144 cases and timed out navigating to the
-static section-label fixture. At `90ca7c18`, that test opens a local
-file with the same assertions for all twelve groups and three rescans.
-The updated fixture passed four runs on pinned Linux Chromium.
-[Section-label fixture evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-the-static-section-label-fixture-locally) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47425631923)
+static section-label fixture. The separate release build and encrypted
+restore succeeded. At `90ca7c18`, the test opens a local file with the
+same assertions for all twelve groups and three rescans. It passed
+four runs on pinned Linux Chromium and the hosted Windows browser job
+at `79eab0c2` passed all 145 selected cases. Coverage at that same
+checkpoint passed 1,723 Rust tests with 468 ignored.
+[Section-label fixture evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-the-static-section-label-fixture-locally) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772900) · [Windows browser](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772876/job/145376198786)
 
 All five CI jobs passed on the `47e1067f` installation run. The Windows
 build job checked the reviewed form and export, 90 installed viewports, bundled PDF
@@ -990,6 +993,23 @@ to a correct packet and count incorrect ready states.
 [Native document journey](../tools/qualify_document_journey.py) · [Email verifier](../tools/qualification_email.py) · [Experience storage](../crates/waypoint_workspace/src/form_experience.rs) · [Compiled recovery qualification](../tools/qualify_workspace_backup.py)
 
 ### 4. Qualify an installation a user can operate and recover • R01, R11, R12
+
+At `c46707ea`, the workspace settings preserve a folder typed while
+startup reads the active location. The save reply confirms the configured
+folder directly. The compiled app confirmed the exact setting and
+reopened it after restart at both tested widths. The original workspace
+marker stayed in place.
+[Workspace folder evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-workspace-folder-edits-during-status-reads)
+
+At `d73d8d24`, a restored workspace opening screen makes a fresh
+status request and discards replies from its earlier visit. Verify
+this by holding an opening reply across page restoration. Correct the
+test workspace setting, activate Try again and check that one retry
+opens the repaired workspace. The compiled browser passed with
+simulated lifecycle events and a real workspace retry at both widths.
+That build also passed 358 layout and zoom checks and all eight
+workspace folder replays.
+[Opening-screen recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-the-opening-screen-after-page-restoration)
 
 The optional `installed_workspace` CI input qualifies the Windows bundle
 with the CPU browser and document tools. The verified minimal package run

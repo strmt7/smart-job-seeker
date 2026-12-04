@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `8a5318d8` covers 935 first-party files, 291,621
-physical lines and 13,559 function and callback ranges. The parser reports
+The structural map at `d73d8d24` covers 936 first-party files, 291,870
+physical lines and 13,601 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
 server addresses, 303 explicit browser calls and 28 indirect or unknown
 sites. The computed form snapshot call still expands to the documented
@@ -197,8 +197,8 @@ route options. The map locates remaining semantic review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `ee63ff2e42e0c389cabd476f697f56275af004b0ae6cb42ee17daedce75674f5` |
-| HTTP method ledger | `c54d668cdacd2e042cb1320cd55153294267dd62943248ce75f0b1c17391b8e7` |
+| Structural map | `dade7b5ab88a76803dd4135fb4d1ac140bab38dd08242ecbf5e71885f2ef4cb8` |
+| HTTP method ledger | `33d816d4948dca5832c87ce933f681b599f320fb435f63a71db0ea2f94c32e14` |
 
 ### Native form geometry, readback and frame contracts
 
@@ -984,6 +984,20 @@ Retry opened that workspace in the same process and accepted a fictional role.
 Peak Linux resident memory went from 103.6–103.7 MiB to about 7.4 MiB across
 two fresh processes per build. All four listeners closed. The separate
 Windows encrypted restore uses a missing-key fixture. [Bounded read](https://doc.rust-lang.org/std/io/trait.Read.html#method.take) · [Settings writer](../../apps/web_app/src/storage_settings.rs) · [Encrypted restore](../g1/EMAIL_ARCHIVE_CPU_2026-12-02.md#repeat-the-cold-restore-with-a-near-limit-packet)
+
+The workspace folder controller now owns the startup read, in-progress
+save and current input. Its status read can report the active folder
+while a later save controls the configured folder shown to the user.
+The save route confirms the persisted path and restart requirement.
+Input revisions keep a newer edit visible throughout both operations.
+[Workspace folder evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-workspace-folder-edits-during-status-reads)
+
+The opening page uses a persisted `pageshow` event to restart its
+status read after restoration. Each request has a version, so a late
+result from a departed page can neither schedule further polling nor
+open the main workspace. Status reads use GET. Try again sends the
+separate POST that reopens the workspace.
+[Opening-screen recovery evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-the-opening-screen-after-page-restoration)
 
 ### Qualification lookup and rank order
 

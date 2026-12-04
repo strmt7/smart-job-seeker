@@ -4405,6 +4405,12 @@ out waiting for the navigation reply before reaching its assertions.
 Windows coverage passed 1,723 tests with 468 ignored.
 [Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47425631809/job/145365273273) · [Windows coverage job](https://github.com/strmt7/smart-job-seeker/actions/runs/47425631923/job/145365274449)
 
+The separate release build at `b7c5dc16` passed 358 layout and zoom
+checks. Its encrypted restore recovered 14 files totaling 36,082,312
+bytes, including five PDFs. It verified nine packet entries and the
+14,346,385-byte draft. The tracker matched and all three listeners closed.
+[Windows build and restore](https://github.com/strmt7/smart-job-seeker/actions/runs/47425631809/job/145365273186)
+
 The test now opens its generated HTML from a temporary file.
 It still sees twelve fields, resolves the first ten groups, reports
 the last two for review and checks the same schema and notices across
@@ -4416,9 +4422,94 @@ in an existing file fixture. The cause of the earlier Windows timeout
 remains open.
 [Browser regression fixture](../../crates/waypoint_browser/tests/cdp_live.rs) · [Rust file URL API](https://docs.rs/url/latest/url/struct.Url.html#method.from_file_path) · [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/90ca7c1823c3e8ed043716659d8e5ae2e33f08fa)
 
+At `79eab0c2` the file fixture passed in the Windows browser job.
+The job passed all 145 selected cases with four filtered out and
+published artifact 15891682639. Windows coverage passed 1,723 Rust
+tests with 468 ignored and published artifact 15892868576.
+[Windows file fixture result](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772876/job/145376198786) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772900/job/145376198883)
+
 | Evidence | SHA-256 |
 | --- | --- |
 | Pinned Chromium HTTP trial | `a184b816c875e25b367df0369ad9f009ff9fbe2f50c01bb029500e9a1cb6b8cf` |
 | Pinned Chromium file trial | `361c6a292831b02603f861d1c012534e6722f417d2076f6e2f03a289b569a967` |
 | File fixture repeats | `9b400f0e787999c26107601f1eb480089b5617ccd08c6ebd70c563ecbb60b20f` |
 | Rust file URL reference capture | `9b9eaa000f6c70fb28b5be5095431cb091f687104d3550300f9803c4d7c77932` |
+
+## Keeping workspace folder edits during status reads
+
+4 December 2026 · R12
+
+The workspace folder control separates the active folder reported at
+startup, the folder confirmed for the next restart and the text still
+being edited. A delayed startup response updates the active status
+without replacing a newer edit or an accepted save. An incomplete
+save reply leaves the requested path available to retry. A process
+override continues to display the temporary folder and locks saving.
+[Storage control](../../apps/web_app/web/app.js) · [Persistent setting](../../apps/web_app/src/storage_settings.rs)
+
+The earlier compiled app overwrote a folder typed during a held read.
+It also reported a forced status error after the real save route had
+already written the setting. The updated app preserved the typed
+folder, confirmed the real save with one status request, and kept
+newer input while both replies were pending. Both widths verified
+the temporary override and cold restart into the exact selected
+folder. The original workspace marker remained in its original
+location. All ten app listeners closed. No model or external
+request ran in the paired browsers.
+
+Linux passed 259 JavaScript tests, including all six focused cases
+with CRLF browser source. The optimized build passed 358 layout
+and zoom checks. The browser's input event provides the edit signal
+separately from programmatic assignment of a server value.
+[Browser input event](https://developer.mozilla.org/en-US/docs/Web/API/Element/input_event) · [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/c46707eab452c05a974767eefd46e5420471f0bf)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `92110008447f4cc189ef0a253655051b2785d9d2823af4bb9589c5bd01e9ae3a` |
+| Earlier browser replay | `d9037e3c6340e01240b067db2459427564fcacff1391d2a8584455efe3d009e5` |
+| Updated browser replay | `b46c67b3ab6cc72754ae10528d8c450e40c3154aca13b087380a0657cffbbc76` |
+| Compiled layout matrix | `875257584f942974107d94cdb6695be39749e5d9f951656bed81403ec11d26a9` |
+| Earlier focused failures | `c803bb139d038540be1dc04c0376e0b41d0b90cd6fb5360db93055abc9741bbe` |
+| JavaScript suite | `c15fa5132f807c719d578803da4faf9db755bf9315157dae62bcdc4b1da88c29` |
+| CRLF-source tests | `d668a7e513a363b9138081039d3d48a979d5c42c27a684150cc477715382307c` |
+| Input event reference | `ecfe0e8df4376af9689faeaefcad4ccfccae0889552ad647680dcc60dcf567fd` |
+
+## Resuming the opening screen after page restoration
+
+4 December 2026 · R12
+
+When an opening page returns from browser history with its state
+preserved, the controller starts a fresh status read. A prior request
+can finish after restoration. Its version keeps that reply from
+changing the current status or scheduling another poll. Only the
+Try again control issues a workspace retry.
+[Opening controller](../../apps/web_app/web/workspace-opening.js) · [Workspace startup routes](../../apps/web_app/src/workspace_start.rs) · [Page restoration event](https://developer.mozilla.org/en-US/docs/Web/API/Window/pageshow_event)
+
+The paired compiled browsers opened the native recovery page against
+an invalid setting in a disposable profile. The fixture simulated
+the browser's departure and restoration events with a poll still
+pending. The earlier page stayed in its opening state. The updated
+page requested fresh status and ignored a delayed ready reply. At
+both tested widths, the fixture corrected the setting and opened the
+exact workspace through one actual retry. Both listeners closed.
+The runs started no model and sent no external requests.
+
+The JavaScript suite passed 263 tests. Four focused checks passed
+with CRLF source. Three of those checks reproduced failures in the
+earlier controller. The same optimized build passed all 358 layout
+and zoom checks. The eight workspace folder replays passed on this
+executable as well, including two cold restarts. The independent CPU
+preflight reverified 102 frozen form inputs for the release panel.
+[Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/d73d8d2481ce6e33ee1e8a6f620ae1b3eaf4169b)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `bd14f7b4237a1693093a03278942d6aa0128a48b48c3c118e208372c666dfd6c` |
+| Earlier browser replay | `ca0f585df4790e0ef769e2c621799237c1ddbad067ca0d9b081d5c66e2892bd2` |
+| Updated browser replay | `ff839b00f28c9b9623c733ed7d6fa49cb2784a5c713bca15dfbfe888c2be8daf` |
+| Workspace folder replay on the same build | `8b7e664554e7e7bc4fae82cab2fca79f8f23b5b1b89d6ccc9ea66793a32cf9ac` |
+| Compiled layout matrix | `471df7e53f7754b58c737e01d1fa6439df7a99472a2bfb9aabee2c153c1df463` |
+| Earlier focused failures | `41ee925ff45d81360dfa984c37abd191eb47ea7857633e9584e039023f46a346` |
+| JavaScript suite | `825db3a269ed5281a3a132869f8dd4f45ca29d6f2a975c012e85a462fa0aec7c` |
+| CRLF-source tests | `e89f7c993f3a159f8dd665afa77f4d38c896c3a92f1e5e1d323f33a3dd00ca4b` |
+| Page restoration reference | `55e4e918d1c27c5b445a3d00a76cbd728caab48fb730f9e2c626b56988dd0f83` |
