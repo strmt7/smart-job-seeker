@@ -127,6 +127,17 @@ async function check() {
   assert.match(archivedPicker.select.children[1].textContent, /Outside archive filter/);
   assert.equal(requests.at(-1).archive, 'archived');
   assert.equal(requests.at(-1).cursor, null);
+
+  const changes = [];
+  const removedPicker = picker('Job for document checks', 'role-129', {
+    onSelectionChange: jobId => changes.push(jobId),
+  });
+  await new Promise(setImmediate);
+  assert.equal(changes.at(-1), 'role-129');
+  roles.pop();
+  await removedPicker.reload();
+  assert.equal(removedPicker.select.value, '');
+  assert.equal(changes.at(-1), '');
 }
 check().then(() => console.log('Saved role pages preserve selection, search, archive state and focus.'))
   .catch(error => { console.error(error); process.exitCode = 1; });

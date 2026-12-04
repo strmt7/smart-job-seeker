@@ -3360,7 +3360,14 @@ function pendingDocumentVisual(){try{const p=JSON.parse(sessionStorage.getItem('
 function showTextGeometryWarning(output,geometry){if(geometry?.status==='checked'){if(geometry.overlapping_pairs>0)output.append(element('p','Selectable text may overlap. Inspect this page; font effects and duplicate text can cause false warnings.','review-label'));if(geometry.clipped_chars>0)output.append(element('p','Selectable text extends beyond the visible page bounds and may be clipped. Inspect this page.','review-label'));else if(!Number.isInteger(geometry.clipped_chars) || geometry.clipped_chars<0)output.append(element('p','Page-boundary text could not be checked; inspect this page manually.','review-label'));}else if(geometry?.status==='no_selectable_text')output.append(element('p','No selectable text was available for the text geometry check.','review-label'));else output.append(element('p','Text geometry could not be checked; inspect this page manually.','review-label'));}
 function showPageVisionFindings(output,page){if(page.vision_status==='failed')output.append(element('p','The model did not review this page; inspect it manually.','review-label'));else if(!page.issues.length)output.append(element('p','No issues reported by the model; this is not a pass.'));for(const issue of page.issues)output.append(element('p',`${issue.category}: ${issue.description}`,'review-label'));if(Array.isArray(page.suggestions)&&page.suggestions.length){output.append(element('h5','Optional suggestions'));for(const suggestion of page.suggestions)output.append(element('p',suggestion,'footnote'));}const check=page.content_check;if(check&&Number.isSafeInteger(check.examined)&&Number.isSafeInteger(check.total)){const details=element('details'),summary=element('summary',`Content check: ${check.examined} of ${check.total} observations reviewed`);details.append(summary,element('p','A second local-model judgment is advisory. Unknown or unchecked observations remain for review.','footnote'));for(const item of check.items||[])details.append(element('p',`Original observation: ${item.original?.description||'Unavailable'}`,'footnote'),element('p',`${({confirmed:'Retained for review',not_issue:'Removed after review',suggestion:'Optional suggestion',unknown:'Unresolved',unsupported_change:'Unsupported factual change rejected'})[item.verdict]||'Unresolved'}: ${item.reason}`,['confirmed','unknown'].includes(item.verdict)?'review-label':'footnote'));if(!check.items?.length)details.append(element('p',`Check unavailable: ${check.status}. Original observations were retained.`,'review-label'));output.append(details);}}
 function visualReviewStopControl(doc){const stop=element('button','Stop visual review'),notice=element('p','','footnote');stop.type='button';stop.disabled=pendingDocumentVisual()?.doc!==doc.id;stop.addEventListener('click',async()=>{const pending=pendingDocumentVisual();if(!pending || pending.doc!==doc.id){stop.disabled=true;return;}stop.disabled=true;try{const result=await api('/api/documents/visual-review-cancel',{task_id:pending.task});notice.textContent=result.requested?'Stopping visual review…':'The review has already finished.';}catch(e){notice.textContent=`Could not stop review: ${e.message}`;stop.disabled=false;}});return {stop,notice};}
-function documentJobPicker(label, preferredId, {disabledId, filterArchive = false} = {}) {
+/**
+ * Creates a cursor-paged picker for jobs associated with a document.
+ * @param {string} label Accessible field name.
+ * @param {string|null} preferredId Saved role to verify and select when available.
+ * @param {{disabledId?: string, filterArchive?: boolean, onSelectionChange?: Function}} options Picker controls and selection listener.
+ * @returns {{field: HTMLFieldSetElement, select: HTMLSelectElement, selectionReady: boolean, reload: Function, choose: Function}} Picker and scoped read controls.
+ */
+function documentJobPicker(label, preferredId, {disabledId, filterArchive = false, onSelectionChange} = {}) {
   const pageSize = 50;
   const field = element('fieldset', '', 'document-job-picker');
   field.setAttribute('aria-label', label);
@@ -3417,6 +3424,7 @@ function documentJobPicker(label, preferredId, {disabledId, filterArchive = fals
     select.replaceChildren(new Option('Choose a saved job', ''), ...options);
     select.value = selectedId;
     select.disabled = options.length === 0;
+    onSelectionChange?.(select.value);
     previous.disabled = trail.length === 1;
     next.disabled = nextCursor === null;
     const first = (trail.length - 1) * pageSize + 1;
@@ -3480,6 +3488,7 @@ function documentJobPicker(label, preferredId, {disabledId, filterArchive = fals
   select.addEventListener('change', () => {
     selected = visible.find(role => role.id === select.value) || (selected?.id === select.value ? selected : null);
     selectedId = selected?.id || '';
+    onSelectionChange?.(selectedId);
   });
   search.addEventListener('input', () => {
     request++;
@@ -3506,6 +3515,7 @@ function documentJobPicker(label, preferredId, {disabledId, filterArchive = fals
     selectedId = id;
     selected = null;
     select.value = '';
+    onSelectionChange?.('');
     return reload();
   }};
 }
@@ -3517,11 +3527,134 @@ function renderProfileSummary(profile){const summary=document.querySelector('#pr
 function setTemplateOptions(select,old,documents){select.replaceChildren(new Option('Choose a saved PDF or DOCX',''));let found=!old;for(const doc of documents.filter(doc=>/\.(pdf|docx)$/i.test(doc.name))){select.append(new Option(doc.name,doc.id));if(doc.id===old)found=true;}if(!found)select.append(new Option('Unavailable document — choose a replacement or clear',old));select.value=old;}
 function documentJobCheckLines(report){const lines=[];const p=report.provenance||{},v=report.visual||{};if(p.status==='found')lines.push(p.context_current===true?'Generated draft evidence matches the current saved job and profile context.':p.context_current===false?'The generated draft context has changed. Review or regenerate the document.':'Generated draft evidence was found, but its current context could not be verified.');else lines.push(p.status==='not_found'?'No matching generation evidence found in checked records. Imported PDFs may have no generation record.':'Generated draft records could not be inspected.');if(p.incomplete===true)lines.push('The draft-record lookup was incomplete.');if(v.status==='available'&&Number.isSafeInteger(v.recorded)&&v.recorded>=0&&Number.isSafeInteger(v.current_completed)&&v.current_completed>=0&&v.current_completed<=v.recorded)lines.push(`${v.current_completed} current completed visual review(s) among ${v.recorded} matching recorded review(s). Completed reviews may still contain findings.`);else lines.push('Visual-review records could not be inspected.');if(v.incomplete===true)lines.push('The visual-review lookup was incomplete.');return lines;}
 function renderSavedDocumentReview(output,saved){output.replaceChildren(element('h4','Saved visual findings'));output.append(element('p',saved.context_current===true?'The saved job context still matches. Findings remain advisory.':saved.context_current===false?'The job or profile context has changed since this review.':'The current job context could not be verified.','review-label'));if(saved.status!=='complete')output.append(element('p',`Saved review incomplete: ${saved.error||saved.status||'unknown status'}`,'review-label'));const r=saved.report||{};output.append(element('p',Number.isSafeInteger(r.pages_inspected)&&Number.isSafeInteger(r.pages)?`${r.pages_inspected} of ${r.pages} pages inspected.`:'Page coverage unavailable.','footnote'));if(r.complete!==true)output.append(element('p','The saved report is incomplete.','review-label'));const findings=Array.isArray(r.findings)?r.findings:[];for(const page of findings.slice(0,50)){output.append(element('strong',Number.isSafeInteger(page.page)?`Page ${page.page}`:'Page identifier unavailable'));output.append(element('p',`Vision check: ${page.vision_status||'unavailable'}`,'footnote'));const geometry=page.text_geometry;if(geometry?.status==='checked'&&Number.isSafeInteger(geometry.overlapping_pairs)&&Number.isSafeInteger(geometry.clipped_chars))output.append(element('p',`Text geometry: ${geometry.overlapping_pairs} overlapping pairs; ${geometry.clipped_chars} clipped characters.`,'footnote'));else output.append(element('p','Text geometry checks unavailable.','review-label'));if(!Array.isArray(page.issues)){output.append(element('p','Issue details unavailable.','review-label'));continue;}if(!page.issues.length)output.append(element('p','No model issues reported for this page; inspect it yourself.','footnote'));for(const issue of page.issues.slice(0,30))output.append(element('p',`${issue.category||'Finding'}: ${String(issue.description||'No detail recorded').slice(0,2000)}`,'footnote'));if(page.issues.length>30)output.append(element('p','Additional issues are omitted from this view.','review-label'));}if(findings.length>50)output.append(element('p','Additional page findings are omitted from this view.','review-label'));}
-function appendSavedDocumentReviews(output,report,doc,jobId,generation){const refs=Array.isArray(report.visual?.references)?report.visual.references.filter(item=>/^[a-f0-9]{32}$/i.test(item.attempt_id)):[];if(!refs.length)return;const box=document.createElement('details');box.append(element('summary','Saved visual reviews'));const select=document.createElement('select');select.setAttribute('aria-label','Saved visual review');for(const ref of refs.slice(0,12))select.append(new Option(`${ref.context_current===true?'Current context':ref.context_current===false?'Historical context':'Context unknown'} · ${ref.status||'unknown'} · ${ref.attempt_id.slice(0,8)}`,ref.attempt_id));select.value=refs[0].attempt_id;const button=element('button','Open saved findings'),findings=element('div','','saved-visual-findings');button.type='button';button.addEventListener('click',async()=>{const attempt=select.value;button.disabled=select.disabled=true;findings.replaceChildren(element('p','Checking the saved review against the current PDF…'));try{const saved=await api('/api/documents/job-check-review',{job_id:jobId,document_id:doc.id,attempt_id:attempt});if(generation!==documentJobCheckGeneration)return;if(saved.job_id!==jobId||saved.document_id!==doc.id||saved.attempt_id!==attempt||saved.document_sha256!==report.document_sha256||saved.requires_user_review!==true)throw Error('Saved review does not match this document check; check the document again');renderSavedDocumentReview(findings,saved);}catch(error){if(generation===documentJobCheckGeneration)findings.replaceChildren(element('p',error.message,'review-label'));}finally{button.disabled=select.disabled=false;}});box.append(select,button,findings);if(report.visual.references_omitted>0)box.append(element('p','Additional recorded reviews are not listed here.','footnote'));output.append(box);}
-function showDocumentJobCheck(doc){
- beginDocumentReview();
- bindDocumentReview(doc.id);
- setWorkspaceView('documents');const generation=++documentJobCheckGeneration,panel=document.querySelector('#document-job-check');panel.replaceChildren(element('h3',`Document checks: ${doc.name}`),element('p','Check saved evidence for one job. This does not inspect the PDF again or authorize an application.','footnote'));const {field,select}=documentJobPicker('Job for document checks',activeJobId);const button=element('button','Check saved evidence'),output=element('div','','document-job-results');button.type='button';button.addEventListener('click',async()=>{if(!select.value){notify('Choose a saved job');return;}const jobId=select.value;button.disabled=true;field.disabled=true;output.replaceChildren(element('p','Checking saved document and job evidence…'));try{const report=await api('/api/documents/job-check',{job_id:jobId,document_id:doc.id});if(generation!==documentJobCheckGeneration)return;if(report.document_id!==doc.id||report.job_id!==jobId||report.requires_user_review!==true||typeof report.document_sha256!=='string'||!/^[a-f0-9]{64}$/.test(report.document_sha256))throw Error('Document check returned incomplete or mismatched evidence');output.replaceChildren(element('h4',`Saved checks for ${report.job_title}`));for(const line of documentJobCheckLines(report))output.append(element('p',line,'footnote'));output.append(element('p',report.note||'Review the full PDF, its factual content and its suitability for this job.','review-label'));appendSavedDocumentReviews(output,report,doc,jobId,generation);const review=element('button','Review PDF visually for this job');review.type='button';review.addEventListener('click',()=>{const pending=pendingDocumentVisual();if(pending?.doc===doc.id&&pending.job!==jobId){notify('A visual review is pending for this document and another job. Resume it before starting a different review.');return;}showDocumentVisual({...doc,job_id:jobId});});output.append(review);const ats=element('button','Check CV against this job');ats.type='button';ats.addEventListener('click',()=>{const pending=pendingAtsCheck();if(pending?.doc===doc.id&&pending.job!==jobId){notify('A CV check is pending for this document and another job. Resume it before starting a different check.');return;}showAtsCheck({...doc,job_id:jobId});});output.append(ats);}catch(error){if(generation===documentJobCheckGeneration)output.replaceChildren(element('p',error.message,'review-label'));}finally{button.disabled=false;field.disabled=false;}});panel.append(field,button,output);panel.scrollIntoView({behavior:'instant',block:'start'});
+/**
+ * Adds saved visual reviews for the exact PDF and role in a document check.
+ * @param {HTMLElement} output Container owned by the current check.
+ * @param {object} report Verified document check with its PDF hash and review references.
+ * @param {{id: string, name: string}} doc Saved document used for the check.
+ * @param {string} jobId Role used for the check.
+ * @param {() => boolean} isCurrent Whether the check still owns the displayed selection.
+ */
+function appendSavedDocumentReviews(output, report, doc, jobId, isCurrent) {
+  const refs = Array.isArray(report.visual?.references)
+    ? report.visual.references.filter(item => /^[a-f0-9]{32}$/i.test(item?.attempt_id)) : [];
+  if (!refs.length) return;
+
+  const box = document.createElement('details');
+  box.append(element('summary', 'Saved visual reviews'));
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', 'Saved visual review');
+  for (const ref of refs.slice(0, 12)) {
+    const context = ref.context_current === true ? 'Current context'
+      : ref.context_current === false ? 'Historical context' : 'Context unknown';
+    select.append(new Option(`${context} · ${ref.status || 'unknown'} · ${ref.attempt_id.slice(0, 8)}`, ref.attempt_id));
+  }
+  select.value = refs[0].attempt_id;
+  const button = element('button', 'Open saved findings');
+  const findings = element('div', '', 'saved-visual-findings');
+  button.type = 'button';
+  select.addEventListener('change', () => findings.replaceChildren());
+  button.addEventListener('click', async () => {
+    if (!isCurrent() || button.disabled) return;
+    const attempt = select.value;
+    const ownsFindings = () => isCurrent() && select.value === attempt;
+    button.disabled = select.disabled = true;
+    findings.replaceChildren(element('p', 'Checking the saved review against the current PDF…'));
+    try {
+      const saved = await api('/api/documents/job-check-review', {
+        job_id: jobId, document_id: doc.id, attempt_id: attempt,
+      });
+      if (!ownsFindings()) return;
+      if (saved.job_id !== jobId || saved.document_id !== doc.id || saved.attempt_id !== attempt
+          || saved.document_sha256 !== report.document_sha256 || saved.requires_user_review !== true) {
+        throw new Error('Saved review does not match this document check; check the document again');
+      }
+      renderSavedDocumentReview(findings, saved);
+    } catch (error) {
+      if (ownsFindings()) findings.replaceChildren(element('p', error.message, 'review-label'));
+    } finally {
+      button.disabled = select.disabled = false;
+    }
+  });
+  box.append(select, button, findings);
+  if (report.visual.references_omitted > 0) box.append(element('p', 'Additional recorded reviews are not listed here.', 'footnote'));
+  output.append(box);
+}
+
+/**
+ * Opens the saved evidence check for a PDF and the role selected in the picker.
+ * @param {{id: string, name: string}} doc Saved PDF to check.
+ */
+function showDocumentJobCheck(doc) {
+  beginDocumentReview();
+  bindDocumentReview(doc.id);
+  setWorkspaceView('documents');
+  const generation = ++documentJobCheckGeneration;
+  const panel = document.querySelector('#document-job-check');
+  panel.replaceChildren(element('h3', `Document checks: ${doc.name}`),
+    element('p', 'Check saved evidence for one job. This does not inspect the PDF again or authorize an application.', 'footnote'));
+  const button = element('button', 'Check saved evidence');
+  const output = element('div', '', 'document-job-results');
+  button.type = 'button';
+  button.disabled = true;
+  let selectedJob = '', request = 0;
+  const {field, select} = documentJobPicker('Job for document checks', activeJobId, {
+    onSelectionChange(jobId) {
+      if (generation !== documentJobCheckGeneration || jobId === selectedJob) return;
+      selectedJob = jobId;
+      request++;
+      output.replaceChildren();
+      button.disabled = !jobId;
+    },
+  });
+  button.addEventListener('click', async () => {
+    const jobId = select.value;
+    if (!jobId || button.disabled || generation !== documentJobCheckGeneration) return;
+    const check = ++request;
+    const isCurrent = () => generation === documentJobCheckGeneration && check === request && select.value === jobId;
+    button.disabled = true;
+    output.replaceChildren(element('p', 'Checking saved document and job evidence…'));
+    try {
+      const report = await api('/api/documents/job-check', {job_id: jobId, document_id: doc.id});
+      if (!isCurrent()) return;
+      if (report.document_id !== doc.id || report.job_id !== jobId || report.requires_user_review !== true
+          || typeof report.document_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(report.document_sha256)) {
+        throw new Error('Document check returned incomplete or mismatched evidence');
+      }
+      output.replaceChildren(element('h4', `Saved checks for ${report.job_title}`));
+      for (const line of documentJobCheckLines(report)) output.append(element('p', line, 'footnote'));
+      output.append(element('p', report.note || 'Review the full PDF, its factual content and its suitability for this job.', 'review-label'));
+      appendSavedDocumentReviews(output, report, doc, jobId, isCurrent);
+      const review = element('button', 'Review PDF visually for this job');
+      const ats = element('button', 'Check CV against this job');
+      review.type = ats.type = 'button';
+      review.addEventListener('click', () => {
+        if (!isCurrent()) return;
+        const pending = pendingDocumentVisual();
+        if (pending?.doc === doc.id && pending.job !== jobId) {
+          notify('A visual review is pending for this document and another job. Resume it before starting a different review.');
+          return;
+        }
+        showDocumentVisual({...doc, job_id: jobId});
+      });
+      ats.addEventListener('click', () => {
+        if (!isCurrent()) return;
+        const pending = pendingAtsCheck();
+        if (pending?.doc === doc.id && pending.job !== jobId) {
+          notify('A CV check is pending for this document and another job. Resume it before starting a different check.');
+          return;
+        }
+        showAtsCheck({...doc, job_id: jobId});
+      });
+      output.append(review, ats);
+    } catch (error) {
+      if (isCurrent()) output.replaceChildren(element('p', error.message, 'review-label'));
+    } finally {
+      if (isCurrent()) button.disabled = false;
+    }
+  });
+  panel.append(field, button, output);
+  panel.scrollIntoView({behavior: 'instant', block: 'start'});
 }
 function documentPreparationStatus(doc){return /\.pdf$/i.test(doc.name)?'PDF format · review before attaching':/\.(docx|txt|md|png|jpe?g)$/i.test(doc.name)?'Convert to PDF before attaching':'PDF conversion unavailable for this format';}
 function documentMatchesFilter(doc,query,format,profile={}){if(!doc.name.toLowerCase().includes(query.trim().toLowerCase()))return false;if(format==='pdf')return /\.pdf$/i.test(doc.name);if(format==='convertible')return /\.(docx|txt|md|png|jpe?g)$/i.test(doc.name);if(format==='templates')return doc.id===profile.cv_template_id||doc.id===profile.cover_template_id;return true;}

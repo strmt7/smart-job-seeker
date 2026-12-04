@@ -5,14 +5,18 @@ function element(tag,text=''){return {tag,textContent:text,children:[],value:'',
 const panel=element('div'),requests=[];
 const notifications=[];
 const role={id:'job-a',title:'Fictional role',employer:'Example'};
+const otherRole={id:'job-b',title:'Second fictional role',employer:'Example'};
 const ctx=vm.createContext({documentJobCheckGeneration:0,activeJobId:'job-a',element,Option:function(text,value){this.textContent=text;this.value=value;},setWorkspaceView(){},notify(){},document:{querySelector:()=>panel,createElement:element},api:(path,body)=>{
- if(path==='/api/documents/roles') return Promise.resolve({status:'current',roles:[role],selected:role,next:null});
- return new Promise(resolve=>requests.push({body,resolve}));
+ if(path==='/api/documents/roles') return Promise.resolve({status:'current',roles:[role,otherRole],selected:body.selected==='job-b'?otherRole:role,next:null});
+ return new Promise(resolve=>requests.push({path,body,resolve}));
 }});
 ctx.readWorkspace=ctx.api;
  vm.runInContext(source.slice(source.indexOf('function documentJobPicker('), source.indexOf('function showDocumentVisual(')), ctx);
 vm.runInContext(summary,ctx);
-for(const name of ['renderSavedDocumentReview','appendSavedDocumentReviews'])vm.runInContext(source.split('\n').find(line=>line.startsWith(`function ${name}(`)),ctx);
+vm.runInContext(source.split('\n').find(line=>line.startsWith('function renderSavedDocumentReview(')),ctx);
+const findings=source.match(/^function appendSavedDocumentReviews\([^]*?^}/m)?.[0];
+assert.ok(findings);
+vm.runInContext(findings,ctx);
 ctx.pendingDocumentVisual=ctx.pendingAtsCheck=()=>({doc:'second',job:'other-job'});
 ctx.notify=text=>notifications.push(text);
 ctx.beginDocumentReview=()=>{};
@@ -40,5 +44,42 @@ assert.match(lines,/context has changed/);assert.match(lines,/lookup was incompl
  assert.ok(notifications.every(text=>text.includes('another job')));
  const retry=panel.children.find(n=>n.tag==='button').click();requests[2].resolve(report('wrong-document'));await retry;
  assert.match(output.children[0].textContent,/mismatched evidence/);
+
+ const check=panel.children.find(n=>n.tag==='button');
+ const select=panel.children.find(n=>n.tag==='fieldset').children.find(n=>n.tag==='select');
+ const old=check.click();
+ select.value='job-b';select.change();
+ assert.equal(output.children.length,0);
+ assert.equal(check.disabled,false);
+ const newer=check.click();
+ assert.equal(requests[4].body.job_id,'job-b');
+ const firstAttempt='c'.repeat(32), secondAttempt='d'.repeat(32);
+ requests[4].resolve({...report('second'),job_id:'job-b',job_title:otherRole.title,
+  visual:{status:'available',recorded:2,current_completed:1,references:[{attempt_id:firstAttempt},{attempt_id:secondAttempt}]}});
+ await newer;
+ requests[3].resolve(report('second'));await old;
+ assert.equal(output.children[0].textContent,`Saved checks for ${otherRole.title}`);
+
+ const reviews=output.children.find(n=>n.tag==='details');
+ const reviewPicker=reviews.children.find(n=>n.tag==='select');
+ const reviewButton=reviews.children.find(n=>n.tag==='button');
+ const savedFindings=reviews.children.find(n=>n.tag==='div');
+ const read=reviewButton.click();
+ assert.equal(requests[5].path,'/api/documents/job-check-review');
+ assert.equal(requests[5].body.attempt_id,firstAttempt);
+ requests[5].resolve({...report('second'),job_id:'job-b',attempt_id:firstAttempt,status:'complete'});
+ await read;
+ assert.equal(savedFindings.children[0].textContent,'Saved visual findings');
+ reviewPicker.value=secondAttempt;reviewPicker.change();
+ assert.equal(savedFindings.children.length,0);
+
+ const oldAction=output.children.find(n=>n.textContent==='Review PDF visually for this job');
+ const abandonedRead=reviewButton.click();
+ select.value='job-a';select.change();
+ oldAction.click();
+ requests[6].resolve({...report('second'),job_id:'job-b',attempt_id:secondAttempt,status:'complete'});
+ await abandonedRead;
+ assert.equal(output.children.length,0);
+ assert.equal(notifications.length,2);
  console.log('Document job checks preserve context and reject mismatched results.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
