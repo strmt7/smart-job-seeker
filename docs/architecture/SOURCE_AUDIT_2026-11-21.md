@@ -1586,6 +1586,14 @@ callback nodes across 925 first-party files. The route inventory includes
 browser calls.
 [Reviewed edit routes](../../apps/web_app/src/document_edit_routes.rs) · [Existing worker](../../apps/web_app/src/docx_edit_task.rs) · [Compiled fixture](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#capturing-the-source-for-reviewed-template-edits)
 
+At `ddda4a34`, collection obtains one writer reservation for the source
+digest, optional job binding and edited files. A failed second insert
+rolled back the first file, and a retry collected the original task.
+The ledger verifies 244 server addresses, 219 client method and path
+pairs and 304 explicit calls. The structural pass maps 281,644 physical
+lines and 12,992 function and callback nodes across 925 first-party files.
+[Document writer](../../crates/waypoint_store/src/lib.rs) · [Compiled collection](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-edited-files-with-the-current-template-and-job)
+
 ### Form inspection and field projection
 
 At `7d3da01c`, the DevTools inspector delegates schema projection once it

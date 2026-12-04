@@ -968,6 +968,29 @@ The matched receipt SHA-256 is
 `a8cfc20dc3cfea21ec7f2f12a15b914a8935a3eaf1659c5a83a0c4bac2332f7d`.
 [HTTP owner](../../apps/web_app/src/document_edit_routes.rs) · [SQLite read transactions](https://www.sqlite.org/lang_transaction.html#read_transactions_versus_write_transactions)
 
+### Publishing edited files with the current template and job
+
+At `ddda4a34`, the conversion worker finishes before collection reserves
+the SQLite writer. Inside that transaction, collection checks the original
+template and job binding, then commits the rendered files together.
+A database error leaves the same rendered task ready to retry. The
+application record follows a successful file commit.
+
+The compiled fixture forced the second file insert to fail. The first
+file rolled back and the original task saved both outputs on retry. While
+a separate connection held a writer reservation and updated the job,
+collection kept the rendered task pending. After the change committed,
+collection rejected the stale output and replayed the same refusal.
+The fixture saved no files for that stale task.
+
+The 20,003-document comparison again matched 17 validation and busy
+responses, two real edit receipts and the stale-context terminal response.
+Original templates and saved outputs reopened byte-for-byte. The installed
+tool paths were exercised twice on Linux with this executable. Both resumed
+and replayed the reviewed PDF and DOCX edit results. Eleven app listeners
+closed across these fixtures.
+[Edited file collection](../../apps/web_app/src/docx_edit_task.rs) · [SQLite writer reservation](https://www.sqlite.org/lang_transaction.html#deferred_immediate_and_exclusive_transactions)
+
 ### Reopening the application review queue · 3 December 2026
 
 With 120,000 fictional jobs, the previous queue displayed all four saved

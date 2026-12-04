@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "c63c3c3ef4c4345449fe4ad14b0261c4aa16fb8b",
+    "code_checkpoint": "ddda4a34f30074ebd2cd6bc19a5d2552b59ad0ca",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,15 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "c63c3c3ef4c4345449fe4ad14b0261c4aa16fb8b",
-    "linux_workspace": {"passed": 1564, "failed": 0, "ignored": 332, "sections": 43},
-    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 226, "source": "c63c3c3ef4c4345449fe4ad14b0261c4aa16fb8b"},
+    "rust_checkpoint": "ddda4a34f30074ebd2cd6bc19a5d2552b59ad0ca",
+    "linux_workspace": {"passed": 1565, "failed": 0, "ignored": 332, "sections": 43},
+    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 226, "source": "ddda4a34f30074ebd2cd6bc19a5d2552b59ad0ca"},
     "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "bb456844b718821642a0e0d7df884c8f9c8756fb"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "c63c3c3ef4c4345449fe4ad14b0261c4aa16fb8b", "passed": 358, "failed": 0,
+      "source": "ddda4a34f30074ebd2cd6bc19a5d2552b59ad0ca", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "ec31356dee938f25c1c22c52ca643203253b1195ee223a87b4f6d954f2c86959"
+      "executable_sha256": "5a34c19f0117dc9d010c6c156921e07fa1ea64f9cb401f1764581231d478a01a"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -570,6 +570,21 @@
         "source_sha256": "7ee4418c3b3c390eb59fbff23d3e53c9456d5b854991d47faf9269da5e63de70",
         "method_sha256": "659f4b477e8f436272df50cb7b6db085dda25c2c0852dff73ca706161bca9053"},
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#capturing-the-source-for-reviewed-template-edits"
+    },
+    "reviewed_template_edit_publication": {
+      "source": "ddda4a34f30074ebd2cd6bc19a5d2552b59ad0ca",
+      "matched_real_edits": 2, "matched_responses": 17, "second_write_rollback_verified": true,
+      "same_rendered_task_retried": true, "contended_task_retained": true,
+      "concurrent_job_update_rejected": true, "pair_listeners_closed": 6, "failure_fixture_listener_closed": true,
+      "linux_installed_template_paths_reverified": 2,
+      "executable_sha256": "5a34c19f0117dc9d010c6c156921e07fa1ea64f9cb401f1764581231d478a01a",
+      "layout_sha256": "d3e62aac964b22ae5472705ecf202007ae457c4adaf38abd5f7a2585f0814619",
+      "response_sha256": "a8cfc20dc3cfea21ec7f2f12a15b914a8935a3eaf1659c5a83a0c4bac2332f7d",
+      "source_structure": {"first_party_files": 925, "lines": 281644, "functions": 12992,
+        "server_addresses": 244, "explicit_browser_calls": 304,
+        "source_sha256": "842311f65f1b72ffb6e5239357d36e15365b4926a2c6c7290940db55d246c072",
+        "method_sha256": "9d01e14877bc6500e93f5da95e453863312130013169170e1a1c80eee70a730e"},
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-edited-files-with-the-current-template-and-job"
     },
     "duplicate_review_with_scoped_jobs": {
       "source": "662d10f97affc6bdbd16126874fe5b9f0cf86e8e", "jobs_in_fixture": 120000, "widths": [1280,412],
