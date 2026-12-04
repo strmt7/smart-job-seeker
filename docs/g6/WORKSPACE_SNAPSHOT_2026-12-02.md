@@ -3628,7 +3628,11 @@ fictional radio fixtures timed out before the form assertions ran.
 Both radio fixtures passed three isolated Chromium repeats each with the
 existing Linux test executable. The fixture and driver sources matched
 the previously qualified revision. This records six Linux replays of the
-two cases. The native Windows browser gate remains open for this revision.
+two cases. The original Windows build job passed 358 layout and zoom checks
+and restored 14 encrypted workspace files. It verified five PDFs, nine
+packet files, the exact 14,346,385-byte draft and the unchanged tracker.
+The separate Windows browser job entered its second attempt.
+[Windows build and recovery](https://github.com/strmt7/smart-job-seeker/actions/runs/47386883076/job/145229458115) · [Windows browser retry](https://github.com/strmt7/smart-job-seeker/actions/runs/47386883076/job/145250047232)
 
 | Evidence | SHA-256 |
 | --- | --- |

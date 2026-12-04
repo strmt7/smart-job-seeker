@@ -178,6 +178,37 @@ route options. The map locates remaining semantic review work.
 | Structural map | `5bf17efa1268e8be70b483823549b3fdadfe0e7ebd99bc39d82608cc6b2a8558` |
 | HTTP method ledger | `32ddfd006f6ec6540534f7bd7b3df99590039b278ed57822306d089d0ab64b1d` |
 
+### Native form geometry, readback and frame contracts
+
+4 December 2026 · `56852c78`
+
+The scoped read covered the complete field projection, label geometry,
+file readback owner and embedded readback expression. The frame review
+traced the native census, recorded inline binding and completeness
+certificate. That certificate requires stable frame identities and the
+exact map of owners and documents inspected. The browser readback checks
+the native form owner even when the file input sits outside that form in
+the DOM. It rechecks the selection after reading and hashing the files.
+[HTML form owner](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#association-of-controls-and-forms)
+
+The comment changes specify the field and owner inputs, the geometry and
+receipt outputs, and the states that require review. The parse comparison
+matched all three edited files after excluding comments. Chromium called
+both earlier and updated browser functions against the same fictional
+file input. Both returned the same label geometry. An empty selection
+with the matching owner was verified and one addressed to the other form
+returned unavailable. The browser closed. The paired receipt SHA-256 was
+`b3afd73742ac7c24f98d8e3881b357687a520c64c8c7c2b2d4776e4e3ce1889f`.
+[Contract checkpoint](https://github.com/strmt7/smart-job-seeker/commit/56852c78f022f3766de26ca1d15dca918169ff84) · [Function contract conventions](../agent-tools.md#function-contracts-and-documentation-ownership)
+
+| Source reviewed | Scope | SHA-256 |
+| --- | --- | --- |
+| [Field projection](../../crates/waypoint_browser/src/document_field.rs) | Whole file | `d32c6d7a395916fe5f0a236de86d66d223af3bba6655697873087f3e903f5ae8` |
+| [Label geometry](../../crates/waypoint_browser/src/field_label_context.js) | Whole file | `f43b91fb445a370c255ca5bfed4326b43b58930e1e004d1a67ff8f179e46a494` |
+| [File readback owner](../../crates/waypoint_browser/src/file_readback.rs) | Whole file | `699e69d9e0b4f63a810e5218cad33229a6320fa71903f0ef0566887b9d888cb3` |
+| [Browser file readback](../../crates/waypoint_browser/src/file_selection_readback.js) | Whole file | `9844e23c7bb12b6baa08d6b3507854b37583b8b03ab68f115b4f3159498130c1` |
+| [Frame identity](../../crates/waypoint_browser/src/frame_identity.rs) | Census, inline binding and completeness certificate | `1474e4d64c2fc57bfa6bf0511922f6b3fe1ca2550f0a5214df3fdf663f5a6512` |
+
 ### December 4 selected assessment batch review
 
 This pass followed selected IDs from the tab through shortlist context,

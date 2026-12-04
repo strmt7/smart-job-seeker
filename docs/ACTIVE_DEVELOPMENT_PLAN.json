@@ -11,7 +11,7 @@
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
     "code_checkpoint": "30e0694ba6e74b92c73be117c96e5346d9e13c88",
-    "contract_documentation_checkpoint": "fa1ac8db1fce62d972a497a026bfab1231215e32",
+    "contract_documentation_checkpoint": "56852c78f022f3766de26ca1d15dca918169ff84",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,6 +21,16 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "native_form_observation_contracts": {
+      "source": "56852c78f022f3766de26ca1d15dca918169ff84",
+      "baseline_source": "e48880dd29895f35f197d1636ecdfb60aa3ca962",
+      "whole_files_reviewed": 4,
+      "additional_source_scope": "frame census, recorded inline binding, and completeness certificate",
+      "changed_files_with_equal_non_comment_parse_trees": 3,
+      "matched_browser_geometry_results": 1, "matched_browser_file_owner_verdicts": 2,
+      "native_model_starts": 0,
+      "browser_receipt_sha256": "b3afd73742ac7c24f98d8e3881b357687a520c64c8c7c2b2d4776e4e3ce1889f"
+    },
     "board_discovery_dashboard_independence": {
       "source": "30e0694ba6e74b92c73be117c96e5346d9e13c88",
       "baseline_source": "f98d8eb6bc43fc296d6e113d642ff99372577250",
@@ -92,11 +102,17 @@
       "candidate_browser_sha256": "122b234d44f2724571c3908fa246b15505db445a2561c1ba7ba0be77cc3215f8",
       "compiled_layout_sha256": "2f2755b846c96208a2827b40c505e814ac0f966a0125d914a768022b81871a68",
       "windows_ci_run": 47386883076,
+      "windows_build": {"job": 145229458115, "conclusion": "success", "layout_cases": 358,
+        "executable_sha256": "054386ad9a25be94fd8d67a52a98b425cd084565a7abb79001e5217c9318cb17",
+        "layout_sha256": "66968eaf85d8260b0fe4612e763840e8fc4b44fa0b8c05ec97233b9970731380",
+        "encrypted_restore_files": 14, "restored_pdfs": 5, "verified_packet_files": 9,
+        "draft_bytes": 14346385, "tracker_unchanged": true},
       "windows_coverage_run": 47386883022,
       "windows_coverage": {"job": 145229507430, "workspace_tests": 1722, "workspace_ignored": 468,
         "artifact_id": 15869981685, "artifact_archive_bytes": 957549},
       "windows_browser_first_attempt": {"job": 145229457013, "passed": 143, "failed": 2,
         "filtered": 4, "failure": "Page.navigate timed out for two fictional radio fixtures"},
+      "windows_browser_retry_job": 145250047232,
       "linux_radio_fixture_replay": {"fixtures": 2, "repeats_per_fixture": 3, "passed": 6,
         "prebuilt_test_executable_sha256": "a850468d98573ce572aeb0ad13f39176a110e65556b32069d55f6180468184d6",
         "log_sha256": "109ca200f25618105fd9ab1f99109879c10527a2276757dc8b1a5dddcb6c589e"}
