@@ -21,6 +21,21 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "cpu_package_transfer_fixture_capacity": {
+      "source": "737ba5d4bf739d2d4c35db2498a91504e15602e2",
+      "baseline_source": "4dee17ad18b4dd46672a831df0e763b6211598ec",
+      "python_discovered": 215, "python_passed": 195, "python_skipped": 20,
+      "baseline_failures": 4, "baseline_errors": 4, "reserve_bytes": 2147483648,
+      "accepted_remaining_bytes_plus_reserve": true, "refused_one_byte_short": true,
+      "network_attempts_below_reserve": 0,
+      "baseline_tool_log_sha256": "930782cf03473eb4d128371e21cb9826219ab7ad789aae669b360939e41424d1",
+      "candidate_tool_log_sha256": "0a4dd98d71d7961e212b305537c381760727ed387161101a868442c40a50702d",
+      "frozen_preflight_inputs": 102, "native_scores": 0,
+      "frozen_preflight_sha256": "a36cf1dcee5a164a80e8d51d725df6b0afa4539b544457fdf76f09d891cf0264",
+      "source_structure": {"first_party_files": 937, "lines": 292301, "functions": 13663,
+        "server_addresses": 245, "explicit_browser_calls": 293, "indirect_sites": 37,
+        "inventory_sha256": "a81aef722a2bbca4fc0087e37ed257f890075c69596a90e95ddc96727a156f71", "http_methods_sha256": "19b286879de91d0a3c82fe2e1de79a7b6bf3401d7dcb1b1e851f4608c22ed1bc"}
+    },
     "form_inspection_owner_recheck": {
       "source": "4dee17ad18b4dd46672a831df0e763b6211598ec",
       "baseline_executable_source": "24e18342d8e81fbc3b5f7af9f36d8a693c18815e",
@@ -162,6 +177,14 @@
       "compiled_layout_cases": 358,
       "compiled_layout_sha256": "cf4004f46c23ec921a2f2840d36da922e0ff4cbd1c0977a94ae258e6b48d6be8",
       "navigation_browser_recheck_sha256": "0ff26848f8d4a5bb9cbb122e0455d336dfbe52a6e79fb09fa8c4235b2ff3ceef"
+    },
+    "form_navigation_queue_windows_checks": {
+      "source": "ed9f11d2ef64d370d16a88a1bfbc516e6fda0adc",
+      "browser": {"run_id": 47437733226, "job_id": 145407109782, "passed": 145,
+        "failed": 0, "filtered": 4, "artifact_id": 15896558228},
+      "coverage": {"run_id": 47437733217, "job_id": 145407109330, "workspace_tests": 1723,
+        "workspace_failed": 0, "workspace_ignored": 468,
+        "artifact_id": 15897536102, "artifact_archive_bytes": 958200}
     },
     "form_receipt_recovery_windows_checks": {
       "source": "6facbf9f7dd3bc5307f82bdd9139d5c5df41a094",

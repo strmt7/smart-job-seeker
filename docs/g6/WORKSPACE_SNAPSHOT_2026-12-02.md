@@ -4808,3 +4808,24 @@ browser trials.
 | CRLF-source tests | `6cb6b3fca0a40f6fbcaf282717dbf12fc2de313e9cef09134cf6be9b25f28948` |
 | Compiled layout matrix | `32a3a58c34e75f831bf537991885fa8f51e14b75fda43b9160406b999528bf7d` |
 | Same executable, close recovery | `07188f1a65d1671fde2eee50339b5376c216507a6aa21f25e8216765a7464c23` |
+
+## Testing the package reserve with fictional files
+
+4 December 2026 · CPU tools
+
+The Linux checkout's available disk space was below the worker's
+2 GiB reserve. Four package transfer fixture assertions failed and four
+tests raised reserve errors before reaching the behavior under test.
+The updated fixtures supply the exact capacity required for the two
+fictional files and the reserve. The low-capacity case supplies one byte
+less and verifies that the worker makes zero network requests. Transfer,
+resume, copy, and digest assertions run on the same checkout. The full
+Python 3.13 suite passed 195 tests with 20 skipped. A separate intake
+preflight reverified all 102 frozen cases and produced zero native scores.
+[Package transfer fixture](../../tools/tests/test_native_model_download.py) · [Test checkpoint](https://github.com/strmt7/smart-job-seeker/commit/737ba5d4bf739d2d4c35db2498a91504e15602e2)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Earlier tools suite | `930782cf03473eb4d128371e21cb9826219ab7ad789aae669b360939e41424d1` |
+| Updated tools suite | `0a4dd98d71d7961e212b305537c381760727ed387161101a868442c40a50702d` |
+| Intake preflight | `a36cf1dcee5a164a80e8d51d725df6b0afa4539b544457fdf76f09d891cf0264` |

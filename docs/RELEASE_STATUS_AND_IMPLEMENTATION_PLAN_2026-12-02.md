@@ -40,7 +40,7 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `4dee17ad` covers 292,296 physical lines across
+The December source map for `737ba5d4` covers 292,301 physical lines across
 937 first-party source, test and configuration files. It maps 13,663
 function and callback spans. The route inventory includes 245 server
 addresses and 293 explicit browser calls. Eight inspection and navigation
@@ -54,6 +54,13 @@ installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+
+At `737ba5d4`, the fictional package transfer fixtures control the
+free-space measurement. The full Python suite passed 195 tests with
+20 skipped on the same low-space checkout where eight fixture cases
+had stopped at the reserve. The worker accepted the exact required
+capacity and refused one byte less before any network request.
+[Package fixture qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#testing-the-package-reserve-with-fictional-files)
 
 At `4dee17ad`, a failed startup inspection rechecks the form owner
 before releasing the queue. The compiled app kept the next queued role
@@ -281,6 +288,11 @@ at `79eab0c2` passed all 145 selected cases. Coverage at that same
 checkpoint passed 1,723 Rust tests with 468 ignored. All five CI
 jobs passed, including the optimized build and encrypted restore.
 [Section-label fixture evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-the-static-section-label-fixture-locally) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772900) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772876)
+
+At `ed9f11d2`, Windows passed 145 selected browser tests and 1,723
+coverage tests with 468 ignored. The optimized build and restore job
+was still running when the results were recorded.
+[Hosted browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47437733226/job/145407109782) · [Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47437733217)
 
 All five CI jobs passed at `6facbf9f`. Windows passed 145 selected
 browser tests and 1,723 coverage tests with 468 ignored. The optimized
