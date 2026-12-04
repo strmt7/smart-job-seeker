@@ -20,6 +20,85 @@ assert.match(context.documentPreparationStatus(zip),/unavailable/);
 assert.doesNotMatch(context.documentPreparationStatus(pdf),/ready/i);
 console.log('Document library filtering and format checks passed.');
 
+function pagedLibrary() {
+  const source = lines.join('\n');
+  const lookup = new Map();
+  const document = {
+    activeElement: null,
+    querySelector(selector) {
+      if (!lookup.has(selector)) lookup.set(selector, {
+        value: '', textContent: '', children: [],
+        replaceChildren(fragment) { this.children = fragment.children; },
+        append(child) { this.children.push(child); },
+        focus() { document.activeElement = this; },
+        addEventListener(event, handler) { this[event] = handler; },
+      });
+      return lookup.get(selector);
+    },
+    createDocumentFragment: () => ({children: [], append(child) { this.children.push(child); }}),
+  };
+  const element = (type, message) => ({type, message});
+  const docs = Array.from({length: 112}, (_, index) => ({
+    id: String(index), name: `${index < 106 ? 'matching' : 'other'}-${index}.${index % 2 ? 'docx' : 'pdf'}`,
+  }));
+  const state = {documents: docs};
+  const rows = document.querySelector('#documents');
+  const query = document.querySelector('#document-filter');
+  const format = document.querySelector('#document-format-filter');
+  const navigation = document.querySelector('#document-pagination');
+  const previous = document.querySelector('#document-page-previous');
+  const next = document.querySelector('#document-page-next');
+  const status = document.querySelector('#document-page-status');
+  const view = {document, state, element, currentDocumentTemplates: () => ({cv_template_id: '111'}), documentRow: doc => doc.id};
+  vm.createContext(view);
+  const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
+  vm.runInContext(section('const DOCUMENTS_PER_PAGE', 'let documentLibrarySequence'), view);
+  vm.runInContext(lines.find(line => line.startsWith('function documentMatchesFilter(')), view);
+  vm.runInContext(section('function renderDocuments()', 'function documentRow('), view);
+  vm.runInContext(section("document.querySelector('#document-filter').addEventListener", '/** Selects selectable jobs'), view);
+  const expectRows = expected => assert.deepEqual(Array.from(rows.children), expected.map(doc => doc.id));
+
+  view.renderDocuments();
+  expectRows(docs.slice(0, 50));
+  assert.equal(status.textContent, 'Page 1 of 3');
+  assert.equal(previous.disabled, true);
+  assert.equal(navigation.hidden, false);
+  next.focus();
+  next.click();
+  expectRows(docs.slice(50, 100));
+  assert.equal(document.activeElement, next);
+  next.click();
+  expectRows(docs.slice(100));
+  assert.equal(document.activeElement, previous);
+  assert.equal(next.disabled, true);
+
+  query.value = ' matching ';
+  query.input();
+  expectRows(docs.slice(0, 50));
+  format.value = 'pdf';
+  format.change();
+  const pdfs = docs.slice(0, 106).filter(doc => doc.name.endsWith('.pdf'));
+  expectRows(pdfs.slice(0, 50));
+  assert.equal(document.querySelector('#document-count').textContent, 'Your documents (53 of 112)');
+  next.focus();
+  next.click();
+  expectRows(pdfs.slice(50));
+  state.documents = docs.slice(0, 6);
+  view.renderDocuments();
+  expectRows(pdfs.slice(0, 3));
+  assert.equal(navigation.hidden, true);
+  assert.equal(document.activeElement, query);
+  query.value = 'missing';
+  query.input();
+  assert.equal(rows.children[0].message, 'No documents match these filters.');
+  state.documents = docs;
+  query.value = '';
+  format.value = 'templates';
+  format.change();
+  expectRows(docs.slice(-1));
+}
+pagedLibrary();
+
 async function scopedLibraryRefresh() {
   const source = lines.join('\n');
   const start = source.indexOf('async function refreshDocumentLibrary()');

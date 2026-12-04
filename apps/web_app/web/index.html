@@ -34,7 +34,27 @@
 <p id="document-upload-status" role="status"></p>
 <p id="document-library-empty" class="document-empty" hidden>No documents saved yet.</p>
 <button id="resume-conversion" type="button" hidden>Resume pending PDF conversion</button>
-<div class="document-layout" hidden><div class="document-library"><h3 id="document-count" role="status" aria-atomic="true">Your documents</h3><div class="document-library-filters"><label>Find a document<input id="document-filter" type="search" placeholder="Filename"></label><label>Show<select id="document-format-filter"><option value="all">All documents</option><option value="pdf">PDF files</option><option value="convertible">Convertible to PDF</option><option value="templates">Selected templates</option></select></label></div><div id="documents"></div></div><div class="document-preview-pane"><h3>Preview and text review</h3><div class="preview-empty"><strong>No preview open</strong><p>Choose Review text or Preview PDF on a saved document.</p></div><div id="document-job-check" aria-live="polite"></div>
+<div class="document-layout" hidden>
+<div class="document-library">
+<h3 id="document-count" role="status" aria-atomic="true">Your documents</h3>
+<div class="document-library-filters">
+  <label>Find a document<input id="document-filter" type="search" placeholder="Filename"></label>
+  <label><span id="document-format-label">Show</span>
+    <select id="document-format-filter" aria-labelledby="document-format-label">
+      <option value="all">All documents</option>
+      <option value="pdf">PDF files</option>
+      <option value="convertible">Convertible to PDF</option>
+      <option value="templates">Selected templates</option>
+    </select>
+  </label>
+</div>
+<nav id="document-pagination" class="multi-paging document-pagination" aria-label="Document pages" hidden>
+  <button type="button" id="document-page-previous" aria-controls="documents">Previous page</button>
+  <span id="document-page-status" role="status"></span>
+  <button type="button" id="document-page-next" aria-controls="documents">Next page</button>
+</nav>
+<div id="documents"></div>
+</div><div class="document-preview-pane"><h3>Preview and text review</h3><div class="preview-empty"><strong>No preview open</strong><p>Choose Review text or Preview PDF on a saved document.</p></div><div id="document-job-check" aria-live="polite"></div>
 <div id="document-review-task"></div>
 <div class="document-review-panes"><div id="pdf-preview" aria-live="polite"></div><div id="document-preview" aria-live="polite"></div></div>
 <details class="workspace-disclosure document-reading-options">

@@ -195,6 +195,7 @@ dialog { border-radius: 12px; border-color: var(--line); }
 .document-library-filters { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; margin: 14px 0 20px; padding: 0 16px; }
 .document-library-filters label { min-width: 0; }
 .document-library-filters input,.document-library-filters select { min-width: 0; }
+.document-pagination { align-items: center; margin: 0 16px 12px; }
 .document-reading-options { margin: 12px 14px; }
 .document-text-mode { display: block; }
 .document-text-mode .footnote { display: block; padding: 6px 0 0; font-weight: 400; }

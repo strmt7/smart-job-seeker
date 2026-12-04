@@ -3320,6 +3320,8 @@ async function followDocumentRead(readStatus) {
   }
 }
 let pdfPreviewBusy=false,documentReviewGeneration=0;
+const DOCUMENTS_PER_PAGE = 50;
+let documentPage = 0;
 let documentLibraryInitialized = false;
 let documentLibrarySequence = 0, documentLibraryTemplates = null;
 let documentExtractionIssued = 0;
@@ -3874,8 +3876,11 @@ function currentDocumentTemplates() {
   return documentLibraryTemplates && documentLibrarySequence > profileSummarySequence
     ? documentLibraryTemplates : state.profile;
 }
+
+/** Renders the current page from the complete filtered library in saved order. */
 function renderDocuments() {
   const docs = document.querySelector('#documents');
+  const filter = document.querySelector('#document-filter');
   const empty = state.documents.length === 0;
   document.querySelector('.document-layout').hidden = empty;
   document.querySelector('#document-library-empty').hidden = !empty;
@@ -3883,17 +3888,34 @@ function renderDocuments() {
     document.querySelector('#document-intake').open = empty;
     documentLibraryInitialized = true;
   }
-  const query = document.querySelector('#document-filter').value;
   const format = document.querySelector('#document-format-filter').value;
   const templates = currentDocumentTemplates();
-  const visible = state.documents.filter(doc => documentMatchesFilter(doc, query, format, templates));
+  const matches = state.documents.filter(doc => documentMatchesFilter(doc, filter.value, format, templates));
+  const pages = Math.max(1, Math.ceil(matches.length / DOCUMENTS_PER_PAGE));
+  documentPage = Math.min(documentPage, pages - 1);
+  const start = documentPage * DOCUMENTS_PER_PAGE;
   const count = document.querySelector('#document-count');
-  const label = `Your documents (${visible.length} of ${state.documents.length})`;
+  const label = `Your documents (${matches.length} of ${state.documents.length})`;
   if (count.textContent !== label) count.textContent = label;
   const rows = document.createDocumentFragment();
-  for (const doc of visible) rows.append(documentRow(doc, templates));
+  for (const doc of matches.slice(start, start + DOCUMENTS_PER_PAGE)) rows.append(documentRow(doc, templates));
   docs.replaceChildren(rows);
-  if (!empty && !visible.length) docs.append(element('p', 'No documents match these filters.', 'document-empty'));
+  if (!empty && !matches.length) docs.append(element('p', 'No documents match these filters.', 'document-empty'));
+
+  const navigation = document.querySelector('#document-pagination');
+  const previous = document.querySelector('#document-page-previous');
+  const next = document.querySelector('#document-page-next');
+  const pageStatus = document.querySelector('#document-page-status');
+  const focus = document.activeElement;
+  previous.disabled = documentPage === 0;
+  next.disabled = documentPage === pages - 1;
+  navigation.hidden = pages === 1;
+  const pageLabel = `Page ${documentPage + 1} of ${pages}`;
+  if (pageStatus.textContent !== pageLabel) pageStatus.textContent = pageLabel;
+  if (focus === previous || focus === next) {
+    if (navigation.hidden) filter.focus();
+    else if (focus.disabled) (focus === next ? previous : next).focus();
+  }
 }
 
 function documentRow(doc, templates) {
@@ -4105,8 +4127,19 @@ async function refreshDocumentLibrary() {
   renderProfileTemplates(document.querySelector('#profile-form'));
   renderDocuments();
 }
-document.querySelector('#document-filter').addEventListener('input',renderDocuments);
-document.querySelector('#document-format-filter').addEventListener('change',renderDocuments);
+document.querySelector('#document-filter').addEventListener('input', () => changeDocumentPage(0));
+document.querySelector('#document-format-filter').addEventListener('change', () => changeDocumentPage(0));
+document.querySelector('#document-page-previous').addEventListener('click', () => changeDocumentPage(documentPage - 1));
+document.querySelector('#document-page-next').addEventListener('click', () => changeDocumentPage(documentPage + 1));
+
+/**
+ * Applies a document page request after navigation or a filter change.
+ * @param {number} page Zero-based page index. Rendering clamps it to the current matches.
+ */
+function changeDocumentPage(page) {
+  documentPage = Math.max(0, page);
+  renderDocuments();
+}
 
 /** Selects selectable jobs on the visible page up to the shared limit and saves the result. */
 function selectVisibleJobs() {
