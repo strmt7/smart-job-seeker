@@ -16,7 +16,7 @@ from form_corpus import (MAX_CANDIDATE_BYTES, SHA, archived_transition_binds, bi
 from json_input import decode_json
 from qualify_model_preferences import CATALOGUE, stage_reviewed_model
 from qualify_private_rehearsal import source_snapshot
-from qualify_rehearsal import (QualificationInterrupted, available_physical_bytes,
+from qualify_rehearsal import (INTERRUPTION_REASONS, QualificationInterrupted, available_physical_bytes,
                                digest, fictional_pdf, run)
 
 REPO = Path(__file__).resolve().parent.parent
@@ -28,6 +28,7 @@ ORIGINAL_CANDIDATE_NAME = "frozen-original-candidate.private.json"
 PARTITIONS = ("development", "held_out")
 RECEIPT_NAME = "qualification.private.json"
 PANEL_RUN_NAME = "panel-run.private.json"
+PANEL_RECEIPT_BYTES = 32 * 1024**2
 PREPARATION_MANIFEST = 'preparation-manifest.json'
 PREPARATION_MANIFEST_BYTES = 512 * 1024
 PREPARATION_MAX_FILES = 2_000
@@ -41,6 +42,19 @@ def private_file(path, root=None):
     if not resolved.is_relative_to(root if root is not None else REPO / "target") or not resolved.is_file():
         raise ValueError("Qualification inputs must be files under the private root")
     return resolved
+
+
+def private_object(path: Path, root: Path, limit: int = PANEL_RECEIPT_BYTES) -> tuple[Path, dict, str]:
+    """Return a bounded private JSON object's path, decoded data and digest."""
+    path = private_file(path, root)
+    with path.open("rb") as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError("Qualification metadata exceeds its size budget")
+    value = json.loads(raw)
+    if not isinstance(value, dict):
+        raise ValueError("Qualification metadata must be an object")
+    return path, value, hashlib.sha256(raw).hexdigest()
 
 
 def stage_candidate_pdfs(root, documents, directory):
@@ -607,6 +621,23 @@ def selected_panel_cases(cases, partition, after_case, max_cases):
     return selected[:max_cases]
 
 
+def panel_segment_selection(directory, root, cases, partition, corpus_digest):
+    """Return a private segment and its verified ordered case selection."""
+    if directory.is_symlink() or directory.is_junction():
+        raise ValueError("Use an ordinary panel receipt directory")
+    directory = directory.resolve(strict=True)
+    if not directory.is_relative_to(root) or not directory.is_dir():
+        raise ValueError("Keep panel receipts under the private root")
+    _, manifest, _ = private_object(directory / PANEL_RUN_NAME, root, 64 * 1024)
+    if (manifest.keys() != {"partition", "corpus_sha256", "after_case", "max_cases", "cases"}
+            or manifest["partition"] != partition or manifest["corpus_sha256"] != corpus_digest):
+        raise ValueError("Panel directory belongs to a different corpus or partition")
+    planned = selected_panel_cases(cases, partition, manifest["after_case"], manifest["max_cases"])
+    if manifest["cases"] != planned:
+        raise ValueError("Panel directory case order differs from frozen selection")
+    return directory, planned
+
+
 def preparation_source_state() -> tuple[dict[str, str], dict[str, str]]:
     """Return the build inputs and qualification tools used by a preparation case."""
     sources = source_snapshot(REPO)
@@ -617,6 +648,11 @@ def preparation_source_state() -> tuple[dict[str, str], dict[str, str]]:
     return sources, qualifier
 
 
+def preparation_source_digest(sources: dict[str, str]) -> str:
+    """Return the digest written into qualification case receipts."""
+    return hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest()
+
+
 @dataclass
 class PanelExecution:
     """Bind the segment's cases to one source state and pair of executables."""
@@ -625,11 +661,69 @@ class PanelExecution:
     binaries: tuple[str, str] | None = None
 
 
+def resume_after_receipt(path, cases, partition, corpus_digest, source_state):
+    """Bind the next segment to the last allocated case's finalized receipt.
+
+    Args:
+        path: Previous qualification receipt under the private target directory.
+        cases: Cases from the independently frozen corpus.
+        partition: Partition selected for the continuation.
+        corpus_digest: Digest of the frozen corpus.
+        source_state: Current build inputs and qualification tools.
+
+    Returns:
+        The previous case ID and source and binary identity for the continuation.
+
+    Raises:
+        ValueError: The receipt, segment, build identity or teardown is unsuitable.
+    """
+    root = (REPO / "target").resolve(strict=True)
+    if path.name != RECEIPT_NAME:
+        raise ValueError("Resume requires a finalized qualification receipt")
+    path, receipt, _ = private_object(path, root)
+    original = receipt.get("original_case")
+    case_id = original.get("id") if isinstance(original, dict) else None
+    directory, planned = panel_segment_selection(path.parent.parent, root, cases, partition, corpus_digest)
+    if (case_id not in planned or path.parent != panel_case_folder(directory, case_id)
+            or original != compiled_binding(cases[case_id], corpus_digest)):
+        raise ValueError("Resume receipt does not match its frozen case directory")
+    folders = [panel_case_folder(directory, item) for item in planned]
+    allocated = [folder for folder in folders if folder.exists() or folder.is_symlink() or folder.is_junction()]
+    if allocated != folders[:planned.index(case_id) + 1]:
+        raise ValueError("Resume requires the receipt for the last allocated case in order")
+    steps = receipt.get("steps")
+    if (not isinstance(steps, list) or not steps or len(steps) > 3
+            or any(not isinstance(step, dict) for step in steps)
+            or [step.get("name") for step in steps] != ["seed", "build", "ui"][:len(steps)]
+            or any("interruption" in step or not exact_count(step.get("exit_code"), 0)
+                   for step in steps[:-1])):
+        raise ValueError("Resume receipt lacks a recorded worker teardown")
+    last = steps[-1]
+    interruption = last.get("interruption")
+    if "interruption" in last:
+        reason = interruption.get("reason") if isinstance(interruption, dict) else None
+        if (not isinstance(reason, str) or reason not in INTERRUPTION_REASONS
+                or interruption.get("owned_tree_drained") is not True):
+            raise ValueError("Resume receipt lacks a confirmed worker teardown")
+    else:
+        if last["name"] != "ui" or type(last.get("exit_code")) is not int:
+            raise ValueError("Resume receipt lacks a recorded UI stage and worker teardown")
+        if last["exit_code"] == 0 and case_id != planned[-1]:
+            raise ValueError("Resume requires evidence that the earlier panel segment stopped")
+    if (receipt.get("source_sha256") != preparation_source_digest(source_state[0])
+            or receipt.get("sources") != source_state[1]):
+        raise ValueError("Resume receipt used different build inputs or qualification tools")
+    binaries = (receipt.get("app_sha256"), receipt.get("browser_sha256"))
+    if any(not isinstance(value, str) or not SHA.fullmatch(value) for value in binaries):
+        raise ValueError("Resume receipt lacks app or browser identity")
+    return case_id, PanelExecution(source_state, binaries)
+
+
 def run_panel(args, package, node, playwright, model_directory):
     """Run a bounded case selection and retain each independent attempt.
 
     Args:
-        args: Frozen corpus, partition and optional segment bounds.
+        args: Frozen corpus, partition, optional segment bounds and resume receipt.
         package: Extracted verified Windows runtime package.
         node: Node executable for the UI stage.
         playwright: Local Playwright module.
@@ -643,16 +737,20 @@ def run_panel(args, package, node, playwright, model_directory):
             identity changed.
     """
     root, corpus, cases, corpus_digest = frozen_panel_inputs(args.run_panel, args.corpus)
-    selected = selected_panel_cases(cases, args.partition, args.after_case, args.max_cases)
+    after_case = args.after_case
+    execution = None
+    if getattr(args, "after_receipt", None) is not None:
+        after_case, execution = resume_after_receipt(args.after_receipt, cases, args.partition,
+                                                      corpus_digest, preparation_source_state())
+    selected = selected_panel_cases(cases, args.partition, after_case, args.max_cases)
     verify_panel_inputs(root, corpus, cases, corpus_digest)
     output = Path(tempfile.mkdtemp(prefix="preparation-panel-", dir=REPO / "target"))
     with (output / PANEL_RUN_NAME).open("x", encoding="utf-8") as file:
         json.dump({"partition": args.partition, "corpus_sha256": corpus_digest,
-                   "after_case": args.after_case, "max_cases": args.max_cases, "cases": selected}, file)
+                   "after_case": after_case, "max_cases": args.max_cases, "cases": selected}, file)
     print(f"Preparation panel qualification: {output}", flush=True)
     model_revision = json.loads(CATALOGUE.read_bytes())["revision"]
     unqualified = 0
-    execution = None
     for index, case_id in enumerate(selected, 1):
         source_state = preparation_source_state()
         if execution is None:
@@ -698,11 +796,15 @@ def main():
                         help="verify every frozen case under this restored root and print one CPU receipt")
     parser.add_argument("--run-panel", type=Path, help="run a frozen partition sequentially from this restored root")
     parser.add_argument("--partition", choices=PARTITIONS, help="partition for --run-panel")
-    parser.add_argument("--after-case", help="start a new panel segment after this case ID in sorted order")
+    resume = parser.add_mutually_exclusive_group()
+    resume.add_argument("--after-case", help="start a new panel segment after this case ID in sorted order")
+    resume.add_argument("--after-receipt", type=Path,
+                        help="resume after the latest case while verifying its build and worker teardown")
     parser.add_argument("--max-cases", type=int, help="limit the number of cases in this panel segment")
     args = parser.parse_args()
-    if (args.partition or args.after_case is not None or args.max_cases is not None) and args.run_panel is None:
-        parser.error("--partition, --after-case and --max-cases require --run-panel")
+    if (args.partition or args.after_case is not None or args.after_receipt is not None
+            or args.max_cases is not None) and args.run_panel is None:
+        parser.error("--partition, --after-case, --after-receipt and --max-cases require --run-panel")
     if args.preflight_panel is not None:
         if not args.corpus or any((args.fixture, args.case_id, args.source_directory, args.candidate_snapshot,
                                   args.candidate_documents, args.preflight_only, args.run_panel, args.package, args.node,
@@ -781,7 +883,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         scenario = "interrupt" if args.interrupt else "complete" if model_directory else "stop"
     receipt = {"receipt_version": 4 if args.fixture else 2, "complete": False, "scenario": scenario,
                "sources": qualifier, "steps": [],
-               "source_sha256": hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest()}
+               "source_sha256": preparation_source_digest(sources)}
     if expected_binding is not None:
         receipt["original_case"] = expected_binding
     try:
@@ -856,6 +958,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
                     if execution.binaries is not None and execution.binaries != binaries:
                         raise RuntimeError("Qualification app or browser changed between panel cases")
                     execution.binaries = binaries
+                receipt.update(app_sha256=app_sha, browser_sha256=browser_sha)
             if name == "seed" and args.fixture:
                 rebound, source_attempt = bind_seeded_case(root, frozen, corpus, original)
                 receipt["seeded_case"] = compiled_binding(rebound["case"], rebound["corpus_sha256"])
@@ -863,8 +966,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
             raise RuntimeError("Qualification sources changed during execution")
         if digest(app) != app_sha or digest(browser) != browser_sha:
             raise RuntimeError("Qualification app or browser changed during execution")
-        receipt.update(app_sha256=app_sha, browser_sha256=browser_sha,
-                       ui_sha256=digest(root / "recovery.private.json"))
+        receipt["ui_sha256"] = digest(root / "recovery.private.json")
         if scenario not in {"stop", "interrupt"}:
             terminal = root / "terminal.private.json"
             receipt["terminal_sha256"] = digest(terminal)

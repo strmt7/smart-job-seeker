@@ -10,14 +10,14 @@ import runpy
 
 from form_corpus import (MAX_BYTES, MAX_CANDIDATE_BYTES, SHA, bind_case, evaluate_saved_preview, exact_count,
                          model_evidence, read_corpus, validate_corpus)
-from qualify_preparation_ui import (ORIGINAL_CANDIDATE_NAME, PANEL_RUN_NAME, PARTITIONS, PROFILE,
+from qualify_preparation_ui import (ORIGINAL_CANDIDATE_NAME, PANEL_RECEIPT_BYTES as RECEIPT_BYTES,
+                                    PANEL_RUN_NAME, PARTITIONS, PROFILE,
                                     RECEIPT_NAME, archive_record, compiled_binding, grade_frozen_case,
-                                    panel_case_folder, preparation_archive_issue, private_file,
-                                    selected_panel_cases, verify_seeded_candidate)
+                                    panel_case_folder, panel_segment_selection, preparation_archive_issue,
+                                    private_file, private_object, verify_seeded_candidate)
 from qualify_rehearsal import INTERRUPTION_REASONS
 
 REPO = Path(__file__).resolve().parents[1]
-RECEIPT_BYTES = 32 * 1024**2
 # Held-out composition from the stable release execution plan.
 RELEASE_INTAKE_MINIMA = {'eligible': 60, 'manual': 24, 'families': 10, 'per_family': 4, 'locales': 2}
 MISSING_RECEIPT_OUTCOMES = {'missing_receipt', 'collection_without_receipt'}
@@ -34,18 +34,6 @@ UNPAIRED_OUTCOMES = {
     (False, True): 'candidate_only_scored',
     (False, False): 'neither_scored',
 }
-
-
-def private_object(path, root, limit=RECEIPT_BYTES):
-    path = private_file(path, root)
-    with path.open('rb') as stream:
-        raw = stream.read(limit + 1)
-    if len(raw) > limit:
-        raise ValueError('Qualification metadata exceeds its size budget')
-    value = json.loads(raw)
-    if not isinstance(value, dict):
-        raise ValueError('Qualification metadata must be an object')
-    return path, value, hashlib.sha256(raw).hexdigest()
 
 
 def native_evidence_digest(value):
@@ -448,18 +436,7 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
 
 def panel_segment_evidence(directory, root, cases, partition, corpus_digest):
     """Return receipt paths and allocated folders without receipts for the frozen selection."""
-    if directory.is_symlink() or directory.is_junction():
-        raise ValueError('Use an ordinary panel receipt directory')
-    directory = directory.resolve(strict=True)
-    if not directory.is_relative_to(root) or not directory.is_dir():
-        raise ValueError('Keep panel receipts under the private root')
-    _, manifest, _ = private_object(directory / PANEL_RUN_NAME, root, 64 * 1024)
-    if (manifest.keys() != {'partition', 'corpus_sha256', 'after_case', 'max_cases', 'cases'}
-            or manifest['partition'] != partition or manifest['corpus_sha256'] != corpus_digest):
-        raise ValueError('Panel directory belongs to a different corpus or partition')
-    planned = selected_panel_cases(cases, partition, manifest['after_case'], manifest['max_cases'])
-    if manifest['cases'] != planned:
-        raise ValueError('Panel directory case order differs from frozen selection')
+    directory, planned = panel_segment_selection(directory, root, cases, partition, corpus_digest)
     receipts = {}
     unfinished = {}
     for case_id in planned:

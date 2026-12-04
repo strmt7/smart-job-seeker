@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import redirect_stderr, redirect_stdout
+import hashlib
 from io import StringIO
 import json
 from pathlib import Path
@@ -53,6 +54,89 @@ class PreparationPanelTests(unittest.TestCase):
             result = preparation.run_panel(self.args, *self.flags)
             preflight.assert_called_once_with(*inputs)
             return result
+
+    def previous_receipt(self, *, interruption=None):
+        segment = self.root / "previous"
+        segment.mkdir()
+        manifest = {"partition": "held_out", "corpus_sha256": self.digest, "after_case": None,
+                    "max_cases": 2, "cases": ["first", "second"]}
+        (segment / preparation.PANEL_RUN_NAME).write_text(json.dumps(manifest), encoding="utf-8")
+        folder = preparation.panel_case_folder(segment, "first")
+        folder.mkdir()
+        steps = [{"name": name, "exit_code": 0} for name in ("seed", "build", "ui")]
+        if interruption is not None:
+            steps[-1]["interruption"] = interruption
+        receipt = {"original_case": preparation.compiled_binding(self.cases["first"], self.digest),
+                   "source_sha256": hashlib.sha256(b"{}").hexdigest(), "sources": {},
+                   "app_sha256": "a" * 64, "browser_sha256": "b" * 64,
+                   "complete": interruption is None, "steps": steps}
+        preparation.publish_case_receipt(folder, receipt)
+        return folder / preparation.RECEIPT_NAME
+
+    def test_receipt_resume_starts_after_its_bound_case_and_keeps_executables(self):
+        self.args.after_receipt = self.previous_receipt(
+            interruption={"reason": "operator_interrupt", "owned_tree_drained": True})
+        self.args.max_cases = 1
+        launched = []
+
+        def case(folder, args, *_flags, execution, **_binding):
+            launched.append((args.case_id, execution.binaries))
+            return True
+
+        self.assertTrue(self.run_segment(case))
+        self.assertEqual(launched, [("second", ("a" * 64, "b" * 64))])
+        [directory] = self.root.glob("preparation-panel-*")
+        manifest = json.loads((directory / preparation.PANEL_RUN_NAME).read_bytes())
+        self.assertEqual((manifest["after_case"], manifest["cases"]), ("first", ["second"]))
+
+    def test_receipt_resume_rejects_changed_sources_or_an_unconfirmed_stop(self):
+        self.args.after_receipt = self.previous_receipt(
+            interruption={"reason": "operator_interrupt", "owned_tree_drained": False})
+
+        def unexpected(*_args, **_kwargs):
+            self.fail("An incompatible resume must stop before launching a case")
+
+        with self.assertRaisesRegex(ValueError, "teardown"):
+            self.run_segment(unexpected)
+        receipt = json.loads(self.args.after_receipt.read_bytes())
+        receipt["steps"][-1]["interruption"]["owned_tree_drained"] = True
+        receipt["source_sha256"] = "0" * 64
+        self.args.after_receipt.write_text(json.dumps(receipt), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "different build inputs"):
+            self.run_segment(unexpected)
+        self.assertFalse(list(self.root.glob("preparation-panel-*")))
+
+    def test_receipt_resume_rejects_a_case_with_a_later_allocation(self):
+        self.args.after_receipt = self.previous_receipt()
+        segment = self.args.after_receipt.parent.parent
+        preparation.panel_case_folder(segment, "second").mkdir()
+
+        def unexpected(*_args, **_kwargs):
+            self.fail("A receipt before the last allocated case must not resume")
+
+        with self.assertRaisesRegex(ValueError, "last allocated"):
+            self.run_segment(unexpected)
+        self.assertFalse(list(self.root.glob("preparation-panel-*")))
+
+    def test_receipt_resume_checks_the_previous_segment_finished(self):
+        self.args.after_receipt = self.previous_receipt()
+        self.args.max_cases = 1
+        launched = []
+
+        def case(folder, args, *_flags, **_binding):
+            launched.append(args.case_id)
+            return True
+
+        with self.assertRaisesRegex(ValueError, "earlier panel segment stopped"):
+            self.run_segment(case)
+        self.assertEqual(launched, [])
+        segment = self.args.after_receipt.parent.parent
+        manifest_path = segment / preparation.PANEL_RUN_NAME
+        manifest = json.loads(manifest_path.read_bytes())
+        manifest.update(max_cases=1, cases=["first"])
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        self.assertTrue(self.run_segment(case))
+        self.assertEqual(launched, ["second"])
 
     def test_scored_failure_continues_and_segment_can_resume_after_last_case(self):
         launched = []
@@ -173,6 +257,30 @@ class PreparationPanelTests(unittest.TestCase):
             self.assertTrue(receipt["complete"])
             self.assertEqual((receipt["app_sha256"], receipt["browser_sha256"]), expected)
 
+    def test_ui_interruption_receipt_retains_the_bound_executables(self):
+        work = self.root / "interrupted-ui"
+        work.mkdir()
+        args = argparse.Namespace(fixture=None, interrupt=False)
+        state = ({"tracked": "same"}, {})
+        execution = preparation.PanelExecution(state)
+        expected = ("a" * 64, "b" * 64)
+        finished = {"exit_code": 0, "seconds": 0.0}
+        stop = preparation.QualificationInterrupted("operator_interrupt", "Fictional operator interrupted")
+        stop.result = {"exit_code": 1, "seconds": 0.0,
+                       "interruption": {"reason": "operator_interrupt", "owned_tree_drained": True}}
+        with (patch.object(preparation, "preparation_source_state", return_value=state),
+              patch.object(preparation, "digest", side_effect=expected),
+              patch.object(preparation, "prepare_runtime", return_value=work / "browser"),
+              patch.object(preparation, "run", side_effect=[finished, finished, stop]),
+              redirect_stdout(StringIO())):
+            with self.assertRaises(preparation.QualificationInterrupted):
+                preparation.run_case(work, args, *self.flags[:3], None, execution=execution)
+        receipt = json.loads((work / preparation.RECEIPT_NAME).read_bytes())
+        self.assertFalse(receipt["complete"])
+        self.assertEqual((receipt["app_sha256"], receipt["browser_sha256"]), expected)
+        self.assertEqual(receipt["steps"][-1]["interruption"], stop.result["interruption"])
+        self.assertNotIn("ui_sha256", receipt)
+
     def test_collector_rejects_reordered_or_misbound_manifest(self):
         def case(folder, args, *_flags, **_binding):
             (folder / preparation.RECEIPT_NAME).write_text("{}", encoding="utf-8")
@@ -246,17 +354,20 @@ class PreparationPanelTests(unittest.TestCase):
         node.touch()
         (playwright / "package.json").touch()
         stop = preparation.QualificationInterrupted("operator_interrupt", "Fictional operator interrupted")
+        previous = self.previous_receipt()
         argv = ["qualify_preparation_ui.py", "--run-panel", str(self.panel), "--partition", "held_out",
                 "--corpus", str(self.corpus), "--package", str(package), "--node", str(node),
-                "--playwright", str(playwright), "--model-directory", str(model)]
+                "--playwright", str(playwright), "--model-directory", str(model),
+                "--after-receipt", str(previous)]
         error = StringIO()
         with (patch.object(preparation, "REPO", self.repo),
               patch.object(preparation, "os", SimpleNamespace(name="nt")),
               patch.object(preparation.shutil, "which", return_value="fictional-pwsh"),
-              patch.object(preparation, "run_panel", side_effect=stop), patch.object(sys, "argv", argv),
+              patch.object(preparation, "run_panel", side_effect=stop) as run_panel, patch.object(sys, "argv", argv),
               redirect_stderr(error)):
             with self.assertRaises(SystemExit) as exited:
                 preparation.main()
+            self.assertEqual(run_panel.call_args.args[0].after_receipt, previous)
         self.assertEqual(exited.exception.code, 130)
         self.assertIn("Check the retained receipt for process teardown", error.getvalue())
 
