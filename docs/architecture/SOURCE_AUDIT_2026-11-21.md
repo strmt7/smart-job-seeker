@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `91a7fc9f` covers 935 first-party files, 290,939
-physical lines and 13,501 function and callback ranges. The parser reports
+The structural map at `3130c84f` covers 935 first-party files, 291,138
+physical lines and 13,523 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
 server addresses, 303 explicit browser calls and 28 indirect or unknown
 sites. The computed form snapshot call still expands to the documented
@@ -197,8 +197,8 @@ route options. The map locates remaining semantic review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `b24f3792ce35ff92f71f0d84b13cdc8ebb37d9a0b1bb1cb3fc01b3f6d985da1e` |
-| HTTP method ledger | `9593aac046bff6b7e0a15726cb4738730eaf37c7440b3533a649a836575e8cb4` |
+| Structural map | `7f409a20b4adacb3742dd06c47e53f3c2f552118bfc4358517fb180b8c1a97a3` |
+| HTTP method ledger | `879e4191cec1a2b2cddd7f1bb134db0e339bba7beb05ba4192cabc78833395f6` |
 
 ### Native form geometry, readback and frame contracts
 
@@ -1586,6 +1586,14 @@ detector report. The semantic review ledger remains narrower than the
 structural inventory. It will expand with each route family and workflow
 review.
 [Assessment ownership qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-recovered-assessment-with-its-saved-job) · [Contributor contract](../agent-tools.md#function-contracts-and-documentation-ownership)
+
+The manual assessment details track whether an older saved read still
+owns the displayed result. Beginning a run invalidates that read. The
+tab validates both IDs in a pending receipt before asking the assessment
+owner for status. If admission was uncertain, it looks up the current
+owner task. Incomplete terminal replies leave the exact receipt
+available for retry until a confirmed save, stop or failure arrives.
+[Manual assessment replay](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-current-manual-assessment-through-delayed-replies)
 
 ### Assessment route module
 

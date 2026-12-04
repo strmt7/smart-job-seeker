@@ -4073,9 +4073,12 @@ The updated optimized Linux app passed 991 tests with 166 ignored under
 parallel execution, and the selected assessment and server tests passed
 12 further parallel replays. At `398ff86c`, Windows coverage passed
 1,723 tests, including the updated assessment regression, and the
-separate browser job passed 145 cases.
+separate browser job passed 145 cases. All five Windows CI jobs passed.
+The release build passed 358 layout checks, recovered 14 encrypted
+workspace files and reopened the nine-file packet with five restored
+PDFs. The tracker export matched.
 [Test isolation checkpoint](https://github.com/strmt7/smart-job-seeker/commit/74dd656952b46f1faac3b2b0fa851c31157f15a0)
-[Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47414856156) · [Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47414856364/job/145327756011)
+[Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47414856364) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47414856156) · [Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47414856364/job/145327756011)
 
 | Evidence | SHA-256 |
 | --- | --- |
@@ -4113,6 +4116,13 @@ used a temporary volume with the required disk reserve. No native model
 or Windows preparation case ran in this CPU check.
 [Regression tests](../../tools/tests/test_preparation_panel.py) · [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/91a7fc9f3ee9d6929202870e87e3ea90fb5ae9e4)
 
+The hosted Windows tools job at `b126a67c` ran all four receipt-resume tests
+and the executable identity test for an interrupted UI run. The tools
+suite passed 207 tests with two skipped. The separate browser job passed
+145 tests with four filtered out. Windows coverage passed 1,723 Rust
+workspace tests with 468 ignored and uploaded artifact 15886453043.
+[Windows tools job](https://github.com/strmt7/smart-job-seeker/actions/runs/47418246419/job/145339594083) · [Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47418246419/job/145339593678) · [Workspace coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47418246465/job/145339594657)
+
 Inspect uses retained evaluation logs to reproduce the original run
 configuration. GitHub reruns workflows with the original commit and
 ref. The receipt option applies those identity checks to a new segment
@@ -4128,3 +4138,60 @@ captured both sources on 4 December 2026.
 | Tools suite | `210b47e58643d69866fef7daaaa9fc0b38ed7b021cc164c9f1d557798c0f5f9b` |
 | Inspect reference capture | `cc5155d7f66dbe894b3b969ea0d62d8be35821625993988527ade8cdbc306e2f` |
 | GitHub reference capture | `e6b87736f0f4bdd4de2425e443e2e6180d9758363d6c4b558796394817109b77` |
+
+## Keeping the current manual assessment through delayed replies
+
+4 December 2026 · R08
+
+Opening Pay and match details starts a saved-assessment read. Starting
+an assessment retires that read's right to update the result. A delayed
+saved result can no longer replace the newly collected score. The
+controller keeps a job and task together in tab storage and clears a
+receipt only when it still refers to the task it is collecting or
+discarding. An unusable receipt is cleared before a pending lookup.
+[Manual assessment controller](../../apps/web_app/web/app.js)
+
+The start handler asks the local owner for the active task if the start
+reply is interrupted or incomplete. It checks the recovered job before
+polling and never sends another start as part of recovery. The collector
+keeps its exact task for retry when it receives an incomplete status or
+a score without confirmation that it was saved. The separate automatic
+and selected flows retain their own receipts and admission rules.
+[Assessment HTTP owner](../../apps/web_app/src/fit_routes.rs) · [Assessment recovery regressions](../../apps/web_app/tests/fit-stop-ui.test.js)
+
+The paired compiled browser fixture displayed a new score while a
+saved read was held. Releasing the old read replaced the result in the
+earlier build. Its embedded assessment script matched `b126a67c`.
+The candidate kept the new score at 1280 and 412 pixels. An incomplete start
+made the earlier build send a status request without a task ID. The
+candidate looked up the admitted task, retained it across an incomplete
+terminal reply, and collected the exact result on retry. Both widths
+kept the receipt when the reply carried a score without save confirmation.
+Each trial started one fictional assessment and closed its listener.
+
+The automatic and selected fit admission fixture also passed at both
+widths on the same executable. It made two simulated automatic starts and
+one explicit selection, and closed both view listeners and its seeder.
+The tests started no local model and used no external requests. Linux
+passed 250 JavaScript tests, the 12 focused checks with CRLF browser
+source, and 358 compiled layout checks.
+
+Crawl4AI captured the browser API references for JSON body parsing and
+missing tab-storage keys. The HTTP retry guidance also applies when a
+start request may have been accepted before its reply was interrupted.
+[Response JSON parsing](https://developer.mozilla.org/en-US/docs/Web/API/Response/json) · [Storage keys](https://developer.mozilla.org/en-US/docs/Web/API/Storage/getItem) · [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
+
+[Assessment recovery checkpoint](https://github.com/strmt7/smart-job-seeker/commit/3130c84f1156ceaa87a1bb16e812cf5701dbd965)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized executable | `86bf9df47f3970dd3c9feb807f07d70b8a04c66fe4d3da720a8bfdb88acb1f14` |
+| Earlier browser replay | `4b96d7c36ac16ad8ff51bbcf170c74c383687ef44929a1c1de6040db74078224` |
+| Updated browser replay | `6015937bc3634291cf092bfd13b34bfb05e26b756ddd40c8b2e1f8d31e8acc79` |
+| Automatic and selected admission replay | `045a9f11ad1b174746781ff28f76f93c6bfa2addfb8550c77424d7731d0f7af8` |
+| Compiled layout matrix | `9d2316597541a0129fa87b5a479a499d653f946e46f7b37071d6c8b57e4c1d75` |
+| Earlier focused failures | `4ffcc33d3ed752d5c4f6409c80415c64cdefa318d7cb046f576deaa518b3a54c` |
+| JavaScript suite | `6393b12f36f95e637535cdeccc8404b40d857e4234b541a365b4ab66781ff4da` |
+| CRLF-source recovery tests | `5377e555f0a05344c6337b480404abca56d89f3aeb2c5037ab5e6dbaedfd61b2` |
+| Response JSON capture | `31920a8929527ecb5c0c7ae743da8b650cacec142dba6c6437eaa972ad024beb` |
+| Storage keys capture | `1f9eeeb2d402c136691c36da3c5b904df0f575e8b8ded907143f80e6c6759466` |

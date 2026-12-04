@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `91a7fc9f` covers 290,939 physical lines across
-935 first-party source, test and configuration files. It maps 13,501
+The December source map for `3130c84f` covers 291,138 physical lines across
+935 first-party source, test and configuration files. It maps 13,523
 function and callback spans. The route inventory includes 245 server
 addresses and 303 explicit browser calls. The earlier targeted pass traced all 28
 flagged call sites and one computed form snapshot endpoint. Its 33 expanded
@@ -152,14 +152,26 @@ The Windows build job at `0db5ac37` failed in the assessment fixtures.
 Its separate browser and coverage jobs passed. At `74dd6569`, the tests
 serialize an in-process server's shutdown with fixtures that use the same
 assessment slot. The controlled replay kept the assessment available until
-the fixture released it. The fix needs a fresh parallel Windows CI pass.
-[Assessment fixture evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-assessment-fixtures-isolated-during-server-shutdown)
+the fixture released it. All five Windows CI jobs passed at `398ff86c`,
+including the updated assessment test, optimized build and encrypted
+workspace restore.
+[Assessment fixture evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-assessment-fixtures-isolated-during-server-shutdown) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47414856364)
 
 At `91a7fc9f`, the preparation runner can continue from a finalized case
 receipt. The CPU fixture preserved the interrupted receipt, selected the
 next held-out case and carried the executable identities into the next
 segment. The grader accounted for both receipts with zero native scores.
-[Qualification resume evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-qualification-from-a-finalized-receipt)
+Windows at `b126a67c` ran the receipt-resume tests in the Python tools
+suite, which passed 207 tests with two skipped. The browser job passed
+145 tests with four filtered out. Workspace coverage passed 1,723 Rust
+tests with 468 ignored.
+[Qualification resume evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-qualification-from-a-finalized-receipt) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47418246419) · [Workspace coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47418246465)
+
+At `3130c84f`, the manual assessment keeps the newer score if an earlier
+saved read finishes late. It recovers an interrupted start through the
+local owner and retains the exact task when the terminal reply lacks
+save confirmation. It checks the recovered job before collecting.
+[Manual assessment evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-current-manual-assessment-through-delayed-replies)
 
 All five CI jobs passed on the `47e1067f` installation run. The Windows
 build job checked the reviewed form and export, 90 installed viewports, bundled PDF
@@ -682,6 +694,15 @@ to a correct packet and count incorrect ready states.
    controls cover equivalent wording and addition of a verified credential.
    Preserve the request and actual native response for each reviewer decision.
    A contradiction between reviewer and published row invalidates qualification.
+   In Pay and match details, hold the saved assessment response, start and
+   collect a fresh assessment, then release the older read. Check the
+   score and the job badge. Interrupt the initial task receipt and verify
+   the next request looks up the current task. Return a score without
+   confirming its save, then retry and confirm the same task supplies
+   the saved assessment. Repeat with an active assessment for a
+   different job and verify the current card offers no collection or
+   discard action for it.
+   [Manual assessment recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-current-manual-assessment-through-delayed-replies)
 4. Run the separate compiled district-heating workflow with its licence
    control. Reopen the stored assessment, add the frozen Category C fact and
    confirm that the previous score becomes stale. Request a fresh assessment
