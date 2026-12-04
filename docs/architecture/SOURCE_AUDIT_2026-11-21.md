@@ -170,6 +170,13 @@ owner for an active or completed task before falling back to an earlier
 saved receipt. Normal reload keeps the saved receipt first.
 [Board task owner](../../apps/web_app/src/discovery_task.rs) · [Slow dashboard qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#delivering-board-reports-during-a-slow-dashboard-read) · [Admission recovery evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#admitting-and-recovering-one-board-run)
 
+Once the worker sees Stop, it starts no further boards. A completed fetch
+keeps its place behind any queued report and uses the existing delivery deadline.
+The browser binds Stop to the task it is collecting and restores the control
+when the active task's acknowledgement is incomplete. A reply received after
+that task's controls close leaves any later run's status alone.
+[Stop qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#stopping-board-discovery-after-the-current-fetch)
+
 The phrase planner also has a pending lookup and an exact task read.
 Their collectors keep the task reference through incomplete replies and
 give both the planner and quick search the same retry action and focus
@@ -181,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `f82d9879` covers 935 first-party files, 290,433
-physical lines and 13,473 function and callback ranges. The parser reports
+The structural map at `c751c73e` covers 935 first-party files, 290,582
+physical lines and 13,481 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
 server addresses, 303 explicit browser calls and 28 indirect or unknown
 sites. The computed form snapshot call still expands to the documented
@@ -190,8 +197,8 @@ route options. The map locates remaining semantic review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `43a2cf8474b86680d9a05abd0d589337015f318fc46f6a7a91c8c904cdf242c2` |
-| HTTP method ledger | `1586092dc2b1f7917473823e712b988c7dffcda39b7fee8a16e23459a7142d89` |
+| Structural map | `938658b15dba2f7da7adac63c62f3d4a4763567aac761d002dcc467888f0facc` |
+| HTTP method ledger | `353cda8f9c25ac7273d345983ec1783cd8eec664ab2c982e127ce4847f09f7d0` |
 
 ### Native form geometry, readback and frame contracts
 

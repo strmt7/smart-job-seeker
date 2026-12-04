@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `f82d9879` covers 290,433 physical lines across
-935 first-party source, test and configuration files. It maps 13,473
+The December source map for `c751c73e` covers 290,582 physical lines across
+935 first-party source, test and configuration files. It maps 13,481
 function and callback spans. The route inventory includes 245 server
 addresses and 303 explicit browser calls. The earlier targeted pass traced all 28
 flagged call sites and one computed form snapshot endpoint. Its 33 expanded
@@ -134,6 +134,12 @@ the tab. An incomplete admission receipt triggers one lookup of the
 latest run. The tab collects its exact ID even if it had saved an earlier
 receipt. The earlier saved ID remains usable when the lookup fails.
 [Board admission and recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#admitting-and-recovering-one-board-run)
+
+Through `c751c73e`, Stop keeps the in-flight board report when an earlier
+report is queued. The fixture saved and reopened both reports without
+starting the third board. The stop control keeps keyboard focus, uses the
+current task ID and allows a retry after an incomplete acknowledgement.
+[Board stop evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#stopping-board-discovery-after-the-current-fetch)
 
 All five CI jobs passed on the `47e1067f` installation run. The Windows
 build job checked the reviewed form and export, 90 installed viewports, bundled PDF
@@ -620,6 +626,13 @@ to a correct packet and count incorrect ready states.
    confirm recovery can still collect the saved task. Reopen the tab
    during collection and verify that it tries the saved ID first.
    [Board admission and recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#admitting-and-recovering-one-board-run)
+   Queue the first report during a three-board run. Stop while the second
+   fetch is in progress. Verify two saved reports after reopening, two
+   provider requests and the terminal stopped count. Hold a stop reply
+   until a later run starts and verify the reply leaves that run's controls
+   and notices intact. Interrupt an active acknowledgement and retry
+   Stop by keyboard on the same task.
+   [Board stop evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#stopping-board-discovery-after-the-current-fetch)
 2. Trace one accepted result through board import, job identity, current
    listing evidence, route observation and saved-contact preview. Repeat
    after a source failure, interrupted import and restart. Inject a changed

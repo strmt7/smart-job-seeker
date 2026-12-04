@@ -3872,8 +3872,10 @@ browser source.
 
 Windows at `a6166b7a` passed 145 browser cases with four filtered out.
 Coverage passed 1,722 Rust tests across 28 test binaries with 468
-ignored. The runs retained the browser observations and coverage report.
-[Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47403247545/job/145286999583) · [Windows coverage job](https://github.com/strmt7/smart-job-seeker/actions/runs/47403247533/job/145286999180)
+ignored. All five CI jobs passed. The Windows build passed 358 layout
+checks and recovered 14 encrypted workspace files, including five PDFs.
+It reopened the exact nine-file packet and preserved the tracker export.
+[Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47403247545) · [Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47403247545/job/145286999583) · [Windows coverage job](https://github.com/strmt7/smart-job-seeker/actions/runs/47403247533/job/145286999180)
 
 | Evidence | SHA-256 |
 | --- | --- |
@@ -3920,6 +3922,11 @@ pending state, unknown IDs, invalid targets, stale plan bindings and
 unavailable saved listing boards. Both app listeners closed.
 [Admission checkpoint](https://github.com/strmt7/smart-job-seeker/commit/6003eb544d5570619748ec3c860a05ebdd24b364) · [Latest-run recovery checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f82d9879d04b47176221b74abceb56be6b473965) · [Recovery regression](../../apps/web_app/tests/discovery-recovery-ui.test.js)
 
+Windows at `0a478221` passed 145 selected browser cases and 1,722
+coverage tests. Four browser cases were filtered out and 468 Rust
+coverage cases were ignored.
+[Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47406500309/job/145298357017) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47406500208)
+
 | Evidence | SHA-256 |
 | --- | --- |
 | Optimized executable | `f92f859fdd5a51e230d8804c5ee41f59a41374661288c8b2dbefa10370022251` |
@@ -3932,3 +3939,46 @@ unavailable saved listing boards. Both app listeners closed.
 | Compiled board HTTP replies | `a2c091fc3e8d741d08592991b1deeabc56c4e2c6497c595d528a85415bc71005` |
 | RFC 9110 capture | `16569591fad0219336caf641c7e44547954232bff805e24c678636679ae9c003` |
 | Asynchronous request guidance capture | `c0fab3b60b5ff832400b3d7d4f2321fe90b3e75f6247bee663077b7d1129ab74` |
+
+## Stopping board discovery after the current fetch
+
+4 December 2026 · R07
+
+A native fixture held board two while board one's report filled the
+channel, then requested Stop and released board two. The earlier worker
+reported one board. The updated worker saved both reports in order and
+reported a stop after two of three boards. The fixture fetched exactly
+two boards and reopened both jobs and the exact terminal report from disk.
+The existing delivery deadline still bounds an unresponsive collector.
+[Board owner and regression](../../apps/web_app/src/discovery_task.rs) · [Rust bounded channel behavior](https://doc.rust-lang.org/stable/std/sync/mpsc/struct.SyncSender.html#method.try_send)
+
+The browser fixture held the Stop reply while the first run finished and
+a second started. The earlier browser sent two Stop requests and showed
+the first run's late notice during the second. The revised control
+deduplicates requests while a reply is pending, keeps keyboard focus and
+discards late notices after the run finishes. An incomplete reply for the
+current run restores Stop for that same task. Both candidate widths,
+1280 and 412 pixels, displayed the stopped report and closed their local
+listeners. The earlier admission, recovery and slow-dashboard fixtures
+passed another 12 replays with the same executable. All 14 candidate
+listeners closed. The browser trials used fictional replies.
+[Browser controller](../../apps/web_app/web/app.js) · [Button state guidance](https://www.w3.org/WAI/ARIA/apg/patterns/button/)
+
+The optimized Linux web app passed 991 Rust tests with 166 ignored,
+including all eight discovery-owner tests. Linux also passed 245
+JavaScript tests, the focused recovery test with CRLF browser source and
+358 compiled layout checks. Crawl4AI captured the Rust and W3C reference
+pages with HTTP 200 on 4 December 2026.
+[Report delivery checkpoint](https://github.com/strmt7/smart-job-seeker/commit/468a4423e46fd387c69d34f8e89f29e08de35b77) · [Stop control checkpoint](https://github.com/strmt7/smart-job-seeker/commit/c751c73e4d28820b69d47f107bef092510792eb6)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized executable | `7fc0287fc12aca801f8270e806ca47a47fd2cdcf85f6a4e031916fc637ee333f` |
+| Earlier native fixture | `ca2d10c2389fcb1c2b70e3930b80bd4e29a78d22c7a0fcf5daf2059098f612cd` |
+| Updated native owner tests | `c8f145044a2f4c4dc033d46f93a680c3aed1e2006b4412291017ad7c2bb55a6d` |
+| Full optimized web app test log | `9f2003a3d2a10f83315b3d071adca07b3807ceea2d8a2f4afb4f91406f188f82` |
+| Earlier browser replay | `06caba7b056bda4fd0c8595c72419b67654c5f233c4a359a784f578d8426041d` |
+| Updated browser replay | `fcb828aa1dd84a4cbc0692ae4722e3a735b6f93144e34e4dfac890be7b8f4d85` |
+| Compiled layout matrix | `f71289578da6caf93bfbe99f8d07d2d4b006208d3db52cfa8ee089736c8982c4` |
+| Rust bounded sender capture | `aed4a074a0d2353bc0c31cd566270579153d7041644d35eed5354cb3e3bde58a` |
+| W3C button guidance capture | `1cfb520cb8614fec83e334968c5883d0fc367a62b4a600383f6e6108b35944eb` |
