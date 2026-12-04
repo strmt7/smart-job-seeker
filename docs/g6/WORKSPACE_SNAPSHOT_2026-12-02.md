@@ -3631,7 +3631,8 @@ the previously qualified revision. This records six Linux replays of the
 two cases. The original Windows build job passed 358 layout and zoom checks
 and restored 14 encrypted workspace files. It verified five PDFs, nine
 packet files, the exact 14,346,385-byte draft and the unchanged tracker.
-The separate Windows browser job entered its second attempt.
+The second Windows browser attempt passed all 145 selected cases,
+including both radio fixtures.
 [Windows build and recovery](https://github.com/strmt7/smart-job-seeker/actions/runs/47386883076/job/145229458115) · [Windows browser retry](https://github.com/strmt7/smart-job-seeker/actions/runs/47386883076/job/145250047232)
 
 | Evidence | SHA-256 |
@@ -3726,8 +3727,9 @@ Linux passed 245 JavaScript tests and all 358 layout and zoom checks.
 
 Windows Chromium on `e48880dd` passed all 145 selected cases, including
 both radio fixtures that timed out on the earlier listing checkpoint.
-Four separately controlled cases were filtered out.
-[Windows browser qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47391851433/job/145247015412)
+Four separately controlled cases were filtered out. Windows coverage on
+the same revision passed 1,722 tests with 468 ignored.
+[Windows browser qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47391851433/job/145247015412) · [Windows workspace coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47391851315/job/145247071201)
 
 | Evidence | SHA-256 |
 | --- | --- |
@@ -3762,7 +3764,8 @@ The same executable reopened all 18 development and 84 held-out workspace
 copies. It verified each job, profile, saved source record and archive
 inventory, then read all 14 attached PDFs and checked their byte digests.
 All 102 workspaces reported a missing saved assessment and closed their
-listeners. The pass collected zero native model scores.
+listeners. The detailed observations matched the earlier compiled reopen
+for all 102 cases. The pass collected zero native model scores.
 
 | Evidence | SHA-256 |
 | --- | --- |
