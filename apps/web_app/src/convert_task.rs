@@ -1,5 +1,6 @@
 //! Convert one document in the background, then save the result from the workspace thread.
 use serde_json::{json, Value};
+use std::collections::VecDeque;
 use std::sync::Mutex;
 use waypoint_workspace::Workspace;
 
@@ -70,9 +71,28 @@ pub(crate) fn compare_docx_to_pdf(docx: &[u8], pdf: &[u8]) -> Value {
     check["scope"] = json!("docx_extract");
     check
 }
-static TASK: Mutex<Option<Task>> = Mutex::new(None);
-// A lost response can be retried without saving the same PDF a second time.
-static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
+const MAX_RECEIPTS: usize = 8;
+
+struct ConversionState {
+    active: Option<Task>,
+    receipts: VecDeque<(String, Value)>,
+}
+
+impl ConversionState {
+    fn finish(&mut self, id: &str, receipt: Value) -> Value {
+        self.active = None;
+        if self.receipts.len() == MAX_RECEIPTS {
+            self.receipts.pop_front();
+        }
+        self.receipts.push_back((id.to_owned(), receipt.clone()));
+        receipt
+    }
+}
+
+static CONVERSION: Mutex<ConversionState> = Mutex::new(ConversionState {
+    active: None,
+    receipts: VecDeque::new(),
+});
 #[cfg(test)]
 pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -86,8 +106,10 @@ pub enum ConversionKind {
 /// The response includes the task ID and readiness status. The PDF stays in
 /// the worker until the result is collected.
 pub fn pending() -> Result<Value, String> {
-    let tasks = TASK.lock().map_err(|_| "Conversion state unavailable")?;
-    Ok(match tasks.as_ref() {
+    let state = CONVERSION
+        .lock()
+        .map_err(|_| "Conversion state unavailable")?;
+    Ok(match state.active.as_ref() {
         Some(task) => {
             json!({"active":true,"task_id":task.id,"source_document_id":task.source_id,
                 "name":task.name,"ready":task.result.is_some()})
@@ -109,17 +131,19 @@ pub fn start(
     bytes: Vec<u8>,
     kind: ConversionKind,
 ) -> Result<(), String> {
-    let mut tasks = TASK.lock().map_err(|_| "Conversion state unavailable")?;
-    if tasks.is_some() {
+    let mut state = CONVERSION
+        .lock()
+        .map_err(|_| "Conversion state unavailable")?;
+    if state.active.is_some() {
         return Err("A conversion is running or awaiting its result".into());
     }
-    *tasks = Some(Task {
+    state.active = Some(Task {
         id: id.clone(),
         source_id,
         name,
         result: None,
     });
-    drop(tasks);
+    drop(state);
     std::thread::spawn(move || {
         let result = std::panic::catch_unwind(|| {
             let (pdf, text_check) = match kind {
@@ -150,8 +174,8 @@ pub fn start(
             Ok(ConversionOutput { pdf, text_check })
         })
         .unwrap_or_else(|_| Err("Conversion stopped unexpectedly".into()));
-        if let Ok(mut tasks) = TASK.lock() {
-            if let Some(task) = tasks.as_mut().filter(|task| task.id == id) {
+        if let Ok(mut state) = CONVERSION.lock() {
+            if let Some(task) = state.active.as_mut().filter(|task| task.id == id) {
                 task.result = Some(result);
             }
         }
@@ -159,40 +183,34 @@ pub fn start(
     Ok(())
 }
 
+/// Collects conversion `id` from the worker and saves its PDF in `ws` once.
+/// Returns running status, a saved PDF receipt, or a terminal worker failure.
+/// The eight most recent receipts are replayable until this process exits.
+///
+/// # Errors
+/// Returns an error if the task or its receipt is gone or its PDF cannot be
+/// saved. A failed save keeps the converted bytes available for another poll.
 pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
-    let mut tasks = TASK.lock().map_err(|_| "Conversion state unavailable")?;
-    let Some(task) = tasks.as_mut().filter(|task| task.id == id) else {
-        let completed = COMPLETED
-            .lock()
-            .map_err(|_| "Conversion state unavailable")?;
-        return completed
-            .as_ref()
-            .filter(|(task_id, _)| task_id == id)
+    let mut state = CONVERSION
+        .lock()
+        .map_err(|_| "Conversion state unavailable")?;
+    let Some(task) = state.active.as_mut().filter(|task| task.id == id) else {
+        return state
+            .receipts
+            .iter()
+            .find(|(task_id, _)| task_id == id)
             .map(|(_, result)| result.clone())
             .ok_or_else(|| "Conversion not found".into());
     };
     let Some(result) = task.result.take() else {
         return Ok(json!({"status":"running"}));
     };
-    match result {
-        Err(error) => {
-            let result = json!({"status":"failed","error":error});
-            *COMPLETED
-                .lock()
-                .map_err(|_| "Conversion state unavailable")? = Some((id.into(), result.clone()));
-            *tasks = None;
-            Ok(result)
+    let receipt = match result {
+        Err(error) => json!({"status":"failed","error":error}),
+        Ok(output) if output.pdf.len() > crate::MAX_DOCUMENT => {
+            json!({"status":"failed","error":"Converted PDF exceeds 10 MiB"})
         }
         Ok(output) => {
-            if output.pdf.len() > crate::MAX_DOCUMENT {
-                let result = json!({"status":"failed","error":"Converted PDF exceeds 10 MiB"});
-                *COMPLETED
-                    .lock()
-                    .map_err(|_| "Conversion state unavailable")? =
-                    Some((id.into(), result.clone()));
-                *tasks = None;
-                return Ok(result);
-            }
             let new_id = match crate::random_id() {
                 Ok(id) => id,
                 Err(error) => {
@@ -200,24 +218,17 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
                     return Err(error);
                 }
             };
-            match ws.add_document(&new_id, &task.name, &output.pdf, crate::now()) {
-                Ok(()) => {
-                    let name = task.name.clone();
-                    let result = json!({"status":"complete","id":new_id,"name":name,"text_check":output.text_check});
-                    *COMPLETED
-                        .lock()
-                        .map_err(|_| "Conversion state unavailable")? =
-                        Some((id.into(), result.clone()));
-                    *tasks = None;
-                    Ok(result)
-                }
-                Err(_) => {
-                    task.result = Some(Ok(output));
-                    Err("PDF created but could not be saved; retry status".into())
-                }
+            if ws
+                .add_document(&new_id, &task.name, &output.pdf, crate::now())
+                .is_err()
+            {
+                task.result = Some(Ok(output));
+                return Err("PDF created but could not be saved; retry status".into());
             }
+            json!({"status":"complete","id":new_id,"name":task.name,"text_check":output.text_check})
         }
-    }
+    };
+    Ok(state.finish(id, receipt))
 }
 
 #[cfg(test)]
@@ -300,7 +311,7 @@ mod tests {
     fn saved_conversion_can_be_retried_without_duplicate_documents() {
         let _guard = TEST_LOCK.lock().unwrap();
         let ws = Workspace::in_memory().unwrap();
-        *TASK.lock().unwrap() = Some(Task {
+        CONVERSION.lock().unwrap().active = Some(Task {
             id: "fictional-pdf-task".into(),
             source_id: "pdf-source".into(),
             name: "fictional.pdf".into(),
@@ -313,10 +324,41 @@ mod tests {
     }
 
     #[test]
+    fn recent_receipts_replay_across_later_conversions_and_evict_the_oldest() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let ws = Workspace::in_memory().unwrap();
+        CONVERSION.lock().unwrap().receipts.clear();
+        let collect = |id: &str, result| {
+            CONVERSION.lock().unwrap().active = Some(Task {
+                id: id.into(),
+                source_id: format!("source-{id}"),
+                name: format!("{id}.pdf"),
+                result: Some(result),
+            });
+            poll(id, &ws).unwrap()
+        };
+        let first = collect("first", Ok(output(b"%PDF-first".to_vec())));
+        let second = collect("second", Err("Fictional converter failure".into()));
+        assert_eq!(poll("first", &ws).unwrap(), first);
+        assert_eq!(poll("second", &ws).unwrap(), second);
+        assert_eq!(ws.documents().unwrap().len(), 1);
+        for index in 0..MAX_RECEIPTS - 1 {
+            collect(
+                &format!("later-{index}"),
+                Err("Fictional terminal result".into()),
+            );
+        }
+        assert_eq!(CONVERSION.lock().unwrap().receipts.len(), MAX_RECEIPTS);
+        assert_eq!(poll("first", &ws).unwrap_err(), "Conversion not found");
+        assert_eq!(poll("second", &ws).unwrap(), second);
+        assert_eq!(ws.documents().unwrap().len(), 1);
+    }
+
+    #[test]
     fn conversion_retry_retains_revision_view_notice() {
         let _guard = TEST_LOCK.lock().unwrap();
         let ws = Workspace::in_memory().unwrap();
-        *TASK.lock().unwrap() = Some(Task {
+        CONVERSION.lock().unwrap().active = Some(Task {
             id: "fictional-revision-task".into(),
             source_id: "revision-source".into(),
             name: "fictional.pdf".into(),
@@ -334,7 +376,7 @@ mod tests {
     fn pending_conversion_can_be_recovered_before_and_after_worker_finishes() {
         let _guard = TEST_LOCK.lock().unwrap();
         let ws = Workspace::in_memory().unwrap();
-        *TASK.lock().unwrap() = Some(Task {
+        CONVERSION.lock().unwrap().active = Some(Task {
             id: "lost-start".into(),
             source_id: "lost-start-source".into(),
             name: "fictional.pdf".into(),
@@ -345,7 +387,8 @@ mod tests {
             json!({"active":true,"task_id":"lost-start","source_document_id":"lost-start-source",
                 "name":"fictional.pdf","ready":false})
         );
-        TASK.lock().unwrap().as_mut().unwrap().result = Some(Ok(output(b"%PDF-fixture".to_vec())));
+        CONVERSION.lock().unwrap().active.as_mut().unwrap().result =
+            Some(Ok(output(b"%PDF-fixture".to_vec())));
         let ready = pending().unwrap();
         assert_eq!(ready["ready"], true);
         assert_eq!(ready["source_document_id"], "lost-start-source");
@@ -435,7 +478,7 @@ mod tests {
     fn oversized_conversion_reports_a_terminal_result_on_retry() {
         let _guard = TEST_LOCK.lock().unwrap();
         let ws = Workspace::in_memory().unwrap();
-        *TASK.lock().unwrap() = Some(Task {
+        CONVERSION.lock().unwrap().active = Some(Task {
             id: "oversized-fixture".into(),
             source_id: "oversized-source".into(),
             name: "fictional.pdf".into(),
