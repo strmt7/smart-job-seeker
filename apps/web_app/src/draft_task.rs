@@ -833,7 +833,7 @@ pub fn export_provenance(
     if serde_json::to_vec(&result)
         .map_err(|_| "Could not serialize draft provenance")?
         .len()
-        > 128 * 1024
+        > crate::attempt_record::MAX_REVIEWED_EXPORT_EVIDENCE_BYTES
     {
         return Err("Draft provenance exceeds the record limit".into());
     }

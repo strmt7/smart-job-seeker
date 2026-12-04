@@ -22,6 +22,9 @@ pub(crate) use history::{
     list_page_with_context, prepare_history_rebuild, HistoryPage, HistoryRebuild, HISTORY_CHANGED,
 };
 
+/// Maximum serialized size of the draft evidence attached to a reviewed export.
+pub(crate) const MAX_REVIEWED_EXPORT_EVIDENCE_BYTES: usize = 128 * 1024;
+
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct GmailReview {
     pub job_id: String,
@@ -574,7 +577,7 @@ pub(crate) fn matching_generated_evidence_in_index(
             } else {
                 let bytes = read(
                     &materials.join(component(&receipt["evidence"])?),
-                    128 * 1024,
+                    MAX_REVIEWED_EXPORT_EVIDENCE_BYTES as u64,
                 )?;
                 if receipt["evidence_sha256"].as_str()
                     != Some(waypoint_domain::sha256_hex(&bytes).as_str())

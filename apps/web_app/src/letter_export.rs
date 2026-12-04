@@ -7,6 +7,9 @@ use std::{
 };
 use waypoint_domain::{sha256_hex, JobIdentityId};
 use waypoint_workspace::Workspace;
+
+use crate::attempt_record::MAX_REVIEWED_EXPORT_EVIDENCE_BYTES;
+
 struct Task {
     id: String,
     request_hash: Option<String>,
@@ -589,6 +592,7 @@ struct ExportRecord<'a> {
 ///
 /// # Errors
 /// Returns an error when the disk workspace or evidence record cannot be written.
+/// Evidence that exceeds the archive read limit is rejected before folder creation.
 fn write_generated_record(
     ws: &Workspace,
     job_id: &JobIdentityId,
@@ -606,6 +610,18 @@ fn write_generated_record(
         draft_provenance,
         text_check,
     } = export;
+    let evidence_bytes = draft_provenance
+        .map(|value| {
+            let mut bytes = serde_json::to_vec_pretty(value).map_err(|error| error.to_string())?;
+            if bytes.len() > MAX_REVIEWED_EXPORT_EVIDENCE_BYTES {
+                bytes = serde_json::to_vec(value).map_err(|error| error.to_string())?;
+                if bytes.len() > MAX_REVIEWED_EXPORT_EVIDENCE_BYTES {
+                    return Err("Draft provenance exceeds the record limit".into());
+                }
+            }
+            Ok::<_, String>(bytes)
+        })
+        .transpose()?;
     let attempt_id = match archive_attempt_id {
         Some(attempt_id) => attempt_id.to_owned(),
         None => crate::random_id()?,
@@ -618,11 +634,10 @@ fn write_generated_record(
         .transpose()?;
     let text_name = record.material(&format!("reviewed-{kind}.txt"), text.as_bytes())?;
     let pdf_name = record.material(&format!("reviewed-{kind}.pdf"), pdf)?;
-    let (provenance_name, evidence_sha) = draft_provenance
-        .map(|value| {
-            let bytes = serde_json::to_vec_pretty(value).map_err(|error| error.to_string())?;
+    let (provenance_name, evidence_sha) = evidence_bytes
+        .map(|bytes| {
             let name = record.material("generated-draft-evidence.json", &bytes)?;
-            Ok::<_, String>((name, waypoint_domain::sha256_hex(&bytes)))
+            Ok::<_, String>((name, sha256_hex(&bytes)))
         })
         .transpose()?
         .unzip();
@@ -1215,6 +1230,76 @@ mod tests {
             2
         );
     }
+    #[test]
+    fn generated_record_reopens_evidence_that_only_fits_as_compact_json() {
+        use waypoint_domain::{ApplicationState, JobIdentityId};
+        use waypoint_store::StoredJob;
+
+        const LIMIT: usize = 128 * 1024;
+        let root = tempfile::tempdir().unwrap();
+        let mut ws = waypoint_workspace::Workspace::open(root.path()).unwrap();
+        let job = JobIdentityId::new("fictional-bounded-evidence").unwrap();
+        ws.import_manual_job(
+            StoredJob {
+                id: job.clone(),
+                title: "Fictional role".into(),
+                employer: "Example".into(),
+                location: "".into(),
+                state: ApplicationState::Shortlisted,
+                canonical_url: None,
+                content_hash: None,
+                first_seen: None,
+                last_seen: None,
+                remote: false,
+                source: "fixture".into(),
+                requisition_id: None,
+                posted_at: None,
+            },
+            Some("Fictional posting"),
+        )
+        .unwrap();
+        let pdf = b"%PDF-bounded-evidence";
+        let pdf_digest = waypoint_domain::sha256_hex(pdf);
+        let context = "a".repeat(64);
+        let evidence = json!({"draft":{"evidence_check":{"items":vec!["x"; 13_000]}}});
+        let compact = serde_json::to_vec(&evidence).unwrap();
+        assert!(compact.len() < LIMIT);
+        assert!(serde_json::to_vec_pretty(&evidence).unwrap().len() > LIMIT);
+
+        let archive = |document_id, evidence| {
+            super::write_generated_record(
+                &ws,
+                &job,
+                None,
+                Some(document_id),
+                super::ExportRecord {
+                    document_id,
+                    kind: "cv",
+                    text: "Reviewed fictional text",
+                    pdf,
+                    pdf_digest: &pdf_digest,
+                    context_digest: &context,
+                    draft_provenance: Some(evidence),
+                    text_check: &json!({"status":"unavailable"}),
+                },
+            )
+        };
+        let saved = "05050505050505050505050505050505";
+        archive(saved, &evidence).unwrap();
+        let matched = crate::attempt_record::matching_generated_evidence_for_attempt(
+            &ws, &job, saved, pdf, saved,
+        )
+        .unwrap();
+        assert!(!matched.incomplete);
+        assert_eq!(matched.found.unwrap().evidence, Some(compact));
+
+        let oversized = "06060606060606060606060606060606";
+        assert!(archive(oversized, &json!({"draft":"x".repeat(LIMIT)})).is_err());
+        assert!(
+            crate::attempt_record::reviewed_export_archive_absent(&ws, &job, oversized).unwrap()
+        );
+    }
+
     #[test]
     fn generated_record_includes_template_reviewed_text_and_pdf() {
         use waypoint_domain::{ApplicationState, JobIdentityId};
