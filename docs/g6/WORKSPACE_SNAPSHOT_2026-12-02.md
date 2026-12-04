@@ -392,11 +392,29 @@ cleanup failures. Linux executable SHA-256 values were
 `c0a8f6e555c7f3607cc520a845cc4e6e7846a68b868dbd4c0054c6e4b645bb05`
 and `61b28e594006771444f197c9c276edbd2719ea294142e2d23e195d5631734348`.
 
-The picker still searches the loaded job snapshot. A bounded server read
-for search, exact selected IDs and pending work remains necessary for
-workspaces above the decoded response limit. The current native fieldset
-locks all picker controls for the duration of a document request.
+This first checkpoint used the loaded job snapshot. The later scoped picker
+reads bounded pages and resolves the selected job by ID above the decoded
+response limit.
 [DOM size and interaction latency](https://web.dev/articles/dom-size-and-interactivity) · [Native fieldset behavior](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/fieldset)
+
+### Keeping saved document checks with the selected job
+
+Changing the role for a PDF now clears the previous role’s findings and
+follow-up actions. The role picker remains usable while a check runs. The
+current request must still match the document panel and selected role before
+its report can appear. Changing the recorded visual review also clears the
+previous report’s findings.
+
+At `108f679b`, the compiled comparison used a fictional PDF and two roles
+in a 120,000-job workspace. The baseline left the first role’s report and
+CV-check button visible after selecting the second role. At 1,280 and 412
+pixels, the candidate cleared that output. A delayed live check for the
+first role arrived after the second role’s report and left the second report
+in place. Each candidate viewport made three saved-evidence requests and
+one ranked workspace request. Four app listeners closed. The browser made
+zero external requests and started no model. The same build passed all 358
+compiled layout and zoom checks.
+[Scope checks in the browser](../../apps/web_app/tests/document-job-check-ui.test.js) · [Handling responses that arrive out of order](https://react.dev/reference/react/useEffect#fetching-data-with-effects)
 
 ### Recovering a completed document independently of the jobs list
 

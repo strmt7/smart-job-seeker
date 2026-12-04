@@ -1472,6 +1472,20 @@ request immediately before mounting. The compiled browser fixture opens
 an exact recovered review while the full workspace response is held.
 [Review context owner](../../apps/web_app/src/form_review_context.rs) · [Mounted review evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#advancing-the-queue-after-the-saved-review-opens) · [Active queue](../ACTIVE_DEVELOPMENT_PLAN.json)
 
+### December 4 document selection checkpoint
+
+At `108f679b`, the structural pass mapped 280,828 physical lines across 922
+first-party files and identified 12,950 function and callback nodes. The
+method inventory records 244 server addresses and 304 explicit browser
+calls. One computed form snapshot path has previously verified variants.
+Both fingerprints are in the active queue.
+
+The targeted review followed the saved role picker, PDF evidence request,
+result actions and archived findings. A changed role now retires the earlier
+report and its action callbacks. The PDF digest and exact attempt still
+bind a separately opened saved finding.
+[Browser implementation](../../apps/web_app/web/app.js) · [Compiled selection evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-saved-document-checks-with-the-selected-job)
+
 ### Form inspection and field projection
 
 At `7d3da01c`, the DevTools inspector delegates schema projection once it
