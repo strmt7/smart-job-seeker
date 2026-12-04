@@ -24,9 +24,9 @@ already have the outbound HTTPS block established by the standard-user driver.
 Compiled test binary from the current source. With CpuTools, runs the reviewed
 export fixture against the installed Office and PDF tools with private scratch data.
 .OUTPUTS
-A JSON receipt identifying the package, program, restored workspace, viewport
-coverage, optional reviewed export and uninstall. The script removes its scratch
-directory on exit.
+A JSON receipt identifying the package, program, repaired installation,
+restored workspace, viewport coverage, optional reviewed export and uninstall.
+The script removes its scratch directory on exit.
 #>
 param([switch]$WithCpuTools, [string]$PackagePath, [string]$ExpectedStandardUserSid,
       [string]$QualificationNode, [string]$PreviousPackagePath, [switch]$OfflinePdfSetup,
@@ -188,6 +188,31 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
     if ((Get-FileHash -LiteralPath $previousProgram -Algorithm SHA256).Hash -ne $priorProgramHash) {
         throw 'The retained program differs from the original installation.'
     }
+    $repairRecovery = $null
+    if (-not $priorBundle) {
+        # Reverse the completed publication rename to reproduce the recoverable
+        # directory state between the two renames, using the unmodified installer.
+        $repairFolder = $previous[0].FullName
+        $staged = Join-Path $repairFolder 'app'
+        [IO.Directory]::Move($installed, $staged)
+        if ((Test-Path -LiteralPath $installed) -or
+            -not (Test-Path -LiteralPath (Join-Path $repairFolder 'repair.json') -PathType Leaf)) {
+            throw 'The fixture did not reproduce the interrupted repair state.'
+        }
+        & $installer @installOptions -RestoreFrom $repairFolder
+        if ((Get-FileHash -LiteralPath $program -Algorithm SHA256).Hash -ne $priorProgramHash -or
+            (Test-Path -LiteralPath $previousProgram)) {
+            throw 'The interrupted repair did not recover the original program.'
+        }
+        if ($shortcut -and (-not (Test-Path -LiteralPath $shortcut -PathType Leaf) -or
+            $shell.CreateShortcut($shortcut).TargetPath -ne $program)) {
+            throw 'The interrupted repair lost the original Start Menu shortcut.'
+        }
+        $restoredCpuTools = if ($WithCpuTools) { Get-VerifiedCpuToolHashes $installed $manifest }
+        $previousProgram = Join-Path $staged 'SmartJobseeker.exe'
+        $repairRecovery = @{ installed_program_sha256 = $priorProgramHash; restored_cpu_tools = $restoredCpuTools;
+            staged_replacement_preserved = $true; default_shortcut_preserved = [bool]$shortcut }
+    }
     $recoveryArguments = @('-B', '-E', '-s', $backupQualifier, '--executable', $program, '--large-packet')
     if ($WithCpuTools) { $recoveryArguments += '--with-installed-cpu-tools' }
     if ($priorBundle) { $recoveryArguments += @('--previous-executable', $previousProgram) }
@@ -295,6 +320,7 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
         default_install_and_shortcut = [bool]$shortcut
         pdf_tools_verified = $true
         repaired = -not $priorBundle
+        interrupted_repair_recovery = $repairRecovery
         upgraded = [bool]$priorBundle
         previous_bundle_sha256 = $priorBundleHash
         previous_cpu_tool_sha256 = $priorCpuToolHashes
