@@ -188,17 +188,19 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `d73d8d24` covers 936 first-party files, 291,870
-physical lines and 13,601 function and callback ranges. The parser reports
+The structural map at `720a1cdd` covers 937 first-party files, 292,064
+physical lines and 13,621 function and callback ranges. The parser reports
 13 diagnostics in six first-party paths. The HTTP ledger counts 245
-server addresses, 303 explicit browser calls and 28 indirect or unknown
-sites. The computed form snapshot call still expands to the documented
-route options. The map locates remaining semantic review work.
+server addresses, 295 explicit browser calls and 37 indirect or unknown
+sites. Eight literal call sites now pass through `startFormReview`.
+Tracing them reaches the existing POST routes for inspection, reviewed-link
+opening and rescan. The computed form snapshot call still expands to the
+documented routes. The map locates remaining semantic review work.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `dade7b5ab88a76803dd4135fb4d1ac140bab38dd08242ecbf5e71885f2ef4cb8` |
-| HTTP method ledger | `33d816d4948dca5832c87ce933f681b599f320fb435f63a71db0ea2f94c32e14` |
+| Structural map | `05bd53a75a5a3bd02ec81b3dbdd4ee3e6926b3eff9f47b0c183d6e74122e6316` |
+| HTTP method ledger | `79699898b1ad35ac7704950791a5555bc083312134f4012e3840acf31212d810` |
 
 ### Native form geometry, readback and frame contracts
 
@@ -2484,6 +2486,18 @@ and malformed destination. Both listeners closed. The receipt SHA-256 was
 The native fictional wizard also collected the working navigation task
 using the HTTP handler and checked the exact task ID on the next session.
 [HTTP owner](../../apps/web_app/src/form_navigation_routes.rs) · [Wizard fixture](../../apps/web_app/src/form_links.rs)
+
+Inspection and navigation share the browser admission and status checks.
+The start controller records an acknowledged task ID with its job and
+the queued-inspection flag when present. If the acknowledgement lacks an
+ID, session recovery can supply the work already owned by the server.
+Progress replies keep the browser on the same task. An explicit failure
+retires its receipt. Incomplete replies preserve it for retry. A complete
+reply supplies the session, origin, fields, suggestions and manual review
+entries. The review context then binds the same job, session and task
+before display. A queued inspection advances only after that exact review
+opens.
+[Browser controller](../../apps/web_app/web/app.js) · [Navigation reply evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-form-navigation-task-after-incomplete-replies) · [Inspection reply evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-admitted-form-inspection)
 
 The structural map includes 276,561 physical lines, 12,677 spans and 909
 first-party files. Its SHA-256 was

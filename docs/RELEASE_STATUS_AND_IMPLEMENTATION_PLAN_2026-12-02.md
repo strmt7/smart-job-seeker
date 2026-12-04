@@ -40,10 +40,12 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `d73d8d24` covers 291,870 physical lines across
-936 first-party source, test and configuration files. It maps 13,601
+The December source map for `720a1cdd` covers 292,064 physical lines across
+937 first-party source, test and configuration files. It maps 13,621
 function and callback spans. The route inventory includes 245 server
-addresses and 303 explicit browser calls. The earlier targeted pass traced all 28
+addresses and 295 explicit browser calls. Eight inspection and navigation
+starts now pass literal routes through a shared admission function. The
+earlier targeted pass traced all 28
 flagged call sites and one computed form snapshot endpoint. Its 33 expanded
 requests map to 30 distinct route and method pairs. The recorded manual
 reviews cover 45 whole files at an earlier revision and eight archive,
@@ -51,6 +53,17 @@ installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+
+At `720a1cdd`, form inspection and navigation use the same start-reply
+validation. After a lost start reply, Chromium recovered the admitted
+inspection from the owner with one start and advanced one queued role
+only after displaying its review. It sent zero status requests without
+a task ID. At `520b943d`, an incomplete status reply retained the queued
+task through reload and recovered its review without a second start.
+These tests used the compiled local app with controlled worker replies.
+The latest Linux build passed 270 JavaScript tests, 23 focused checks
+with CRLF source, and 358 compiled layout and zoom checks.
+[Form inspection qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-admitted-form-inspection)
 
 At `09fbea8e`, Documents advances to the next pending job record after a
 successful template archive retry. A paired compiled check verified that
@@ -229,8 +242,16 @@ restore succeeded. At `90ca7c18`, the test opens a local file with the
 same assertions for all twelve groups and three rescans. It passed
 four runs on pinned Linux Chromium and the hosted Windows browser job
 at `79eab0c2` passed all 145 selected cases. Coverage at that same
-checkpoint passed 1,723 Rust tests with 468 ignored.
-[Section-label fixture evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-the-static-section-label-fixture-locally) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772900) · [Windows browser](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772876/job/145376198786)
+checkpoint passed 1,723 Rust tests with 468 ignored. All five CI
+jobs passed, including the optimized build and encrypted restore.
+[Section-label fixture evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-the-static-section-label-fixture-locally) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772900) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772876)
+
+All five CI jobs passed at `68a82423`. The Windows browser job passed
+145 selected cases. The optimized build passed 358 layout and zoom
+checks and restored 14 encrypted workspace files, including five verified
+PDFs. The restored draft and nine packet files matched the saved packet.
+The coverage run passed 1,723 Rust tests with 468 ignored.
+[Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47431869195) · [Hosted CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47431869009) · [Windows evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#windows-build-and-restore-after-workspace-recovery)
 
 All five CI jobs passed on the `47e1067f` installation run. The Windows
 build job checked the reviewed form and export, 90 installed viewports, bundled PDF
@@ -1701,9 +1722,23 @@ child's exit before completing shutdown.
    from both inspection and navigation. The navigation owner checks the
    saved role before taking ownership of the live session. Archiving leaves
    that session available for review and close. The wizard fixture exercises
-   the refusal and confirms the same session survives. Test interruptions at
-   the native package boundary using these same receipts.
+   the refusal and confirms the same session survives. At `8046b2a5`,
+   an incomplete status reply leaves the exact navigation task available
+   for retry. An incomplete start reply invokes recovery before any poll.
+   Test these interruptions at the installed package boundary. Hold the
+   session lookup until the first status reply fails, then resume the
+   saved ID. For an incomplete start, confirm the owner supplies the ID
+   and the controller collects it with one admission.
    [Navigation route evidence](architecture/SOURCE_AUDIT_2026-11-21.md#form-navigation-owner)
+   [Navigation reply evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-form-navigation-task-after-incomplete-replies)
+   For inspection, repeat the incomplete status replay with a queued
+   role and reload the browser before collecting the same task. Verify the
+   first task remains available and that its queue position advances
+   only after the exact review opens. With a lost start reply, wait
+   for the owner to report the ID and resume it. Confirm one start, zero
+   status requests without an ID and one queue advance. The compiled Linux
+   app passed both cases at 1,280 and 412 pixels.
+   [Inspection recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-admitted-form-inspection)
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

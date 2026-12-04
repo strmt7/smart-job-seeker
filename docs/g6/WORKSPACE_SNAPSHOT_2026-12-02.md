@@ -4428,6 +4428,13 @@ published artifact 15891682639. Windows coverage passed 1,723 Rust
 tests with 468 ignored and published artifact 15892868576.
 [Windows file fixture result](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772876/job/145376198786) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772900/job/145376198883)
 
+The optimized Windows build at `79eab0c2` passed 358 compiled layout
+and zoom checks. The encrypted restore recovered 14 files totaling
+36,082,312 bytes, including five PDFs. It verified nine packet files
+and the 14,346,385-byte draft. The tracker matched after restore and
+all three listeners closed. All five CI jobs passed.
+[Windows build and restore](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772876/job/145376198676)
+
 | Evidence | SHA-256 |
 | --- | --- |
 | Pinned Chromium HTTP trial | `a184b816c875e25b367df0369ad9f009ff9fbe2f50c01bb029500e9a1cb6b8cf` |
@@ -4513,3 +4520,114 @@ preflight reverified 102 frozen form inputs for the release panel.
 | JavaScript suite | `825db3a269ed5281a3a132869f8dd4f45ca29d6f2a975c012e85a462fa0aec7c` |
 | CRLF-source tests | `e89f7c993f3a159f8dd665afa77f4d38c896c3a92f1e5e1d323f33a3dd00ca4b` |
 | Page restoration reference | `55e4e918d1c27c5b445a3d00a76cbd728caab48fb730f9e2c626b56988dd0f83` |
+
+## Recovering a form navigation task after incomplete replies
+
+4 December 2026 · R03
+
+The application links, current-page rescan and active review resume
+share a start controller. The controller records a task only after
+the route returns its ID. When collection receives an incomplete
+reply, it keeps the known task available for another status read.
+A completed review must carry its session, origin and field
+observations before the client attempts to open it.
+[Browser navigation controller](../../apps/web_app/web/app.js) · [Form navigation routes](../../apps/web_app/src/form_navigation_routes.rs)
+
+The compiled replay returned an incomplete navigation response and
+then interrupted the session lookup. The earlier app erased the task
+ID. The updated app retained it and collected the exact result after
+the user retried the lookup. With an incomplete start response, the
+earlier app sent a status request without an ID. The updated app
+waited for the owner to identify the task. Both candidate widths
+used one start per trial. All four candidate listeners closed. The
+replay simulated local form worker replies and started no model or
+external request.
+
+The Linux JavaScript suite passed 268 tests, including the 19 focused
+checks with CRLF browser source. The successful HTTP responses in the
+fixture carried valid JSON with incomplete task data.
+[JSON response parsing](https://developer.mozilla.org/en-US/docs/Web/API/Response/json) · [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8046b2a58f243f727133c6cb2858810fb8c93d9d)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `fe63414b0f511fe57ef9d010e08feaf858a074f2ed9579bb74de818a9e0f1a72` |
+| Earlier browser replay | `b6084f6ab7b0e0d02ef44330efcedee3b024fe2b9193327e5be4687a53de2b7f` |
+| Updated browser replay | `51c19346cae24519b2036ee1c702f6e88c753320f4228cf473ddfbab6613f876` |
+| Earlier focused failures | `5b3cb7bb2b969e78ac82a483643c10f8cfa8c392989a1a6ce86120156ab09b77` |
+| JavaScript suite | `59262d98db2665b343449677143aae8126d34086d857e345b7e43a699ca8d68c` |
+| CRLF-source tests | `abbe9b9b7db75096da29bbbf2fe893dab35044eed86b95602eea21b488e31b1e` |
+| JSON parsing reference | `fa15a988b8029f52b6f437230c4420f0821fbe97bcd04733b358d102bee4ef97` |
+
+## Recovering an admitted form inspection
+
+4 December 2026 · R03
+
+A queued inspection keeps its task ID when a status reply is incomplete.
+Inspection and navigation share the status validation. A complete reply
+includes a session, an origin and the arrays needed for field review.
+The queue advances after the exact resulting review opens.
+[Browser form collection](../../apps/web_app/web/app.js)
+
+At `520b943d`, the compiled fixture returned an incomplete status reply,
+then reloaded the tab. The previous build lost its saved task and made
+no further status read. At both candidate widths, the browser polled the
+same task twice and read its review context once. It made zero inspection
+start requests. All 269 JavaScript tests, 20 CRLF-source checks, four
+navigation rechecks and 358 compiled layout and zoom checks passed.
+[Status recovery checkpoint](https://github.com/strmt7/smart-job-seeker/commit/520b943d46e4f8644b6583521d25245162f5f1a2)
+
+At `720a1cdd`, the saved-job, source-page, queued and visible-browser
+inspection starts share the navigation admission check. The fixture
+shortlisted two fictional jobs in the compiled app, opened the first
+from the queue, withheld the start ID and interrupted the first session
+lookup. The earlier build wrote an invalid receipt and sent one poll
+without a task ID. At 1,280 and 412 pixels, the candidate made no such
+poll and left both roles in the queue while waiting for recovery.
+After retrying the lookup, it resumed the owner-held task, opened its
+review and advanced the first role once. Each candidate trial made one
+start attempt, one status read and one review-context read. Both listeners
+closed. All 270 JavaScript tests, 23 CRLF-source checks and 358 compiled
+layout and zoom checks passed. The same executable also passed four
+navigation recovery trials and two inspection reload trials.
+[Admission checkpoint](https://github.com/strmt7/smart-job-seeker/commit/720a1cddf2c81f270743d2cc03f093547df3f2aa)
+
+The compiled replays used controlled form worker replies. They recorded
+zero model starts and zero external requests.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Status recovery executable | `d08311f3f329beea58d3b5036ee7901cdedfb651587a5f148a8a3625407b08f4` |
+| Status recovery baseline | `f72ace80da6a49fa43af0c8c028b16a3f87cfc489fd0cb143a268399acc38b48` |
+| Status recovery candidate | `44b549a4c5f82fa87b100d7b2f769c2810549621717d30e1d965ee1b4bbf914c` |
+| Status recovery layout matrix | `cf4004f46c23ec921a2f2840d36da922e0ff4cbd1c0977a94ae258e6b48d6be8` |
+| Admission recovery executable | `1184bc2d71075b5fc87d7b0d569149cbf482ab2b808759b3b665ec637b6328f6` |
+| Admission recovery baseline | `40c6b16e52b5ff15f837526ff5cacc65ca67eacbee6c5ead63fca9c11329ea03` |
+| Admission recovery candidate | `04e826a5272f955c640e84f61137c2f297757605fe817b6c6e70561bb77e85d1` |
+| Admission JavaScript suite | `c0973769f65ce3b54b5bf0d06df00a89c6bded80edfbab7d7e2c598d199c8059` |
+| Admission CRLF-source tests | `c765b854f248b7c3248ee62c772076c8383f89eaddcaa49a66b4598c749f6080` |
+| Admission layout matrix | `8981b54313c3e4b1e056da73ab4d9155d7c4aec609c3d83b7520447c95e1be57` |
+| Same executable, navigation recovery | `35f2ea3e9a4a06a6e51c538ebb4c369e21652190901ccf83663897f5dca72a03` |
+| Same executable, inspection reload | `b9b7c54c2f13e9e52a9eef1cff5d00d46d561f61dc8905c79220ff54374bb94e` |
+
+## Windows build and restore after workspace recovery
+
+4 December 2026 · `68a82423`
+
+All five hosted CI jobs passed. The browser job ran 145 selected
+cases, with four filtered. The optimized Windows executable passed
+358 layout and browser zoom cases. The encrypted restore verified
+14 workspace files totaling 36,082,312 bytes, five PDFs and nine
+packet files. The restored draft measured 14,346,385 bytes. A missing
+key blocked reads and writes, and restoring the key reopened the draft.
+The original, relocated and missing-key app listeners closed. Windows
+coverage passed 1,723 Rust tests with 468 ignored.
+[Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47431869195) · [Hosted browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47431869009/job/145386945179) · [Windows build and restore job](https://github.com/strmt7/smart-job-seeker/actions/runs/47431869009/job/145386945311)
+
+| Evidence | Identifier |
+| --- | --- |
+| Windows executable SHA-256 | `cb006c09029e5baba8ae40ac9ad5fd570a759dbdeffba5ba733343cc792ee9d8` |
+| Layout matrix SHA-256 | `45f2a0435a89f464c8c8ded2bcc0744c3d651df36bad6e8417707fdb1effb3b2` |
+| Restored manifest SHA-256 | `1393dd3a4c0a2a5c9f64fcf8b37d6d7af47d861f60e890deb22363de69410309` |
+| Browser qualification artifact | `15893910360` |
+| Layout qualification artifact | `15894033125` |
+| Rust coverage artifact | `15895068098` (958,144 archive bytes) |
