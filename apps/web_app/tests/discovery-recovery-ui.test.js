@@ -91,5 +91,50 @@ const context={document:{querySelector:node},sessionStorage:{getItem:k=>storage.
  assert.equal(node('#discovery-progress').textContent,'Stopped with 0 of 1 board report.');
  assert.equal(refreshesWithoutReports,0);
  assert.equal(storage.has('waypoint-discovery'),false);
+
+ nodes.clear();
+ let finishFirstSnapshot;
+ const firstSnapshot=new Promise(resolve=>{finishFirstSnapshot=resolve;});
+ let snapshotReads=0;
+ let runReads=0;
+ storage.set('waypoint-discovery','fixture');
+ const slowDashboard={...context,refreshBatchWorkspace:async()=>{
+  if(++snapshotReads===1)await firstSnapshot;
+ },api:async(path,body)=>{
+  assert.ok(path.endsWith('/status'));
+  assert.equal(body.task_id,'fixture');
+  return ++runReads===1?{status:'running',processed:1,total:2,history:history.slice(0,1)}
+   :{status:'complete',processed:2,total:2,history};
+ }};
+ vm.runInNewContext(source.slice(start,end),slowDashboard);
+ const collection=vm.runInNewContext('recoverDiscovery',slowDashboard)();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(runReads,2,'a slow dashboard read must not hold the next report');
+ assert.equal(snapshotReads,1,'dashboard reads must stay serialized');
+ await collection;
+ assert.equal(node('#discovery-progress').textContent,completedText);
+ assert.equal(storage.has('waypoint-discovery'),false);
+ finishFirstSnapshot();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(snapshotReads,2,'one follow-up read refreshes the final report');
+
+ nodes.clear();
+ let failOldRead;
+ const oldRead=new Promise((_,reject)=>{failOldRead=reject;});
+ const laterRun={...context,refreshBatchWorkspace:()=>oldRead,api:async(path,body)=>{
+  assert.ok(path.endsWith('/status'));
+  if(body.task_id==='fixture')return {status:'complete',processed:2,total:2,history};
+  assert.equal(body.task_id,'later-fixture');
+  return {status:'complete',processed:0,total:1,cancelled:true,history:[]};
+ }};
+ vm.runInNewContext(source.slice(start,end),laterRun);
+ const recoverLatest=vm.runInNewContext('recoverDiscovery',laterRun);
+ storage.set('waypoint-discovery','fixture');
+ await recoverLatest();
+ storage.set('waypoint-discovery','later-fixture');
+ await recoverLatest();
+ failOldRead(Error('Earlier dashboard read failed'));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(node('#discovery-progress').textContent,'Stopped with 0 of 1 board report.');
  console.log('Board discovery recovery UI checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

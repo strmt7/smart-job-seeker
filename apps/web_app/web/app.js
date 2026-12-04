@@ -5928,6 +5928,7 @@ document.querySelector('#manual-job-form').addEventListener('submit', async even
 });
 let discoveryFollowing=false;
 let shownDiscoveryId=null;
+let discoveryProgressVersion = 0;
 function boardCompletionText(result) {
  const counts={postings:0,empty:0,filtered:0,unverified:0};
  for(const board of Array.isArray(result.history) ? result.history : []) {
@@ -5952,13 +5953,14 @@ function boardCompletionText(result) {
 function listingBoardCheckText(check){return {found:'At refresh time, the exact saved listing URL appeared in the board response. Availability and application access are unverified.',not_seen:'At refresh time, the exact saved listing URL was not in this board response. It may have moved or be absent from the response; this does not establish closure.',changed:'The saved listing changed or could not be checked; review it again.',unavailable:'The board response could not be checked for this listing.'}[check?.status]||'';}
 function renderDiscoveryHistory(history){const box=document.querySelector('#discovery-results');box.replaceChildren();for(const item of history || []){box.append(element('p',`${item.source}:${item.board} — ${item.summary}${item.source==='jobicy'?(item.has_more===true?' · First 50 only; more matches may exist.':' · First page only; listings are from the last 7 days.'):''}`));const check=listingBoardCheckText(item.listing_check);if(check)box.append(element('p',check,'review-label'));}}
 /**
- * Collects board reports while treating the job dashboard refresh as a separate read.
+ * Collects board reports while refreshing saved jobs independently of the status loop.
  * @param {string} id Exact discovery run to collect.
  * @returns {Promise<void>} Resolves after completion or showing an explicit collection retry.
  */
 async function followDiscovery(id) {
  if (discoveryFollowing) return;
  discoveryFollowing = true;
+ const progressVersion = ++discoveryProgressVersion;
  const progress = document.querySelector('#discovery-progress');
  const cancel = document.querySelector('#discovery-cancel');
  const resume = document.querySelector('#discovery-resume');
@@ -5969,7 +5971,27 @@ async function followDiscovery(id) {
  cancel.hidden = false;
  resume.hidden = true;
  let rendered = -1;
+ let progressText = '';
  let refreshError = '';
+ let refreshQueued = false;
+ let refreshing = false;
+
+ function showProgress(text = progressText) {
+  progressText = text;
+  if (progressVersion === discoveryProgressVersion) progress.textContent = text + refreshError;
+ }
+
+ async function refreshJobs() {
+  refreshing = true;
+  do {
+   refreshQueued = false;
+   try { await refreshBatchWorkspace(); refreshError = ''; }
+   catch (error) { refreshError = ` Saved jobs could not refresh. ${error.message}`; }
+   showProgress();
+  } while (refreshQueued && progressVersion === discoveryProgressVersion);
+  refreshing = false;
+ }
+
  try {
   for (;;) {
    const result = await api('/api/discover/status', {task_id: id});
@@ -5982,24 +6004,23 @@ async function followDiscovery(id) {
     rendered = result.history.length;
     renderDiscoveryHistory(result.history);
    }
-   const refreshJobs = rendered > 0 && (hasNewReports || (!running && refreshError));
-   if (refreshJobs) {
-    try { await refreshBatchWorkspace(); refreshError = ''; }
-    catch (error) { refreshError = ` Saved jobs could not refresh. ${error.message}`; }
+   if (rendered > 0 && (hasNewReports || (!running && refreshError))) {
+    refreshQueued = true;
+    if (!refreshing) void refreshJobs();
    }
    if (!running) {
     clearReference();
     shownDiscoveryId = id;
     if (result.status === 'failed') {
      const reason = result.error || 'Discovery stopped.';
-     progress.textContent = `Stopped after recording ${result.processed ?? 0} of ${result.total ?? '?'} board reports. ${reason}${refreshError}`;
+     showProgress(`Stopped after recording ${result.processed ?? 0} of ${result.total ?? '?'} board reports. ${reason}`);
      notify(reason);
     } else {
-     progress.textContent = boardCompletionText(result) + refreshError;
+     showProgress(boardCompletionText(result));
     }
     return;
    }
-   progress.textContent = `Boards processed: ${result.processed ?? 0} of ${result.total ?? '?'}.${refreshError}`;
+   showProgress(`Boards processed: ${result.processed ?? 0} of ${result.total ?? '?'}.`);
    await new Promise(resolve => setTimeout(resolve, 1000));
   }
  } catch (error) {
