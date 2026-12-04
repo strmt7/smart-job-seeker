@@ -11,7 +11,10 @@ pub(super) struct FileExpectation {
 impl FileExpectation {
     /// Reads the browser name, byte length and digest of the local attachment at `path`.
     /// An optional `pinned_hash` identifies the bytes selected for the rehearsal.
-    /// Rejects unreadable files, files over 10 MiB and inconsistent length or digest.
+    ///
+    /// # Errors
+    /// Rejects names outside UTF-8, unreadable files, files over 10 MiB and
+    /// inconsistent length or digest.
     pub(super) fn read(
         path: &std::path::Path,
         pinned_hash: Option<&str>,
@@ -88,14 +91,22 @@ pub(super) enum FileSelectionReadback {
 }
 
 pub(super) struct FileInspection<'a> {
+    /// CDP object ID for a native file input in the verification context.
     pub input: &'a str,
+    /// Expected files in browser order. An empty slice requires an empty selection.
     pub expected: &'a [FileExpectation],
-    /// A supplied restriction can also require that the input has no form owner.
+    /// `None` accepts any owner. `Some(None)` requires no owner and `Some(Some(id))`
+    /// requires the form with that CDP object ID.
     pub original_form: Option<Option<&'a str>>,
 }
 
 impl CdpDriver {
-    /// Check that a current, enabled native file input has an empty file list.
+    /// Confirms that `selector` resolves to an enabled native file input whose
+    /// current file list is empty.
+    ///
+    /// # Errors
+    /// Returns an error when the field, its browser context or the empty list
+    /// cannot be verified.
     pub fn verify_empty_file_field(&mut self, selector: &str) -> Result<(), DriverError> {
         let context = self.recorded_file_inspection_context(selector)?;
         let node = self
@@ -116,6 +127,8 @@ impl CdpDriver {
         })
     }
 
+    /// Creates a file inspection world for the current `selector`, using its
+    /// recorded frame when available. Returns the CDP execution context ID.
     pub(super) fn recorded_file_inspection_context(
         &mut self,
         selector: &str,
@@ -129,6 +142,11 @@ impl CdpDriver {
         self.file_inspection_context(None)
     }
 
+    /// Opens an isolated verification world in `frame`. With `None`, uses the
+    /// current page's root frame. Returns the CDP execution context ID.
+    ///
+    /// # Errors
+    /// Returns an error when the frame or its verification world is unavailable.
     pub(super) fn file_inspection_context(
         &mut self,
         frame: Option<&str>,
@@ -159,6 +177,8 @@ impl CdpDriver {
             .ok_or_else(|| DriverError("File verification world is unavailable".into()))
     }
 
+    /// Resolves `params` for `DOM.resolveNode`, using `context` when supplied.
+    /// The caller owns the returned CDP object ID and releases it after inspection.
     pub(super) fn file_review_object(
         &mut self,
         mut params: Value,
@@ -175,6 +195,8 @@ impl CdpDriver {
             .ok_or_else(|| DriverError("Cannot inspect file field".into()))
     }
 
+    /// Resolves `node` in the optional execution `context`, calls `inspect` with
+    /// the object ID and releases that ID after the callback returns its result.
     pub(super) fn with_file_review_object<T>(
         &mut self,
         node: Value,
@@ -187,12 +209,18 @@ impl CdpDriver {
         result
     }
 
+    /// Releases the CDP file review `object` if its context still exists.
     pub(super) fn release_file_review_object(&mut self, object: &str) {
         let _ = self
             .cdp
             .call("Runtime.releaseObject", json!({"objectId":object}));
     }
 
+    /// Verifies the ordered `selections` in one browser call. Returns one
+    /// readback per input in the supplied order, or an empty list for no inputs.
+    ///
+    /// # Errors
+    /// Returns an error when the browser call fails or omits any readback.
     pub(super) fn inspect_file_selections(
         &mut self,
         selections: &[FileInspection<'_>],

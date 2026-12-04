@@ -56,10 +56,16 @@ stores question drafts with their application record and identifies changes to
 their supporting information.
 [Model setup](docs/RUNTIME_SETUP.md#native-model-installation) · [Public page outlines](docs/PUBLIC_FORM_OUTLINES.md) · [Saved question drafts](docs/SAVED_QUESTION_DRAFTS.md)
 
+If the reply to a single CV or cover-letter start is interrupted, the app
+checks the exact request for that role. A retained request can also be
+reopened when you reload the workspace.
+
 After reviewing a draft, choose **Save reviewed CV as PDF** or **Save reviewed
 Cover letter as PDF**. If its local response is interrupted, **Retry saving PDF**
 follows the same reviewed draft while the app stays open. Open the saved file
-in **Documents** and check its layout before attaching it.
+in **Documents** and check its layout before attaching it. After reloading
+the workspace, a recovered export appears under **Applications**, below the
+active draft editor.
 [Reviewed PDF workflow](docs/architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-pdf-export-request-identity)
 
 To assess several roles, select them in Jobs and choose **Assess selected

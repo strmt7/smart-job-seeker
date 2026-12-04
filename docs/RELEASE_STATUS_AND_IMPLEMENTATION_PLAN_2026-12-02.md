@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU development checkpoint extends through `a02f5298`. The
+`acc24cee`. The CPU development checkpoint extends through `279a8593`. The
 Windows package upgrade and fresh CPU installation ran at `d26d7835`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a02f5298647d4c8ddffce245ca60db12a98422cd) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/279a859316485183e6602315af419edff4ab8f39) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `a02f5298` covers 285,495 physical lines across
-928 first-party source, test and configuration files. It maps 13,221
+The December source map for `279a8593` covers 285,734 physical lines across
+928 first-party source, test and configuration files. It maps 13,229
 function and callback spans. The route inventory includes 245 server
 addresses and 305 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -33,7 +33,7 @@ a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
 The latest CPU checkpoint passed 1,580 Rust workspace tests. The compiled
-layout run at `a02f5298` passed all 358 layout and zoom checks and all three
+layout run at `279a8593` passed all 358 layout and zoom checks and all three
 keyboard dividers. The app exited cleanly. The JavaScript suite passed 227
 cases and the Python 3.13 tools passed 180. The local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
@@ -42,7 +42,7 @@ rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The browser crate also passed Clippy with
 warnings denied at `98223d77`. The Markdown link review covered 405
-project documents and 1,900 internal links. The historical review now points
+project documents and 1,954 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
@@ -1047,7 +1047,11 @@ child's exit before completing shutdown.
    the original task explicitly. The attachment evidence check held one PDF
    response, interrupted another, and retried the current lookup at both
    widths. The older response could not change either attachment's status or
-   acknowledgement. [Attachment retry qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-a-linked-pdf-review--3-december-2026)
+   acknowledgement. Startup PDF recovery now leaves the current editor and
+   selected workspace view in place. Single-draft admission binds the task
+   before starting and recovers by the exact task and job. Compile the next
+   installed candidate and exercise both recoveries across a cold restart.
+   [Attachment retry qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-a-linked-pdf-review--3-december-2026) · [PDF startup evidence](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-pdf-export-request-identity) · [Single draft evidence](architecture/SOURCE_AUDIT_2026-11-21.md#recovering-the-requested-single-draft)
 2. The form preview now delegates replacement approval to one control. It
    owns the current answer read, the exact replacement and expiry under
    competing changes. The compiled browser reproduced an approval reopening

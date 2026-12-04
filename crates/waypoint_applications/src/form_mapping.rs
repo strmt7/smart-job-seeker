@@ -62,6 +62,7 @@ pub struct FormFieldContext {
     pub select_prompt: Option<String>,
 }
 impl FormFieldContext {
+    /// Reports whether the section list is empty and the select prompt is absent.
     pub fn is_empty(&self) -> bool {
         self.sections.is_empty() && self.select_prompt.is_none()
     }
@@ -92,7 +93,8 @@ pub struct FormField {
 }
 
 impl FormField {
-    /// Recover the field's label from its known, ordered section prefixes.
+    /// Returns the field's local label after removing matching section prefixes
+    /// in their saved outermost-to-innermost order.
     pub fn leaf_label(&self) -> &str {
         let mut label = self.label.as_str();
         let mut seen = std::collections::HashSet::new();
@@ -124,7 +126,8 @@ pub struct FormSchema {
 }
 
 impl FormSchema {
-    /// Deterministic schema identity used in approval grants.
+    /// Returns versioned schema text for identity hashing, including field
+    /// order, controls, section context and observed field constraints.
     pub fn schema_hash_input(&self) -> String {
         // JSON escapes separators and preserves field boundaries. The version
         // prefix also invalidates approvals created with the old encoding.
@@ -135,7 +138,9 @@ impl FormSchema {
     }
 }
 
-/// HTML text field limits count UTF-16 code units, not bytes or Unicode scalars.
+/// Checks `text` against the observed length limits for `field` in UTF-16 code
+/// units. The minimum applies to nonempty text. Requiredness is checked
+/// separately.
 pub fn text_fits_field(field: &FormField, text: &str) -> bool {
     let length = text.encode_utf16().count();
     field

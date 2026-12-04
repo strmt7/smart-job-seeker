@@ -2364,6 +2364,50 @@ use the saved document record to qualify recovery after the in-process
 receipt expires.
 [Reviewed export routes](../../apps/web_app/src/letter_export_routes.rs) · [Export owner and fixture](../../apps/web_app/src/letter_export.rs) · [Browser controller fixture](../../apps/web_app/tests/letter-export-recovery-ui.test.js) · [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
 
+At `39809152`, startup PDF recovery writes to its own status area under
+Applications. It prefers the browser session's exact receipt, and a
+completed result clears only that receipt. The result renderer leaves the
+workspace navigation and any open draft alone.
+
+The paired compiled browser held a prior PDF result until the current
+CV editor appeared. The earlier build removed that editor at both widths
+and moved the narrow view from Documents back to Applications. The revised
+app kept the same editable text at 1,280 and 412 pixels and preserved the
+selected Documents view on the narrow screen. Each view polled the prior
+task once and started no export. Six app listeners closed across both
+builds, including setup. No external browser requests were observed.
+The compiled app passed 358 layout and zoom checks. This covers browser
+navigation and editor behavior. Screen-reader announcement needs its own
+installed-app fixture.
+[Startup and receipt tests](../../apps/web_app/tests/letter-export-recovery-ui.test.js) · [W3C status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)
+
+### Recovering the requested single draft
+
+At `279a8593`, a single CV or cover-letter start allocates its local request
+ID before admission and sends the selected qualification IDs with it. An
+interrupted reply leads to a status read for that same task and job. An
+explicit refusal clears its pending receipt. During startup, a receipt
+already held by the tab takes precedence. An active-task discovery arriving
+after a newer request begins leaves that request's receipt in place.
+
+The paired compiled Chromium run exercised a known receipt, a busy refusal
+and a lost admission reply at both 1,280 and 412 pixels. The previous app
+showed the other role's draft in all six views. The revised app reopened
+the intended draft in both recovery scenarios and made zero draft status
+reads after an explicit refusal. The lost reply caused one start and one
+status read per width. The fixture did not start a model or make an external
+browser request. All 14 fixture listeners closed, including setup. The
+individual and batch controllers now share the existing request ID format,
+and the batch tests still pass. The compiled app passed 358 layout and zoom
+checks and all 227 JavaScript cases.
+
+The source review traced the entire draft admission owner, the captured
+workspace context, the request ID parser, persisted draft lookup, and the
+single and batch browser callers. A later test should delay the admitted
+response across a full process restart and reopen the same saved draft by
+its job and receipt.
+[Draft admission owner](../../apps/web_app/src/draft_start.rs) · [Single draft controller tests](../../apps/web_app/tests/draft-recovery-ui.test.js) · [Batch tests](../../apps/web_app/tests/batch-draft-ui.test.js)
+
 ### Resolving names and validation references in a form snapshot
 
 At `eb42edbc`, document inspection collects the required IDs after identifying relevant
