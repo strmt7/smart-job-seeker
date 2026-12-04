@@ -3590,3 +3590,39 @@ workspace files, and verified five PDFs, nine packet files and the exact
 listeners closed.
 [Windows browser qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47379112396/job/145202083257) · [Windows workspace coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47379112420/job/145202082858)
 [Windows build and recovery](https://github.com/strmt7/smart-job-seeker/actions/runs/47379112396/job/145202083497)
+
+## Recovering an interrupted listing inspection
+
+4 December 2026 · R07
+
+After a tab reload, the standalone application-check collector and the
+selected-listings queue previously polled the same task twice. The
+standalone collector replaced its earlier saved reference and then erased
+it on completion. The queue now owns the task on both sides of the pending
+lookup, including when the start response was interrupted before the task
+ID reached the browser. At 1,280 and 412 pixels, the candidate made one
+status request per batch and preserved the earlier standalone reference.
+The client also checks that current route evidence belongs to the job
+before it attaches the receipt.
+
+When a listing status response is incomplete, the tab now keeps the task
+ID. The recovery control can collect that receipt after the active slot
+has cleared. It exposes **Open saved job** after collection. Both compiled
+browser cases reopened the same saved job. The 412-pixel fixture forced
+ranked mode with an intercepted size-limit response and verified one
+scoped selected-job read. A completed result can be replayed while the
+owner retains it in memory. An explicit missing-task result clears the
+tab reference. [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
+
+The paired check used real local job storage and simulated responses for
+the inspection and application-check status routes. It started zero real
+inspections and no models. All six workspace listeners closed. The Linux
+optimized build, 244 JavaScript tests and all 358 layout and zoom checks
+passed. [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/2d1413d62d170c0e274a5a1acf138934d577cdfa) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47386883076)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized executable | `7ed3127b46d7f0f9f2c04893e1ef9be4db11cd3886750ecdea15723f3d2dabb5` |
+| Earlier browser receipt | `7d14128e7a541b95d972e7289e126414647c8e2cf9b95aeadf9058ddf5731d22` |
+| Candidate browser receipt | `122b234d44f2724571c3908fa246b15505db445a2561c1ba7ba0be77cc3215f8` |
+| Compiled layout matrix | `2f2755b846c96208a2827b40c505e814ac0f966a0125d914a768022b81871a68` |

@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "a26919451e2ece59b5be797cee0d878be9521705",
+    "code_checkpoint": "2d1413d62d170c0e274a5a1acf138934d577cdfa",
     "contract_documentation_checkpoint": "fa1ac8db1fce62d972a497a026bfab1231215e32",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
@@ -21,6 +21,23 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "listing_inspection_recovery": {
+      "source": "2d1413d62d170c0e274a5a1acf138934d577cdfa",
+      "baseline_source": "a26919451e2ece59b5be797cee0d878be9521705",
+      "javascript_tests": 244, "compiled_layout_cases": 358,
+      "compiled_browser_widths_px": [1280, 412], "candidate_compiled_browser_cases": 4,
+      "reloaded_batch_status_requests": {"baseline": 2, "candidate_per_view": 1},
+      "earlier_standalone_reference_preserved": true,
+      "completed_receipt_reopened_exact_saved_job": true,
+      "ranked_limit_response_intercepted": true, "ranked_exact_saved_job_reads": 1,
+      "inspection_status_responses_simulated": true, "real_inspection_starts": 0,
+      "model_starts": 0, "closed_listeners": 6,
+      "linux_executable_sha256": "7ed3127b46d7f0f9f2c04893e1ef9be4db11cd3886750ecdea15723f3d2dabb5",
+      "baseline_browser_sha256": "7d14128e7a541b95d972e7289e126414647c8e2cf9b95aeadf9058ddf5731d22",
+      "candidate_browser_sha256": "122b234d44f2724571c3908fa246b15505db445a2561c1ba7ba0be77cc3215f8",
+      "compiled_layout_sha256": "2f2755b846c96208a2827b40c505e814ac0f966a0125d914a768022b81871a68",
+      "windows_ci_run": 47386883076
+    },
     "selected_assessment_batch_refresh": {
       "source": "a26919451e2ece59b5be797cee0d878be9521705",
       "baseline": "c8875caaf54e3e357e3ea0de6417fa55de14f93c",

@@ -16,8 +16,8 @@ assessment publication and listing metadata checkpoints are `8b03a3aa`
 and `f8f5658e`. The saved-question checkpoint is `a13641ce`. The durable
 template edit archive retry ran at `dcacfa2b`. The PDF glyph comparison
 ran at `349053fd`. The browser archive queue passed at `09fbea8e`, draft
-batch eligibility at `c8875caa`, and scoped assessment refreshes at
-`a2691945`. Windows qualification
+batch eligibility at `c8875caa`, scoped assessment refreshes at
+`a2691945`, and interrupted listing recovery at `2d1413d6`. Windows qualification
 includes the CPU-bundle upgrade
 at `85cac3c5` and the installed-tool checks at `349053fd`. Each
 verification row records the source and workload it exercised. The queue
@@ -58,6 +58,13 @@ Linux passed 1,596 Rust tests, 237 JavaScript tests, and 358 compiled
 layout and zoom checks. Hosted Windows passed all five CI jobs and 1,722
 workspace tests, with 145 selected browser cases and a byte-verified
 encrypted restore. [Selected assessment evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-selected-assessment-refreshes-scoped) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47379112396)
+
+At `2d1413d6`, a reloaded selected-listing batch collects its application
+check once and preserves the earlier standalone reference. A tab with an
+interrupted listing result can collect its exact task again and open the
+saved job. Both recovery paths passed in the compiled browser at 1,280 and
+412 pixels. Linux passed 244 JavaScript tests and 358 compiled layout and
+zoom checks. [Listing recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-interrupted-listing-inspection)
 
 At `5bf5200f`, the CPU checkpoint passed 1,583 Rust workspace tests, with 332 ignored,
 and the compiled app passed 358 layout and zoom checks. The JavaScript
@@ -513,6 +520,12 @@ to a correct packet and count incorrect ready states.
    older rows sharing one publisher ID. Check retained application bytes,
    current and former addresses, rollback after a partial write and the
    unresolved-identity count. [Listing moves](g1/BOARD_LISTING_MOVES_2026-12-02.md)
+   During the interruption check, collect the completed inspection by its
+   saved task ID after the active slot clears. Confirm the button opens the
+   same job in both workspace views. Then reload during the batch's
+   application check and verify that the standalone picker leaves its own
+   pending reference intact. The compiled fixture passed with simulated
+   inspection responses. [Listing recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-interrupted-listing-inspection)
 3. Run the five frozen native fit cases. Grade both numbers and individual
    criterion judgments. Keep missing cases in the denominator. The stock
    controls cover equivalent wording and addition of a verified credential.
