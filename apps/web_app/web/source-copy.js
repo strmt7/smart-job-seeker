@@ -815,8 +815,9 @@
         button.disabled = true;
         status.textContent = '';
         try {
-          await start(jobId, attemptId, rehearse, rehearse && researchOption.checked, rehearse && contactOption.checked, rehearse && historyOption.checked, rehearse && factsOption.checked, rehearse ? documents.selection() : []);
-          if (state.job === jobId && state.error) status.textContent = state.error;
+          const notice = await start(jobId, attemptId, rehearse, rehearse && researchOption.checked, rehearse && contactOption.checked, rehearse && historyOption.checked, rehearse && factsOption.checked, rehearse ? documents.selection() : []);
+          if (notice) status.textContent = notice;
+          else if (state.job === jobId && state.error) status.textContent = state.error;
         } catch(error) { status.textContent=error.message; }
         finally {
           button.disabled = false;
@@ -832,7 +833,12 @@
     publish();
     try {
       const pending = await readSourceState('/api/job-source/pending', { include_last: false });
-      if (pending.active) { await follow(pending.task_id, pending.job_id, pending.preview === true); return; }
+      if (pending.active) {
+        void follow(pending.task_id, pending.job_id, pending.preview === true);
+        return pending.job_id === job
+          ? 'This job already has a page task running. Wait before starting another.'
+          : 'Another job already has a page task running. Wait before starting this one.';
+      }
       const route = attempt ? '/api/job-source/preview-start' : '/api/job-source/start';
       const bytes = crypto.getRandomValues(new Uint8Array(16));
       const operationKey = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
@@ -846,7 +852,10 @@
         if (useReviewedFacts) options.use_reviewed_facts = true;
         if (selectedDocuments.length) options.selected_documents = selectedDocuments;
       }
-      const value = await client(route, options);
+      const value = await client(route, options).catch(error => {
+        if (error.httpStatus) throw error;
+        return client(route, options);
+      });
       await follow(value.task_id, job, Boolean(attempt));
     } catch (error) {
       state.active = false;

@@ -91,6 +91,54 @@ function harness(api, onFinished, latest = () => null) {
   ]);
 })().catch(error => { console.error(error); process.exitCode = 1; });
 (async () => {
+  const starts = [], polled = [];
+  const instance = harness(async (route, body) => {
+    if (route.endsWith('/pending')) return {active: false};
+    if (route.endsWith('/preview-start')) {
+      starts.push(JSON.parse(JSON.stringify(body)));
+      if (starts.length === 1) throw new TypeError('The local admission reply was interrupted');
+      return {task_id: 'accepted-task'};
+    }
+    if (route.endsWith('/status')) {
+      polled.push(body.task_id);
+      return {job_id: 'selected-job', task_id: 'accepted-task', status: 'complete'};
+    }
+    throw Error(`Unexpected route ${route}`);
+  });
+  const preview = instance.actions('selected-job', 'saved-copy');
+  await button(preview, 'Rehearse autofill').listeners.click();
+  assert.equal(starts.length, 2);
+  assert.deepEqual(starts[0], starts[1]);
+  assert.match(starts[0].operation_key, /^[a-f0-9]{32}$/);
+  assert.equal(starts[0].attempt_id, 'saved-copy');
+  assert.deepEqual(polled, ['accepted-task']);
+
+  let refusals = 0;
+  const refused = harness(async route => {
+    if (route.endsWith('/pending')) return {active: false};
+    assert.equal(route, '/api/job-source/preview-start');
+    refusals++;
+    throw Object.assign(new Error('The saved copy changed.'), {httpStatus: 409});
+  }).actions('selected-job', 'stale-copy');
+  await button(refused, 'Rehearse autofill').listeners.click();
+  assert.equal(refusals, 1);
+  assert.equal(status(refused).textContent, 'The saved copy changed.');
+
+  for (const activeJob of ['selected-job', 'other-job']) {
+    const active = [];
+    const owner = harness(async (route, body) => {
+      if (route.endsWith('/pending')) return {active: true, job_id: activeJob, task_id: 'older-task', preview: true};
+      assert.equal(route, '/api/job-source/status', 'The existing run cannot admit the current selection');
+      active.push(body.task_id);
+      return {job_id: activeJob, task_id: 'older-task', status: 'complete'};
+    });
+    const action = owner.actions('selected-job', 'different-copy');
+    await button(action, 'Rehearse autofill').listeners.click();
+    assert.match(status(action).textContent, /already has a page task running/);
+    assert.deepEqual(active, ['older-task']);
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+(async () => {
   let recovering = true, pendingReads = 0, savedReads = 0;
   const h = harness(async route => {
     assert.equal(route, '/api/job-source/pending');
