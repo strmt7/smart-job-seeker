@@ -40,10 +40,10 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `6fe2ab42` covers 293,021 physical lines across
-937 first-party source, test and configuration files. It maps 13,709
+The December source map for `4fc48f9b` covers 293,510 physical lines across
+937 first-party source, test and configuration files. It maps 13,739
 function and callback spans. The route inventory includes 245 server
-addresses and 289 explicit browser calls. Eight inspection and navigation
+addresses and 288 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
 one request function. The current contextual pass traced 38 indirect
 requests and the three fixed snapshot POST variants. Together they map
@@ -53,6 +53,14 @@ installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+
+At `4fc48f9b`, interactive link ranking saves its task and session before
+the start request. Twelve compiled browser trials recovered or retried
+one admission at both widths. Live results marked only rows with matching
+labels and destinations. Reloaded results remained reference text.
+Linux passed 993 Rust app tests with 166 ignored, 290 JavaScript tests
+and all 358 compiled layout and zoom checks.
+[Link ranking recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-link-suggestions-for-the-reviewed-page)
 
 At `6fe2ab42`, the browser records the answer identity before sending
 the start request. The compiled app found that same task after an empty,
@@ -1880,11 +1888,27 @@ child's exit before completing shutdown.
    task without restarting. Repeat a retained admission with changed
    input evidence and verify the worker refuses it.
    [Answer status evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preserving-the-exact-answer-draft-through-incomplete-replies) · [Answer admission evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-answer-after-its-start-reply-is-lost)
-   Apply the same interrupted-reply checks to link ranking. Withhold its
-   start acknowledgement, poll with an incomplete status, and restore
-   the tab. Keep the ranking task bound to the reviewed session and
-   link snapshot. Check that the app displays previously suggested links
-   only when their labels and destinations still match.
+   Link ranking now passes the interrupted start, wrong acknowledgement,
+   malformed status, foreign session and restored-tab cases on the compiled
+   workspace. Re-run the installed Windows slice against the same six
+   interruptions at both widths. Fail the check if a retry starts again,
+   marks a different label or destination, or opens a link. Verify that a
+   change to the actual page's link list retires the earlier result and keeps
+   the manual-review reason visible. Check the restored panel with keyboard
+   and screen-reader focus in the installed app.
+   [Link ranking trials](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-link-suggestions-for-the-reviewed-page)
+   Next, fix the control-advice receipt. Three controlled trials on
+   `4fc48f9b` confirmed the existing pending route recovers an interrupted
+   acknowledgement, a malformed completion can start a second ranking,
+   and a response from another review can currently mark a control.
+   Preserve the working pending lookup. Then interrupt status, return
+   incomplete controls and indices, and return a valid result for a
+   different review. Keep
+   the saved task until it produces a valid terminal reply. Test that
+   reopening the control panel restores that task before considering
+   another start. Retain the rank task reference used by an existing
+   focused review. During the CPU checks, supply fictional advice and
+   verify zero control clicks, form writes and inference calls.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

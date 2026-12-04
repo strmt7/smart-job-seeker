@@ -4963,3 +4963,61 @@ verified all 102 frozen inputs and produced zero native scores.
 | Focused answer Rust tests | `21bd0c0efcdc9a41c581c335ec074a4a277a4296531585f580542a75dc95da82` |
 | Complete Rust app tests | `4619693f3a92d37bb4580839dcc8b9b03b7f5b2c1616c749a61037bbbde6307a` |
 | Native Chromium recapture fixture | `5d03ba1cdc7c931d067e11ca98a2ed7e78bc7a1bce9119875454f410c32dc3da` |
+
+## Recovering link suggestions for the reviewed page
+
+4 December 2026 · R04
+
+The browser saves a request ID and the review session before sending the
+ranking start. Its shared collector uses that receipt after a missing,
+interrupted or unrelated acknowledgement. An incomplete or unrelated
+status response leaves the receipt available for retry. The server reuses
+a live or recently collected admission only when its session and page
+snapshot match and resolves the model only for new work. The snapshot
+covers the URL, form schema and eligible links. Completed rankings are
+rechecked against the live page before collection.
+[Ranking worker](../../apps/web_app/src/link_rank.rs) · [Google AIP-155 request identification](https://google.aip.dev/155)
+
+Six controlled desktop trials reproduced the earlier behavior. Two sent
+a status request with a missing or unrelated task ID. The browser lost an
+accepted ranking after a transport failure or reload, retired the receipt
+after an incomplete result and annotated a row using a result with a
+different session.
+
+Twelve trials of the updated executable covered those six cases at 1,280
+and 412 pixels. Each started once. Four cases used one bound status read
+at each width. The incomplete and unrelated status cases used two reads
+of the original task after the user reached **Retry link suggestion status**.
+A live result marked only the row with the exact label and URL. Reload
+recovery displayed the older suggestions as reference text. The trials
+sent zero open-link requests and started zero models. Twelve browser
+listeners and the separate HTTP contract listener closed.
+[W3C link purpose in context](https://www.w3.org/WAI/WCAG22/Understanding/link-purpose-in-context.html)
+
+Five requests exercised the actual Rust endpoints outside the mocked
+browser flow. They covered invalid and valid request IDs, missing review
+scope, an absent bound task and an absent legacy task. The Rust tests
+exercised retained admissions, session and digest changes, orphaned
+workers, stale snapshots and partial coverage. The exact source passed
+10 focused Rust tests, 993 app tests with 166 ignored and the opt-in
+three-scenario Chromium recapture fixture. The compiled app passed all
+358 layout and zoom checks and eight earlier answer-admission browser
+trials. JavaScript passed 290 tests with 23 focused CRLF-source checks.
+Preflight reverified all 102 frozen inputs. This checkpoint produced zero
+native scores.
+[Source checkpoint](https://github.com/strmt7/smart-job-seeker/commit/4fc48f9bf6757194332a1580f10bf8a106e4de37)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `329ef953b354b01c04f157af9698b27aecbceded7922b9a61be730fba4c4214a` |
+| Earlier browser trials | `173b420dc08a0df5c83d1000cdcf7dd171d8ac0b4b8dd58a41f0141515139ec6` |
+| Candidate browser and HTTP trials | `ee30a178be973b127a48cc544dd42dec8aa4c4a5b0d1678b50a79064d2ed5653` |
+| JavaScript suite | `76a325668f716b77bb3ba5f3be27fd83e5f36b6e7270daecbdb2ee072a76133b` |
+| CRLF-source tests | `73d2e9a1380884dfb2c04da7e4cdf6f8dbb7c476f9b4ec976c9b7babbca92c23` |
+| Optimized Rust test executable | `6dbbe3acb616fcade8233ec84871a2cfa21bc86a186d1e16b10aa82fe4e82c76` |
+| Focused ranking tests | `2e26037a253bd2e6cfb76c64d07287ad4e3a3b59d0a43aed0b7d1f43eddec852` |
+| Rust app suite | `c8e733343872264ceb4b76de0ff151b58080c9f2e95c15cea20491712f5c89d1` |
+| Chromium recapture | `c0501916f44639d7be6e4581f9dd2d0106ef988fe309135b5be73bc9e24fc00e` |
+| Compiled layout matrix | `e55ef463fe782e274a8a7b558a7347463bab72fb4dc3ebaf71f508b727dd2a78` |
+| Answer admission regression | `21486f1853b16b07e64a44993c2ef2550d75252dee5180487b20dd928d30fd18` |
+| Frozen intake preflight | `a36cf1dcee5a164a80e8d51d725df6b0afa4539b544457fdf76f09d891cf0264` |

@@ -81,6 +81,13 @@ control to check it again. After a reload, **Retry answer status** recovers
 the answer for reference.
 [Answer draft recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-an-answer-after-its-start-reply-is-lost)
 
+Under **Other links found on this page**, use **Retry link suggestion
+status** if a ranking stops loading. After a reload, **Retry recovering
+link suggestions** checks the same task when its receipt is available.
+Recovered suggestions describe the earlier snapshot. Inspect the current
+page and review each destination before opening it.
+[Link suggestion recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-link-suggestions-for-the-reviewed-page)
+
 If the reply to a CV, cover-letter or template redraft start is interrupted,
 the app checks the exact request for that role. A retained request can also
 be reopened when you reload the workspace.
