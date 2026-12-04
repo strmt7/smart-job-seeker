@@ -75,7 +75,13 @@ fn convert(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let (name, bytes, kind) = read_source(ws, id, conversion_kind)?;
     let stem = name.rsplit_once('.').map_or("document", |(stem, _)| stem);
     let task_id = random_id()?;
-    convert_task::start(task_id.clone(), format!("{stem}.pdf"), bytes, kind)?;
+    convert_task::start(
+        task_id.clone(),
+        id.to_owned(),
+        format!("{stem}.pdf"),
+        bytes,
+        kind,
+    )?;
     Ok(json!({"task_id": task_id}))
 }
 

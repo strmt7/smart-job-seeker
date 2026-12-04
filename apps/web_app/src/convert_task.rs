@@ -5,6 +5,7 @@ use waypoint_workspace::Workspace;
 
 struct Task {
     id: String,
+    source_id: String,
     name: String,
     result: Option<Result<ConversionOutput, String>>,
 }
@@ -81,25 +82,40 @@ pub enum ConversionKind {
     PlainText,
 }
 
-/// Recover an active or completed-but-uncollected conversion after a lost
-/// start response. Only one task exists, and its PDF bytes stay in the worker.
+/// Identifies an active or uncollected conversion, including its source file ID.
+/// The response includes the task ID and readiness status. The PDF stays in
+/// the worker until the result is collected.
 pub fn pending() -> Result<Value, String> {
     let tasks = TASK.lock().map_err(|_| "Conversion state unavailable")?;
     Ok(match tasks.as_ref() {
         Some(task) => {
-            json!({"active":true,"task_id":task.id,"name":task.name,"ready":task.result.is_some()})
+            json!({"active":true,"task_id":task.id,"source_document_id":task.source_id,
+                "name":task.name,"ready":task.result.is_some()})
         }
         None => json!({"active":false}),
     })
 }
 
-pub fn start(id: String, name: String, bytes: Vec<u8>, kind: ConversionKind) -> Result<(), String> {
+/// Registers conversion task `id` for the saved `source_id` and target `name`.
+/// The background worker takes ownership of the source `bytes` and uses `kind`
+/// to select the converter. Its result remains available for collection.
+///
+/// # Errors
+/// Returns an error if a previous task is active or its result awaits collection.
+pub fn start(
+    id: String,
+    source_id: String,
+    name: String,
+    bytes: Vec<u8>,
+    kind: ConversionKind,
+) -> Result<(), String> {
     let mut tasks = TASK.lock().map_err(|_| "Conversion state unavailable")?;
     if tasks.is_some() {
         return Err("A conversion is running or awaiting its result".into());
     }
     *tasks = Some(Task {
         id: id.clone(),
+        source_id,
         name,
         result: None,
     });
@@ -286,6 +302,7 @@ mod tests {
         let ws = Workspace::in_memory().unwrap();
         *TASK.lock().unwrap() = Some(Task {
             id: "fictional-pdf-task".into(),
+            source_id: "pdf-source".into(),
             name: "fictional.pdf".into(),
             result: Some(Ok(output(b"%PDF-fixture".to_vec()))),
         });
@@ -301,6 +318,7 @@ mod tests {
         let ws = Workspace::in_memory().unwrap();
         *TASK.lock().unwrap() = Some(Task {
             id: "fictional-revision-task".into(),
+            source_id: "revision-source".into(),
             name: "fictional.pdf".into(),
             result: Some(Ok(ConversionOutput {
                 pdf: b"%PDF-fixture".to_vec(),
@@ -318,16 +336,19 @@ mod tests {
         let ws = Workspace::in_memory().unwrap();
         *TASK.lock().unwrap() = Some(Task {
             id: "lost-start".into(),
+            source_id: "lost-start-source".into(),
             name: "fictional.pdf".into(),
             result: None,
         });
         assert_eq!(
             pending().unwrap(),
-            json!({"active":true,"task_id":"lost-start","name":"fictional.pdf","ready":false})
+            json!({"active":true,"task_id":"lost-start","source_document_id":"lost-start-source",
+                "name":"fictional.pdf","ready":false})
         );
         TASK.lock().unwrap().as_mut().unwrap().result = Some(Ok(output(b"%PDF-fixture".to_vec())));
         let ready = pending().unwrap();
         assert_eq!(ready["ready"], true);
+        assert_eq!(ready["source_document_id"], "lost-start-source");
         assert!(ready.get("bytes").is_none());
         let result = poll(ready["task_id"].as_str().unwrap(), &ws).unwrap();
         assert_eq!(result["status"], "complete");
@@ -346,6 +367,7 @@ mod tests {
             .to_vec();
         start(
             "text-task".into(),
+            "text-source".into(),
             "fictional.pdf".into(),
             source,
             ConversionKind::PlainText,
@@ -386,6 +408,7 @@ mod tests {
         }
         start(
             "multipage-text-task".into(),
+            "multipage-text-source".into(),
             "fictional-multipage.pdf".into(),
             source.into_bytes(),
             ConversionKind::PlainText,
@@ -414,6 +437,7 @@ mod tests {
         let ws = Workspace::in_memory().unwrap();
         *TASK.lock().unwrap() = Some(Task {
             id: "oversized-fixture".into(),
+            source_id: "oversized-source".into(),
             name: "fictional.pdf".into(),
             result: Some(Ok(output(vec![0; crate::MAX_DOCUMENT + 1]))),
         });
@@ -432,6 +456,7 @@ mod tests {
         let ws = Workspace::in_memory().unwrap();
         start(
             "image-task".into(),
+            "image-source".into(),
             "certificate.pdf".into(),
             bytes,
             ConversionKind::Image,
@@ -466,6 +491,7 @@ mod tests {
         let ws = Workspace::in_memory().unwrap();
         start(
             "fixture-task".into(),
+            "fixture-source".into(),
             "fictional.pdf".into(),
             std::fs::read(fixture).unwrap(),
             ConversionKind::Docx,

@@ -3276,7 +3276,9 @@ async function recoverPendingLetterExport(panel){
 void recoverPendingLetterExport(document.querySelector('#packet')).catch(error=>{if(error.message==='Letter export not found')sessionStorage.removeItem('waypoint-letter-export');document.querySelector('#packet').append(element('p',`Could not recover PDF export: ${error.message}`,'review-label'));});
 
 function showPacket(job, packet){setWorkspaceView('applications');const panel=document.querySelector('#packet');panel.replaceChildren(element('h3',`${job.title} · ${job.employer}`),element('p',`Draft from profile revision ${packet.profile_revision}. Supported passages: ${packet.supported_spans}.`));if(packet.invalidated_at)panel.append(element('p','This draft is stale because a supporting fact changed.'));for(const issue of packet.unsupported)panel.append(element('p',issue));const text=element('pre',packet.body);panel.append(text);}
+/** @typedef {{id: string, name: string, size: number}} SavedDocument */
 let conversionFollowing=false;
+let conversionAdmission=false;
 function updateConversionControl(){const button=document.querySelector('#resume-conversion');button.hidden=!sessionStorage.getItem('waypoint-conversion');button.disabled=conversionFollowing;}
 async function followConversion(id){
  if(conversionFollowing)return;
@@ -3297,7 +3299,68 @@ async function followConversion(id){
  }finally{conversionFollowing=false;updateConversionControl();}
 }
 function conversionError(error){if(error.message==='Conversion not found')sessionStorage.removeItem('waypoint-conversion');updateConversionControl();notify(`${error.message}${sessionStorage.getItem('waypoint-conversion')?' · Resume the pending conversion to retry.':''}`);}
-async function recoverPendingConversion(){if(conversionFollowing)return;const active=await api('/api/documents/convert-pdf-pending',{});if(active.active && typeof active.task_id==='string')sessionStorage.setItem('waypoint-conversion',active.task_id);updateConversionControl();const pending=sessionStorage.getItem('waypoint-conversion');if(pending)await followConversion(pending);}
+
+/**
+ * Starts a saved document conversion and collects the admitted PDF.
+ * @param {SavedDocument} doc The selected original file.
+ * @param {HTMLButtonElement} button The control to disable while collecting.
+ * @returns {Promise<void>} A lost acknowledgement is followed only for the selected source ID.
+ */
+async function startDocumentConversion(doc, button) {
+  if (sessionStorage.getItem('waypoint-conversion')) {
+    notify('Resume the pending PDF conversion first.');
+    return;
+  }
+  if (conversionAdmission || conversionFollowing) {
+    notify('Checking the current PDF conversion. Try again in a moment.');
+    return;
+  }
+  conversionAdmission = true;
+  button.disabled = true;
+  notify(/\.md$/i.test(doc.name) ? 'Converting Markdown as plain text; this can take up to 60 seconds' : 'Converting locally; this can take up to 60 seconds');
+  try {
+    let started;
+    try {
+      started = await api('/api/documents/convert-pdf-start', {id: doc.id});
+      if (typeof started?.task_id !== 'string' || !/^[0-9a-f]{32}$/.test(started.task_id)) {
+        throw new Error('Conversion start returned no task.');
+      }
+    } catch (error) {
+      if (error.httpStatus) throw error;
+      const pending = await api('/api/documents/convert-pdf-pending', {}).catch(() => null);
+      if (pending?.active !== true || pending.source_document_id !== doc.id
+          || typeof pending.task_id !== 'string' || !/^[0-9a-f]{32}$/.test(pending.task_id)) throw error;
+      started = pending;
+    }
+    sessionStorage.setItem('waypoint-conversion', started.task_id);
+    updateConversionControl();
+    await followConversion(started.task_id);
+  } catch (error) {
+    conversionError(error);
+  } finally {
+    button.disabled = false;
+    conversionAdmission = false;
+  }
+}
+
+/**
+ * Checks the app and current tab for an unfinished conversion after startup.
+ * @returns {Promise<void>} Collects the known task once and releases the admission guard.
+ */
+async function recoverPendingConversion() {
+  if (conversionAdmission || conversionFollowing) return;
+  conversionAdmission = true;
+  try {
+    const active = await api('/api/documents/convert-pdf-pending', {});
+    if (active.active && typeof active.task_id === 'string') sessionStorage.setItem('waypoint-conversion', active.task_id);
+    updateConversionControl();
+    const pending = sessionStorage.getItem('waypoint-conversion');
+    if (pending) await followConversion(pending);
+  } finally {
+    conversionAdmission = false;
+  }
+}
+
 document.querySelector('#resume-conversion').addEventListener('click',()=>{const pending=sessionStorage.getItem('waypoint-conversion');if(pending)followConversion(pending).catch(conversionError);});
 /**
  * Collect a local document result, allowing two consecutive transport retries.
@@ -3943,10 +4006,89 @@ function renderDocuments() {
   }
 }
 
+/**
+ * Downloads the exact saved document with its current filename.
+ * @param {SavedDocument} doc File to request by ID.
+ * @param {HTMLButtonElement} button Download control to keep disabled during the request.
+ * @returns {Promise<void>} Restores the control after the browser accepts the file or the request fails.
+ */
+async function downloadSavedDocument(doc, button) {
+  button.disabled = true;
+  try {
+    const response = await fetch('/api/documents/download', {
+      method: 'POST',
+      headers: {'X-Workspace-Token': token, 'Content-Type': 'application/json'},
+      body: JSON.stringify({id: doc.id}),
+    });
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Download failed');
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = doc.name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    notify(error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+/**
+ * Builds a card for a saved file with its format-specific actions.
+ * @param {SavedDocument} doc Saved document metadata. Size is in bytes.
+ * @param {{cv_template_id?: string, cover_template_id?: string}} templates Current saved template IDs.
+ * @returns {HTMLDivElement} Card whose actions use the document ID captured here.
+ */
 function documentRow(doc, templates) {
-  const item=element('div','','document-row'),identity=element('div','','document-identity'),fileIcon=element('span','','document-icon'),name=element('div','','document-name'),extension=doc.name.match(/\.([^.]+)$/)?.[1]?.toUpperCase() || 'FILE',button=element('button','Download');fileIcon.textContent=extension.slice(0,4);fileIcon.setAttribute('aria-hidden','true');name.append(element('strong',doc.name),element('small',`${extension} · ${Math.ceil(doc.size/1024)} KiB`));const readiness=documentPreparationStatus(doc);name.append(element('small',readiness,'document-status'));if(templates.cv_template_id===doc.id)name.append(element('small','Selected CV template','document-template'));if(templates.cover_template_id===doc.id)name.append(element('small','Selected cover-letter template','document-template'));identity.append(fileIcon,name);button.type='button';button.addEventListener('click',async()=>{button.disabled=true;try{const response=await fetch('/api/documents/download',{method:'POST',headers:{'X-Workspace-Token':token,'Content-Type':'application/json'},body:JSON.stringify({id:doc.id})});if(!response.ok){const error=await response.json();throw new Error(error.error || 'Download failed');}const url=URL.createObjectURL(await response.blob());const link=document.createElement('a');link.href=url;link.download=doc.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){notify(e.message);}finally{button.disabled=false;}});const extract=element('button','Review text');extract.type='button';extract.addEventListener('click',()=>{const mode=/\.pdf$/i.test(doc.name)?document.querySelector('#pdf-text-mode').value:'normal';void reviewDocumentText(doc,extract,{mode});});item.append(identity);if(/\.(txt|md|docx|pdf)$/i.test(doc.name))item.append(extract);item.append(button);if(/\.(pdf|docx)$/i.test(doc.name)){const ats=element('button','Check CV against job');ats.type='button';ats.addEventListener('click',()=>showAtsCheck(doc));item.append(ats);}if(/\.pdf$/i.test(doc.name)){const jobCheck=element('button','Check for job');jobCheck.type='button';jobCheck.addEventListener('click',()=>showDocumentJobCheck(doc));item.append(jobCheck);const visual=element('button','Review PDF visually');visual.type='button';visual.addEventListener('click',()=>showDocumentVisual(doc));item.append(visual);const preview=element('button','Preview PDF');preview.type='button';preview.addEventListener('click',()=>previewPdf(doc));item.append(preview);}if(/\.(docx|txt|md|png|jpe?g)$/i.test(doc.name)){const convert=element('button','Convert to PDF');convert.type='button';convert.addEventListener('click',async()=>{if(sessionStorage.getItem('waypoint-conversion')){notify('Resume the pending PDF conversion first.');return;}convert.disabled=true;notify(/\.md$/i.test(doc.name)?'Converting Markdown as plain text; this can take up to 60 seconds':'Converting locally; this can take up to 60 seconds');try{const started=await api('/api/documents/convert-pdf-start',{id:doc.id});sessionStorage.setItem('waypoint-conversion',started.task_id);updateConversionControl();await followConversion(started.task_id);}catch(e){conversionError(e);}finally{convert.disabled=false;}});item.append(convert);}
+  const item = element('div', '', 'document-row');
+  const identity = element('div', '', 'document-identity');
+  const icon = element('span', '', 'document-icon');
+  const name = element('div', '', 'document-name');
+  const extension = doc.name.match(/\.([^.]+)$/)?.[1]?.toUpperCase() || 'FILE';
+  const pdf = /\.pdf$/i.test(doc.name);
+
+  icon.textContent = extension.slice(0, 4);
+  icon.setAttribute('aria-hidden', 'true');
+  name.append(
+    element('strong', doc.name),
+    element('small', `${extension} · ${Math.ceil(doc.size / 1024)} KiB`),
+    element('small', documentPreparationStatus(doc), 'document-status'),
+  );
+  if (templates.cv_template_id === doc.id) name.append(element('small', 'Selected CV template', 'document-template'));
+  if (templates.cover_template_id === doc.id) name.append(element('small', 'Selected cover-letter template', 'document-template'));
+  identity.append(icon, name);
+  item.append(identity);
+
+  function addAction(label, execute) {
+    const button = element('button', label);
+    button.type = 'button';
+    button.addEventListener('click', () => execute(button));
+    item.append(button);
+  }
+
+  if (/\.(txt|md|docx|pdf)$/i.test(doc.name)) {
+    addAction('Review text', button => {
+      const mode = pdf ? document.querySelector('#pdf-text-mode').value : 'normal';
+      void reviewDocumentText(doc, button, {mode});
+    });
+  }
+  addAction('Download', button => downloadSavedDocument(doc, button));
+  if (pdf || /\.docx$/i.test(doc.name)) addAction('Check CV against job', () => showAtsCheck(doc));
+  if (pdf) {
+    addAction('Check for job', () => showDocumentJobCheck(doc));
+    addAction('Review PDF visually', () => showDocumentVisual(doc));
+    addAction('Preview PDF', () => previewPdf(doc));
+  }
+  if (/\.(docx|txt|md|png|jpe?g)$/i.test(doc.name)) {
+    addAction('Convert to PDF', button => startDocumentConversion(doc, button));
+  }
   return item;
 }
+
 async function readRankedWorkspace() {
   return readWorkspace('/api/state?encoding=gzip&evidence=shared');
 }

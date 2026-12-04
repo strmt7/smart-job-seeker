@@ -312,6 +312,7 @@ def verify_installed_cpu_tools(request, installation, folder):
     task = request("/api/documents/convert-pdf-start", {"id": document})["task_id"]
     pending = request("/api/documents/convert-pdf-pending", {})
     require(pending["active"] and pending["task_id"] == task
+            and pending["source_document_id"] == document
             and pending["name"] == "Fictional package test.pdf", "Conversion recovery changed its source")
     status = "/api/documents/convert-pdf-status"
     converted = wait_for_report(request, status, task, timeout=60)
@@ -323,6 +324,7 @@ def verify_installed_cpu_tools(request, installation, folder):
     (folder / "fictional.pdf").write_bytes(pdf)
     document_proof = smoke["pdf"](folder)
     document_proof["pdf_sha256"] = hashlib.sha256(pdf).hexdigest()
+    document_proof["conversion_source_bound"] = True
     document_proof.update(verify_converted_document_reads(request, id_, name))
     original_pdf = editable_pdf("Fictional research and qualifications.")
     pdf_template = request("/api/documents/upload", original_pdf, headers={
