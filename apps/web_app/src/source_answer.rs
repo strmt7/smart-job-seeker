@@ -125,9 +125,9 @@ pub(crate) fn inputs_from_report(
             if crate::job_capture::capture_url(ws, &selected, Some(source_digest))?.is_none() {
                 return Err(stale.into());
             }
-            let all_facts = crate::fit_reviewed_facts(ws)?;
-            let profile = crate::load_fit_profile(ws)?;
-            let search_instructions = crate::profile_fit_instructions(&profile)?;
+            let all_facts = crate::fit_input::fit_reviewed_facts(ws)?;
+            let profile = crate::fit_input::load_fit_profile(ws)?;
+            let search_instructions = crate::fit_input::profile_fit_instructions(&profile)?;
             if all_facts.is_empty() {
                 return Err("Add reviewed qualifications before drafting an answer".into());
             }
@@ -143,9 +143,9 @@ pub(crate) fn inputs_from_report(
             ))
         })?;
     let search_instructions: String = search_instructions.chars().take(2000).collect();
-    let full_listing = crate::fit_listing_text(&selected, &description, remote);
+    let full_listing = crate::fit_input::fit_listing_text(&selected, &description, remote);
     let (_, listing, listing_digest) =
-        crate::fit_listing_projection(&full_listing, &all_facts, &search_instructions);
+        crate::fit_input::fit_listing_projection(&full_listing, &all_facts, &search_instructions);
     let description_digest = Sha256Digest::of(&description);
     let instructions = profile["document_instructions"].as_str().unwrap_or("");
     if crate::answer_task::json_prefix(instructions, 1000) != instructions {

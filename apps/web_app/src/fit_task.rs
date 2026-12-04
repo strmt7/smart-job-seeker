@@ -995,7 +995,7 @@ fn isolated_listing_passages(listing: &str) -> Vec<&str> {
     };
     sections
         .into_iter()
-        .flat_map(|part| part.split(crate::FIT_LISTING_GAP))
+        .flat_map(|part| part.split(crate::fit_input::FIT_LISTING_GAP))
         .filter(|part| !part.trim().is_empty())
         .collect()
 }
@@ -1939,8 +1939,8 @@ fn requirement_audit_excerpts(listing: &str) -> (Vec<&str>, bool) {
     const OVERLAP: usize = 800;
     const MAX_PASSAGES: usize = 6;
     let mut excerpts = Vec::new();
-    let mut truncated = listing.contains(crate::FIT_LISTING_GAP);
-    for section in listing.split(crate::FIT_LISTING_GAP) {
+    let mut truncated = listing.contains(crate::fit_input::FIT_LISTING_GAP);
+    for section in listing.split(crate::fit_input::FIT_LISTING_GAP) {
         let mut start = 0;
         while start < section.len() {
             if excerpts.len() == MAX_PASSAGES {
@@ -3500,7 +3500,7 @@ fn preference_listing_passages(listing: &str) -> (Vec<&str>, bool) {
         selection_listing_excerpts(listing)
     };
     let gaps: Vec<_> = listing
-        .match_indices(crate::FIT_LISTING_GAP)
+        .match_indices(crate::fit_input::FIT_LISTING_GAP)
         .map(|(start, marker)| (start, start + marker.len()))
         .collect();
     let mut passages = Vec::new();
@@ -4726,7 +4726,7 @@ mod tests {
             "a".repeat(7000),
             "b".repeat(13000)
         );
-        let (sample, _) = crate::fit_listing_excerpt(&source);
+        let (sample, _) = crate::fit_input::fit_listing_excerpt(&source);
         let parts = isolated_listing_passages(&sample);
         assert_eq!(parts.len(), 4);
         assert!(parts
@@ -5253,7 +5253,7 @@ mod tests {
             .windows(2)
             .all(|pair| pair[0].ends_with(&pair[1][..800])));
         assert!(requirement_audit_excerpts(&"x".repeat(30_000)).1);
-        let with_gap = format!("first{}second", crate::FIT_LISTING_GAP);
+        let with_gap = format!("first{}second", crate::fit_input::FIT_LISTING_GAP);
         let (parts, truncated) = requirement_audit_excerpts(&with_gap);
         assert!(truncated);
         assert_eq!(parts, vec!["first", "second"]);
@@ -6869,7 +6869,9 @@ mod tests {
         )
         .unwrap();
         let id = waypoint_domain::JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-        let digest = crate::fit_assessment_inputs(&ws, &id).unwrap().digest;
+        let digest = crate::fit_input::fit_assessment_inputs(&ws, &id)
+            .unwrap()
+            .digest;
         *TASK.lock().unwrap() = Some(Task {
             id: "fixture-unsaved".into(),
             result: Some(Ok(json!({"score":60}))),
@@ -6936,7 +6938,9 @@ mod tests {
         )
         .unwrap();
         let id = waypoint_domain::JobIdentityId::new(job["id"].as_str().unwrap()).unwrap();
-        let digest = crate::fit_assessment_inputs(&ws, &id).unwrap().digest;
+        let digest = crate::fit_input::fit_assessment_inputs(&ws, &id)
+            .unwrap()
+            .digest;
         ws.save_fit_assessment(&id, json!({"input_digest":digest,"model":"fixture","assessment":{"score":75,"rubric":[{"excerpt":"Rust","status":"unknown","importance":"required"}]}}).to_string().as_bytes()).unwrap();
         let initial = crate::read_fit(&ws, &id).unwrap();
         let original = initial["review_revision"].as_str().unwrap().to_owned();
@@ -6995,8 +6999,10 @@ mod tests {
         )
         .unwrap();
         let (_, expected_source_coverage) =
-            crate::read_fit_assessment_inputs(&ws, &id, true).unwrap();
-        let digest = crate::fit_assessment_inputs(&ws, &id).unwrap().digest;
+            crate::fit_input::read_fit_assessment_inputs(&ws, &id, true).unwrap();
+        let digest = crate::fit_input::fit_assessment_inputs(&ws, &id)
+            .unwrap()
+            .digest;
         let rubric = json!([{"source":"listing","excerpt":"Rust","status":"unknown","importance":"required"}]);
         let review = reviewed_rubric(
             &json!({"rubric":rubric}),
@@ -7185,7 +7191,7 @@ mod tests {
         let listing = format!(
             "{}{}{}",
             "a".repeat(1190),
-            crate::FIT_LISTING_GAP,
+            crate::fit_input::FIT_LISTING_GAP,
             "b".repeat(5000)
         );
         let (passages, truncated) = preference_listing_passages(&listing);
@@ -7196,7 +7202,7 @@ mod tests {
             .all(|part| part.chars().all(|c| c == 'a' || c == 'b')));
         let many = std::iter::repeat_n("a", 20)
             .collect::<Vec<_>>()
-            .join(crate::FIT_LISTING_GAP);
+            .join(crate::fit_input::FIT_LISTING_GAP);
         let (passages, truncated) = preference_listing_passages(&many);
         assert_eq!(passages.len(), 16);
         assert!(truncated);
@@ -7221,7 +7227,7 @@ mod tests {
                 _: u32,
             ) -> Result<(Value, UsageReport), InferenceError> {
                 self.calls += 1;
-                if self.quote != crate::FIT_LISTING_GAP {
+                if self.quote != crate::fit_input::FIT_LISTING_GAP {
                     assert!(prompt.contains(&self.quote));
                 }
                 Ok((
@@ -7249,10 +7255,13 @@ mod tests {
             compare_preferences(&mut model, raw.clone(), fallback, &[], preference, &listing);
         assert_eq!(result["rubric"][0]["status"], "supported");
         assert_eq!(result["preference_comparison"]["listing_truncated"], true);
-        let listing = format!("First section{}Second section", crate::FIT_LISTING_GAP);
+        let listing = format!(
+            "First section{}Second section",
+            crate::fit_input::FIT_LISTING_GAP
+        );
         let fallback = validate(raw.clone(), &[], preference, &listing).unwrap();
         let mut model = Fixture {
-            quote: crate::FIT_LISTING_GAP.into(),
+            quote: crate::fit_input::FIT_LISTING_GAP.into(),
             calls: 0,
         };
         let result = compare_preferences(&mut model, raw, fallback, &[], preference, &listing);

@@ -65,15 +65,15 @@ fn start(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
                 .document_content(id)
                 .map_err(|error| error.to_string())?
                 .ok_or("Document not found")?;
-            let (facts, _) = crate::fit_candidate_context(ws)?;
+            let (facts, _) = crate::fit_input::fit_candidate_context(ws)?;
             let remote = ws
                 .job_remote_status(&job_id)
                 .map_err(|error| error.to_string())?;
             Ok((job, description, remote, info.name, bytes, facts))
         })?;
-    let selection_source = crate::fit_listing_text(&job, &description, remote);
-    let (excerpt, _) = crate::fit_listing_excerpt(&selection_source);
-    let facts = crate::select_fit_facts(&reviewed_facts, &excerpt);
+    let selection_source = crate::fit_input::fit_listing_text(&job, &description, remote);
+    let (excerpt, _) = crate::fit_input::fit_listing_excerpt(&selection_source);
+    let facts = crate::fit_input::select_fit_facts(&reviewed_facts, &excerpt);
     let task_id = random_id()?;
     ats_check::start(
         task_id.clone(),

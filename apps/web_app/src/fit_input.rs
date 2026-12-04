@@ -1,0 +1,505 @@
+//! Saved job, candidate and source evidence inputs for local assessments and proposals.
+
+use crate::{campaign_constraints, fit_task, request_error};
+use serde_json::{json, Value};
+use waypoint_domain::{JobIdentityId, Sha256Digest};
+use waypoint_workspace::Workspace;
+
+/// Combines saved campaign constraints and optional free-text instructions.
+/// Returns the ordered instruction text, or an error for invalid constraints.
+pub(crate) fn profile_fit_instructions(profile: &Value) -> Result<String, String> {
+    let constraints = campaign_constraints(profile)?;
+    let mut parts = Vec::new();
+    if constraints.remote_only {
+        parts.push("Remote work is required.".to_owned());
+    }
+    if !constraints.locations.is_empty() {
+        parts.push(format!(
+            "Allowed job locations (any one): {}.",
+            constraints.locations.join("; ")
+        ));
+    }
+    if let Some(text) = profile["instructions"]
+        .as_str()
+        .filter(|text| !text.trim().is_empty())
+    {
+        parts.push(text.to_owned());
+    }
+    Ok(parts.join("\n"))
+}
+
+/// Returns selected facts, bounded instructions, the listing excerpt and its
+/// legacy digest for `job_id`. A missing job or unreadable source returns an error.
+pub(crate) fn fit_inputs(
+    ws: &Workspace,
+    job_id: &JobIdentityId,
+) -> Result<(Vec<String>, String, String, String), String> {
+    let (facts, instructions) = fit_candidate_context(ws)?;
+    let (facts, listing, digest) = fit_listing_digest(ws, job_id, &facts, &instructions)?;
+    Ok((facts, instructions, listing, digest))
+}
+
+/// Candidate and listing inputs evaluated together for one saved assessment.
+pub(crate) struct FitAssessmentInputs {
+    pub(crate) pool: fit_task::FactPool,
+    pub(crate) instructions: String,
+    pub(crate) listing: FitListingRead,
+    pub(crate) digest: String,
+}
+
+/// Reads the candidate and saved `job_id` in one SQLite snapshot. Returns
+/// the bounded model inputs, citation source and the digest used for freshness.
+/// The digest includes active facts omitted from the model's evidence pool.
+///
+/// # Errors
+/// Returns an error if the job is missing or the workspace inputs cannot be read.
+pub(crate) fn fit_assessment_inputs(
+    ws: &Workspace,
+    job_id: &JobIdentityId,
+) -> Result<FitAssessmentInputs, request_error::RequestError> {
+    Ok(read_fit_assessment_inputs(ws, job_id, false)?.0)
+}
+
+/// Captures all inputs for `job_id` and optional source coverage in one
+/// workspace snapshot. Set `include_coverage` when collecting a new assessment.
+/// Returns the model inputs and, when requested, the coverage for those inputs.
+///
+/// # Errors
+/// Returns an error when the listing, profile or reviewed facts cannot be read.
+pub(crate) fn read_fit_assessment_inputs(
+    ws: &Workspace,
+    job_id: &JobIdentityId,
+    include_coverage: bool,
+) -> Result<(FitAssessmentInputs, Option<Value>), request_error::RequestError> {
+    let (facts, full_instructions, facts_digest, saved_listing, fact_coverage) =
+        ws.read_snapshot(|ws| -> Result<_, request_error::RequestError> {
+            let facts = fit_reviewed_facts(ws).map_err(|error| error.to_string())?;
+            let full_instructions = load_fit_instructions(ws)?;
+            let facts_digest = ws
+                .active_facts_digest()
+                .map_err(|error| error.to_string())?;
+            let listing = FitListingRead::saved_fields(ws, job_id)?;
+            let coverage = include_coverage
+                .then(|| ws.reviewed_fact_coverage(1000))
+                .transpose()?;
+            Ok((facts, full_instructions, facts_digest, listing, coverage))
+        })?;
+    let instructions = full_instructions.chars().take(2000).collect::<String>();
+    let listing = FitListingRead::from_saved(saved_listing);
+    let coverage =
+        fact_coverage.map(|counts| listing.coverage(&instructions, &full_instructions, counts));
+    let (pool, digest) =
+        listing.digest(&facts, &instructions, &full_instructions, &facts_digest)?;
+    let distinct = facts.iter().collect::<std::collections::HashSet<_>>().len();
+    let pool = fit_task::FactPool {
+        facts: pool,
+        available: facts.len(),
+        duplicate_texts: facts.len() - distinct,
+    };
+    Ok((
+        FitAssessmentInputs {
+            pool,
+            instructions,
+            listing,
+            digest,
+        },
+        coverage,
+    ))
+}
+
+pub(crate) struct FitListingFields {
+    job: waypoint_store::StoredJob,
+    pub(crate) description: String,
+    remote: Option<bool>,
+}
+
+pub(crate) struct FitListingRead {
+    job: waypoint_store::StoredJob,
+    description: String,
+    pub(crate) excerpt: String,
+    pub(crate) used_chars: usize,
+    total_chars: usize,
+}
+
+// Serde emits these fields in declaration order. Keep the v77 digest's
+// existing alphabetical key order, including the nested role object.
+#[derive(serde::Serialize)]
+struct FitDigestInputs<'a> {
+    active_facts_digest: &'a str,
+    facts: &'a [String],
+    full_description: &'a str,
+    full_instructions: &'a str,
+    instructions: &'a str,
+    listing: &'a str,
+    pool: &'a [String],
+    role: FitDigestRole<'a>,
+    scoring_version: &'static str,
+}
+
+#[derive(serde::Serialize)]
+struct FitDigestRole<'a> {
+    requisition: Option<&'a str>,
+    source: &'a str,
+    url: Option<&'a str>,
+}
+
+impl FitListingRead {
+    /// Opens the saved listing for `job_id` and computes its bounded excerpt.
+    /// A missing role or unavailable listing returns an error.
+    pub(crate) fn load(ws: &Workspace, job_id: &JobIdentityId) -> Result<Self, String> {
+        Ok(Self::from_saved(Self::saved_fields(ws, job_id)?))
+    }
+
+    /// Reads the saved fields needed to compare and cite the listing for `job_id`.
+    pub(crate) fn saved_fields(
+        ws: &Workspace,
+        job_id: &JobIdentityId,
+    ) -> Result<FitListingFields, String> {
+        let job = ws
+            .job(job_id)
+            .map_err(|error| error.to_string())?
+            .ok_or("Job not found")?;
+        let description = ws
+            .job_description(job_id)
+            .map_err(|error| error.to_string())?
+            .unwrap_or_default();
+        let remote = ws
+            .job_remote_status(job_id)
+            .map_err(|error| error.to_string())?;
+        Ok(FitListingFields {
+            job,
+            description,
+            remote,
+        })
+    }
+
+    /// Samples a bounded model excerpt from the already captured `fields`.
+    pub(crate) fn from_saved(fields: FitListingFields) -> Self {
+        let FitListingFields {
+            job,
+            description,
+            remote,
+        } = fields;
+        let full = fit_listing_text(&job, &description, remote);
+        let total_chars = full.chars().count();
+        let (excerpt, used_chars) = fit_listing_excerpt_counted(&full, total_chars);
+        Self {
+            job,
+            description,
+            excerpt,
+            used_chars,
+            total_chars,
+        }
+    }
+
+    /// Returns exact source text for citation checks when it fits in 1 MiB.
+    pub(crate) fn verification_text(&self) -> Option<String> {
+        let source_bytes = [
+            self.job.title.len(),
+            self.job.employer.len(),
+            self.job.location.len(),
+            self.description.len(),
+            "Title: \nEmployer: \nLocation: \nDescription: ".len(),
+        ]
+        .into_iter()
+        .try_fold(0usize, usize::checked_add)?;
+        (source_bytes <= 1_048_576).then(|| {
+            format!(
+                "Title: {}\nEmployer: {}\nLocation: {}\nDescription: {}",
+                self.job.title, self.job.employer, self.job.location, self.description
+            )
+        })
+    }
+
+    /// Returns the selected qualification pool and v77 digest for this listing.
+    /// The digest binds the reviewed `facts`, active `facts_digest`, bounded
+    /// `instructions` and their complete source in `full_instructions`.
+    /// Returns an error if the digest inputs cannot be serialized.
+    pub(crate) fn digest(
+        &self,
+        facts: &[String],
+        instructions: &str,
+        full_instructions: &str,
+        facts_digest: &str,
+    ) -> Result<(Vec<String>, String), String> {
+        let pool = fit_semantic_pool(facts, &self.excerpt);
+        let inputs = FitDigestInputs {
+            active_facts_digest: facts_digest,
+            facts,
+            full_description: &self.description,
+            full_instructions,
+            instructions,
+            listing: &self.excerpt,
+            pool: &pool,
+            role: FitDigestRole {
+                requisition: self.job.requisition_id.as_deref(),
+                source: &self.job.source,
+                url: self.job.canonical_url.as_deref(),
+            },
+            scoring_version: "criteria-v2-semantic-pool-v77",
+        };
+        let bytes = serde_json::to_string(&inputs).map_err(|error| error.to_string())?;
+        Ok((pool, Sha256Digest::of(&bytes).as_str().to_owned()))
+    }
+
+    /// Describes this captured listing and how much of the candidate input was used.
+    /// `instructions` is the model excerpt and `full_instructions` is its source.
+    /// The two counts are the number of reviewed facts and how many exceeded the
+    /// per-fact limit. Returns the coverage stored with an assessment.
+    pub(crate) fn coverage(
+        &self,
+        instructions: &str,
+        full_instructions: &str,
+        (reviewed_total, oversized): (usize, usize),
+    ) -> Value {
+        let eligible = reviewed_total.saturating_sub(oversized);
+        let bounded = eligible.min(500);
+        let sampling = if self.used_chars < self.total_chars {
+            "evenly_spaced"
+        } else {
+            "complete"
+        };
+        json!({
+            "listing_used_chars":self.used_chars,"listing_total_chars":self.total_chars,"listing_sampling":sampling,
+            "description_present":!self.description.trim().is_empty(),
+            "instructions_used_chars":instructions.chars().count(),"instructions_total_chars":full_instructions.chars().count(),
+            "reviewed_facts_total":reviewed_total,"reviewed_facts_bounded":bounded,"reviewed_facts_oversized":oversized,
+            "reviewed_facts_over_limit":eligible.saturating_sub(bounded)
+        })
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn fit_assessment_digest(
+    ws: &Workspace,
+    job_id: &JobIdentityId,
+    facts: &[String],
+    instructions: &str,
+    facts_digest: &str,
+) -> Result<(Vec<String>, String, String), String> {
+    let source = FitListingRead::load(ws, job_id)?;
+    let full_instructions = load_fit_instructions(ws)?;
+    let (pool, digest) = source.digest(facts, instructions, &full_instructions, facts_digest)?;
+    Ok((pool, source.excerpt, digest))
+}
+
+pub(crate) fn fit_remote_status_text(status: Option<bool>) -> &'static str {
+    match status {
+        Some(true) => "Source indicates remote work; eligible locations are not established by this flag",
+        Some(false) => "Structured remote flag is false; some remote work may still be possible in a hybrid arrangement, which this flag does not confirm or exclude",
+        None => "Remote status is not established by structured source data",
+    }
+}
+
+/// Keep strong lexical candidates, then sample across the bounded inventory
+/// so the model can identify semantic relationships without a word match.
+pub(crate) fn fit_semantic_pool(facts: &[String], listing: &str) -> Vec<String> {
+    let mut pool = select_fit_facts(facts, listing);
+    if facts.len() <= 20 {
+        return pool;
+    }
+    for i in 0..40 {
+        let index = i * (facts.len() - 1) / 39;
+        if let Some(fact) = facts.get(index) {
+            if !pool.contains(fact) {
+                pool.push(fact.clone());
+            }
+        }
+    }
+    pool
+}
+
+/// Reads up to 500 reviewed qualification texts of at most 1,000 bytes
+/// from `ws`, newest profile revision first and ties by claim ID. Returns a
+/// storage error if the facts cannot be read.
+pub(crate) fn fit_reviewed_facts(
+    ws: &Workspace,
+) -> Result<Vec<String>, waypoint_workspace::WorkspaceError> {
+    Ok(ws
+        .reviewed_facts_bounded(500, 1000)?
+        .into_iter()
+        .map(|fact| fact.text)
+        .collect())
+}
+
+/// Reads the saved candidate profile in `ws`, or an empty profile before setup.
+/// Returns an error when the stored profile cannot be read or decoded.
+pub(crate) fn load_fit_profile(ws: &Workspace) -> Result<Value, request_error::RequestError> {
+    match ws.candidate_profile()? {
+        Some(text) => serde_json::from_str(&text).map_err(|_| "stored profile is invalid".into()),
+        None => Ok(json!({})),
+    }
+}
+
+/// Reads the full assessment instructions from the saved profile in `ws`.
+/// Returns an error for an unreadable profile or invalid campaign constraints.
+pub(crate) fn load_fit_instructions(ws: &Workspace) -> Result<String, String> {
+    profile_fit_instructions(&load_fit_profile(ws)?)
+}
+
+/// Returns the reviewed facts and first 2,000 instruction characters from `ws`.
+/// Returns an error if either input cannot be read.
+pub(crate) fn fit_candidate_context(ws: &Workspace) -> Result<(Vec<String>, String), String> {
+    let facts = fit_reviewed_facts(ws).map_err(|error| error.to_string())?;
+    let instructions = load_fit_instructions(ws)?.chars().take(2000).collect();
+    Ok((facts, instructions))
+}
+
+pub(crate) const FIT_LISTING_GAP: &str = "\n[Listing text omitted; inspect the full original.]\n";
+
+/// Sample four evenly spaced passages without presenting gaps as source text.
+pub(crate) fn fit_listing_excerpt(full: &str) -> (String, usize) {
+    fit_listing_excerpt_counted(full, full.chars().count())
+}
+
+/// Samples the complete text using its already measured character `total`.
+/// Returns the excerpt and the number of source characters it contains.
+fn fit_listing_excerpt_counted(full: &str, total: usize) -> (String, usize) {
+    const LIMIT: usize = 8000;
+    const EDGE: usize = 1600;
+    const GAP: &str = FIT_LISTING_GAP;
+    if total <= LIMIT {
+        return (full.to_owned(), total);
+    }
+    let middle_budget = LIMIT - 2 * EDGE - 3 * GAP.chars().count();
+    let first_middle = middle_budget / 2;
+    let second_middle = middle_budget - first_middle;
+    let used = 2 * EDGE + middle_budget;
+    let omitted = total - used;
+    let gap = omitted / 3;
+    let first_start = EDGE + gap;
+    let second_start = first_start + first_middle + gap;
+    let mut ranges = [
+        (0, EDGE),
+        (first_start, first_start + first_middle),
+        (second_start, second_start + second_middle),
+        (total - EDGE, total),
+    ];
+    if total != full.len() {
+        // The ranges are disjoint and ordered. Convert character positions
+        // to UTF-8 byte positions by advancing one iterator through the text.
+        let mut remaining = full.chars();
+        let mut consumed = 0;
+        for (start, end) in &mut ranges {
+            let skip = *start - consumed;
+            let length = *end - *start;
+            consumed = *end;
+            if skip > 0 {
+                let _ = remaining.nth(skip - 1);
+            }
+            *start = full.len() - remaining.as_str().len();
+            let _ = remaining.nth(length - 1);
+            *end = full.len() - remaining.as_str().len();
+        }
+    }
+    (ranges.map(|(start, end)| &full[start..end]).join(GAP), used)
+}
+
+/// Loads the complete saved listing and structured remote evidence for `job_id`.
+/// Returns an error for an absent role or unreadable listing.
+pub(crate) fn full_job_listing(ws: &Workspace, job_id: &JobIdentityId) -> Result<String, String> {
+    let job = ws
+        .job(job_id)
+        .map_err(|e| e.to_string())?
+        .ok_or("Job not found")?;
+    stored_job_listing(ws, &job).map_err(|error| error.to_string())
+}
+
+/// Formats an already loaded `job` with its exact description and structured
+/// remote status from `ws`. Returns a storage error if either read fails.
+pub(crate) fn stored_job_listing(
+    ws: &Workspace,
+    job: &waypoint_store::StoredJob,
+) -> Result<String, waypoint_workspace::WorkspaceError> {
+    let description = ws.job_description(&job.id)?.unwrap_or_default();
+    let remote = ws.job_remote_status(&job.id)?;
+    Ok(fit_listing_text(job, &description, remote))
+}
+
+/// Formats the saved fields and `description` for `job` with its structured
+/// `remote` evidence. An absent remote flag remains unknown in the resulting text.
+pub(crate) fn fit_listing_text(
+    job: &waypoint_store::StoredJob,
+    description: &str,
+    remote: Option<bool>,
+) -> String {
+    format!(
+        "Title: {}\nEmployer: {}\nLocation: {}\nRemote status: {}\nDescription: {}",
+        job.title,
+        job.employer,
+        job.location,
+        fit_remote_status_text(remote),
+        description
+    )
+}
+
+fn fit_listing_digest(
+    ws: &Workspace,
+    job_id: &JobIdentityId,
+    facts: &[String],
+    instructions: &str,
+) -> Result<(Vec<String>, String, String), String> {
+    let full_listing = full_job_listing(ws, job_id)?;
+    Ok(fit_listing_projection(&full_listing, facts, instructions))
+}
+
+/// Builds the bounded excerpt of `full_listing`, selects supporting `facts`,
+/// and returns their existing assessment binding with `instructions`.
+pub(crate) fn fit_listing_projection(
+    full_listing: &str,
+    facts: &[String],
+    instructions: &str,
+) -> (Vec<String>, String, String) {
+    let (listing, _) = fit_listing_excerpt(full_listing);
+    let selected = select_fit_facts(facts, &listing);
+    let digest = Sha256Digest::of(
+        &json!({"scoring_version":"criteria-v1","facts":selected,"instructions":instructions,"listing":listing}).to_string(),
+    )
+    .as_str()
+    .to_owned();
+    (selected, listing, digest)
+}
+
+/// Selects up to 20 distinct fact texts by their exact word overlap with `listing`.
+/// Tied facts retain their saved input order.
+pub(crate) fn select_fit_facts(facts: &[String], listing: &str) -> Vec<String> {
+    use std::collections::HashSet;
+    fn words(text: &str) -> HashSet<String> {
+        text.split(|c: char| !c.is_alphanumeric() && c != '+' && c != '#')
+            .map(str::to_lowercase)
+            .filter(|word| {
+                word.chars().count() >= 3 || ["c", "c#", "f#", "go", "r"].contains(&word.as_str())
+            })
+            .filter(|word| {
+                ![
+                    "the", "and", "for", "with", "from", "that", "this", "have", "was", "are",
+                    "our", "your",
+                ]
+                .contains(&word.as_str())
+            })
+            .collect()
+    }
+    let terms = words(listing);
+    let mut selected: Vec<(usize, usize)> = Vec::new();
+    let mut seen = HashSet::new();
+    for (index, fact) in facts.iter().enumerate() {
+        // The model receives text. Equal claims from separate profile
+        // revisions still retain their own identity and history in storage.
+        if !seen.insert(fact.as_str()) {
+            continue;
+        }
+        let score = words(fact).intersection(&terms).count();
+        let at = selected
+            .iter()
+            .position(|(other, _)| score > *other)
+            .unwrap_or(selected.len());
+        if at < 20 {
+            selected.insert(at, (score, index));
+            selected.truncate(20);
+        }
+    }
+    selected
+        .into_iter()
+        .map(|(_, index)| facts[index].clone())
+        .collect()
+}

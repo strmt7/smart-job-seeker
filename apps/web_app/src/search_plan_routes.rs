@@ -1,7 +1,8 @@
 //! Search phrase planning, scope freshness and the plan's HTTP task lifecycle.
 
+use crate::fit_input::profile_fit_instructions;
 use crate::request_error::RequestError;
-use crate::{json_reply, model_preferences, profile_fit_instructions, random_id, search_planner};
+use crate::{json_reply, model_preferences, random_id, search_planner};
 use serde_json::{json, Value};
 use std::io::Write;
 use waypoint_domain::Sha256Digest;

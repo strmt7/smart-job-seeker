@@ -1,7 +1,9 @@
 //! Application email suggestions and the saved context needed to resume their review.
+use crate::fit_input::{
+    fit_listing_excerpt, fit_reviewed_facts, fit_semantic_pool, stored_job_listing,
+};
 use crate::{
-    answer_task, campaign_constraints, fit_listing_excerpt, fit_reviewed_facts, fit_semantic_pool,
-    model_preferences, random_id, request_error::RequestError, stored_job_listing,
+    answer_task, campaign_constraints, model_preferences, random_id, request_error::RequestError,
 };
 use serde_json::{json, Value};
 use waypoint_domain::{ApplicationState, JobIdentityId, Sha256Digest};

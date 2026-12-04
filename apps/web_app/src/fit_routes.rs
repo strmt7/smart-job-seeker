@@ -1,9 +1,11 @@
 //! HTTP routes for starting, collecting and reviewing saved-job assessments.
 
+use crate::fit_input::{
+    fit_assessment_inputs, load_fit_profile, read_fit_assessment_inputs, FitAssessmentInputs,
+};
 use crate::{
-    campaign_constraints, fit_assessment_inputs, fit_batch_summary, fit_review_revision,
-    fit_sort_batch, fit_task, json_reply, load_fit_profile, model_preferences, now, random_id,
-    read_fit, read_fit_assessment_inputs, request_error::RequestError, FitAssessmentInputs,
+    campaign_constraints, fit_batch_summary, fit_review_revision, fit_sort_batch, fit_task,
+    json_reply, model_preferences, now, random_id, read_fit, request_error::RequestError,
 };
 use serde_json::{json, Value};
 use std::io::Write;

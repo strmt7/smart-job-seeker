@@ -51,7 +51,7 @@ pub(crate) fn job_context_digest(
     job: &str,
 ) -> Result<String, String> {
     let job = waypoint_domain::JobIdentityId::new(job).map_err(|e| e.to_string())?;
-    let (_, _, _, fit_digest) = crate::fit_inputs(ws, &job)?;
+    let (_, _, _, fit_digest) = crate::fit_input::fit_inputs(ws, &job)?;
     let revision = ws.profile_revision().map_err(|e| e.to_string())?;
     let listing = ws
         .job(&job)
@@ -496,7 +496,7 @@ mod tests {
                 .unwrap();
             facts.push((id, text));
         }
-        let selected = crate::fit_inputs(&ws, &job).unwrap().0;
+        let selected = crate::fit_input::fit_inputs(&ws, &job).unwrap().0;
         let (outside, _) = facts
             .iter()
             .find(|(_, text)| !selected.contains(text))
@@ -534,7 +534,7 @@ mod tests {
             Some("Fictional job description"),
         )
         .unwrap();
-        let listing = crate::full_job_listing(&ws, &job).unwrap();
+        let listing = crate::fit_input::full_job_listing(&ws, &job).unwrap();
         let text = "Fictional job description";
         let quote = crate::template_plan::JobExcerpt {
             start_byte: listing.find(text).unwrap(),
