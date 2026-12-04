@@ -10,6 +10,12 @@ pub struct DocumentInfo {
     pub created_at: i64,
 }
 
+/// Saved metadata in library order and the count of unreadable rows.
+pub struct DocumentLibrary {
+    pub documents: Vec<DocumentInfo>,
+    pub unreadable: usize,
+}
+
 fn conversion(error: impl std::error::Error + Send + Sync + 'static) -> StoreError {
     StoreError::ToSqlConversionFailure(Box::new(error))
 }
@@ -86,29 +92,47 @@ impl Store {
         .transpose()
     }
 
+    /// Reads all document metadata, newest first, and returns the first read error.
     pub fn documents(&self) -> Result<Vec<DocumentInfo>, StoreError> {
+        self.read_document_library(false)
+            .map(|library| library.documents)
+    }
+
+    /// Reads the displayable metadata and counts unreadable rows separately.
+    ///
+    /// # Errors
+    /// Fails if the database query cannot run or finish. Individual metadata
+    /// decoding failures leave the other saved files available in the library.
+    pub fn document_library(&self) -> Result<DocumentLibrary, StoreError> {
+        self.read_document_library(true)
+    }
+
+    fn read_document_library(&self, skip_unreadable: bool) -> Result<DocumentLibrary, StoreError> {
         let mut stmt = self.conn.prepare("SELECT id,name,sealed,size,created_at FROM documents ORDER BY created_at DESC, id DESC")?;
-        let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, Vec<u8>>(1)?,
-                row.get::<_, bool>(2)?,
-                row.get::<_, i64>(3)?,
-                row.get::<_, i64>(4)?,
-            ))
-        })?;
-        let mut result = Vec::new();
-        for row in rows {
-            let (id, name, sealed, size, created_at) = row?;
-            let size = usize::try_from(size).map_err(conversion)?;
-            result.push(DocumentInfo {
-                id,
-                name: self.document_name(&name, sealed)?,
-                size,
-                created_at,
-            });
+        let mut rows = stmt.query([])?;
+        let mut documents = Vec::new();
+        let mut unreadable = 0;
+        while let Some(row) = rows.next()? {
+            let decode = || -> Result<DocumentInfo, StoreError> {
+                let size = usize::try_from(row.get::<_, i64>(3)?).map_err(conversion)?;
+                let name: Vec<u8> = row.get(1)?;
+                Ok(DocumentInfo {
+                    id: row.get(0)?,
+                    name: self.document_name(&name, row.get(2)?)?,
+                    size,
+                    created_at: row.get(4)?,
+                })
+            };
+            match decode() {
+                Ok(info) => documents.push(info),
+                Err(_) if skip_unreadable => unreadable += 1,
+                Err(error) => return Err(error),
+            }
         }
-        Ok(result)
+        Ok(DocumentLibrary {
+            documents,
+            unreadable,
+        })
     }
 
     pub fn document_content(&self, id: &str) -> Result<Option<Vec<u8>>, StoreError> {
@@ -137,6 +161,41 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn library_counts_unreadable_rows_and_keeps_exact_readable_documents() {
+        let store = Store::in_memory().unwrap();
+        for (id, created_at) in [("older", 1), ("bad-name", 2), ("bad-size", 3), ("newer", 4)] {
+            store
+                .add_document(id, "Fictional file.pdf", id.as_bytes(), created_at)
+                .unwrap();
+        }
+        store
+            .conn
+            .execute(
+                "UPDATE documents SET name=?1 WHERE id='bad-name'",
+                [&[0xffu8][..]],
+            )
+            .unwrap();
+        store
+            .conn
+            .execute("UPDATE documents SET size=-1 WHERE id='bad-size'", [])
+            .unwrap();
+        let library = store.document_library().unwrap();
+        assert_eq!(library.unreadable, 2);
+        assert_eq!(
+            library
+                .documents
+                .iter()
+                .map(|doc| doc.id.as_str())
+                .collect::<Vec<_>>(),
+            ["newer", "older"]
+        );
+        assert_eq!(store.document_content("newer").unwrap().unwrap(), b"newer");
+        assert!(store.documents().is_err());
+        store.conn.execute("DROP TABLE documents", []).unwrap();
+        assert!(store.document_library().is_err());
+    }
 
     #[test]
     fn file_round_trip_and_missing_file() {

@@ -3969,9 +3969,14 @@ function currentDocumentTemplates() {
 function renderDocuments() {
   const docs = document.querySelector('#documents');
   const filter = document.querySelector('#document-filter');
+  const unreadable = state.unreadable_documents ?? 0;
+  const warning = document.querySelector('#document-library-warning');
+  const warningText = unreadable
+    ? `${unreadable} saved ${unreadable === 1 ? 'document' : 'documents'} could not be read.` : '';
+  if (warning.textContent !== warningText) warning.textContent = warningText;
   const empty = state.documents.length === 0;
   document.querySelector('.document-layout').hidden = empty;
-  document.querySelector('#document-library-empty').hidden = !empty;
+  document.querySelector('#document-library-empty').hidden = !empty || unreadable > 0;
   if (!documentLibraryInitialized) {
     document.querySelector('#document-intake').open = empty;
     documentLibraryInitialized = true;
@@ -3983,7 +3988,7 @@ function renderDocuments() {
   documentPage = Math.min(documentPage, pages - 1);
   const start = documentPage * DOCUMENTS_PER_PAGE;
   const count = document.querySelector('#document-count');
-  const label = `Your documents (${matches.length} of ${state.documents.length})`;
+  const label = `Your documents (${matches.length} of ${state.documents.length}${unreadable ? ' available' : ''})`;
   if (count.textContent !== label) count.textContent = label;
   const rows = document.createDocumentFragment();
   for (const doc of matches.slice(start, start + DOCUMENTS_PER_PAGE)) rows.append(documentRow(doc, templates));
@@ -4129,6 +4134,18 @@ function decodeWorkspaceSnapshot(snapshot) {
   return snapshot;
 }
 
+/**
+ * Reads the count of unavailable saved document records.
+ * @param {{unreadable_documents?: number}} snapshot Scoped library or dashboard response.
+ * @returns {number} Unreadable records, defaulting to zero when omitted.
+ * @throws {Error} The count is negative or not a safe integer.
+ */
+function unreadableDocumentCount(snapshot) {
+  const count = snapshot.unreadable_documents ?? 0;
+  if (!Number.isSafeInteger(count) || count < 0) throw new Error('Invalid document library count');
+  return count;
+}
+
 async function refresh() {
   const sequence = ++stateRefreshIssued;
   rankedRefreshPending.add(sequence);
@@ -4140,6 +4157,7 @@ async function refresh() {
       throw new Error('The saved-job response is incomplete. Refresh the workspace.');
     }
     next = decodeWorkspaceSnapshot(response);
+    next.unreadable_documents = unreadableDocumentCount(next);
   } catch (error) {
     if ((stateRefreshApplied === 0 || error.code === 'workspace_snapshot_limit') && sequence === stateRefreshIssued
         && sequence > stateRefreshApplied && !rankedRecovery) {
@@ -4159,6 +4177,7 @@ async function refresh() {
     documentLibraryTemplates = null;
   } else {
     next.documents = state.documents;
+    next.unreadable_documents = state.unreadable_documents;
   }
   if (sequence <= profileSummarySequence) {
     next.profile = state.profile;
@@ -4294,9 +4313,11 @@ async function refreshDocumentLibrary() {
   const result = await readWorkspace('/api/documents/library');
   if (sequence <= documentLibrarySequence) return;
   if (!Array.isArray(result.documents) || !result.templates) throw new Error('Invalid document library response');
+  const unreadable = unreadableDocumentCount(result);
   documentLibrarySequence = sequence;
   documentLibraryTemplates = result.templates;
   state.documents = result.documents;
+  state.unreadable_documents = unreadable;
   renderProfileTemplates(document.querySelector('#profile-form'));
   renderDocuments();
 }

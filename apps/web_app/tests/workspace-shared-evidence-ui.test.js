@@ -6,7 +6,7 @@ const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const start = source.indexOf('function decodeWorkspaceSnapshot(');
 const end = source.indexOf('async function refresh()', start);
 assert.ok(start >= 0 && end > start);
-const decode = vm.runInNewContext('(' + source.slice(start, end).trim() + ')');
+const decode = vm.runInNewContext(source.slice(start, end) + '\ndecodeWorkspaceSnapshot');
 const terms = ['R&D', 'résumé "review"', 'R&D'];
 const make = () => ({
   jobs: [{matched: 0, unknown_constraints: 1}, {matched: 0, unknown_constraints: 1, excluded_reasons: 2}],

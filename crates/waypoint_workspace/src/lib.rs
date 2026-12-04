@@ -768,6 +768,14 @@ impl Workspace {
         Ok(self.store.documents()?)
     }
 
+    /// Reads the library metadata, including the number of unreadable rows.
+    /// See [`Store::document_library`] for the read and error contract.
+    pub fn document_library(
+        &self,
+    ) -> Result<waypoint_store::documents::DocumentLibrary, WorkspaceError> {
+        Ok(self.store.document_library()?)
+    }
+
     pub fn document_roles(
         &self,
         query: &str,

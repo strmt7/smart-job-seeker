@@ -96,6 +96,21 @@ function pagedLibrary() {
   format.value = 'templates';
   format.change();
   expectRows(docs.slice(-1));
+
+  const warning = document.querySelector('#document-library-warning');
+  state.unreadable_documents = 2;
+  view.renderDocuments();
+  assert.equal(warning.textContent, '2 saved documents could not be read.');
+  assert.equal(document.querySelector('#document-count').textContent, 'Your documents (1 of 112 available)');
+  state.documents = [];
+  state.unreadable_documents = 1;
+  view.renderDocuments();
+  assert.equal(warning.textContent, '1 saved document could not be read.');
+  assert.equal(document.querySelector('#document-library-empty').hidden, true);
+  state.unreadable_documents = 0;
+  view.renderDocuments();
+  assert.equal(warning.textContent, '');
+  assert.equal(document.querySelector('#document-library-empty').hidden, false);
 }
 pagedLibrary();
 
@@ -118,20 +133,27 @@ async function scopedLibraryRefresh() {
   };
   const templatesStart = source.indexOf('function renderProfileTemplates(');
   vm.runInNewContext(source.slice(templatesStart,source.indexOf('function renderProfileEditor(',templatesStart)), context);
+  const countStart = source.indexOf('function unreadableDocumentCount(');
+  vm.runInNewContext(source.slice(countStart, source.indexOf('async function refresh()', countStart)), context);
   const load = vm.runInNewContext(`(${source.slice(start,end)})`, context);
   const first = load(), second = load();
   const library = id => ({documents:[{id}], templates:{cv_template_id:id,cover_template_id:null}});
-  pending[1](library('newer'));
+  pending[1]({...library('newer'), unreadable_documents: 3});
   await second;
   pending[0](library('older'));
   await first;
   assert.deepEqual(rendered, [['newer']]);
   assert.deepEqual(templates, ['unsaved-cv','unsaved-letter']);
   assert.deepEqual(context.state.jobs, [{id:'existing-job'}]);
+  assert.equal(context.state.unreadable_documents, 3);
   const third = load();
   context.documentLibrarySequence = ++context.stateRefreshIssued;
   pending[2](library('older than dashboard'));
   await third;
   assert.deepEqual(rendered, [['newer']]);
+  const malformed = load();
+  pending[3]({...library('invalid count'), unreadable_documents: -1});
+  await assert.rejects(malformed, /Invalid document library count/);
+  assert.equal(context.state.unreadable_documents, 3);
 }
 scopedLibraryRefresh().catch(error => { console.error(error); process.exitCode = 1; });

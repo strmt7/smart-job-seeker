@@ -268,13 +268,13 @@ impl Read {
             Self::DocumentLibrary => {
                 let library = ws.read_snapshot(|ws| {
                     let profile = read_profile(ws)?.profile;
-                    Ok::<_, RequestError>(json!({
-                        "documents": document_entries(ws.documents()?),
-                        "templates": {
+                    Ok::<_, RequestError>(ScopedDocumentLibrary {
+                        library: read_library_metadata(ws)?,
+                        templates: json!({
                             "cv_template_id": profile["cv_template_id"],
                             "cover_template_id": profile["cover_template_id"],
-                        },
-                    }))
+                        }),
+                    })
                 })?;
                 write_snapshot(stream, &library, true)?;
             }
@@ -503,10 +503,34 @@ fn read_profile(ws: &Workspace) -> Result<SavedProfile, RequestError> {
 }
 
 #[derive(Serialize)]
+struct LibraryMetadata {
+    documents: Vec<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unreadable_documents: Option<usize>,
+}
+
+#[derive(Serialize)]
+struct ScopedDocumentLibrary {
+    #[serde(flatten)]
+    library: LibraryMetadata,
+    templates: Value,
+}
+
+/// Projects displayable metadata with an unreadable count for either library read.
+fn read_library_metadata(ws: &Workspace) -> Result<LibraryMetadata, RequestError> {
+    let library = ws.document_library()?;
+    Ok(LibraryMetadata {
+        documents: document_entries(library.documents),
+        unreadable_documents: (library.unreadable != 0).then_some(library.unreadable),
+    })
+}
+
+#[derive(Serialize)]
 struct Snapshot<E> {
     jobs: Vec<SavedJob<E>>,
     facts: Vec<Value>,
-    documents: Vec<Value>,
+    #[serde(flatten)]
+    library: LibraryMetadata,
     reviews: Vec<Value>,
     duplicate_index_pending: bool,
     duplicate_coverage: Value,
@@ -622,7 +646,7 @@ fn project<E>(
     })?;
     jobs.sort_unstable_by(|a, b| a.order.compare(&a.job, b.order, &b.job));
     let facts = qualification_entries(facts);
-    let documents = document_entries(ws.documents()?);
+    let library = read_library_metadata(ws)?;
     let reviews = ws
         .manual_reviews()?
         .into_iter()
@@ -632,7 +656,7 @@ fn project<E>(
     Ok(Snapshot {
         jobs,
         facts,
-        documents,
+        library,
         reviews,
         duplicate_index_pending: ws.duplicate_index_pending()?,
         duplicate_coverage: json!({"total":total,"pending":pending,"bounded":bounded,"missing_employer":missing_employer}),
@@ -1160,6 +1184,75 @@ mod tests {
         ] {
             assert!(!decoded.contains(unrelated));
         }
+    }
+
+    #[test]
+    fn workspace_reads_keep_healthy_documents_when_metadata_is_unreadable() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open(folder.path()).unwrap();
+        ws.add_document("readable", "Fictional text.txt", b"Fictional text", 41)
+            .unwrap();
+        ws.add_document(
+            "unreadable",
+            "Fictional template.pdf",
+            b"Fictional broken filename fixture",
+            42,
+        )
+        .unwrap();
+        ws.save_candidate_profile(r#"{"cv_template_id":"unreadable"}"#)
+            .unwrap();
+        let database = rusqlite::Connection::open(folder.path().join("jobs.sqlite3")).unwrap();
+        database
+            .execute(
+                "UPDATE documents SET name=?1 WHERE id='unreadable'",
+                [&[0xffu8][..]],
+            )
+            .unwrap();
+
+        for (path, gzip) in [
+            ("/api/documents/library", true),
+            ("/api/state", false),
+            ("/api/state?encoding=gzip&evidence=shared", true),
+        ] {
+            let request = Request {
+                method: "GET".into(),
+                path: path.into(),
+                filename: String::new(),
+                body: Vec::new(),
+            };
+            let mut response = Vec::new();
+            Route::select(&request)
+                .unwrap()
+                .bind(&ws, &request)
+                .unwrap()
+                .reply(&ws, &mut response)
+                .unwrap();
+            let header_end = response
+                .windows(4)
+                .position(|part| part == b"\r\n\r\n")
+                .unwrap()
+                + 4;
+            let body = &response[header_end..];
+            let value: Value = if gzip {
+                serde_json::from_reader(flate2::read::GzDecoder::new(body)).unwrap()
+            } else {
+                serde_json::from_slice(body).unwrap()
+            };
+            assert_eq!(value["unreadable_documents"], 1);
+            let documents = value["documents"].as_array().unwrap();
+            assert_eq!(documents.len(), 1);
+            assert_eq!(documents[0]["id"], "readable");
+            let profile = if path == "/api/documents/library" {
+                &value["templates"]
+            } else {
+                &value["profile"]
+            };
+            assert_eq!(profile["cv_template_id"], "unreadable");
+        }
+        assert_eq!(
+            ws.document_content("readable").unwrap().unwrap(),
+            b"Fictional text"
+        );
     }
 
     #[test]
