@@ -416,6 +416,36 @@ zero external requests and started no model. The same build passed all 358
 compiled layout and zoom checks.
 [Scope checks in the browser](../../apps/web_app/tests/document-job-check-ui.test.js) · [Handling responses that arrive out of order](https://react.dev/reference/react/useEffect#fetching-data-with-effects)
 
+### Reading and resuming the exact CV check
+
+The CV readability request reads the selected document, saved role and
+reviewed qualifications in one workspace snapshot. It uses the exact
+document ID and the existing bounded qualification selection. The text
+worker starts after that read and compares the document against the saved
+posting. Status and recovery use the same task owner as admission.
+
+The browser stores the task, PDF or DOCX ID, and role ID together. A late
+terminal response or a missing-task reply clears that pointer only when
+all three identities still match. Changing the role clears the displayed
+report. Reopening the original panel can collect the same task.
+
+At `fc3beed7`, two compiled Linux applications matched ten validation
+responses, two busy responses and two complete DOCX reports. The checks
+covered a short posting and a longer multilingual posting that used the
+existing bounded qualification selection. Both applications replayed each
+completed report by its exact task ID. The paired receipt SHA-256 was
+`1eefcf1f8735ae56e3c57c5673c7a2d8e3306b8853c4008f70aeb5c8bc8bb66f`.
+
+In the compiled browser fixture, the first check completed at the server,
+and the browser held its response. Reopening that check collected its replay
+and allowed a second CV check to start. The baseline erased the second
+pointer when the first response arrived. At 1,280 and 412 pixels the
+candidate kept the second pointer and completed both checks. Four owned
+listeners closed. The checks made no external requests and started no
+model. The unit fixture also verified a late missing-task response. The
+same compiled build passed 358 layout and zoom checks.
+[CV check HTTP owner](../../apps/web_app/src/ats_check_routes.rs) · [Browser recovery tests](../../apps/web_app/tests/ats-check-recovery-ui.test.js) · [SQLite read transactions](https://www.sqlite.org/lang_transaction.html#read_transactions_versus_write_transactions)
+
 ### Recovering a completed document independently of the jobs list
 
 A pending CV or letter now polls with its draft task ID and job ID. A live

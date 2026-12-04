@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "108f679b08eff806320aafd0598f310b0550548f",
+    "code_checkpoint": "fc3beed704064b50abe3bea5f59affb81deba9a3",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,15 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "108f679b08eff806320aafd0598f310b0550548f",
+    "rust_checkpoint": "fc3beed704064b50abe3bea5f59affb81deba9a3",
     "linux_workspace": {"passed": 1563, "failed": 0, "ignored": 332, "sections": 43},
-    "linux_ui_scripts": {"passed": 178, "failed": 0, "all_js_files": 179, "all_js_cases": 220, "source": "108f679b08eff806320aafd0598f310b0550548f"},
+    "linux_ui_scripts": {"passed": 178, "failed": 0, "all_js_files": 179, "all_js_cases": 220, "source": "fc3beed704064b50abe3bea5f59affb81deba9a3"},
     "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "108f679b08eff806320aafd0598f310b0550548f", "passed": 358, "failed": 0,
+      "source": "fc3beed704064b50abe3bea5f59affb81deba9a3", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "2d2d4cf1431e79bbbb33497fd3123d935e97b9936f11be92b57e0a4b4a6726ca"
+      "executable_sha256": "d937121e07b1dff076d6cca28d8ba2c129066d00030cbd333c7eee114c17f0bd"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -385,6 +385,20 @@
         "source_sha256": "41d206e4c4030918af06e128c53ca090a06abe46cff448efc06a2d277a106097",
         "method_sha256": "52ac0ca4097610894e42d76a06d1a8ed337cc6da9302c81740a2bb6701266201"},
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-saved-document-checks-with-the-selected-job"
+    },
+    "cv_check_snapshot_and_recovery": {
+      "source": "fc3beed704064b50abe3bea5f59affb81deba9a3", "widths": [1280,412],
+      "matched_reports": 2, "matched_validation_responses": 10, "matched_busy_responses": 2,
+      "report_response_sha256": "1eefcf1f8735ae56e3c57c5673c7a2d8e3306b8853c4008f70aeb5c8bc8bb66f",
+      "paired_listeners_closed": 2, "browser_listeners_closed": 4, "newer_task_pointer_retained": true,
+      "late_missing_task_preserved_new_pointer": true, "external_requests": 0, "model_starts": 0,
+      "rust_cases_passed": 1563, "javascript_cases_passed": 220, "compiled_layout_and_zoom_cases": 358,
+      "executable_sha256": "d937121e07b1dff076d6cca28d8ba2c129066d00030cbd333c7eee114c17f0bd",
+      "source_structure": {"first_party_files": 923, "lines": 281006, "functions": 12961,
+        "server_addresses": 244, "explicit_browser_calls": 304,
+        "source_sha256": "395ec407598d0a172945c8f89f77ac87664f44cba85bd206b571e3a5dbfc71b0",
+        "method_sha256": "97d08b68c8a7be31283671802c3e66fc0464f7aab08680e48caacea650f342d2"},
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-and-resuming-the-exact-cv-check"
     },
     "selected_job_recovery": {
       "source": "86496be3138107451642dd8b74a30a42f4f5bbb0", "jobs_in_fixture": 120000, "widths": [1280,412],

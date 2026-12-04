@@ -1486,6 +1486,21 @@ report and its action callbacks. The PDF digest and exact attempt still
 bind a separately opened saved finding.
 [Browser implementation](../../apps/web_app/web/app.js) · [Compiled selection evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-saved-document-checks-with-the-selected-job)
 
+### CV readability route checkpoint
+
+At `fc3beed7`, the structural pass mapped 281,006 physical lines across 923
+first-party source, test and configuration files. It identified 12,961
+function and callback nodes. Moving three CV check routes into their owner
+retained 244 server addresses and 304 explicit browser calls. The active
+queue carries the fingerprints of both maps.
+
+The targeted review traced exact document metadata, saved role text,
+bounded qualification selection, worker admission, replay and browser
+recovery. The comparison exercised two DOCX reports and twelve error
+responses. The browser verified a newer task pointer after replaying and
+later receiving an older check, at both viewport widths.
+[CV check owner](../../apps/web_app/src/ats_check_routes.rs) · [Compiled recovery evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-and-resuming-the-exact-cv-check)
+
 ### Form inspection and field projection
 
 At `7d3da01c`, the DevTools inspector delegates schema projection once it
