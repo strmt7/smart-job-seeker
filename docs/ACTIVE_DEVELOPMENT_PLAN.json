@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "363cb3581e44025b35643c2bc8d6f035a40956d3",
+    "code_checkpoint": "ce9b99d7775d58ae5af80f899a37288b2e7e319c",
     "contract_documentation_checkpoint": "56852c78f022f3766de26ca1d15dca918169ff84",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
@@ -21,6 +21,22 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "superseded_search_plan_collection": {
+      "source": "ce9b99d7775d58ae5af80f899a37288b2e7e319c",
+      "baseline_source": "363cb3581e44025b35643c2bc8d6f035a40956d3",
+      "javascript_tests": 245, "compiled_layout_cases": 358, "existing_rust_planner_tests": 3,
+      "compiled_browser_widths_px": [1280, 412], "exact_status_requests_per_view": 1,
+      "superseded_task_removed": true, "renewal_message_displayed": true,
+      "retry_shown_for_stale_reply": false, "plan_starts": 0, "closed_listeners": 3,
+      "linux_executable_sha256": "96d9b4b62950bb7d553ba2abc40b436fd8c94170fafbff4e7f2d77ab2412b7f5",
+      "baseline_browser_sha256": "d09ec705045b1537cd1ecf2fa280c2d85c66dc0bc6eef67c0e2ec7c3a1f71080",
+      "candidate_browser_sha256": "0ead74a3247f490ba89662c1f078f84f8aab27e489de5489336695c688ba8cd5",
+      "compiled_layout_sha256": "83c2f85d0ea9f4b5a03153ba6c17f38e86a2ff38977c149749704d4cf83fb735",
+      "source_structure": {"first_party_files": 935, "lines": 290245, "functions": 13457,
+        "server_addresses": 245, "explicit_browser_calls": 303, "indirect_sites": 28,
+        "inventory_sha256": "70878690707d3390feabbc64747f424f5ff7c73046e412c65becedc447a056a8",
+        "http_methods_sha256": "229ad4e01afffd56d31d06774e97b3c47fdfe7c647fdd367a0f5d22b1557a676"}
+    },
     "frozen_release_intake_recheck": {
       "source": "47e1067fc08209dc870cf390a39affdc6007f44a",
       "corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",

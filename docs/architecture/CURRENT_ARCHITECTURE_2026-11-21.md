@@ -333,6 +333,21 @@ job selection independently of fit. The model-based fit task supplements
 ranking with scoped evidence. Product-wide calibration and duplicate recall
 remain open. [Search planning](../../apps/web_app/src/search_planner.rs) · [Web search](../../apps/web_app/src/web_search.rs) · [Workspace discovery](../../crates/waypoint_workspace/src/lib.rs) · [Search predicates](../../crates/waypoint_search/src/lib.rs) · [Fit task](../../apps/web_app/src/fit_task.rs)
 
+### Search and listing task contracts
+
+Each asynchronous start returns a task ID when work is admitted. Status
+requests carry that exact ID. The browser keeps it through an interrupted
+reply and can collect the existing result again. In-memory receipts remain
+available for the lifetime of the app process and the owner's cache entry.
+
+| Workflow | Start inputs | Status and recovery |
+| --- | --- | --- |
+| Search phrase planning | The owner reads the saved profile and reviewed qualifications in one snapshot. | `running`, `complete`, `cancelled`, `failed`, or `stale`. A complete plan carries its input digest and evidence coverage. A stale plan's saved inputs changed, so the browser clears that task reference and asks for fresh phrases. [Planner HTTP owner](../../apps/web_app/src/search_plan_routes.rs) |
+| Single web search | Provider and query, with an optional freshness preference and plan digest. Admission can defer a query while its provider is paused. | `running`, `complete`, or `failed`, with provider pause details when applicable. Pending lookup can discover a running or unread search. An exact saved task can replay its current result. [Web search HTTP owner](../../apps/web_app/src/web_search_routes.rs) |
+| Board discovery | An ordered list of source and board pairs, with an optional plan digest or a saved role tied to one board. | `running`, `complete`, or `failed`, with board reports and counts. The owner saves board progress with each import. A dashboard read error leaves collection independent, and the ranked view can proceed without a full snapshot. [Board HTTP owner](../../apps/web_app/src/discovery_routes.rs) |
+| Listing inspection | Public HTTPS listing URL and optional search context. | `running`, `complete`, or `failed`. A complete receipt names a saved role or explains why the page needs manual review. The tab can collect the retained receipt after the active slot clears. [Listing inspection HTTP owner](../../apps/web_app/src/listing_inspection_routes.rs) |
+| Application route check | Exact saved job ID, optional original-source route selection, and optional permission to follow one external destination. | `running` or `complete`. A complete receipt can report `current: false` when the saved role or route changed. Only current evidence carries the listing identity and revision. The selected-listings queue owns its own check during reload. [Application check HTTP owner](../../apps/web_app/src/application_check_routes.rs) |
+
 ## Documents and candidate material
 
 ```mermaid

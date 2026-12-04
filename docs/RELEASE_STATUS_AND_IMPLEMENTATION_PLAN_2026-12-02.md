@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `363cb358` covers 290,230 physical lines across
-935 first-party source, test and configuration files. It maps 13,455
+The December source map for `ce9b99d7` covers 290,245 physical lines across
+935 first-party source, test and configuration files. It maps 13,457
 function and callback spans. The route inventory includes 245 server
 addresses and 303 explicit browser calls. The earlier targeted pass traced all 28
 flagged call sites and one computed form snapshot endpoint. Its 33 expanded
@@ -111,6 +111,11 @@ The compiled app reopened all 102 frozen workspace copies and returned
 all 14 attachments with their original bytes. This check scored zero
 native cases.
 [Phrase recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-phrases-without-starting-another-plan)
+
+At `ce9b99d7`, a phrase result superseded by a profile or instructions
+change clears its saved task and asks for fresh phrases. Both compiled
+browser widths performed one status read and zero starts. The broader
+incomplete-reply path retains its retry. [Superseded plan evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#renewing-a-superseded-phrase-plan)
 
 At `5bf5200f`, the CPU checkpoint passed 1,583 Rust workspace tests, with 332 ignored,
 and the compiled app passed 358 layout and zoom checks. The JavaScript

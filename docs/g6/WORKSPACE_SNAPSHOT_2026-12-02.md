@@ -3751,7 +3751,7 @@ unchanged tracker. All three restore listeners closed.
 A temporary pending lookup error used to stop the tab before it tried its
 saved phrase task. The foreground path could also erase the task ID after
 an incomplete reply. The new collector retains the exact task until a
-confirmed failure, cancellation or expiry. **Recover search phrases**
+confirmed failure, cancellation, expiry or input revision change. **Recover search phrases**
 reads the owned result again. It shares the keyboard retry behavior with
 single web search. [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
 
@@ -3781,3 +3781,30 @@ for all 102 cases. The pass collected zero native model scores.
 | Compiled layout matrix | `f09d61203ff0ce35b7093fa66788e21af80264d513bb3a8e1204a4c9cbe566b3` |
 | Shared quick-search browser receipt | `53b035267bce13135bdc703b7586e97665cfc6c2a936c90d7d05df01439fe562` |
 | Reopened frozen workspaces | `d81b1232745c2393f47d4ba3db647864cf6a969aad4081db0921a340e85cb3a9` |
+
+## Renewing a superseded phrase plan
+
+4 December 2026 · R07
+
+The first retry change treated the planner's `stale` status as an
+incomplete response. The planner uses `stale` when the saved profile,
+qualifications or instructions change before a completed result is
+collected. The browser now clears that exact plan and displays the
+planner's request for fresh phrases. An interrupted or incomplete reply
+still keeps the task available for collection.
+[Planner HTTP owner](../../apps/web_app/src/search_plan_routes.rs) · [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/ce9b99d7775d58ae5af80f899a37288b2e7e319c)
+
+The existing Rust planner fixture changed a saved fact after admission
+and verified the returned stale status. All three planner tests passed
+with the existing test executable. The paired compiled browser showed
+the renewal message and removed the exact task at both 1,280 and 412
+pixels. It made one status read, left no stale retry action and started
+no plans per view. All three listeners closed. Linux passed 245
+JavaScript tests and 358 layout and zoom checks.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized executable | `96d9b4b62950bb7d553ba2abc40b436fd8c94170fafbff4e7f2d77ab2412b7f5` |
+| Earlier browser receipt | `d09ec705045b1537cd1ecf2fa280c2d85c66dc0bc6eef67c0e2ec7c3a1f71080` |
+| Candidate browser receipt | `0ead74a3247f490ba89662c1f078f84f8aab27e489de5489336695c688ba8cd5` |
+| Compiled layout matrix | `83c2f85d0ea9f4b5a03153ba6c17f38e86a2ff38977c149749704d4cf83fb735` |
