@@ -722,7 +722,7 @@ fn generate_for_context(
                     {
                         answer["evidence_check"] = check_evidence(llm, &answer);
                         if critical_evidence_issue(&answer["evidence_check"]) {
-                            factual_repair = Some(answer["evidence_check"].clone());
+                            factual_repair = Some(factual_repair_review(&answer["evidence_check"]));
                             last_error =
                                 "the evidence check found unsupported factual claims".into();
                             continue;
@@ -791,6 +791,18 @@ fn generate_for_context(
         "Answer revision could not be validated after one repair: {last_error}"
     ))
 }
+
+/// Keep unresolved wording and the numeric guard from `check` for the one repair.
+fn factual_repair_review(check: &Value) -> Value {
+    let unresolved: Vec<_> = check["claims"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|claim| matches!(claim["status"].as_str(), Some("unsupported" | "uncertain")))
+        .collect();
+    json!({"numeric_review":check["numeric_review"] == true,"claims":unresolved})
+}
+
 fn critical_evidence_issue(check: &Value) -> bool {
     check["numeric_review"] == true
         || check["claims"]
@@ -893,6 +905,132 @@ mod tests {
                 );
             }
         }
+    }
+    #[test]
+    fn answer_repair_preserves_unresolved_claims_within_the_prompt_budget() {
+        use super::*;
+
+        struct Model {
+            supported: String,
+            unsafe_answer: String,
+            review: Value,
+            styles: usize,
+            reviews: usize,
+        }
+
+        impl Inference for Model {
+            fn probe(&mut self) -> Result<waypoint_inference::CapabilityReport, InferenceError> {
+                unreachable!()
+            }
+
+            fn generate_structured(
+                &mut self,
+                schema: &str,
+                prompt: &str,
+                _: u32,
+            ) -> Result<(Value, waypoint_inference::UsageReport), InferenceError> {
+                let result = match schema {
+                    "application_answer" => json!({"text":self.supported,"facts":[1]}),
+                    "application_answer_style" => {
+                        self.styles += 1;
+                        if self.styles == 1 {
+                            json!({"text":self.unsafe_answer,"facts":[1]})
+                        } else {
+                            let (prefix, evidence) =
+                                prompt.split_once("Rejected-claim review: ").unwrap();
+                            let evidence: Value = serde_json::from_str(evidence).unwrap();
+                            let expected = &self.review["claims"].as_array().unwrap()[6..];
+                            assert_eq!(evidence["claims"], json!(expected));
+                            assert_eq!(evidence["numeric_review"], false);
+                            let original = json!({"status":"completed","limit_reached":true,
+                                "numeric_review":false,"claims":self.review["claims"],"repair_used":false});
+                            let original_len = prefix.len()
+                                + "Rejected-claim review: ".len()
+                                + original.to_string().len();
+                            assert!(
+                                original_len > 8000,
+                                "The full rejected audit would still fit"
+                            );
+                            assert!(prompt.len() <= 8000);
+                            eprintln!("Recorded repair prompt bytes: full {original_len}, unresolved only {}", prompt.len());
+                            json!({"text":self.supported,"facts":[1]})
+                        }
+                    }
+                    "application_answer_evidence_check" => {
+                        self.reviews += 1;
+                        if self.reviews == 1 {
+                            self.review.clone()
+                        } else {
+                            json!({"claims":&self.review["claims"].as_array().unwrap()[..6]})
+                        }
+                    }
+                    _ => panic!("Unexpected schema {schema}"),
+                };
+                Ok((
+                    result,
+                    waypoint_inference::UsageReport {
+                        prompt_tokens: 0,
+                        completion_tokens: 0,
+                        wall_time_ms: 0,
+                    },
+                ))
+            }
+        }
+
+        let copied: Vec<_> = [
+            "importer", "service", "analyzer", "viewer", "logger", "report",
+        ]
+        .into_iter()
+        .map(|component| {
+            format!(
+                "I maintained the {component} and documented its supported behavior. {}",
+                "I recorded decisions with the team. ".repeat(7).trim_end()
+            )
+        })
+        .collect();
+        let supported = copied.join(" ");
+        let unsupported = "I managed the company.";
+        let uncertain = "The work covered every region.";
+        let mut claims: Vec<_> = copied
+            .iter()
+            .map(|line| {
+                json!({"excerpt":line,"status":"supported",
+            "explanation":"The reviewed qualification confirms the detail. ".repeat(10).trim_end()})
+            })
+            .collect();
+        claims.push(json!({"excerpt":unsupported,"status":"unsupported","explanation":"No management evidence."}));
+        claims.push(json!({"excerpt":uncertain,"status":"uncertain","explanation":"Geographic scope is unspecified."}));
+        let mut model = Model {
+            supported: supported.clone(),
+            unsafe_answer: format!("{supported} {unsupported} {uncertain}"),
+            review: json!({"claims":claims}),
+            styles: 0,
+            reviews: 0,
+        };
+        let input = Inputs {
+            numeric_only: false,
+            session_id: "fictional".into(),
+            selector: "question".into(),
+            digest: "fixture".into(),
+            question: "Describe your verified engineering experience. ".repeat(19),
+            listing: "Fictional engineering role".into(),
+            facts: vec![format!(
+                "{supported} {}",
+                "The reviewed projects included written handovers. ".repeat(19)
+            )],
+            available_facts: 1,
+            instructions: "Write in clear and direct language. ".repeat(23),
+            max_length_utf16: None,
+            min_length_utf16: None,
+        };
+        let answer = generate(&mut model, &input).unwrap();
+        assert_eq!(answer["text"], supported);
+        assert_eq!(answer["factual_repair_used"], true);
+        assert_eq!(
+            answer["evidence_check"]["claims"].as_array().unwrap().len(),
+            6
+        );
+        assert_eq!((model.styles, model.reviews), (2, 2));
     }
     #[test]
     fn template_selection_retains_passage_and_bounds_long_inputs() {
