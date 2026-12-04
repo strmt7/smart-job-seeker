@@ -9,9 +9,10 @@ const end = source.indexOf('\nfunction showLetter(', start);
 const requestId = source.match(/^function newDraftRequestId\(\) \{[\s\S]*?^\}/m)?.[0];
 assert.ok(start >= 0 && end > start && requestId);
 
-async function fixture(active, saved, outcome, duringPoll, onStart) {
+async function fixture(active, saved, outcome, duringPoll, onStart, unsaved) {
   const storage = new Map(saved ? [['waypoint-draft', JSON.stringify(saved)]] : []);
-  const calls = [], shown = [], history = [], notifications = [];
+  if (unsaved) storage.set('waypoint-unsaved-draft', JSON.stringify(unsaved));
+  const calls = [], shown = [], history = [], notifications = [], saveNotices = [];
   const context = {
     sessionStorage: {
       getItem: key => storage.get(key) || null,
@@ -31,14 +32,16 @@ async function fixture(active, saved, outcome, duringPoll, onStart) {
     crypto: webcrypto,
     draftPriorities: new Map([['saved-job', new Set(['reviewed-qualification'])]]),
     notify: message => notifications.push(message),
+    recordSaveNotice: (_panel, task, job) => saveNotices.push({task, job}),
     showLetter: (job, draft, digest, task) => shown.push([job.title, draft, digest, task]),
     setWorkspaceView: view => assert.equal(view, 'applications'),
     document: { querySelector: () => ({ replaceChildren: (...nodes) => history.push(...nodes), append: node => history.push(node) }) },
     element: (_tag, text) => text,
   };
   const {recover, begin, redraft} = vm.runInNewContext(`${requestId}\n${source.slice(start, end)};
+    showDraftSaveRetry = recordSaveNotice;
     ({recover: recoverPendingDraft, begin: startSelectedDraft, redraft: startTemplateRedraft})`, context);
-  return { recover, begin, redraft, calls, shown, history, storage, notifications };
+  return { recover, begin, redraft, calls, shown, history, storage, notifications, saveNotices };
 }
 
 async function checkSaveRetry() {
@@ -52,9 +55,10 @@ async function checkSaveRetry() {
     addEventListener(_, listener) { this.click = listener; },
     focus() { document.activeElement = this; },
   });
-  const calls = [];
+  const calls = [], cleared = [];
   const display = vm.runInNewContext(`${source.slice(start, end)}; showDraftSaveRetry`, {
-    document, element,
+    document, element, unsavedDraftKey: 'waypoint-unsaved-draft',
+    clearPendingDraft: (...args) => cleared.push(args),
     api: async (path, body) => {
       calls.push({path, body: JSON.parse(JSON.stringify(body))});
       return {status: 'complete', job_id: calls.length === 1 ? 'other-job' : 'job', kind: 'cv', saved: true};
@@ -67,10 +71,12 @@ async function checkSaveRetry() {
   await retry.click();
   assert.match(status.textContent, /did not match/);
   assert.equal(retry.hidden, false);
+  assert.deepEqual(cleared, []);
   await retry.click();
   assert.equal(status.textContent, 'Generated draft saved.');
   assert.equal(document.activeElement, status);
   assert.equal(retry.hidden, true);
+  assert.deepEqual(cleared, [['task', 'job', 'waypoint-unsaved-draft']]);
   assert.deepEqual(calls, Array(2).fill({path: '/api/draft/status', body: {task_id: 'task', job_id: 'job', kind: 'cv'}}));
 }
 
@@ -117,6 +123,31 @@ async function checkSaveRetry() {
   f = await fixture(none, saved, new Error('Draft task not found'));
   await assert.rejects(f.recover(), /Draft task not found/);
   assert.equal(f.storage.size, 0);
+
+  const cannotSave = {...current(saved.job), saved: false};
+  f = await fixture(none, saved, cannotSave);
+  assert.equal(await f.recover(), true);
+  assert.deepEqual(f.saveNotices, [saved]);
+  assert.equal(f.storage.get('waypoint-unsaved-draft'), JSON.stringify(saved));
+  assert.equal(f.storage.has('waypoint-draft'), false);
+
+  f = await fixture(active, null, current(saved.job), null, null, saved);
+  assert.equal(await f.recover(), true);
+  assert.deepEqual(f.calls.map(call => call.path), ['/api/draft/status']);
+  assert.equal(f.calls[0].body.task_id, saved.task);
+  assert.equal(f.calls[0].body.job_id, saved.job);
+  assert.equal(f.storage.size, 0);
+
+  f = await fixture(active, later, current(later.job), null, null, saved);
+  assert.equal(await f.recover(), true);
+  assert.equal(f.calls[0].body.task_id, later.task);
+  assert.equal(f.storage.get('waypoint-unsaved-draft'), JSON.stringify(saved));
+
+  f = await fixture(active, null, new Error('Draft task not found'), null, null, saved);
+  await assert.rejects(f.recover(), /Draft task not found/);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.storage.size, 0);
+
   f = await fixture(none, null, null);
   assert.equal(await f.recover(), false);
   assert.equal(f.calls.length, 1);

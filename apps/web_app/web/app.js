@@ -3367,19 +3367,31 @@ function newDraftRequestId() {
 }
 
 let draftFollowing=false;
-/** @returns {object|null} The browser session's exact pending draft and job. */
-function pendingDraft() {
+const unsavedDraftKey = 'waypoint-unsaved-draft';
+
+/**
+ * Reads a draft receipt retained by this tab.
+ * @param {string} [key] Receipt storage key. Defaults to the active draft.
+ * @returns {{task: string, job: string}|null} Exact task and role when available.
+ */
+function pendingDraft(key = 'waypoint-draft') {
   try {
-    const pending = JSON.parse(sessionStorage.getItem('waypoint-draft') || 'null');
+    const pending = JSON.parse(sessionStorage.getItem(key) || 'null');
     return typeof pending?.task === 'string' && typeof pending.job === 'string' ? pending : null;
   } catch (_) {
     return null;
   }
 }
 
-function clearPendingDraft(task, jobId) {
-  const pending = pendingDraft();
-  if (pending?.task === task && pending.job === jobId) sessionStorage.removeItem('waypoint-draft');
+/**
+ * Clears a receipt only if it still identifies the completed or missing task.
+ * @param {string} task Draft task ID.
+ * @param {string} jobId Saved role that owns the task.
+ * @param {string} [key] Receipt storage key. Defaults to the active draft.
+ */
+function clearPendingDraft(task, jobId, key = 'waypoint-draft') {
+  const pending = pendingDraft(key);
+  if (pending?.task === task && pending.job === jobId) sessionStorage.removeItem(key);
 }
 
 /**
@@ -3392,7 +3404,7 @@ function clearPendingDraft(task, jobId) {
  * @throws {Error} An explicit admission refusal or a failed draft lookup.
  */
 async function startSelectedDraft(jobId, kind, priorityIds, template = {}) {
-  if (pendingDraft()) throw new Error('A draft is already pending.');
+  if (draftFollowing || pendingDraft()) throw new Error('A draft is already pending.');
   const task = newDraftRequestId();
   sessionStorage.setItem('waypoint-draft', JSON.stringify({task, job: jobId}));
   try {
@@ -3505,10 +3517,16 @@ async function followDraft(task, jobId) {
       showLetter(result.job, result.draft, result.digest, task);
     }
     if (result.saved === false) {
+      sessionStorage.setItem(unsavedDraftKey, JSON.stringify({task, job: jobId}));
       showDraftSaveRetry(document.querySelector('#packet'), task, jobId, result.kind);
+    } else if (result.saved === true) {
+      clearPendingDraft(task, jobId, unsavedDraftKey);
     }
   } catch (error) {
-    if (error.message === 'Draft task not found') clearPendingDraft(task, jobId);
+    if (error.message === 'Draft task not found') {
+      clearPendingDraft(task, jobId);
+      clearPendingDraft(task, jobId, unsavedDraftKey);
+    }
     throw error;
   } finally {
     draftFollowing = false;
@@ -3520,7 +3538,7 @@ async function followDraft(task, jobId) {
  * @param {HTMLElement} panel Draft review area and its current editor.
  * @param {string} task The completed generation task ID.
  * @param {string} jobId Saved role that owns the task.
- * @param {string} kind Document kind returned by the draft status endpoint.
+ * @param {string} [kind] Document kind returned by the draft status endpoint.
  */
 function showDraftSaveRetry(panel, task, jobId, kind) {
   const notice = element('div');
@@ -3544,6 +3562,7 @@ function showDraftSaveRetry(panel, task, jobId, kind) {
         status.textContent = 'The generated draft still could not be saved securely.';
         return;
       }
+      clearPendingDraft(task, jobId, unsavedDraftKey);
       status.textContent = 'Generated draft saved.';
       status.className = 'footnote';
       if (hadFocus && (document.activeElement === retry || document.activeElement === document.body)) {
@@ -3552,6 +3571,7 @@ function showDraftSaveRetry(panel, task, jobId, kind) {
       }
       retry.hidden = true;
     } catch (error) {
+      if (error.message === 'Draft task not found') clearPendingDraft(task, jobId, unsavedDraftKey);
       if (notice.isConnected) status.textContent = `Could not save this generated draft: ${error.message}`;
     } finally {
       retry.disabled = false;
@@ -3564,10 +3584,10 @@ function showDraftSaveRetry(panel, task, jobId, kind) {
 /** @returns {Promise<boolean>} Whether this tab had an exact draft task to recover. */
 async function recoverPendingDraft() {
   if (sessionStorage.getItem('waypoint-draft-batch') || draftFollowing) return false;
-  let pending = pendingDraft();
+  let pending = pendingDraft() || pendingDraft(unsavedDraftKey);
   if (!pending) {
     const active = await api('/api/draft/pending', {});
-    if (draftFollowing || pendingDraft() || sessionStorage.getItem('waypoint-draft-batch')) return false;
+    if (draftFollowing || pendingDraft() || pendingDraft(unsavedDraftKey) || sessionStorage.getItem('waypoint-draft-batch')) return false;
     if (typeof active?.task_id === 'string' && typeof active.job_id === 'string') {
       pending = {task: active.task_id, job: active.job_id};
       sessionStorage.setItem('waypoint-draft', JSON.stringify(pending));
