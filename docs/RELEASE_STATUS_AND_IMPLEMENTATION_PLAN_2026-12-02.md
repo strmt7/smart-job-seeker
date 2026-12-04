@@ -13,24 +13,25 @@ fixture, build or simulated grader cannot establish that rate.
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it
 through `acc24cee`. CPU work on archive retry ran at `5bf5200f`. The
 assessment publication and listing metadata checkpoints are `8b03a3aa`
-and `f8f5658e`. The saved-question checkpoint is `a13641ce`. The reviewed
-template edit archive retry ran at `42302dc6`. The complete Windows
-CPU-bundle upgrade and installed package checks ran at `85cac3c5`. Each
+and `f8f5658e`. The saved-question checkpoint is `a13641ce`. The durable
+template edit archive retry ran at `dcacfa2b`. The PDF glyph comparison
+ran at `349053fd`. Windows qualification includes the CPU-bundle upgrade
+at `85cac3c5` and the installed-tool checks at `349053fd`. Each
 verification row records the source and workload it exercised. The queue
 retains all fourteen acceptance criteria and their historical evidence.
-[Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-the-job-record-for-a-published-template-edit) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `a13641ce` covers 287,951 physical lines across
-932 first-party source, test and configuration files. It maps 13,301
+The December source map for `349053fd` covers 288,923 physical lines across
+934 first-party source, test and configuration files. It maps 13,343
 function and callback spans. The route inventory includes 245 server
-addresses and 302 explicit browser calls. The targeted pass traced all 28
+addresses and 303 explicit browser calls. The earlier targeted pass traced all 28
 flagged call sites and one computed form snapshot endpoint. Its 33 expanded
 requests map to 30 distinct route and method pairs. The recorded manual
 reviews cover 45 whole files at an earlier revision and eight archive,
 installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#reopening-a-reviewed-pdf-after-an-app-restart) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-pdf-glyph-mapping-review) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
 At `5bf5200f`, the CPU checkpoint passed 1,583 Rust workspace tests, with 332 ignored,
 and the compiled app passed 358 layout and zoom checks. The JavaScript
@@ -226,7 +227,7 @@ competing export and the committed WAL row fixture.
 | Decide whether a role fits | A score can be traced to a listing excerpt and a reviewed candidate fact. The panel verifies each supported or contradicted row against the native review request, exact pair and verdict, including any reconciliation. | Historical native trial scored 57% and 50% on two inventory cases whose expected score was 79%. Neither passed and three of the five cases remained unassessed. |
 | Reopen a past application | History keeps its page order as new attempts arrive. A user can return to an earlier review for the selected PDF, even after many reviews of other files. | A scan that reaches its I/O or time budget reports incomplete coverage. A fresh complete scan can replace the cached order. |
 | Prepare and inspect PDFs | Native rendering exposes saved form values and annotation coverage. A text edit is checked against the original's rendered pages. A 50-page French sample isolated a changed page at page 29. | Readable text extraction and a valid PDF do not establish factual accuracy. Final CV and letter still need an installed model and full visual review. |
-| Save the job record for a template edit | If the edited files are already saved, **Retry saving template job record** uses their exact saved bytes and the original edit ID. | Retry belongs to the latest collected edit in the running app. Changed context and partial records require review. |
+| Save the job record for a template edit | If the edited files are already saved, **Retry saving template job record** uses their exact saved bytes and the original edit ID. Documents restores the latest pending receipt after app restart. | The receipt begins when the edited files are published. Changed context and partial records require review. |
 | Reuse reviewed form advice | Retrieval, mapping and the last pre-entry check account for expiry, changed advice and competing reports. Only the selected batches that actually contributed to a prompt affect its freshness. | Acceptance requires a measured benefit on unfamiliar forms. Expired and revoked material stays in history. |
 | Prepare a role-specific email | Saved-contact use rechecks the full current listing, including reuse of its URL for a different vacancy. The app can reopen the exact unsent MIME file from history. A compiled case retained five PDFs in a 14,346,249-byte email. | Delivery is outside the product workflow. A reviewed recipient and an identical archive establish the preparation outcome. |
 | Recover a workspace | The cold-backup tool locks a closed workspace, verifies every member, and restores into a new directory. The compiled app recovered an archived shortlist entry, a candidate fact, two PDFs, an attempt and its exact draft with the original folder offline. | The supported Windows proof uses SQLCipher and the original account's DPAPI key. Recovery after losing that account or computer needs a separate design. |
@@ -263,20 +264,34 @@ competing export and the committed WAL row fixture.
 | How should a document conversion recover an interrupted start? | A fetch can lose its response after the server accepts a conversion. Check the pending task against the exact original file ID, then collect that task. Preserve ordinary HTTP refusals. | [Fetch response and error handling](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch) · [Conversion recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-conversion-for-the-selected-source-document) |
 | How should the workspace respond to an unreadable document row? | Keep the readable records and report an exact count of unavailable metadata. Expose it as a status message when a newer library response applies. Preserve the error when the database query fails. | [SQLite data types](https://www.sqlite.org/datatype3.html) · [W3C status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html) |
 | What can a template archive retry safely recreate? | The archive claims one directory using the edit ID. Rust's exclusive directory creation leaves an existing attempt in place. The Documents status reports which phase completed without requiring focus. | [Rust directory creation](https://doc.rust-lang.org/std/fs/fn.create_dir.html) · [W3C status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html) |
+| Which edit data must survive an interrupted archive write? | Commit the edited files and the retry receipt in one SQLite transaction. Reopen the exact receipt and confirm an existing archive before acknowledging it. | [SQLite atomic commit](https://www.sqlite.org/atomiccommit.html) · [Template edit receipt](../crates/waypoint_store/src/template_edit_receipts.rs) |
+| When can a PDF extraction match while the visible glyph differs? | Check the selected byte against a standard font's glyph assignment before writing. Retain the separate render, bounds and text verification. The visual review still applies to every accepted output. | [pypdf extraction guidance](https://pypdf.readthedocs.io/en/stable/user/extract-text.html) · [PDF specification archive](https://pdfa.org/resource/pdf-specification-archive/) |
 | When should a completed archive read replace the saved page order? | Carry the revision observed before scanning. Reserve the writer for a changed order and compare the observed revision before updating all ordinal rows. Keep reuse read-only when the order still matches. | [SQLite transaction isolation](https://sqlite.org/isolation.html) · [History publication evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-newest-published-application-history-order) |
 | How do current skills taxonomies cover multilingual and technical terms? | ESCO v1.2.1 describes 13,939 skills in 28 languages. O*NET 31.0 lists occupation-linked technology skills. Evaluate any future reviewed alias mapping against independent positive pairs, ambiguous pairs and locale variants. Keep the saved phrase and original evidence visible for every match. | [European Commission ESCO](https://esco.ec.europa.eu/en/about-esco/what-esco) · [O*NET 31.0](https://www.onetcenter.org/database.html) |
 | When is a copied database sufficient for recovery? | Refuse a live workspace and residual journal files. Verify a fresh, complete file copy, retain the key and securely reopen the relocated workspace using the same account. | [SQLite WAL files](https://www.sqlite.org/wal.html#the_wal_file) · [SQLite snapshot behavior](https://www.sqlite.org/lang_vacuum.html#vacuuminto) · [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) |
 | Can a user keep the model on a second drive? | Windows hard links require the same volume. The qualification tools now copy to the test volume when needed, verify the copied files against the catalogue and remove an incomplete revision before retry. | [Microsoft hard links and junctions](https://learn.microsoft.com/en-us/windows/win32/fileio/hard-links-and-junctions) |
 
-These references establish useful comparison points. Measuring a comparative
-advantage would require running the same tasks on the same permitted roles,
-with the same independently reviewed criteria. Time to a correct, recoverable
-packet and the number of incorrect ready states are meaningful comparisons.
+The December 4 source recheck confirmed JobOps' self-hosted search,
+tailoring and tracker, and Huntr's job-linked resume, letter and follow-up
+packet. Career Ops documents local evaluation, tailoring and tracking,
+with submission left to the applicant. The rendered page failed the source
+check, so the wording was verified against its repository Markdown.
+Use a single fictional job and the same reviewed replacement across workflows.
+Record the printed text and PDF size before interruption. After reopening,
+count the job records, compare reopened document bytes and record the
+manual steps needed to finish review. Score the final packet against the
+same expected role, original, edited file and review status. Record time
+to a correct packet and count incorrect ready states.
+[JobOps workflow](https://jobops.app/open-source-job-search) · [Huntr application packets](https://help.huntr.co/en/articles/14367332-application-hub-and-packets) · [Career Ops source](https://raw.githubusercontent.com/career-ops-hq/career-ops-docs/main/content/docs/introduction/what-is-career-ops.mdx)
 
 ## Verification completed on CPU
 
 | Check | Result and scope |
 | --- | --- |
+| Template edit recovery | The compiled DOCX and PDF edits recovered their exact job records after app restart. An interrupted receipt update reopened the existing archive. A forced exit and concurrent collection on the latest build also preserved the published file IDs. [Recovery and interruption results](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) |
+| PDF glyph mapping | The app requires manual review for a conflicting standard glyph. Its two accepted controls retained the same output bytes across builds. The five PDF Python suites and four opted-in local document tests passed. [Matched PDF edit results](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#checking-the-visible-glyph-for-a-pdf-replacement) |
+| Previous encrypted workspace | Windows opened the snapshot from schema 73 with the schema 74 candidate and verified the tracker, five PDFs, nine packet files and the saved unsent draft. [Native cross-version qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47359419708/job/145132622854) |
+| Latest Windows CPU bundle | The installed package verified preview replay, both extraction modes, conversion, reviewed DOCX and PDF edit replay and a reviewed export. It passed 90 viewport cases, repair and uninstall. [Installed CPU tool qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47364720345/job/145151292767) |
 | Earlier ranked-page and keyboard checkpoint | Linux passed 1,550 Rust tests, zero failed and 332 ignored in 43 sections at `a196bce8`. At `9e3d947a`, all 198 JavaScript cases and 358 Chromium zoom cases passed. The Windows `734f3ff6` keyboard check passed 358 actual zoom cases and all three dividers. [Windows keyboard evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/47128313126) |
 | Large document library | At `4de7cc8c`, the first page for 5,001 documents mounted 50 cards and 575 card elements, down from 5,001 and 57,514. The complete library response, filtered order and exact PDF preview and download checks passed at both candidate widths. [Document library qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-a-large-document-library) |
 | Profile template choices | At `502da8b0`, a scoped library refresh and a dashboard refresh kept all 3,338 option nodes per selector at both browser widths. A removed template retained its selected ID and reopened under its restored filename. Unsaved profile edits survived. [Template selector qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-profile-template-choices-across-refreshes) |
@@ -870,18 +885,46 @@ child's exit before completing shutdown.
    job change while the writer was occupied and require a retained stale result.
    When the files commit and the job archive is temporarily unavailable,
    **Documents** offers **Retry saving template job record** for the latest
-   collected edit while the app stays open. Repeat with the packaged
-   converter. Record both published IDs, block the archive directory,
-   reload the tab, restore the directory, and retry. Compare the three
-   archived files byte-for-byte, require one record and confirm it remains
-   in manual review. Repeat with changed candidate instructions and a
-   partially written record. Those cases should keep the saved files and
-   require review. To qualify recovery across app restart, add a sealed
-   receipt in the edit-file transaction and verify exact archive binding
-   before acknowledging an existing record. Test after commit, after archive
-   creation, and after the final response is lost, including an old
-   workspace with no receipts.
-   [Template record recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-the-job-record-for-a-published-template-edit)
+   pending receipt. Repeat with the installed converter. Record both
+   published IDs, block the archive directory, close the app, restore the
+   directory, then open the same workspace and retry. Compare the archived
+   original, DOCX and PDF byte-for-byte and require one manual-review
+   record. Exercise the PDF-only path. Repeat with changed candidate
+   instructions, a partial record and an interrupted final receipt update.
+   The installed migration check should restore a real Windows workspace
+   from schema 73, compare the pre-existing files and read through schema
+   74. Recheck the retry in a fresh tab at both supported widths.
+   [Template record recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart)
+
+   For a new storage or template-editor change, repeat these checkpoints
+   in order.
+
+   1. Run the focused receipt migration and template edit tests. Require
+      the prior workspace, reviewed export receipt and original template
+      to reopen with their original bytes.
+   2. Use a disposable workspace and block the receipt insert. Confirm
+      the document library still contains only the original. Remove the
+      obstacle and collect the same edit task.
+   3. Force the archive path to become unavailable. Save the returned
+      document IDs, close the app and reopen the same workspace. Require
+      the pending archive ID to equal the task ID. Restore the directory
+      and collect the same task.
+   4. Stop after the archive reaches manual review and before its receipt
+      update succeeds. Reopen, verify every archived material, and
+      require the same success response and one attempt directory. Repeat
+      with a changed material and verify the app calls for review.
+   5. Run the previous-workspace Windows qualifier with the exact source
+      revision and compare the profile, tracker, saved PDFs and draft.
+      Repeat the Documents interaction with the installed converter and
+      check the status and keyboard retry at both viewport widths.
+   6. Run the PDF charmap, selection, page-limit, geometry and extraction
+      suites. Use paired selectable-text fixtures with the same original
+      render. Require manual review when a known standard glyph differs
+      from the requested replacement. Compare the saved bytes for the
+      ordinary edit and an edit that uses unaffected codes. Include
+      embedded, multilingual and scanned sources in the broader visual
+      qualification.
+
    The regular and ranked lists enforce one saved-selection limit. Both browser widths
    retained all 10,000 selected roles after keyboard replacement and reload.
    The snapshot reconciler skips empty selections and stops as soon as it

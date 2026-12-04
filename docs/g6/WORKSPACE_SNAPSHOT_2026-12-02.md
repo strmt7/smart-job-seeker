@@ -3287,3 +3287,157 @@ separate reviewed PDF export already has a durable receipt.
 | Compiled layout matrix | `72237231a7f1975f99244a3b37709e3f87bff2e9c54a2fb5d1a6dbc0dddc682b` |
 
 [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/42302dc67db961e62cd080c86040907f7aa8ffff) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47356316436) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47356316381)
+
+## Recovering a published template edit after app restart
+
+4 December 2026 · R06, R13
+
+The receipt and the edited files now share the same workspace transaction.
+Schema 74 adds a receipt keyed by the original edit task and linked to
+the published PDF. Before the job archive finishes, the receipt retains
+the reviewed changes, context digest, file IDs and material digests.
+The workspace uses its configured sealer. Once the archive is confirmed
+or requires review, the receipt retains the public result and drops the
+retry inputs.
+
+The optimized Linux comparison blocked the archive directory, admitted
+a real LibreOffice edit, waited for the document IDs to be published
+and restarted each app. The earlier executable returned
+`Template edit not found` after restart. The current build discovered
+the pending archive and saved one manual-review record. Its DOCX path
+verified all three exact files, and its PDF-only path verified both exact
+files. Both used the same published IDs and replayed the same successful
+response. The candidate also upgraded the earlier workspace from schema
+73 to 74 and reopened its three files byte-for-byte. Seven workspace
+listeners closed across the comparison.
+
+The compiled transaction check forced the receipt insert to fail after
+the file inserts. Only the original document remained, and the same
+task published both edited files after the obstacle cleared. A separate
+failure interrupted the final receipt update after the archive finished.
+The reopened app confirmed the existing archive and preserved its eight
+files byte-for-byte. Two listeners closed. The separate closed-workspace
+upgrade reopened a 13-file, 35,852,668-byte SQLite backup from schema 73
+at schema 74. It verified the tracker, five PDFs, nine packet files and
+the 14,346,385-byte unsent draft. Both listeners closed.
+
+The pending receipt query used its partial index on 120,000 fictional
+receipts, with the sole pending receipt at the oldest position. In SQLite
+3.53.1, the medians across 100 timed reads were 3.8 microseconds with
+the index and 3.7 milliseconds with the index removed. This measures the
+query in isolation on the cloud host.
+
+Two Chromium checks reopened the compiled app in fresh browser contexts
+at 1,280 and 412 pixels. At both widths Documents restored the pending
+control, kept the edited PDF visible, accepted an explicit keyboard retry
+and reported that the job record was saved. Four workspace listeners
+closed. The compiled layout matrix completed 358 cases, including real
+browser zoom. The CPU checks started no model and contacted no external
+site.
+
+Rust focused cases covered an interrupted final receipt update, a changed
+archived material, changed candidate instructions, an existing partial
+record, the earlier schema and a duplicate receipt insert that rolls back
+the new file. The Rust workspace passed 1,594 tests with 332 ignored.
+All 230 JavaScript checks passed. The earlier Windows run stopped at
+Clippy because one test binding was marked mutable. The candidate removes
+it, and Linux Clippy passes with the existing platform-specific dead-code
+warnings disabled.
+
+The three opt-in DOCX tests passed with local LibreOffice and fictional
+fixtures. The opt-in PDF glyph assertion still needs a fixture matching
+`WAYPOINT_EDIT_PDF_FIXTURE`. The compiled PDF-only recovery had its own
+selectable-text fixture. The isolated tool suite ran 200 cases on a
+filesystem with the required free space and skipped 20 platform cases.
+The exact Windows coverage job passed 1,720 tests with 468 ignored,
+including the previous-schema receipt test.
+The Windows build passed its 358-case layout matrix and reopened a
+14-file, 36,082,312-byte encrypted workspace. It verified five PDFs, nine
+packet files and the 14,346,385-byte unsent draft. The tracker matched,
+and all three workspace listeners closed. The separate tooling job
+timed out in a PowerShell fixture on its first attempt. All five jobs
+passed in the completed rerun.
+
+The previous-workspace Windows run opened the snapshot created by the
+schema 73 executable with the schema 74 candidate. It restored 14
+encrypted files totaling 36,065,928 bytes. The tracker matched, all five
+PDFs and nine packet files verified, and the 14,346,385-byte unsent draft
+reopened. Three workspace listeners closed. The verified manifest SHA-256
+was `3144e0bcf534b681bd436e96ab9da6d94d4ecb0707dc95f447bdf207c37d489a`.
+[Native cross-version restore](https://github.com/strmt7/smart-job-seeker/actions/runs/47359419708/job/145132622854)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized executable | `6239060e7e6405be00ceacc094021954e4fa9835ec57c7f53950e15ed4ecaf01` |
+| Restart comparison | `67ff2b45fce6fba78abcad04419de1fa9e8f72bd03d1225d591f04347548afb4` |
+| Compiled browser recovery | `ed986829b1aa0edfba5b9910353b0f7bea5f0bfa3e119dccb07c20f2b73224b1` |
+| Compiled layout matrix | `0a77de4868e759281f67d9690cec22791b578bdcb1e7e2511b3e0a99b4936073` |
+| Receipt transaction recovery | `68741785005fed5affb9c3b34dd85df076ff50205bae68f053e632b36b477e59` |
+| Closed-workspace schema upgrade | `27bcfc2f3b0b3fd67f781f0f6f02b3e438980fd4970b0e3cdc7cba1d789e704f` |
+
+[Durable receipt checkpoint](https://github.com/strmt7/smart-job-seeker/commit/dcacfa2bbc07f6060fa4d0d5876ecc2a4d59daf2) · [First Windows Clippy result](https://github.com/strmt7/smart-job-seeker/actions/runs/47356316436/job/145121684084) · [SQLite transaction guarantees](https://www.sqlite.org/atomiccommit.html)
+
+[Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47359348538) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47359348709) · [Windows previous-workspace qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47359419708)
+
+## Checking the visible glyph for a PDF replacement
+
+4 December 2026 · R06, R13
+
+Two fictional, pixel-identical input pages used a standard Latin font.
+One of the font's explicit encoding assignments named a different glyph
+from the Unicode replacement. The earlier worker accepted both edits
+and extracted the same requested text. Rendering the edited pages
+showed a difference on the edited line. The stream editor now checks
+the glyph name assigned to each replacement ASCII letter or digit where
+the font provides that evidence. It asks for manual review when the
+assignment conflicts.
+
+The optimized app reproduced the difference through its normal edit
+route. The candidate kept the original and returned the manual-review
+reason without publishing a PDF or job record for that case. The ordinary
+edit and the edit using unaffected codes matched across builds
+byte-for-byte. The comparison closed both listeners and started no
+model. All five PDF Python suites passed. Four opt-in DOCX and PDF tests
+passed with local tools, including the glyph check with its matching
+fictional fixture. The separate restart comparison on the same binary
+reopened both edited formats and saved their exact job archives.
+A forced exit of a disposable Linux app process after publication also
+preserved the pending receipt. The restarted app reused the saved IDs,
+reopened and archived all three exact files, and completed one manual
+review record. Both listeners closed.
+Two overlapping collection requests for another published edit returned
+the same saved result and created one archive. The earlier edit still
+replayed after a second edit saved. That check closed its workspace
+listener.
+The exact Windows coverage job passed 1,720 tests with 468 ignored.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Earlier executable | `6239060e7e6405be00ceacc094021954e4fa9835ec57c7f53950e15ed4ecaf01` |
+| Candidate executable | `7f7d13c20ef42ef928170ca8343d383982480af4aa00bc1a7582bae5afbf104c` |
+| Original render comparison | `80e53352d9f55b9f3db15943e7248b77c2c11473f317384993e2d9fa44b11db3` |
+| Paired application results | `f77c4331fee51b07bb66a3f62ef7bc589f44969b4695aaca00b393721187c1cb` |
+| Combined restart verification | `82f7be757dff9383cf623010282260471be0a907dc73dc75481b3e93fcc42f41` |
+| Forced process exit and recovery | `d970e4110eb7b038186549df7727015d1da2e4c9cda37d37c31e157348f9191f` |
+| Overlapping collection and later edit | `71b6f17a4a4756af38bba1176581d93ed94ec44a23a71f38cc0761d4b7bdaec0` |
+
+[Glyph verification checkpoint](https://github.com/strmt7/smart-job-seeker/commit/349053fd92e58c41f6e616061a4414398f47706e) · [Stream editor](../../apps/web_app/src/pdf_stream_edit.py) · [PDF extraction guidance](https://pypdf.readthedocs.io/en/stable/user/extract-text.html) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47363692426) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47363692316)
+
+All five jobs in that Windows CI run passed. The browser job passed 145
+tests with four filtered out, and the optimized build passed 358 layout
+cases. The same executable reopened 14 encrypted workspace files
+totaling 36,082,312 bytes, five PDFs, nine packet files and the
+14,346,385-byte unsent draft. The tracker matched and all three
+workspace listeners closed. [Windows build and restore](https://github.com/strmt7/smart-job-seeker/actions/runs/47363692426/job/145147680223)
+
+The administrator-run Windows bundle qualification passed all five
+jobs. The installed executable restored 14 encrypted files totaling
+36,135,560 bytes. It verified five saved PDFs and nine packet files and
+reopened the same unsent draft. The bundled tools verified local setup,
+both PDF extraction modes, source-bound conversion, and replay of the
+same rendered preview. The DOCX and PDF template edit fixtures preserved
+their originals and replayed the same collected outputs. The reviewed
+PDF export test passed with the installed tools. The installed browser
+passed 90 viewport cases. Repair and uninstall passed, and all three
+workspace listeners closed.
+[Installed Windows CPU bundle](https://github.com/strmt7/smart-job-seeker/actions/runs/47364720345/job/145151292767)

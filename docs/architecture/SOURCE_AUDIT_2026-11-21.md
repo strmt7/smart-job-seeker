@@ -37,6 +37,55 @@ the exact saved bytes. The retry lasts for the latest collected edit in the
 running app. [Edit owner](../../apps/web_app/src/docx_edit_task.rs) ·
 [Qualification and scope](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-the-job-record-for-a-published-template-edit)
 
+### December 4 durable template edit receipts
+
+The next walk followed receipt admission and migration through the store,
+workspace, edit worker, filesystem record and browser recovery. The file
+inserts and receipt share the writer transaction. The new schema keeps the
+previous reviewed export table and its receipts. The replay verifies the
+original job context before creating a missing job archive. If an archive
+already finished, replay compares its finalized event binding and the
+exact file digests before marking the receipt complete. A changed material
+or incomplete archive requires review. This walk examined the changed
+contracts and their tests. [Storage boundary](../../crates/waypoint_store/src/template_edit_receipts.rs) ·
+[Restart verification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart)
+
+### December 4 PDF glyph mapping review
+
+The PDF review followed the selected text-show operator through byte
+encoding, fallback handling, rendering and document publication. A source
+font can yield the same extracted letters and a different visible glyph.
+The stream editor now compares explicit standard-font assignments before
+saving the replacement. The compiled check confirmed that a conflicting
+edit requires manual review and that both accepted controls preserve exact
+output bytes. [Source and comparison](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#checking-the-visible-glyph-for-a-pdf-replacement)
+
+The structural map at `349053fd` covers 288,923 physical lines in 934
+first-party source, test and configuration files, including 13,343
+function and callback ranges. The same six CSS and PowerShell paths
+produced the same 13 parser diagnostics as the previous checkpoint.
+The inventory retained 245 server addresses and now records 303 explicit
+browser calls. The one additional call uses the registered template-edit
+status POST. The dynamic form snapshot still resolves to the registered
+selection, text and choice POSTs. Manual semantic review continues on
+the release-critical workflows in the ledger.
+
+| Private inventory | SHA-256 |
+| --- | --- |
+| Structural map | `9fb263f634e9a8a3e5573b29a21119cb66b607044b9c2febb8f3a4758e09bbfa` |
+| HTTP method ledger | `af34f5f75058e81959ecccb7189b64ced16c1d4c9103f9e39476cf80f0341515` |
+
+The change map from `a13641ce` identifies 1,111 added or changed target
+lines across 16 mapped first-party files and 62 intersecting function
+or callback ranges. The document admission, receipt, archive and glyph
+paths have focused semantic review and workflow tests. The change map
+keeps the affected ranges available for the remaining maintenance review.
+Its SHA-256 is `e702ffbe291c347d185c9fe632863c1efa5c8862400343041844be9b77e17732`.
+
+The Markdown renderer processed 408 tracked documents. The project link
+check parsed 405 documents and verified all 2,054 local targets and
+heading fragments.
+
 ### November 26 runtime recheck
 
 Commit `4d2c8091` has 1,432 tracked files. Since the initial audit, 127
