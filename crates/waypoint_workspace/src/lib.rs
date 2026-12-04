@@ -653,14 +653,17 @@ impl Workspace {
         self.store.save_history_snapshot(job, snapshot, baseline)
     }
 
+    /// Reads the requested slice and coverage of the published order for `job`.
+    ///
+    /// # Errors
+    /// See [`Store::history_snapshot_page`] for read and consistency failures.
     pub fn history_snapshot_page(
         &self,
         job: &JobIdentityId,
         revision: &Sha256Digest,
         start: usize,
         limit: usize,
-    ) -> Result<Option<(usize, Vec<waypoint_store::archive_history::ArchivedAttempt>)>, StoreError>
-    {
+    ) -> Result<Option<waypoint_store::archive_history::HistorySlice>, StoreError> {
         self.store
             .history_snapshot_page(job, revision, start, limit)
     }

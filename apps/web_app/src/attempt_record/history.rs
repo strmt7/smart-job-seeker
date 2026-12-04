@@ -181,11 +181,11 @@ impl PageRows {
         let start = page * PAGE_SIZE;
         if let Some(revision) = expected {
             match ws.history_snapshot_page(job, revision, start, PAGE_SIZE) {
-                Ok(Some((total, entries))) => {
+                Ok(Some(slice)) => {
                     return Ok(Self {
-                        entries,
-                        total,
-                        unreadable: 0,
+                        entries: slice.entries,
+                        total: slice.total,
+                        unreadable: slice.unreadable,
                         scan_truncated: false,
                         revision: Some(revision.clone()),
                         snapshot: None,
@@ -213,8 +213,10 @@ impl PageRows {
             .collect();
         let total = order.len();
         let entries = order.iter().skip(start).take(PAGE_SIZE).cloned().collect();
-        let snapshot = (!index.truncated && index.unreadable == 0)
-            .then(|| HistorySnapshot::from_ordered(job, order));
+        // A finished scan can pin its readable order and expose known gaps.
+        // When the scan stops before the end, its readable order is incomplete.
+        let snapshot =
+            (!index.truncated).then(|| HistorySnapshot::from_ordered(job, order, index.unreadable));
         let revision = snapshot.as_ref().map(|s| s.revision.clone());
         if expected.is_some() && expected != revision.as_ref() {
             return Err(HISTORY_CHANGED.into());
@@ -374,7 +376,7 @@ mod tests {
         let job = JobIdentityId::new("history-order-budget").unwrap();
         let snapshot = HistoryPublication {
             baseline: Some(Sha256Digest::of("previous published order")),
-            order: HistorySnapshot::from_ordered(&job, vec![entry; MAX_ORDER_ENTRIES]),
+            order: HistorySnapshot::from_ordered(&job, vec![entry; MAX_ORDER_ENTRIES], 1),
         };
         assert!(serde_json::to_vec(&snapshot).unwrap().len() <= 2 * 1024 * 1024);
     }

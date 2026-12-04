@@ -62,7 +62,8 @@ def check_document_review(request, job, document, pdf, material):
         raise RuntimeError("Restoring the original PDF did not recover its review")
 
 
-def check_pages(request, job, expected, timings, *, after_first=None):
+def check_pages(request, job, expected, timings, *, after_first=None, unreadable=0):
+    """Verify every page for this job and return its pinned order revision."""
     revision = None
     for start in range(0, len(expected), PAGE_SIZE):
         page = start // PAGE_SIZE
@@ -73,19 +74,47 @@ def check_pages(request, job, expected, timings, *, after_first=None):
         result = request("/api/attempts/list", body)
         timings.append((time.monotonic() - before) * 1000)
         actual = [(row["started_at"], row["attempt_id"]) for row in result["attempts"]]
-        if (result["page"] != page or result["scan_truncated"] or result["unreadable"]
+        if (result["page"] != page or result["scan_truncated"] or result["unreadable"] != unreadable
                 or result["has_more"] != (start + PAGE_SIZE < len(expected))
                 or actual != expected[start:start + PAGE_SIZE]):
             raise RuntimeError(f"History page {page + 1} disagrees with the saved archive order or coverage")
         if page == 0:
             revision = result.get("history_revision")
             if not isinstance(revision, str) or not re.fullmatch(r"[a-f0-9]{64}", revision):
-                raise RuntimeError("The complete archive did not supply a page order")
+                raise RuntimeError("The archive scan did not supply a page order")
             if after_first is not None:
                 after_first()
         elif result.get("history_revision") != revision:
             raise RuntimeError("The saved page order changed during navigation")
     return revision
+
+
+def check_degraded_history(executable, folder, env, exits, archive, job, expected, healthy_revision):
+    """Verify paging with one unreadable record and return the checked page count."""
+    damaged = expected[PAGE_SIZE + 3]
+    prefix = hashlib.sha256(job.encode()).hexdigest()[:16]
+    metadata = archive / f"{prefix}-{damaged[1]}" / "attempt.json"
+    saved = metadata.read_bytes()
+    metadata.write_bytes(b"not readable JSON")
+    available = [record for record in expected if record != damaged]
+    with headless_workspace(executable, folder, env, "degraded-history", exits, ROUTES) as request:
+        timings = []
+        revision = check_pages(request, job, available, timings, unreadable=1)
+    with headless_workspace(executable, folder, env, "repaired-history", exits, ROUTES) as request:
+        pinned = {"id": job, "page": 1, "history_revision": revision}
+        result = request("/api/attempts/list", pinned)
+        rows = [(row["started_at"], row["attempt_id"]) for row in result["attempts"]]
+        if (result["unreadable"] != 1 or result["history_revision"] != revision
+                or rows != available[PAGE_SIZE:2 * PAGE_SIZE]):
+            raise RuntimeError("The order and unreadable count did not survive restart")
+        metadata.write_bytes(saved)
+        restored = check_pages(request, job, expected, [])
+        if restored != healthy_revision or restored == revision:
+            raise RuntimeError("Repair did not recover the original healthy order")
+        stale = request("/api/attempts/list", pinned, expected_status=400)
+        if "Refresh application history" not in stale.get("error", ""):
+            raise RuntimeError("The repaired archive accepted the degraded order")
+    return len(timings)
 
 
 def qualify(executable, folder, receipt, *, long_role=False):
@@ -142,11 +171,16 @@ def qualify(executable, folder, receipt, *, long_role=False):
             if (last["has_more"] or last["history_revision"] != revisions[jobs[2]] or
                     [(row["started_at"], row["attempt_id"]) for row in last["attempts"]] != expected[jobs[2]][page * PAGE_SIZE:]):
                 raise RuntimeError("The last page of the largest role did not survive a restart")
+    degraded_pages = check_degraded_history(
+        executable, folder, env, exits, archive, jobs[0],
+        [newest, *expected[jobs[0]]], result["history_revision"],
+    )
     receipt.update(jobs=len(jobs), original_records=sum(map(len, expected.values())), checked_pages=len(timings),
                    page_median_ms=round(statistics.median(timings), 2), late_record_reopened=True,
                    original_review_reopened=True, stable_during_insert=True, pinned_after_restart=True,
                    superseded_order_refused=True, older_pdf_review_recovered=True,
-                   changed_pdf_refused=True, largest_role_records=max(map(len, expected.values())))
+                   changed_pdf_refused=True, largest_role_records=max(map(len, expected.values())),
+                   degraded_pages=degraded_pages, degraded_order_reopened=True, repaired_order_published=True)
 
 
 def main():

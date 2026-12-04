@@ -14,16 +14,36 @@ pub struct ArchivedAttempt {
 pub struct HistorySnapshot {
     pub revision: Sha256Digest,
     pub entries: Vec<ArchivedAttempt>,
+    pub unreadable: usize,
 }
 
 impl HistorySnapshot {
-    pub fn from_ordered(job: &JobIdentityId, entries: Vec<ArchivedAttempt>) -> Self {
-        let order = serde_json::to_string(&(job, &entries)).expect("archive identities serialize");
+    /// Builds a revision for `job` from the exact readable order and known gap count.
+    /// Retains the saved revision format for orders from archives with no gaps.
+    pub fn from_ordered(
+        job: &JobIdentityId,
+        entries: Vec<ArchivedAttempt>,
+        unreadable: usize,
+    ) -> Self {
+        let order = if unreadable == 0 {
+            serde_json::to_string(&(job, &entries))
+        } else {
+            serde_json::to_string(&(job, &entries, unreadable))
+        }
+        .expect("archive identities serialize");
         Self {
             revision: Sha256Digest::of(&order),
             entries,
+            unreadable,
         }
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct HistorySlice {
+    pub total: usize,
+    pub unreadable: usize,
+    pub entries: Vec<ArchivedAttempt>,
 }
 
 impl Store {
@@ -76,9 +96,10 @@ impl Store {
                 return Ok(false);
             }
             self.conn.execute(
-                "INSERT INTO archive_history_snapshots(job_id,revision,entries) VALUES(?1,?2,?3)
-                 ON CONFLICT(job_id) DO UPDATE SET revision=excluded.revision, entries=excluded.entries",
-                params![job.as_str(), snapshot.revision.as_str(), snapshot.entries.len()],
+                "INSERT INTO archive_history_snapshots(job_id,revision,entries,unreadable) VALUES(?1,?2,?3,?4)
+                 ON CONFLICT(job_id) DO UPDATE SET revision=excluded.revision,
+                   entries=excluded.entries, unreadable=excluded.unreadable",
+                params![job.as_str(), snapshot.revision.as_str(), snapshot.entries.len(), snapshot.unreadable],
             )?;
             self.conn.execute(
                 "DELETE FROM archive_history_entries WHERE job_id=?1",
@@ -99,23 +120,28 @@ impl Store {
         })
     }
 
+    /// Reads up to `limit` saved entries from `start` and the scan's coverage.
+    /// Returns `None` when `job` has no published order with `revision`.
+    ///
+    /// # Errors
+    /// Returns a store error on query failure or an inconsistent saved order.
     pub fn history_snapshot_page(
         &self,
         job: &JobIdentityId,
         revision: &Sha256Digest,
         start: usize,
         limit: usize,
-    ) -> Result<Option<(usize, Vec<ArchivedAttempt>)>, StoreError> {
+    ) -> Result<Option<HistorySlice>, StoreError> {
         self.read_snapshot(|| {
-            let total: Option<usize> = self
+            let coverage: Option<(usize, usize)> = self
                 .conn
                 .query_row(
-                    "SELECT entries FROM archive_history_snapshots WHERE job_id=?1 AND revision=?2",
+                    "SELECT entries,unreadable FROM archive_history_snapshots WHERE job_id=?1 AND revision=?2",
                     params![job.as_str(), revision.as_str()],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()?;
-            let Some(total) = total else {
+            let Some((total, unreadable)) = coverage else {
                 return Ok(None);
             };
             let mut query = self.conn.prepare_cached(
@@ -133,7 +159,7 @@ impl Store {
             if entries.len() != limit.min(total.saturating_sub(start)) {
                 return Err(StoreError::InvalidQuery);
             }
-            Ok(Some((total, entries)))
+            Ok(Some(HistorySlice { total, unreadable, entries }))
         })
     }
 }
@@ -141,6 +167,48 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn existing_orders_reopen_with_their_original_revision_after_migration() {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection.execute_batch("PRAGMA foreign_keys=ON").unwrap();
+        for migration in &crate::MIGRATIONS[..70] {
+            connection.execute_batch(migration).unwrap();
+        }
+        let job = JobIdentityId::new("legacy-history").unwrap();
+        let entries = vec![ArchivedAttempt {
+            started_at: 5,
+            attempt_id: "old-attempt".into(),
+        }];
+        let revision = Sha256Digest::of(&serde_json::to_string(&(&job, &entries)).unwrap());
+        connection.execute(
+            "INSERT INTO jobs(id,title,employer,location,state) VALUES(?1,'Role','Example','','\"discovered\"')",
+            [job.as_str()],
+        ).unwrap();
+        connection
+            .execute(
+                "INSERT INTO archive_history_snapshots(job_id,revision,entries) VALUES(?1,?2,1)",
+                params![job.as_str(), revision.as_str()],
+            )
+            .unwrap();
+        connection.execute(
+            "INSERT INTO archive_history_entries(job_id,position,attempt_id,started_at) VALUES(?1,0,'old-attempt',5)",
+            [job.as_str()],
+        ).unwrap();
+
+        let store = Store::migrate(connection).unwrap();
+        let page = store
+            .history_snapshot_page(&job, &revision, 0, 1)
+            .unwrap()
+            .unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.unreadable, 0);
+        assert_eq!(page.entries, entries);
+        assert_eq!(
+            HistorySnapshot::from_ordered(&job, entries, 0).revision,
+            revision
+        );
+    }
 
     #[test]
     fn replacing_an_order_is_atomic_and_old_revisions_expire_together() {
@@ -152,9 +220,9 @@ mod tests {
             started_at: 5,
             attempt_id: id.into(),
         };
-        let original = HistorySnapshot::from_ordered(job, vec![entry("b"), entry("a")]);
+        let original = HistorySnapshot::from_ordered(job, vec![entry("b"), entry("a")], 0);
         assert!(store.save_history_snapshot(job, &original, None).unwrap());
-        let broken = HistorySnapshot::from_ordered(job, vec![entry("c"), entry("c")]);
+        let broken = HistorySnapshot::from_ordered(job, vec![entry("c"), entry("c")], 1);
         assert!(store
             .save_history_snapshot(job, &broken, Some(&original.revision))
             .is_err());
@@ -162,9 +230,14 @@ mod tests {
             store
                 .history_snapshot_page(job, &original.revision, 1, 50)
                 .unwrap(),
-            Some((2, vec![entry("a")]))
+            Some(HistorySlice {
+                total: 2,
+                unreadable: 0,
+                entries: vec![entry("a")]
+            })
         );
-        let updated = HistorySnapshot::from_ordered(job, vec![entry("c"), entry("b"), entry("a")]);
+        let updated =
+            HistorySnapshot::from_ordered(job, vec![entry("c"), entry("b"), entry("a")], 1);
         assert!(store
             .save_history_snapshot(job, &updated, Some(&original.revision))
             .unwrap());
@@ -178,7 +251,11 @@ mod tests {
             store
                 .history_snapshot_page(job, &updated.revision, 0, 2)
                 .unwrap(),
-            Some((3, vec![entry("c"), entry("b")]))
+            Some(HistorySlice {
+                total: 3,
+                unreadable: 1,
+                entries: vec![entry("c"), entry("b")]
+            })
         );
     }
 
@@ -191,7 +268,7 @@ mod tests {
         let listing = crate::tests_support::job("contended-history-job");
         store.upsert_job(&listing).unwrap();
         let job = &listing.id;
-        let original = HistorySnapshot::from_ordered(job, Vec::new());
+        let original = HistorySnapshot::from_ordered(job, Vec::new(), 0);
         assert!(store.save_history_snapshot(job, &original, None).unwrap());
 
         let writer = Store::open_existing_nowait(&path, None).unwrap();
@@ -209,6 +286,7 @@ mod tests {
                 started_at: 10,
                 attempt_id: "newly-saved".into(),
             }],
+            0,
         );
         let error = store
             .save_history_snapshot(job, &changed, Some(&original.revision))

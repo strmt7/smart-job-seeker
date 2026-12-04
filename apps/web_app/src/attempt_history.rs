@@ -447,15 +447,17 @@ mod tests {
         assert!(list(pinned)
             .unwrap_err()
             .contains("Refresh application history"));
-        std::fs::remove_file(original.test_directory().join("attempt.json")).unwrap();
+        let metadata = original.test_directory().join("attempt.json");
+        let saved_metadata = std::fs::read(&metadata).unwrap();
+        std::fs::remove_file(&metadata).unwrap();
         assert!(
             list(json!({"id":job, "history_revision":changed["history_revision"]}))
                 .unwrap_err()
                 .contains("Refresh application history")
         );
-        let partial = list(fresh).unwrap();
+        let partial = list(fresh.clone()).unwrap();
         assert_eq!(partial["unreadable"], 1);
-        assert!(partial["history_revision"].is_null());
+        assert!(partial["history_revision"].is_string());
         let remaining: Vec<_> = changed["attempts"]
             .as_array()
             .unwrap()
@@ -463,6 +465,17 @@ mod tests {
             .filter(|record| record["attempt_id"] != "first")
             .collect();
         assert_eq!(partial["attempts"], json!(remaining));
+        let partial_pin = json!({"id":job,"history_revision":partial["history_revision"]});
+        let reopened = list(partial_pin.clone()).unwrap();
+        assert_eq!(reopened["unreadable"], 1);
+        assert_eq!(reopened["attempts"], partial["attempts"]);
+        std::fs::write(metadata, saved_metadata).unwrap();
+        let repaired = list(fresh).unwrap();
+        assert_eq!(repaired["unreadable"], 0);
+        assert_eq!(repaired["history_revision"], changed["history_revision"]);
+        assert!(list(partial_pin)
+            .unwrap_err()
+            .contains("Refresh application history"));
     }
 
     #[test]

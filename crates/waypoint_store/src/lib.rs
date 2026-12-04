@@ -586,6 +586,9 @@ const MIGRATIONS: &[&str] = &[
      );
      UPDATE meta SET value='69' WHERE key='schema_version';",
     include_str!("ranked_fit_candidates.sql"),
+    // v71 — expose archive coverage with the revision of the readable order.
+    "ALTER TABLE archive_history_snapshots ADD COLUMN unreadable INTEGER NOT NULL DEFAULT 0 CHECK(unreadable >= 0);
+     UPDATE meta SET value='71' WHERE key='schema_version';",
 ];
 
 pub mod archive_history;

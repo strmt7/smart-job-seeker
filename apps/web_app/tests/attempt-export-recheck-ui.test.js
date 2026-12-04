@@ -66,6 +66,16 @@ async function checkHistoryNavigation() {
   assert.match(status.textContent, /Refresh application history/);
   assert.equal(document.activeElement, refresh);
   assert.equal(list.children.length, 0);
+  const degraded = {...first, unreadable: 1, scan_truncated: false};
+  pending = refresh.events.click();
+  requests.at(-1).resolve(degraded);
+  await pending;
+  pending = next.events.click();
+  assert.deepEqual(requests.at(-1).body, {id: 'role', page: 1, history_revision: revision});
+  requests.at(-1).resolve({...degraded, page: 1, has_more: false});
+  await pending;
+  assert.ok(list.children.some(node => node.textContent?.includes('1 record(s) could not be read')));
+  assert.ok(!list.children.some(node => node.textContent?.includes('page order may change')));
   const slow = refresh.events.click();
   const stale = requests.at(-1);
   const fresh = refresh.events.click();
