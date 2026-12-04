@@ -3,7 +3,9 @@
 use crate::{
     answer_task, campaign_constraints, draft_history, draft_identity, draft_priority_facts,
     draft_request_id, draft_review, draft_task, fit_semantic_pool, load_draft_result,
-    model_preferences, random_id, request_error::RequestError,
+    model_preferences, random_id,
+    request_error::RequestError,
+    workspace_read::{review_queue_status, ReviewQueueStatus},
 };
 use serde_json::{json, Value};
 use waypoint_domain::{ApplicationState, JobIdentityId};
@@ -12,13 +14,16 @@ use waypoint_workspace::Workspace;
 
 /// Validates the requested saved role and draft kind from `body`, then starts
 /// its worker with the current workspace evidence. A batch request rechecks
-/// the archive state. An optional `request_id` lets a caller recover its exact
-/// task. A template revision uses the explicitly reviewed prior draft.
+/// the same job eligibility required by the review queue. An optional
+/// `request_id` lets a caller recover its exact task. A template revision
+/// uses the explicitly reviewed prior draft.
 /// Returns the registered task ID.
 ///
 /// # Errors
 /// Returns the failure to select a job, evidence, template or runtime, and
 /// rejects a request whose job, template revision or identifier is unavailable.
+/// A batch eligibility refusal returns `draft_batch_job_unavailable` before
+/// any drafting work is admitted.
 pub(crate) fn start(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let kind = body["kind"].as_str().unwrap_or("cover_letter");
     if !matches!(kind, "cover_letter" | "cv") {
@@ -189,18 +194,29 @@ fn read_source(
     body: &Value,
 ) -> Result<DraftSource, RequestError> {
     ws.read_snapshot(|ws| {
-        if body["batch"] == true
-            && ws
-                .job_visibility(job_id)?
-                .is_some_and(|value| value.archived)
-        {
-            return Err("This job was archived before drafting. Restore it to resume.".into());
-        }
-        let job = ws
-            .job(job_id)
-            .map_err(|error| error.to_string())?
-            .ok_or("Job not found")?;
-        if !matches!(
+        let batch = body["batch"] == true;
+        let job = ws.job(job_id)?.ok_or_else(|| {
+            if batch {
+                RequestError::DraftBatchJobUnavailable("Job not found")
+            } else {
+                "Job not found".into()
+            }
+        })?;
+        if batch {
+            let blocked = match review_queue_status(ws, &job)? {
+                ReviewQueueStatus::Ready => None,
+                ReviewQueueStatus::Archived => {
+                    Some("This job was archived before drafting. Restore it to resume.")
+                }
+                ReviewQueueStatus::Unavailable => {
+                    Some("Check the closed or unverified posting before drafting.")
+                }
+                ReviewQueueStatus::NotShortlisted => Some("Shortlist the job before drafting"),
+            };
+            if let Some(reason) = blocked {
+                return Err(RequestError::DraftBatchJobUnavailable(reason));
+            }
+        } else if !matches!(
             job.state,
             ApplicationState::Shortlisted | ApplicationState::Prepared
         ) {
@@ -272,6 +288,71 @@ fn selected_template(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use waypoint_connectors::jobicy_status::Report;
+    use waypoint_domain::ObservationStatus;
+
+    #[test]
+    fn batch_draft_refuses_closed_or_unverified_postings_before_admission() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let id = JobIdentityId::new("fictional-jobicy-role").unwrap();
+        ws.import_manual_job(
+            StoredJob {
+                id: id.clone(),
+                title: "Fictional calibration role".into(),
+                employer: "Fictional lab".into(),
+                location: String::new(),
+                state: ApplicationState::Shortlisted,
+                canonical_url: Some("https://jobicy.com/jobs/17-fictional".into()),
+                content_hash: None,
+                first_seen: None,
+                last_seen: None,
+                remote: true,
+                source: "jobicy".into(),
+                requisition_id: None,
+                posted_at: None,
+            },
+            None,
+        )
+        .unwrap();
+        let check = ws.plan_jobicy_check(&id).unwrap();
+        let request = json!({"id":id,"kind":"cv","batch":true});
+        let send = |ws: &Workspace, body: &Value| {
+            let mut response = Vec::new();
+            crate::draft_routes::reply(&mut response, ws, "/api/draft/start", body)
+                .unwrap()
+                .unwrap_err()
+                .reply(&mut response);
+            let text = String::from_utf8(response).unwrap();
+            let (header, body) = text.split_once("\r\n\r\n").unwrap();
+            assert!(header.starts_with("HTTP/1.1 400 Bad Request"));
+            serde_json::from_str::<Value>(body).unwrap()
+        };
+        let missing_facts = "Add reviewed qualifications or checked career history before drafting";
+        assert_eq!(send(&ws, &request)["error"], missing_facts);
+        for (minute, status) in [
+            ("00", ObservationStatus::Closed),
+            ("01", ObservationStatus::Unknown),
+        ] {
+            ws.record_jobicy_check(
+                &check,
+                &Report {
+                    checked_at: format!("2026-12-04T16:{minute}:00Z"),
+                    statuses: [(17, status)].into(),
+                },
+            )
+            .unwrap();
+            let response = send(&ws, &request);
+            assert_eq!(response["code"], "draft_batch_job_unavailable");
+            assert_eq!(
+                response["error"],
+                "Check the closed or unverified posting before drafting."
+            );
+            assert_eq!(
+                send(&ws, &json!({"id":id,"kind":"cv"}))["error"],
+                missing_facts
+            );
+        }
+    }
 
     #[test]
     fn captured_draft_inputs_match_the_saved_review_digest() {

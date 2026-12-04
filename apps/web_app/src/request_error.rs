@@ -9,6 +9,7 @@ pub(crate) enum RequestError {
     WorkspaceSnapshotLimit,
     ProfileChanged,
     ListingChanged,
+    DraftBatchJobUnavailable(&'static str),
     Message(String),
 }
 
@@ -23,6 +24,7 @@ impl fmt::Display for RequestError {
             Self::ProfileChanged => {
                 f.write_str("Personal details changed in another session. Compare your edits with the latest saved profile.")
             }
+            Self::DraftBatchJobUnavailable(message) => f.write_str(message),
             Self::Message(message) => f.write_str(message),
         }
     }
@@ -92,6 +94,11 @@ impl RequestError {
                 stream,
                 "409 Conflict",
                 json!({"code":"profile_changed","error":self.to_string()}),
+            ),
+            Self::DraftBatchJobUnavailable(message) => crate::json_reply(
+                stream,
+                "400 Bad Request",
+                json!({"code":"draft_batch_job_unavailable","error":message}),
             ),
             Self::Message(message) => {
                 crate::json_reply(stream, "400 Bad Request", json!({"error":message}));

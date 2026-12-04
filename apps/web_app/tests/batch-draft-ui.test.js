@@ -8,15 +8,11 @@ const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const start = source.indexOf('let draftBatch=null');
 const end = source.indexOf('function saveReviewQueue()', start);
 assert.ok(start !== -1 && end > start);
-const routines = ['refreshBatchWorkspace', 'readRankedSavedJob'].map(name => {
-  const start = source.indexOf(`async function ${name}(`);
-  const end = source.indexOf('\n}', start);
-  assert.ok(start !== -1 && end > start);
-  return source.slice(start, end + 2);
-});
+const scopedRead = source.match(/^async function readReviewQueueJobs\(ids\) \{[\s\S]*?^\}/m)?.[0];
 const requestId = source.match(/^function newDraftRequestId\(\) \{[\s\S]*?^\}/m)?.[0];
-assert.ok(requestId);
-routines.push(requestId);
+const reviewLabels = source.match(/^const reviewQueueLabels = new Map\(\[[\s\S]*?^\]\);/m)?.[0];
+assert.ok(scopedRead && requestId && reviewLabels);
+const routines = [scopedRead, requestId, reviewLabels];
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const complete = (job, kind) => ({status:'complete', saved:true, current:true, job_id:job, kind});
 
@@ -24,13 +20,13 @@ function row(id, archived = false) {
   return {job:{id, title:id.toUpperCase(), employer:'Fictional employer', state:'shortlisted'}, archived};
 }
 
-function setup(handler, {ranked = false, batch, kind = 'cv'} = {}) {
+function setup(handler, {ranked = false, reconciled = !ranked, batch, kind = 'cv'} = {}) {
   const nodes = new Map(), storage = new Map(), calls = [];
   if (batch) storage.set('waypoint-draft-batch', JSON.stringify(batch));
   const context = {
     crypto:webcrypto,
     rankedRecovery:ranked,
-    selectionReconciled:!ranked,
+    selectionReconciled:reconciled,
     reviewSelectedJobs:new Set(['a','b']),
     state:{jobs:ranked ? [] : [row('a'), row('b')]},
     document:{querySelector(selector) {
@@ -45,13 +41,21 @@ function setup(handler, {ranked = false, batch, kind = 'cv'} = {}) {
     updateReviewSelection(){},
     element:(tag,text)=>({tag,text}),
     setTimeout:fn=>fn(),
-    refresh:async()=>{ throw Error('A ranked batch must not require the full snapshot'); },
+    refresh:async()=>{ throw Error('Drafting must not require the full snapshot'); },
     api:async (path, body) => {
       calls.push({path,body});
       return handler(path,body);
     },
     readWorkspace:async (path, body) => {
       calls.push({path,body});
+      if (path === '/api/jobs/review-queue') {
+        const reply = handler(path,body);
+        if (reply !== undefined) return reply;
+        return {jobs:body.ids.map(id => {
+          const item = context.state.jobs.find(saved => saved.job.id === id);
+          return {...item?.job,id,status:item ? (item.archived ? 'archived' : 'ready') : 'missing'};
+        })};
+      }
       return handler(path,body);
     },
   };
@@ -66,6 +70,7 @@ const click = async (fixture, selector = '#batch-draft') => {
   await flush();
 };
 function normal(path, body) {
+  if (path === '/api/jobs/review-queue') return undefined;
   if (path === '/api/draft/pending') return {task_id:null};
   if (path === '/api/draft/start') return {task_id:body.request_id};
   if (path === '/api/draft/status') return complete(body.job_id, body.kind);
@@ -87,7 +92,56 @@ test('a batch skips an archived job and drafts the next role', async () => {
   fixture.context.state.jobs[0].archived = true;
   await click(fixture);
   assert.deepEqual(starts(fixture).map(({body})=>body.id), ['b']);
-  assert.match(fixture.nodes.get('#batch-draft-log').children[0].text, /Skipped because the job is archived/);
+  assert.match(fixture.nodes.get('#batch-draft-log').children[0].text, /Skipped.*job is archived/);
+});
+
+test('a resumed batch skips a job whose posting closed in another session', async () => {
+  const batch = {ids:['a','b'],kind:'cv',index:0,events:[],task:null,starting:false,stop:false};
+  for (const ranked of [false, true]) {
+    const fixture = setup((path,body) => {
+      if (path === '/api/jobs/review-queue') return {jobs:body.ids.map(id => ({
+        id,title:`Role ${id}`,employer:'Fictional employer',status:id === 'a' ? 'unavailable' : 'ready',
+      }))};
+      return normal(path,body);
+    }, {ranked,reconciled:false,batch});
+    await click(fixture);
+    assert.deepEqual(starts(fixture).map(({body})=>body.id), ['b']);
+    assert.deepEqual(statuses(fixture).map(({body})=>body.job_id), ['b']);
+    assert.match(fixture.nodes.get('#batch-draft-log').children[0].text, /Role a.*closed or unverified/);
+    assert.equal(fixture.storage.has('waypoint-draft-batch'),false);
+  }
+});
+
+test('a definitive admission refusal advances the batch to the next saved role', async () => {
+  const fixture = setup((path,body) => {
+    if (path === '/api/jobs/review-queue') return {jobs:body.ids.map(id => ({
+      id,title:`Role ${id}`,employer:'Fictional employer',status:'ready',
+    }))};
+    if (path === '/api/draft/start' && body.id === 'a') {
+      const error = Error('Check the closed or unverified posting before drafting.');
+      error.code = 'draft_batch_job_unavailable';
+      throw error;
+    }
+    return normal(path,body);
+  });
+  await click(fixture);
+  assert.deepEqual(starts(fixture).map(({body})=>body.id), ['a','b']);
+  assert.deepEqual(statuses(fixture).map(({body})=>body.job_id), ['b']);
+  assert.match(fixture.nodes.get('#batch-draft-log').children[0].text, /Role a.*closed or unverified/);
+  assert.equal(fixture.storage.has('waypoint-draft-batch'),false);
+});
+
+test('a mismatched eligibility read pauses without losing the batch or starting a draft', async () => {
+  const fixture = setup((path,body) => {
+    if (path === '/api/jobs/review-queue') return {jobs:[{
+      id:'different-role',title:'Wrong role',employer:'Fictional employer',status:'ready',
+    }]};
+    return normal(path,body);
+  });
+  await click(fixture);
+  assert.equal(starts(fixture).length,0);
+  assert.equal(JSON.parse(fixture.storage.get('waypoint-draft-batch')).index,0);
+  assert.match(fixture.nodes.get('#batch-draft-status').textContent, /paused.*did not match the queue/);
 });
 
 test('a lost start reply can be recovered from a pending or saved draft', async () => {
@@ -146,16 +200,17 @@ test('explicit skip requires confirmation that neither a pending nor saved draft
 test('ranked recovery collects the active draft and checks each remaining exact role', async () => {
   const batch = {ids:['a','archived','missing','b'],kind:'cv',index:0,events:[],task:'owned-task',starting:false,stop:false};
   const fixture = setup((path,body)=>{
-    if (path === '/api/jobs/selected') {
-      if (body.id === 'missing') return {row:null};
-      return {row:row(body.id,body.id === 'archived')};
+    if (path === '/api/jobs/review-queue') {
+      return {jobs:body.ids.map(id => ({...row(id).job,
+        status:['archived','missing'].includes(id) ? id : 'ready',
+      }))};
     }
     return normal(path,body);
   }, {ranked:true,batch});
   assert.match(fixture.nodes.get('#batch-draft-status').textContent, /paused/);
   assert.equal(fixture.calls.length,0);
   await click(fixture);
-  assert.deepEqual(fixture.calls.filter(({path})=>path === '/api/jobs/selected').map(({body})=>body.id), ['archived','missing','b']);
+  assert.deepEqual(fixture.calls.filter(({path})=>path === '/api/jobs/review-queue').flatMap(({body})=>body.ids), ['archived','missing','b']);
   assert.deepEqual(statuses(fixture).map(({body})=>[body.job_id,body.kind]), [['a','cv'],['b','cv']]);
   assert.deepEqual(starts(fixture).map(({body})=>body.id), ['b']);
   assert.equal(fixture.storage.has('waypoint-draft-batch'),false);

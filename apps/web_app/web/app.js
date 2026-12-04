@@ -6212,6 +6212,27 @@ function draftBatchItem(batch) {
  return {id: batch.ids[Math.floor(batch.index / 2)], kind: batch.index % 2 === 0 ? 'cv' : 'cover_letter'};
 }
 
+const draftBatchSkipReasons = new Map([
+ ['archived', 'The job is archived.'],
+ ['unavailable', 'The posting is closed or unverified.'],
+ ['not_shortlisted', 'The job needs to be shortlisted.'],
+ ['missing', 'The job is no longer saved.'],
+]);
+
+/**
+ * Records a definitive outcome and clears the in-flight request before the next item.
+ * @param {string} event Outcome for the current job and document kind.
+ * @returns {void}
+ */
+function advanceDraftBatch(event) {
+ draftBatch.events.push(event);
+ draftBatch.index++;
+ draftBatch.task = null;
+ draftBatch.starting = false;
+ saveDraftBatch();
+ renderDraftBatch();
+}
+
 /**
  * Continues an explicitly selected batch and persists its position after each result.
  * @returns {Promise<void>} Resolves after finishing or showing a pause or failure in the toolbar.
@@ -6222,11 +6243,10 @@ async function runDraftBatch() {
  let message = '';
  renderDraftBatch();
  try {
-  if (!selectionReconciled && !draftBatch.task) await refreshBatchWorkspace();
   while (draftBatch.index < draftBatchTotal(draftBatch)) {
    if (draftBatch.stop && !draftBatch.task) break;
    const {id, kind} = draftBatchItem(draftBatch);
-   let row = state.jobs.find(item => item.job.id === id);
+   let job = draftBatch.task ? state.jobs.find(item => item.job.id === id)?.job : undefined;
    if (draftBatch.starting) {
     if (!draftBatch.task) throw new Error('The start response was lost. Check pending and saved drafts before stopping this batch.');
     const pending = await api('/api/draft/pending', {});
@@ -6247,16 +6267,10 @@ async function runDraftBatch() {
     }
    }
    if (!draftBatch.task) {
-    if (rankedRecovery) row = await readRankedSavedJob(id);
+    [job] = await readReviewQueueJobs([id]);
     if (draftBatch.stop) break;
-    const stage = row?.job?.state;
-    const skip = !row ? 'the job is no longer saved' : row.archived === true ? 'the job is archived'
-      : ['shortlisted', 'prepared'].includes(stage) ? '' : 'the job needs to be shortlisted';
-    if (skip) {
-     draftBatch.events.push(`${draftBatchLabel(row?.job, kind)}: Skipped because ${skip}.`);
-     draftBatch.index++;
-     saveDraftBatch();
-     renderDraftBatch();
+    if (job.status !== 'ready') {
+     advanceDraftBatch(`${draftBatchLabel(job, kind)}: Skipped. ${draftBatchSkipReasons.get(job.status)}`);
      continue;
     }
     const pending = await api('/api/draft/pending', {});
@@ -6265,7 +6279,14 @@ async function runDraftBatch() {
     draftBatch.task = newDraftRequestId();
     draftBatch.starting = true;
     saveDraftBatch();
-    const started = await api('/api/draft/start', {id, kind, priority_ids: [], request_id: draftBatch.task, batch: true});
+    let started;
+    try {
+     started = await api('/api/draft/start', {id, kind, priority_ids: [], request_id: draftBatch.task, batch: true});
+    } catch (error) {
+     if (error.code !== 'draft_batch_job_unavailable') throw error;
+     advanceDraftBatch(`${draftBatchLabel(job, kind)}: Skipped. ${error.message}`);
+     continue;
+    }
     if (started.task_id !== draftBatch.task) throw new Error('Draft identity did not match the request. Check pending drafts.');
     draftBatch.starting = false;
     saveDraftBatch();
@@ -6285,14 +6306,14 @@ async function runDraftBatch() {
    if ((result.job_id !== undefined && result.job_id !== id) || (result.kind !== undefined && result.kind !== kind)) {
     throw new Error('The draft response did not match the saved job and document type.');
    }
-   const job = result.job?.id === id ? result.job : row?.job;
+   if (result.job?.id === id) job = result.job;
    const label = draftBatchLabel(job, kind);
    const outcome = result.status !== 'complete' ? `Could not draft: ${result.error || 'unknown error'}`
     : result.saved !== true ? 'Draft could not be saved securely. Review it before continuing'
      : result.current === false ? 'Saved as historical because inputs changed' : 'Draft saved for review';
-   draftBatch.events.push(`${label}: ${outcome}.`);
    if (result.status === 'complete' && result.saved !== true) {
-    if (job) {
+    draftBatch.events.push(`${label}: ${outcome}.`);
+    if (job?.title !== undefined) {
      if (result.current === false) {
       setWorkspaceView('applications');
       showHistoricalDraft(document.querySelector('#packet'), result.draft);
@@ -6300,10 +6321,7 @@ async function runDraftBatch() {
     }
     throw new Error('The completed draft was not saved securely. Review it before continuing.');
    }
-   draftBatch.index++;
-   draftBatch.task = null;
-   saveDraftBatch();
-   renderDraftBatch();
+   advanceDraftBatch(`${label}: ${outcome}.`);
   }
   const {index, stop} = draftBatch;
   const total = draftBatchTotal(draftBatch);
@@ -6320,7 +6338,7 @@ async function runDraftBatch() {
 }
 
 function draftBatchLabel(job, kind) {
- const role = job ? `${job.title} · ${job.employer}` : 'Selected job';
+ const role = job?.title === undefined ? 'Selected job' : `${job.title} · ${job.employer}`;
  return `${role} · ${kind === 'cv' ? 'CV' : 'Cover letter'}`;
 }
 document.querySelector('#batch-draft').addEventListener('click',()=>{if(draftBatch){void runDraftBatch();return;}if(!reviewSelectedJobs.size||reviewSelectedJobs.size>10)return;draftBatch={ids:[...reviewSelectedJobs],kind:document.querySelector('#batch-draft-kind').value,index:0,task:null,starting:false,stop:false,events:[]};saveDraftBatch();void runDraftBatch();});
@@ -6368,15 +6386,31 @@ const reviewQueueLabels = new Map([
   ['missing', 'Job no longer saved.'],
 ]);
 
+/**
+ * Reads current application preparation eligibility without loading the job list.
+ * @param {string[]} ids Exact saved job IDs in caller order, up to 20.
+ * @returns {Promise<object[]>} Eligibility and labels in the same order, including missing IDs.
+ * @throws {Error} The request failed or the response did not match every requested job.
+ */
+async function readReviewQueueJobs(ids) {
+  const {jobs} = await readWorkspace('/api/jobs/review-queue', {ids});
+  if (!Array.isArray(jobs) || jobs.length !== ids.length
+      || jobs.some((job, index) => job?.id !== ids[index] || !reviewQueueLabels.has(job.status)
+        || (job.status !== 'missing' && (typeof job.title !== 'string' || typeof job.employer !== 'string')))) {
+    throw new Error('The saved jobs did not match the queue.');
+  }
+  return jobs;
+}
+
+/**
+ * Refreshes the current review queue's eligibility and rerenders only if it still owns the panel.
+ * @param {object} read Queue read state to update with the response or error.
+ * @param {string[]} ids Exact queue IDs in display order.
+ * @returns {Promise<void>} Resolves after updating the captured read state.
+ */
 async function checkReviewQueue(read, ids) {
   try {
-    const {jobs} = await readWorkspace('/api/jobs/review-queue', {ids});
-    if (!Array.isArray(jobs) || jobs.length !== ids.length
-        || jobs.some((job, index) => job?.id !== ids[index] || !reviewQueueLabels.has(job.status)
-          || (job.status !== 'missing' && (typeof job.title !== 'string' || typeof job.employer !== 'string')))) {
-      throw new Error('The saved jobs did not match the queue.');
-    }
-    read.jobs = jobs;
+    read.jobs = await readReviewQueueJobs(ids);
   } catch (error) {
     read.error = error.message;
   }

@@ -82,6 +82,13 @@ can reopen the app and retry the latest pending job record in the same
 workspace. Documents offers the next pending record after each successful
 retry.
 
+To prepare documents for several roles, select up to ten shortlisted jobs
+for review in **Jobs**, choose the **Draft type**, then select **Draft
+selected with local AI**. The batch works through one document at a time.
+It records a skip when a role is archived or its listing is closed or
+unverified. Choose **Resume drafting** after an interruption to recover the
+saved batch in the same tab.
+
 To assess several roles, select them in Jobs and choose **Assess selected
 with local AI**. The batch works through up to 100 roles one at a time. If
 the full jobs view reaches its size limit, open **Browse ranked pages** to

@@ -797,6 +797,11 @@ impl ReviewQueueStatus {
     }
 }
 
+/// Returns preparation eligibility for the saved `job` and its current listing activity.
+/// Read both in the same workspace snapshot when admitting a new operation.
+///
+/// # Errors
+/// Returns the workspace error if the job's listing activity cannot be read.
 pub(crate) fn review_queue_status(
     ws: &Workspace,
     job: &StoredJob,
