@@ -4578,12 +4578,13 @@ fn section_reference_budget_keeps_the_first_visible_groups() {
         ));
     }
     html.push_str("</form>");
-    let server = loopback::HttpFixture::start_bound(
-        std::net::TcpListener::bind("127.0.0.1:0").unwrap(),
-        html,
-    );
+    let fixture = tempfile::tempdir().expect("create section-label fixture directory");
+    let fixture_path = fixture.path().join("section-label-budget.html");
+    std::fs::write(&fixture_path, html).expect("write section-label fixture");
+    let fixture_url =
+        url::Url::from_file_path(&fixture_path).expect("local section-label fixture URL");
     let mut driver = CdpDriver::launch(vec![]).unwrap();
-    let first = driver.open(&server.origin).unwrap();
+    let first = driver.open(fixture_url.as_str()).unwrap();
     assert_eq!(first.schema.fields.len(), 12);
     let groups: Vec<_> = first
         .schema
