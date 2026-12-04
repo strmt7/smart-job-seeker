@@ -1369,6 +1369,19 @@ The isolated owner-loop checks passed and Linux passed 1,553 tests in 43
 workspace sections. This work measured input and API equivalence on CPU.
 [SQLite read transactions](https://www.sqlite.org/lang_transaction.html#read_transactions_versus_write_transactions) · [Assessment HTTP source](../../apps/web_app/src/fit_routes.rs)
 
+At `06e62f41`, the assessment digest serializes borrowed inputs in the
+same key order as the earlier JSON object. The stored SHA-256, selected
+qualifications, prompt excerpt and source coverage retain their existing
+values. An independent comparison matched exact JSON bytes across 60 inputs
+with absent identifiers, multilingual text and the full 500-fact inventory.
+Across eleven alternating trials of 80 encodings and hashes for one
+678,652-byte input, median time fell from 99.109 to 82.300 ms. Allocations
+and reallocations fell from 48,080 to 1,040 per trial. The measurement
+covers CPU serialization and hashing. Both compiled apps matched all 20
+HTTP replies across eight assessment routes and closed their listeners.
+The focused fit selection passed 100 tests. No model started.
+[Digest source](../../apps/web_app/src/main.rs) · [Serde JSON map ordering](https://docs.rs/serde_json/latest/serde_json/map/struct.Map.html#method.sort_keys)
+
 At `e9e70900`, the structural inventory covers 274,930 first-party lines in
 905 files, with 12,635 function and callback spans. Its SHA-256 was
 `e470b796c187ff9ee532e2e294b9209c1dca5e907215de16f84b5527a0903d61`.
@@ -1514,6 +1527,18 @@ same document ID and cleared the pending receipt. Repeating the request kept
 one PDF and one archive. All five listeners closed. The Rust suite passed
 1,582 cases, and compiled Chromium passed all 358 layout and zoom checks.
 [Archive recovery](../../apps/web_app/src/letter_export.rs) · [Attempt folder creation](https://doc.rust-lang.org/std/fs/fn.create_dir.html)
+
+At `5837b388`, the writer and reader use the same 128 KiB evidence limit.
+The writer preserves readable indentation when it fits. If indentation
+exceeds the limit, the same JSON values are archived in compact form. The
+record links the exact bytes that were written. A synthetic case measured
+52,040 compact bytes and 143,063 formatted bytes. The baseline reported an
+incomplete read after it wrote the formatted file. The candidate reopened
+the exact compact evidence and refused a case whose compact bytes also
+exceeded the limit before creating an attempt folder. The workspace passed
+1,583 Rust cases, the real LibreOffice export test and 358 browser layout
+and zoom checks.
+[Writer](../../apps/web_app/src/letter_export.rs) · [Reader](../../apps/web_app/src/attempt_record.rs) · [JSON whitespace and parser limits](https://www.rfc-editor.org/rfc/rfc8259.html#section-2)
 
 ### Reviewed export HTTP owner
 

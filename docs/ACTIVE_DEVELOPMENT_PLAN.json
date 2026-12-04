@@ -665,6 +665,12 @@
           "server_addresses": 245, "explicit_browser_calls": 302,
           "source_sha256": "f6a72df5cc7ab8a91e93eaf79229e50cd396188b5e990ca21f5a35c999c23cd6",
           "method_sha256": "8824ec137b5d69e6b42be4985c1a7ae0103f38a9b6a6c0e139a95886a984616a"}},
+      "bounded_archive_evidence": {"source": "5837b388a4f1e0d9dd12453e418ccf3bbec1de64",
+        "read_limit_bytes": 131072, "compact_fixture_bytes": 52040, "formatted_fixture_bytes": 143063,
+        "compact_evidence_reopened_exactly": true, "over_limit_rejected_before_archive": true,
+        "rust_tests": 1583, "libreoffice_export_check": true,
+        "byte_comparison_sha256": "c4e0d72a55dd75464d4f9c89ed9c6f5cba562d30a6fba3411bce0109558df37d",
+        "layout_sha256": "250d4e903f795a64f6f0a227beea750016dbbfb695e31c6722b3da57d443fb10"},
       "source_structure": {"first_party_files": 931, "lines": 286748, "functions": 13252,
         "server_addresses": 245, "explicit_browser_calls": 302,
         "source_sha256": "cf9911d067f0ed34b090e60043925898923e2df6b14c79072cb1eecfece07063",
@@ -1558,6 +1564,16 @@
     "assessment_input_snapshot": {
       "source": "e0e79961ad618da65e317ba7a9b7945abc3fd039", "identical_compiled_responses": 20,
       "citation_limit_bytes": 1048576, "owner_checks_passed": 2,
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#assessment-input-snapshot"
+    },
+    "assessment_digest_serialization": {
+      "source": "06e62f4131e6054ea19fa868c9ff121d52bea76b", "matched_byte_cases": 60,
+      "identical_compiled_responses": 20, "closed_listeners": 2, "focused_tests": 100,
+      "native_model_starts": 0, "trials": 11, "hashes_per_trial": 80, "benchmark_input_bytes": 678652,
+      "median_ms": [99.109,82.300], "allocations_and_reallocations": [48080,1040],
+      "benchmark_sha256": "b8c24bd9c095547005094db3d675e5255d0c89684f72b7af185fac4b982445ad",
+      "compared_responses_sha256": "f200fcff13ae12d8fa65e98eb245d80421efdb9b797d4101a1d5d77df4797d47",
+      "layout_sha256": "3fc1620af33f3ef2f0d65ec2d6d6d42e937eb09ff473c9b5616a47f2f72d1f2f",
       "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#assessment-input-snapshot"
     },
     "shortlist_response_reconciliation": {

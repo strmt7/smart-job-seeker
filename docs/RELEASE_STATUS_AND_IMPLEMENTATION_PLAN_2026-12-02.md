@@ -61,8 +61,10 @@ at two widths and preserved the original editor on two explicit refusals.
 
 The numeric evidence parser matched 6,196 detections on 1,200 fictional
 inputs with 33.6% fewer allocations and reallocations. The document lifecycle
-reference now describes the inputs, output and retry boundaries.
-[Parser comparison](architecture/SOURCE_AUDIT_2026-11-21.md#numeric-evidence-parsing-allocations) · [Document lifecycle](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-4-generated-document-lifecycle)
+reference now describes the inputs, output and retry boundaries. Borrowed
+assessment digest serialization matched the earlier bytes across 60 inputs
+and reduced allocations in the isolated encoding and hashing benchmark.
+[Parser comparison](architecture/SOURCE_AUDIT_2026-11-21.md#numeric-evidence-parsing-allocations) · [Document lifecycle](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-4-generated-document-lifecycle) · [Assessment digest verification](architecture/SOURCE_AUDIT_2026-11-21.md#assessment-input-snapshot)
 
 One module now handles all five draft routes. The compiled comparison
 matched all 29 HTTP responses. The preceding compiled `00f15b94` checkpoint
@@ -1215,11 +1217,11 @@ child's exit before completing shutdown.
       and archive publication. Reconcile only the recorded PDF and evidence
       under that request, with one application record per export.
       The status route verifies a finalized archive if the final receipt
-      update was interrupted. An unfinished archive leaves its status
-      unconfirmed and the PDF available. Continue by recovering an archive
-      when interruption occurs before its files have been published. Keep
-      the exact reviewed inputs available while archive work is pending and
-      verify that an interrupted retry preserves any files already present.
+      update was interrupted. It recreates a missing archive from the
+      published PDF when the original context still matches. A partial
+      archive retains its files and remains unconfirmed. Near the reader's
+      evidence limit, the writer preserves the exact JSON values in compact
+      form. The regression reopens those exact archived bytes.
    4. Qualify both interruption points, an unrelated role, a changed review
       digest and the previous-schema upgrade. Verify that only one PDF is
       stored for the same request and that the reviewed text, evidence and
