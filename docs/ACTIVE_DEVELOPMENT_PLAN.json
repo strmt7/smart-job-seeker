@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "502da8b06d81cefbf119d8d52097ad6c20d69286",
+    "code_checkpoint": "82911335b09641ccd9a9720ea529c1b3cd2f57bc",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,15 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "502da8b06d81cefbf119d8d52097ad6c20d69286",
-    "linux_workspace": {"passed": 1565, "failed": 0, "ignored": 332, "sections": 43},
+    "rust_checkpoint": "82911335b09641ccd9a9720ea529c1b3cd2f57bc",
+    "linux_workspace": {"passed": 1567, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 226, "source": "502da8b06d81cefbf119d8d52097ad6c20d69286"},
     "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "bb456844b718821642a0e0d7df884c8f9c8756fb"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "502da8b06d81cefbf119d8d52097ad6c20d69286", "passed": 358, "failed": 0,
+      "source": "82911335b09641ccd9a9720ea529c1b3cd2f57bc", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "7cfd56e00d9161c9b48fa89e70cb42c88256451181c15ccef60c987c16c8774a"
+      "executable_sha256": "e56b481e9f0fbed6e0f2d398260b5bc097ef2b9c39cdc84ae15cb0a804076a8d"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -307,6 +307,17 @@
       "installed_windows_pdf_python_sha256": "d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd",
       "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-with-installed-tools"
     },
+    "archive_history_publication": {
+      "source": "82911335b09641ccd9a9720ea529c1b3cd2f57bc", "baseline_race_reproduced": true,
+      "competing_publication_refused": true, "identical_order_replayed": true,
+      "unchanged_order_available_during_writer_contention": true,
+      "records_per_native_run": 4051, "pages_per_native_run": 82, "largest_role_records": 2451,
+      "pinned_order_reopened": true, "exact_older_pdf_review_reopened": true, "closed_listeners": 6,
+      "layout_sha256": "b4d1742c585db0146a295be0737d1faa429f3bac8f948b3c811bed27490163c9",
+      "source_structure": {"first_party_files": 925, "lines": 282026, "functions": 13021,
+        "source_sha256": "7327c269a08c3a29ba39eadabf965ce39f53155c465ddb8e746baa384ff04e2e"},
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-newest-published-application-history-order"
+    },
     "profile_template_options": {
       "source": "502da8b06d81cefbf119d8d52097ad6c20d69286", "fictional_documents": 5003,
       "widths_px": [1280, 412], "selectors": 2, "options_per_selector": 3338, "unchanged_refreshes": 2,
@@ -500,7 +511,7 @@
       "linux_package_layout_branches_passed": 2, "edits_per_branch": 2,
       "originals_verified_per_branch": 2, "terminal_replays_verified_per_branch": 2,
       "linux_closed_listeners": 4, "powershell_receipt_cases_passed": 2,
-      "installed_windows_run": 47241155180, "installed_windows_status": "queued",
+      "installed_windows_run": 47241155180, "installed_windows_status": "in_progress",
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#qualifying-reviewed-edits-with-the-installed-tools"
     },
     "pdf_preview_replay": {

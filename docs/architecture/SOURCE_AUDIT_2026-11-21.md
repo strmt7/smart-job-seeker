@@ -1082,16 +1082,33 @@ leaves both resolution and submission status unassessed. A selected document
 review is tied to the exact PDF digest and reports whether its context is
 current. [Read dispatcher](../../apps/web_app/src/attempt_history.rs) · [Windows dispatch](../../apps/web_app/src/archive_read.rs) · [Document evidence](../../apps/web_app/src/document_job_check.rs)
 
-The history and document evidence searches first enumerate 2,000 entries in
-one shared archive directory. The job filter and sort run inside that window.
-When a compiled Linux fixture held 2,400 records for three fictional jobs,
+The earlier history and document evidence searches had a 2,000-entry window
+in the shared archive directory. Job filtering and sorting ran inside that
+window. When a compiled Linux fixture held 2,400 records for three fictional jobs,
 the newest attempt for the selected job sat at directory position 2,001 and
 was absent from its first page. The response reported a limited scan with
 zero unreadable records. Moving only the other jobs' 1,600 directories out of
 the scan restored the expected first result. The exact-ID review returned
 identical activity in both runs. All three app listeners closed. The build
 SHA-256 was `d4bc4238f8342a91a166974f21fc70035223e179c672307bacdfecd31627cc2b`.
-[Shared enumeration](../../apps/web_app/src/attempt_record.rs#L1432) · [Direct read](../../apps/web_app/src/attempt_record.rs#L1635) · [Implementation steps](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md#3-prove-the-document-packet-and-the-effect-of-learning--r06-r09-r10)
+[Current enumeration](../../apps/web_app/src/attempt_record/history.rs) · [Direct read](../../apps/web_app/src/attempt_review.rs) · [Implementation steps](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md#3-prove-the-document-packet-and-the-effect-of-learning--r06-r09-r10)
+
+At `82911335`, the scan reads the last published order revision before
+enumerating the archive. The completion response carries that revision and
+the new complete order. The store reserves its writer when changing the
+order, verifies the observed revision, and replaces the published revision
+and ordinal rows together. A different order published in the meantime
+produces the existing refresh message. Identical results can complete
+against the same order. If the cache cannot accept a write, the response can
+still use independently verified files.
+
+| Reviewed owner at `82911335` | Physical lines | SHA-256 prefix |
+| --- | ---: | --- |
+| `apps/web_app/src/attempt_history.rs` | 592 | `cd2b2af53563` |
+| `apps/web_app/src/attempt_record/history.rs` | 381 | `3689d5f338c6` |
+| `crates/waypoint_store/src/archive_history.rs` | 223 | `f28f2f2350e1` |
+
+[Archive scan and bounded response](../../apps/web_app/src/attempt_record/history.rs) · [Order publication](../../crates/waypoint_store/src/archive_history.rs) · [Completion](../../apps/web_app/src/attempt_history.rs)
 
 ### Persisted visibility and qualification entry points
 

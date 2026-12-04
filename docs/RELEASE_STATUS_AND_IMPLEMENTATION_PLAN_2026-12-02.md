@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `502da8b0`. The
+`acc24cee`. The CPU application checkpoint extends through `82911335`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/502da8b06d81cefbf119d8d52097ad6c20d69286) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/82911335b09641ccd9a9720ea529c1b3cd2f57bc) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `502da8b0` covers 281,866 physical lines across
-925 first-party source, test and configuration files. It maps 13,017
+The December source map for `82911335` covers 282,026 physical lines across
+925 first-party source, test and configuration files. It maps 13,021
 function and callback spans. The route inventory includes 244 server
 addresses and 304 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -32,7 +32,7 @@ arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
-The latest CPU checkpoint passed 1,565 Rust workspace tests and all 358
+The latest CPU checkpoint passed 1,567 Rust workspace tests and all 358
 compiled layout and zoom checks. The app exited cleanly and all three
 keyboard dividers passed. The JavaScript suite passed 226 cases and the
 Python tools passed 175. The current local Chromium suite passed 143 cases
@@ -41,7 +41,7 @@ the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
-project documents and 1,825 internal links. The historical review now points
+project documents and 1,834 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
@@ -58,10 +58,10 @@ compiled candidate-view run also passed the encrypted 120,000-job ranking
 fixture. At `007bf0ab`, the installed conversion and reviewed-export fixture
 also passed. At `862bcb2a`, all five Windows jobs passed with the additional
 normal and layout extraction, first-page preview and exact converted PDF
-restore. The next installed candidate is queued at `bb456844` with preview
+restore. The next installed candidate is building at `bb456844` with preview
 replay and reviewed template edits. Held-out model scoring remains open.
 [Exact Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979) · [Build and recovery](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979/job/144629810155) · [Browser cases](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979/job/144629809648)
-[Completed installed document checks](https://github.com/strmt7/smart-job-seeker/actions/runs/47236760457/job/144717811917) · [Queued installed edit qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47241155180)
+[Completed installed document checks](https://github.com/strmt7/smart-job-seeker/actions/runs/47236760457/job/144717811917) · [Running installed edit qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47241155180)
 
 One Windows browser run stopped on a private-profile sharing violation
 after 143 cases passed. At `025dbd73`, shutdown retries only Windows
@@ -148,6 +148,7 @@ competing export and the committed WAL row fixture.
 | What should an independent evaluator inspect? | Keep truth outside the model input. Score the actual native output, exact field and artifact evidence. Explicitly count interruptions and missing receipts. A synthetic fit case with a numerically correct score and an opposing reviewer verdict reproduced a false pass in the previous grader. | [Inspect scorers](https://inspect.aisi.org.uk/scorers.html) · [Evaluation logs](https://inspect.aisi.org.uk/eval-logs.html) |
 | How should we measure prompt efficiency? | Follow the rendered template and measure the runtime's prompt and completion counters. Evaluate cold runs and common-prefix reuse separately. Record whether valid output still cites the same evidence and reaches the intended review state. | [llama.cpp server usage and cache behavior](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) · [Native usage validation](../crates/waypoint_inference/src/llama_cpp.rs) |
 | How should a growing document library handle browser rendering and keyboard focus? | Bound rendered card count independently of metadata size. Keep the chosen filters, announcement, page order and open preview working when focus moves between controls. Measure the affected part of the DOM with the same saved input. | [Chrome DOM size guidance](https://developer.chrome.com/docs/performance/insights/dom-size) · [W3C focus order](https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html) |
+| When should a completed archive read replace the saved page order? | Carry the revision observed before scanning. Reserve the writer for a changed order and compare the observed revision before updating all ordinal rows. Keep reuse read-only when the order still matches. | [SQLite transaction isolation](https://sqlite.org/isolation.html) · [History publication evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-newest-published-application-history-order) |
 | How do current skills taxonomies cover multilingual and technical terms? | ESCO v1.2.1 describes 13,939 skills in 28 languages. O*NET 31.0 lists occupation-linked technology skills. Evaluate any future reviewed alias mapping against independent positive pairs, ambiguous pairs and locale variants. Keep the saved phrase and original evidence visible for every match. | [European Commission ESCO](https://esco.ec.europa.eu/en/about-esco/what-esco) · [O*NET 31.0](https://www.onetcenter.org/database.html) |
 | When is a copied database sufficient for recovery? | Refuse a live workspace and residual journal files. Verify a fresh, complete file copy, retain the key and securely reopen the relocated workspace using the same account. | [SQLite WAL files](https://www.sqlite.org/wal.html#the_wal_file) · [SQLite snapshot behavior](https://www.sqlite.org/lang_vacuum.html#vacuuminto) · [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) |
 | Can a user keep the model on a second drive? | Windows hard links require the same volume. The qualification tools now copy to the test volume when needed, verify the copied files against the catalogue and remove an incomplete revision before retry. | [Microsoft hard links and junctions](https://learn.microsoft.com/en-us/windows/win32/fileio/hard-links-and-junctions) |
@@ -420,21 +421,31 @@ packet and the number of incorrect ready states are meaningful comparisons.
    Preserve the original status and any uncertain external effect. Exercise
    the cold restore with the original workspace inaccessible and check the
    same records through the app again.
-5. Per-job history now publishes a revision and ordinal entries after a
-   complete bounded scan. Later pages reopen the exact files. Next make a
-   scan that exceeds the existing budget resumable across requests and
-   restarts. Store a rebuild cursor and per-job progress, publish partial
-   progress separately from the last complete order, and reconcile a late
-   insertion or deletion before publishing a replacement. Keep direct
-   attempt reads available during the rebuild.
-6. The 4,051-record Linux and Windows checks cover tied times, later inserts,
+5. Per-job history publishes a revision and ordinal entries after a complete
+   bounded scan. Later pages reopen the exact files. A completing scan checks
+   the published revision it observed before reading the archive. A newer
+   completed order remains available when an older scan finishes late. Rerun
+   the completion races using the final installed app's archive-worker path.
+   [Application history source review](architecture/SOURCE_AUDIT_2026-11-21.md#application-history-and-document-evidence-reads) · [Compiled history evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-the-newest-published-application-history-order)
+6. Make a scan that exceeds the current budget resumable across requests and
+   restarts. Start one rebuild per job and record its source revision. Store
+   scanned attempt IDs, ordering data, and unreadable counts in bounded
+   batches. Preserve the last complete order and expose rebuild progress
+   independently. Filesystem enumeration order varies, so qualify resumption
+   by identity after reopening the archive. Compare membership after a late
+   insertion or deletion before publishing a replacement. Replace the order
+   only if it still has the observed revision. Keep direct attempt and exact
+   packet reads available during rebuilding. Use a fixture beyond the scan
+   cap, interrupt after a committed batch, reopen at the same job, and verify
+   all final IDs, their ordering, and the exact original packet.
+7. The 4,051-record Linux and Windows checks cover tied times, later inserts,
    stale revisions, page 50 of a single job, and an older reviewed PDF hidden
    by unrelated reports. Next interrupt a rebuild on a populated installed
    workspace. Restore the original folder offline, request each page again
    and compare exact attempt identities, current context, packet bytes and
    unreadable counts with independent truth. A missing file must stay visible
    as an evidence gap. [History qualification](../tools/qualify_attempt_history.py)
-7. Qualify browsing, filtering and opening exact documents when the installed
+8. Qualify browsing, filtering and opening exact documents when the installed
    workspace has thousands of files. First page through more than 100 matching
    filenames, then narrow by format. Check keyboard focus at both ends and
    after a scoped refresh leaves fewer pages. Open a PDF from a later page,

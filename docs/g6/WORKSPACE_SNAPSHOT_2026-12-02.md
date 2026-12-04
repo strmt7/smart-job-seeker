@@ -513,7 +513,7 @@ Both Linux package-layout runs used real local Office and PDF runtimes.
 The same-app and predecessor-path runs each verified both originals and
 both terminal replays. All four listeners closed. The PowerShell check
 accepted the valid receipt and refused a DOCX output on the direct PDF
-result. The corresponding installed Windows run at `bb456844` is queued.
+result. The corresponding installed Windows run at `bb456844` has started.
 [Document qualification](../../tools/qualify_workspace_backup.py) · [Installed receipt check](../../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Expanded Windows qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47241155180)
 
 ### Recovering a rendered PDF page after a lost response
@@ -1046,6 +1046,33 @@ tool paths were exercised twice on Linux with this executable. Both resumed
 and replayed the reviewed PDF and DOCX edit results. Eleven app listeners
 closed across these fixtures.
 [Edited file collection](../../apps/web_app/src/docx_edit_task.rs) · [SQLite writer reservation](https://www.sqlite.org/lang_transaction.html#deferred_immediate_and_exclusive_transactions)
+
+### Keeping the newest published application history order
+
+At `82911335`, a complete history scan carries the published order revision
+it saw before enumerating the attempt directories. At collection, the store
+compares that revision and updates the ordinal rows in one SQLite write
+transaction. A completion with an identical order can reuse it. If a newer
+scan published a different order, the older completion asks the user to
+refresh. Ordinary pinned reads still resolve the exact saved records.
+
+The new regression failed on the previous code when an older response was
+collected after the new one. It now verifies that a second copy of the new
+result succeeds, the late old result requests a refresh, and the pinned
+newer order remains available. A two-connection store check held another
+writer while verifying that an unchanged order could still be reused. An
+attempt to publish changed rows under that reservation left the original
+order intact.
+
+Both compiled Linux builds verified 4,051 fictional attempts over 82 pages
+across three jobs. One job had 2,451 attempts. Insertion during paging held
+the original order through restart, a fresh read accepted the new record,
+and a superseded revision offered to refresh. The exact original review
+reopened. The verified PDF report on an older attempt remained accessible
+and the report was withheld while the saved PDF bytes differed. All six
+app listeners closed. The candidate SHA-256 was
+`e56b481e9f0fbed6e0f2d398260b5bc097ef2b9c39cdc84ae15cb0a804076a8d`.
+[Source change](https://github.com/strmt7/smart-job-seeker/commit/82911335b09641ccd9a9720ea529c1b3cd2f57bc) · [History qualification](../../tools/qualify_attempt_history.py) · [SQLite transaction isolation](https://sqlite.org/isolation.html)
 
 ### Saving a reviewed export with its current context
 
