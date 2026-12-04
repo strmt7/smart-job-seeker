@@ -217,8 +217,10 @@ stage each runtime. A CPU fixture changed the manifest between cases.
 The updated controller stopped before allocating another case, refused
 to resume on the replacement package and resumed on the original. The
 regrader refused a combined report with different package identities.
-The frozen corpus remains at zero native scores.
-[Package identity evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-one-runtime-package-through-qualification)
+The Windows tools suite passed 213 tests with two skipped, including
+the four package identity cases. The frozen corpus remains at zero
+native scores.
+[Package identity evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-one-runtime-package-through-qualification) · [Windows tools job](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772876/job/145376198490)
 
 Windows at `b7c5dc16` passed 1,723 coverage tests with 468 ignored.
 Its browser job passed 144 cases and timed out navigating to the

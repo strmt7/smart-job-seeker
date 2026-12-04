@@ -4382,6 +4382,11 @@ continuation from earlier runs while retaining the planned sample
 selection.
 [Inspect evaluation sets](https://inspect.aisi.org.uk/eval-sets.html) · [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8a5318d8c8a6c3dd68b5916e38b31770e571e1e9)
 
+The hosted Windows tools job at `79eab0c2` passed 213 tests with two
+skipped. The suite passed the case allocation, resume, staging and
+grading checks for package identity.
+[Windows tools job](https://github.com/strmt7/smart-job-seeker/actions/runs/47428772876/job/145376198490)
+
 | Evidence | SHA-256 |
 | --- | --- |
 | Controlled panel replay | `2112773e5563b22c43442fdf2fecaea58bac4e3d00bb40eff3af9ef067645339` |
