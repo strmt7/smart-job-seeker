@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "0243b35453e810d873ad737321dd46c5d71e67b5",
+    "code_checkpoint": "902ded0c87e0c445041d0e3e99065eb0fc28787a",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,15 @@
   "latest_cpu_verification": {
     "date": "2026-12-04",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "bbbb441e892591b19d7225c5dd5343d2aaccdb9f",
-    "linux_workspace": {"passed": 1576, "failed": 0, "ignored": 332, "sections": 43},
-    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "0243b35453e810d873ad737321dd46c5d71e67b5"},
+    "rust_checkpoint": "902ded0c87e0c445041d0e3e99065eb0fc28787a",
+    "linux_workspace": {"passed": 1577, "failed": 0, "ignored": 332, "sections": 43},
+    "linux_ui_scripts": {"passed": 179, "failed": 0, "all_js_files": 179, "all_js_cases": 227, "source": "902ded0c87e0c445041d0e3e99065eb0fc28787a"},
     "linux_python_tools": {"passed": 180, "failed": 0, "skipped": 20, "python": "3.13.18", "source": "4a3b187d71a6813b675e2abfa4043f90d2c1220b"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "0243b35453e810d873ad737321dd46c5d71e67b5", "passed": 358, "failed": 0,
+      "source": "902ded0c87e0c445041d0e3e99065eb0fc28787a", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "86be4fda1c7b1a7cf85894a7ffe1e2b22641ab44473edf1727447ab01ccfb97a"
+      "executable_sha256": "86e18a1954c887e38142fa6e7a75795fd18515035ecb6669c3ac5d454f9f69d9"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -553,6 +553,20 @@
         "source_sha256": "4ca30ae5421afc80c9a2c964cb9c473ac3a46d0de1baf166d1ec895ae3c19de9",
         "method_sha256": "8c0062229fa072da44bb8eba75dd61e0f440e67bceda51086b48c543d753bcfb"},
       "evidence": "docs/g1/BOARD_SALARY_2026-12-02.md#reopening-publisher-pay-beside-an-unreadable-capture"
+    },
+    "advisory_answer_omission_evidence": {
+      "source": "902ded0c87e0c445041d0e3e99065eb0fc28787a", "focused_cases_passed": 20,
+      "recorded_response_fixture": {"baseline_facts_sent": 2, "candidate_facts_sent": 1,
+        "false_omission_removed": true, "retained_suggestions": 2, "retained_source_index": 2,
+        "limit_notice_preserved": true, "all_facts_verbatim_model_calls": 0},
+      "reconstructed_user_prompt": {"partial_bytes": [846,823], "partial_bare_tokens": [160,157],
+        "full_bytes": [899,0], "full_bare_tokens": [169,0], "tokenizer_version": "0.23.3"},
+      "layout_sha256": "84a2400f1e34fae7a3653f36ba654c6aca4675bcb7f9cd52d4b4df33c05597f9",
+      "source_structure": {"first_party_files": 928, "lines": 285058, "functions": 13193,
+        "server_addresses": 245, "explicit_browser_calls": 305,
+        "source_sha256": "ebf2680a6601cef30fff3a755aa9ede6ae29874c7c34cfe94d1514251835980d",
+        "method_sha256": "fabf3ed5ebbc3bbcd90f69026237273d6f9974a7f19dd3b6d7f520d15a87e66c"},
+      "evidence": "docs/g1/TOKEN_EFFICIENCY_2026-12-01.md#checking-which-qualifications-are-already-in-the-draft"
     },
     "advisory_answer_repair_evidence": {
       "source": "ebcbe6119790fa5d005a7b9dca0109e274d07054", "focused_cases_passed": 19,

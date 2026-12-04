@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU development checkpoint extends through `0243b354`. The
+`acc24cee`. The CPU development checkpoint extends through `902ded0c`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/0243b35453e810d873ad737321dd46c5d71e67b5) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/902ded0c87e0c445041d0e3e99065eb0fc28787a) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `0243b354` covers 284,926 physical lines across
-928 first-party source, test and configuration files. It maps 13,188
+The December source map for `902ded0c` covers 285,058 physical lines across
+928 first-party source, test and configuration files. It maps 13,193
 function and callback spans. The route inventory includes 245 server
 addresses and 305 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -32,8 +32,8 @@ arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
-The latest CPU checkpoint passed 1,576 Rust workspace tests. The compiled
-layout run at `0243b354` passed all 358 layout and zoom checks and all three
+The latest CPU checkpoint passed 1,577 Rust workspace tests. The compiled
+layout run at `902ded0c` passed all 358 layout and zoom checks and all three
 keyboard dividers. The app exited cleanly. The JavaScript suite passed 227
 cases and the Python 3.13 tools passed 180. The local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
@@ -1233,7 +1233,7 @@ case. Apply the same independent quality thresholds to both variants before
 adopting a shorter context or reducing a completion budget.
 [Phrase planning](../apps/web_app/src/search_planner.rs) · [Advisory answer stages](../apps/web_app/src/answer_task.rs) · [Fit stages](../apps/web_app/src/fit_task.rs) · [Document visual review](../apps/web_app/src/document_visual.rs) · [Native completion bounds](../crates/waypoint_inference/src/llama_cpp.rs)
 [Repeated claim fixture and follow-up](g1/TOKEN_EFFICIENCY_2026-12-01.md#repeated-qualification-claims-in-offline-form-review)
-[Advisory answer repair fixture](g1/TOKEN_EFFICIENCY_2026-12-01.md#keeping-unresolved-evidence-in-advisory-answer-repair)
+[Advisory answer repair fixture](g1/TOKEN_EFFICIENCY_2026-12-01.md#keeping-unresolved-evidence-in-advisory-answer-repair) · [Missing-detail review comparison](g1/TOKEN_EFFICIENCY_2026-12-01.md#checking-which-qualifications-are-already-in-the-draft)
 
 ## PC-return runbook
 

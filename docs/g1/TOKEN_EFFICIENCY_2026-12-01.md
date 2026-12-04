@@ -103,3 +103,33 @@ The recorded responses establish the admission and validation behavior.
 Native rendered tokens, quality and latency need a paired model run on the
 same long-answer case and a separate numeric-only rejection.
 [Answer repair owner and regression](../../apps/web_app/src/answer_task.rs) · [Published tokenizer](https://huggingface.co/Qwen/Qwen3.8-27B/resolve/main/tokenizer.json)
+
+## Checking which qualifications are already in the draft
+
+4 December 2026 · `902ded0c`. The optional missing-detail review checks
+the final draft locally for the full text of each supplied qualification.
+It sends only the remaining qualifications and maps suggested excerpts
+back to their original source positions. It removes suggestions whose
+exact text is already in the draft and reports when the model used all
+three suggestion slots. The text match distinguishes `Rust` from `Rustic`
+and `C` from `C++`. When all supplied qualifications are present verbatim,
+the app reports that scope without making an omission request. The
+independent factual check still reviews the generated answer.
+
+The paired recording sent two qualifications before the change and one
+after. Two genuine suggestions retained source position 2, the already
+visible excerpt was removed, and the review still reported that it had
+reached the suggestion limit. For a second answer containing both full
+facts, the change removed the omission call entirely.
+
+| Reconstructed user prompt | Previous bytes / bare tokens | Revised bytes / bare tokens |
+| --- | ---: | ---: |
+| One of two full facts is present | 846 / 160 | 823 / 157 |
+| Both full facts are present | 899 / 169 | 0 / 0 |
+
+These are bare user-text counts with pinned Qwen tokenizer 0.23.3. Add a
+paired native run with literal, paraphrased, repetitive and partially
+covered long inputs to measure full rendered usage, missed relevant
+details and false suggestions against independent labels. The recorded
+fixture and compiled layout checks establish the local behavior only.
+[Answer implementation](../../apps/web_app/src/answer_task.rs) · [Browser result check](../../apps/web_app/tests/answer-evidence-ui.test.js)
