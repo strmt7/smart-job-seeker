@@ -79,7 +79,8 @@ When a reviewed template edit saves its files but the job record still
 needs to be saved, open **Documents** and choose **Retry saving template
 job record**. The app uses the edited files already in the library. You
 can reopen the app and retry the latest pending job record in the same
-workspace.
+workspace. Documents offers the next pending record after each successful
+retry.
 
 To assess several roles, select them in Jobs and choose **Assess selected
 with local AI**. The batch works through up to 100 roles one at a time. If

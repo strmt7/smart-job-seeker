@@ -7579,6 +7579,52 @@ function updateTemplateArchiveControl(message) {
 }
 
 /**
+ * @param {string|null} task Pending archive task ID, or null when the queue is empty.
+ * @param {string} [message] Current Documents status to display with the updated control.
+ */
+function setTemplateArchiveReference(task, message) {
+  if (task) sessionStorage.setItem(templateArchiveKey, task);
+  else sessionStorage.removeItem(templateArchiveKey);
+  updateTemplateArchiveControl(message);
+}
+
+/**
+ * @param {string} task The collected or expired archive task currently shown in Documents.
+ * @param {string} message Result of collecting that task.
+ * @returns {Promise<void>} Checks the next saved task while preserving a newer choice in this tab.
+ */
+async function advanceTemplateArchive(task, message) {
+  let next;
+  try {
+    const pending = await api('/api/documents/edit-template-pending', {});
+    next = pending.archive_task_id;
+    if (next !== null && (typeof next !== 'string' || !next)) {
+      throw new Error('Invalid pending template archive');
+    }
+  } catch (_) {
+    if (sessionStorage.getItem(templateArchiveKey) === task) {
+      updateTemplateArchiveControl(`${message} Pending records could not be checked. Try again.`);
+    }
+    return;
+  }
+  if (sessionStorage.getItem(templateArchiveKey) !== task) return;
+  if (next === task) {
+    updateTemplateArchiveControl(`${message} Retry to confirm its saved status.`);
+    return;
+  }
+  setTemplateArchiveReference(next, next
+    ? `${message} Another template job record still needs to be saved.`
+    : message);
+}
+
+/** @param {object} result Completed template edit with its archive status. */
+function templateArchiveOutcome(result) {
+  return result.record_saved === true
+    ? 'Job record saved for the edited template.'
+    : `Edited files are saved. ${result.record_error || 'The job record could not be completed.'}`;
+}
+
+/**
  * @param {string} task Template edit task identifier.
  * @returns {Promise<object>} Collected document IDs and job record status.
  * @throws {Error} If polling or the template edit fails.
@@ -7598,11 +7644,9 @@ async function followTemplateEdit(task) {
     throw error;
   }
   if (result.record_retryable === true) {
-    sessionStorage.setItem(templateArchiveKey, task);
-    updateTemplateArchiveControl();
+    setTemplateArchiveReference(task);
   } else if (sessionStorage.getItem(templateArchiveKey) === task) {
-    sessionStorage.removeItem(templateArchiveKey);
-    updateTemplateArchiveControl();
+    void advanceTemplateArchive(task, templateArchiveOutcome(result));
   }
   return result;
 }
@@ -7612,6 +7656,7 @@ async function retryTemplateArchive() {
   const task = sessionStorage.getItem(templateArchiveKey);
   if (!task) return;
   const button = document.querySelector('#resume-template-archive');
+  const restoreFocus = document.activeElement === button;
   button.disabled = true;
   try {
     const result = await api('/api/documents/edit-template-status', {task_id: task});
@@ -7620,20 +7665,19 @@ async function retryTemplateArchive() {
       updateTemplateArchiveControl('Edited files are saved. Restore access to the application archive and try again.');
       return;
     }
-    sessionStorage.removeItem(templateArchiveKey);
-    updateTemplateArchiveControl(result.record_saved === true
-      ? 'Job record saved for the edited template.'
-      : `Edited files are saved. ${result.record_error || 'The job record could not be completed.'}`);
+    await advanceTemplateArchive(task, templateArchiveOutcome(result));
   } catch (error) {
     if (sessionStorage.getItem(templateArchiveKey) !== task) return;
     if (error.message === 'Template edit not found') {
-      sessionStorage.removeItem(templateArchiveKey);
-      updateTemplateArchiveControl('This retry is no longer available. The edited files are still saved.');
+      await advanceTemplateArchive(task, 'This retry is no longer available. The edited files are still saved.');
     } else {
       updateTemplateArchiveControl('Could not check the job record. Try again.');
     }
   } finally {
     button.disabled = false;
+    if (restoreFocus && !button.hidden && document.activeElement === document.body) {
+      button.focus({preventScroll: true});
+    }
   }
 }
 function templateTextCheck(result){if(!result.docx_name)return '';const status=result.text_check?.status,notice=result.text_check?.accepted_revision_view===true?' The PDF uses a temporary accepted view of removed revisions; the saved DOCX keeps its revision history.':'',coverage=pdfExtractionCoverageNotice(result.text_check?.pdf_coverage),setup=result.text_check?.reason_code==='missing_pdf_tools'?' Set up PDF tools in Settings > Local tools and setup, or check the configured Python override, then export again to check its text.':'';return (status==='matches'?'Selectable PDF text matches extracted DOCX text after whitespace normalization. This does not verify layout or all content.':status==='differs'?'Selectable PDF text differs from extracted DOCX text; inspect both documents carefully.':'Selectable PDF text could not be compared with the DOCX; inspect both documents carefully.')+(coverage?` ${coverage}`:'')+notice+setup;}
@@ -8629,10 +8673,12 @@ async function recoverPendingTemplateEdit(){
  if(templateEditRecovering)return false;
  templateEditRecovering=true;
  try{
+  const cachedArchive=sessionStorage.getItem(templateArchiveKey);
   const active=await api('/api/documents/edit-template-pending',{});
-  if(active.archive_task_id && !sessionStorage.getItem(templateArchiveKey)){
-   sessionStorage.setItem(templateArchiveKey,active.archive_task_id);
-   updateTemplateArchiveControl();
+  const pendingArchive=active.archive_task_id;
+  if((pendingArchive === null || (typeof pendingArchive === 'string' && pendingArchive))
+     && pendingArchive !== cachedArchive && sessionStorage.getItem(templateArchiveKey) === cachedArchive){
+   setTemplateArchiveReference(pendingArchive);
   }
   const task=active.task_id || sessionStorage.getItem('waypoint-template-edit');
   if(!task)return false;
