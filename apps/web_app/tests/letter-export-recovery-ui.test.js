@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync('apps/web_app/web/app.js','utf8');
+const source = fs.readFileSync('apps/web_app/web/app.js','utf8').replace(/\r\n/g,'\n');
 const start = source.indexOf('function pendingLetterExport()');
 const end = source.indexOf('\nconst letterExportRecovery =',start);
 const follow = source.slice(source.indexOf('async function followLetterExport('), source.indexOf('\nasync function recheckExportText('));
@@ -134,6 +134,7 @@ async function checkScopedExport() {
 async function checkArchiveRetry() {
  const sectionStart=source.indexOf('function showExportedPdf(');
  const sectionEnd=source.indexOf('\n/**\n * Reads the exact pending PDF export',sectionStart);
+ assert.ok(sectionStart >= 0 && sectionEnd > sectionStart, 'Expected one bounded export result renderer');
  const recorded=[], doc={activeElement:null};
  let next;
  const panel={children:[],
