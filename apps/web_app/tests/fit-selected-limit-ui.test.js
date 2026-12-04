@@ -20,8 +20,6 @@ const allowed = block('function canRunFitBatch()');
 const assess = block('function assessSelectedJobs()');
 const click = line("document.querySelector('#assess-selected').addEventListener");
 const restore = `${block('function restoreFitBatch(')}\nrestoreFitBatch();`;
-const inactiveCheck = source.match(/^function inactiveSavedJob\([^\n]*\n[^\n]*\n}/m)?.[0];
-assert.ok(inactiveCheck);
 assert.match(html, /Assess up to 100 selected jobs sequentially/);
 
 function context(size, saved = null) {
@@ -89,16 +87,28 @@ assert.equal(unscoped.ctx.fitBatch, null);
 assert.equal(unscoped.storage.has('waypoint-fit-batch'), false);
 
 (async () => {
-  let active = 0, started = 0, maxActive = 0;
+  let active = 0, started = 0, maxActive = 0, fullRefreshes = 0;
+  const updated = [], notices = [], scoped = [];
+  let inactive = new Set(), unavailableAtAdmission;
   const test = context(0).ctx;
   Object.assign(test, {
     fitBatch: {ids:saved.ids, index:0, failed:0, task:null, stop:false},
     fitBatchRunning:false, state:{jobs:[]}, renderFitBatch() {},
-    refresh:async()=>{}, updateSelection(){}, scheduleAutomaticFit(){},
+    refresh:async()=>{ fullRefreshes++; }, updateSelection(){}, scheduleAutomaticFit(){},
+    showAutomaticFit(id) { updated.push(id); }, reviewedOrderChanged() {},
+    notify(message) { notices.push(message); },
+    readShortlistContext: async ([id]) => {
+      scoped.push(id);
+      return [{id, status:inactive.has(id) ? 'archived' : 'ready'}];
+    },
     setTimeout:fn=>fn(),
     api:async (path, body) => {
       if (path === '/api/fit/pending') return {active:false};
-      if (path === '/api/fit/start') { active++; started++; maxActive=Math.max(maxActive,active); return {task_id:body.id}; }
+      if (path === '/api/fit/start') {
+        assert.equal(body.batch,true);
+        if (body.id === unavailableAtAdmission) return {status:'skipped',reason:'inactive_job'};
+        active++; started++; maxActive=Math.max(maxActive,active); return {task_id:body.id};
+      }
       if (path === '/api/fit/status') {
         if (body.task_id === 'stale-pointer') {
           assert.equal(body.job_id, 'remaining');
@@ -110,22 +120,36 @@ assert.equal(unscoped.storage.has('waypoint-fit-batch'), false);
       throw Error(`Unexpected endpoint ${path}`);
     },
   });
-  vm.runInNewContext([line('function jobNeedsAvailabilityReview('), line('function activeWorkspaceJob('), inactiveCheck, line('function fitTaskReferenceUnavailable('),
-    block('async function refreshBatchWorkspace('), block('async function inactiveFitBatchJob('), block('async function readRankedSavedJob('),
+  vm.runInNewContext([line('function fitTaskReferenceUnavailable('),
+    block('async function refreshBatchWorkspace('), block('async function inactiveFitBatchJob('),
     block('async function runFitBatch('), block('async function stopFitBatch(')].join('\n'), test);
   await test.runFitBatch();
   assert.equal(started, 100);
+  assert.equal(fullRefreshes, 1);
+  assert.deepEqual(scoped, saved.ids);
+  assert.deepEqual(updated, saved.ids);
   assert.equal(maxActive, 1);
   assert.equal(test.fitBatch, null);
-  test.state.jobs = [{ job: { id: 'job-0' }, archived: true }];
+  inactive = new Set(['job-0']);
   test.fitBatch = { ids: ['job-0', 'job-1'], index: 0, failed: 0, task: null, stop: false };
   await test.runFitBatch();
   assert.equal(started, 101);
   assert.match(test.document.querySelector('#fit-batch-status').textContent, /1 archived or unavailable job skipped/);
+  inactive.clear();
   test.state.jobs = [{ job: { id: 'job-0', state: 'discovered' }, excluded_reasons: ['remote: hybrid or on-site work stated'] }];
   test.fitBatch = { ids: ['job-0'], index: 0, failed: 0, task: null, stop: false };
   await test.runFitBatch();
   assert.equal(started, 102, 'a user-selected assessment can include a constraint mismatch');
+
+  unavailableAtAdmission = 'job-0';
+  test.fitBatch = {ids:['job-0','job-1'],index:0,failed:0,task:null,stop:false};
+  test.refresh = async () => { throw Error('Workspace unavailable after final save'); };
+  await test.runFitBatch();
+  assert.equal(started,103);
+  assert.equal(test.fitBatch,null);
+  assert.match(notices[0], /Assessments collected.*Workspace unavailable/);
+  assert.match(test.document.querySelector('#fit-batch-status').textContent, /finished: 2 of 2.*1 archived or unavailable/);
+  unavailableAtAdmission = undefined;
 
   test.rankedRecovery = true;
   test.selectionReconciled = false;
@@ -133,30 +157,26 @@ assert.equal(unscoped.storage.has('waypoint-fit-batch'), false);
   test.fitBatch = {ids:['previous','archived','remaining'],index:0,failed:0,task:'pending',stop:false};
   test.refresh = async () => { throw Error('Ranked workspace response limit'); };
   test.showAutomaticFit = () => {};
-  const scoped = [];
-  test.readWorkspace = async (path, {id}) => {
-    assert.equal(path, '/api/jobs/selected');
-    scoped.push(id);
-    return {row:{job:{id},archived:id==='archived'}};
-  };
+  scoped.length = 0;
+  inactive.add('archived');
   await test.runFitBatch();
   assert.equal(test.fitBatch.index, 1);
   assert.equal(test.fitBatch.task, null);
-  assert.equal(started, 102);
+  assert.equal(started, 103);
   assert.deepEqual(scoped, []);
   assert.match(test.document.querySelector('#fit-batch-status').textContent, /Resume assessments/);
   await test.runFitBatch({resumeRanked:true});
   assert.deepEqual(scoped, ['archived', 'remaining']);
-  assert.equal(started, 103);
+  assert.equal(started, 104);
   assert.equal(test.fitBatch, null);
   assert.match(test.document.querySelector('#fit-batch-status').textContent, /1 archived or unavailable job skipped/);
   test.fitBatch = {ids:['remaining'],index:0,failed:0,task:'stale-pointer',stop:false};
   await test.runFitBatch();
   assert.equal(test.fitBatch.index, 0);
   assert.equal(test.fitBatch.task, null);
-  assert.equal(started, 103);
+  assert.equal(started, 104);
   assert.match(test.document.querySelector('#fit-batch-status').textContent, /belongs to another saved job/);
-  test.readWorkspace = async () => ({row:null});
+  test.readShortlistContext = async ([id]) => [{id,status:'missing'}];
   assert.equal(await test.inactiveFitBatchJob('missing-job'), true);
   let discard;
   test.fitBatch = {ids:['remaining'],index:0,failed:0,task:'pending-stop',stop:false};

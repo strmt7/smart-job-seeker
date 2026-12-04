@@ -10,7 +10,7 @@ use crate::{
 use serde_json::{json, Value};
 use std::io::Write;
 use waypoint_domain::{ApplicationState, JobIdentityId, ObservationStatus, Sha256Digest};
-use waypoint_workspace::{RankedEntry, Workspace};
+use waypoint_workspace::{ListingActivity, RankedEntry, Workspace};
 
 /// Replies for a recognized assessment POST `path` with its decoded JSON `body`.
 /// Uses the `ws` owner for task input, current assessments and review writes.
@@ -53,7 +53,8 @@ fn saved_job(body: &Value) -> Result<JobIdentityId, RequestError> {
 
 /// Starts an assessment for the saved `id` in `body` using the reviewed
 /// inputs in `ws` and the selected local runtime. Returns the task ID or,
-/// for `automatic` requests, a reason that the saved job was skipped.
+/// for `automatic` or selected `batch` requests, a reason that the saved job
+/// was skipped. Selected batches check availability with the saved inputs.
 ///
 /// # Errors
 /// Returns an error if the job, candidate inputs or runtime cannot be prepared.
@@ -73,12 +74,28 @@ fn start(
             return Ok(json!({"status":"skipped","reason":reason}));
         }
     }
-    let FitAssessmentInputs {
+    let inputs = if body["batch"] == true {
+        ws.read_snapshot(|ws| -> Result<_, RequestError> {
+            if !matches!(ws.listing_activity(&job_id)?, ListingActivity::Active)
+                || ws.job(&job_id)?.is_none()
+            {
+                return Ok(None);
+            }
+            let (inputs, _) = fit_assessment_inputs_in_snapshot(ws, &job_id, false)?;
+            Ok(Some(inputs))
+        })?
+    } else {
+        Some(fit_assessment_inputs(ws, &job_id)?)
+    };
+    let Some(FitAssessmentInputs {
         pool,
         instructions,
         listing,
         digest,
-    } = fit_assessment_inputs(ws, &job_id)?;
+    }) = inputs
+    else {
+        return Ok(json!({"status":"skipped","reason":"inactive_job"}));
+    };
     if pool.facts.is_empty() && instructions.trim().is_empty() {
         return Err("Add reviewed qualifications or search instructions first".into());
     }
@@ -325,6 +342,45 @@ fn reply_batch(stream: &mut impl Write, ws: &Workspace, body: &Value) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selected_fit_batch_skips_missing_archived_and_unverified_roles() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let job = crate::manual_job::add(
+            &mut ws,
+            &json!({"url":"https://jobicy.com/jobs/17-fictional","title":"Fictional role","employer":"Fictional employer"}),
+            1,
+        )
+        .unwrap();
+        let id = saved_job(&job).unwrap();
+        let batch = json!({"id":id,"batch":true});
+        let skipped = json!({"status":"skipped","reason":"inactive_job"});
+        assert!(start(&ws, &batch, None)
+            .unwrap_err()
+            .to_string()
+            .contains("Add reviewed qualifications"));
+        assert_eq!(
+            start(&ws, &json!({"id":"missing-role","batch":true}), None).unwrap(),
+            skipped
+        );
+        ws.set_job_visibility(&id, true, 0).unwrap();
+        assert_eq!(start(&ws, &batch, None).unwrap(), skipped);
+        ws.set_job_visibility(&id, false, 1).unwrap();
+        let check = ws.plan_jobicy_check(&id).unwrap();
+        ws.record_jobicy_check(
+            &check,
+            &waypoint_connectors::jobicy_status::Report {
+                checked_at: "2026-12-04T16:30:00Z".into(),
+                statuses: [(17, ObservationStatus::Unknown)].into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(start(&ws, &batch, None).unwrap(), skipped);
+        assert!(start(&ws, &json!({"id":id}), None)
+            .unwrap_err()
+            .to_string()
+            .contains("Add reviewed qualifications"));
+    }
 
     #[test]
     fn automatic_fit_admission_uses_current_workspace_settings_and_visibility() {

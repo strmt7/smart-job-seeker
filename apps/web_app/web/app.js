@@ -1696,10 +1696,6 @@ function applySavedJobVisibility(id, saved, refreshFloor) {
   scheduleAutomaticFit();
 }
 
-function inactiveSavedJob(id) {
-  return state.jobs.some(row => row.job.id === id && !activeWorkspaceJob(row));
-}
-
 function jobReviewButton(job, reviewEntry, refreshJob = refresh) {
   const title = reviewEntry ? (reviewEntry.reason_count > 1 ? 'Clear all review reasons' : 'Clear review flag') : 'Mark for review';
   const button = element('button', title, 'button-secondary');
@@ -5468,21 +5464,8 @@ async function refreshBatchWorkspace() {
  * @throws {Error} The scoped read failed or returned a different job.
  */
 async function inactiveFitBatchJob(id) {
- if (!rankedRecovery) return inactiveSavedJob(id);
- const row = await readRankedSavedJob(id);
- return row === null || !activeWorkspaceJob(row);
-}
-
-/**
- * Reads the exact saved job used by a batch in the ranked view.
- * @param {string} id Saved job ID.
- * @returns {Promise<?object>} The saved row, or null if the role is no longer saved.
- * @throws {Error} The read failed or returned a different job.
- */
-async function readRankedSavedJob(id) {
- const {row} = await readWorkspace('/api/jobs/selected', {id});
- if (row !== null && row?.job?.id !== id) throw new Error('The saved-job response did not match the selection.');
- return row;
+ const [job] = await readShortlistContext([id]);
+ return ['archived', 'unavailable', 'missing'].includes(job.status);
 }
 
 /**
@@ -5495,10 +5478,16 @@ async function runFitBatch({resumeRanked = false} = {}) {
  if (!fitBatch || fitBatchRunning) return;
  fitBatchRunning = true;
  let failure = null;
+ let collected = false;
  const resumeMessage = 'Use Resume assessments to continue this saved batch from ranked pages.';
  renderFitBatch();
  try {
-  if (!selectionReconciled && !fitBatch.task) await refreshBatchWorkspace();
+  function skipInactiveJob() {
+   fitBatch.index++;
+   fitBatch.skipped = (fitBatch.skipped || 0) + 1;
+   saveFitBatch();
+   renderFitBatch();
+  }
   while (fitBatch && fitBatch.index < fitBatch.ids.length) {
    if (fitBatch.stop && !fitBatch.task) break;
    const id = fitBatch.ids[fitBatch.index];
@@ -5515,10 +5504,7 @@ async function runFitBatch({resumeRanked = false} = {}) {
      const inactive = await inactiveFitBatchJob(id);
      if (fitBatch.stop) break;
      if (inactive) {
-      fitBatch.index++;
-      fitBatch.skipped = (fitBatch.skipped || 0) + 1;
-      saveFitBatch();
-      renderFitBatch();
+      skipInactiveJob();
       continue;
      }
      if (current.active) {
@@ -5529,7 +5515,14 @@ async function runFitBatch({resumeRanked = false} = {}) {
       failure = resumeMessage;
       return;
      }
-     const started = await api('/api/fit/start', {id});
+     const started = await api('/api/fit/start', {id, batch: true});
+     if (started.status === 'skipped' && started.reason === 'inactive_job') {
+      skipInactiveJob();
+      continue;
+     }
+     if (typeof started.task_id !== 'string' || !started.task_id) {
+      throw new Error('The saved assessment did not return a task ID');
+     }
      fitBatch.task = started.task_id;
     }
     saveFitBatch();
@@ -5540,13 +5533,17 @@ async function runFitBatch({resumeRanked = false} = {}) {
     result = await api('/api/fit/status', {task_id: fitBatch.task, job_id: id});
    } while (result.status === 'running');
    if (result.status !== 'complete' || !result.saved) fitBatch.failed++;
-   else if (rankedRecovery) showAutomaticFit(id, result);
+   else {
+    if (!rankedRecovery && !collected) reviewedOrderChanged();
+    showAutomaticFit(id, result);
+    collected = true;
+   }
    fitBatch.index++;
    fitBatch.task = null;
    saveFitBatch();
    renderFitBatch();
-   await refreshBatchWorkspace();
   }
+  if (collected) await refreshBatchWorkspace().catch(error => notify(`Assessments collected. Could not refresh saved jobs: ${error.message}`));
   const {stop, index, ids, failed, skipped = 0} = fitBatch;
   fitBatch = null;
   saveFitBatch();
