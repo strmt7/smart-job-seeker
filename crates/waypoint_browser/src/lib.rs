@@ -8008,7 +8008,8 @@ fn read_document_references(
             .get("attributes")
             .and_then(Value::as_array)
             .and_then(|attributes| {
-                attributes.chunks_exact(2).rev().find_map(|pair| {
+                let (pairs, _) = attributes.as_chunks::<2>();
+                pairs.iter().rev().find_map(|pair| {
                     pair[0]
                         .as_str()
                         .filter(|name| name.eq_ignore_ascii_case("id"))?;
