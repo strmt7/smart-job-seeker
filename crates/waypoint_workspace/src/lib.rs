@@ -668,6 +668,29 @@ impl Workspace {
             .history_snapshot_page(job, revision, start, limit)
     }
 
+    /// Reads the staged history checkpoint or finished receipt for `job`.
+    ///
+    /// # Errors
+    /// See [`Store::history_rebuild_progress`] for read and consistency failures.
+    pub fn history_rebuild_progress(
+        &self,
+        job: &JobIdentityId,
+    ) -> Result<Option<waypoint_store::archive_rebuild::HistoryRebuildProgress>, StoreError> {
+        self.store.history_rebuild_progress(job)
+    }
+
+    /// Saves one verified `batch` for `job` against the observed checkpoint.
+    ///
+    /// # Errors
+    /// See [`Store::apply_history_rebuild`] for batch and write failures.
+    pub fn apply_history_rebuild(
+        &self,
+        job: &JobIdentityId,
+        batch: &waypoint_store::archive_rebuild::HistoryRebuildBatch,
+    ) -> Result<Option<waypoint_store::archive_rebuild::HistoryRebuildProgress>, StoreError> {
+        self.store.apply_history_rebuild(job, batch)
+    }
+
     /// How the candidate's own material is protected at rest, in words they can
     /// act on. Never overstated: with no backend it says so.
     pub fn sealing_status(&self) -> String {

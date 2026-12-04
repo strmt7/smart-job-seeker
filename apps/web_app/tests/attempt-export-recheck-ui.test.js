@@ -25,20 +25,21 @@ async function checkHistoryNavigation() {
       focus() { document.activeElement = this; },
     };
   }
-  const requests = [];
+  const requests = [], timers = [];
   const render = vm.runInNewContext(`(${source.slice(start, end)})`, {element, document,
     api(path, body) {
-      assert.equal(path, '/api/attempts/list');
+      assert.ok(['/api/attempts/list', '/api/attempts/rebuild-order'].includes(path));
       const promise = Promise.withResolvers();
-      requests.push({...promise, body: {...body}});
+      requests.push({...promise, path, body: {...body}});
       return promise.promise;
     },
+    setTimeout: resolve => timers.push(resolve),
     emptyAttemptNotice: notice,
     appendAttemptHistoryRecord(list, job, record, handoff) { list.append({job, record, handoff}); },
   });
   const panel = render({id: 'role'});
-  const [, status, controls, list] = panel.children;
-  const [previous, next, refresh] = controls.children;
+  const [, status, controls, list, progress] = panel.children;
+  const [previous, next, refresh, rebuild] = controls.children;
   const revision = 'a'.repeat(64);
   const handoff = {attempt_id: 'saved', state: 'reserved'};
   const first = {page: 0, attempts: [{attempt_id: 'saved'}], email_handoffs: [handoff],
@@ -94,6 +95,39 @@ async function checkHistoryNavigation() {
   await pending;
   assert.equal(list['aria-busy'], 'false');
   assert.ok(list.children.some(node => node.textContent?.includes('partly read')));
+
+  panel.open = true;
+  pending = panel.events.toggle();
+  requests.at(-1).resolve({...first, scan_truncated: true});
+  await pending;
+  assert.equal(rebuild.hidden, false);
+  const operation = rebuild.events.click();
+  assert.equal(requests.at(-1).path, '/api/attempts/rebuild-order');
+  assert.deepEqual(requests.at(-1).body, {id: 'role', restart: true});
+  requests.at(-1).resolve({status: 'rebuilding', membership: 'c'.repeat(64), scanned: 50, total: 130});
+  await new Promise(setImmediate);
+  assert.match(progress.textContent, /50 of 130/);
+  pending = next.events.click();
+  assert.equal(requests.at(-1).path, '/api/attempts/list');
+  assert.deepEqual(requests.at(-1).body, {id: 'role', page: 1, history_revision: revision});
+  requests.at(-1).resolve({...first, page: 1, has_more: false});
+  await pending;
+  timers.shift()();
+  await new Promise(setImmediate);
+  assert.deepEqual(requests.at(-1).body, {id: 'role', restart: false});
+  const rebuilt = 'b'.repeat(64);
+  requests.at(-1).resolve({status: 'complete', history_revision: rebuilt});
+  await operation;
+  assert.match(status.textContent, /Page 2/);
+  assert.equal(rebuild.textContent, 'Open rebuilt history');
+  rebuild.focus();
+  pending = rebuild.events.click();
+  assert.deepEqual(requests.at(-1).body, {id: 'role', page: 0, history_revision: rebuilt});
+  requests.at(-1).resolve({...first, history_revision: rebuilt});
+  await pending;
+  assert.match(status.textContent, /Page 1/);
+  assert.equal(rebuild.hidden, true);
+  assert.equal(document.activeElement, refresh);
 }
 (async()=>{
   await checkHistoryNavigation();

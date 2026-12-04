@@ -18,7 +18,9 @@ pub use document_reviews::{document_visual_review, matching_document_reviews};
 use history::collect_attempt_index;
 #[cfg(test)]
 pub use history::list_page;
-pub(crate) use history::{list_page_with_context, HistoryPage, HISTORY_CHANGED};
+pub(crate) use history::{
+    list_page_with_context, prepare_history_rebuild, HistoryPage, HistoryRebuild, HISTORY_CHANGED,
+};
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct GmailReview {

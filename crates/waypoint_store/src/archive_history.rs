@@ -95,29 +95,39 @@ impl Store {
             if current.as_ref() != baseline {
                 return Ok(false);
             }
-            self.conn.execute(
-                "INSERT INTO archive_history_snapshots(job_id,revision,entries,unreadable) VALUES(?1,?2,?3,?4)
-                 ON CONFLICT(job_id) DO UPDATE SET revision=excluded.revision,
-                   entries=excluded.entries, unreadable=excluded.unreadable",
-                params![job.as_str(), snapshot.revision.as_str(), snapshot.entries.len(), snapshot.unreadable],
-            )?;
-            self.conn.execute(
-                "DELETE FROM archive_history_entries WHERE job_id=?1",
-                [job.as_str()],
-            )?;
-            let mut add = self.conn.prepare_cached(
-                "INSERT INTO archive_history_entries(job_id,position,attempt_id,started_at) VALUES(?1,?2,?3,?4)",
-            )?;
-            for (position, entry) in snapshot.entries.iter().enumerate() {
-                add.execute(params![
-                    job.as_str(),
-                    position,
-                    entry.attempt_id,
-                    entry.started_at
-                ])?;
-            }
+            self.replace_history_snapshot(job, snapshot)?;
             Ok(true)
         })
+    }
+
+    /// Replaces the order after the caller validates the baseline and reserves the writer.
+    pub(super) fn replace_history_snapshot(
+        &self,
+        job: &JobIdentityId,
+        snapshot: &HistorySnapshot,
+    ) -> Result<(), StoreError> {
+        self.conn.execute(
+            "INSERT INTO archive_history_snapshots(job_id,revision,entries,unreadable) VALUES(?1,?2,?3,?4)
+             ON CONFLICT(job_id) DO UPDATE SET revision=excluded.revision,
+               entries=excluded.entries, unreadable=excluded.unreadable",
+            params![job.as_str(), snapshot.revision.as_str(), snapshot.entries.len(), snapshot.unreadable],
+        )?;
+        self.conn.execute(
+            "DELETE FROM archive_history_entries WHERE job_id=?1",
+            [job.as_str()],
+        )?;
+        let mut add = self.conn.prepare_cached(
+            "INSERT INTO archive_history_entries(job_id,position,attempt_id,started_at) VALUES(?1,?2,?3,?4)",
+        )?;
+        for (position, entry) in snapshot.entries.iter().enumerate() {
+            add.execute(params![
+                job.as_str(),
+                position,
+                entry.attempt_id,
+                entry.started_at
+            ])?;
+        }
+        Ok(())
     }
 
     /// Reads up to `limit` saved entries from `start` and the scan's coverage.

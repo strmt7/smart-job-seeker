@@ -14,6 +14,7 @@ from qualify_rehearsal import digest, fictional_pdf
 
 ROUTES = {"/api/jobs/add", "/api/attempts/list", "/api/attempts/review-summary",
           "/api/documents/upload", "/api/documents/visual-review-read", "/api/documents/visual-review-candidates"}
+REBUILD_ROUTE = "/api/attempts/rebuild-order"
 PAGE_SIZE = 50
 
 
@@ -62,9 +63,8 @@ def check_document_review(request, job, document, pdf, material):
         raise RuntimeError("Restoring the original PDF did not recover its review")
 
 
-def check_pages(request, job, expected, timings, *, after_first=None, unreadable=0):
+def check_pages(request, job, expected, timings, *, after_first=None, unreadable=0, revision=None):
     """Verify every page for this job and return its pinned order revision."""
-    revision = None
     for start in range(0, len(expected), PAGE_SIZE):
         page = start // PAGE_SIZE
         before = time.monotonic()
@@ -78,14 +78,14 @@ def check_pages(request, job, expected, timings, *, after_first=None, unreadable
                 or result["has_more"] != (start + PAGE_SIZE < len(expected))
                 or actual != expected[start:start + PAGE_SIZE]):
             raise RuntimeError(f"History page {page + 1} disagrees with the saved archive order or coverage")
-        if page == 0:
+        if revision is None:
             revision = result.get("history_revision")
             if not isinstance(revision, str) or not re.fullmatch(r"[a-f0-9]{64}", revision):
                 raise RuntimeError("The archive scan did not supply a page order")
-            if after_first is not None:
-                after_first()
         elif result.get("history_revision") != revision:
             raise RuntimeError("The saved page order changed during navigation")
+        if page == 0 and after_first is not None:
+            after_first()
     return revision
 
 
@@ -183,16 +183,87 @@ def qualify(executable, folder, receipt, *, long_role=False):
                    degraded_pages=degraded_pages, degraded_order_reopened=True, repaired_order_published=True)
 
 
+def qualify_resumable(executable, folder, receipt):
+    """Verify that a changed large archive can resume and publish every saved attempt."""
+    folder.mkdir()
+    workspace = folder / "workspace"
+    archive = workspace / "application-records"
+    env = private_environment(folder, workspace)
+    routes = ROUTES | {REBUILD_ROUTE}
+    exits = receipt["teardown"]
+    with headless_workspace(executable, folder, env, "rebuild-seed", exits, routes) as request:
+        job = request("/api/jobs/add", {"title": "Fictional long history", "employer": "Archive Fixture",
+                                        "url": "https://example.invalid/rebuild"})["id"]
+        archive.mkdir(exist_ok=True)
+        records = [write_record(archive, job, number, 1730000000 + number // 3) for number in range(70)]
+        older_order = check_pages(request, job, sorted(records, reverse=True), [])
+    records.extend(write_record(archive, job, number, 1730000000 + number // 3, event=number == 16500)
+                   for number in range(70, 16501))
+    body = {"id": job}
+    pinned = {"id": job, "history_revision": older_order}
+    with headless_workspace(executable, folder, env, "rebuild-start", exits, routes) as request:
+        first = request(REBUILD_ROUTE, {**body, "restart": True})
+        if first["status"] != "rebuilding" or not 0 < first["scanned"] < len(records):
+            raise RuntimeError("The first bounded rebuild batch did not record progress")
+        cached = request("/api/attempts/list", pinned)
+        if cached["history_revision"] != older_order or cached["attempts"][0]["attempt_id"] != records[69][1]:
+            raise RuntimeError("The previous order was replaced by the incomplete rebuild")
+        if request("/api/attempts/list", body)["history_revision"] != older_order:
+            raise RuntimeError("Reopening the list failed to recover the previous order")
+    with headless_workspace(executable, folder, env, "rebuild-resume", exits, routes) as request:
+        resumed = request(REBUILD_ROUTE, body)
+        if (resumed["status"] != "rebuilding" or resumed["membership"] != first["membership"]
+                or resumed["scanned"] <= first["scanned"]):
+            raise RuntimeError("The app did not use the committed rebuild checkpoint on reopen")
+        removed = records.pop(8)
+        prefix = hashlib.sha256(job.encode()).hexdigest()[:16]
+        deleted = archive / f"{prefix}-{removed[1]}"
+        (deleted / "attempt.json").unlink()
+        deleted.rmdir()
+        records.append(write_record(archive, job, 16501, 1730010000))
+        changed = request(REBUILD_ROUTE, body)
+        if changed["status"] != "rebuilding" or changed["membership"] == resumed["membership"]:
+            raise RuntimeError("A replaced directory entry did not change the derived membership")
+        current = changed
+        while current["status"] == "rebuilding":
+            next_batch = request(REBUILD_ROUTE, body)
+            if next_batch["status"] == "rebuilding" and (
+                next_batch["membership"] != changed["membership"] or next_batch["scanned"] <= current["scanned"]
+            ):
+                raise RuntimeError("Stable archive membership did not make forward progress")
+            current = next_batch
+        if current["status"] != "complete" or current["history_revision"] == older_order:
+            raise RuntimeError("The completed stage did not publish its new revision")
+        after = current["history_revision"]
+        if request(REBUILD_ROUTE, body) != current:
+            raise RuntimeError("The completed order receipt could not be collected again")
+        stale = request("/api/attempts/list", pinned, expected_status=400)
+        if "Refresh application history" not in stale.get("error", ""):
+            raise RuntimeError("The older order was accepted after publication")
+        review = request("/api/attempts/review-summary", {**body, "attempt_id": f"{16500:032x}"})
+        if [entry["kind"] for entry in review["activity"]] != ["fill_incomplete"]:
+            raise RuntimeError("The exact original attempt was lost during the rebuild")
+    with headless_workspace(executable, folder, env, "rebuild-final", exits, routes) as request:
+        timings = []
+        check_pages(request, job, sorted(records, reverse=True), timings, revision=after)
+    receipt["resumable_history"] = {"records": len(records), "pages": len(timings),
+                                    "first_batch": first["scanned"], "resumed_at": resumed["scanned"],
+                                    "changed_membership_rebuilt": True, "exact_attempt_reopened": True}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", type=Path, required=True)
     parser.add_argument("--long-role", action="store_true", help="Give one job 2,451 records and reopen its final page")
+    parser.add_argument("--resumable", action="store_true", help="Also rebuild and verify a role beyond the original scan limit")
     args = parser.parse_args()
     executable = args.executable.resolve(strict=True)
     receipt = {"qualified": False, "executable_sha256": digest(executable), "teardown": {}}
     with tempfile.TemporaryDirectory(prefix="waypoint-history-") as temporary:
         try:
             qualify(executable, Path(temporary), receipt, long_role=args.long_role)
+            if args.resumable:
+                qualify_resumable(executable, Path(temporary) / "resumable", receipt)
             receipt["qualified"] = True
         except (RuntimeError, ValueError, OSError, KeyError) as error:
             receipt["error"] = str(error)

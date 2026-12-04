@@ -7,9 +7,16 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
 use waypoint_domain::{JobIdentityId, Sha256Digest};
 use waypoint_store::archive_history::{ArchivedAttempt, HistorySnapshot};
+use waypoint_store::archive_rebuild::{
+    HistoryRebuildBatch, HistoryRebuildRow, MAX_REBUILD_BATCH, MAX_REBUILD_ENTRIES,
+};
 use waypoint_workspace::Workspace;
 
 const PAGE_SIZE: usize = 50;
@@ -32,6 +39,14 @@ pub(crate) struct HistoryPage {
     pub snapshot: Option<HistoryPublication>,
 }
 
+#[derive(Deserialize, Serialize)]
+pub(crate) enum HistoryRebuild {
+    Refresh,
+    Retry,
+    Complete(Sha256Digest),
+    Batch(HistoryRebuildBatch),
+}
+
 #[cfg(test)]
 pub fn list_page(ws: &Workspace, job: &JobIdentityId, page: usize) -> Result<Value, String> {
     list_page_with_context(ws, job, page, &HistoryContext::load(ws, job), None).map(|p| p.value)
@@ -39,44 +54,56 @@ pub fn list_page(ws: &Workspace, job: &JobIdentityId, page: usize) -> Result<Val
 
 #[derive(Default)]
 pub(super) struct AttemptIndex {
-    pub(super) entries: Vec<(i64, String, PathBuf)>,
+    pub(super) entries: Vec<AttemptIndexEntry>,
     pub(super) unreadable: usize,
     pub(super) truncated: bool,
 }
 
-pub(super) fn collect_attempt_index(
-    ws: &Workspace,
-    id: &JobIdentityId,
-    required_artifact: Option<&str>,
-) -> Result<AttemptIndex, String> {
-    let root = archive_root(ws)?.join("application-records");
+type AttemptIndexEntry = (i64, String, PathBuf);
+
+struct ArchiveCandidate {
+    entry: fs::DirEntry,
+    attempt_id: String,
+}
+
+#[derive(Default)]
+struct ArchiveCandidates {
+    matching: Vec<ArchiveCandidate>,
+    unreadable: usize,
+    truncated: bool,
+}
+
+/// Enumerates directory names for one `job`. Returns whether `limit` or the
+/// name-scan deadline prevented complete enumeration. A missing archive is empty.
+fn archive_candidates(
+    root: &Path,
+    job: &JobIdentityId,
+    limit: usize,
+) -> Result<ArchiveCandidates, String> {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(AttemptIndex::default())
+            return Ok(ArchiveCandidates::default())
         }
         Err(error) => return Err(error.to_string()),
     };
-    let hash = Sha256Digest::of(id.as_str());
+    let hash = Sha256Digest::of(job.as_str());
     let prefix = format!("{}-", &hash.as_str()[..16]);
     // Reserve the expensive metadata reads for this job. Directory order is
     // unspecified and a busy unrelated job can otherwise hide every result.
     // The Windows archive worker also needs time to verify the selected page
     // and serialize it within its five-second lifetime.
-    const NAME_SCAN_BUDGET: std::time::Duration = std::time::Duration::from_secs(1);
-    let deadline = std::time::Instant::now() + NAME_SCAN_BUDGET;
-    let mut matching = Vec::new();
-    let mut unreadable = 0;
-    let mut truncated = false;
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let mut candidates = ArchiveCandidates::default();
     for (position, entry) in entries.enumerate() {
         if position >= LEGACY_SCAN_COUNT && std::time::Instant::now() >= deadline {
-            truncated = true;
+            candidates.truncated = true;
             break;
         }
         let entry = match entry {
             Ok(entry) => entry,
             Err(_) => {
-                unreadable += 1;
+                candidates.unreadable += 1;
                 continue;
             }
         };
@@ -87,66 +114,150 @@ pub(super) fn collect_attempt_index(
         else {
             continue;
         };
-        if matching.len() == MAX_ORDER_ENTRIES {
-            truncated = true;
+        if candidates.matching.len() == limit {
+            candidates.truncated = true;
             break;
         }
-        matching.push((entry, attempt_id.to_owned()));
+        candidates.matching.push(ArchiveCandidate {
+            entry,
+            attempt_id: attempt_id.to_owned(),
+        });
     }
+    Ok(candidates)
+}
+
+/// Discovers the exact member IDs and returns one bounded batch for `job`.
+/// `restart` can replace a completed receipt. An in-progress scan resumes at
+/// its last committed ID as long as membership and the prior order match.
+pub(crate) fn prepare_history_rebuild(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    restart: bool,
+) -> Result<HistoryRebuild, String> {
+    let root = archive_root(ws)?.join("application-records");
+    let (candidates, membership) = rebuild_membership(&root, job)?;
+    let total = candidates.matching.len();
+    if total == 0 {
+        return Ok(HistoryRebuild::Refresh);
+    }
+    let (baseline, observed) = ws
+        .read_snapshot(|ws| {
+            Ok::<_, waypoint_store::StoreError>((
+                ws.history_snapshot_revision(job)?,
+                ws.history_rebuild_progress(job)?,
+            ))
+        })
+        .map_err(|error| error.to_string())?;
+    if let Some(revision) = observed
+        .as_ref()
+        .filter(|progress| !restart && progress.membership == membership)
+        .and_then(|progress| progress.revision.as_ref())
+        .filter(|revision| Some(*revision) == baseline.as_ref())
+    {
+        return Ok(HistoryRebuild::Complete(revision.clone()));
+    }
+    let continuing = observed
+        .as_ref()
+        .filter(|progress| progress.can_continue(&membership, baseline.as_ref()));
+    let start = continuing.map_or(0, |progress| {
+        candidates
+            .matching
+            .partition_point(|candidate| candidate.attempt_id <= progress.last_id)
+    });
+    if start >= total || continuing.is_some_and(|progress| progress.scanned != start) {
+        return Err(HISTORY_CHANGED.into());
+    }
+    let mut remaining_bytes = 8 * 1024 * 1024;
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let mut rows = Vec::new();
+    for candidate in candidates
+        .matching
+        .into_iter()
+        .skip(start)
+        .take(MAX_REBUILD_BATCH)
+    {
+        if !rows.is_empty()
+            && (remaining_bytes < ATTEMPT_METADATA_BYTES || Instant::now() >= deadline)
+        {
+            break;
+        }
+        let attempt_id = candidate.attempt_id.clone();
+        let started_at = candidate
+            .read(job, None, &mut remaining_bytes)
+            .ok()
+            .flatten()
+            .map(|(time, _, _)| time);
+        rows.push(HistoryRebuildRow {
+            attempt_id,
+            started_at,
+        });
+    }
+    if start + rows.len() == total && rebuild_membership(&root, job)?.1 != membership {
+        return Ok(HistoryRebuild::Retry);
+    }
+    Ok(HistoryRebuild::Batch(HistoryRebuildBatch {
+        membership,
+        baseline,
+        observed,
+        total,
+        unreadable_names: candidates.unreadable,
+        rows,
+    }))
+}
+
+fn rebuild_membership(
+    root: &Path,
+    job: &JobIdentityId,
+) -> Result<(ArchiveCandidates, Sha256Digest), String> {
+    let mut candidates = archive_candidates(root, job, MAX_REBUILD_ENTRIES)?;
+    if candidates.truncated {
+        return Err("The application history folder exceeds the rebuild scan budget".into());
+    }
+    candidates
+        .matching
+        .sort_unstable_by(|a, b| a.attempt_id.cmp(&b.attempt_id));
+    let ids: Vec<_> = candidates
+        .matching
+        .iter()
+        .map(|candidate| &candidate.attempt_id)
+        .collect();
+    let membership = Sha256Digest::of(&json!((candidates.unreadable, ids)).to_string());
+    Ok((candidates, membership))
+}
+
+/// Reads and orders this workspace's attempts for `job`. If supplied,
+/// `required_artifact` limits candidates to attempts with that saved file.
+///
+/// # Errors
+/// Returns an error if the archive root is unavailable or cannot be enumerated.
+pub(super) fn collect_attempt_index(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    required_artifact: Option<&str>,
+) -> Result<AttemptIndex, String> {
+    let root = archive_root(ws)?.join("application-records");
+    let ArchiveCandidates {
+        matching,
+        mut unreadable,
+        mut truncated,
+    } = archive_candidates(&root, job, MAX_ORDER_ENTRIES)?;
     let mut indices = Vec::with_capacity(matching.len());
     // Keep the previous maximum metadata I/O. Additional small records fit
     // when the read remains within the worker's time and response budgets.
     let mut remaining_bytes = LEGACY_SCAN_COUNT * ATTEMPT_METADATA_BYTES;
-    let metadata_deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    for (position, (entry, attempt_id)) in matching.into_iter().enumerate() {
+    let metadata_deadline = Instant::now() + Duration::from_secs(2);
+    for (position, candidate) in matching.into_iter().enumerate() {
         if position >= LEGACY_SCAN_COUNT
-            && (remaining_bytes < ATTEMPT_METADATA_BYTES
-                || std::time::Instant::now() >= metadata_deadline)
+            && (remaining_bytes < ATTEMPT_METADATA_BYTES || Instant::now() >= metadata_deadline)
         {
             truncated = true;
             break;
         }
-        if !valid_attempt_id(&attempt_id)
-            || !entry
-                .file_type()
-                .is_ok_and(|kind| kind.is_dir() && !kind.is_symlink())
-        {
-            unreadable += 1;
-            continue;
+        match candidate.read(job, required_artifact, &mut remaining_bytes) {
+            Ok(Some(attempt)) => indices.push(attempt),
+            Ok(None) => {}
+            Err(()) => unreadable += 1,
         }
-        let dir = entry.path();
-        if let Some(filename) = required_artifact {
-            match fs::symlink_metadata(dir.join(filename)) {
-                Ok(_) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(_) => {
-                    unreadable += 1;
-                    continue;
-                }
-            }
-        }
-        let Ok(bytes) = attempt_metadata_bytes(&dir) else {
-            remaining_bytes = remaining_bytes.saturating_sub(ATTEMPT_METADATA_BYTES);
-            unreadable += 1;
-            continue;
-        };
-        remaining_bytes -= bytes.len();
-        let Ok(value) = parse_attempt_metadata(&bytes) else {
-            unreadable += 1;
-            continue;
-        };
-        if value["job_id"].as_str() != Some(id.as_str())
-            || value["attempt_id"].as_str() != Some(attempt_id.as_str())
-            || !value["status"].is_string()
-        {
-            unreadable += 1;
-            continue;
-        }
-        let Some(started) = value["started_at"].as_i64() else {
-            unreadable += 1;
-            continue;
-        };
-        indices.push((started, attempt_id, dir));
     }
     indices.sort_unstable_by(|(a_time, a_id, _), (b_time, b_id, _)| {
         b_time.cmp(a_time).then_with(|| b_id.cmp(a_id))
@@ -156,6 +267,49 @@ pub(super) fn collect_attempt_index(
         unreadable,
         truncated,
     })
+}
+
+impl ArchiveCandidate {
+    /// Returns the start time, ID and folder for this candidate. Accounts for
+    /// bounded metadata bytes and skips only a missing `required_artifact`.
+    /// An error marks this candidate unreadable.
+    fn read(
+        self,
+        job: &JobIdentityId,
+        required_artifact: Option<&str>,
+        remaining_bytes: &mut usize,
+    ) -> Result<Option<AttemptIndexEntry>, ()> {
+        let Self { entry, attempt_id } = self;
+        if !valid_attempt_id(&attempt_id)
+            || !entry
+                .file_type()
+                .is_ok_and(|kind| kind.is_dir() && !kind.is_symlink())
+        {
+            return Err(());
+        }
+        let dir = entry.path();
+        if let Some(filename) = required_artifact {
+            match fs::symlink_metadata(dir.join(filename)) {
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(_) => return Err(()),
+            }
+        }
+        let Ok(bytes) = attempt_metadata_bytes(&dir) else {
+            *remaining_bytes = remaining_bytes.saturating_sub(ATTEMPT_METADATA_BYTES);
+            return Err(());
+        };
+        *remaining_bytes -= bytes.len();
+        let value = parse_attempt_metadata(&bytes).map_err(|_| ())?;
+        if value["job_id"].as_str() != Some(job.as_str())
+            || value["attempt_id"].as_str() != Some(attempt_id.as_str())
+            || !value["status"].is_string()
+        {
+            return Err(());
+        }
+        let started_at = value["started_at"].as_i64().ok_or(())?;
+        Ok(Some((started_at, attempt_id, dir)))
+    }
 }
 
 struct PageRows {
@@ -175,7 +329,7 @@ impl PageRows {
         page: usize,
         expected: Option<&Sha256Digest>,
     ) -> Result<Self, String> {
-        if page >= MAX_ORDER_ENTRIES.div_ceil(PAGE_SIZE) {
+        if page >= MAX_REBUILD_ENTRIES.div_ceil(PAGE_SIZE) {
             return Err("Application history page exceeds the scan limit".into());
         }
         let start = page * PAGE_SIZE;
@@ -198,11 +352,29 @@ impl PageRows {
                 _ => {}
             }
         }
+        if page >= MAX_ORDER_ENTRIES.div_ceil(PAGE_SIZE) {
+            return Err("Application history page exceeds the scan limit".into());
+        }
 
         // A fresh read always discovers the files. A missed or superseded cache
         // is usable for a pinned request only if the independent scan agrees.
         let baseline = ws.history_snapshot_revision(job);
         let index = collect_attempt_index(ws, job, None)?;
+        if index.truncated && expected.is_none() {
+            if let Ok(Some(revision)) = &baseline {
+                if let Ok(Some(slice)) = ws.history_snapshot_page(job, revision, start, PAGE_SIZE) {
+                    return Ok(Self {
+                        entries: slice.entries,
+                        total: slice.total,
+                        unreadable: slice.unreadable,
+                        scan_truncated: true,
+                        revision: Some(revision.clone()),
+                        snapshot: None,
+                        cache_unavailable: false,
+                    });
+                }
+            }
+        }
         let order: Vec<_> = index
             .entries
             .into_iter()

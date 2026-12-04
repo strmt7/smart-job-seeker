@@ -2638,6 +2638,9 @@ fn serve_request(
             attempt_history::ReadResult::Listing { listing, revision } => {
                 attempt_history::finish_listing(ws, &request.job, listing, revision)?
             }
+            attempt_history::ReadResult::Rebuild(read) => {
+                attempt_history::finish_history_rebuild(ws, &request.job, *read)?
+            }
             attempt_history::ReadResult::Attempt {
                 value,
                 profile_revision,

@@ -589,9 +589,11 @@ const MIGRATIONS: &[&str] = &[
     // v71 — expose archive coverage with the revision of the readable order.
     "ALTER TABLE archive_history_snapshots ADD COLUMN unreadable INTEGER NOT NULL DEFAULT 0 CHECK(unreadable >= 0);
      UPDATE meta SET value='71' WHERE key='schema_version';",
+    include_str!("archive_rebuild.sql"),
 ];
 
 pub mod archive_history;
+pub mod archive_rebuild;
 mod board_discovery;
 pub mod document_roles;
 pub mod documents;

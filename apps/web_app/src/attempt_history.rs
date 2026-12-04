@@ -1,5 +1,5 @@
 //! Local archive requests and their evidence projections.
-use crate::attempt_record::{self, HistoryContext, HistoryPage};
+use crate::attempt_record::{self, HistoryContext, HistoryPage, HistoryRebuild};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -8,6 +8,7 @@ use waypoint_workspace::Workspace;
 
 pub(crate) enum Route {
     Listing,
+    Rebuild,
     Review,
     Answers,
     Screenshots,
@@ -24,6 +25,7 @@ impl Route {
     pub(crate) fn select(path: &str) -> Option<Self> {
         Some(match path {
             "/api/attempts/list" => Self::Listing,
+            "/api/attempts/rebuild-order" => Self::Rebuild,
             "/api/attempts/review-summary" => Self::Review,
             "/api/attempts/answers" => Self::Answers,
             "/api/attempts/screenshots" => Self::Screenshots,
@@ -50,6 +52,9 @@ enum Read {
     Listing {
         page: usize,
         order: Option<Sha256Digest>,
+    },
+    Rebuild {
+        restart: bool,
     },
     Attempt {
         id: String,
@@ -89,6 +94,7 @@ pub(crate) enum ReadResult {
         listing: HistoryPage,
         revision: Sha256Digest,
     },
+    Rebuild(Box<HistoryRebuild>),
     Attempt {
         value: Value,
         profile_revision: Option<Sha256Digest>,
@@ -136,6 +142,13 @@ impl ReadRequest {
                     })
                     .transpose()?;
                 Read::Listing { page, order }
+            }
+            Route::Rebuild => {
+                let restart = match body.get("restart") {
+                    None => false,
+                    Some(value) => value.as_bool().ok_or("Invalid history rebuild request")?,
+                };
+                Read::Rebuild { restart }
             }
             Route::GmailReview => Read::SavedReview(SavedReview::Gmail {
                 attempt: text(body, "attempt_id", "missing attempt id")?,
@@ -214,6 +227,10 @@ impl ReadRequest {
                 Ok(ReadResult::Listing { listing, revision })
             }
             Read::SavedReview(review) => review.read(ws, &self.job),
+            Read::Rebuild { restart } => {
+                let next = attempt_record::prepare_history_rebuild(ws, &self.job, *restart)?;
+                Ok(ReadResult::Rebuild(Box::new(next)))
+            }
             Read::Attempt { .. } => unreachable!("attempt reads have dedicated readers"),
         }
     }
@@ -226,7 +243,7 @@ impl ReadRequest {
     ) -> Result<ReadResult, String> {
         let job = &self.job;
         match &self.read {
-            Read::Listing { .. } | Read::SavedReview(_) => read_workspace(),
+            Read::Listing { .. } | Read::Rebuild { .. } | Read::SavedReview(_) => read_workspace(),
             Read::Attempt { id, part } => {
                 let (value, profile_revision) = match part {
                     Part::Answers(after) => {
@@ -393,6 +410,41 @@ pub(crate) fn finish_listing(
         .collect::<Vec<_>>());
     value["email_handoffs_truncated"] = json!(truncated);
     Ok(value)
+}
+
+/// Applies the prepared archive batch or rechecks its terminal receipt for `job`.
+pub(crate) fn finish_history_rebuild(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    read: HistoryRebuild,
+) -> Result<Value, String> {
+    match read {
+        HistoryRebuild::Refresh => Ok(json!({"status":"refresh"})),
+        HistoryRebuild::Retry => Ok(json!({"status":"retry"})),
+        HistoryRebuild::Complete(revision) => {
+            let current = ws
+                .history_snapshot_revision(job)
+                .map_err(|error| error.to_string())?;
+            if current == Some(revision.clone()) {
+                Ok(json!({"status":"complete","history_revision":revision}))
+            } else {
+                Ok(json!({"status":"retry"}))
+            }
+        }
+        HistoryRebuild::Batch(batch) => match ws
+            .apply_history_rebuild(job, &batch)
+            .map_err(|error| error.to_string())?
+        {
+            Some(progress) => match progress.revision {
+                Some(revision) => Ok(json!({"status":"complete","history_revision":revision})),
+                None => Ok(
+                    json!({"status":"rebuilding","scanned":progress.scanned,"total":batch.total,
+                        "membership":progress.membership}),
+                ),
+            },
+            None => Ok(json!({"status":"retry"})),
+        },
+    }
 }
 
 fn cursor(body: &Value, error: &'static str) -> Result<u32, String> {

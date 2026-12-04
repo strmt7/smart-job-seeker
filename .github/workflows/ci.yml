@@ -24,7 +24,7 @@ on:
         type: boolean
         default: false
       archive_history:
-        description: Reopen 4,051 fictional records, including 2,451 attempts for one role
+        description: Reopen 4,051 fictional records and resume a 16,501-attempt order across restart
         type: boolean
         default: false
       large_ranked_workspace:
@@ -255,8 +255,8 @@ jobs:
           }
       - name: Verify large saved application histories
         if: inputs.archive_history
-        timeout-minutes: 3
-        run: python -B tools/qualify_attempt_history.py --executable target/release/waypoint_web.exe --long-role
+        timeout-minutes: 6
+        run: python -B tools/qualify_attempt_history.py --executable target/release/waypoint_web.exe --long-role --resumable
       - name: Verify durable ranked pages through the encrypted workspace worker
         if: inputs.large_ranked_workspace
         timeout-minutes: 6

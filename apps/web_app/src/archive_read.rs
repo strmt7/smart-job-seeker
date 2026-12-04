@@ -39,6 +39,7 @@ enum Finished {
         listing: crate::attempt_record::HistoryPage,
         revision: Sha256Digest,
     },
+    Rebuild(Box<crate::attempt_record::HistoryRebuild>),
     Response {
         response: Response,
         profile_revision: Option<Sha256Digest>,
@@ -336,6 +337,7 @@ fn finish_read(ws: &Workspace, request: &ReadRequest, finished: Finished) -> Res
         Finished::Listing { listing, revision } => {
             attempt_history::finish_listing(ws, &request.job, listing, revision)
         }
+        Finished::Rebuild(read) => attempt_history::finish_history_rebuild(ws, &request.job, *read),
         Finished::SavedReview { value, revision } => {
             attempt_history::finish_saved_review(ws, &request.job, value, revision)
         }
@@ -430,6 +432,7 @@ fn decode(bytes: &[u8]) -> Result<Finished, String> {
         Ok(Receipt::Read(ReadResult::Listing { listing, revision })) => {
             Finished::Listing { listing, revision }
         }
+        Ok(Receipt::Read(ReadResult::Rebuild(read))) => Finished::Rebuild(read),
         Ok(Receipt::Read(ReadResult::Attempt {
             value,
             profile_revision,

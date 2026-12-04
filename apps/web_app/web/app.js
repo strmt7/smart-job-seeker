@@ -2032,15 +2032,24 @@ function attemptHistory(job, label = 'Application records') {
   const previous = element('button', 'Newer records');
   const next = element('button', 'Older records');
   const refresh = element('button', 'Refresh history');
-  for (const button of [previous, next, refresh]) button.type = 'button';
+  const rebuild = element('button', 'Rebuild saved order');
+  rebuild.hidden = true;
+  const progress = element('p', '', 'footnote');
+  progress.setAttribute('role', 'status');
+  progress.hidden = true;
+  for (const button of [previous, next, refresh, rebuild]) button.type = 'button';
   previous.disabled = next.disabled = true;
-  controls.append(previous, next, refresh);
-  panel.append(element('summary', label), status, controls, list);
+  controls.append(previous, next, refresh, rebuild);
+  panel.append(element('summary', label), status, controls, list, progress);
 
   let page = 0;
   let revision = null;
   let sequence = 0;
   let loading = false;
+  let rebuildSequence = 0;
+  let rebuilding = false;
+  let completedOrder = null;
+  const validRevision = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
   async function load(target, order, trigger) {
     const request = ++sequence;
     loading = true;
@@ -2052,7 +2061,7 @@ function attemptHistory(job, label = 'Application records') {
       const data = await api('/api/attempts/list', body);
       if (request !== sequence || !panel.isConnected || !panel.open) return;
       if (data.page !== target || !Array.isArray(data.attempts) || typeof data.has_more !== 'boolean'
-          || (data.history_revision != null && !/^[0-9a-f]{64}$/.test(data.history_revision))
+          || (data.history_revision != null && !validRevision(data.history_revision))
           || (order && order !== data.history_revision)) {
         throw new Error('The saved application history returned an invalid page.');
       }
@@ -2081,6 +2090,9 @@ function attemptHistory(job, label = 'Application records') {
       if ((data.has_more || page > 0) && !revision) {
         list.append(element('p', 'This archive was only partly read. The page order may change.', 'footnote'));
       }
+      const hideRebuild = !rebuilding && !completedOrder && data.scan_truncated !== true;
+      if (hideRebuild && document.activeElement === rebuild) refresh.focus();
+      rebuild.hidden = hideRebuild;
       if (restoreFocus && trigger.disabled) [previous, next, refresh].find(button => !button.disabled).focus();
     } catch (error) {
       if (request !== sequence || !panel.isConnected || !panel.open) return;
@@ -2096,13 +2108,84 @@ function attemptHistory(job, label = 'Application records') {
       }
     }
   }
+  async function rebuildOrder() {
+    if (rebuilding) return;
+    if (completedOrder) {
+      const order = completedOrder;
+      completedOrder = null;
+      rebuild.textContent = 'Rebuild saved order';
+      return load(0, order, rebuild);
+    }
+    const request = ++rebuildSequence;
+    const originalPageRequest = sequence;
+    const owns = () => request === rebuildSequence && panel.isConnected && panel.open;
+    progress.hidden = false;
+    progress.textContent = 'Checking saved archive records…';
+    rebuilding = true;
+    rebuild.setAttribute('aria-disabled', 'true');
+    let restart = true;
+    let retries = 0;
+    let membership = null;
+    let scanned = 0;
+    try {
+      while (owns()) {
+        const result = await api('/api/attempts/rebuild-order', {id: job.id, restart});
+        if (!owns()) return;
+        restart = false;
+        if (result.status === 'complete' || result.status === 'refresh') {
+          if (result.status === 'complete' && !validRevision(result.history_revision)) {
+            throw new Error('The saved application history returned an invalid order.');
+          }
+          progress.textContent = 'Archive check finished.';
+          if (sequence === originalPageRequest || result.status === 'refresh') {
+            rebuilding = false;
+            return load(0, result.history_revision ?? null, rebuild);
+          }
+          completedOrder = result.history_revision;
+          rebuild.textContent = 'Open rebuilt history';
+          rebuild.hidden = false;
+          return;
+        }
+        if (result.status === 'retry') {
+          if (++retries === 4) throw new Error('Archive changed during indexing. Resume the saved rebuild.');
+        } else {
+          if (result.status !== 'rebuilding' || !validRevision(result.membership)
+              || !Number.isSafeInteger(result.scanned) || !Number.isSafeInteger(result.total)
+              || result.scanned < 1 || result.scanned >= result.total
+              || (membership === result.membership && scanned >= result.scanned)) {
+            throw new Error('The saved application history returned invalid progress.');
+          }
+          membership = result.membership;
+          scanned = result.scanned;
+          retries = 0;
+          progress.textContent = `Checked ${scanned} of ${result.total} archive records.`;
+        }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+    } catch (error) {
+      if (owns()) progress.textContent = error.message;
+    } finally {
+      if (owns()) {
+        rebuilding = false;
+        rebuild.setAttribute('aria-disabled', 'false');
+      }
+    }
+  }
   previous.addEventListener('click', () => { if (!loading) return load(page - 1, revision, previous); });
   next.addEventListener('click', () => { if (!loading) return load(page + 1, revision, next); });
   refresh.addEventListener('click', () => load(0, null, refresh));
+  rebuild.addEventListener('click', rebuildOrder);
   panel.addEventListener('toggle', () => {
     if (panel.open) return load(0, null);
     sequence++;
     loading = false;
+    rebuildSequence++;
+    rebuilding = false;
+    completedOrder = null;
+    progress.hidden = true;
+    rebuild.hidden = true;
+    rebuild.textContent = 'Rebuild saved order';
+    rebuild.setAttribute('aria-disabled', 'false');
     list.setAttribute('aria-busy', 'false');
   });
   return panel;
