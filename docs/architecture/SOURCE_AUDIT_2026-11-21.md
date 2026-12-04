@@ -1654,6 +1654,15 @@ The status region persists through refreshes and the empty-state label
 appears only when the library has no readable or unreadable entries.
 [Store projection](../../crates/waypoint_store/src/documents.rs) · [Dashboard and scoped read](../../apps/web_app/src/workspace_read.rs) · [Compiled failure and recovery](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-readable-files-in-a-partial-document-library)
 
+At `7de7b105`, the selected-document reader checks one ID and validates
+the saved filename before loading bytes for format-restricted operations.
+The form attachment handler uses the returned name for its managed copy
+and archived receipt. The template planning handler uses the same returned
+name and bytes for its saved digest. The compiled Linux check exercised
+the five advisory admission routes before the platform stop. The selected
+template test also checked the exact bytes and digest with an unrelated
+unreadable row. [Shared source reader](../../apps/web_app/src/document_read_routes.rs) · [Dispatch and attachment receipt](../../apps/web_app/src/main.rs) · [Large library evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-selected-files-in-job-specific-document-tools)
+
 At `502da8b0`, both template selectors share the library-ordered PDF and
 DOCX projection. They keep the current selection, including an unavailable
 ID, as the same option identities and filenames survive a refresh. Changed

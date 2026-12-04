@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `f39e9939`. The
+`acc24cee`. The CPU application checkpoint extends through `7de7b105`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f39e99395c353c4b49718f2e5ec766715440a08a) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/7de7b1054aaa2444345437bb3c36b31a11a25313) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `f39e9939` covers 282,534 physical lines across
-925 first-party source, test and configuration files. It maps 13,047
+The December source map for `7de7b105` covers 282,546 physical lines across
+925 first-party source, test and configuration files. It maps 13,048
 function and callback spans. The route inventory includes 244 server
 addresses and 305 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -32,7 +32,7 @@ arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
-The latest CPU checkpoint passed 1,570 Rust workspace tests and all 358
+The latest CPU checkpoint passed 1,571 Rust workspace tests and all 358
 compiled layout and zoom checks. The app exited cleanly and all three
 keyboard dividers passed. The JavaScript suite passed 226 cases and the
 Python tools passed 175. The current local Chromium suite passed 143 cases
@@ -41,7 +41,7 @@ the Python runner skipped 19. Separate local app fixtures passed the wizard
 rescan and phone-country recovery. All 408 tracked Markdown files rendered,
 and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
-project documents and 1,854 internal links. The historical review now points
+project documents and 1,861 internal links. The historical review now points
 to the verified heading in the instruction revision it describes.
 
 All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
@@ -66,9 +66,11 @@ Held-out model scoring remains open.
 [Exact Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979) · [Build and recovery](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979/job/144629810155) · [Browser cases](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979/job/144629809648)
 [Completed installed document checks](https://github.com/strmt7/smart-job-seeker/actions/runs/47236760457/job/144717811917) · [Completed installed edit qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47241155180/job/144732764225)
 
-The installed conversion-source check and the large history qualification
-are queued for `ca3e5961`, which includes application checkpoint
-`a11469e1`. [Current Windows qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47248873082)
+All five Windows jobs passed for `ca3e5961`, which includes application
+checkpoint `a11469e1`. The installed package verified the pending conversion
+source ID and reopened the same converted PDF after restore. Its optimized
+binary also verified 4,051 attempts across 82 history pages. The compiled
+Linux checks below cover later source changes. [Windows package and history qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47248873082/job/144759105242)
 
 One Windows browser run stopped on a private-profile sharing violation
 after 143 cases passed. At `025dbd73`, shutdown retries only Windows
@@ -490,6 +492,15 @@ packet and the number of incorrect ready states are meaningful comparisons.
     refresh-order regression and focused store tests passed their respective
     cases.
     [Partial library evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-readable-files-in-a-partial-document-library)
+11. Carry the same partial-library fixture through selected-file tools. The
+    compiled Linux app admitted all five advisory requests with the same
+    platform response after an unrelated filename became unreadable. On
+    the final installed candidate, check the form attachment separately.
+    Select a healthy PDF, stage it on the fictional form and reopen the
+    attempt. Verify that the selected file ID, captured name, staged bytes
+    and archived filename match. Exercise both a missing source and an
+    unsupported format before the staging operation.
+    [Indexed file reads and platform stops](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-selected-files-in-job-specific-document-tools)
 
 [Native document journey](../tools/qualify_document_journey.py) · [Email verifier](../tools/qualification_email.py) · [Experience storage](../crates/waypoint_workspace/src/form_experience.rs) · [Compiled recovery qualification](../tools/qualify_workspace_backup.py)
 

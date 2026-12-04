@@ -471,6 +471,25 @@ comparison receipt SHA-256 is
 `83f2b24ae60dc8cda343492fb6768d7214e6e9c2b7eff627bda0c4bece29cfdd`.
 [HTTP owner](../../apps/web_app/src/document_read_routes.rs) · [SQLite query plans](https://www.sqlite.org/eqp.html)
 
+### Binding selected files in job-specific document tools
+
+At `7de7b105`, template planning, transcription, visual review, document
+suggestions and form attachment staging read the selected document's name
+and bytes in one workspace snapshot. Operations that restrict the format
+check the saved filename before loading bytes. A focused test compares the
+exact template name, bytes and planning digest across a failure decoding
+an unrelated filename.
+
+The baseline reached all five advisory routes with healthy metadata. One
+unreadable filename prevented four admissions. The candidate reached all
+five in both conditions, including in a 20,003-row library. Each response
+reached the same platform stop on Linux. SQLite reported an indexed lookup
+for the selected ID. The separate form attachment path shares the reader.
+Its installed form verification remains a release-plan step. Nine app
+listeners closed across three loopback runs. The candidate binary SHA-256
+was `4fc15882d329316f43b1bf65f790ce6c2ac64f93b935d18aec2f94a05a4569b5`.
+[Source change](https://github.com/strmt7/smart-job-seeker/commit/7de7b1054aaa2444345437bb3c36b31a11a25313) · [Scoped reader](../../apps/web_app/src/document_read_routes.rs) · [SQLite query planner](https://www.sqlite.org/queryplanner.html)
+
 ### Checking converted PDFs with installed tools
 
 At `862bcb2a`, the installed-package check recovers conversion by its task
@@ -528,6 +547,17 @@ The other fixture seeded the workspace with the preceding program. Four
 additional app listeners closed. The candidate executable SHA-256 was
 `174024da781712e09abc17492f50638003ce1a8c47de149733620275f743a65e`.
 [Source change](https://github.com/strmt7/smart-job-seeker/commit/a11469e1c171758c1a891fb416035ff68fda5cae) · [Recovery regression](../../apps/web_app/tests/conversion-recovery-ui.test.js) · [Installed qualification](../../tools/qualify_workspace_backup.py) · [Fetch response handling](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch)
+
+All five Windows jobs passed at `ca3e5961`. The installed qualifier verified
+the pending conversion's source ID, retained the exact PDF through restore,
+and verified normal and layout text extraction. It replayed the one-page
+preview and both reviewed template edits. The reviewed-export test also passed with
+the bundled tools. The package passed 90 viewport cases, repair and
+uninstall. The restore compared five PDFs and nine packet members in 14
+workspace files. The same optimized binary verified 4,051 history records
+across 82 pages. It reopened the original order after restart, refused a
+superseded revision and recovered the older PDF review. Six app listeners
+closed across the two fixtures. [Installed package and history job](https://github.com/strmt7/smart-job-seeker/actions/runs/47248873082/job/144759105242)
 
 ### Reopening a conversion receipt after another save
 
