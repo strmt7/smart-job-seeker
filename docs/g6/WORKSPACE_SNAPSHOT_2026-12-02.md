@@ -2130,6 +2130,25 @@ cases passed. The optimized binary SHA-256 was
 `6f788ff8593e7c13ffbd4e20c488ec5548ad9f190fe9476094cbf399a7233b1c`.
 [Stable ranked views](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/paginate-search-results) · [W3C status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)
 
+#### Retaining the newest archive revision of the selected job
+
+At `1252d0d0`, the ranked view uses one scoped refresh function for manual
+actions and page updates. A later render, selection or read supersedes a
+pending request. An archive receipt can update the current job only when
+its archive revision is newer, and the update preserves the displayed
+review context.
+
+The compiled Linux fixture held the response for a real manual-review
+refresh while the user archived the selected job. It then held a restore
+receipt for revision 2 while another request archived the same job at
+revision 3. The baseline showed Archive after both late responses. At
+1,280 and 412 pixels, the candidate kept Restore and retained the manual
+review flag. The saved job stayed archived at revision 3. The fixture
+made no full dashboard read or external request, and all four app
+listeners closed. A separate browser unit check confirmed that a failed
+earlier read could not replace a later successful status.
+[Browser regression](../../apps/web_app/tests/ranked-page-retry-ui.test.js) · [Resource freshness guidance](https://google.aip.dev/154)
+
 #### Reusing the packaged PDF tools during setup
 
 At `49c81698`, automatic PDF setup verifies the app's managed and packaged

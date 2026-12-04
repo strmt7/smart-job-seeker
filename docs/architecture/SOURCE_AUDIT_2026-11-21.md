@@ -1558,6 +1558,20 @@ callback nodes across 924 first-party files. The method map retains 244
 server addresses, 219 browser method and path pairs and 304 explicit calls.
 [Queue tests](../../apps/web_app/tests/web-candidate-queue-ui.test.js) · [Paired compiled evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#refreshing-saved-jobs-after-an-inspection-batch)
 
+### Ranked job refresh checkpoint
+
+At `1252d0d0`, manual actions and ranked page changes refresh the selected
+job through the same browser function. The read binds the exact job,
+current selection and render. The archive response also checks its saved
+revision before applying it to the current row. The existing route still
+projects job details, archive state and review evidence in one SQLite
+snapshot.
+
+The structural pass maps 281,401 physical lines and 12,981 function and
+callback nodes across 924 files. The method ledger retains 244 server
+addresses, 219 browser method and path pairs and 304 explicit calls.
+[Scoped job read](../../apps/web_app/src/workspace_read.rs) · [Browser tests](../../apps/web_app/tests/ranked-page-retry-ui.test.js) · [Compiled archive races](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retaining-the-newest-archive-revision-of-the-selected-job)
+
 ### Form inspection and field projection
 
 At `7d3da01c`, the DevTools inspector delegates schema projection once it
