@@ -92,6 +92,20 @@
     }
   },
   "latest_cpu_verification": {
+    "packet_and_settings_owner_hosted": {
+      "source": "a84bbffa8f5edfe8a454850a27ce9a10dcb4496d",
+      "coverage_run_id": 47546549288,
+      "coverage_job_id": 145756335387,
+      "coverage_tests": 1754,
+      "coverage_ignored": 468,
+      "coverage_artifact_id": 15944367565,
+      "coverage_archive_bytes": 995018,
+      "ci_run_id": 47546549287,
+      "ci_status_at_recording": "in_progress",
+      "completed_successful_ci_jobs": 4,
+      "windows_clippy_zero_warnings": true,
+      "browser_artifact_id": 15944127609
+    },
     "reviewed_history_context_snapshot": {
       "source": "8f62c62045108c0533a3e8e3dfc89972382273d7",
       "job_destination_profile_single_read_snapshot": true,
@@ -533,27 +547,12 @@
       "browser_template-advice_sha256": "faf0f504c62f76af91e671840cefb1641105ca19972deab4925dd3dc7e3df428",
       "browser_edit_sha256": "0395c48ce2663fcf55983b172a5ff4cc49dbfa02e839c33fad1f0e45d3657cb7",
       "browser_edit-real_sha256": "009ad6ff88a6f34c5c75e481937e495e95a3268ef5c422f530dec56fe5652ad3"
-    },
-    "template_context_snapshot_hosted": {
-      "source": "1118e5bf28186a2894334b65c503be3f05c6a98b",
-      "coverage_run_id": 47538749680,
-      "coverage_job_id": 145731999232,
-      "coverage_tests": 1749,
-      "coverage_ignored": 468,
-      "coverage_artifact_id": 15941063283,
-      "coverage_archive_bytes": 991852,
-      "ci_run_id": 47538749700,
-      "ci_status_at_recording": "success",
-      "completed_successful_ci_jobs": 5,
-      "windows_clippy_zero_warnings": true,
-      "browser_artifact_id": 15940961169,
-      "layout_artifact_id": 15940694445
     }
   },
   "cpu_verification_archive": {
     "path": "docs/g6/CPU_VERIFICATION_ARCHIVE_2026-12-05.json",
-    "record_count": 337,
-    "sha256": "09ec7a0e334a74bafe7a0e2c7f77e27522ae70c97c3477aecb2aa8dda6a7cef6",
+    "record_count": 338,
+    "sha256": "9a750bbdd971221e52c6e39e72ae5b5908bb3fff4991eb55502f0673ddd569f5",
     "selection": "Read by exact record key when historical evidence is needed; the active plan retains the most recent records."
   },
   "current_hosted_checks": {

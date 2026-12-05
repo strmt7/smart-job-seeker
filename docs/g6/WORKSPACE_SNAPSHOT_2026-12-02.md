@@ -8537,3 +8537,10 @@ no long-running worker or browser operation is added to that transaction.
 | Compiled http after | `5f9f5990a7809354cfb6457b1784487c154932bfa5a5098b8845ed9009f072b6` |
 | Compiled browser before | `5b7e00bc22d1110a7a2e05d5fc4aba80fa628fdc450bbdedcddc857821c993dd` |
 | Compiled browser after | `1e926caed6f573006be4e576de5081a0b09a66c7a45375a7ff5b87b38bc7680b` |
+
+The preceding packet and Settings checkpoint `a84bbffa` passed hosted
+Windows coverage (1,754 tests, 468 ignored) and four completed CI jobs,
+including zero-warning Clippy in the remaining build job. The final
+build/layout job was still running at recording.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47546549288) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47546549287).
