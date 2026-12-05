@@ -3886,6 +3886,8 @@ It reopened the exact nine-file packet and preserved the tracker export.
 
 ## Admitting and recovering one board run
 
+This earlier recovery policy is superseded by [identity-first board admission](#binding-board-discovery-to-its-durable-request).
+
 4 December 2026 · R07
 
 Start and recovery share a tab guard. An interrupted or incomplete start
@@ -6069,3 +6071,70 @@ changes are qualified separately.
 | Native form fixtures | `5b515aacb740adf932f323b7145c1315cf0b150e7343ad5470ec4e6b71fc514c` |
 | Linux workspace suite | `4317fb22af12c485ca732e0ec4e9df63c9b892f218d50ea9c16ef2c58db784b8` |
 | Layout and zoom | `4da7ad14a9dbaa7814fb2d0691118c98482a94dc9d73bebd0457015c27487d7e` |
+
+## Binding board discovery to its durable request
+
+5 December 2026 · R07 · [Source](https://github.com/strmt7/smart-job-seeker/commit/81dbc825fb92d39a68fbcf8d90fd254d0f7c0a60)
+
+The browser saves a request ID before starting a board run. A lost,
+empty or unrelated acknowledgement follows that ID instead of asking
+for the latest owner. A known refusal clears only the saved receipt
+and does not collect another run. A previous receipt must be recovered
+before another start. The ordinary no-receipt recovery still checks
+the local owner. Stop and the existing incremental dashboard refresh
+retain their task identity.
+
+The durable version-three checkpoint stores a digest of the ordered
+board targets, optional search-plan binding and selected listing's
+identity and URL. Identical current or retained admissions return the
+same task ID before reserving another provider fetch. Different inputs
+are refused. The store's atomic report/board import and Jobicy
+reservation remain unchanged. Version-one and version-two checkpoints
+and task starts without a request nonce remain readable and usable.
+A malformed retained checkpoint is reported rather than silently
+reused. The older version-two-only reader does not understand a
+version-three receipt. The current owner retains only the latest
+durable checkpoint and one in-process completed receipt; this does
+not establish indefinite history or replay.
+
+Fifteen direct HTTP cases passed on each executable. The 16 paired
+browser trials at 1,280 and 412 pixels deliberately supplied unrelated
+pending owners and acknowledgement IDs. The earlier build followed an
+unrelated run in 12 trials and made ten post-start pending lookups.
+The updated build followed no unrelated run and made no post-start
+pending lookup. Both prior-receipt trials recovered the earlier task
+without a new start. Known refusals did not poll; duplicate clicks
+and interrupted status still collected their exact tasks.
+
+Nine native discovery fixtures passed. The exact admission fixture
+made one fictional board fetch across active, retained and reopened
+replays, and recovered an independently interrupted checkpoint without
+fetching again. Changed targets, order, plan binding or listing identity
+produced a different digest. A malformed binding was rejected. The
+Jobicy fixture replayed its permitted synthetic result without spending
+another reservation, and a genuinely new request remained rate-limited.
+Eighteen control-ranking regression trials, 310 JavaScript tests, 49
+CRLF checks, 358 compiled layout cases and 1,600 Linux Rust tests
+passed (332 ignored). These fixtures made no live provider requests
+or inference calls.
+
+The previous `4d7c391e` Windows CI and coverage both passed, including
+the two corrected shared-slot fixtures. CI exercised 145 browser
+tests, 358 compiled layout cases and restoration of 14 files, five PDFs
+and nine verified packet files. Coverage passed 1,725 tests with 468
+ignored.
+[Hosted CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47497331236) · [Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47497331237)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `b922bb8f1eade39fc42c8a0d6f240746e84aa73771c877d24b99673890aa528d` |
+| Earlier HTTP contract | `6d614f3872fa2de12ca76b15815b4efdc427d9fdd3a3217fdf5aadc2ce3ec34e` |
+| Preallocated board HTTP contract | `872ac59eef2dda83a910b819142ab240fe2198f8682f7b4d2f4ccd732166a3fc` |
+| Earlier board admission browser trials | `be86b0ba1202bdf96217db2590d849edd7759d0c3072afd4fd87579cb656cd46` |
+| Exact board admission browser trials | `27770eed50e3584c0071fecb25a38832e2b400ce2def6518ca889994416d47cd` |
+| Control ranking recovery regression | `797b5cd62f9880dfc0d8e379f8531f7bc0e1fd3526d747e5993d03a828b28e2d` |
+| JavaScript suite | `2bc844baa9808534a81a3c732a4ca38c04ca6fd6a046fffce44543582c63e2c2` |
+| CRLF source checks | `2d1234c0f461e7c0e16c127f89e47bd542f1e3b46fc483db3530602e0461b15d` |
+| Discovery lifecycle fixtures | `14763e9d22fe6ed78b125e533f710ac840010589e6fed85bb244790a628300fb` |
+| Linux workspace suite | `e3a74386b5bc8d78f50d438ef7e4d1428d8e4b763889e51225c5b28c124d3d01` |
+| Layout and zoom | `89d05316f7c4cbb5bd545046df5a5c522112e348d75fc83e623647d522a99aa6` |

@@ -41,6 +41,12 @@ couldn't load. For one listing, use **Resume listing inspection** or
 **Recover previous inspection result**, then **Open saved job**. Use
 **Resume inspections** for the selected-listings queue.
 
+For an interrupted employer-board search, use **Resume progress**
+to follow the original run. A new search first recovers an earlier saved
+receipt, rather than substituting another run. The latest board reports
+can be reopened after restarting the app.
+[Board discovery recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-board-discovery-to-its-durable-request)
+
 In **Documents**, search by filename or filter for PDFs, convertible files,
 or selected templates. Use **Previous page** and **Next page** to browse more
 matches while keeping the current preview open.

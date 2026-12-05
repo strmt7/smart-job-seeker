@@ -165,9 +165,10 @@ The collector issues its next status read while the dashboard read is
 pending. Later reports share one follow-up read during the same run, and
 ranked mode skips the full request. The terminal report controls removal
 of the exact task from tab state. Start and pending lookup share one tab
-guard. When a start reply lacks its task ID, the collector checks the
-owner for an active or completed task before falling back to an earlier
-saved receipt. Normal reload keeps the saved receipt first.
+guard. The start reserves a request identity in tab storage before
+sending. An uncertain acknowledgement follows that identity, not a
+newer owner. Normal reload and a new-start click both recover an
+earlier saved receipt first. A no-receipt recovery checks the owner.
 [Board task owner](../../apps/web_app/src/discovery_task.rs) · [Slow dashboard qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#delivering-board-reports-during-a-slow-dashboard-read) · [Admission recovery evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#admitting-and-recovering-one-board-run)
 
 Once the worker sees Stop, it starts no further boards. A completed fetch
@@ -188,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `73f68b69` covers 942 first-party files, 296,403
-physical lines and 13,887 function and callback ranges. The parser
+The structural map at `81dbc825` covers 942 first-party files, 296,758
+physical lines and 13,894 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 265 explicit calls. Two radio starts now use the existing visual review
@@ -199,9 +200,9 @@ traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `900fcd85bdf05bbd5ff90b2ea482289066bdecba9e067ce084c769251244499d` |
-| HTTP method ledger | `e530a0bc6ded9e56dc14a1bc322331b41cafe7c71d0ed8e49d0775d37e85ed91` |
-| Contextual request trace | `5111aa06d0c447e3f48562d2b411ed8a2d7f7278249df4f69cd707c61fed4ac8` |
+| Structural map | `7920f794848c55be51876950988ce33749e8171830321cf4333a0ff58969939b` |
+| HTTP method ledger | `af156a776302e4627086a2e42f1017bab883f4439b12324f1c81740aa3b30a79` |
+| Contextual request trace | `c04d2af99385c2bce2b1323763df30c72067e39f3e84c6ca377e640512852a9c` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -1587,10 +1588,13 @@ reopened 50 exact saved records with one observation for each. [Native Jobicy ev
 
 Discovery reserves the provider slot and first report before its worker can
 request a board. Each accepted board import and its progress record commit
-together. An interrupted version-two receipt describes the committed
-prefix. Version-one receipts still convey uncertainty about unrecorded
-imports. The worker preserves the observed fetch time when collection is
-delayed and keeps provider failures visible in the report.
+together. Interrupted version-two and version-three receipts describe
+the committed prefix. Version-one receipts still convey uncertainty
+about unrecorded imports. Version three also retains the request digest
+for exact admission replay, without storing the raw search phrase in
+the checkpoint. The worker preserves the observed fetch time when
+collection is delayed and keeps provider failures visible in the report.
+[Exact board admission](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-board-discovery-to-its-durable-request)
 [Discovery worker](../../apps/web_app/src/discovery_task.rs) · [Checkpoint store](../../crates/waypoint_store/src/board_discovery.rs)
 
 Cold backup holds the app's workspace lock while copying. The copy and a
