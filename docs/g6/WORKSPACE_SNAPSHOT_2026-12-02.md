@@ -7719,6 +7719,11 @@ run structure; runs can carry differing properties. The edit tools
 continue to preserve the original and validate selectable text,
 rather than equating text equality with layout verification.
 
+The CPU extraction and preview checkpoint passed hosted Windows
+coverage (1,745 tests, 468 ignored), all five CI jobs and zero-warning
+Clippy. [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47532579938)
+· [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47532579947).
+
 The prior durable conversion checkpoint passed hosted Windows
 coverage (1,743 tests, 468 ignored), all five CI jobs and zero-warning
 Clippy. [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47530744479)

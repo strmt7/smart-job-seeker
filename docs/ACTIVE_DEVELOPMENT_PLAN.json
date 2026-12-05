@@ -46,6 +46,20 @@
     }
   },
   "latest_cpu_verification": {
+    "document_read_hosted": {
+      "source": "7573d4974b3d17c4d918c13e5c4aeea0e38cc0ef",
+      "coverage_run_id": 47532579938,
+      "coverage_job_id": 145712836844,
+      "coverage_tests": 1745,
+      "coverage_ignored": 468,
+      "coverage_artifact_id": 15937674636,
+      "coverage_archive_bytes": 988375,
+      "ci_run_id": 47532579947,
+      "completed_successful_ci_jobs": 5,
+      "windows_clippy_zero_warnings": true,
+      "browser_artifact_id": 15937784758,
+      "layout_artifact_id": 15938308807
+    },
     "reviewed_template_edit_exact_admission": {
       "source": "6acc669d8a1a9fd2dd71a5b2979a5989142ac336",
       "actual_cpu_edit_checks_per_binary": 3,
