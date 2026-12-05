@@ -239,11 +239,20 @@ fn registered_browsers() -> Vec<PathBuf> {
                 continue;
             };
             let (sender, receiver) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                let mut data = Vec::new();
-                let result = stdout.take(16 * 1024).read_to_end(&mut data).map(|_| data);
-                let _ = sender.send(result);
-            });
+            // Discovery is optional: stop the query and skip this entry
+            // if the bounded reader cannot be launched.
+            if std::thread::Builder::new()
+                .name("browser-registry-reader".into())
+                .spawn(move || {
+                    let mut data = Vec::new();
+                    let result = stdout.take(16 * 1024).read_to_end(&mut data).map(|_| data);
+                    let _ = sender.send(result);
+                })
+                .is_err()
+            {
+                let _ = child.kill();
+                continue;
+            }
             let deadline = Instant::now() + Duration::from_millis(800);
             let success = loop {
                 match child.try_wait() {
