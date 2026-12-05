@@ -7834,3 +7834,83 @@ The reviewed edit checkpoint passed hosted Windows coverage
 | document-visual compiled browser regression | `e0ccd074316d3883bb47b575278fa45784cb93ed9a5452ca6fe4ffce9ad32dcc` |
 | pdf-transcription compiled browser regression | `5bc514f164a609a133c0f0470bad531a693c3979c82f9b354a4af7227d2840a5` |
 | template-advice compiled browser regression | `b00394cd492b3d72e9f2142ed55dd897d866b9cc9a45c82d27a7328335438820` |
+
+## Capturing template evidence once in the original snapshot
+
+5 December 2026 · R06, R12 · [Source](https://github.com/strmt7/smart-job-seeker/commit/e8dcf379775b7dc68d83e0ab2a03aa682b704829)
+
+The selected template name/content, full saved listing, candidate
+inputs and current job binding for planning now come from one read
+snapshot. Passage advice captures its common immutable context from
+one read snapshot as well, and constructs the original passage
+digest and model inputs from that capture. The selected document
+source reader has a projection that can use an existing snapshot;
+the regular document tools still own their own snapshot. The reviewed
+edit route uses its already-open preparation snapshot, not a nested
+transaction.
+
+An ordered queue of suggested and manual changes now reads the
+common suggestion context once, only if a suggestion requires it.
+Each passage retains its original v2 digest and exact excerpt
+binding. The existing context recheck and original-source
+publication check still apply; prompt wording, text limits,
+qualification evidence and digest versions are unchanged.
+
+A fictional Unicode fixture produced one planning and two
+passage-specific digest values before refactoring and reproduced all
+three exactly afterwards. A mixed queue with two suggestions and
+one manual change invoked the common projection once, kept the
+original order, and rejected a changed passage. A manual-only queue
+did not request any common suggestion evidence. A Linux SQLite
+fixture enabled WAL on a second connection, changed the saved
+role title during a read snapshot, confirmed that both projections
+inside that transaction retained the old listing and digest, and
+confirmed that the next snapshot saw the changed context.
+
+Ninety-five paired HTTP cases remained identical. Twelve actual
+CPU checks per build (seven text/image reads, three PDF/DOCX edit
+and archive checks, two conversion and reopen checks) preserved
+the original text, original file bytes, correct scope and saved
+output behavior. Sixty-eight compiled browser regressions
+(template advice, controlled/actual edits and actual reads)
+passed, as did 358 layout/zoom cases and 427 JavaScript tests.
+All 1,624 Linux workspace tests passed (332 ignored), including
+the three new native context tests. Linux Clippy retained only
+existing platform-specific unused warnings.
+
+[SQLite: Transaction](https://www.sqlite.org/lang_transaction.html)
+(read 5 December 2026) explains that a read transaction sees its
+historic snapshot while another connection writes. The explicit
+no-nested-transaction owner and actual second-connection fixture
+apply that contract without changing persisted content.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `f9351e0e23be002e351f63a18cd35f12c1d379ab235b01dd4faf619b93e8c698` |
+| Previous optimized candidate | `37a01ee4317ef5cf59448b3fca08d1bc7b8bfe2846e147cfdcb157fc4c4c74a2` |
+| Frozen pre-refactor digest fixture | `41690aba5cd41a1af61acc18b7c8e4b6cc3962cc0c75f8da19e8d15b4851f42b` |
+| JavaScript suite | `e99e8e9346c1a7da06ffe5ad3a354aeb585fc0d6466acca06fcef98a48097a96` |
+| Linux workspace suite | `8baf8a7dfe79cdcb587f581e7ea318560c0f13dfc53cabfecdf5d4a80e4417a2` |
+| Linux Clippy analysis | `9acba88d8a6ac8f21820e2c138bab0549d5c3f2af76d33b9f461c3b8c46fcd3d` |
+| Compiled layout and zoom | `69e4f2264535c6c46999f7e0e28b013eff67c606af0ac09499ef23ab3db5a85f` |
+| SQLite transaction reference | `5c8a525aba2389c8879747e8515898bf4e6e33e080599e5e90b358efd909c7f7` |
+| methods HTTP before | `54089be3dd026362184005691494ba242faf8e504e729e6a796c32f66ea9633c` |
+| methods HTTP after | `aa6dc67eaffb838d6f384a63ea7ec803d1c7e7039c05d2d3299d4f4f00353a69` |
+| document-review HTTP before | `85a3a6d7999b758d8a925069f2518396dc7558745ac9cb3b669cec5ebb7e77b9` |
+| document-review HTTP after | `5d09bcb92e967520ad5448736a6a1759845e411ef25b6e67c8f8c9a7255f03b8` |
+| document-visual HTTP before | `00a0bc3fd00bde9ce687bec9052a383c4ee68928ecb4cc9a67dd2e6a4177102e` |
+| document-visual HTTP after | `f266900a4f29c3f537653802f32d429090418c2b37415f487971365bc692066f` |
+| pdf-transcription HTTP before | `70bb70976ec782d66991c006db87c02419d9672e61f6b6d95897243b7b73dfca` |
+| pdf-transcription HTTP after | `a72a828cc318e8a6a0f4a5c26c718620bb278f85b5ae5c5ef7d0e3765c57e170` |
+| template-advice HTTP before | `1a2e856d200ad7998ad8573f4977269cea34ee63eb0f884853a4cb8949513db7` |
+| template-advice HTTP after | `add365381077b7cfda64bd328e9806ef45b8e29ec571bfe0ce557aff4a389431` |
+| Actual CPU read before | `46757133395f992f9ae8e871ae7494bfadeb2d497200b2f2b310d53a26680b3d` |
+| Actual CPU read after | `8d59d7032305b60ddfa20d9d5658946814342e4a67a1237ae62f6524e5128b09` |
+| Actual CPU edit before | `c616ad2b2fcd7504d63aa7f2dffff5e00b1c5d06663ff0729bcde557252679f0` |
+| Actual CPU edit after | `b4d60e621f55c56bb1d32674b0d881de726f26f3427e557851157fb5fe39b2cc` |
+| Actual CPU conversion before | `5444a42d2f740f873fbde1c5d7305a9026e6977c4bb35b5199957af9ebb356c0` |
+| Actual CPU conversion after | `f6b01dd38d8854046f0cee08669203bea5c8ff94d3716484628eb33df9cd0d0c` |
+| template-advice compiled browser regression | `341a28de4d83464ee746faa5eb53bec0aabe9ad2152911d1625135ec4ce6f888` |
+| edit compiled browser regression | `14ae0b6418f28c2fda8a8cf5ea2442e3d7c7c4ded124b7d5a95c271a010319b4` |
+| edit-real compiled browser regression | `eb91207e11d04bc46bf5f642a0cb83a45f0aeb4196d442ece4a3c54b5ce6f254` |
+| read-real compiled browser regression | `28cdca7b5b55ff7d5447cf434664a26b63b11627367f1e5197bfdce02e839cd1` |

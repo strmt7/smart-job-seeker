@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `82b75d36` covers 307,148 physical lines across
-965 first-party source, test and configuration files. It maps 15,001
+The December source map for `e8dcf379` covers 307,406 physical lines across
+965 first-party source, test and configuration files. It maps 15,013
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -59,6 +59,11 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `e8dcf379`, template planning and advice capture one consistent read
+snapshot. Three frozen digests matched, two linked suggestions used
+one common projection, and a real second SQLite connection confirmed
+the historic read view. [Snapshot qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#capturing-template-evidence-once-in-the-original-snapshot)
 
 At `82b75d36`, document context moved into one evidence owner with nine
 exact body-token comparisons and 95 paired HTTP responses. An
@@ -2433,23 +2438,23 @@ child's exit before completing shutdown.
    retain exact identity through uncertain timeout/service responses.
    [Document context qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#shared-document-context-and-ambiguous-edit-replies)
 
-   Next, give template plan and passage suggestion one read snapshot
-   (R06, R12). Split the existing document source reader into an
-   owning snapshot wrapper and an internal projection that can use an
-   existing snapshot. Capture immutable source, full listing,
-   bounded candidate facts/instructions and job context before
-   preparing or validating model inputs. Preserve exact error
-   ordering, request and persisted context digests, prompt versions
-   and current-source checks. Do not nest SQLite transactions.
-   Reuse that immutable context for suggestion-linked changes in a
-   reviewed queue only when it is required. Compute the existing
-   passage-specific digest per change and retain its job excerpt
-   binding; plain manual changes must not require model context.
-   Compare frozen digests, Unicode and full listing inputs, changed
-   source/profile/job evidence, mixed ordered queues and a real
-   second database connection where practical. Measure reads and
-   preserve the existing CPU edit and archive qualification.
-   No native model or release action.
+   Planning and passage suggestion now capture their saved source and
+   current context in a single read snapshot. Reviewed editing reuses
+   that projection in its existing snapshot, once per linked queue.
+   Three frozen digest values, queue-read counts, the second-connection
+   snapshot and actual CPU document checks passed.
+   [Snapshot qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#capturing-template-evidence-once-in-the-original-snapshot)
+
+   Next, separate historical verification records from the active
+   plan without changing the task queue or dropping evidence. Keep
+   recent records in the active plan and move older records under
+   the measured-evidence directory, with an exact key index and
+   archive hash. Verify old/new key and value equality, preserve
+   all tasks and boundaries, and document on-demand lookup.
+   Then measure and consider reducing duplicate saved job-context
+   reads inside one template projection. Preserve the legacy fit
+   digest, full listing, source and profile evidence before changing
+   that path. No native model or release action.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

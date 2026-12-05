@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `82b75d36` covers 965 first-party files, 307,148
-physical lines and 15,001 function and callback ranges. The parser
+The structural map at `e8dcf379` covers 965 first-party files, 307,406
+physical lines and 15,013 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -204,9 +204,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `24bdf752df46df9cb1579f1d2fc7ce3acddc98a8c86de7476906fad821f73c38` |
-| HTTP method ledger | `5991f6a7bdd77df55e01bcfbe0970dac238d0f334562902d6d972126e139e459` |
-| Contextual request trace | `08f2fa1fee75bb7d13b0a253dcb702dc67e3bf123a096f0f711cedef759b515b` |
+| Structural map | `f2e539952e3fd22a4a51486009f24f9c76416602396ff566a49a1a99a4405857` |
+| HTTP method ledger | `58f8c041fab7662e93bcf7df7e26559a926d809176c588528ad8af9497fce732` |
+| Contextual request trace | `46f8e16b4454c3be3a57a82ae2dd0199db666abaaf0649f8f1dd8e8b1d97a287` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -426,6 +426,11 @@ The document context owner now contains the shared visual-review and
 template evidence projections previously in the dispatcher module.
 The nine moved bodies match exact tokens, and their call sites use
 the named owner directly. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#shared-document-context-and-ambiguous-edit-replies)
+
+Template evidence reads now share the original explicit workspace
+snapshot, with one lazy common suggestion projection per reviewed
+queue. Frozen digest and concurrent writer tests preserve the
+original semantics. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#capturing-template-evidence-once-in-the-original-snapshot)
 
 ### Native form geometry, readback and frame contracts
 
