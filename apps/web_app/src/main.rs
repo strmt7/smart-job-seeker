@@ -78,6 +78,9 @@ mod form_preview;
 mod form_research;
 mod form_review_context;
 mod form_task;
+mod form_value_snapshot_routes;
+#[cfg(test)]
+mod form_value_snapshot_tests;
 mod form_visual_routes;
 mod gmail_connect;
 mod gmail_mailbox;
@@ -216,11 +219,11 @@ use fit_input::{
 };
 #[cfg(test)]
 use form_answer_routes::answer_field_eligible;
-#[cfg(all(test, windows, feature = "sqlcipher"))]
-use form_answer_routes::answer_inputs;
+use form_answer_routes::attach_answer_provenance;
 #[cfg(all(test, windows))]
 use form_answer_routes::letter_answer_provenance;
-use form_answer_routes::{attach_answer_provenance, check_answer_page};
+#[cfg(all(test, windows, feature = "sqlcipher"))]
+use form_answer_routes::{answer_inputs, check_answer_page};
 use serde_json::{json, Value};
 use waypoint_applications::driver::BrowserDriver;
 use waypoint_domain::{
@@ -1838,6 +1841,9 @@ fn serve_request(
     if let Some(result) = form_answer_routes::reply(stream, ws, session, &path, &body) {
         return result;
     }
+    if let Some(result) = form_value_snapshot_routes::reply(stream, session, &path, &body) {
+        return result;
+    }
     match path.as_str() {
         "/api/gmail/connect-start" => {
             let client = body["client_json"]
@@ -2291,122 +2297,6 @@ fn serve_request(
                 "200 OK",
                 json!({"screenshot":screenshot,"record_saved":saved,"value_retained":check.selected_retained && freshness == "same","visual_freshness":freshness,"verified_count":check.verified,"unverified_count":check.unverified,"failed_fields":check.failed_labels,"failed_details":check.failed_details,"failed_attachments":failed_attachments,"unverified_attachments":unverified_attachments}),
             );
-        }
-        "/api/form/selection-snapshot" => {
-            let id = body["session_id"].as_str().ok_or("missing session")?;
-            let selector = body["selector"].as_str().ok_or("missing field")?;
-            let current = session
-                .as_mut()
-                .filter(|s| s.id == id && !s.filled && s.created.elapsed() <= s.ttl)
-                .ok_or("Form session expired or already filled")?;
-            let field = current
-                .preview
-                .schema
-                .fields
-                .iter()
-                .find(|f| f.selector == selector)
-                .ok_or("Field is no longer present")?;
-            if field.sensitive
-                || current.preview.model_review_selectors.contains(selector)
-                || !matches!(
-                    field.field_type,
-                    waypoint_applications::form_mapping::FormFieldType::Select { .. }
-                )
-            {
-                return Err("This field requires manual handling".into());
-            }
-            check_answer_page(current)?;
-            let snapshot = current
-                .driver
-                .selected_option_snapshot(selector)
-                .map_err(|e| e.to_string())?;
-            let digest = form_preview::selection_snapshot_digest(
-                &format!("prefill-{}", current.id),
-                selector,
-                &snapshot,
-            );
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"selection":snapshot,"digest":digest}),
-            );
-        }
-        "/api/form/text-snapshot" => {
-            let id = body["session_id"].as_str().ok_or("missing session")?;
-            let selector = body["selector"].as_str().ok_or("missing field")?;
-            let current = session
-                .as_mut()
-                .filter(|s| s.id == id && !s.filled && s.created.elapsed() <= s.ttl)
-                .ok_or("Form session expired or already filled")?;
-            let field = current
-                .preview
-                .schema
-                .fields
-                .iter()
-                .find(|f| f.selector == selector)
-                .ok_or("Field is no longer present")?;
-            if field.sensitive
-                || current.preview.model_review_selectors.contains(selector)
-                || !matches!(
-                    field.field_type,
-                    waypoint_applications::form_mapping::FormFieldType::Text
-                        | waypoint_applications::form_mapping::FormFieldType::Number { .. }
-                        | waypoint_applications::form_mapping::FormFieldType::Email
-                        | waypoint_applications::form_mapping::FormFieldType::TextArea
-                        | waypoint_applications::form_mapping::FormFieldType::Date
-                        | waypoint_applications::form_mapping::FormFieldType::Month
-                        | waypoint_applications::form_mapping::FormFieldType::Time
-                        | waypoint_applications::form_mapping::FormFieldType::DateTimeLocal
-                )
-            {
-                return Err("This field requires manual handling".into());
-            }
-            check_answer_page(current)?;
-            let snapshot = current
-                .driver
-                .text_value_snapshot(selector)
-                .map_err(|e| e.to_string())?;
-            let digest = form_preview::text_snapshot_digest(
-                &format!("prefill-{}", current.id),
-                selector,
-                &snapshot,
-            );
-            json_reply(stream, "200 OK", json!({"text":snapshot,"digest":digest}));
-        }
-        "/api/form/choice-snapshot" => {
-            let id = body["session_id"].as_str().ok_or("missing session")?;
-            let selector = body["selector"].as_str().ok_or("missing field")?;
-            let current = session
-                .as_mut()
-                .filter(|s| s.id == id && !s.filled && s.created.elapsed() <= s.ttl)
-                .ok_or("Form session expired or already filled")?;
-            let field = current
-                .preview
-                .schema
-                .fields
-                .iter()
-                .find(|f| f.selector == selector)
-                .ok_or("Field is no longer present")?;
-            if field.sensitive || current.preview.model_review_selectors.contains(selector) {
-                return Err("This field requires manual handling".into());
-            }
-            let kind = match field.field_type {
-                waypoint_applications::form_mapping::FormFieldType::MultiSelect { .. } => "multi",
-                waypoint_applications::form_mapping::FormFieldType::Radio { .. } => "radio",
-                waypoint_applications::form_mapping::FormFieldType::Checkbox => "checkbox",
-                _ => return Err("This field requires manual handling".into()),
-            };
-            check_answer_page(current)?;
-            let snapshot = current
-                .driver
-                .choice_snapshot(selector, kind)
-                .map_err(|e| e.to_string())?;
-            let digest = form_preview::choice_snapshot_digest(
-                &format!("prefill-{}", current.id),
-                selector,
-                &snapshot,
-            );
-            json_reply(stream, "200 OK", json!({"choice":snapshot,"digest":digest}));
         }
         "/api/form/fill" => {
             if body["reviewed"].as_bool() != Some(true) {
@@ -9439,7 +9329,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "starts a local browser against a fictional prefilled form"]
+    #[ignore = "requires Windows sealed lesson storage and a local fictional prefilled form"]
     fn existing_value_preflight_preserves_session_for_reviewed_retry() {
         use waypoint_applications::driver::BrowserDriver;
         use waypoint_applications::form_mapping::{PacketValue, ProposedMapping};
