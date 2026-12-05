@@ -8489,3 +8489,51 @@ platform-specific unused warnings.
 | Compiled http after | `5b0d26fe35663d242fa5ba25aa902e37adcf730cadb69e68680ec2f523f014bf` |
 | Compiled browser before | `ba5c4686735457bd3ee5e9d8c0b831d761fc2eba6eaab1f7f20cdb1cce873447` |
 | Compiled browser after | `b86f71a1fdbe2ba5f8223c50ecb8d2f3740701890d0a83b275009f8ea83b770e` |
+
+## One snapshot for reviewed history context
+
+5 December 2026 · R06, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/8f62c62045108c0533a3e8e3dfc89972382273d7)
+
+The history advice owner now captures the selected job, its current
+saved destination evidence and the raw candidate profile on the same
+workspace read snapshot. The owned job and profile bytes are returned
+before JSON decoding or constructing the selected field/source input.
+The original job/destination check precedes profile decoding; selection
+limits, order, profile digest and the version-2 input digest are unchanged.
+Initial admission and later publication still revalidate their context
+separately; a read snapshot is not permission to apply stale advice.
+
+The real fictional native source-lineage fixture now independently
+reconstructs the original version-2 selected-entry JSON binding from
+its actual stored job, inspected schema, ordered selector and selected
+history source, and compares both the source and digest. The same test
+still verifies batch stale advice, exact value readback, field compatibility,
+reviewed fill and archived source evidence. No external form or model ran.
+
+Thirty-five paired actual HTTP refusal/status cases and ten controlled
+compiled browser recovery trials per executable matched. No valid model
+admission occurred. The actual native fixture above qualifies the
+history-context read path, whereas the controlled replies qualify UI
+recovery. All 1,629 Linux workspace tests (332 ignored), 427 JavaScript
+tests and 358 compiled layout/zoom cases passed. The dispatcher remains
+1,850 lines and 252 branches with all 245 addresses.
+
+[SQLite transaction semantics](https://www.sqlite.org/lang_transaction.html)
+(read 5 December 2026) explain the existing consistent read snapshot;
+no long-running worker or browser operation is added to that transaction.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `df8603a9c8968c6a45657fce916cf1d687975b225442f62ddb2b69268f61467d` |
+| Previous optimized candidate | `59196e39ce2726b6f10e250b156eb794e3530abee1796402d7af574e210f75f3` |
+| JavaScript suite | `66cf035ed650628c311a6b3f8cfe8673ab2f943b43aa6cc02d134fe507e5a57d` |
+| Linux workspace suite | `527086717a28388121f65d642be2e889d4a5e2d7818173bc15a3a203bb3696f4` |
+| Linux Clippy analysis | `306d07f34cf7c1d7f0a6206c7d6649888cae8757569001fcf14759f5647a5b3b` |
+| Compiled layout and zoom | `c56a1c661f0892dafe6afa75e488fd4e849e3cb2e31d25f5b15a6a8274ae4382` |
+| Native fictional review/source lineage before | `61e6b807fcddb50416d7e06aa69eece725c63de8f4902496e1b674291f5062ce` |
+| Native fictional review/source lineage and digest oracle after | `650f0aadd7dbb1d29ddb7b90ab76b83ed2e3b6a0decbba2e3bb2d3cddf6d2bff` |
+| SQLite read snapshot reference | `5c8a525aba2389c8879747e8515898bf4e6e33e080599e5e90b358efd909c7f7` |
+| Compiled http before | `ccb6b379f904b024da2ce82ac55502d69795b2264cb5a5dc58748cd6f5e3ce4b` |
+| Compiled http after | `5f9f5990a7809354cfb6457b1784487c154932bfa5a5098b8845ed9009f072b6` |
+| Compiled browser before | `5b7e00bc22d1110a7a2e05d5fc4aba80fa628fdc450bbdedcddc857821c993dd` |
+| Compiled browser after | `1e926caed6f573006be4e576de5081a0b09a66c7a45375a7ff5b87b38bc7680b` |

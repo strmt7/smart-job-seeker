@@ -189,7 +189,7 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `62910db3` covers 971 first-party files, 308,601
+The structural map at `8f62c620` covers 971 first-party files, 308,624
 physical lines and 15,088 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
@@ -204,9 +204,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `af03246bfdb0fdfe549b829bc573838b8a2fd04a414d712de18b3ccd3744f8b9` |
-| HTTP method ledger | `ad785f0e18b685c78629d5dbf722bdce4c26c295c9a18e6bf2800017372312c6` |
-| Contextual request trace | `3b134b4e6969705105e6bd4dd9fe9ccc3c0df8ecce64176a33048b771a0e7d47` |
+| Structural map | `e9a930b967fcba21b254e5e87ff9474f6d3e3598ebc27211e479dd6d0ca72cab` |
+| HTTP method ledger | `a9487694599b1e3bfca04c9e907aaab02d3a29a56c8810c2b62c915c07fe8bcc` |
+| Contextual request trace | `4b71cac62fd42edcda5ac23790fbce4d6ac79236f04b3ce0df88da3065af3d27` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -466,6 +466,10 @@ Reviewed history value and advice routes own the original scope, receipt,
 context and settlement logic. No model action is admitted by the paired
 CPU fixture; the native local fixture still checks exact field lineage.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-reviewed-history-advice-and-values)
+
+The history context now captures job/destination/profile in one read
+snapshot, then decodes and builds the original evidence binding.
+Admission and publication remain separate checks. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-snapshot-for-reviewed-history-context)
 
 ### Native form geometry, readback and frame contracts
 
