@@ -188,7 +188,7 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `8fdd9d7f` covers 939 first-party files, 295,528
+The structural map at `76bee766` covers 939 first-party files, 295,546
 physical lines and 13,848 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
@@ -199,9 +199,9 @@ traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `e333081b6770f8a9e281587f8f36abc81c96393a2adaa55300ef73d9d0a961cf` |
-| HTTP method ledger | `ef6b561698d35448f843837565a441ede4919a38a988ba3c657f3a12c872d5a5` |
-| Contextual request trace | `56e3a4f840be521ad09c2f4b0cd1d3c657e4c08d8a3150a88f8b13ea26510685` |
+| Structural map | `ce1bf0db623fd2f60597e0725a46ca33deda8007e43909c406d5aaf543dd0d22` |
+| HTTP method ledger | `d28680fb4802d1d54242b8f05386163d606005f8464b13ae33742e8240f115d6` |
+| Contextual request trace | `1c57a0504a539aed1c80a96bdfc4668a4626bc98ff3e458e1a027870c615b9c0` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -227,6 +227,11 @@ HTTP owner. Scope validation, live capture qualification, result recording
 and pending review cleanup move together. Normalized Rust comparison and
 paired compiled HTTP requests check the same error and status behavior.
 [Visual status route ownership](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#visual-status-route-ownership)
+
+The shared visual collector returns to the caller after 126 running
+polls and retains its scoped receipt. This gives the operator the same
+status recovery action across choices and radio groups.
+[Long-running visual recovery](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#returning-control-during-a-long-visual-review)
 
 ### Native form geometry, readback and frame contracts
 

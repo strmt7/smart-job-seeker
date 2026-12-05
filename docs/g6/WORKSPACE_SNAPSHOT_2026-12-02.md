@@ -5568,3 +5568,54 @@ passed 1,725 tests across 28 result summaries with 468 ignored. GitHub
 retained the 966,403-byte report archive. The aggregate coverage
 percentage remains unverified.
 [Hosted Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47459491675) · [Hosted Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47459491379/job/145481267542)
+
+## Returning control during a long visual review
+
+5 December 2026 · R04
+
+A visual check follows its task for up to 126 polling intervals, with a
+one-second pause between requests. If the check is still running,
+the button becomes available and the receipt remains bound to the
+original field or option. The next check can collect the same task.
+[Source checkpoint](https://github.com/strmt7/smart-job-seeker/commit/76bee76662e2cf8b60d15ee7cce761571c35b229)
+
+The simulated clock previously followed 145 running intervals without
+returning control. The updated collector returned at 126 intervals.
+Two real-browser trials at 1,280 and 412 pixels used accelerated
+timers and recovered the original task after the 126th status reply.
+Both received the terminal reply on the next click with one start
+request in total. The fixtures made no inference calls. The measured
+interval count excludes transport delays.
+
+Eighteen radio recovery and 16 choice recovery regression trials passed.
+The optimized Linux app passed 358 layout and zoom cases. The JavaScript
+suite passed 302 tests and the CRLF-source check passed 38 tests.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `e15706b5cadfcf1edb03f4e3b5257c2e8804f47ad33ed9366eec604dd6078f01` |
+| Simulated baseline polling | `582eca3c6a11bdc861446257e4e00a17dd75888fcb4b313cd49c79cac5b5177d` |
+| Simulated bounded polling | `96c9218a4f5a89990ef16115e05a957b37bff88e555e3e657c2e35ec45cce477` |
+| Baseline compiled browser | `64e818d98cac0e378e8c0a84f7640f080475731d77e8d6676e2b1eefcd5cd718` |
+| Candidate compiled browser | `472c73478b8a7ed73ff6e9883684ffa147927c402363528022848d094cbcf0da` |
+| Radio recovery regression | `01a466936bc2f5fa61c0689b7bb45365e13c7adad4b564ce398684aac2e898f2` |
+| Choice recovery regression | `6dff33c72d38987418c70fe1289909ae5aff5fff31999120bcd4daa73f36a10b` |
+| JavaScript suite | `5b28a3b1d7feb8587096a657cb61d2d7a0e5d184850fe4bfb35555e93e0e630b` |
+| CRLF source checks | `74b717b9ec08ce9a80f809850535d4d3af4d9e522ae4194d5b3ad359f163ac7e` |
+| Layout and zoom | `ff857fbfe001c2cd2e78998a8e6e152df4c1d73ec177d3b11d5207f887fac9ff` |
+
+## Hosted Windows checks for visual status ownership
+
+5 December 2026 · `e6a28321`
+
+All five CI jobs passed. The browser job passed 145 tests with four
+filtered out. The build passed 358 layout and zoom checks and restored
+14 files, five PDFs and nine verified packet files. Coverage passed
+1,725 tests with 468 ignored. GitHub retained the 966,400-byte archive.
+[Hosted CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47462090830) · [Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47462090954)
+
+An earlier Windows job for `0214b540` failed when the discovery stopping
+fixture exceeded its three-second completion deadline. The later
+complete run passed. The earlier failure remains a reproducible
+test condition to investigate.
+[Earlier failed job](https://github.com/strmt7/smart-job-seeker/actions/runs/47461662798/job/145488457502)
