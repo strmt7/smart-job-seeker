@@ -8375,6 +8375,7 @@ not a release or a qualification of later changes.
 
 ## Local runtime, model and workspace Settings owner
 
+
 5 December 2026 · R01, R11, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/2b0c2711da3e3aee3e4c419f7be99c3aa3c2d1a1)
 
 Four Settings GET methods and nine Settings POST methods share one
@@ -8430,3 +8431,10 @@ installed-package qualification remain separate release gates.
 | Compiled http after | `64f2ae2e7e669d7547ce2d35a70cd7f9b42a9215a8679bbe9dd736533dbe2f13` |
 | Compiled browser before | `7b913270536fbbfccfb9a2ac4a36bdf2a116c69347b3d098ad8057e851b014a0` |
 | Compiled browser after | `fe5c933a5f742203b981013fd8c2840043be3a32a967e421cc33096f2639f306` |
+
+The preceding saved-job mutation checkpoint `3eb42d56` passed hosted
+Windows coverage (1,753 tests, 468 ignored) and four completed CI jobs,
+including zero-warning Clippy in the remaining build job. The final
+build/layout job was still running at recording.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47544712055) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47544712036).

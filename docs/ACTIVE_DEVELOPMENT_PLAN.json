@@ -92,6 +92,20 @@
     }
   },
   "latest_cpu_verification": {
+    "saved_job_mutation_owner_hosted": {
+      "source": "3eb42d5638882359c97d67ae9fff8c882cc95db5",
+      "coverage_run_id": 47544712055,
+      "coverage_job_id": 145750630890,
+      "coverage_tests": 1753,
+      "coverage_ignored": 468,
+      "coverage_artifact_id": 15943820746,
+      "coverage_archive_bytes": 993728,
+      "ci_run_id": 47544712036,
+      "ci_status_at_recording": "in_progress",
+      "completed_successful_ci_jobs": 4,
+      "windows_clippy_zero_warnings": true,
+      "browser_artifact_id": 15943422954
+    },
     "runtime_model_storage_settings_owner": {
       "source": "2b0c2711da3e3aee3e4c419f7be99c3aa3c2d1a1",
       "get_routes_extracted": 4,
@@ -511,44 +525,12 @@
       "windows_clippy_zero_warnings": true,
       "browser_artifact_id": 15940490487,
       "layout_artifact_id": 15940770734
-    },
-    "plan_verification_maintenance": {
-      "source": "f441f92b40a476e32f1c663748355f084ee0d74d",
-      "focused_tests": 5,
-      "python_3_13_suite_cases": 220,
-      "python_3_13_suite_skipped": 20,
-      "python_3_12_existing_backup_version_errors": 5,
-      "active_plan_before_bytes": 554965,
-      "active_plan_after_archive_bytes": 181150,
-      "original_verification_records_preserved": 334,
-      "initial_active_records": 12,
-      "initial_archive_records": 322,
-      "source_structure": {
-        "first_party_files": 967,
-        "lines": 307746,
-        "functions": 15030,
-        "server_addresses": 245,
-        "explicit_client_pairs": 204,
-        "explicit_client_calls": 252,
-        "indirect_sites": 42,
-        "expanded_indirect_requests": 45,
-        "computed_routes": 3,
-        "distinct_traced_route_method_pairs": 40,
-        "dispatcher_lines": 2425,
-        "dispatcher_branches": 330,
-        "inventory_sha256": "fb43ee27a18992890b193eae4c65ec824d02900239dd9e08709ad4a460d6d82c",
-        "http_methods_sha256": "d4d321e0ca912228c36937bd910b787354ee40bbe877cea041d621f7df2907fa",
-        "indirect_review_sha256": "d08aaccfa01055bd08fd44d1e0f1d840ee077830129ecdfdcb0e311807db88ff"
-      },
-      "suite_sha256": "0bcab9e9e3f925713689e8e591af663269e8775edb5e191f7ac7f0586a6e805c",
-      "initial_unsupported_python_sha256": "441b174e52791050b526e266cbc3caf8d82f2ae66e9603823641e713a3d111de",
-      "lossless_archive_comparison_sha256": "0c96cec6a9b2e74a92d3cd5619c24d8c19a3732c1784b3c96d679b7d2b5f8ca4"
     }
   },
   "cpu_verification_archive": {
     "path": "docs/g6/CPU_VERIFICATION_ARCHIVE_2026-12-05.json",
-    "record_count": 334,
-    "sha256": "39490a96322e09ed42eba3a966bfdc22fd8a0b895e28efbc422cebd472e5e26a",
+    "record_count": 335,
+    "sha256": "923cb5e68195e4ce30f80df64fcfa1df8487f5d1303576da79dff73c9573dcc9",
     "selection": "Read by exact record key when historical evidence is needed; the active plan retains the most recent records."
   },
   "current_hosted_checks": {
