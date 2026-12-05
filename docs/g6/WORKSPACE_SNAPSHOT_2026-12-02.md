@@ -7884,6 +7884,11 @@ historic snapshot while another connection writes. The explicit
 no-nested-transaction owner and actual second-connection fixture
 apply that contract without changing persisted content.
 
+The shared document-context checkpoint passed hosted Windows
+coverage (1,747 tests, 468 ignored), all five CI jobs and zero-warning
+Clippy. [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47536637265)
+· [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47536637285).
+
 | Evidence | SHA-256 |
 | --- | --- |
 | Optimized candidate | `f9351e0e23be002e351f63a18cd35f12c1d379ab235b01dd4faf619b93e8c698` |
