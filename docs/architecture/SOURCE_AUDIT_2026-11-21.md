@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `ab2f5061` covers 969 first-party files, 308,458
-physical lines and 15,073 function and callback ranges. The parser
+The structural map at `2b0c2711` covers 970 first-party files, 308,551
+physical lines and 15,083 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -204,9 +204,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `a38d69e7d3a2587ff20a1cddee74d64ed510c3fd7a7642a9f75987892473afbd` |
-| HTTP method ledger | `b2c8e2d60c09e3d2dd7bc4adc7c904fb1cd6d4b8a415023b9f22b84fface1585` |
-| Contextual request trace | `2d6ba3e5cf14658da318ddbaf53c5f762e85b6bfaaa367228f905c239760b265` |
+| Structural map | `876fede204bb645e161905655abd8fe1c415474c3bb6a366f33c14eb0c6b245d` |
+| HTTP method ledger | `eab2d9f0d8cf1ebf06559bd8c736640c12902abcca13ebcaa6244b6fcfc35dce` |
+| Contextual request trace | `7166a10470fb85fefd0cde368c418dbbe0ee09e118511ca7cb43a8e900c8e108` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -454,6 +454,13 @@ Deterministic packet admission/readback now shares the draft owner.
 Readiness uses the original captured packet in one snapshot; the
 first-draft write remains atomic and refuses replacement.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-the-deterministic-packet-and-readiness-together)
+
+Local runtime/model status, task lifecycle and workspace folder
+Settings share one HTTP owner. Storage pointer functions now document
+readback, side effects and failure conditions. The method ledger retains
+both GET and POST on native preferences, and the process override
+remains read-only in Settings.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#local-runtime-model-and-workspace-settings-owner)
 
 ### Native form geometry, readback and frame contracts
 

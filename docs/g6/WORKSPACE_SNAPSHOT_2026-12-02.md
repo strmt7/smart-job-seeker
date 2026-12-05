@@ -8372,3 +8372,61 @@ not a release or a qualification of later changes.
 | Hosted job log | `b288387c0e11cb991874c559e91574868bdd876f0698e3c0192bf6b999d9e792` |
 
 [Layout artifact 15943258105](https://github.com/strmt7/smart-job-seeker/actions/runs/47539867795/artifacts/15943258105) · [Browser artifact 15940399774](https://github.com/strmt7/smart-job-seeker/actions/runs/47539867795/artifacts/15940399774).
+
+## Local runtime, model and workspace Settings owner
+
+5 December 2026 · R01, R11, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/2b0c2711da3e3aee3e4c419f7be99c3aa3c2d1a1)
+
+Four Settings GET methods and nine Settings POST methods share one
+HTTP owner (12 distinct addresses). It retains the current runtime
+status, active task queries, worker admission, status and cancellation,
+reviewed native-selection revision and saved workspace pointer.
+The process override still wins before any persisted-folder validation.
+The dispatcher decreased from 2,096 to 1,989 lines and
+282 to 265 branches, with all 245 server addresses retained.
+
+Thirty-five paired actual loopback HTTP cases matched after normalizing
+isolated fixture paths. GET results, method refusal, malformed runtime
+selection, native preference reset refusal on Linux, invalid local model
+pairs, absent tasks and the process override retained their results.
+The initial fixture assumed all Settings GETs were forbidden; the
+expanded fixture records the existing GET/POST distinction and verifies
+current runtime and active-task readback. No native inference or model
+installation was admitted.
+
+Eight paired browser trials per executable at 1,280 and 412 pixels
+covered a delayed status response after an edit, a durable save with
+no redundant status request, overlapping status/save with a further edit,
+and an explicit process override that prevents saving. The actual chosen
+folder becomes active only after restart; the old workspace marker
+remains untouched. Two actual restarts per executable were checked.
+No native model starts or external requests occurred.
+Eight storage functions now document parameters, empty and nonempty
+readback, side effects and error conditions using the shared Rust format.
+
+[Microsoft Known Folder identifiers](https://learn.microsoft.com/en-us/windows/win32/shell/knownfolderid)
+(read 5 December 2026) identifies roaming `%APPDATA%` and local application
+data as separate per-user folders. This refactor intentionally leaves the
+existing APPDATA/USERPROFILE fallback unchanged; it neither moves user data
+nor silently changes the active path. A folder change is a pointer for the
+next process, not an implicit migration.
+
+All 1,629 Linux workspace tests (332 ignored), 427 JavaScript tests and
+358 compiled layout/zoom cases passed. Linux Clippy retained the existing
+platform-specific unused warnings. Windows-native model settings and full
+installed-package qualification remain separate release gates.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `564cd0c9084417ec4183e5e46ff895f08cefdebe546eea01cc1957d92009e81e` |
+| Previous optimized candidate | `a581b14e8f220aa2bb3869765c01d3e98ae70d393b180030768a7bcf39738b09` |
+| JavaScript suite | `d559260faecf1ee21fb11b9081a70aeece2dda13af93e662ccf597f7dbfb9db2` |
+| Linux workspace suite | `a787edc7ce0ab1db1ad46e2c05420ad91836d8d25e2f3261c21383f9ade46a2f` |
+| Linux Clippy analysis | `d5e6df8c73e7aecb3c1f525e6a543b025f63dcd0142f306a15ee771db6ff7ea0` |
+| Compiled layout and zoom | `02a7b48fb6159df58ab372066eced3dec33e65b190f100021860db7aaf411798` |
+| Microsoft known-folder reference | `89a15bc621235ae65a9506f71c90025ff766f7ad7e87c8793ea513c6c17bbddb` |
+| Initial method baseline | `03bb1bfd722fa3e2bb1732be9fefdc062e71b616d4cbc3ccd9da114228c51d44` |
+| Compiled http before | `6ac6eac3cc99a078bff890b595f27fa85eaee2a289996ff5d20040167d69777d` |
+| Compiled http after | `64f2ae2e7e669d7547ce2d35a70cd7f9b42a9215a8679bbe9dd736533dbe2f13` |
+| Compiled browser before | `7b913270536fbbfccfb9a2ac4a36bdf2a116c69347b3d098ad8057e851b014a0` |
+| Compiled browser after | `fe5c933a5f742203b981013fd8c2840043be3a32a967e421cc33096f2639f306` |
