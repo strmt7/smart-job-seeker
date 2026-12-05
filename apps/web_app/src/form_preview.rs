@@ -4208,6 +4208,10 @@ origin: "https://example.invalid".into(),
             serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
         assert_eq!(exact["method"], "exact");
         assert_eq!(exact["advice"]["option"], "On site");
+        assert_eq!(exact["status"], "complete");
+        assert_eq!(exact["radio"], true);
+        assert!(exact["task_id"].is_null());
+        assert_eq!(crate::choice_advice::pending().unwrap()["active"], false);
         let body = json!({"session_id":"fixture-session","selector":selector,"answer":"Remote","snapshot_digest":"0".repeat(64)}).to_string();
         let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
         write!(client,"POST /api/form/custom-radio-advice-start HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();

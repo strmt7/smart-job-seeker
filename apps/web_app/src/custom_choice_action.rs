@@ -676,6 +676,7 @@ mod tests {
         assert_eq!(exact["radio"], false);
         assert_eq!(exact["advice"]["option"], "Berlin");
         assert!(exact["task_id"].is_null());
+        assert_eq!(crate::choice_advice::pending().unwrap()["active"], false);
         assert!(request(&mut ws, &mut session, "/api/form/custom-choice-advice-start", json!({"session_id":"choice-session","selector":selector,"snapshot_digest":digest,"answer":"Duplicate"})).is_err());
         assert!(request(&mut ws, &mut session, "/api/form/custom-choice-advice-start", json!({"session_id":"choice-session","selector":selector,"snapshot_digest":"0".repeat(64),"answer":"Berlin"})).is_err());
         let advice_task = if std::env::var("WAYPOINT_CHOICE_ADVICE_LIVE").as_deref() == Ok("1") {

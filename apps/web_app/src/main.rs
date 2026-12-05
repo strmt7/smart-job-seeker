@@ -16,6 +16,7 @@ mod candidate_profile_routes;
 mod candidate_selection;
 mod candidate_task;
 mod choice_advice;
+mod choice_advice_routes;
 mod contact_advice;
 mod control_rank;
 mod control_vision;
@@ -2354,6 +2355,9 @@ fn serve_request(
     if let Some(result) = control_vision_routes::reply(stream, ws, session, &path, &body) {
         return result;
     }
+    if let Some(result) = choice_advice_routes::reply(stream, ws, session, &path, &body) {
+        return result;
+    }
     if let Some(result) = tool_setup_routes::reply(stream, &path, &body) {
         return result;
     }
@@ -3180,200 +3184,6 @@ fn serve_request(
                 "200 OK",
                 json!({"groups":inventory.groups,"incomplete":inventory.incomplete,"snapshot_digest":digest}),
             );
-        }
-        "/api/form/custom-choice-advice-pending" => {
-            json_reply(stream, "200 OK", choice_advice::pending()?);
-        }
-        "/api/form/custom-choice-advice-start" => {
-            let id = body["session_id"].as_str().ok_or("missing session")?;
-            let selector = body["selector"]
-                .as_str()
-                .filter(|value| !value.is_empty() && value.len() <= 4096)
-                .ok_or("Invalid choice selector")?;
-            let answer = body["answer"]
-                .as_str()
-                .filter(|value| !value.trim().is_empty() && value.len() <= 600)
-                .ok_or("Provide an answer of at most 600 bytes")?;
-            let expected = body["snapshot_digest"]
-                .as_str()
-                .filter(|value| value.len() == 64)
-                .ok_or("Missing choice snapshot")?;
-            let current = session
-                .as_mut()
-                .filter(|s| s.id == id && s.created.elapsed() <= s.ttl)
-                .ok_or("Form session expired")?;
-            let (inventory, digest) = custom_choice_snapshot(&mut current.driver)?;
-            if digest != expected {
-                return Err("The page changed; inspect choices again".into());
-            }
-            let matches: Vec<_> = inventory
-                .choices
-                .iter()
-                .filter(|choice| choice.selector == selector)
-                .collect();
-            if matches.len() != 1
-                || !matches[0].expanded
-                || matches[0].label == "Unlabelled choice"
-                || matches[0].options.is_empty()
-            {
-                return Err("Open an unambiguous, labelled choice before requesting advice".into());
-            }
-            if let Some(advice) = choice_advice::exact_advice(answer, &matches[0].options)? {
-                current.created = Instant::now();
-                json_reply(
-                    stream,
-                    "200 OK",
-                    json!({"status":"complete","session_id":current.id,"radio":false,"advice":advice,"method":"exact"}),
-                );
-                return Ok(());
-            }
-            let model = model_preferences::ModelSelection::configured(ws)?;
-            let task_id = random_id()?;
-            choice_advice::start(choice_advice::Request {
-                id: task_id.clone(),
-                session: current.id.clone(),
-                selector: selector.to_owned(),
-                digest,
-                model,
-                question: matches[0].label.clone(),
-                answer: answer.to_owned(),
-                options: matches[0].options.clone(),
-                radio: false,
-            })?;
-            current.created = Instant::now();
-            json_reply(stream, "200 OK", json!({"task_id":task_id}));
-        }
-        "/api/form/custom-radio-advice-start" => {
-            let id = body["session_id"].as_str().ok_or("missing session")?;
-            let selector = body["selector"]
-                .as_str()
-                .filter(|value| !value.is_empty() && value.len() <= 4096)
-                .ok_or("Invalid radio selector")?;
-            let answer = body["answer"]
-                .as_str()
-                .filter(|value| !value.trim().is_empty() && value.len() <= 600)
-                .ok_or("Provide an answer of at most 600 bytes")?;
-            let expected = body["snapshot_digest"]
-                .as_str()
-                .filter(|value| value.len() == 64)
-                .ok_or("Missing radio snapshot")?;
-            let current = session
-                .as_mut()
-                .filter(|s| s.id == id && s.created.elapsed() <= s.ttl)
-                .ok_or("Form session expired")?;
-            let (inventory, digest) = custom_radio_snapshot(&mut current.driver)?;
-            if digest != expected {
-                return Err("The page changed; inspect radio groups again".into());
-            }
-            let groups: Vec<_> = inventory
-                .groups
-                .iter()
-                .filter(|group| group.selector == selector)
-                .collect();
-            if inventory.incomplete
-                || groups.len() != 1
-                || groups[0].incomplete
-                || groups[0].label == "Unlabelled radio group"
-            {
-                return Err(
-                    "Radio question is unavailable or incomplete; review it manually".into(),
-                );
-            }
-            let options: Vec<_> = groups[0]
-                .options
-                .iter()
-                .filter(|option| !option.disabled)
-                .map(|option| option.label.clone())
-                .collect();
-            if options.is_empty() {
-                return Err("No available radio options were found".into());
-            }
-            if let Some(advice) = choice_advice::exact_advice(answer, &options)? {
-                current.created = Instant::now();
-                json_reply(
-                    stream,
-                    "200 OK",
-                    json!({"status":"complete","session_id":current.id,"radio":true,"advice":advice,"method":"exact"}),
-                );
-                return Ok(());
-            }
-            let model = model_preferences::ModelSelection::configured(ws)?;
-            let task_id = random_id()?;
-            choice_advice::start(choice_advice::Request {
-                id: task_id.clone(),
-                session: current.id.clone(),
-                selector: selector.to_owned(),
-                digest,
-                model,
-                question: groups[0].label.clone(),
-                answer: answer.to_owned(),
-                options,
-                radio: true,
-            })?;
-            current.created = Instant::now();
-            json_reply(stream, "200 OK", json!({"task_id":task_id}));
-        }
-        "/api/form/custom-choice-advice-status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            let answer_digest = body
-                .get("answer_sha256")
-                .map(|value| {
-                    let hash = value.as_str().ok_or("Invalid choice answer digest")?;
-                    Sha256Digest::new(hash).map_err(|_| "Invalid choice answer digest")
-                })
-                .transpose()?;
-            let scope = if body.get("selector").is_some()
-                || body.get("radio").is_some()
-                || answer_digest.is_some()
-            {
-                let (session, selector) = choice_field_scope(&body, "selector")?;
-                let radio = body["radio"]
-                    .as_bool()
-                    .ok_or("Missing choice advice kind")?;
-                let answer_digest = answer_digest
-                    .as_ref()
-                    .ok_or("Missing choice answer digest")?;
-                Some(choice_advice::Scope {
-                    session,
-                    selector,
-                    radio,
-                    answer_digest,
-                })
-            } else {
-                None
-            };
-            let mut result = choice_advice::poll(id, scope)?;
-            if matches!(result["status"].as_str(), Some("running" | "complete")) {
-                if let Some(current) = session.as_mut().filter(|s| {
-                    Some(s.id.as_str()) == result["session_id"].as_str()
-                        && s.created.elapsed() <= s.ttl
-                }) {
-                    current.created = Instant::now();
-                    if result["status"] == "complete" {
-                        let fresh_digest = if result["radio"] == true {
-                            custom_radio_snapshot(&mut current.driver)
-                                .ok()
-                                .map(|(_, digest)| digest)
-                        } else {
-                            custom_choice_snapshot(&mut current.driver)
-                                .ok()
-                                .map(|(_, digest)| digest)
-                        };
-                        if fresh_digest != result["snapshot_digest"].as_str().map(str::to_owned) {
-                            result = json!({"status":"failed","session_id":current.id,"error":"The page changed; inspect the choice again"});
-                        }
-                    }
-                } else if result["status"] == "complete" {
-                    result = json!({"status":"failed","session_id":result["session_id"],"error":"The review session ended or changed"});
-                }
-            }
-            if result["status"] != "running" {
-                choice_advice::complete(id, result.clone())?;
-            }
-            if let Some(object) = result.as_object_mut() {
-                object.remove("snapshot_digest");
-            }
-            json_reply(stream, "200 OK", result);
         }
         "/api/form/custom-choice-open"
         | "/api/form/custom-choice-select"
