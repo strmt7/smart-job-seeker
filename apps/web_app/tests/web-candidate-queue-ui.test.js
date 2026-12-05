@@ -34,7 +34,7 @@ function exercise({count, fallBackDuringFirstRefresh = false, reviewOnlyResults 
   let active = 0, maxActive = 0, finished = 0, fullReads = 0;
   const context = {
     rankedRecovery: false,
-    performance:{now:()=>0},newDraftRequestId:()=> 'b-' + String(checks.length+1).padStart(32,'0'),
+    performance:{now:()=>0},URL,newDraftRequestId:()=> 'b-' + String(starts.length+checks.length+1).padStart(32,'0'),
     candidateBatch: {
       items: Array.from({length: count}, (_, index) => ({url: 'https://example.test/' + index, title: 'Role ' + index})),
       index: 0, phase: 'listing', task: null, job: null, events: [],
@@ -76,7 +76,7 @@ function exercise({count, fallBackDuringFirstRefresh = false, reviewOnlyResults 
         starts.push(body.url);
         active++;
         maxActive = Math.max(maxActive, active);
-        return {task_id: 'listing-' + starts.length};
+        return {task_id:'listing-inspection-'+body.request_id};
       }
       if (path === '/api/application-check/start') {
         checks.push(body.id);
@@ -86,11 +86,12 @@ function exercise({count, fallBackDuringFirstRefresh = false, reviewOnlyResults 
       }
       active--;
       if (path === '/api/application-check/status') {
-        assert.equal(body.task_id,'application-check-b-'+String(checks.length).padStart(32,'0'));
+        assert.equal(body.task_id,'application-check-b-'+String(starts.length+checks.length).padStart(32,'0'));
         return {status:'complete',task_id:body.task_id,job_id:body.job_id,source_route:body.source_application,allow_external:body.allow_external,queued:body.queued,result:'Fictional application review'};
       }
       assert.equal(path, '/api/listing-inspect/status');
-      assert.equal(body.task_id, 'listing-' + starts.length);
+      assert.equal(body.task_id,'listing-inspection-b-'+String(starts.length+checks.length).padStart(32,'0'));
+      const scope={task_id:body.task_id,requested_url:body.requested_url,purpose:body.purpose,saved_job_id:body.saved_job_id};
       if (starts.length === failOnStatus) {
         if (badStatus) return {status: 'unknown'};
         throw new Error(statusError);
@@ -98,11 +99,11 @@ function exercise({count, fallBackDuringFirstRefresh = false, reviewOnlyResults 
       finished++;
       if (finished === stopAfter) context.candidateBatch.stop = true;
       if (reviewOnlyResults || (fallBackDuringFirstRefresh && finished === 2)) {
-        return {status: 'complete', review_only: true, review_reason: 'uncertain'};
+        return {...scope,status:'complete',review_only:true,review_reason:'uncertain'};
       }
       context.state.jobs.push({job: {id: 'job-' + finished}});
       return {
-        status: 'complete',
+        ...scope,status: 'complete',
         saved: {id: 'job-' + finished, existing: finished === 2 || finished === 3, observation_refreshed: finished === 2},
         job: finished === 1 ? {extraction: 'structured', valid_through_evidence: '2020-01-01'} : {},
         capture: {saved: true, complete: true, structured_source: 'captured'},
@@ -112,7 +113,7 @@ function exercise({count, fallBackDuringFirstRefresh = false, reviewOnlyResults 
   const titleNotice = source.split('\n').find(line => line.startsWith('function searchTitleNotice('));
   const execute = vm.runInNewContext([
     source.slice(deadlineStart, deadlineEnd), titleNotice, source.slice(refreshStart, refreshEnd), source.slice(openStart, openEnd),
-    reviewOnly, source.slice(source.indexOf('function applicationCheckHasScope('),source.indexOf('function applicationCheckState(')), source.slice(start, end), 'runCandidateBatch',
+    reviewOnly, source.slice(source.indexOf("const listingInspectionKey="),source.indexOf('async function runCandidateBatch(')), source.slice(source.indexOf('function applicationCheckHasScope('),source.indexOf('function applicationCheckState(')), source.slice(start, end), 'runCandidateBatch',
   ].join('\n'), context);
   return execute().then(() => ({
     starts, checks, checkpoints, finished, fullReads, active, maxActive, readAfter,
@@ -168,7 +169,7 @@ test('manual-review outcomes leave the dashboard alone when no job was saved', a
 test('a paused queue refreshes the accepted saves and retains the exact uncollected task', async () => {
   const result = await exercise({count: 3, failOnStatus: 2});
   assert.deepEqual(result.readAfter, [1]);
-  assert.deepEqual(result.checkpoints.at(-1), [1, 'listing', 'listing-2', null]);
+  assert.deepEqual(result.checkpoints.at(-1), [1, 'listing', 'listing-inspection-b-'+String(2).padStart(32,'0'), null]);
   assert.match(result.status, /Inspection paused: Listing response interrupted/);
   await result.buttons[0].actions.click();
   assert.deepEqual(result.opened, ['job-1']);
@@ -178,7 +179,7 @@ test('incomplete status and unrelated errors leave the same listing task collect
   for (const options of [{badStatus: true}, {statusError: 'The saved job was not found during collection'}]) {
     const result = await exercise({count: 3, failOnStatus: 2, ...options});
     assert.equal(result.starts.length, 2);
-    assert.deepEqual(result.checkpoints.at(-1), [1, 'listing', 'listing-2', null]);
+    assert.deepEqual(result.checkpoints.at(-1), [1, 'listing', 'listing-inspection-b-'+String(2).padStart(32,'0'), null]);
     assert.match(result.status, /Inspection paused:/);
   }
 });

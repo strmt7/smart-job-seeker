@@ -15,6 +15,7 @@ const implementation = [
   codeBetween('function listingDeadlinePast(', 'function showListingDateEvidence('),
   codeBetween('function listingReviewOnlyMessage(', '\nasync function inspectWebCandidate('),
   codeBetween('async function refreshBatchWorkspace(', '\n/**'),
+  codeBetween('const listingInspectionKey=', 'async function runCandidateBatch('),
   codeBetween('function clearListingInspectionReference(', '\nasync function offerListingRecovery('),
 ].join('\n');
 
@@ -23,7 +24,7 @@ function exercise(receipt, {rankedRecovery = false, refreshError, newerTask} = {
   const notices = [], requests = [];
   const session = new Map([[pendingKey, 'owned']]);
   const context = {
-    rankedRecovery,
+    rankedRecovery,performance:{now:()=>0},
     setTimeout: resolve => resolve(),
     sessionStorage: {getItem: key => session.get(key), removeItem: key => session.delete(key)},
     async refresh() {

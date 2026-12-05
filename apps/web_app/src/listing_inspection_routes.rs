@@ -2,8 +2,8 @@
 
 use crate::{
     application_check, candidate_selection, candidate_task, custom_choice_action, email_worker,
-    form_capture_task, form_links, form_task, job_capture, json_reply, manual_job,
-    model_preferences, now, random_id, request_error::RequestError,
+    form_admission_id, form_capture_task, form_links, form_task, job_capture, json_reply,
+    manual_job, model_preferences, now, request_error::RequestError,
 };
 use serde_json::{json, Value};
 use std::io::Write;
@@ -38,12 +38,61 @@ pub(crate) fn reply(
     Some(result.map(|value| json_reply(stream, "200 OK", value)))
 }
 
-/// Starts inspection for the reviewed URL and optional search context in `body`.
-/// Returns the task ID after admission to the browser owner.
-///
+/// Normalizes the caller and optional saved job carried by the receipt.
+fn purpose(
+    body: &Value,
+    required: bool,
+) -> Result<(candidate_task::Purpose, Option<&str>), RequestError> {
+    let purpose = match body.get("purpose") {
+        Some(Value::String(value)) => candidate_task::Purpose::parse(value)?,
+        None if !required => candidate_task::Purpose::Standalone,
+        _ => return Err("Listing inspection requires its original caller".into()),
+    };
+    let job = match body.get("saved_job_id") {
+        Some(Value::Null) => None,
+        Some(Value::String(value)) => {
+            JobIdentityId::new(value).map_err(|e| e.to_string())?;
+            Some(value.as_str())
+        }
+        None if !required => None,
+        _ => return Err("Listing inspection requires its original saved job scope".into()),
+    };
+    if (purpose == candidate_task::Purpose::Reinspection) != job.is_some() {
+        return Err("Invalid listing inspection saved job scope".into());
+    }
+    Ok((purpose, job))
+}
+
+/// Starts or replays inspection for the normalized URL and original context.
 /// # Errors
-/// A busy browser, invalid input or failed task admission prevents a start.
+/// Rejects an altered admission, busy browser or invalid saved reinspection.
 fn start(ws: &Workspace, body: &Value, session_active: bool) -> Result<Value, RequestError> {
+    let stable = body.get("request_id").is_some();
+    let raw = body["url"].as_str().ok_or("missing listing URL")?;
+    let parsed = url::Url::parse(raw).map_err(|_| "Invalid listing URL")?;
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || !waypoint_connectors::is_public_host_url(parsed.as_str())
+    {
+        return Err("Listing URL must be public HTTPS".into());
+    }
+    let (purpose, saved_job) = purpose(body, stable)?;
+    let admission = candidate_task::Admission {
+        purpose,
+        saved_job: saved_job.map(str::to_owned),
+        search_context: candidate_selection::search_context(&body["search_context"])?,
+    };
+    let id = form_admission_id(
+        body,
+        candidate_task::ADMISSION_PREFIX,
+        "Invalid listing inspection request ID",
+    )?;
+    if stable {
+        if let Some(receipt) = candidate_task::replay_admission(&id, parsed.as_str(), &admission)? {
+            return Ok(receipt);
+        }
+    }
     if session_active
         || form_task::busy()
         || application_check::busy()
@@ -55,24 +104,24 @@ fn start(ws: &Workspace, body: &Value, session_active: bool) -> Result<Value, Re
     {
         return Err("Finish the current browser session before inspecting a listing".into());
     }
-    let raw = body["url"].as_str().ok_or("missing listing URL")?;
-    let parsed = url::Url::parse(raw).map_err(|_| "Invalid listing URL")?;
-    if parsed.scheme() != "https"
-        || !parsed.username().is_empty()
-        || parsed.password().is_some()
-        || !waypoint_connectors::is_public_host_url(parsed.as_str())
-    {
-        return Err("Listing URL must be public HTTPS".into());
+    if let Some(job) = saved_job {
+        let job = JobIdentityId::new(job).map_err(|e| e.to_string())?;
+        let current = ws.job(&job)?.ok_or("Listing no longer exists")?;
+        let current_url = current
+            .canonical_url
+            .as_deref()
+            .and_then(|value| url::Url::parse(value).ok());
+        if current_url.as_ref() != Some(&parsed) {
+            return Err("Saved listing URL changed; inspect its current URL".into());
+        }
     }
     let host = parsed.host_str().ok_or("Listing URL has no host")?;
     let source = manual_job::source(host);
     waypoint_workspace::default_registry()
         .check_public_route(source, waypoint_policy::Operation::Read)
         .map_err(|e| e.to_string())?;
-    let id = random_id()?;
-    let context = candidate_selection::search_context(&body["search_context"])?;
     let model = model_preferences::ModelSelection::configured(ws);
-    candidate_task::start(id.clone(), parsed.to_string(), context, model)?;
+    candidate_task::start(id.clone(), parsed.to_string(), admission, model)?;
     Ok(json!({"task_id":id}))
 }
 
@@ -81,10 +130,32 @@ fn start(ws: &Workspace, body: &Value, session_active: bool) -> Result<Value, Re
 /// # Errors
 /// Returns an error if the task owner cannot report its current state.
 fn pending() -> Result<Value, RequestError> {
-    Ok(match candidate_task::pending()? {
-        Some((task_id, url)) => json!({"task_id":task_id,"url":url}),
-        None => json!({"task_id":null}),
-    })
+    Ok(candidate_task::pending_receipt()?)
+}
+
+/// Validates the original URL and caller of a stable status or discard.
+fn scoped_receipt(body: &Value, id: &str) -> Result<Value, RequestError> {
+    let stable = id.starts_with(candidate_task::ADMISSION_PREFIX);
+    if !stable
+        && ["requested_url", "purpose", "saved_job_id"]
+            .iter()
+            .all(|key| body.get(*key).is_none())
+    {
+        return Ok(candidate_task::scoped_receipt(id, None)?);
+    }
+    let raw = body["requested_url"]
+        .as_str()
+        .ok_or("Listing inspection status requires its original URL")?;
+    let url = url::Url::parse(raw).map_err(|_| "Invalid listing URL")?;
+    let (purpose, saved_job) = purpose(body, true)?;
+    Ok(candidate_task::scoped_receipt(
+        id,
+        Some(&candidate_task::Scope {
+            url: url.as_str(),
+            purpose,
+            saved_job,
+        }),
+    )?)
 }
 
 /// Discards the finished inspection named by `body.task_id` and acknowledges it.
@@ -93,6 +164,7 @@ fn pending() -> Result<Value, RequestError> {
 /// A missing, unknown or active task cannot be discarded.
 fn discard(body: &Value) -> Result<Value, RequestError> {
     let id = body["task_id"].as_str().ok_or("missing task id")?;
+    scoped_receipt(body, id)?;
     candidate_task::discard(id)?;
     Ok(json!({"discarded":true}))
 }
@@ -193,6 +265,19 @@ fn apply_description(
 /// Returns an error for an unavailable task or a failed receipt or workspace write.
 fn status(ws: &mut Workspace, body: &Value) -> Result<Value, RequestError> {
     let id = body["task_id"].as_str().ok_or("missing task id")?;
+    let receipt = scoped_receipt(body, id)?;
+    let mut result = collect(ws, id, &receipt)?;
+    if id.starts_with(candidate_task::ADMISSION_PREFIX) {
+        result
+            .as_object_mut()
+            .expect("result object")
+            .extend(receipt.as_object().expect("receipt object").clone());
+    }
+    Ok(result)
+}
+
+/// Collects the already-scoped task and preserves the original save behavior.
+fn collect(ws: &mut Workspace, id: &str, receipt: &Value) -> Result<Value, RequestError> {
     if let Some(result) = candidate_task::completed(id)? {
         return Ok(result);
     }
@@ -204,6 +289,20 @@ fn status(ws: &mut Workspace, body: &Value) -> Result<Value, RequestError> {
             Ok(result)
         }
         Some(Ok(inspected)) => {
+            if let Some(saved_job) = receipt["saved_job_id"].as_str() {
+                let target = JobIdentityId::new(saved_job).map_err(|e| e.to_string())?;
+                let current = ws.job(&target)?;
+                let matches = current
+                    .as_ref()
+                    .and_then(|job| job.canonical_url.as_deref())
+                    .and_then(|url| url::Url::parse(url).ok())
+                    .is_some_and(|url| Some(url.as_str()) == receipt["requested_url"].as_str());
+                if !matches {
+                    let result = json!({"status":"failed","error":"Saved listing URL changed; inspect its current URL"});
+                    candidate_task::complete(id, result.clone())?;
+                    return Ok(result);
+                }
+            }
             let job = &inspected.job;
             let uncertain = job["extraction"] == "local_model" && job["page_kind"] == "uncertain";
             let redirected = job["same_site_redirect"] == true;

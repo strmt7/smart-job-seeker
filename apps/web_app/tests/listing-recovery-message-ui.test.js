@@ -5,7 +5,8 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const clearStart = source.indexOf('function clearListingInspectionReference(');
-const implementationEnd = source.indexOf('\nconst pendingListing=', clearStart);
+const implementationEnd = source.indexOf('\nasync function recoverSavedListingInspection(', clearStart);
+const helpers=source.slice(source.indexOf("const listingInspectionKey="),source.indexOf('async function runCandidateBatch('));
 assert.ok(clearStart >= 0 && implementationEnd > clearStart);
 const pendingKey = 'waypoint-listing-inspection';
 
@@ -38,10 +39,10 @@ function fixture(active, saved = null) {
     notify() {},
   };
   const {offerListingRecovery, clearListingInspectionReference} = vm.runInNewContext(
-    `${source.slice(clearStart, implementationEnd)}\n({offerListingRecovery, clearListingInspectionReference})`, context);
-  context.followListingInspection = async id => {
-    collected.push(id);
-    clearListingInspectionReference(id);
+    `${helpers}\n${source.slice(clearStart, implementationEnd)}\n({offerListingRecovery, clearListingInspectionReference})`, context);
+  context.followListingInspection = async receipt => {
+    collected.push(receipt.task);
+    clearListingInspectionReference(receipt);
     return {status: 'complete', saved: {id: 'exact-role'}};
   };
   function find(text, root = panel) {

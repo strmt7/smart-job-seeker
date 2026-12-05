@@ -658,26 +658,164 @@ pub fn extraction_provenance(capture: &Value, current: &Value) -> Option<Value> 
         json!({"kind":kind,"partial_structured_fields":fields,"warnings":warnings,"page_text_truncated":saved.get("page_text_truncated").and_then(Value::as_bool),"matches_current_listing":matches,"source_url":capture["source_url"].as_str(),"employer_audit":saved.get("employer_audit").and_then(saved_employer_audit),"deadline_excerpt":saved.get("deadline_excerpt").and_then(saved_deadline_excerpt),"possible_closure_evidence":saved.get("possible_closure_evidence").and_then(saved_deadline_excerpt),"other_roles_status":roles_status,"other_role_assessments":saved_role_assessments(&role_source, capture["source_url"].as_str().unwrap_or("")),"page_tail_status":tail_status,"page_tail_text":tail}),
     )
 }
+/// The caller that owns a listing inspection result.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    #[default]
+    Standalone,
+    Reinspection,
+    Queue,
+}
+impl Purpose {
+    pub(crate) fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "standalone" => Ok(Self::Standalone),
+            "reinspection" => Ok(Self::Reinspection),
+            "queue" => Ok(Self::Queue),
+            _ => Err("Invalid listing inspection purpose".into()),
+        }
+    }
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Standalone => "standalone",
+            Self::Reinspection => "reinspection",
+            Self::Queue => "queue",
+        }
+    }
+}
+
+/// Immutable admission inputs. Search context is normalized before admission
+/// and retained for exact replay, not transmitted on every status read.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Admission {
+    pub(crate) purpose: Purpose,
+    pub(crate) saved_job: Option<String>,
+    pub(crate) search_context: Option<Value>,
+}
+
+/// Status and discard scope for the original normalized URL and caller.
+pub(crate) struct Scope<'a> {
+    pub(crate) url: &'a str,
+    pub(crate) purpose: Purpose,
+    pub(crate) saved_job: Option<&'a str>,
+}
+impl Scope<'_> {
+    fn matches(&self, url: &str, admission: &Admission) -> bool {
+        self.url == url
+            && self.purpose == admission.purpose
+            && self.saved_job == admission.saved_job.as_deref()
+    }
+}
+
 struct Task {
     id: String,
     url: String,
+    admission: Admission,
     rx: mpsc::Receiver<Result<InspectedListing, String>>,
     result: Option<Result<Arc<InspectedListing>, String>>,
 }
-static TASK: Mutex<Option<Task>> = Mutex::new(None);
-static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
+struct Completed {
+    id: String,
+    url: String,
+    admission: Admission,
+    value: Value,
+}
+struct State {
+    active: Option<Task>,
+    completed: Option<Completed>,
+}
+static STATE: Mutex<State> = Mutex::new(State {
+    active: None,
+    completed: None,
+});
+pub(crate) const ADMISSION_PREFIX: &str = "listing-inspection-";
+
+fn receipt(id: &str, url: &str, admission: &Admission) -> Value {
+    json!({"task_id":id,"requested_url":url,"purpose":admission.purpose.as_str(),
+        "saved_job_id":admission.saved_job})
+}
+
+/// Replays an exact original admission before configuring or starting extraction.
+/// # Errors
+/// Refuses a changed URL, caller, saved job, search context or occupied slot.
+pub(crate) fn replay_admission(
+    id: &str,
+    url: &str,
+    admission: &Admission,
+) -> Result<Option<Value>, String> {
+    let state = STATE.lock().map_err(|_| "Listing inspection unavailable")?;
+    let matching = state
+        .active
+        .as_ref()
+        .filter(|task| task.id == id)
+        .map(|task| task.url == url && &task.admission == admission)
+        .or_else(|| {
+            state
+                .completed
+                .as_ref()
+                .filter(|task| task.id == id)
+                .map(|task| task.url == url && &task.admission == admission)
+        });
+    if let Some(matching) = matching {
+        return if matching {
+            Ok(Some(json!({"task_id":id})))
+        } else {
+            Err("Listing inspection request ID belongs to a different URL or admission".into())
+        };
+    }
+    if state.active.is_some() {
+        return Err("A listing inspection is running or awaiting its result".into());
+    }
+    Ok(None)
+}
+
+/// Checks the original scope of an active or retained result before publication.
+/// # Errors
+/// Rejects missing or mismatched inspection receipts.
+pub(crate) fn scoped_receipt(id: &str, scope: Option<&Scope<'_>>) -> Result<Value, String> {
+    let state = STATE.lock().map_err(|_| "Listing inspection unavailable")?;
+    let (url, admission) = if let Some(task) = state.active.as_ref().filter(|task| task.id == id) {
+        (&task.url, &task.admission)
+    } else if let Some(task) = state.completed.as_ref().filter(|task| task.id == id) {
+        (&task.url, &task.admission)
+    } else {
+        return Err("Listing inspection not found".into());
+    };
+    if scope.is_some_and(|scope| !scope.matches(url, admission)) {
+        return Err("Listing inspection belongs to a different URL or caller".into());
+    }
+    Ok(receipt(id, url, admission))
+}
 const MISSING_STRUCTURED_IDENTITY: &str = "Job title or employer is missing; review manually";
 const UNVERIFIED_STRUCTURED_URL: &str =
     "The structured posting URL could not be matched to the inspected page. Review the original listing.";
 
 pub fn busy() -> bool {
-    TASK.lock().map(|task| task.is_some()).unwrap_or(true)
+    STATE
+        .lock()
+        .map(|state| state.active.is_some())
+        .unwrap_or(true)
 }
 
+/// Reports the original live task and caller while preserving the legacy URL.
+pub(crate) fn pending_receipt() -> Result<Value, String> {
+    let state = STATE.lock().map_err(|_| "Listing inspection unavailable")?;
+    Ok(state
+        .active
+        .as_ref()
+        .map(|task| {
+            let mut value = receipt(&task.id, &task.url, &task.admission);
+            value["url"] = json!(task.url);
+            value
+        })
+        .unwrap_or_else(|| json!({"task_id":null})))
+}
+
+#[cfg(test)]
 pub fn pending() -> Result<Option<(String, String)>, String> {
-    Ok(TASK
-        .lock()
-        .map_err(|_| "Listing inspection unavailable")?
+    let state = STATE.lock().map_err(|_| "Listing inspection unavailable")?;
+    Ok(state
+        .active
         .as_ref()
         .map(|task| (task.id.clone(), task.url.clone())))
 }
@@ -2135,24 +2273,31 @@ fn open_listing(
         .map_err(|error| crate::application_check::navigation_failure("listing page", &error))
 }
 
+/// Starts a worker for the normalized `url` with its exact `admission`.
+/// The model selection may be unavailable; extraction retains its existing
+/// deterministic fallback behavior.
+/// # Errors
+/// Refuses an occupied worker or invalid search context.
 pub fn start(
     id: String,
     url: String,
-    search_context: Option<Value>,
+    mut admission: Admission,
     model: Result<ModelSelection, String>,
 ) -> Result<(), String> {
-    let search_context = match search_context {
+    admission.search_context = match admission.search_context {
         Some(context) => crate::candidate_selection::search_context(&context)?,
         None => None,
     };
-    let mut tasks = TASK.lock().map_err(|_| "Listing inspection unavailable")?;
-    if tasks.is_some() {
+    let search_context = admission.search_context.clone();
+    let mut state = STATE.lock().map_err(|_| "Listing inspection unavailable")?;
+    if state.active.is_some() {
         return Err("A listing inspection is running or awaiting its result".into());
     }
     let (tx, rx) = mpsc::channel();
-    *tasks = Some(Task {
+    state.active = Some(Task {
         id,
         url: url.clone(),
+        admission,
         rx,
         result: None,
     });
@@ -2171,7 +2316,7 @@ pub fn start(
             let _ = tx.send(result);
         });
     if worker.is_err() {
-        *tasks = None;
+        state.active = None;
         return Err("Could not start the listing inspection worker".into());
     }
     Ok(())
@@ -2403,8 +2548,9 @@ fn inspect_listing(
 }
 
 pub fn poll(id: &str) -> Result<Option<Result<Arc<InspectedListing>, String>>, String> {
-    let mut tasks = TASK.lock().map_err(|_| "Listing inspection unavailable")?;
-    let task = tasks
+    let mut state = STATE.lock().map_err(|_| "Listing inspection unavailable")?;
+    let task = state
+        .active
         .as_mut()
         .filter(|task| task.id == id)
         .ok_or("Listing inspection not found")?;
@@ -2427,26 +2573,28 @@ pub fn poll(id: &str) -> Result<Option<Result<Arc<InspectedListing>, String>>, S
 }
 
 pub fn completed(id: &str) -> Result<Option<Value>, String> {
-    Ok(COMPLETED
-        .lock()
-        .map_err(|_| "Listing inspection unavailable")?
+    let state = STATE.lock().map_err(|_| "Listing inspection unavailable")?;
+    Ok(state
+        .completed
         .as_ref()
-        .filter(|(task_id, _)| task_id == id)
-        .map(|(_, value)| value.clone()))
+        .filter(|task| task.id == id)
+        .map(|task| task.value.clone()))
 }
 
 pub fn complete(id: &str, value: Value) -> Result<(), String> {
-    let mut tasks = TASK.lock().map_err(|_| "Listing inspection unavailable")?;
-    if !tasks
+    let mut state = STATE.lock().map_err(|_| "Listing inspection unavailable")?;
+    let task = state
+        .active
         .as_ref()
-        .is_some_and(|task| task.id == id && task.result.is_some())
-    {
-        return Err("Listing inspection not found".into());
-    }
-    *COMPLETED
-        .lock()
-        .map_err(|_| "Listing inspection unavailable")? = Some((id.to_owned(), value));
-    *tasks = None;
+        .filter(|task| task.id == id && task.result.is_some())
+        .ok_or("Listing inspection not found")?;
+    state.completed = Some(Completed {
+        id: id.to_owned(),
+        url: task.url.clone(),
+        admission: task.admission.clone(),
+        value,
+    });
+    state.active = None;
     Ok(())
 }
 
@@ -3466,8 +3614,9 @@ mod tests {
             ),
         ] {
             let (_tx, rx) = mpsc::channel();
-            *TASK.lock().unwrap() = Some(Task {
+            STATE.lock().unwrap().active = Some(Task {
                 id: id.into(),
+                admission: Admission::default(),
                 url: "https://example.org/article".into(),
                 rx,
                 result: Some(Ok(Arc::new(InspectedListing {
@@ -3506,13 +3655,149 @@ mod tests {
     }
 
     #[test]
+    fn stable_listing_inspection_binds_attribution_and_collection() {
+        use std::io::{Read, Write};
+        use std::net::{TcpListener, TcpStream};
+        let _guard = crate::email_worker::TEST_LOCK.lock().unwrap();
+        let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
+        let call = |ws: &mut waypoint_workspace::Workspace,
+                    route: &str,
+                    body: Value|
+         -> Result<Value, String> {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let body = body.to_string();
+            write!(client,"POST /api/listing-inspect/{route} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+            let (mut server, _) = listener.accept().unwrap();
+            let served = crate::serve(&mut server, ws, &mut None, "fixture-token", port);
+            drop(server);
+            served?;
+            let mut response = String::new();
+            client.read_to_string(&mut response).unwrap();
+            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1)
+                .map_err(|e| e.to_string())
+        };
+        let url = "https://example.org/job";
+        let context = json!({"engines":["fixture"],"published_date":"","alternative_published_dates":[],"engines_limited":false,"dates_limited":false,"coverage_limited":false});
+        let nonce = "b-0123456789abcdef0123456789abcdef";
+        let task = format!("listing-inspection-{nonce}");
+        let (tx, rx) = mpsc::channel();
+        STATE.lock().unwrap().active = Some(Task {
+            id: task.clone(),
+            url: url.into(),
+            admission: Admission {
+                purpose: Purpose::Queue,
+                saved_job: None,
+                search_context: crate::candidate_selection::search_context(&context).unwrap(),
+            },
+            rx,
+            result: None,
+        });
+        let start = json!({"url":url,"purpose":"queue","saved_job_id":null,"search_context":context,"request_id":nonce});
+        let scope =
+            json!({"task_id":task,"requested_url":url,"purpose":"queue","saved_job_id":null});
+        assert_eq!(
+            call(&mut ws, "start", start.clone()).unwrap()["task_id"],
+            task
+        );
+        let mut changed = start.clone();
+        changed["search_context"]["coverage_limited"] = json!(true);
+        assert!(call(&mut ws, "start", changed)
+            .unwrap_err()
+            .contains("different URL or admission"));
+        let mut changed = start.clone();
+        changed["purpose"] = json!("standalone");
+        assert!(call(&mut ws, "start", changed)
+            .unwrap_err()
+            .contains("different URL or admission"));
+        assert_eq!(
+            call(&mut ws, "pending", json!({})).unwrap()["purpose"],
+            "queue"
+        );
+        assert_eq!(
+            call(&mut ws, "status", scope.clone()).unwrap()["status"],
+            "running"
+        );
+        let inspected = || InspectedListing {
+            job: json!({"url":url,"title":"Engineer","employer":"Fixture"}),
+            capture: ListingCapture {
+                metadata: json!({"source_url":url,"requested_url":url,"segments":0}),
+                segments: vec![],
+            },
+        };
+        tx.send(Ok(inspected())).unwrap();
+        let mut wrong = scope.clone();
+        wrong["requested_url"] = json!("https://example.org/other");
+        assert!(call(&mut ws, "status", wrong.clone())
+            .unwrap_err()
+            .contains("different URL or caller"));
+        assert!(call(&mut ws, "discard", wrong)
+            .unwrap_err()
+            .contains("different URL or caller"));
+        assert!(call(&mut ws, "status", json!({"task_id":task}))
+            .unwrap_err()
+            .contains("original URL"));
+        assert!(STATE
+            .lock()
+            .unwrap()
+            .active
+            .as_ref()
+            .unwrap()
+            .result
+            .is_none());
+        assert_eq!(ws.job_count().unwrap(), 0);
+        let complete = call(&mut ws, "status", scope.clone()).unwrap();
+        assert_eq!(complete["status"], "complete");
+        assert_eq!(complete["purpose"], "queue");
+        assert_eq!(complete["requested_url"], url);
+        assert_eq!(ws.job_count().unwrap(), 1);
+        assert_eq!(call(&mut ws, "start", start).unwrap()["task_id"], task);
+        assert_eq!(call(&mut ws, "status", scope).unwrap(), complete);
+        assert_eq!(ws.job_count().unwrap(), 1);
+
+        // An exact saved reinspection that becomes stale cannot publish a new
+        // listing or replace the old description.
+        let job = complete["saved"]["id"].as_str().unwrap();
+        let mut changed = ws
+            .job(&waypoint_domain::JobIdentityId::new(job).unwrap())
+            .unwrap()
+            .unwrap();
+        changed.canonical_url = Some("https://example.org/current".into());
+        ws.import_job(changed).unwrap();
+        let nonce = "b-fedcba9876543210fedcba9876543210";
+        let task = format!("listing-inspection-{nonce}");
+        let (_tx, rx) = mpsc::channel();
+        STATE.lock().unwrap().active = Some(Task {
+            id: task.clone(),
+            url: url.into(),
+            admission: Admission {
+                purpose: Purpose::Reinspection,
+                saved_job: Some(job.into()),
+                search_context: None,
+            },
+            rx,
+            result: Some(Ok(Arc::new(inspected()))),
+        });
+        let scope =
+            json!({"task_id":task,"requested_url":url,"purpose":"reinspection","saved_job_id":job});
+        let stale = call(&mut ws, "status", scope.clone()).unwrap();
+        assert_eq!(stale["status"], "failed");
+        assert_eq!(stale["saved_job_id"], job);
+        assert!(stale["error"].as_str().unwrap().contains("URL changed"));
+        assert_eq!(ws.job_count().unwrap(), 1);
+        assert_eq!(call(&mut ws, "status", scope).unwrap(), stale);
+    }
+
+    #[test]
     fn failed_save_retains_inspection_and_success_response_can_be_retried() {
         use std::io::{Read, Write};
         use std::net::{TcpListener, TcpStream};
         let _email_guard = crate::email_worker::TEST_LOCK.lock().unwrap();
         let (_tx, rx) = mpsc::channel();
-        *TASK.lock().unwrap() = Some(Task {
+        STATE.lock().unwrap().active = Some(Task {
             id: "save-retry".into(),
+            admission: Admission::default(),
             url: "https://example.org/job".into(),
             rx,
             result: Some(Ok(Arc::new(InspectedListing {
@@ -3560,7 +3845,8 @@ mod tests {
         assert_eq!(pending_response["url"], "https://example.org/job");
         assert!(call(status, request()).0.is_err());
         {
-            let mut task = TASK.lock().unwrap();
+            let mut state = STATE.lock().unwrap();
+            let task = &mut state.active;
             let listing = task
                 .as_mut()
                 .unwrap()
@@ -3649,8 +3935,9 @@ mod tests {
             first
         );
         let (_tx, rx) = mpsc::channel();
-        *TASK.lock().unwrap() = Some(Task {
+        STATE.lock().unwrap().active = Some(Task {
             id: "reinspection-preview".into(),
+            admission: Admission::default(),
             url: "https://example.org/job".into(),
             rx,
             result: Some(Ok(Arc::new(InspectedListing {
@@ -3675,16 +3962,16 @@ mod tests {
         assert!(call(apply, json!({"task_id":"reinspection-preview"}))
             .0
             .is_err());
-        COMPLETED.lock().unwrap().as_mut().unwrap().1["job"]["observed_section"]["truncated"] =
-            json!(true);
+        STATE.lock().unwrap().completed.as_mut().unwrap().value["job"]["observed_section"]
+            ["truncated"] = json!(true);
         assert!(call(
             apply,
             json!({"task_id":"reinspection-preview","reviewed":true,"source":"observed_section"})
         )
         .0
         .is_err());
-        COMPLETED.lock().unwrap().as_mut().unwrap().1["job"]["observed_section"]["truncated"] =
-            json!(false);
+        STATE.lock().unwrap().completed.as_mut().unwrap().value["job"]["observed_section"]
+            ["truncated"] = json!(false);
         assert!(call(
             apply,
             json!({"task_id":"reinspection-preview","reviewed":true,"source":"unknown"})
@@ -3706,8 +3993,9 @@ mod tests {
         .0
         .is_err());
         let (_tx, rx) = mpsc::channel();
-        *TASK.lock().unwrap() = Some(Task {
+        STATE.lock().unwrap().active = Some(Task {
             id: "discard-test".into(),
+            admission: Admission::default(),
             url: "https://example.org/job".into(),
             rx,
             result: None,
@@ -3717,7 +4005,7 @@ mod tests {
             .0
             .unwrap_err()
             .contains("still running"));
-        TASK.lock().unwrap().as_mut().unwrap().result = Some(Err("fixture failure".into()));
+        STATE.lock().unwrap().active.as_mut().unwrap().result = Some(Err("fixture failure".into()));
         let (_, response) = call(discard_endpoint, json!({"task_id":"discard-test"}));
         let discarded: Value =
             serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
@@ -3744,8 +4032,9 @@ mod tests {
             );
             assert_eq!(workspace.job_capture_metadata(&id).unwrap().unwrap(), later);
             let (_tx, rx) = mpsc::channel();
-            *TASK.lock().unwrap() = Some(Task {
+            STATE.lock().unwrap().active = Some(Task {
                 id: "complete-followup".into(),
+                admission: Admission::default(),
                 url: "https://example.org/job".into(),
                 rx,
                 result: Some(Ok(Arc::new(InspectedListing {

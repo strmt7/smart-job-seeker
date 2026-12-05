@@ -9623,10 +9623,8 @@ function savedListingReinspection(job) {
     const workspace = document.querySelector('#workspace-pane');
     const viewAtStart = workspace.dataset.view;
     try {
-      const started = await api('/api/listing-inspect/start', { url: job.canonical_url });
-      sessionStorage.setItem('waypoint-listing-inspection', started.task_id);
       notify('Inspecting the saved listing in the background');
-      const result = await followListingInspection(started.task_id);
+      const result = await runStandaloneListingInspection(job.canonical_url,{purpose:'reinspection',savedJob:job.id});
       if (result.review_only === true) return;
       if (result.saved?.id !== job.id) {
         notify('The inspection returned another listing. Review it before making changes.');
@@ -9651,7 +9649,7 @@ function savedListingReinspection(job) {
   return button;
 }
 function showReinspectionPreview(container,result){const previous=result?.previous_description,proposed=typeof result?.job?.description==='string'?result.job.description:'',sectionText=typeof result?.job?.observed_section?.text==='string'?result.job.observed_section.text:'';if(result?.saved?.existing!==true || typeof previous?.text!=='string' || (!proposed.trim() && !sectionText.trim()) || (previous.text===proposed && previous.truncated!==true && (!sectionText.trim() || previous.text.trim()===sectionText.trim())))return;const details=element('details','','answer-draft'),summary=element('summary',`Compare inspected description: ${result.job.title||'listing'}`);details.append(summary,element('p','The saved description was not changed. The new text may be partial or belong to a different role; verify both against the original listing. This comparison is temporary and disappears when this view refreshes.','review-label'),element('strong',previous.truncated?'Saved description (first 30,000 bytes)':'Saved description'),element('p',previous.text||'No saved description.','reinspection-text'),element('strong','Newly inspected description'),element('p',proposed,'reinspection-text'));const oldLength=Array.from(previous.text).length,newLength=Array.from(proposed).length,muchShorter=previous.truncated!==true && oldLength>0 && newLength*2<oldLength;if(muchShorter)details.append(element('p',`The newly inspected text is less than half the length of the saved description (${newLength} versus ${oldLength} characters). Replacing it removes the saved text, including any missing duties or requirements.`,'review-label'));for(const warning of Array.isArray(result.job?.extraction_warnings)?result.job.extraction_warnings.slice(0,12):[]){if(typeof warning==='string' && warning.trim())details.append(element('p',warning,'review-label'));}const observed=result.job?.observed_section;if(typeof observed?.text==='string' && observed.text.trim()){const section=element('details','','answer-draft');section.append(element('summary',observed.truncated?'Observed page section (incomplete)':'Observed page section'),element('p','This is source text from the selected page section, not a verified job description. It can include hidden, repeated or unrelated content; compare it with the original page.','review-label'),element('p',observed.text,'reinspection-text'));if(observed.truncated===true)section.append(element('p','The page section was truncated and cannot be used as a replacement.','review-label'));else if(previous.truncated!==true && typeof result.inspection_task_id==='string' && observed.text.trim()!==previous.text.trim()){const useSection=element('button','Replace with observed section');useSection.type='button';useSection.addEventListener('click',async()=>{if(!window.confirm('Have you checked the entire observed section against the original listing? It may include unrelated or hidden text. Replacing the saved description invalidates the prepared packet and its approvals.'))return;useSection.disabled=true;try{await api('/api/listing-inspect/apply-description',{task_id:result.inspection_task_id,reviewed:true,source:'observed_section'});}catch(error){notify(error.message);useSection.disabled=false;return;}details.remove();try{await refresh();notify('Observed section saved. Reprepare affected materials and review duplicate matches.');}catch(error){notify('Observed section was saved, but the view could not refresh. Reload to see the updated listing.');}});section.append(useSection);}details.append(section);}if(previous.truncated===true){details.append(element('p','The saved description is too long to review here; replacement is unavailable.','review-label'));}else if(proposed.trim() && typeof result.inspection_task_id==='string' && previous.text!==proposed){const apply=element('button','Replace saved description');apply.type='button';apply.addEventListener('click',async()=>{if(!window.confirm(`Have you reviewed both descriptions against the original listing? ${muchShorter?'The new text is much shorter and may omit important details. ':''}Replacing the saved description invalidates the prepared packet and its approvals.`))return;apply.disabled=true;try{await api('/api/listing-inspect/apply-description',{task_id:result.inspection_task_id,reviewed:true});}catch(error){notify(error.message);apply.disabled=false;return;}details.remove();try{await refresh();notify('Description replaced. Reprepare affected materials and review duplicate matches.');}catch(error){notify('Description was replaced, but the view could not refresh. Reload to see the updated listing.');}});details.append(apply);}container.append(details);}
-function showOtherRoles(card,result){if(result?.review_only===true||result?.job?.extraction!=='local_model')return;const roles=result?.job?.other_open_roles;if(result?.job?.other_roles_status!=='review'){card.append(element('p','Other roles could not be checked; review the original page.','review-label'));return;}if(!Array.isArray(roles)||!roles.length){card.append(element('p','No other roles were suggested; the model can miss vacancies.','footnote'));return;}const panel=element('div','','answer-draft');panel.append(element('p','Other role titles mentioned on this page may be closed, historical, or unrelated. Verify each on the original page; the model can also miss roles.','review-label'));for(const role of roles.slice(0,12)){if(typeof role!=='string'||!role.trim())continue;const button=element('button',`Search for ${role}`);button.type='button';button.addEventListener('click',()=>{const field=document.querySelector('#web-search input[name=query]');field.value=role;delete field.dataset.planDigest;delete field.dataset.planQuery;for(let section=field.closest?.('details');section;section=section.parentElement?.closest('details'))section.open=true;field.focus();notify('Review the search phrase and provider before searching');});panel.append(button);const assessment=Array.isArray(result.job.other_role_assessments)?result.job.other_role_assessments.find(item=>item?.title===role):null;const target=observedRoleTarget(assessment?.target_url,result.job.url);if(target){const inspect=element('button',`Inspect ${role}`);inspect.type='button';inspect.addEventListener('click',async()=>{inspect.disabled=true;try{const started=await api('/api/listing-inspect/start',{url:target});sessionStorage.setItem('waypoint-listing-inspection',started.task_id);notify('Inspecting selected role in the background');const inspected=await followListingInspection(started.task_id);showReinspectionPreview(document.querySelector('#selected-job'),inspected);}catch(error){notify(error.message);void offerListingRecovery(error.message);}finally{inspect.disabled=false;}});panel.append(inspect);const review=element('button',`Review ${role} details`);review.type='button';review.addEventListener('click',()=>prepareObservedRole(role,target,result.job.employer||''));panel.append(review);}if(assessment && ['current','historical'].includes(assessment.status) && typeof assessment.evidence==='string' && assessment.evidence)panel.append(element('p',`Model suggests ${assessment.status}; cited page text: ${assessment.evidence} Verify that it applies to this role.`,'footnote'));}card.append(panel);}
+function showOtherRoles(card,result){if(result?.review_only===true||result?.job?.extraction!=='local_model')return;const roles=result?.job?.other_open_roles;if(result?.job?.other_roles_status!=='review'){card.append(element('p','Other roles could not be checked; review the original page.','review-label'));return;}if(!Array.isArray(roles)||!roles.length){card.append(element('p','No other roles were suggested; the model can miss vacancies.','footnote'));return;}const panel=element('div','','answer-draft');panel.append(element('p','Other role titles mentioned on this page may be closed, historical, or unrelated. Verify each on the original page; the model can also miss roles.','review-label'));for(const role of roles.slice(0,12)){if(typeof role!=='string'||!role.trim())continue;const button=element('button',`Search for ${role}`);button.type='button';button.addEventListener('click',()=>{const field=document.querySelector('#web-search input[name=query]');field.value=role;delete field.dataset.planDigest;delete field.dataset.planQuery;for(let section=field.closest?.('details');section;section=section.parentElement?.closest('details'))section.open=true;field.focus();notify('Review the search phrase and provider before searching');});panel.append(button);const assessment=Array.isArray(result.job.other_role_assessments)?result.job.other_role_assessments.find(item=>item?.title===role):null;const target=observedRoleTarget(assessment?.target_url,result.job.url);if(target){const inspect=element('button',`Inspect ${role}`);inspect.type='button';inspect.addEventListener('click',async()=>{inspect.disabled=true;try{notify('Inspecting selected role in the background');const inspected=await runStandaloneListingInspection(target);showReinspectionPreview(document.querySelector('#selected-job'),inspected);}catch(error){notify(error.message);void offerListingRecovery(error.message);}finally{inspect.disabled=false;}});panel.append(inspect);const review=element('button',`Review ${role} details`);review.type='button';review.addEventListener('click',()=>prepareObservedRole(role,target,result.job.employer||''));panel.append(review);}if(assessment && ['current','historical'].includes(assessment.status) && typeof assessment.evidence==='string' && assessment.evidence)panel.append(element('p',`Model suggests ${assessment.status}; cited page text: ${assessment.evidence} Verify that it applies to this role.`,'footnote'));}card.append(panel);}
 function searchTitleNotice(searchTitle,result){const title=typeof result?.job?.title==='string'?result.job.title.trim():'';if(typeof searchTitle!=='string'||!title||searchTitle.trim().toLocaleLowerCase()===title.toLocaleLowerCase())return '';return ` Inspected page title: ${title.slice(0,200)}. Compare it with the search result; titles may differ or describe different roles.`;}
 function showReviewOnlyRecovery(card,item,result){if(result?.review_only!==true)return;if(typeof result.job?.possible_closure_evidence==='string'&&result.job.possible_closure_evidence)card.append(element('p',`Possible closure wording: ${result.job.possible_closure_evidence}. Verify the role and current status on the original page.`,'review-label'));if(result.review_reason==='redirect'){card.append(element('p','The destination may describe a different role. Review both pages before entering the original job details.','review-label'));try{const original=new URL(item.url),destination=new URL(result.review_destination);if(original.protocol==='https:'&&destination.protocol==='https:'&&!original.username&&!original.password&&!destination.username&&!destination.password&&original.origin===destination.origin&&original.pathname!==destination.pathname){const link=element('a','Review redirected page');link.href=destination.href;link.target='_blank';link.rel='noopener noreferrer';card.append(link);}}catch{}const manual=element('button','Enter original job manually');manual.type='button';manual.addEventListener('click',()=>prepareObservedRole('',item.url,''));card.append(manual);return;}for(const warning of (Array.isArray(result.job?.extraction_warnings)?result.job.extraction_warnings:[]).slice(0,10))if(typeof warning==='string')card.append(element('p',warning,'review-label'));const title=result.job?.title,employer=result.job?.employer;if(typeof title!=='string'||!title.trim()||typeof employer!=='string'||!employer.trim())return;const button=element('button','Review extracted title and employer');button.type='button';button.addEventListener('click',()=>prepareObservedRole(title,item.url,employer));card.append(element('p','These extracted details are unverified and may not describe a vacancy. Check the original page before adding them.','review-label'),button);}
 function sponsoredMarkerMessage(value){return value===true?'The provider marked this result as sponsored; this may refer to advertising or job sponsorship. Verify the listing.':'';}
@@ -9811,10 +9809,8 @@ async function inspectWebCandidate(card, item, button, status, actions) {
   status.textContent = 'Inspecting listing…';
   try {
     const {url, search_context} = selectedWebCandidate(item);
-    const started = await api('/api/listing-inspect/start', {url, search_context});
-    sessionStorage.setItem('waypoint-listing-inspection', started.task_id);
     notify('Inspecting listing in the background');
-    const result = await followListingInspection(started.task_id);
+    const result = await runStandaloneListingInspection(url,{context:search_context});
     let summary = 'Inspection finished; review the saved listing and its application route.';
     if (result.review_only === true) {
       summary = listingReviewOnlyMessage(result);
@@ -10200,19 +10196,113 @@ function renderCandidateBatch() {
   updateCandidateSelection();
 }
 
+const listingInspectionKey='waypoint-listing-inspection';
+let listingInspectionFollowing=false;
+
+/** @param {object|string} value Saved inspection receipt or older task ID. @returns {object|null} Its normalized receipt. */
+function listingInspectionReceipt(value) {
+  if(typeof value==='string'&&value.trim()&&!value.startsWith('listing-inspection-'))return {task:value};
+  if(typeof value?.task!=='string'||!value.task.trim())return null;
+  if(!value.task.startsWith('listing-inspection-')&&value.url===undefined)return {task:value.task};
+  if(typeof value.url!=='string'||!['standalone','reinspection','queue'].includes(value.purpose)
+    ||(value.purpose==='reinspection'?(typeof value.savedJob!=='string'||!value.savedJob.trim()):value.savedJob!==null))return null;
+  try{return {...value,url:new URL(value.url).href};}catch(_){return null;}
+}
+
+/** @returns {object|null} Original standalone inspection or legacy task-only pointer. */
+function savedListingInspectionReceipt() {
+  const raw=sessionStorage.getItem(listingInspectionKey);
+  if(!raw)return null;
+  try{return listingInspectionReceipt(JSON.parse(raw));}catch(_){return listingInspectionReceipt(raw);}
+}
+
+/** @param {object} receipt Original inspection. @returns {object} Its scoped status or discard request. */
+function listingInspectionStatusScope(receipt) {
+  return {task_id:receipt.task,...(receipt.url===undefined?{}:{requested_url:receipt.url,purpose:receipt.purpose,saved_job_id:receipt.savedJob})};
+}
+
+/** @param {object} pending Server pending reply. @returns {object|null} Its original task and caller. */
+function pendingListingInspectionReceipt(pending) {
+  if(pending?.task_id===null)return null;
+  const receipt=listingInspectionReceipt({task:pending?.task_id,...(pending?.task_id?.startsWith?.('listing-inspection-')?{url:pending.requested_url||pending.url,purpose:pending.purpose,savedJob:pending.saved_job_id}:{})});
+  if(!receipt)throw new Error('Pending listing inspection receipt is incomplete');
+  return receipt;
+}
+
+/** @param {object} first Original receipt. @param {object} second Current receipt. @returns {boolean} Exact receipt identity. */
+function sameListingInspectionReceipt(first,second) {
+  return Boolean(first&&second&&['task','url','purpose','savedJob'].every(key=>first[key]===second[key]));
+}
+
+/** @param {object} receipt Original scope. @returns {void} Saves it before admission. */
+function rememberListingInspection(receipt) {
+  sessionStorage.setItem(listingInspectionKey,receipt.url===undefined?receipt.task:JSON.stringify(receipt));
+}
+
+/** @param {string} url Original selected URL. @param {object} choices Original purpose, saved job and attribution. @returns {object} Stable receipt. */
+function newListingInspectionReceipt(url,{purpose='standalone',savedJob=null,context=null}={}) {
+  return {task:'listing-inspection-'+newDraftRequestId(),url:new URL(url).href,purpose,savedJob,context:context??null};
+}
+
+/** @param {object} receipt Preallocated request. @returns {Promise<void>} Checks the exact admission acknowledgement. */
+async function admitListingInspection(receipt) {
+  const started=await api('/api/listing-inspect/start',{url:receipt.url,purpose:receipt.purpose,saved_job_id:receipt.savedJob,
+    search_context:receipt.context,request_id:receipt.task.slice('listing-inspection-'.length)});
+  if(started?.task_id!==receipt.task)throw new Error('Listing inspection start reply did not match its request');
+}
+
 /**
- * Recovers the original listing inspection after an uncertain start response.
- * @param {object} item Queued search result containing the exact listing URL.
- * @returns {Promise<string|null>} Matching pending task ID, or null if none.
- * @throws {Error} The pending lookup failed or returned a different listing.
+ * Collects one exact inspection without changing either caller's storage.
+ * @param {object} receipt Original task and scope.
+ * @param {() => boolean} stillActive Whether the caller still owns this view.
+ * @returns {Promise<object|null>} Terminal validated result or null after closure.
+ * @throws {Error} Uncertain, mismatched or incomplete status preserves the receipt.
  */
-async function recoverCandidateStart(item) {
-  const pending=await api('/api/listing-inspect/pending',{});
-  if(!pending.task_id)return null;
-  let matches=false;
-  try{matches=typeof pending.url==='string'&&new URL(item.url).href===new URL(pending.url).href;}catch(_){}
-  if(!matches)throw new Error('Another browser inspection is active; finish or recover it first');
-  return pending.task_id;
+async function collectListingInspection(receipt,stillActive=()=>true) {
+  const deadline=performance.now()+240000;
+  for(let attempt=0;attempt<240&&stillActive();attempt++){
+    const remaining=deadline-performance.now();if(remaining<=0)break;
+    await new Promise(resolve=>setTimeout(resolve,Math.min(1000,remaining)));
+    if(!stillActive())return null;
+    if(performance.now()>=deadline)break;
+    const result=await api('/api/listing-inspect/status',listingInspectionStatusScope(receipt));
+    if(!stillActive())return null;
+    if(receipt.url!==undefined&&(result?.task_id!==receipt.task||result.requested_url!==receipt.url||result.purpose!==receipt.purpose||result.saved_job_id!==receipt.savedJob))throw new Error('Listing inspection status did not match the original URL and caller');
+    if(result?.status==='running')continue;
+    if(!['complete','failed'].includes(result?.status))throw new Error('Listing inspection status is incomplete');
+    if(result.status==='complete'&&result.review_only!==true&&(typeof result.saved?.id!=='string'||!result.saved.id))throw new Error('Saved listing result is incomplete');
+    return result;
+  }
+  if(stillActive())throw new Error('Listing inspection is still running; resume to check the original status');
+  return null;
+}
+
+/**
+ * Starts or resumes a standalone listing inspection without replacing a prior receipt.
+ * @param {string} url Selected listing URL.
+ * @param {object} choices Original caller and optional search attribution.
+ * @returns {Promise<object>} Validated terminal inspection.
+ */
+async function runStandaloneListingInspection(url,choices={}) {
+  if(listingInspectionFollowing)throw new Error('A listing inspection is already being followed');
+  listingInspectionFollowing=true;
+  try{
+    const desired=new URL(url).href;
+    let receipt=savedListingInspectionReceipt();
+    if(receipt&&(receipt.url!==desired||receipt.purpose!==(choices.purpose||'standalone')
+      ||receipt.savedJob!==(choices.savedJob??null)||JSON.stringify(receipt.context??null)!==JSON.stringify(choices.context??null)))throw new Error('Recover the original listing inspection first');
+    if(!receipt){
+      receipt=newListingInspectionReceipt(desired,choices);
+      rememberListingInspection(receipt);
+      try{await admitListingInspection(receipt);}
+      catch(error){
+        if(error.httpStatus>=400&&error.httpStatus<500&&error.httpStatus!==408){clearListingInspectionReference(receipt);throw error;}
+      }
+    }
+    const result=await followListingInspection(receipt,()=>sameListingInspectionReceipt(receipt,savedListingInspectionReceipt()));
+    if(!result)throw new Error('Listing inspection destination changed');
+    return result;
+  }finally{listingInspectionFollowing=false;}
 }
 
 /**
@@ -10231,6 +10321,7 @@ async function runCandidateBatch() {
   function advance() {
     batch.task = null;
     batch.checkReceipt = null;
+    batch.listingReceipt = null;
     batch.index++;
     batch.phase = 'listing';
     batch.job = null;
@@ -10243,7 +10334,6 @@ async function runCandidateBatch() {
       if (batch.stop && !batch.task) break;
       const item = batch.items[batch.index];
       const checking = batch.phase === 'check';
-      const endpoint = checking ? '/api/application-check' : '/api/listing-inspect';
       if (!batch.task) {
         if(checking){
           const receipt=newApplicationCheckReceipt(batch.job,{allowExternal:batch.allow_external===true,queued:true});
@@ -10258,18 +10348,17 @@ async function runCandidateBatch() {
             }
           }
         }else{
-          try{
-            const started=await api(endpoint+'/start',{url:item.url,search_context:item.search_context});
-            batch.task=started.task_id;
-          }catch(error){
-            batch.task=await recoverCandidateStart(item);
-            if(!batch.task){
-              if(!Number.isInteger(error.httpStatus)||/active|finish the current|close or finish/i.test(error.message))throw error;
+          const receipt=newListingInspectionReceipt(item.url,{purpose:'queue',context:item.search_context});
+          batch.task=receipt.task;batch.listingReceipt=receipt;saveCandidateBatch();
+          try{await admitListingInspection(receipt);}
+          catch(error){
+            if(error.httpStatus>=400&&error.httpStatus<500&&error.httpStatus!==408){
+              batch.task=null;batch.listingReceipt=null;saveCandidateBatch();
+              if(/active|running|awaiting|finish the current|close or finish/i.test(error.message))throw error;
               batch.events.push({title:item.title,message:'Manual review: '+error.message});
               advance();continue;
             }
           }
-          saveCandidateBatch();
         }
       }
 
@@ -10280,10 +10369,10 @@ async function runCandidateBatch() {
         result=await collectApplicationCheck(receipt,()=>candidateBatch===batch&&batch.task===receipt.task);
         if(!result)throw new Error('Application check destination changed');
       }else{
-        do{
-          await new Promise(resolve=>setTimeout(resolve,1000));
-          result=await api(endpoint+'/status',{task_id:batch.task});
-        }while(result?.status==='running');
+        const receipt=listingInspectionReceipt(batch.listingReceipt||batch.task);
+        if(!receipt||receipt.task!==batch.task||(receipt.url!==undefined&&(receipt.url!==new URL(item.url).href||receipt.purpose!=='queue')))throw new Error('Saved listing inspection scope is incomplete');
+        result=await collectListingInspection(receipt,()=>candidateBatch===batch&&batch.task===receipt.task);
+        if(!result)throw new Error('Listing inspection destination changed');
       }
 
       if (checking) {
@@ -10327,6 +10416,7 @@ async function runCandidateBatch() {
         if (batch.verify && !batch.stop) {
           batch.task = null;
           batch.checkReceipt = null;
+          batch.listingReceipt = null;
           batch.phase = 'check';
           saveCandidateBatch();
           renderCandidateBatch();
@@ -10342,8 +10432,8 @@ async function runCandidateBatch() {
   } catch (error) {
     summary = `Inspection paused: ${error.message}. Use Resume inspections to retry.`;
     const missingTask = batch.phase === 'check' ? 'Application check not found' : 'Listing inspection not found';
-    if(batch.task&&error.message===missingTask&&(batch.phase!=='check'||error.httpStatus===400)){
-      batch.task=null;batch.checkReceipt=null;
+    if(batch.task&&error.message===missingTask&&error.httpStatus===400){
+      batch.task=null;batch.checkReceipt=null;batch.listingReceipt=null;
       saveCandidateBatch();
     }
   } finally {
@@ -10399,43 +10489,40 @@ void recoverPendingApplicationCheck().catch(error => {
 });
 
 /**
- * Clears a terminal inspection pointer while it still belongs to that task.
- * @param {string} id Exact listing inspection task to retire.
- * @returns {void}
+ * Clears the original standalone receipt only when it still matches.
+ * @param {object|string} value Exact scoped receipt or legacy task ID.
+ * @returns {boolean} Whether that receipt was retired.
  */
-function clearListingInspectionReference(id) {
-  const key = 'waypoint-listing-inspection';
-  if (sessionStorage.getItem(key) === id) sessionStorage.removeItem(key);
+function clearListingInspectionReference(value) {
+  const receipt=listingInspectionReceipt(value);
+  if(!sameListingInspectionReceipt(receipt,savedListingInspectionReceipt()))return false;
+  sessionStorage.removeItem(listingInspectionKey);return true;
 }
 
 /**
- * Collects the exact listing inspection and reports its terminal outcome.
- * @param {string} id Task ID returned by the listing inspection owner.
- * @returns {Promise<object>} The saved or review-only result and any comparison reference.
- * @throws {Error} The task could not be collected or returned an incomplete receipt.
+ * Collects the original listing inspection and reports its terminal outcome.
+ * @param {object|string} value Scoped receipt or legacy task ID.
+ * @param {() => boolean} stillActive Whether the caller still owns the destination.
+ * @returns {Promise<object|null>} Saved or review-only result.
  */
-async function followListingInspection(id) {
+async function followListingInspection(value,stillActive=()=>true) {
+  const receipt=listingInspectionReceipt(value);
+  if(!receipt)throw new Error('Listing inspection receipt is incomplete');
   let result;
-  do {
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    result = await api('/api/listing-inspect/status', {task_id: id});
-  } while (result?.status === 'running');
-
-  if (result?.status !== 'complete' && result?.status !== 'failed') {
-    throw new Error('Listing inspection status is incomplete');
+  try{result=await collectListingInspection(receipt,stillActive);}
+  catch(error){
+    if(error.httpStatus===400&&error.message==='Listing inspection not found')clearListingInspectionReference(receipt);
+    throw error;
   }
-  if (result.status === 'complete' && result.review_only !== true
-    && (typeof result.saved?.id !== 'string' || !result.saved.id)) {
-    throw new Error('Saved listing result is incomplete');
-  }
-  clearListingInspectionReference(id);
+  if(!result)return null;
+  clearListingInspectionReference(receipt);
   if (result.status !== 'complete') throw new Error(result.error || 'Listing needs manual review');
   if (result.review_only === true) {
     notify(listingReviewOnlyMessage(result));
     return result;
   }
 
-  result.inspection_task_id = id;
+  result.inspection_task_id = receipt.task;
   let refreshNotice = '';
   try { await refreshBatchWorkspace(); }
   catch (error) { refreshNotice = ' Could not refresh saved jobs. ' + error.message; }
@@ -10470,91 +10557,81 @@ async function offerListingRecovery(message = '') {
   const request = ++listingRecoveryRequest;
   const isCurrent = () => listingRecoveryRequest === request;
   const panel = document.querySelector('#listing-inspection-recovery');
-  let active;
-  let pendingError;
-  try {
-    const pending = await api('/api/listing-inspect/pending', {});
-    active = pending.task_id;
-  } catch (error) {
-    pendingError = error.message;
-  }
-  if (!isCurrent()) return;
+  let active,pendingError;
+  try {active=pendingListingInspectionReceipt(await api('/api/listing-inspect/pending',{}));}
+  catch(error){pendingError=error.message;}
+  if(!isCurrent())return;
 
-  const retained = sessionStorage.getItem('waypoint-listing-inspection');
+  const retained=savedListingInspectionReceipt();
   panel.replaceChildren();
-  if (message) panel.append(element('p', message, 'review-label'));
-  if (pendingError) panel.append(element('p', `Could not check pending listing inspection: ${pendingError}`, 'review-label'));
+  if(message)panel.append(element('p',message,'review-label'));
+  if(pendingError)panel.append(element('p',`Could not check pending listing inspection: ${pendingError}`,'review-label'));
 
-  function appendRecovery(task, live) {
-    const controls = element('div');
-    const retry = element('button', live ? 'Resume listing inspection' : 'Recover previous inspection result');
-    const discard = live ? element('button', 'Discard finished inspection') : null;
-    retry.type = 'button';
-    controls.append(retry);
-    if (discard) {
-      discard.type = 'button';
-      controls.append(discard);
-    }
-    function setBusy(busy) {
-      retry.disabled = busy;
-      if (discard) discard.disabled = busy;
-    }
-    retry.addEventListener('click', async () => {
-      if (!isCurrent() || retry.disabled) return;
-      setBusy(true);
-      try {
-        if (live) sessionStorage.setItem('waypoint-listing-inspection', task);
-        const result = await followListingInspection(task);
-        if (!isCurrent()) return;
+  function appendRecovery(receipt,live){
+    const controls=element('div');
+    const queued=receipt.purpose==='queue';
+    const retry=element('button',queued?'Recover earlier queued inspection':live?'Resume listing inspection':'Recover previous inspection result');
+    const discard=live&&!queued?element('button','Discard finished inspection'):null;
+    retry.type='button';controls.append(retry);
+    if(discard){discard.type='button';controls.append(discard);}
+    function setBusy(busy){retry.disabled=busy;if(discard)discard.disabled=busy;}
+    retry.addEventListener('click',async()=>{
+      if(!isCurrent()||retry.disabled||listingInspectionFollowing)return;
+      setBusy(true);listingInspectionFollowing=true;
+      try{
+        // An explicit live recovery cannot overwrite a different standalone
+        // receipt, and a queued result never becomes a standalone pointer.
+        if(live&&!queued&&!savedListingInspectionReceipt())rememberListingInspection(receipt);
+        const result=await followListingInspection(receipt,isCurrent);
+        if(!result||!isCurrent())return;
         controls.replaceChildren();
-        if (result.review_only === true) {
-          controls.append(element('p', listingReviewOnlyMessage(result), 'review-label'));
-        } else {
-          const open = element('button', 'Open saved job', 'button-secondary');
-          open.type = 'button';
-          open.addEventListener('click', async () => {
-            const stillSelected = () => isCurrent() && open.isConnected;
-            try { await openConfirmedSavedJob(result.saved.id, stillSelected); }
-            catch (error) { if (stillSelected()) notify(error.message); }
+        if(result.review_only===true)controls.append(element('p',listingReviewOnlyMessage(result),'review-label'));
+        else{
+          const open=element('button','Open saved job','button-secondary');open.type='button';
+          open.addEventListener('click',async()=>{
+            const stillSelected=()=>isCurrent()&&open.isConnected;
+            try{await openConfirmedSavedJob(result.saved.id,stillSelected);}
+            catch(error){if(stillSelected())notify(error.message);}
           });
           controls.append(open);
         }
-      } catch (error) {
-        if (error.message === 'Listing inspection not found') clearListingInspectionReference(task);
-        if (isCurrent()) await offerListingRecovery(error.message);
-      } finally {
-        setBusy(false);
-      }
+      }catch(error){
+        if(isCurrent())await offerListingRecovery(error.message);
+      }finally{listingInspectionFollowing=false;setBusy(false);}
     });
-    if (discard) discard.addEventListener('click', async () => {
-      if (!isCurrent() || discard.disabled) return;
-      setBusy(true);
-      try {
-        await api('/api/listing-inspect/discard', {task_id: task});
-        clearListingInspectionReference(task);
-        if (isCurrent()) {
-          controls.replaceChildren();
-          notify('Finished listing inspection discarded.');
-        }
-      } catch (error) {
-        if (isCurrent()) await offerListingRecovery(error.message);
-      } finally {
-        setBusy(false);
-      }
+    if(discard)discard.addEventListener('click',async()=>{
+      if(!isCurrent()||discard.disabled||listingInspectionFollowing)return;
+      setBusy(true);listingInspectionFollowing=true;
+      try{
+        await api('/api/listing-inspect/discard',listingInspectionStatusScope(receipt));
+        clearListingInspectionReference(receipt);
+        if(isCurrent()){controls.replaceChildren();notify('Finished listing inspection discarded.');}
+      }catch(error){if(isCurrent())await offerListingRecovery(error.message);}
+      finally{listingInspectionFollowing=false;setBusy(false);}
     });
     panel.append(controls);
   }
-
-  if (retained && retained !== active) appendRecovery(retained, false);
-  if (!active) return;
-  if (candidateBatch?.phase === 'listing' && candidateBatch.task === active) {
-    panel.append(element('p', 'This inspection belongs to the selected-listings queue. Use Resume inspections in that queue.', 'footnote'));
+  if(retained&&!sameListingInspectionReceipt(retained,active))appendRecovery(retained,false);
+  if(!active)return;
+  if(candidateBatch?.phase==='listing'&&candidateBatch.task===active.task){
+    panel.append(element('p','This inspection belongs to the selected-listings queue. Use Resume inspections in that queue.','footnote'));
     return;
   }
-  if (!message) panel.append(element('p', 'A listing inspection is still pending. Resume it or discard the finished result.', 'review-label'));
-  appendRecovery(active, true);
+  if(!message)panel.append(element('p',active.purpose==='queue'?'An earlier queued inspection is pending. Recover its result without advancing that queue.':'A listing inspection is still pending. Resume it or discard the finished result.','review-label'));
+  appendRecovery(active,true);
 }
-const pendingListing=sessionStorage.getItem('waypoint-listing-inspection');if(pendingListing)followListingInspection(pendingListing).catch(e=>{if(e.message==='Listing inspection not found')clearListingInspectionReference(pendingListing);void offerListingRecovery(e.message);});else void offerListingRecovery();
+
+/** Restores the exact standalone listing pointer without adopting a queued task. */
+async function recoverSavedListingInspection(){
+  const receipt=savedListingInspectionReceipt();
+  if(!receipt){await offerListingRecovery();return;}
+  if(listingInspectionFollowing)return;
+  listingInspectionFollowing=true;
+  try{await followListingInspection(receipt,()=>sameListingInspectionReceipt(receipt,savedListingInspectionReceipt()));}
+  catch(error){await offerListingRecovery(error.message);}
+  finally{listingInspectionFollowing=false;}
+}
+void recoverSavedListingInspection().catch(error=>notify(error.message));
 
 updateTemplateArchiveControl();
 document.querySelector('#resume-template-archive').addEventListener('click', retryTemplateArchive);

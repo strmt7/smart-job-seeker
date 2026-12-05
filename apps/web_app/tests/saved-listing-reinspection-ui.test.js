@@ -21,7 +21,7 @@ function setup() {
     notify: message => notices.push(message),
     document: { querySelector: selector => selector === '#workspace-pane' ? workspace : panel },
     state: { jobs: [row] }, listingComparisons: new WeakMap(),
-    followListingInspection: () => new Promise(resolve => { finish = resolve; }),
+    runStandaloneListingInspection: (url,choices) => {requests.push(['listing-inspection',{url,...choices}]);return new Promise(resolve=>{finish=resolve;});},
     openJobDetails: id => opened.push(id),
     showReinspectionPreview: (target, result) => previews.push([target, result]),
   };
@@ -41,7 +41,9 @@ test('inspection opens only the matching saved job', async () => {
   const result = { saved: { id: job.id } };
   operation.finish(result);
   await operation.pending;
-  assert.equal(requests[0][0], '/api/listing-inspect/start');
+  assert.equal(requests[0][0], 'listing-inspection');
+  assert.equal(requests[0][1].purpose,'reinspection');
+  assert.equal(requests[0][1].savedJob,job.id);
   assert.equal(requests[0][1].url, job.canonical_url);
   assert.deepEqual(opened, [job.id]);
   assert.deepEqual(previews, [[panel, result]]);
