@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `9e95cf71` covers 308,176 physical lines across
-967 first-party source, test and configuration files. It maps 15,045
+The December source map for `5c31780d` covers 308,285 physical lines across
+968 first-party source, test and configuration files. It maps 15,057
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -63,6 +63,12 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `5c31780d`, eight reviewed experience routes share an HTTP owner.
+Forty paired Linux HTTP responses and both compiled browser
+viewports matched; successful sealed lesson storage still requires
+the Windows-native fixture on this checkpoint.
+[Reviewed experience owner qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-reviewed-form-experience-routes)
 
 At `9e95cf71`, reviewed editing reuses the captured source and exact
 job binding during preparation; manual-only edits keep their original
@@ -2475,18 +2481,22 @@ child's exit before completing shutdown.
    publication and archived-record checks remain authoritative.
    [Prepared binding qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-captured-binding-during-reviewed-edit-preparation)
 
-   Next, consolidate the eight reviewed form-experience HTTP routes
-   (R09, R13). Preserve all category/confirmation/revision errors,
-   the active-review guard and note-use permission. Keep saved
-   observations separate from executable actions, and retain
-   the production Linux refusal when no sealing backend exists.
-   Compare all compiled malformed/missing and list/related cases
-   plus the existing native in-memory successful observation
-   lifecycle. No live employer page or native model.
-   [NIST AI RMF Playbook](https://airc.nist.gov/airmf-resources/playbook/)
-   Governing 5.2 and Measure 3.3 describe adjudicated feedback and
-   reporting/appeal processes; retain the app's explicit review,
-   correction and revocation instead of automatically promoting notes.
+   The eight reviewed form-experience routes now have one HTTP owner,
+   with common guard/confirmation/revision validation and unchanged
+   per-operation checks. The compiled Linux refusal without sealing
+   remains explicit, and the successful sealed lifecycle remains a
+   Windows-native qualification requirement.
+   [Reviewed experience qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-reviewed-form-experience-routes)
+
+   Next, extract saved-job mutation and manual-review ownership
+   (R01, R09, R13). Move manual add, visibility, single/batch
+   shortlist and review/reasons/resolve into one owner. Preserve
+   conflict HTTP status, archive and shortlist revisions, exact
+   selected-ID order and protected current form reasons. Verify
+   actual fictional saved-job state changes, stale revisions,
+   mixed batch outcomes, review resolution and wrong methods
+   across paired compiled binaries. Retain current ranked-page
+   and browser selection regressions. No live provider or model.
 
    In parallel with subsequent single-worker local development,
    run the existing hosted Windows CPU installation qualification

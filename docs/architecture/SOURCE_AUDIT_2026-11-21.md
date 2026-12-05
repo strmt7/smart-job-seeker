@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `9e95cf71` covers 967 first-party files, 308,176
-physical lines and 15,045 function and callback ranges. The parser
+The structural map at `5c31780d` covers 968 first-party files, 308,285
+physical lines and 15,057 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -204,9 +204,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `e2806fbd3b307a11b59cda281e82859dc0e94f8d3c9c87cbf669a821babeced7` |
-| HTTP method ledger | `d16d4aee7325cc20a543e4d90f5cc50c40d99497671ced43f1edcfc451ed64f1` |
-| Contextual request trace | `2a797a20d0dfc4c19017639c75a93d623ae150bf01cd64cbdbff4bb998e914d5` |
+| Structural map | `3247982534ad23753fc031bf45ceccaf54cf15655aa1401e354c77d9b1986262` |
+| HTTP method ledger | `0e446ea153d56aa70aa5e24cb8273d2c552a5ec7c5a5b48e5f5566ef7062c38a` |
+| Contextual request trace | `db7ac64e1db9eb192bf6af27e1d1ea383f2174ff3bd18c9bf1ea2553385d781d` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -441,6 +441,10 @@ Linked reviewed edits transfer the captured source/job binding to
 preparation; the worker lock no longer encloses source hashing.
 Manual-only context and independent publication rechecks remain
 unchanged. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-captured-binding-during-reviewed-edit-preparation)
+
+The reviewed form-experience HTTP owner retains the active-review
+guard and operation-specific confirmation/revision checks, and
+keeps Linux's missing-sealing refusal explicit. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-reviewed-form-experience-routes)
 
 ### Native form geometry, readback and frame contracts
 

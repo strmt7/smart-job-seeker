@@ -8120,3 +8120,73 @@ retained existing platform-specific unused warnings.
 | template-advice compiled browser regression | `faf0f504c62f76af91e671840cefb1641105ca19972deab4925dd3dc7e3df428` |
 | edit compiled browser regression | `0395c48ce2663fcf55983b172a5ff4cc49dbfa02e839c33fad1f0e45d3657cb7` |
 | edit-real compiled browser regression | `009ad6ff88a6f34c5c75e481937e495e95a3268ef5c422f530dec56fe5652ad3` |
+
+## One owner for reviewed form-experience routes
+
+5 December 2026 · R09, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/5c31780dc428f4d6ad9e77f2d2e25781b840c3d8)
+
+The eight reviewed observation routes (list, related, save, revoke,
+correct outcome/context/expiry and enable/disable) now share one HTTP
+owner. The shared mutation identity check retains the original order:
+an active form worker or unexpired review blocks changes, explicit
+operation-specific confirmation precedes the ID and expected revision,
+and each operation then validates its own fields. Save retains its
+original explicit review and server-owned observation metadata.
+The workspace's sealed storage, revision checks, note-use permission
+and related-observation semantics are unchanged.
+
+The central dispatcher decreased from 2,425 to
+2,271 lines and 330 to
+308 branches. The route ledger retains
+all 245 addresses. Forty actual loopback HTTP cases per executable
+matched after normalizing the list reference clock, including wrong methods, empty lists, invalid categories,
+missing mutation records and a valid save refused because the
+Linux production host has no sealing backend. The initial fixture
+expected a successful save and instead observed that refusal; the
+final comparison retains the refusal and confirms no observation
+was saved. It does not bypass sealing. The successful sealed
+observation lifecycle remains covered by the existing Windows-only
+native route test and requires hosted Windows evidence on this
+checkpoint.
+
+At 1,280 and 412 pixels, two paired compiled browser trials used
+controlled fictional lesson replies. Both preserved explicit
+review and note permission, refused an active-review mutation
+without advancing the revision, corrected outcome/context/expiry,
+disabled, re-enabled and removed the original observation. Exact
+request sequences and browser accessibility snapshots matched.
+The initial browser locator was too strict for a wrapped label;
+the accessible combobox name was confirmed as "Stage" and the
+final fixture used the existing named control. No model or
+employer page was requested.
+
+The new native test checks the guard/confirmation/identity/revision
+precedence. All 1,628 Linux workspace tests (332 ignored), 427
+JavaScript tests and 358 compiled layout/zoom checks passed.
+Linux Clippy retained existing platform-specific unused warnings.
+
+[NIST AI RMF Playbook](https://airc.nist.gov/airmf-resources/playbook/)
+(read 5 December 2026), Govern 5.2 and Measure 3.3, discusses
+adjudicated feedback and processes for reporting and appealing
+outcomes. The app retains explicitly reviewed observations as
+hints, distinct from actionable instructions. The PAIR guidebook
+capture returned insufficient content and the Microsoft HAX
+guidelines navigation timed out; neither was treated as evidence.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `64fc8e199b633fca9dca8d1bcbcbdeda224031865164a4f6c5ab30cf4391ab4b` |
+| Previous optimized candidate | `66193b065b0cada4f2506020d43b187c3d326c12cf2d6af62ba99c25f9b018c6` |
+| JavaScript suite | `7c48377211cf8e9fd80c68a701f3d2047d5b32e5e29d9655b33f6e3291021bbd` |
+| Linux workspace suite | `72b722f3d7ca08f7a5e1518ba09a88d4d749eb884aabce9a073b4af2401a2009` |
+| Linux Clippy analysis | `48a3a0707bb5bc8d0e551baf9ff3c19a16dd5bf0f4e3e305ac6fb33e37572690` |
+| Compiled layout and zoom | `6a04df79481b97b546f3235aa1f9c743fe6b0b0e9983dfa0abf25890243f429c` |
+| NIST AI RMF Playbook reference | `f6c5adf36818b43ec638b89595d6eb4c083bd12f47ee9addb02ae91ffa3fbd81` |
+| PAIR guidebook insufficient-content capture | `0ab0ca6dbfe8a7a34b393571c5ba7e2d84472fa092a51be58d3d70f18587a029` |
+| Microsoft HAX navigation timeout capture | `505e335efa6d03151bc42cee55ee5acfd63cf0e8fd262ba0034fa65e87f18f28` |
+| Initial actual Linux save refusal | `1e424fd9d6bbfca7baca4eee3922e53fc40e5f807e7412b98ac293a19aed77d2` |
+| Initial overly strict browser locator | `7e5a1475b0e269e7a17bf45b2ba91d58199a801a1024d59e79356d32c555fe90` |
+| Compiled http before | `e57c868ec3d2d6201573df677d2865563ef3e79e45010caf573802d9a4854674` |
+| Compiled http after | `1686a5d7e0ce8f82e5c1a5df8b120338364d20939f32c1e826ca46ac83f4947f` |
+| Compiled browser before | `2b758572174b7cb168dbd512b8bdc185210920919fdf264413f513e89b9ceabd` |
+| Compiled browser after | `6c575d4e52aa344231cead2c73de153b67cf60cc9866c8ea4c017d09e2a3348f` |
