@@ -5366,3 +5366,64 @@ four filtered out. The build passed 358 layout and zoom cases.
 A closed-workspace restore recovered 14 files, five PDFs and
 nine verified packet files.
 [Hosted Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47452766539)
+
+## Recovering choice advice for the exact answer
+
+5 December 2026 · R04
+
+Dropdowns and radio groups share one advice collector. Its receipt
+keeps the review, exact field, control kind and SHA-256 of the
+submitted answer. The app checks the binding on both running and
+retained tasks. The browser keeps the digest in the receipt and
+sends the answer itself only to start advice. Results for another field
+or answer stay out of the current review. A deterministic exact match
+still returns directly from the start request without starting inference.
+[Source checkpoint](https://github.com/strmt7/smart-job-seeker/commit/2322163c9fbca72b1472d640c964644e78d41dc0)
+
+Two desktop baseline trials sent unnecessary start requests after
+recovering known advice or retrying a malformed status. In their paired
+updated trials, the browser sent zero starts instead of one to recover
+known advice, and one instead of two after a malformed reply. The
+16 updated trials at 1,280 and 412 pixels also covered interrupted and
+empty starts, a restored receipt, another field or answer, and a
+deterministic match. They recorded eight start requests and 16 scoped
+status reads. The fixtures made no model calls and performed no field
+actions. They measure request counts, with model token use still
+unmeasured.
+
+The compiled app passed the previous 16 opening and scrolling
+trials, seven real HTTP checks and 358 layout and zoom checks.
+Linux passed 302 JavaScript tests, 38 focused CRLF-source checks and
+1,599 Rust workspace tests, with 332 ignored. The workspace run included
+993 app tests. Two headless Chromium fixtures repeated additional native
+choice regressions. Frozen intake preflight verified all 102 inputs.
+Native holdout scoring remains due.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `8aa65f7818d98bed44e6ad3ee99565a37924236a00753ea4d3d86b4f00717811` |
+| Baseline browser trials | `431bd14f1c645b5a89528bdf72172e154d3d6fa1ee7967bd87fd6c86f6fdc29d` |
+| Candidate browser trials | `8d6c3ae3327e9a07334fec0905b6a9bfa62bd41c2a26bced60744b7c15952b5e` |
+| Opening and scrolling regression | `d3cfb173257179e03476c25c7df8946d87c3f5bf4334da84ee8de63e791c6557` |
+| Real HTTP checks | `ecca1de77ef0f030c04d10549342f2a6952924556e04a04f8e34570ccfcc01ce` |
+| JavaScript suite | `684d5ec86aab917b81d22b4b1e814b94063bf9455fe6f181505d8909bc0fd037` |
+| CRLF-source checks | `19ccf421f8ca4a4890b17d5e95408d7d26e75c514821c5227317a65ebb858830` |
+| Rust test executable | `aca5f43789b907c55ff28e8ffdca9a730c7c5cf3343e70e599039f4916b4c51e` |
+| Focused Rust tests | `167467bc8cfca064782f0f69839397100cccc5562b1865939037b01c85e9e9d5` |
+| Rust workspace suite | `90a0491a4dbf35afdde4b1c9f3f0404487ba21f266b25d2067b94b5190d0da20` |
+| Native Chromium regression | `b2354bede8cddea9310d167f2d24553839af05a3d8c17013a061bea6534828e7` |
+| Layout and zoom | `918eaf640bcd55c8051bde736aa4b47ad65d2e6e36de039f5a828183b789c812` |
+| Frozen intake preflight | `a36cf1dcee5a164a80e8d51d725df6b0afa4539b544457fdf76f09d891cf0264` |
+
+## Hosted Windows checks for confirmed choice recovery
+
+5 December 2026 · `37aeabc1`
+
+All five CI jobs passed. The browser job passed 145 tests with
+four filtered out. The build passed 358 layout and zoom cases.
+A closed-workspace restore recovered 14 files, five PDFs and
+nine verified packet files. The separate coverage job passed
+1,725 tests across 28 summaries with 468 ignored. Its retained
+report archive is 965,551 bytes. The aggregate coverage percentage
+remains unverified.
+[Hosted Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47455150918) · [Hosted Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47455150906/job/145466611205)

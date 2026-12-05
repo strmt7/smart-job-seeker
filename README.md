@@ -120,6 +120,12 @@ on the same field when a reply is interrupted. For a scroll, use
 the original direction.
 [Choice opening and scrolling recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-choice-opening-and-scrolling)
 
+If option advice is interrupted, use **Suggest a visible option** for a
+dropdown or **Suggest an option with local AI** for a radio group. The app
+checks the matching request for the same field and answer. If you edit the
+answer, check the suggestion again before using it.
+[Choice advice recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-choice-advice-for-the-exact-answer)
+
 If the reply to a CV, cover-letter or template redraft start is interrupted,
 the app checks the exact request for that role. A retained request can also
 be reopened when you reload the workspace.

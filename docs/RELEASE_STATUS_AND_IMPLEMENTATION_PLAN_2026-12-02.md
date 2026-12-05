@@ -40,19 +40,26 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `2cebfcb8` covers 294,650 physical lines across
-938 first-party source, test and configuration files. It maps 13,819
+The December source map for `2322163c` covers 295,183 physical lines across
+938 first-party source, test and configuration files. It maps 13,841
 function and callback spans. The route inventory includes 245 server
-addresses and 281 explicit browser calls. Eight inspection and navigation
+addresses and 267 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
-one request function. The current contextual pass traced 40 indirect
+one request function. The current contextual pass traced 46 indirect
 requests and three fixed snapshot POST variants. Together they map
-to 35 distinct route and method pairs. The recorded manual
+to 41 distinct route and method pairs. The recorded manual
 reviews cover 45 whole files at an earlier revision and eight archive,
 installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+
+At `2322163c`, dropdown and radio advice can recover the exact answer
+without another start. Sixteen compiled browser trials passed. The paired
+baseline comparisons avoided two start requests. The same executable
+passed 16 opening and scrolling regressions and the 358 layout and
+zoom checks.
+[Choice advice recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-choice-advice-for-the-exact-answer)
 
 At `6b87e629`, choice-label review, opening and scrolling use
 the exact field. Scroll status also keeps its direction. Sixteen
@@ -1984,12 +1991,20 @@ child's exit before completing shutdown.
    attachments still require manual review.
    [Choice opening and scrolling trials](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-choice-opening-and-scrolling)
 
-   For choice and radio advice, bind the task to the review,
-   selector, submitted answer and control kind. Reuse the exact
-   advice after interrupted status. Preserve the exact-match result,
-   check the live snapshot and refuse another answer or field.
-   A controlled baseline discarded recovered advice and required
-   an additional start.
+   Dropdown and radio advice now recover the matching review,
+   field, answer and control kind. Repeat the paired trials on the
+   installed Windows app. Interrupt the start and status independently,
+   then reload the workspace tab and retry the same answer. Edit the
+   answer and repeat the check in a second field with the same label.
+   Confirm that exact matches still return directly. Verify request
+   counts separately from model token use.
+   [Choice advice trials](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-choice-advice-for-the-exact-answer)
+
+   Trace the radio group and radio option review from capture to
+   confirmed selection. Reproduce same-label options in different groups,
+   capture changes and interrupted status. Check the exact group, option
+   and capture on recovery. Retain explicit approval and live readback
+   for any later selection.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered
