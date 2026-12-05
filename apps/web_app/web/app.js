@@ -5301,10 +5301,102 @@ function renderPageTranscription(panel,result,visible){
  section.append(image,text,use);panel.append(section);
 }
 
-function pendingDocumentVisual(){try{const p=JSON.parse(sessionStorage.getItem('waypoint-document-visual')||'null');return p && typeof p.task==='string' && typeof p.doc==='string' && typeof p.job==='string'?p:null;}catch(_){return null;}}
+const documentVisualKey='waypoint-document-visual';
+let documentVisualRuntime=null;
+
+/** @param {object} value Saved review receipt. @returns {object|null} Original document/job and optional learned evidence digests. */
+function documentVisualReference(value){
+ if(typeof value?.task!=='string'||!value.task.trim()||typeof value.doc!=='string'||!value.doc||typeof value.job!=='string'||!value.job)return null;
+ if(value.task.startsWith('document-visual-')&&!/^document-visual-b-[0-9a-f]{32}$/.test(value.task))return null;
+ if(['sha256','context'].some(key=>value[key]!==undefined&&!/^[0-9a-f]{64}$/.test(value[key])))return null;
+ return {task:value.task,doc:value.doc,job:value.job,...(value.sha256===undefined?{}:{sha256:value.sha256}),...(value.context===undefined?{}:{context:value.context})};
+}
+/** @returns {object|null} Exact pending review, including storage-unavailable fallback. */
+function pendingDocumentVisual(){
+ try{return documentVisualRuntime||documentVisualReference(JSON.parse(sessionStorage.getItem(documentVisualKey)||'null'));}
+ catch(_){return documentVisualRuntime;}
+}
+/** @param {object} a Original receipt. @param {object} b Current receipt. @returns {boolean} Matches task, document and job. */
+function sameDocumentVisual(a,b){return Boolean(a&&b&&a.task===b.task&&a.doc===b.doc&&a.job===b.job);}
+/** @param {object} receipt Original review. @returns {void} Retains only the small evidence reference. */
+function rememberDocumentVisual(receipt){
+ documentVisualRuntime=receipt;try{sessionStorage.setItem(documentVisualKey,JSON.stringify(receipt));}catch(_){}
+}
+/** @param {object} receipt Original review. @returns {void} Clears only its matching pointer. */
+function clearDocumentVisual(receipt){
+ if(sameDocumentVisual(documentVisualRuntime,receipt))documentVisualRuntime=null;
+ try{if(sameDocumentVisual(documentVisualReference(JSON.parse(sessionStorage.getItem(documentVisualKey)||'null')),receipt))sessionStorage.removeItem(documentVisualKey);}catch(_){}
+}
+/** @param {object} receipt Original review. @returns {object} Exact status/cancellation request; legacy requests remain task-only. */
+function documentVisualScope(receipt){return {task_id:receipt.task,...(receipt.task.startsWith('document-visual-')?{document_id:receipt.doc,job_id:receipt.job}:{})};}
+/** @param {object} receipt Original review. @param {object} reply Scoped response. @returns {void} Refuses mismatched evidence identity. */
+function checkDocumentVisualScope(receipt,reply){
+ if(!receipt.task.startsWith('document-visual-'))return;
+ const current=pendingDocumentVisual();
+ const learned=sameDocumentVisual(receipt,current)?current:receipt;
+ if(reply?.task_id!==receipt.task||reply.document_id!==receipt.doc||reply.job_id!==receipt.job||reply.attempt_id!==receipt.task.slice(-32)
+  ||!/^[0-9a-f]{64}$/.test(reply.document_sha256||'')||!/^[0-9a-f]{64}$/.test(reply.context_sha256||'')
+  ||learned.sha256!==undefined&&learned.sha256!==reply.document_sha256
+  ||learned.context!==undefined&&learned.context!==reply.context_sha256)throw new Error('Visual review reply did not match the original document, job or evidence');
+}
+/** @param {object} receipt Original review. @param {object} reply Checked response. @returns {void} Learns immutable source/context digests. */
+function rememberDocumentVisualEvidence(receipt,reply){
+ if(receipt.task.startsWith('document-visual-')&&(receipt.sha256===undefined||receipt.context===undefined)){
+  receipt.sha256=reply.document_sha256;receipt.context=reply.context_sha256;rememberDocumentVisual(receipt);
+ }
+}
+/** @param {object} receipt Original review. @param {object} reply Status response. @returns {void} Validates terminal report before retirement. */
+function validateDocumentVisual(receipt,reply){
+ checkDocumentVisualScope(receipt,reply);
+ if(!['running','failed','complete'].includes(reply?.status))throw new Error('Visual review status is incomplete');
+ const stable=receipt.task.startsWith('document-visual-');
+ if(reply.status==='running'){
+  if(stable&&(!Number.isSafeInteger(reply.pages_processed)||reply.pages_processed<0||reply.pages_processed>50))throw new Error('Visual review progress is incomplete');
+  return;
+ }
+ if(stable&&typeof reply.record_saved!=='boolean')throw new Error('Visual review attempt receipt is incomplete');
+ if(reply.status==='failed')return;
+ const report=reply.report;
+ if(!report||!Array.isArray(report.findings)||!Number.isSafeInteger(report.pages)||report.pages<1||report.pages>50
+  ||!Number.isSafeInteger(report.pages_inspected)||report.pages_inspected<0||report.pages_inspected>report.pages
+  ||typeof report.complete!=='boolean'||report.complete!==(report.pages_inspected===report.pages)
+  ||report.findings.length<report.pages_inspected||report.findings.length>Math.min(report.pages,report.pages_inspected+1)
+  ||stable&&report.document_sha256!==reply.document_sha256
+  ||report.findings.some((page,i)=>page?.page!==i+1||page.vision_status!==(i<report.pages_inspected?'complete':'failed')
+    ||!Array.isArray(page.issues)||page.issues.some(issue=>typeof issue?.category!=='string'||typeof issue.description!=='string')
+    ||page.suggestions!==undefined&&(!Array.isArray(page.suggestions)||page.suggestions.some(value=>typeof value!=='string'))
+    ||page.content_check?.items!==undefined&&(!Array.isArray(page.content_check.items)||page.content_check.items.some(item=>!item))))
+  throw new Error('Visual review report is incomplete or does not match the archived PDF');
+}
 function showTextGeometryWarning(output,geometry){if(geometry?.status==='checked'){if(geometry.overlapping_pairs>0)output.append(element('p','Selectable text may overlap. Inspect this page; font effects and duplicate text can cause false warnings.','review-label'));if(geometry.clipped_chars>0)output.append(element('p','Selectable text extends beyond the visible page bounds and may be clipped. Inspect this page.','review-label'));else if(!Number.isInteger(geometry.clipped_chars) || geometry.clipped_chars<0)output.append(element('p','Page-boundary text could not be checked; inspect this page manually.','review-label'));}else if(geometry?.status==='no_selectable_text')output.append(element('p','No selectable text was available for the text geometry check.','review-label'));else output.append(element('p','Text geometry could not be checked; inspect this page manually.','review-label'));}
 function showPageVisionFindings(output,page){if(page.vision_status==='failed')output.append(element('p','The model did not review this page; inspect it manually.','review-label'));else if(!page.issues.length)output.append(element('p','No issues reported by the model; this is not a pass.'));for(const issue of page.issues)output.append(element('p',`${issue.category}: ${issue.description}`,'review-label'));if(Array.isArray(page.suggestions)&&page.suggestions.length){output.append(element('h5','Optional suggestions'));for(const suggestion of page.suggestions)output.append(element('p',suggestion,'footnote'));}const check=page.content_check;if(check&&Number.isSafeInteger(check.examined)&&Number.isSafeInteger(check.total)){const details=element('details'),summary=element('summary',`Content check: ${check.examined} of ${check.total} observations reviewed`);details.append(summary,element('p','A second local-model judgment is advisory. Unknown or unchecked observations remain for review.','footnote'));for(const item of check.items||[])details.append(element('p',`Original observation: ${item.original?.description||'Unavailable'}`,'footnote'),element('p',`${({confirmed:'Retained for review',not_issue:'Removed after review',suggestion:'Optional suggestion',unknown:'Unresolved',unsupported_change:'Unsupported factual change rejected'})[item.verdict]||'Unresolved'}: ${item.reason}`,['confirmed','unknown'].includes(item.verdict)?'review-label':'footnote'));if(!check.items?.length)details.append(element('p',`Check unavailable: ${check.status}. Original observations were retained.`,'review-label'));output.append(details);}}
-function visualReviewStopControl(doc){const stop=element('button','Stop visual review'),notice=element('p','','footnote');stop.type='button';stop.disabled=pendingDocumentVisual()?.doc!==doc.id;stop.addEventListener('click',async()=>{const pending=pendingDocumentVisual();if(!pending || pending.doc!==doc.id){stop.disabled=true;return;}stop.disabled=true;try{const result=await api('/api/documents/visual-review-cancel',{task_id:pending.task});notice.textContent=result.requested?'Stopping visual review…':'The review has already finished.';}catch(e){notice.textContent=`Could not stop review: ${e.message}`;stop.disabled=false;}});return {stop,notice};}
+/** Creates an explicit stop action for the pending document and its original job.
+ * @param {object} doc Saved document. @param {Function} visible Current view ownership.
+ * @param {Function} selectedJob Current reviewed job.
+ * @returns {{stop:HTMLButtonElement,notice:HTMLElement,sync:Function}} Cancellation controls.
+ */
+function visualReviewStopControl(doc,visible=()=>true,selectedJob=()=>pendingDocumentVisual()?.job){
+ const stop=element('button','Stop visual review'),notice=element('p','','footnote');
+ stop.type='button';
+ const matches=pending=>Boolean(pending&&pending.doc===doc.id&&pending.job===selectedJob());
+ const sync=()=>{stop.disabled=!matches(pendingDocumentVisual());};sync();
+ notice.setAttribute('role','status');
+ stop.addEventListener('click',async()=>{
+  const pending=pendingDocumentVisual();
+  if(!visible()||!matches(pending)){stop.disabled=true;return;}
+  stop.disabled=true;
+  const owns=()=>visible()&&matches(pending)&&sameDocumentVisual(pending,pendingDocumentVisual());
+  try{
+   const result=await api('/api/documents/visual-review-cancel',documentVisualScope(pending));
+   if(!owns())return;
+   checkDocumentVisualScope(pending,result);
+   if(typeof result.requested!=='boolean')throw new Error('Visual review cancellation is incomplete');
+   rememberDocumentVisualEvidence(pending,result);
+   notice.textContent=result.requested?'Stopping visual review…':'The review has already finished.';
+  }catch(error){if(owns()){notice.textContent=`Could not stop review: ${error.message}`;stop.disabled=false;}}
+ });
+ return {stop,notice,sync};
+}
 /**
  * Creates a cursor-paged picker for jobs associated with a document.
  * @param {string} label Accessible field name.
@@ -5465,7 +5557,84 @@ function documentJobPicker(label, preferredId, {disabledId, filterArchive = fals
   }};
 }
 
-function showDocumentVisual(doc){const panel=openDocumentEvidencePanel(doc);panel.replaceChildren(element('h3',`Visual review: ${doc.name}`),element('p','Inspect the PDF page by page with the local vision model and review the results yourself. This does not certify accuracy.','footnote'));const pending=pendingDocumentVisual();const {field,select}=documentJobPicker('Job for visual document review',pending?.doc===doc.id?pending.job:doc.job_id);const stopper=visualReviewStopControl(doc);const button=element('button',pending?.doc===doc.id?'Resume visual review':'Review PDF pages with local vision'),preview=element('button','Open PDF preview'),edit=element('button','Open document editor'),output=element('div','','answer-draft');button.type=preview.type=edit.type='button';preview.addEventListener('click',()=>previewPdf(doc));edit.addEventListener('click',()=>reviewDocumentText(doc,edit,{jobId:select.value}));button.addEventListener('click',async()=>{if(!select.value){notify('Choose a saved job');return;}button.disabled=true;field.disabled=true;const job=select.selectedOptions[0].textContent;output.replaceChildren(element('p','Reviewing pages sequentially. This may take several minutes…'));try{let pending=pendingDocumentVisual();if(pending && (pending.doc!==doc.id || pending.job!==select.value))throw new Error('Resume the pending visual review for its original document and job first');if(!pending){const started=await api('/api/documents/visual-review-start',{id:doc.id,job_id:select.value});pending={task:started.task_id,doc:doc.id,job:select.value};sessionStorage.setItem('waypoint-document-visual',JSON.stringify(pending));stopper.stop.disabled=false;}let result;do{await new Promise(resolve=>setTimeout(resolve,1500));result=await api('/api/documents/visual-review-status',{task_id:pending.task});if(result.status==='running')output.replaceChildren(element('p',`Reviewing pages sequentially: ${result.pages_processed || 0} completed. This may take several minutes…`));}while(result.status==='running');sessionStorage.removeItem('waypoint-document-visual');stopper.stop.disabled=true;if(result.status!=='complete')throw new Error(result.error || 'Visual review failed');button.textContent='Review PDF pages with local vision';const report=result.report;output.replaceChildren(element('p',result.record_saved?'Review and the exact PDF were saved in this job’s application records.':'The review finished, but its report could not be saved.','review-label'),element('p',`Snapshot for ${job}: ${report.pages_inspected} of ${report.pages} pages reviewed. ${report.complete?'All pages were sent to the model.':'Some pages were not reviewed; inspect them manually.'}`,'review-label'),element('p','Model findings may be wrong or incomplete. Check every page and claim yourself, revise the document, and run the review again.','footnote'));if(!report.complete && report.error)output.append(element('p',`Review stopped: ${report.error}`, 'review-label'));if(typeof report.reference_date_utc==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(report.reference_date_utc))output.append(element('p',`Review date: ${report.reference_date_utc} (UTC).`,'footnote'));const coverage=report.source_coverage;if(coverage&&Number.isSafeInteger(coverage.supplied)&&Number.isSafeInteger(coverage.available)&&Number.isSafeInteger(coverage.omitted))output.append(element('p',`${coverage.supplied} of ${coverage.available} candidate sources supplied; ${coverage.omitted} omitted. Source coverage does not verify the claims.`,'footnote'));for(const page of report.findings){output.append(element('h4',`Page ${page.page}`));showTextGeometryWarning(output,page.text_geometry);showPageVisionFindings(output,page);}}catch(e){if(e.message==='Document visual review not found'){sessionStorage.removeItem('waypoint-document-visual');stopper.stop.disabled=true;}const pending=pendingDocumentVisual();button.textContent=pending?.doc===doc.id?'Resume visual review':'Review PDF pages with local vision';output.replaceChildren(element('p',`${e.message}. Visual review is incomplete; inspect the PDF manually. ${pending?.doc===doc.id?'Use Resume visual review to retry.':'Check the job’s application records for any saved failure report.'}`,'review-label'));}finally{button.disabled=false;field.disabled=false;await refresh().catch(()=>{});}});panel.append(field,button,stopper.stop,stopper.notice,preview,edit,output);panel.scrollIntoView({block:'start'});}
+/** Opens advisory PDF review for a saved document and one saved job.
+ * @param {{id:string,name:string,job_id?:string}} doc Saved source.
+ * @returns {void} Renders explicit admission, bounded recovery and report controls.
+ */
+function showDocumentVisual(doc){
+ const panel=openDocumentEvidencePanel(doc),generation=documentReviewGeneration;
+ const visible=()=>generation===documentReviewGeneration;
+ panel.replaceChildren(element('h3',`Visual review: ${doc.name}`),element('p','Inspect the PDF page by page with the local vision model and review the results yourself. This does not certify accuracy.','footnote'));
+ const pending=pendingDocumentVisual();
+ let stopper;
+ const jobs=documentJobPicker('Job for visual document review',pending?.doc===doc.id?pending.job:doc.job_id,{onSelectionChange:()=>stopper?.sync()});
+ const {field,select}=jobs;stopper=visualReviewStopControl(doc,visible,()=>select.value);
+ const button=element('button',pending?.doc===doc.id?'Resume visual review':'Review PDF pages with local vision'),preview=element('button','Open PDF preview'),edit=element('button','Open document editor'),output=element('div','','answer-draft');
+ const progress=element('p','','footnote');progress.setAttribute('role','status');progress.setAttribute('aria-atomic','true');
+ button.type=preview.type=edit.type='button';
+ preview.addEventListener('click',()=>previewPdf(doc));
+ edit.addEventListener('click',()=>reviewDocumentText(doc,edit,{jobId:select.value}));
+ button.addEventListener('click',async()=>{
+  if(!visible())return;
+  if(!jobs.selectionReady||!select.value){notify('Choose a saved job after the job list loads');return;}
+  const jobId=select.value,job=select.selectedOptions[0].textContent;
+  let receipt=pendingDocumentVisual(),admissionError;
+  if(receipt&&(receipt.doc!==doc.id||receipt.job!==jobId)){notify('Resume the pending visual review for its original document and job first');return;}
+  button.disabled=field.disabled=true;
+  output.replaceChildren(progress);progress.textContent='Reviewing pages sequentially. This may take several minutes…';
+  const owns=()=>visible()&&sameDocumentVisual(receipt,pendingDocumentVisual());
+  try{
+   if(!receipt){
+    const requestId=newDraftRequestId();
+    receipt={task:'document-visual-'+requestId,doc:doc.id,job:jobId};rememberDocumentVisual(receipt);
+    stopper.stop.disabled=false;
+    try{
+     const started=await api('/api/documents/visual-review-start',{id:doc.id,job_id:jobId,request_id:requestId});
+     if(!owns())return;
+     checkDocumentVisualScope(receipt,started);rememberDocumentVisualEvidence(receipt,started);
+    }catch(error){admissionError=error;}
+   }
+   const deadline=performance.now()+240000;
+   for(let reads=0;reads<240&&performance.now()<deadline;reads++){
+    if(!owns())return;
+    await new Promise(resolve=>setTimeout(resolve,1500));
+    if(!owns())return;
+    const result=await api('/api/documents/visual-review-status',documentVisualScope(receipt));
+    if(!owns())return;
+    validateDocumentVisual(receipt,result);rememberDocumentVisualEvidence(receipt,result);
+    if(result.status==='running'){
+     progress.textContent=`Reviewing pages sequentially: ${result.pages_processed||0} completed. This may take several minutes…`;continue;
+    }
+    clearDocumentVisual(receipt);stopper.stop.disabled=true;
+    if(result.status!=='complete')throw new Error(result.error||'Visual review failed');
+    const report=result.report;
+    output.replaceChildren(element('p',result.record_saved?'Review and the exact PDF were saved in this job’s application records.':'The review finished, but its report could not be saved.','review-label'),element('p',`Snapshot for ${job}: ${report.pages_inspected} of ${report.pages} pages reviewed. ${report.complete?'All pages were sent to the model.':'Some pages were not reviewed; inspect them manually.'}`,'review-label'),element('p','Model findings may be wrong or incomplete. Check every page and claim yourself, revise the document, and run the review again.','footnote'));
+    if(!report.complete&&report.error)output.append(element('p',`Review stopped: ${report.error}`,'review-label'));
+    if(typeof report.reference_date_utc==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(report.reference_date_utc))output.append(element('p',`Review date: ${report.reference_date_utc} (UTC).`,'footnote'));
+    const coverage=report.source_coverage;if(coverage&&Number.isSafeInteger(coverage.supplied)&&Number.isSafeInteger(coverage.available)&&Number.isSafeInteger(coverage.omitted))output.append(element('p',`${coverage.supplied} of ${coverage.available} candidate sources supplied; ${coverage.omitted} omitted. Source coverage does not verify the claims.`,'footnote'));
+    for(const page of report.findings){output.append(element('h4',`Page ${page.page}`));showTextGeometryWarning(output,page.text_geometry);showPageVisionFindings(output,page);}
+    return;
+   }
+   if(owns())progress.textContent='Visual review is still running. Use Resume visual review for the original document and job.';
+  }catch(error){
+   if(!visible()||pendingDocumentVisual()&&!owns())return;
+   if(error.httpStatus===400&&error.message==='Document visual review not found'&&owns()){
+    clearDocumentVisual(receipt);stopper.stop.disabled=true;
+    error=admissionError||error;
+   }
+   const remaining=pendingDocumentVisual();
+   output.replaceChildren(element('p',`${error.message}. Visual review is incomplete; inspect the PDF manually. ${remaining?.doc===doc.id?'Use Resume visual review to retry.':'Check the job’s application records for any saved failure report before starting again.'}`,'review-label'));
+  }finally{
+   if(visible()){
+    const remaining=pendingDocumentVisual();
+    button.textContent=remaining?.doc===doc.id?'Resume visual review':'Review PDF pages with local vision';
+    button.disabled=field.disabled=false;stopper.sync();
+    await refresh().catch(()=>{});
+   }
+  }
+ });
+ panel.append(field,button,stopper.stop,stopper.notice,preview,edit,output);panel.scrollIntoView({block:'start'});
+}
 function pendingAtsCheck(){try{const p=JSON.parse(sessionStorage.getItem('waypoint-ats-check')||'null');return p && typeof p.task==='string' && typeof p.doc==='string' && typeof p.job==='string'?p:null;}catch(_){return null;}}
 /**
  * Removes the tab's saved CV check when it still identifies `completed`.

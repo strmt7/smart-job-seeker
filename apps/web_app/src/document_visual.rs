@@ -5,17 +5,123 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
-struct Task {
+pub(crate) const ADMISSION_PREFIX: &str = "document-visual-";
+
+/// The stable browser nonce's hexadecimal suffix is also the existing
+/// 32-character archive identity. Legacy task IDs already use this format.
+pub(crate) fn archive_id(task_id: &str) -> &str {
+    task_id
+        .strip_prefix("document-visual-b-")
+        .unwrap_or(task_id)
+}
+
+/// Original saved document and job for one advisory review.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Scope {
+    pub(crate) document: String,
+    pub(crate) job: waypoint_domain::JobIdentityId,
+}
+
+/// Immutable evidence identity established before starting the worker.
+#[derive(Clone)]
+struct Receipt {
     id: String,
+    scope: Scope,
+    document_sha: String,
+    context_sha: String,
+}
+
+impl Receipt {
+    fn attach(&self, mut value: Value) -> Value {
+        if self.id.starts_with(ADMISSION_PREFIX) {
+            value["task_id"] = json!(self.id);
+            value["document_id"] = json!(self.scope.document);
+            value["job_id"] = json!(self.scope.job.as_str());
+            value["document_sha256"] = json!(self.document_sha);
+            value["context_sha256"] = json!(self.context_sha);
+            value["attempt_id"] = json!(archive_id(&self.id));
+        }
+        value
+    }
+
+    fn check_scope(&self, scope: Option<&Scope>) -> Result<(), String> {
+        if scope.is_some_and(|scope| scope != &self.scope)
+            || (self.id.starts_with(ADMISSION_PREFIX) && scope.is_none())
+        {
+            return Err(
+                "Document visual review does not match the original document and job".into(),
+            );
+        }
+        Ok(())
+    }
+
+    fn admission(&self) -> Value {
+        self.attach(json!({"task_id":self.id}))
+    }
+}
+
+struct Task {
+    receipt: Receipt,
     outcome: Option<Result<Value, String>>,
     pages_processed: usize,
     completed: Option<std::time::Instant>,
     record_saved: bool,
     cancelled: Arc<AtomicBool>,
 }
-static TASK: Mutex<Option<Task>> = Mutex::new(None);
-// Retain the most recent result for a retry if its response is lost.
-static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
+
+struct Retained {
+    receipt: Receipt,
+    value: Value,
+}
+
+struct State {
+    active: Option<Task>,
+    completed: Option<Retained>,
+}
+
+impl State {
+    fn expire(&mut self) {
+        if self.active.as_ref().is_some_and(|task| {
+            task.completed
+                .is_some_and(|time| time.elapsed() > std::time::Duration::from_secs(600))
+        }) {
+            self.active = None;
+        }
+    }
+
+    fn receipt(&self, id: &str) -> Option<&Receipt> {
+        self.active
+            .as_ref()
+            .map(|task| &task.receipt)
+            .filter(|receipt| receipt.id == id)
+            .or_else(|| {
+                self.completed
+                    .as_ref()
+                    .map(|task| &task.receipt)
+                    .filter(|receipt| receipt.id == id)
+            })
+    }
+}
+
+static STATE: Mutex<State> = Mutex::new(State {
+    active: None,
+    completed: None,
+});
+
+/// Returns the original admission if it is still active or retained.
+/// Missing work returns None; changed scope is refused before any new work.
+pub(crate) fn replay_admission(id: &str, scope: &Scope) -> Result<Option<Value>, String> {
+    let mut state = STATE
+        .lock()
+        .map_err(|_| "Document visual review unavailable")?;
+    state.expire();
+    let Some(receipt) = state.receipt(id) else {
+        return Ok(None);
+    };
+    receipt.check_scope(Some(scope))?;
+    Ok(Some(receipt.admission()))
+}
+
 const PAGE_LIMIT: usize = crate::pdf_extract::PDF_MAX_PAGES;
 struct PageAnalysis {
     issues: Vec<Value>,
@@ -266,8 +372,8 @@ fn inspect_recorded_pdf(
             let analysis = analyze(image);
             ensure_not_cancelled(cancelled)?;
             let analysis = analysis?;
-            if let Ok(mut task) = TASK.lock() {
-                if let Some(task) = task.as_mut().filter(|task| task.id == id) {
+            if let Ok(mut state) = STATE.lock() {
+                if let Some(task) = state.active.as_mut().filter(|task| task.receipt.id == id) {
                     task.pages_processed += 1;
                 }
             }
@@ -469,15 +575,17 @@ pub fn needs_followup(review: &Value) -> bool {
     })
 }
 
-pub fn start(
+/// Archives the admitted PDF and context, then starts one advisory worker.
+/// Returns its admission receipt; errors leave any incomplete archive for review.
+pub(crate) fn start(
     id: String,
     model: ModelSelection,
     bytes: Vec<u8>,
     context: crate::DocumentVisualContext,
     ws: &waypoint_workspace::Workspace,
-    job: &waypoint_domain::JobIdentityId,
+    scope: Scope,
     name: &str,
-) -> Result<(), String> {
+) -> Result<Value, String> {
     let model_name = model.name().to_owned();
     let crate::DocumentVisualContext {
         prompt: context,
@@ -485,35 +593,54 @@ pub fn start(
         reference_date_utc,
         source_coverage,
     } = context;
-    let lease = crate::doc_suggest::lease()?;
-    let mut task = TASK
+    let mut state = STATE
         .lock()
         .map_err(|_| "Document visual review unavailable")?;
-    if task.as_ref().is_some_and(|t| {
-        t.completed
-            .is_some_and(|time| time.elapsed() > std::time::Duration::from_secs(600))
-    }) {
-        *task = None;
+    state.expire();
+    if let Some(receipt) = state.receipt(&id) {
+        receipt.check_scope(Some(&scope))?;
+        return Ok(receipt.admission());
     }
-    if task.is_some() {
+    if state.active.is_some() {
         return Err("A document visual review is running or awaiting its result".into());
     }
-    let mut record = crate::attempt_record::AttemptRecord::start(ws, job, &id, crate::now())?
-        .ok_or("Visual review requires a disk-backed workspace")?;
+    if id.starts_with(ADMISSION_PREFIX)
+        && !crate::attempt_record::application_archive_absent(ws, &scope.job, archive_id(&id))?
+    {
+        return Err("This visual review already has an application record; inspect it before starting another review".into());
+    }
+    let lease = crate::doc_suggest::lease()?;
+    // A visual result is advisory even when every page is processed.
+    ws.mark_manual_review(
+        &scope.job,
+        "Review the document and visual inspection results",
+        crate::now(),
+    )
+    .map_err(|e| e.to_string())?;
+    let mut record =
+        crate::attempt_record::AttemptRecord::start(ws, &scope.job, archive_id(&id), crate::now())?
+            .ok_or("Visual review requires a disk-backed workspace")?;
     record.status("manual_review", crate::now())?;
     let material = record.material(name, &bytes)?;
     let document_sha = waypoint_domain::sha256_hex(&bytes);
-    record.event(json!({"type":"document_visual_started","time":crate::now(),"material":material,"document_sha256":document_sha,"context_sha256":context_sha,"reference_date_utc":reference_date_utc,"source_coverage":source_coverage,"model":model_name,"note":"Visual review is advisory and does not submit an application."}))?;
-    let cancelled = Arc::new(AtomicBool::new(false));
-    *task = Some(Task {
+    let receipt = Receipt {
         id: id.clone(),
+        scope,
+        document_sha: document_sha.clone(),
+        context_sha: context_sha.clone(),
+    };
+    let admission = receipt.admission();
+    record.event(json!({"type":"document_visual_started","time":crate::now(),"task_id":id,"document_id":receipt.scope.document,"material":material,"document_sha256":document_sha,"context_sha256":context_sha,"reference_date_utc":reference_date_utc,"source_coverage":source_coverage,"model":model_name,"note":"Visual review is advisory and does not submit an application."}))?;
+    let cancelled = Arc::new(AtomicBool::new(false));
+    state.active = Some(Task {
+        receipt,
         outcome: None,
         pages_processed: 0,
         completed: None,
         record_saved: false,
         cancelled: cancelled.clone(),
     });
-    drop(task);
+    drop(state);
     let name_for_record = name.to_owned();
     let model_for_record = model_name;
     std::thread::spawn(move || {
@@ -524,6 +651,12 @@ pub fn start(
             review_native(&id, model.0, &bytes, &context, &cancelled, &mut record)
         }))
         .unwrap_or_else(|_| Err("Document visual review stopped unexpectedly".into()));
+        if outcome
+            .as_ref()
+            .is_ok_and(|report| report["document_sha256"].as_str() != Some(document_sha.as_str()))
+        {
+            outcome = Err("Visual review result did not match the archived PDF".into());
+        }
         if let Ok(report) = outcome.as_mut() {
             report["reference_date_utc"] = json!(reference_date_utc);
             report["source_coverage"] = source_coverage.clone();
@@ -538,67 +671,85 @@ pub fn start(
         };
         let record_saved = record.document_visual_report(&evidence).is_ok();
         let _ = record.event(json!({"type":"document_visual_finished","time":crate::now(),"report_saved":record_saved,"status":evidence["status"]}));
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(task) = task.as_mut().filter(|t| t.id == id) {
+        if let Ok(mut state) = STATE.lock() {
+            if let Some(task) = state.active.as_mut().filter(|t| t.receipt.id == id) {
                 task.outcome = Some(outcome);
                 task.record_saved = record_saved;
                 task.completed = Some(std::time::Instant::now());
             }
         }
     });
-    Ok(())
+    Ok(admission)
 }
-/// Ask the worker to stop and preserve any partial report.
-pub fn cancel(id: &str) -> Result<bool, String> {
-    let tasks = TASK
+
+/// Requests cancellation for the exact original review and preserves partial evidence.
+pub(crate) fn cancel(id: &str, scope: Option<&Scope>) -> Result<Value, String> {
+    let mut state = STATE
         .lock()
         .map_err(|_| "Document visual review unavailable")?;
-    let Some(task) = tasks.as_ref().filter(|task| task.id == id) else {
-        let completed = COMPLETED
-            .lock()
-            .map_err(|_| "Document visual review unavailable")?;
-        return if completed.as_ref().is_some_and(|(task_id, _)| task_id == id) {
-            Ok(false)
-        } else {
-            Err("Document visual review not found".into())
-        };
-    };
-    if task.outcome.is_some() {
-        return Ok(false);
-    }
-    task.cancelled.store(true, Ordering::Release);
-    Ok(true)
+    state.expire();
+    let receipt = state
+        .receipt(id)
+        .ok_or("Document visual review not found")?;
+    receipt.check_scope(scope)?;
+    let requested = state
+        .active
+        .as_ref()
+        .filter(|task| task.receipt.id == id)
+        .is_some_and(|task| {
+            if task.outcome.is_some() {
+                return false;
+            }
+            task.cancelled.store(true, Ordering::Release);
+            true
+        });
+    Ok(receipt.attach(json!({"requested":requested})))
 }
-pub fn poll(id: &str) -> Result<Value, String> {
-    let mut tasks = TASK
+
+/// Retrieves progress or the terminal advisory report for the exact original review.
+pub(crate) fn poll(id: &str, scope: Option<&Scope>) -> Result<Value, String> {
+    let mut state = STATE
         .lock()
         .map_err(|_| "Document visual review unavailable")?;
-    let Some(task) = tasks.as_mut().filter(|t| t.id == id) else {
-        let completed = COMPLETED
-            .lock()
-            .map_err(|_| "Document visual review unavailable")?;
-        return completed
+    state.expire();
+    let receipt = state
+        .receipt(id)
+        .ok_or("Document visual review not found")?;
+    receipt.check_scope(scope)?;
+    let Some(task) = state.active.as_mut().filter(|task| task.receipt.id == id) else {
+        return Ok(state
+            .completed
             .as_ref()
-            .filter(|(task_id, _)| task_id == id)
-            .map(|(_, result)| result.clone())
-            .ok_or_else(|| "Document visual review not found".into());
+            .expect("receipt belongs to retained result")
+            .value
+            .clone());
     };
     let Some(outcome) = task.outcome.take() else {
-        return Ok(json!({"status":"running","pages_processed":task.pages_processed}));
+        return Ok(task
+            .receipt
+            .attach(json!({"status":"running","pages_processed":task.pages_processed})));
     };
     let record_saved = task.record_saved;
     let result = match outcome {
-        Ok(report) => {
+        Ok(report)
+            if report["document_sha256"].as_str() == Some(task.receipt.document_sha.as_str()) =>
+        {
             json!({"status":"complete","report":report,"record_saved":record_saved,"attempt_id":id})
+        }
+        Ok(_) => {
+            json!({"status":"failed","error":"Visual review result did not match the archived PDF","record_saved":record_saved,"attempt_id":id})
         }
         Err(error) => {
             json!({"status":"failed","error":error,"record_saved":record_saved,"attempt_id":id})
         }
     };
-    *COMPLETED
-        .lock()
-        .map_err(|_| "Document visual review unavailable")? = Some((id.into(), result.clone()));
-    *tasks = None;
+    let receipt = task.receipt.clone();
+    let result = receipt.attach(result);
+    state.completed = Some(Retained {
+        receipt,
+        value: result.clone(),
+    });
+    state.active = None;
     Ok(result)
 }
 #[cfg(test)]
@@ -948,35 +1099,185 @@ mod tests {
     #[test]
     fn completed_partial_review_can_be_retrieved_again() {
         let cancelled = Arc::new(AtomicBool::new(false));
-        *TASK.lock().unwrap() = Some(Task {
+        let receipt = Receipt {
             id: "fictional-review".into(),
+            scope: Scope {
+                document: "fictional-doc".into(),
+                job: waypoint_domain::JobIdentityId::new("fictional-job").unwrap(),
+            },
+            document_sha: "a".repeat(64),
+            context_sha: "b".repeat(64),
+        };
+        STATE.lock().unwrap().active = Some(Task {
+            receipt: receipt.clone(),
             outcome: None,
             pages_processed: 0,
             completed: None,
             record_saved: false,
             cancelled: cancelled.clone(),
         });
-        assert!(cancel("another-review").is_err());
+        assert!(cancel("another-review", None).is_err());
         assert!(!cancelled.load(Ordering::Relaxed));
-        assert!(cancel("fictional-review").unwrap());
+        assert_eq!(
+            cancel("fictional-review", None).unwrap(),
+            json!({"requested":true})
+        );
         assert!(cancelled.load(Ordering::Relaxed));
-        *TASK.lock().unwrap() = Some(Task {
-            id: "fictional-review".into(),
+        STATE.lock().unwrap().active = Some(Task {
+            receipt,
             outcome: Some(Ok(
-                json!({"complete":false,"pages":2,"pages_inspected":1,"findings":[]}),
+                json!({"complete":false,"pages":2,"pages_inspected":1,"findings":[],"document_sha256":"a".repeat(64)}),
             )),
             pages_processed: 1,
             completed: Some(std::time::Instant::now()),
             record_saved: true,
-            cancelled: Arc::new(AtomicBool::new(false)),
+            cancelled,
         });
-        assert!(!cancel("fictional-review").unwrap());
-        let first = poll("fictional-review").unwrap();
-        assert!(!cancel("fictional-review").unwrap());
-        assert!(cancel("another-review").is_err());
+        assert_eq!(
+            cancel("fictional-review", None).unwrap(),
+            json!({"requested":false})
+        );
+        let first = poll("fictional-review", None).unwrap();
+        assert_eq!(
+            cancel("fictional-review", None).unwrap(),
+            json!({"requested":false})
+        );
+        assert!(cancel("another-review", None).is_err());
         assert_eq!(first["report"]["complete"], false);
-        assert_eq!(first, poll("fictional-review").unwrap());
-        assert!(poll("another-review").is_err());
+        assert_eq!(first, poll("fictional-review", None).unwrap());
+        assert!(poll("another-review", None).is_err());
+
+        // Prepared stable work uses the real HTTP dispatcher, with neither a
+        // PDF nor model configured. Replaying that receipt must precede lookup.
+        let (_folder, mut ws, job, _) = crate::source_answer::tests::fixture();
+        let nonce = "b-0123456789abcdef0123456789abcdef";
+        let id = format!("{ADMISSION_PREFIX}{nonce}");
+        let scope = Scope {
+            document: "fictional-pdf".into(),
+            job,
+        };
+        let receipt = Receipt {
+            id: id.clone(),
+            scope: scope.clone(),
+            document_sha: "a".repeat(64),
+            context_sha: "b".repeat(64),
+        };
+        let cancelled = Arc::new(AtomicBool::new(false));
+        STATE.lock().unwrap().active = Some(Task {
+            receipt: receipt.clone(),
+            outcome: None,
+            pages_processed: 0,
+            completed: None,
+            record_saved: false,
+            cancelled: cancelled.clone(),
+        });
+        let call = |ws: &mut waypoint_workspace::Workspace, route: &str, body: &Value| {
+            crate::history_answer_source_browser_tests::call_path(ws, &mut None, body, route)
+        };
+        let start = json!({"id":scope.document,"job_id":scope.job.as_str(),"request_id":nonce});
+        let status = json!({"task_id":id,"document_id":scope.document,"job_id":scope.job.as_str()});
+        let (outcome, admitted) = call(&mut ws, "/api/documents/visual-review-start", &start);
+        outcome.unwrap();
+        assert_eq!(admitted, receipt.admission());
+        assert_eq!(admitted["attempt_id"], &nonce[2..]);
+        for (key, value) in [("document_id", "other-pdf"), ("job_id", "other-job")] {
+            let mut wrong = status.clone();
+            wrong[key] = json!(value);
+            for route in [
+                "/api/documents/visual-review-status",
+                "/api/documents/visual-review-cancel",
+            ] {
+                assert!(call(&mut ws, route, &wrong)
+                    .0
+                    .unwrap_err()
+                    .contains("original document and job"));
+            }
+            let mut wrong_start = start.clone();
+            wrong_start[if key == "document_id" { "id" } else { key }] = json!(value);
+            assert!(
+                call(&mut ws, "/api/documents/visual-review-start", &wrong_start)
+                    .0
+                    .unwrap_err()
+                    .contains("original document and job")
+            );
+        }
+        assert!(!cancelled.load(Ordering::Acquire));
+        assert!(poll(&id, None).is_err());
+        assert!(cancel(&id, None).is_err());
+        let (outcome, stopping) = call(&mut ws, "/api/documents/visual-review-cancel", &status);
+        outcome.unwrap();
+        assert_eq!(stopping, receipt.attach(json!({"requested":true})));
+        assert!(cancelled.load(Ordering::Acquire));
+        let report = json!({"complete":false,"pages":2,"pages_inspected":1,"findings":[{"page":1,"vision_status":"complete","issues":[]}],"document_sha256":"a".repeat(64)});
+        {
+            let mut state = STATE.lock().unwrap();
+            let task = state.active.as_mut().unwrap();
+            task.outcome = Some(Ok(report.clone()));
+            task.completed = Some(std::time::Instant::now());
+            task.record_saved = true;
+        }
+        let mut wrong = status.clone();
+        wrong["document_id"] = json!("other-pdf");
+        assert!(call(&mut ws, "/api/documents/visual-review-status", &wrong)
+            .0
+            .is_err());
+        let (outcome, complete) = call(&mut ws, "/api/documents/visual-review-status", &status);
+        outcome.unwrap();
+        assert_eq!(complete["report"], report);
+        assert_eq!(complete["attempt_id"], &nonce[2..]);
+        assert_eq!(
+            call(&mut ws, "/api/documents/visual-review-start", &start).1,
+            admitted
+        );
+        assert_eq!(
+            call(&mut ws, "/api/documents/visual-review-status", &status).1,
+            complete
+        );
+        assert!(call(&mut ws, "/api/documents/visual-review-cancel", &wrong)
+            .0
+            .is_err());
+
+        // A process restart loses in-memory state, not the immutable archive.
+        // The previously used archive ID stays compatible with saved readers.
+        let legacy_archive = archive_id(&id);
+        let mut record =
+            crate::attempt_record::AttemptRecord::start(&ws, &scope.job, legacy_archive, 1)
+                .unwrap()
+                .unwrap();
+        let bytes = b"%PDF-fictional";
+        let material = record.material("fictional.pdf", bytes).unwrap();
+        let digest = waypoint_domain::sha256_hex(bytes);
+        let saved = json!({"material":material,"document_sha256":digest,"context_sha256":"b".repeat(64),"status":"partial","report":{"document_sha256":digest}});
+        record.document_visual_report(&saved).unwrap();
+        assert_eq!(
+            crate::attempt_record::document_visual_review(&ws, &scope.job, legacy_archive).unwrap(),
+            saved
+        );
+        STATE.lock().unwrap().completed = None;
+        let (outcome, _) = call(&mut ws, "/api/documents/visual-review-start", &start);
+        assert!(outcome
+            .unwrap_err()
+            .contains("already has an application record"));
+        assert_eq!(
+            crate::attempt_record::document_visual_review(&ws, &scope.job, legacy_archive).unwrap(),
+            saved
+        );
+        let bad_id = format!("{ADMISSION_PREFIX}b-{}", "f".repeat(32));
+        STATE.lock().unwrap().active = Some(Task {
+            receipt: Receipt {
+                id: bad_id.clone(),
+                ..receipt
+            },
+            outcome: Some(Ok(json!({"document_sha256":"c".repeat(64)}))),
+            pages_processed: 1,
+            completed: Some(std::time::Instant::now()),
+            record_saved: false,
+            cancelled,
+        });
+        let failed = poll(&bad_id, Some(&scope)).unwrap();
+        assert_eq!(failed["status"], "failed");
+        assert!(failed.get("report").is_none());
+        STATE.lock().unwrap().completed = None;
     }
     #[test]
     #[ignore = "requires a local PDF worker and fictional multi-page PDF"]

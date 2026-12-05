@@ -3,7 +3,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const test=require('node:test');
 const source=fs.readFileSync('apps/web_app/web/app.js','utf8');
-const start=source.indexOf('async function transcribePdfPage('),end=source.indexOf('\nfunction pendingDocumentVisual(',start);
+const start=source.indexOf('async function transcribePdfPage('),end=source.indexOf('\nconst documentVisualKey=',start);
 const code=source.slice(start,end)+'\n;({transcribePdfPage,currentPdfTranscription})';
 const key='waypoint-pdf-transcribe',nonce='b-'+'1'.repeat(32),task='pdf-transcribe-'+nonce,doc='fictional-pdf',page=1;
 const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+S9ZsAAAAASUVORK5CYII=';

@@ -571,6 +571,32 @@ fn pdf_transcription_scope(
     }))
 }
 
+/// Reads the original saved document and job required by a stable visual task.
+/// # Errors
+/// Refuses incomplete scope; legacy task-only readers remain supported.
+fn document_visual_scope(body: &Value, id: &str) -> Result<Option<document_visual::Scope>, String> {
+    if !id.starts_with(document_visual::ADMISSION_PREFIX)
+        && body.get("document_id").is_none()
+        && body.get("job_id").is_none()
+    {
+        return Ok(None);
+    }
+    let document = body["document_id"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .ok_or("Document visual review requires its original document ID")?;
+    let job = JobIdentityId::new(
+        body["job_id"]
+            .as_str()
+            .ok_or("Document visual review requires its original job ID")?,
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(Some(document_visual::Scope {
+        document: document.to_owned(),
+        job,
+    }))
+}
+
 /// Validates a choice review and field selector from a scoped request.
 ///
 /// # Errors
@@ -3155,7 +3181,29 @@ fn serve_request(
             let id = body["id"].as_str().ok_or("missing document id")?;
             let job = JobIdentityId::new(body["job_id"].as_str().ok_or("missing job id")?)
                 .map_err(|e| e.to_string())?;
-            let context = document_visual_context(ws, &job)?;
+            let task_id = form_admission_id(
+                &body,
+                document_visual::ADMISSION_PREFIX,
+                "Invalid document visual review request ID",
+            )?;
+            let scope = document_visual::Scope {
+                document: id.to_owned(),
+                job,
+            };
+            if body.get("request_id").is_some() {
+                if let Some(result) = document_visual::replay_admission(&task_id, &scope)? {
+                    json_reply(stream, "200 OK", result);
+                    return Ok(());
+                }
+                if !attempt_record::application_archive_absent(
+                    ws,
+                    &scope.job,
+                    document_visual::archive_id(&task_id),
+                )? {
+                    return Err("This visual review already has an application record; inspect it before starting another review".into());
+                }
+            }
+            let context = document_visual_context(ws, &scope.job)?;
             let (name, bytes, ()) =
                 document_read_routes::read_source(ws, id, "Document not found", |name| {
                     if name.to_ascii_lowercase().ends_with(".pdf") {
@@ -3165,29 +3213,21 @@ fn serve_request(
                     }
                 })?;
             let model = model_preferences::ModelSelection::configured(ws)?;
-            let task_id = random_id()?;
-            // Visual model output is advisory, including when every page is processed.
-            // Record the need for human review before starting the background worker,
-            // so a failure or interruption does not silently leave the job unflagged.
-            ws.mark_manual_review(
-                &job,
-                "Review the document and visual inspection results",
-                now(),
-            )
-            .map_err(|e| e.to_string())?;
-            document_visual::start(task_id.clone(), model, bytes, context, ws, &job, &name)?;
-            json_reply(stream, "200 OK", json!({"task_id":task_id}));
+            let result = document_visual::start(task_id, model, bytes, context, ws, scope, &name)?;
+            json_reply(stream, "200 OK", result);
         }
         "/api/documents/visual-review-status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", document_visual::poll(id)?);
+            let scope = document_visual_scope(&body, id)?;
+            json_reply(stream, "200 OK", document_visual::poll(id, scope.as_ref())?);
         }
         "/api/documents/visual-review-cancel" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
+            let scope = document_visual_scope(&body, id)?;
             json_reply(
                 stream,
                 "200 OK",
-                json!({"requested":document_visual::cancel(id)?}),
+                document_visual::cancel(id, scope.as_ref())?,
             );
         }
         "/api/documents/suggest" => {
