@@ -1,5 +1,6 @@
 //! Prepared loopback request receipts; no live browser or inference.
 use super::*;
+use crate::history_advice_routes::{history_admission_digest, HISTORY_ADMISSION_PREFIX};
 
 #[test]
 fn stable_history_admission_replays_exact_prepared_work_without_a_live_session() {

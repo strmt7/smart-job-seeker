@@ -1,5 +1,6 @@
 //! Fictional browser/session binding checks; no model or external form.
 use super::*;
+use crate::history_advice_routes::{history_advice_status, history_inputs};
 use waypoint_applications::driver::BrowserDriver;
 #[test]
 #[ignore = "one headless fictional browser; verifies history advice session binding and stale-result refusal"]

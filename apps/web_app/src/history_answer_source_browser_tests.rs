@@ -1,5 +1,6 @@
 //! Production fill endpoint and plaintext attempt snapshots, fictional only.
 use super::*;
+use crate::history_advice_routes::{history_advice_status, history_inputs};
 use waypoint_applications::driver::BrowserDriver;
 
 fn call(
