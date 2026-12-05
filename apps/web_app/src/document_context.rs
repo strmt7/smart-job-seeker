@@ -144,31 +144,38 @@ pub(crate) fn template_plan_inputs(
     document_id: &str,
     job_id: &JobIdentityId,
 ) -> Result<template_plan::Inputs, String> {
-    let (name, source, ()) =
-        document_read_routes::read_source(ws, document_id, "Document not found", |name| {
-            if matches!(
-                name.rsplit_once('.')
-                    .map(|(_, ext)| ext.to_ascii_lowercase())
-                    .as_deref(),
-                Some("docx" | "pdf")
-            ) {
-                Ok(())
-            } else {
-                Err("Choose a PDF or DOCX template".into())
-            }
-        })?;
-    let listing = full_job_listing(ws, job_id)?;
-    let profile: Value = ws
-        .candidate_profile()
-        .map_err(|e| e.to_string())?
-        .map(|value| serde_json::from_str(&value).map_err(|_| "Stored profile is invalid"))
-        .transpose()?
-        .unwrap_or_else(|| json!({}));
-    let instructions = profile["document_instructions"]
-        .as_str()
-        .unwrap_or("")
-        .to_owned();
-    let context = docx_edit_task::job_context_digest(ws, job_id.as_str())?;
+    let (name, source, listing, instructions, context) = ws.read_snapshot(|ws| {
+        let (name, source, ()) = document_read_routes::source_in_snapshot(
+            ws,
+            document_id,
+            "Document not found",
+            |name| {
+                if matches!(
+                    name.rsplit_once('.')
+                        .map(|(_, ext)| ext.to_ascii_lowercase())
+                        .as_deref(),
+                    Some("docx" | "pdf")
+                ) {
+                    Ok(())
+                } else {
+                    Err("Choose a PDF or DOCX template".into())
+                }
+            },
+        )?;
+        let listing = full_job_listing(ws, job_id)?;
+        let profile: Value = ws
+            .candidate_profile()
+            .map_err(|e| e.to_string())?
+            .map(|value| serde_json::from_str(&value).map_err(|_| "Stored profile is invalid"))
+            .transpose()?
+            .unwrap_or_else(|| json!({}));
+        let instructions = profile["document_instructions"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned();
+        let context = docx_edit_task::job_context_digest(ws, job_id.as_str())?;
+        Ok::<_, request_error::RequestError>((name, source, listing, instructions, context))
+    })?;
     let digest = template_plan::input_digest(document_id, &source, &context);
     Ok(template_plan::Inputs {
         document_id: document_id.to_owned(),
@@ -181,9 +188,104 @@ pub(crate) fn template_plan_inputs(
     })
 }
 
-/// Captures the saved template, job context and exact original `before` passage.
-/// Returns bounded facts and instructions together with the digests used to
-/// match the originating plan and suggestion.
+/// Validates a passage before reading any suggestion evidence.
+fn validate_suggestion_passage(before: &str) -> Result<(), String> {
+    if before.is_empty() || before.len() > 1000 || before.chars().any(char::is_control) {
+        return Err("Choose a single-line passage up to 1000 bytes".into());
+    }
+    Ok(())
+}
+
+/// Immutable common evidence used for one or several passages from the same
+/// saved template and job. Captured without starting a nested transaction.
+struct TemplateSuggestionContext {
+    document_id: String,
+    name: String,
+    source: Vec<u8>,
+    source_sha256: String,
+    job_id: String,
+    listing: String,
+    facts: Vec<String>,
+    instructions: String,
+    job_context: String,
+    plan_digest: String,
+}
+
+impl TemplateSuggestionContext {
+    /// Projects the selected document and role from the caller's snapshot.
+    /// Returns their common evidence and the unchanged planning digest.
+    /// # Errors
+    /// Rejects missing or unsupported templates and unreadable saved context.
+    fn read(ws: &Workspace, document_id: &str, job_id: &JobIdentityId) -> Result<Self, String> {
+        let (name, source, ()) = document_read_routes::source_in_snapshot(
+            ws,
+            document_id,
+            "Document not found",
+            |name| {
+                let lower = name.to_ascii_lowercase();
+                if lower.ends_with(".docx") || lower.ends_with(".pdf") {
+                    Ok(())
+                } else {
+                    Err("Choose a PDF or DOCX template".into())
+                }
+            },
+        )?;
+        let (facts, _, _, _) = fit_inputs(ws, job_id)?;
+        let listing = full_job_listing(ws, job_id)?;
+        let profile: Value = match ws.candidate_profile().map_err(|e| e.to_string())? {
+            Some(value) => serde_json::from_str(&value).map_err(|_| "stored profile is invalid")?,
+            None => json!({}),
+        };
+        let instructions: String = profile["document_instructions"]
+            .as_str()
+            .unwrap_or("")
+            .chars()
+            .take(2000)
+            .collect();
+        let job_context = docx_edit_task::job_context_digest(ws, job_id.as_str())?;
+        let source_sha256 = waypoint_domain::sha256_hex(&source);
+        let plan_digest = template_plan::input_digest(document_id, &source, &job_context);
+        Ok(Self {
+            document_id: document_id.to_owned(),
+            name,
+            source,
+            source_sha256,
+            job_id: job_id.as_str().to_owned(),
+            listing,
+            facts,
+            instructions,
+            job_context,
+            plan_digest,
+        })
+    }
+
+    /// Returns the existing v2 suggestion digest for the exact `before` passage.
+    fn digest_for(&self, before: &str) -> String {
+        Sha256Digest::of(&json!({"kind":"template_suggestion_v2","document":self.document_id,"source":self.source_sha256,"before":before,"job":self.job_id,"listing":self.listing,"facts":self.facts,"instructions":self.instructions,"job_context":self.job_context}).to_string()).as_str().to_owned()
+    }
+
+    /// Consumes the common context and returns model inputs for `before`.
+    fn into_inputs(self, before: &str) -> template_suggest::Inputs {
+        let digest = self.digest_for(before);
+        template_suggest::Inputs {
+            document_id: self.document_id,
+            document_name: self.name,
+            job_id: self.job_id,
+            digest,
+            plan_digest: self.plan_digest,
+            source: self.source,
+            before: before.to_owned(),
+            listing: self.listing,
+            job_excerpt: None,
+            facts: self.facts,
+            instructions: self.instructions,
+        }
+    }
+}
+
+/// Captures the saved template, job context and exact original `before` passage
+/// in one workspace snapshot. Returns the bounded model inputs and original
+/// plan and suggestion digests after the snapshot has closed.
 /// # Errors
 /// Rejects invalid passages, unsupported documents and unavailable context.
 pub(crate) fn template_suggestion_inputs(
@@ -192,66 +294,42 @@ pub(crate) fn template_suggestion_inputs(
     job_id: &JobIdentityId,
     before: &str,
 ) -> Result<template_suggest::Inputs, String> {
-    if before.is_empty() || before.len() > 1000 || before.chars().any(char::is_control) {
-        return Err("Choose a single-line passage up to 1000 bytes".into());
-    }
-    let document = ws
-        .document_info(document_id)
-        .map_err(|e| e.to_string())?
-        .ok_or("Document not found")?;
-    if !document.name.to_ascii_lowercase().ends_with(".docx")
-        && !document.name.to_ascii_lowercase().ends_with(".pdf")
-    {
-        return Err("Choose a PDF or DOCX template".into());
-    }
-    let source = ws
-        .document_content(document_id)
-        .map_err(|e| e.to_string())?
-        .ok_or("Document not found")?;
-    let (facts, _, _, _) = fit_inputs(ws, job_id)?;
-    let listing = full_job_listing(ws, job_id)?;
-    let profile: Value = match ws.candidate_profile().map_err(|e| e.to_string())? {
-        Some(value) => serde_json::from_str(&value).map_err(|_| "stored profile is invalid")?,
-        None => json!({}),
-    };
-    let instructions: String = profile["document_instructions"]
-        .as_str()
-        .unwrap_or("")
-        .chars()
-        .take(2000)
-        .collect();
-    let job_context = docx_edit_task::job_context_digest(ws, job_id.as_str())?;
-    let plan_digest = template_plan::input_digest(document_id, &source, &job_context);
-    let digest=Sha256Digest::of(&json!({"kind":"template_suggestion_v2","document":document_id,"source":waypoint_domain::sha256_hex(&source),"before":before,"job":job_id.as_str(),"listing":listing,"facts":facts,"instructions":instructions,"job_context":job_context}).to_string()).as_str().to_owned();
-    Ok(template_suggest::Inputs {
-        document_id: document_id.to_owned(),
-        document_name: document.name,
-        job_id: job_id.as_str().to_owned(),
-        digest,
-        plan_digest,
-        source,
-        before: before.to_owned(),
-        listing,
-        job_excerpt: None,
-        facts,
-        instructions,
-    })
+    validate_suggestion_passage(before)?;
+    let context = ws.read_snapshot(|ws| {
+        TemplateSuggestionContext::read(ws, document_id, job_id)
+            .map_err(request_error::RequestError::from)
+    })?;
+    Ok(context.into_inputs(before))
 }
 
 /// Validates ordered reviewed `edits` for `document_id` and optional `job_id`
-/// against the current stored suggestion context in `ws`.
+/// against the current stored suggestion context in the caller's workspace
+/// snapshot. Reuses one common projection for all suggestion-linked changes.
 /// Returns changes for the CPU edit worker in the original order.
 /// # Errors
 /// Rejects invalid queue size, malformed evidence and changed bindings.
-pub(crate) fn validate_template_edit_bindings(
+pub(crate) fn validate_template_edit_bindings_in_snapshot(
     ws: &Workspace,
     document_id: &str,
     job_id: Option<&str>,
     edits: &[Value],
 ) -> Result<Vec<docx_edit_task::Edit>, String> {
+    validate_template_edit_bindings_using(job_id, edits, |job| {
+        TemplateSuggestionContext::read(ws, document_id, job)
+    })
+}
+
+/// Validates the ordered queue using a lazily captured common suggestion context.
+/// The reader is invoked at most once, and never for a manual-only queue.
+fn validate_template_edit_bindings_using(
+    job_id: Option<&str>,
+    edits: &[Value],
+    mut read_context: impl FnMut(&JobIdentityId) -> Result<TemplateSuggestionContext, String>,
+) -> Result<Vec<docx_edit_task::Edit>, String> {
     if edits.is_empty() || edits.len() > 5 {
         return Err("Queue between one and five changes".into());
     }
+    let mut common = None;
     edits
         .iter()
         .map(|edit| {
@@ -274,13 +352,16 @@ pub(crate) fn validate_template_edit_bindings(
                     return Err("The job for a queued suggestion changed; suggest again".into());
                 }
                 let job = JobIdentityId::new(job).map_err(|e| e.to_string())?;
-                let current = template_suggestion_inputs(ws, document_id, &job, before)?;
-                let valid = job_evidence
+                validate_suggestion_passage(before)?;
+                let context = common
+                    .get_or_insert_with(|| read_context(&job))
                     .as_ref()
-                    .map_or(current.digest == digest, |evidence| {
-                        evidence.binding_sha256 == digest
-                            && evidence.matches(&current.listing, &current.digest, after)
-                    });
+                    .map_err(Clone::clone)?;
+                let current = context.digest_for(before);
+                let valid = job_evidence.as_ref().map_or(current == digest, |evidence| {
+                    evidence.binding_sha256 == digest
+                        && evidence.matches(&context.listing, &current, after)
+                });
                 if !valid {
                     return Err(
                         "The template, job, replacement or evidence changed; suggest again".into(),
@@ -296,4 +377,167 @@ pub(crate) fn validate_template_edit_bindings(
             })
         })
         .collect()
+}
+
+/// Opens a snapshot for independent fixture callers; production edit admission
+/// already owns the snapshot containing source and queue preparation.
+#[cfg(test)]
+pub(crate) fn validate_template_edit_bindings(
+    ws: &Workspace,
+    document_id: &str,
+    job_id: Option<&str>,
+    edits: &[Value],
+) -> Result<Vec<docx_edit_task::Edit>, String> {
+    Ok(ws.read_snapshot(|ws| {
+        validate_template_edit_bindings_in_snapshot(ws, document_id, job_id, edits)
+            .map_err(request_error::RequestError::from)
+    })?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use waypoint_workspace::FactOrigin;
+
+    /// Builds deterministic saved evidence without invoking a model.
+    fn seed_template_context(ws: &mut Workspace) -> JobIdentityId {
+        let description = format!(
+            "{} Required: fictional π calibration. {}",
+            "a".repeat(2500),
+            "b".repeat(14000)
+        );
+        let added = crate::manual_job::add(
+            ws,
+            &json!({"url":"https://example.invalid/template-context","title":"Fictional engineer",
+                "employer":"Fictional employer","description":description}),
+            1,
+        )
+        .unwrap();
+        let job = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        ws.add_fact("Fictional software experience", FactOrigin::UserAttested)
+            .unwrap();
+        ws.save_candidate_profile(
+            &json!({"document_instructions":"Use concise München phrasing."}).to_string(),
+        )
+        .unwrap();
+        ws.add_document(
+            "template",
+            "fictional.docx",
+            b"fictional template source",
+            1,
+        )
+        .unwrap();
+        job
+    }
+
+    /// Returns an isolated workspace and deterministic saved role.
+    fn template_context_fixture() -> (Workspace, JobIdentityId) {
+        let mut ws = Workspace::in_memory().unwrap();
+        let job = seed_template_context(&mut ws);
+        (ws, job)
+    }
+
+    #[test]
+    fn exact_template_context_digest_fixture() {
+        let (ws, job) = template_context_fixture();
+        let plan = template_plan_inputs(&ws, "template", &job).unwrap();
+        let suggestion =
+            template_suggestion_inputs(&ws, "template", &job, "Built π tools").unwrap();
+        let other = template_suggestion_inputs(&ws, "template", &job, "Measured outcomes").unwrap();
+        assert_eq!(plan.digest, suggestion.plan_digest);
+        assert_eq!(plan.listing, suggestion.listing);
+        assert!(plan.listing.contains("Required: fictional π calibration."));
+        assert_eq!(suggestion.instructions, "Use concise München phrasing.");
+        assert_ne!(suggestion.digest, other.digest);
+        assert_eq!(
+            plan.digest,
+            "e71f04e4aa06bef5ca11a16f44f25c66d1e418245acf6c041137c650d8fccd36"
+        );
+        assert_eq!(
+            suggestion.digest,
+            "a5e3c26c3263fae7476a2b68b06fdef3e010022d838faec1a7f43ca2df96a747"
+        );
+        assert_eq!(
+            other.digest,
+            "e938b013c80f085dd6f9cef86bf8534fa39b4c3890f27a2d2fb08277426bb132"
+        );
+    }
+
+    #[test]
+    fn ordered_reviewed_queue_reads_suggestion_context_once_and_manual_queue_never() {
+        let (ws, job) = template_context_fixture();
+        let first = template_suggestion_inputs(&ws, "template", &job, "Built π tools").unwrap();
+        let second =
+            template_suggestion_inputs(&ws, "template", &job, "Measured outcomes").unwrap();
+        let edits = [
+            json!({"before":"Manual passage","after":"Manual replacement"}),
+            json!({"before":first.before,"after":"First replacement","suggestion_digest":first.digest,"suggestion_job_id":job.as_str()}),
+            json!({"before":second.before,"after":"Second replacement","suggestion_digest":second.digest,"suggestion_job_id":job.as_str()}),
+        ];
+        let mut reads = 0;
+        let output = ws
+            .read_snapshot(|ws| {
+                validate_template_edit_bindings_using(Some(job.as_str()), &edits, |job| {
+                    reads += 1;
+                    TemplateSuggestionContext::read(ws, "template", job)
+                })
+                .map_err(request_error::RequestError::from)
+            })
+            .unwrap();
+        assert_eq!(reads, 1);
+        assert_eq!(
+            output
+                .iter()
+                .map(|edit| edit.after.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "Manual replacement",
+                "First replacement",
+                "Second replacement"
+            ]
+        );
+        assert_eq!(
+            validate_template_edit_bindings_using(None, &edits[..1], |_| {
+                panic!("Manual-only changes must not load suggestion context")
+            })
+            .unwrap()
+            .len(),
+            1
+        );
+        let mut changed = edits.clone();
+        changed[2]["before"] = json!("Changed passage");
+        assert!(
+            validate_template_edit_bindings(&ws, "template", Some(job.as_str()), &changed).is_err()
+        );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn common_template_projection_keeps_its_read_snapshot_across_a_writer() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open(folder.path()).unwrap();
+        let job = seed_template_context(&mut ws);
+        let writer = rusqlite::Connection::open(folder.path().join("jobs.sqlite3")).unwrap();
+        writer.pragma_update(None, "journal_mode", "WAL").unwrap();
+        let (original_digest, original_listing) = ws
+            .read_snapshot(|ws| {
+                let old = TemplateSuggestionContext::read(ws, "template", &job)?;
+                let digest = old.digest_for("Built π tools");
+                writer
+                    .execute(
+                        "UPDATE jobs SET title=?1 WHERE id=?2",
+                        ["Changed fictional title", job.as_str()],
+                    )
+                    .unwrap();
+                let same = TemplateSuggestionContext::read(ws, "template", &job)?;
+                assert_eq!(same.digest_for("Built π tools"), digest);
+                assert_eq!(same.listing, old.listing);
+                Ok::<_, request_error::RequestError>((digest, old.listing))
+            })
+            .unwrap();
+        let current = template_suggestion_inputs(&ws, "template", &job, "Built π tools").unwrap();
+        assert_ne!(current.digest, original_digest);
+        assert_ne!(current.listing, original_listing);
+        assert!(current.listing.contains("Changed fictional title"));
+    }
 }

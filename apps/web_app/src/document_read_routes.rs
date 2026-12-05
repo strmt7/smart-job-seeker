@@ -54,18 +54,30 @@ pub(crate) fn read_source<T>(
     missing: &'static str,
     validate_name: impl FnOnce(&str) -> Result<T, RequestError>,
 ) -> Result<(String, Vec<u8>, T), RequestError> {
-    ws.read_snapshot(|ws| {
-        let info = ws
-            .document_info(id)
-            .map_err(|error| error.to_string())?
-            .ok_or(missing)?;
-        let validated = validate_name(&info.name)?;
-        let bytes = ws
-            .document_content(id)
-            .map_err(|error| error.to_string())?
-            .ok_or(missing)?;
-        Ok((info.name, bytes, validated))
-    })
+    ws.read_snapshot(|ws| source_in_snapshot(ws, id, missing, validate_name))
+}
+
+/// Reads the selected name and bytes inside the caller's existing snapshot.
+/// Applies `validate_name` to the name first; `missing` supplies the original
+/// absence message. Returns the same projection as [read_source].
+/// # Errors
+/// Returns missing source, validation or workspace read errors.
+pub(crate) fn source_in_snapshot<T>(
+    ws: &Workspace,
+    id: &str,
+    missing: &'static str,
+    validate_name: impl FnOnce(&str) -> Result<T, RequestError>,
+) -> Result<(String, Vec<u8>, T), RequestError> {
+    let info = ws
+        .document_info(id)
+        .map_err(|error| error.to_string())?
+        .ok_or(missing)?;
+    let validated = validate_name(&info.name)?;
+    let bytes = ws
+        .document_content(id)
+        .map_err(|error| error.to_string())?
+        .ok_or(missing)?;
+    Ok((info.name, bytes, validated))
 }
 
 /// Starts PDF conversion for the saved document `id` in `body`.
