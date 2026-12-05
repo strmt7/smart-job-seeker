@@ -2889,7 +2889,7 @@ impl AttemptRecord {
     /// Retains bounded visual-review evidence with the supplied source attempt identity and
     /// returns its newly allocated archive filename.
     /// # Errors
-    /// Rejects invalid source identity, oversized evidence or archive write failure.
+    /// Rejects invalid source identity, oversized evidence, exhausted sequence or archive write failure.
     pub fn document_visual_evidence(
         &mut self,
         source_attempt: &str,
@@ -2904,7 +2904,10 @@ impl AttemptRecord {
         if bytes.len() > 512 * 1024 {
             return Err("Visual review evidence exceeds limit".into());
         }
-        self.sequence += 1;
+        self.sequence = self
+            .sequence
+            .checked_add(1)
+            .ok_or("Visual review evidence sequence exhausted")?;
         let name = format!("document-visual-{:04}.json", self.sequence);
         let mut file = tempfile::NamedTempFile::new_in(&self.dir).map_err(|e| e.to_string())?;
         file.write_all(&bytes).map_err(|e| e.to_string())?;
@@ -3418,6 +3421,22 @@ pub fn capture_before_navigation(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn visual_evidence_sequence_exhaustion_does_not_wrap_or_write() {
+        let root = tempfile::tempdir().unwrap();
+        let mut record = AttemptRecord {
+            dir: root.path().to_owned(),
+            sequence: u32::MAX,
+        };
+        let error = record
+            .document_visual_evidence("0123456789abcdef0123456789abcdef", &json!({}))
+            .unwrap_err();
+        assert_eq!(error, "Visual review evidence sequence exhausted");
+        assert_eq!(record.sequence, u32::MAX);
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+    }
+
     #[test]
     fn document_and_email_receipts_reuse_only_identical_publications() {
         let root = tempfile::tempdir().unwrap();
