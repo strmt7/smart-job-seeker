@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const crypto = require('node:crypto').webcrypto;
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const review = vm.runInNewContext(`(${source.split('\n').find(line=>line.startsWith('function showTemplateSuggestionReview('))})`,{element:(tag,text)=>node(tag,text),showAnswerEvidence:()=>{}});
 for (const [original, replacement, expected] of [
@@ -29,31 +30,36 @@ function flatten(node){return [node,...(node.children||[]).flatMap(flatten)];}
 async function fixture(failSecond = false, automatic = false, emptyPlan = false) {
   const calls=[], notices=[], changes=[], text={value:'Built dashboards\nLed research',selectionStart:0,selectionEnd:29}, jobSelect={value:'job'}, busy=[];
   const evidence = (before, binding) => ({excerpt:{text:before==='Built dashboards'?'Create reporting dashboards.':'Guide the research program.',start_byte:3700,listing_sha256:'c'.repeat(64)},request_sha256:'b'.repeat(64),binding_sha256:binding.repeat(64)});
-  const context={element:(tag,text)=>node(tag,text), TextEncoder, setTimeout:f=>f(), notify:message=>notices.push(message),
+  const tasks=new Map(),storage=new Map();let nonce=0;
+  const context={crypto,performance:{now:()=>0},newDraftRequestId:()=>"b-"+String(++nonce).padStart(32,'0'),sessionStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},element:(tag,text)=>node(tag,text), TextEncoder, setTimeout:f=>f(), notify:message=>notices.push(message),
     selectedFactsDetails:()=>null, factCrossCheckMessage:()=>'',
     api:async(path,body)=>{
       calls.push({path,body});
-      if(path==='/api/documents/template-plan-start')return {task_id:'plan'};
+      if(path.endsWith('-start')){
+        if(failSecond&&body.before==='Led research')throw Object.assign(Error('Model unavailable'),{httpStatus:400});
+        const task=(path.includes('template-plan')?'template-plan-':'template-suggest-')+body.request_id;
+        tasks.set(task,body);return {task_id:task,request_digest:body.request_digest};
+      }
+      const request=tasks.get(body.task_id);assert.equal(body.request_digest,request.request_digest);
+      const scope={task_id:body.task_id,request_digest:request.request_digest};
       if(path==='/api/documents/template-plan-status')return {
-        status:'complete',document_id:'doc',job_id:'job',digest:'b'.repeat(64),plan:{
+        ...scope,status:'complete',document_id:'doc',job_id:'job',digest:'b'.repeat(64),plan:{
           passages:emptyPlan?[]:[
             {before:'Built dashboards',reason:'Clarify relevant work',job_evidence:evidence('Built dashboards','d')},
             {before:'Led research',reason:'Highlight research',job_evidence:evidence('Led research','d')},
           ],coverage:{nonempty_lines:2,unique_lines:2,presented:2,repeated:0,unsupported:0,omitted:0},rejected:[]}};
-      if(failSecond && path.endsWith('-start') && body.before==='Led research')throw Error('Model unavailable');
-      if(path.endsWith('-start'))return {task_id:body.before};
-      const unchanged=body.task_id==='Led research';
-      return {status:'complete',document_id:'doc',job_id:'job',before:body.task_id,digest:'a'.repeat(64),suggestion:{
-        text:unchanged?body.task_id:`Revised ${body.task_id}`,
+      const unchanged=request.before==='Led research';
+      return {...scope,status:'complete',document_id:'doc',job_id:'job',before:request.before,digest:'a'.repeat(64),suggestion:{
+        text:unchanged?request.before:'Revised '+request.before,
         sources:['Fictional source'],first_person_opening_changed:unchanged,additional_sources_cited:unchanged,
         evidence_check:unchanged?{status:'invalid'}:{status:'completed',claims:[{status:'unsupported',excerpt:'Revised',explanation:'Not established'}]},
-        ...(automatic?{job_evidence:evidence(body.task_id,'e')}:{})}};
+        ...(automatic?{job_evidence:evidence(request.before,'e')}:{})}};
     }};
   context.showAnswerEvidence=vm.runInNewContext(`(${source.split('\n').find(line=>line.startsWith('function showAnswerEvidence('))})`,context);
   context.showTemplateSuggestionReview=vm.runInNewContext(`(${source.split('\n').find(line=>line.startsWith('function showTemplateSuggestionReview('))})`,context);
   context.templateSuggestionDetails=vm.runInNewContext(`(${source.split('\n').find(line=>line.startsWith('function templateSuggestionDetails('))})`,context);
-  context.followTemplateSuggestion=(task,endpoint='/api/documents/template-suggest-status')=>context.api(endpoint,{task_id:task});
-  const create=vm.runInNewContext(`(${source.slice(start,end)})`,context);
+  const helperStart=source.indexOf('async function followTemplateSuggestion(');
+  const create=vm.runInNewContext(source.slice(helperStart,start)+source.slice(start,end)+'\n;batchTemplateSuggestions',context);
   const section=create({text,documentResult:{id:'doc'},jobSelect,changes,renderQueue:()=>{},isBusy:()=>false,setBusy:value=>busy.push(value)});
   await section.children[0].children[automatic?0:1].handlers.click();
   return {section,calls,notices,changes,jobSelect,busy};
@@ -83,7 +89,7 @@ async function fixture(failSecond = false, automatic = false, emptyPlan = false)
   f.section.children[2].querySelectorAll('button')[0].handlers.click();
   assert.equal(f.changes.length,0);
   assert.match(f.notices[0],/job or queue changed/);
-  assert.ok(source.includes('templateSuggestionDetails(suggestion,proposed,selected)'));
+  assert.ok(source.includes('templateSuggestionDetails(suggestion,proposed,original)'));
   f=await fixture(false,true);
   assert.equal(f.calls.length,6);assert.equal(f.calls[0].path,'/api/documents/template-plan-start');
   assert.equal(f.calls[2].body.plan_evidence.excerpt.text,'Create reporting dashboards.');

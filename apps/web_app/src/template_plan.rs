@@ -156,6 +156,7 @@ pub struct Inputs {
 }
 struct Task {
     id: String,
+    binding: Option<String>,
     result: Value,
     completed: Option<std::time::Instant>,
 }
@@ -177,7 +178,33 @@ fn run_native(_choice: Option<NativeSelection>, _input: &Inputs) -> Result<Value
     Err("Native template planning is available on Windows".into())
 }
 
-pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), String> {
+/// Checks exact active or retained planning before a new model admission.
+/// # Errors
+/// Refuses a reused ID with a different original digest or unavailable state.
+pub fn replay(id: &str, scope: &str) -> Result<bool, String> {
+    let mut tasks = TASK.lock().map_err(|_| "Template planning unavailable")?;
+    if tasks.as_ref().is_some_and(|task| {
+        task.completed
+            .is_some_and(|at| at.elapsed() >= std::time::Duration::from_secs(600))
+    }) {
+        *tasks = None;
+    }
+    if let Some(task) = tasks.as_ref().filter(|task| task.id == id) {
+        crate::template_admission::check(task.binding.as_deref(), Some(scope))?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// Starts a new template plan with its optional original request binding.
+/// # Errors
+/// Refuses an occupied model worker or unavailable state.
+pub fn start(
+    id: String,
+    model: ModelSelection,
+    input: Inputs,
+    binding: Option<String>,
+) -> Result<(), String> {
     let lease = crate::doc_suggest::lease()?;
     let mut tasks = TASK.lock().map_err(|_| "Template planning unavailable")?;
     if tasks
@@ -188,6 +215,7 @@ pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), Str
     }
     *tasks = Some(Task {
         id: id.clone(),
+        binding,
         result: json!({"status":"running"}),
         completed: None,
     });
@@ -211,7 +239,10 @@ pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), Str
     });
     Ok(())
 }
-pub fn poll(id: &str) -> Result<Value, String> {
+/// Returns the exact active or retained original plan result.
+/// # Errors
+/// Refuses mismatched, expired or missing work.
+pub fn poll(id: &str, scope: Option<&str>) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Template planning unavailable")?;
     if tasks.as_ref().is_some_and(|t| {
         t.id == id
@@ -221,11 +252,12 @@ pub fn poll(id: &str) -> Result<Value, String> {
         *tasks = None;
         return Err("Template plan expired; start again".into());
     }
-    tasks
+    let task = tasks
         .as_ref()
-        .filter(|t| t.id == id)
-        .map(|t| t.result.clone())
-        .ok_or_else(|| "Template plan not found; start again".into())
+        .filter(|task| task.id == id)
+        .ok_or("Template plan not found; start again")?;
+    crate::template_admission::check(task.binding.as_deref(), scope)?;
+    Ok(task.result.clone())
 }
 
 pub(crate) fn input_digest(document: &str, source: &[u8], job_context: &str) -> String {
@@ -630,6 +662,73 @@ pub(crate) fn fictional_letter_docx() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stable_plan_replays_exact_prepared_receipt_before_workspace_lookup() {
+        let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
+        let nonce = "b-0123456789abcdef0123456789abcdef";
+        let id = format!("{}{}", crate::template_admission::PLAN_PREFIX, nonce);
+        let digest =
+            crate::template_admission::digest("missing-document", "fictional-job", None, None);
+        *TASK.lock().unwrap() = Some(Task {
+            id: id.clone(),
+            binding: Some(digest.clone()),
+            result: json!({"status":"running"}),
+            completed: None,
+        });
+        let body = json!({"id":"missing-document","job_id":"fictional-job","request_id":nonce,"request_digest":digest});
+        let call = |ws: &mut waypoint_workspace::Workspace, path: &str, body: &Value| {
+            crate::history_answer_source_browser_tests::call_path(ws, &mut None, body, path)
+        };
+        let (outcome, reply) = call(&mut ws, "/api/documents/template-plan-start", &body);
+        outcome.unwrap();
+        assert_eq!(reply, json!({"task_id":id,"request_digest":digest}));
+        let mut changed = body.clone();
+        changed["id"] = json!("different-document");
+        assert!(
+            call(&mut ws, "/api/documents/template-plan-start", &changed)
+                .0
+                .unwrap_err()
+                .contains("digest does not match")
+        );
+        changed["request_digest"] = json!(crate::template_admission::digest(
+            "different-document",
+            "fictional-job",
+            None,
+            None
+        ));
+        assert!(
+            call(&mut ws, "/api/documents/template-plan-start", &changed)
+                .0
+                .unwrap_err()
+                .contains("different request")
+        );
+        assert!(poll(&id, Some(&"f".repeat(64))).is_err());
+        let request = json!({"task_id":id,"request_digest":digest});
+        let (outcome, running) = call(&mut ws, "/api/documents/template-plan-status", &request);
+        outcome.unwrap();
+        assert_eq!(
+            running,
+            json!({"status":"running","task_id":id,"request_digest":digest})
+        );
+        {
+            let mut slot = TASK.lock().unwrap();
+            let task = slot.as_mut().unwrap();
+            task.result = json!({"status":"failed","error":"fictional failure"});
+            task.completed = Some(Instant::now());
+        }
+        let (_, failure) = call(&mut ws, "/api/documents/template-plan-status", &request);
+        assert_eq!(failure["status"], "failed");
+        assert_eq!(failure["request_digest"], digest);
+        assert_eq!(
+            call(&mut ws, "/api/documents/template-plan-start", &body).1,
+            reply
+        );
+        TASK.lock().unwrap().as_mut().unwrap().completed =
+            Some(Instant::now() - Duration::from_secs(601));
+        assert!(!replay(&id, &digest).unwrap());
+        assert!(poll(&id, Some(&digest)).is_err());
+    }
+
     struct Model(Value);
     impl Inference for Model {
         fn probe(

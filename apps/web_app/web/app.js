@@ -9324,68 +9324,277 @@ async function retryTemplateArchive() {
   }
 }
 function templateTextCheck(result){if(!result.docx_name)return '';const status=result.text_check?.status,notice=result.text_check?.accepted_revision_view===true?' The PDF uses a temporary accepted view of removed revisions; the saved DOCX keeps its revision history.':'',coverage=pdfExtractionCoverageNotice(result.text_check?.pdf_coverage),setup=result.text_check?.reason_code==='missing_pdf_tools'?' Set up PDF tools in Settings > Local tools and setup, or check the configured Python override, then export again to check its text.':'';return (status==='matches'?'Selectable PDF text matches extracted DOCX text after whitespace normalization. This does not verify layout or all content.':status==='differs'?'Selectable PDF text differs from extracted DOCX text; inspect both documents carefully.':'Selectable PDF text could not be compared with the DOCX; inspect both documents carefully.')+(coverage?` ${coverage}`:'')+notice+setup;}
-async function followTemplateSuggestion(task,endpoint='/api/documents/template-suggest-status'){let failures=0;for(let attempts=0;attempts<1200;attempts++){await new Promise(resolve=>setTimeout(resolve,1000));try{const result=await api(endpoint,{task_id:task});failures=0;if(result.status!=='running')return result;}catch(error){if(++failures>=3)throw error;}}throw new Error('Suggestion is still running; try again later');}
+/**
+ * Collects an exact advisory template task with bounded foreground retries.
+ * @param {object} receipt Original task, digest, document, job and kind.
+ * @param {Function} owns Whether the originating view still owns this response.
+ * @param {string} [expectedBefore] Original passage when still in memory.
+ * @param {boolean} [expectedEvidence] Whether the reviewed plan supplied a job excerpt.
+ * @returns {Promise<object>} Validated terminal advice; uncertain work retains its receipt.
+ */
+async function followTemplateSuggestion(receipt,owns=()=>true,expectedBefore,expectedEvidence=false){
+ const route=receipt.kind==='plan'?'/api/documents/template-plan-status':'/api/documents/template-suggest-status';
+ const current=()=>owns()&&sameTemplateAdvice(receipt,currentTemplateAdvice());
+ let failures=0;const deadline=performance.now()+240000;
+ for(let attempts=0;attempts<240;attempts++){
+  const remaining=deadline-performance.now();if(remaining<=0)break;
+  if(!current())throw new Error('The template review changed; recover the original advice when you reopen it');
+  await new Promise(resolve=>setTimeout(resolve,Math.min(1000,remaining)));
+  if(!current())throw new Error('The template review changed; recover the original advice when you reopen it');
+  if(performance.now()>=deadline)break;
+  let result;
+  try{result=await api(route,{task_id:receipt.task,request_digest:receipt.digest});failures=0;}
+  catch(error){
+   if(!current())throw new Error('The template review changed; recover the original advice when you reopen it');
+   if(error.httpStatus===400&&['Template suggestion not found','Template plan not found; start again','Template plan expired; start again'].includes(error.message)){clearTemplateAdvice(receipt);throw error;}
+   if(++failures>=3)throw error;
+   continue;
+  }
+  if(!current())throw new Error('The template review changed; recover the original advice when you reopen it');
+  validateTemplateAdviceResult(receipt,result,expectedBefore,expectedEvidence||receipt.planned===true);
+  if(result.status!=='running'){clearTemplateAdvice(receipt);return result;}
+ }
+ throw new Error('Template advice is still running; resume the original request');
+}
+
+const templateAdviceKey='waypoint-template-advice';
+let templateAdviceRuntime=null;
+
+/** @param {object} value Original small advisory receipt. @returns {object|null} Normalized valid receipt. */
+function templateAdviceReference(value){
+ if(!value||!['plan','suggestion'].includes(value.kind)||!['single','batch'].includes(value.owner)
+  ||typeof value.document!=='string'||!value.document||typeof value.job!=='string'||!value.job||!/^[0-9a-f]{64}$/.test(value.digest||''))return null;
+ const prefix=value.kind==='plan'?'template-plan-b-':'template-suggest-b-';
+ if(typeof value.task!=='string'||!value.task.startsWith(prefix)||!(/^[0-9a-f]{32}$/.test(value.task.slice(prefix.length))))return null;
+ return {task:value.task,digest:value.digest,document:value.document,job:value.job,kind:value.kind,owner:value.owner,planned:value.planned===true};
+}
+
+/** @returns {object|null} Original advisory receipt, without document or passage content. */
+function currentTemplateAdvice(){
+ try{return templateAdviceReference(JSON.parse(sessionStorage.getItem(templateAdviceKey)||'null'))||templateAdviceRuntime;}
+ catch(_){return templateAdviceRuntime;}
+}
+
+/** @param {object} a Original receipt. @param {object} b Current receipt. @returns {boolean} Exact task and scope match. */
+function sameTemplateAdvice(a,b){
+ return Boolean(a&&b&&a.task===b.task&&a.digest===b.digest&&a.document===b.document&&a.job===b.job&&a.kind===b.kind&&a.owner===b.owner&&Boolean(a.planned)===Boolean(b.planned));
+}
+
+/** @param {object} receipt Original request. @returns {void} Retains its reference before admission. */
+function rememberTemplateAdvice(receipt){
+ templateAdviceRuntime=receipt;try{sessionStorage.setItem(templateAdviceKey,JSON.stringify(receipt));}catch(_){}
+}
+
+/** @param {object} receipt Original request. @returns {void} Retires only the matching reference. */
+function clearTemplateAdvice(receipt){
+ if(sameTemplateAdvice(templateAdviceRuntime,receipt))templateAdviceRuntime=null;
+ try{if(sameTemplateAdvice(templateAdviceReference(JSON.parse(sessionStorage.getItem(templateAdviceKey)||'null')),receipt))sessionStorage.removeItem(templateAdviceKey);}catch(_){}
+}
+
+/** @param {object} evidence Bound job excerpt. @returns {Array} Canonical verified-excerpt fields. */
+function templateAdviceExcerpt(evidence){
+ if(!evidence||typeof evidence.excerpt?.text!=='string'||!evidence.excerpt.text||!Number.isSafeInteger(evidence.excerpt.start_byte)||evidence.excerpt.start_byte<0
+  ||!['listing_sha256','request_sha256','binding_sha256'].every((key,index)=>/^[0-9a-f]{64}$/.test((index===0?evidence.excerpt[key]:evidence[key])||'')))throw new Error('The verified job excerpt is incomplete');
+ return [evidence.excerpt.text,evidence.excerpt.start_byte,evidence.excerpt.listing_sha256,evidence.request_sha256,evidence.binding_sha256];
+}
+/** @param {string} kind Plan or passage suggestion. @param {object} request Original reviewed input. @returns {Promise<string>} Original admission digest. */
+async function templateAdviceDigest(kind,request){
+ const excerpt=request.plan_evidence===undefined?null:templateAdviceExcerpt(request.plan_evidence);
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([
+  'waypoint-template-advice-v1',kind,request.id,request.job_id,kind==='plan'?null:request.before,excerpt
+ ])));
+ return Array.from(new Uint8Array(bytes),value=>value.toString(16).padStart(2,'0')).join('');
+}
+
+/** @param {object} receipt Original request. @param {object} result Status reply. @param {string} [expectedBefore] Original passage. @returns {void} Rejects incomplete or mismatched advice. */
+function validateTemplateAdviceResult(receipt,result,expectedBefore,expectedEvidence){
+ if(result?.task_id!==receipt.task||result.request_digest!==receipt.digest)throw new Error('Template advice reply did not match the original request');
+ if(!['running','complete','failed'].includes(result.status))throw new Error('Template advice status is incomplete');
+ if(result.status!=='complete')return;
+ if(result.document_id!==receipt.document||result.job_id!==receipt.job||!/^[0-9a-f]{64}$/.test(result.digest||''))throw new Error('Template advice context is unavailable');
+ if(receipt.kind==='plan'){
+  const plan=result.plan,coverage=plan?.coverage;
+  if(!Array.isArray(plan?.passages)||plan.passages.length>5||!coverage||!['nonempty_lines','unique_lines','presented','repeated','unsupported','omitted'].every(key=>Number.isSafeInteger(coverage[key])&&coverage[key]>=0)
+   ||plan.passages.some(item=>typeof item.before!=='string'||!item.before||typeof item.reason!=='string'||typeof item.job_evidence?.excerpt?.text!=='string'))throw new Error('Template plan context is incomplete');
+  for(const item of plan.passages)templateAdviceExcerpt(item.job_evidence);
+ }else if(typeof result.before!=='string'||!result.before||(expectedBefore!==undefined&&result.before!==expectedBefore)||typeof result.suggestion?.text!=='string'||!Array.isArray(result.suggestion.sources)){
+  throw new Error('Template suggestion context is incomplete');
+ }else if(expectedEvidence||result.suggestion.job_evidence){
+  templateAdviceExcerpt(result.suggestion.job_evidence);
+ }
+}
+
+/** @param {string} kind Plan or passage suggestion. @param {object} request Original request. @param {string} owner Single or batch view. @param {Function} owns Current view predicate. @returns {Promise<object>} Exact terminal advice. */
+async function admitTemplateAdvice(kind,request,owner,owns){
+ const digest=await templateAdviceDigest(kind,request);
+ if(!owns())throw new Error('The template review changed; reopen it');
+ const previous=currentTemplateAdvice();
+ if(previous){
+  if(previous.kind!==kind||previous.owner!==owner||previous.document!==request.id||previous.job!==request.job_id||previous.digest!==digest)throw new Error('Recover the original template advice before starting another request');
+  return followTemplateSuggestion(previous,owns,request.before,request.plan_evidence!==undefined);
+ }
+ const requestId=newDraftRequestId(),receipt={task:(kind==='plan'?'template-plan-':'template-suggest-')+requestId,digest,document:request.id,job:request.job_id,kind,owner,planned:request.plan_evidence!==undefined};
+ rememberTemplateAdvice(receipt);
+ try{await api(kind==='plan'?'/api/documents/template-plan-start':'/api/documents/template-suggest-start',{...request,request_id:requestId,request_digest:digest});}
+ catch(error){
+  if(error.httpStatus>=400&&error.httpStatus<500&&error.httpStatus!==408){clearTemplateAdvice(receipt);throw error;}
+ }
+ return followTemplateSuggestion(receipt,owns,request.before,request.plan_evidence!==undefined);
+}
+
 function showTemplateSuggestionReview(container,suggestion,original){if(suggestion.cosmetic_retry==='revised')container.append(element('p','A second drafting attempt produced this alternative; review its wording and evidence.','review-label'));else if(['failed','needs_review','unchanged'].includes(suggestion.cosmetic_retry))container.append(element('p','A second drafting attempt did not produce an accepted alternative; the first suggestion is shown.','review-label'));if(suggestion.text===original)container.append(element('p','The model returned the original passage unchanged. You can edit it manually or try different writing instructions.','review-label'));else if(typeof suggestion.text==='string'&&typeof original==='string'&&suggestion.text.replaceAll('’',"'").replace(/\s+/gu,' ').trim()===original.replaceAll('’',"'").replace(/\s+/gu,' ').trim())container.append(element('p','Only spacing or apostrophe style changed. Review the passage or try different writing instructions.','review-label'));if(suggestion.first_person_opening_changed)container.append(element('p','The suggestion changed whether the passage begins with “I” or “we”. Check its voice and tense; this change may be intentional.','review-label'));if(suggestion.additional_sources_cited){container.append(element('p','The initial or final draft cites qualifications beyond the selected passage. Check whether the suggestion adds information you intended to include.','review-label'));if(Array.isArray(suggestion.initial_draft_sources))for(const source of suggestion.initial_draft_sources)container.append(element('p',`Initial draft source: ${source}`,'footnote'));}container.append(element('p','A supported claim may rely on the selected template passage, which has not been independently verified. Check the original evidence.','footnote'));showAnswerEvidence(container,suggestion);}
 function templateSuggestionDetails(container,suggestion,original){const check=suggestion.evidence_check,critical=check?.status!=='completed'||check.claims?.some(claim=>claim.status==='unsupported'),uncertain=check?.claims?.some(claim=>claim.status!=='supported');const details=element('details','','template-review-details');details.open=Boolean(critical);details.append(element('summary',critical?'Sources and checks — unresolved issues':uncertain?'Sources and checks — source claims need review':'Sources and checks'));for(const source of suggestion.sources||[])details.append(element('p',`Source: ${source}`,'footnote'));showTemplateSuggestionReview(details,suggestion,original);container.append(details);}
-function batchTemplateSuggestions({text, documentResult, jobSelect, changes, renderQueue, isBusy, setBusy}) {
+/**
+ * Builds a single-passage advisory controller bound to its document review.
+ * @param {object} input Extracted text, original/replacement editors, job and view identity.
+ * @returns {object} Controls and the currently reviewed suggestion binding.
+ */
+function templateReplacementControl({text,before,after,documentResult,jobSelect,isVisible=()=>true}){
+ const suggestReplacement=element('button','Suggest replacement with local AI'),resumeReplacement=element('button','Resume replacement suggestion'),suggestion=element('div','','template-suggestion');
+ suggestReplacement.type=resumeReplacement.type='button';let suggestionBinding=null;
+ const replacementVisible=()=>isVisible()&&suggestion.isConnected!==false;
+ const matchingReplacement=receipt=>receipt?.owner==='single'&&receipt.document===documentResult.id;
+ const refreshReplacement=()=>{resumeReplacement.hidden=!matchingReplacement(currentTemplateAdvice());};
+ async function runReplacement(){
+  const prior=currentTemplateAdvice(),selected=before.value,jobId=jobSelect.value,afterBaseline=after.value;
+  if(prior&&(!matchingReplacement(prior)||prior.job!==jobId)){notify('Recover the original template advice in its document and job before starting another request');refreshReplacement();return;}
+  if(!jobId||(!prior&&!selected)){notify('Choose a passage and a job');return;}
+  suggestReplacement.disabled=resumeReplacement.disabled=true;
+  suggestion.replaceChildren(element('p',prior?'Recovering the original suggestion…':'Drafting locally…'));
+  const owns=()=>replacementVisible()&&before.value===selected&&jobSelect.value===jobId;
+  try{
+   const result=prior?await followTemplateSuggestion(prior,owns,selected||undefined):await admitTemplateAdvice('suggestion',{id:documentResult.id,job_id:jobId,before:selected},'single',owns);
+   if(!owns())return;
+   if(result.status!=='complete')throw new Error(result.error||'Suggestion failed');
+   const original=result.before,proposed=result.suggestion;
+   if(text.value.split(original).length!==2)throw new Error('The original passage changed; inspect the recovered suggestion again');
+   if(!selected)before.value=original;
+   suggestion.replaceChildren(element('p',proposed.text),element('p','Review every claim; citations do not establish factual accuracy.','footnote'));
+   templateSuggestionDetails(suggestion,proposed,original);
+   const apply=element('button','Use suggested replacement');apply.type='button';
+   apply.addEventListener('click',()=>{
+    if(!replacementVisible()||before.value!==original||jobSelect.value!==jobId||after.value!==afterBaseline){notify('Passage, job or replacement changed; your edits were kept. Request another suggestion');return;}
+    after.value=proposed.text;suggestionBinding={before:original,job:jobId,digest:result.digest};after.focus();
+   });
+   suggestion.append(apply);
+  }catch(error){if(replacementVisible())suggestion.replaceChildren(element('p',error.message,'review-label'));}
+  finally{suggestReplacement.disabled=resumeReplacement.disabled=false;refreshReplacement();}
+ }
+ suggestReplacement.addEventListener('click',runReplacement);resumeReplacement.addEventListener('click',runReplacement);jobSelect.addEventListener('change',refreshReplacement);refreshReplacement();
+ return {button:suggestReplacement,resume:resumeReplacement,panel:suggestion,get binding(){return suggestionBinding;},clearBinding(){suggestionBinding=null;}};
+}
+
+/**
+ * Builds the ordered advisory template batch and its exact recovery control.
+ * @param {object} input Document, job, reviewed edit queue and view controls.
+ * @returns {HTMLElement} Batch controls; no document is modified.
+ */
+function batchTemplateSuggestions({text, documentResult, jobSelect, changes, renderQueue, isBusy, setBusy, isVisible=()=>true}) {
  const section=element('section','','template-batch-suggestions');
  const button=element('button','Suggest selected lines with local AI');button.type='button';
  const status=element('p','Choose a job and let the local model propose passages, or select up to five complete, unique lines yourself. Review and add each suggestion individually.','footnote');status.setAttribute('role','status');
- const automatic=element('button','Suggest template changes');automatic.type='button';const actions=element('div','','template-batch-actions');actions.append(automatic,button);
+ const automatic=element('button','Suggest template changes'),resume=element('button','Resume template advice');automatic.type=resume.type='button';
+ const actions=element('div','','template-batch-actions');actions.append(automatic,button,resume);
  const results=element('div');section.append(actions,status,results);
+ let batch=null;
+ const visible=()=>isVisible()&&section.isConnected!==false;
+ const queueIdentity=()=>JSON.stringify(changes.map(change=>[change.before,change.after]));
+ const matching=receipt=>receipt?.owner==='batch'&&receipt.document===documentResult.id;
+ function refreshResume(){resume.hidden=!matching(currentTemplateAdvice());}
+ function validLines(lines){
+  const bytes=new TextEncoder();
+  return lines.length<=5&&lines.length+changes.length<=5&&!lines.some((line,index)=>bytes.encode(line).length>1000||/[\x00-\x1f\x7f]/.test(line)
+   ||text.value.split(line).length!==2||lines.some((other,i)=>i!==index&&(other.includes(line)||line.includes(other)))
+   ||changes.some(change=>change.before.includes(line)||line.includes(change.before)));
+ }
+ /** @param {object} planned Verified plan reply. @param {object} state Original batch. @returns {void} Retains and presents selected passages. */
+ function showPlan(planned,state){
+  const coverage=planned.plan.coverage,proposed=planned.plan.passages;
+  results.append(element('p',`${coverage.presented} of ${coverage.unique_lines} unique passages considered. ${coverage.repeated} repeated and ${coverage.unsupported} unsupported passages were excluded.`,'footnote'));
+  if(Number.isSafeInteger(coverage.listing_windows)&&coverage.listing_windows_completed<coverage.listing_windows)results.append(element('p',`${coverage.listing_windows_completed} of ${coverage.listing_windows} job excerpts were fully compared before planning stopped. ${coverage.omitted} eligible passages were never reached.`,'review-label'));
+  state.planEvidence=new Map(proposed.map(item=>[item.before,item.job_evidence]));
+  state.lines=proposed.slice(0,Math.max(0,5-changes.length)).map(item=>item.before);
+  if(proposed.length>state.lines.length)results.append(element('p',`${proposed.length-state.lines.length} proposed passages exceed the remaining queue slots and were not drafted.`,'review-label'));
+  if(planned.plan.rejected?.length)results.append(element('p',`${planned.plan.rejected.length} selected passages could not be prepared. Inspect them manually.`,'review-label'));
+  if(coverage.unverified_job_quotes>0)results.append(element('p',`${coverage.unverified_job_quotes} nominations lacked a verified excerpt from the job ad.`,'review-label'));
+  for(const item of proposed.slice(0,state.lines.length))results.append(element('p',`Selected: ${item.before} — ${item.reason}`,'footnote'));
+ }
+ /** @param {object} result Verified suggestion. @param {object} state Original document and job. @returns {void} Adds a review-only suggestion card. */
+ function showPassage(result,state){
+  const before=result.before,job=state.job,jobEvidence=result.suggestion.job_evidence;
+  if((state.planEvidence||jobEvidence)&&(typeof jobEvidence?.excerpt?.text!=='string'||!/^[0-9a-f]{64}$/.test(jobEvidence.binding_sha256||'')))throw new Error('The verified job excerpt is unavailable');
+  if(text.value.split(before).length!==2)throw new Error('The original passage changed; inspect the recovered suggestion again');
+  const card=element('article','','template-batch-item');card.append(element('p',`Original: ${before}`),element('p',`Suggestion: ${result.suggestion.text}`));
+  if(jobEvidence)card.append(element('p','From the job ad','review-label'),element('p',jobEvidence.excerpt.text,'footnote'));
+  templateSuggestionDetails(card,result.suggestion,before);
+  const add=element('button','Add reviewed suggestion');add.type='button';add.disabled=true;
+  add.addEventListener('click',()=>{
+   if(!visible()||isBusy()||jobSelect.value!==job||text.value!==state.text||changes.length>=5||changes.some(change=>change.before.includes(before)||before.includes(change.before))){notify('The job or queue changed; review the selection again');return;}
+   changes.push({before,after:result.suggestion.text,suggestion_digest:jobEvidence?.binding_sha256??result.digest,suggestion_job_id:job,...(jobEvidence?{job_evidence:jobEvidence}:{})});add.disabled=true;add.textContent='Added to queue';renderQueue();
+  });
+  card.append(add);results.append(card);state.completed++;
+ }
+ /** @param {boolean} planAutomatically Whether to plan from the document. @returns {Promise<void>} Advances or resumes the original batch only. */
  async function run(planAutomatically){
   if(isBusy()){notify('Finish the current document operation first');return;}
-  const job=jobSelect.value, selection=text.value.slice(text.selectionStart,text.selectionEnd);
-  let lines=selection.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
-  if(!job || changes.length>=5 || (!planAutomatically && (!lines.length || lines.length>5 || lines.length+changes.length>5))){notify('Choose a job and select up to five lines within the available queue slots');return;}
-  results.replaceChildren();setBusy(true);button.disabled=automatic.disabled=true;let completed=0,planEvidence=null;
+  const prior=currentTemplateAdvice(),job=jobSelect.value;
+  if(prior&&(!matching(prior)||prior.job!==job)){notify('Recover the original template advice in its document and job before starting another request');refreshResume();return;}
+  if(!prior){
+   const selection=text.value.slice(text.selectionStart,text.selectionEnd),lines=selection.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+   if(!job||changes.length>=5||(!planAutomatically&&(!lines.length||lines.length>5||lines.length+changes.length>5))){notify('Choose a job and select up to five lines within the available queue slots');return;}
+   results.replaceChildren();batch={job,text:text.value,queue:queueIdentity(),lines,planEvidence:null,stage:planAutomatically?'plan':'suggestion',index:0,completed:0,recoveredOnly:false};
+  }else if(!batch||batch.job!==job||batch.stage!==prior.kind){
+   results.replaceChildren();batch={job,text:text.value,queue:queueIdentity(),lines:[],planEvidence:null,stage:prior.kind,index:0,completed:0,recoveredOnly:prior.kind==='suggestion'};
+  }
+  const state=batch,owns=()=>visible()&&jobSelect.value===state.job&&text.value===state.text;
+  const queueChanged=()=>queueIdentity()!==state.queue;
+  setBusy(true);button.disabled=automatic.disabled=resume.disabled=true;
   try{
-   if(planAutomatically){
+   if(state.stage==='plan'){
     status.textContent='Finding useful passages to tailor locally…';
-    const started=await api('/api/documents/template-plan-start',{id:documentResult.id,job_id:job});
-    const planned=await followTemplateSuggestion(started.task_id,'/api/documents/template-plan-status');
+    const request={id:documentResult.id,job_id:job};
+    const planned=await admitTemplateAdvice('plan',request,'batch',owns);
     if(planned.status!=='complete')throw new Error(planned.error||'Template planning failed');
-    if(planned.document_id!==documentResult.id||planned.job_id!==job||!/^[0-9a-f]{64}$/.test(planned.digest||'')||!Array.isArray(planned.plan?.passages)||planned.plan.passages.length>5)throw new Error('Template plan context is unavailable');
-    const coverage=planned.plan.coverage;
-    if(!coverage||!['nonempty_lines','unique_lines','presented','repeated','unsupported','omitted'].every(key=>Number.isSafeInteger(coverage[key])&&coverage[key]>=0))throw new Error('Template plan coverage is unavailable');
-    results.append(element('p',`${coverage.presented} of ${coverage.unique_lines} unique passages considered. ${coverage.repeated} repeated and ${coverage.unsupported} unsupported passages were excluded.`, 'footnote'));
-    if(Number.isSafeInteger(coverage.listing_windows) && coverage.listing_windows_completed<coverage.listing_windows)results.append(element('p',`${coverage.listing_windows_completed} of ${coverage.listing_windows} job excerpts were fully compared before planning stopped. ${coverage.omitted} eligible passages were never reached.`,'review-label'));
-    const proposed=planned.plan.passages;
-    if(proposed.some(item=>typeof item.before!=='string'||typeof item.reason!=='string'||typeof item.job_evidence?.excerpt?.text!=='string'))throw new Error('Invalid planned passage');
-    planEvidence=new Map(proposed.map(item=>[item.before,item.job_evidence]));
-    lines=proposed.slice(0,5-changes.length).map(item=>item.before);
-    if(proposed.length>lines.length)results.append(element('p',`${proposed.length-lines.length} proposed passages exceed the remaining queue slots and were not drafted.`,'review-label'));
-    if(planned.plan.rejected?.length)results.append(element('p',`${planned.plan.rejected.length} selected passages could not be prepared. Inspect them manually.`,'review-label'));
-    if(coverage.unverified_job_quotes>0)results.append(element('p',`${coverage.unverified_job_quotes} nominations lacked a verified excerpt from the job ad.`,'review-label'));
-    for(const item of proposed.slice(0,lines.length))results.append(element('p',`Selected: ${item.before} — ${item.reason}`,'footnote'));
-    if(!lines.length){status.textContent='No passages were selected for rewriting. Inspect the original document; this does not establish that it needs no changes.';return;}
+    showPlan(planned,state);state.stage='suggestion';
+    if(!state.lines.length){status.textContent='No passages were selected for rewriting. Inspect the original document; this does not establish that it needs no changes.';batch=null;return;}
+    if(queueChanged())throw new Error('The reviewed queue changed while planning; inspect the proposed passages before starting another request');
    }
-  const bytes=new TextEncoder();
-  if(lines.some((line,index)=>bytes.encode(line).length>1000 || /[\x00-\x1f\x7f]/.test(line) || text.value.split(line).length!==2 || lines.some((other,i)=>i!==index && (other.includes(line)||line.includes(other))) || changes.some(change=>change.before.includes(line)||line.includes(change.before)))){notify('Each selected line must be unique, non-overlapping, and within the size limit');throw new Error('Choose unique, non-overlapping passages within the size limit');}
-   for(const [index,before] of lines.entries()){
-    status.textContent=`Drafting passage ${index+1} of ${lines.length} locally…`;
+   if(state.recoveredOnly){
+    status.textContent='Recovering the original passage suggestion…';
+    const result=await followTemplateSuggestion(prior,owns);
+    if(result.status!=='complete')throw new Error(result.error||'Suggestion failed');
+    state.lines=[result.before];showPassage(result,state);state.index=1;
+    status.textContent='Recovered one original suggestion. Review it; no additional passage was started.';
+    batch=null;return;
+   }
+   // A pending passage must be collected before deciding whether the changed
+   // queue permits the next passage. Never start new work on changed inputs.
+   if(!prior&&!validLines(state.lines)){notify('Each selected line must be unique, non-overlapping, and within the size limit');throw new Error('Choose unique, non-overlapping passages within the size limit');}
+   for(;state.index<state.lines.length;state.index++){
+    const before=state.lines[state.index],pending=currentTemplateAdvice();
+    if(!pending&&(queueChanged()||!validLines(state.lines.slice(state.index))))throw new Error('The reviewed queue changed; inspect the remaining passages again');
+    status.textContent=`Drafting passage ${state.index+1} of ${state.lines.length} locally…`;
     const request={id:documentResult.id,job_id:job,before};
-    if(planEvidence)request.plan_evidence=planEvidence.get(before);
-    const started=await api('/api/documents/template-suggest-start',request);let result;
-    result=await followTemplateSuggestion(started.task_id);
-    if(result.status!=='complete')throw new Error(result.error || 'Suggestion failed');
-    if(result.document_id!==documentResult.id || result.job_id!==job || result.before!==before || typeof result.digest!=='string' || !/^[0-9a-f]{64}$/.test(result.digest) || typeof result.suggestion?.text!=='string' || !Array.isArray(result.suggestion.sources))throw new Error('Suggestion context is unavailable; review manually');
-    const jobEvidence=result.suggestion.job_evidence;
-    if((planEvidence||jobEvidence)&&(typeof jobEvidence?.excerpt?.text!=='string'||!/^[0-9a-f]{64}$/.test(jobEvidence.binding_sha256||'')))throw new Error('The verified job excerpt is unavailable');
-    const card=element('article','','template-batch-item');card.append(element('p',`Original: ${before}`),element('p',`Suggestion: ${result.suggestion.text}`));
-    if(jobEvidence)card.append(element('p','From the job ad','review-label'),element('p',jobEvidence.excerpt.text,'footnote'));
-    templateSuggestionDetails(card,result.suggestion,before);
-    const add=element('button','Add reviewed suggestion');add.type='button';add.disabled=true;
-    add.addEventListener('click',()=>{if(isBusy() || jobSelect.value!==job || changes.length>=5 || changes.some(change=>change.before.includes(before)||before.includes(change.before))){notify('The job or queue changed; review the selection again');return;}changes.push({before,after:result.suggestion.text,suggestion_digest:jobEvidence?.binding_sha256??result.digest,suggestion_job_id:job,...(jobEvidence?{job_evidence:jobEvidence}:{})});add.disabled=true;add.textContent='Added to queue';renderQueue();});
-    card.append(add);results.append(card);completed++;
+    if(state.planEvidence)request.plan_evidence=state.planEvidence.get(before);
+    const result=await admitTemplateAdvice('suggestion',request,'batch',owns);
+    if(result.status!=='complete')throw new Error(result.error||'Suggestion failed');
+    showPassage(result,state);
+    if(queueChanged()){status.textContent='Recovered the original suggestion; the reviewed queue changed, so no additional passage was started.';batch=null;return;}
    }
-   status.textContent=`${completed} suggestions ready. Review each claim and add only the changes you want.`;
-  }catch(error){status.textContent=`Stopped after ${completed} of ${lines.length} passages: ${error.message}. Existing suggestions remain available for review.`;}
-  finally{setBusy(false);button.disabled=automatic.disabled=false;for(const add of results.querySelectorAll('button'))if(add.textContent==='Add reviewed suggestion')add.disabled=false;}
+   status.textContent=`${state.completed} suggestions ready. Review each claim and add only the changes you want.`;batch=null;
+  }catch(error){
+   status.textContent=`Stopped after ${state.completed} of ${state.lines.length} passages: ${error.message}. Existing suggestions remain available for review.`;
+   if(!matching(currentTemplateAdvice()))batch=null;
+  }finally{
+   setBusy(false);button.disabled=automatic.disabled=resume.disabled=false;refreshResume();
+   for(const add of results.querySelectorAll('button'))if(add.textContent==='Add reviewed suggestion')add.disabled=false;
+  }
  }
  button.addEventListener('click',()=>run(false));automatic.addEventListener('click',()=>run(true));
+ resume.addEventListener('click',()=>run(false));jobSelect.addEventListener?.('change',refreshResume);refreshResume();
  return section;
 }
+
 function documentExtractionCoverageNotice(coverage){if(coverage?.kind==='docx'){const f=coverage.footnote_references,e=coverage.endnote_references,u=coverage.unresolved_note_references,h=coverage.header_footer_parts,messages=[];if(!Number.isSafeInteger(f)||f<0||!Number.isSafeInteger(e)||e<0||!Number.isSafeInteger(u)||u<0||u>f+e)messages.push('DOCX note coverage is unavailable. Review the original document.');else if(f+e>0)messages.push(`DOCX contains ${f} footnote and ${e} endnote reference(s). ${u?`${u} note reference(s) could not be resolved. `:''}Resolved note text is appended once after the main text; verify reading order and review the original document.`);if(!Number.isSafeInteger(h)||h<0||typeof coverage.header_footer_usage_verified!=='boolean')messages.push('DOCX header and footer extraction coverage is unavailable; review the original document.');else if(h>0&&!coverage.header_footer_usage_verified)messages.push(`Text was extracted from ${h} header or footer part(s), which may include unused template content. Check each excerpt against the visible document before accepting it.`);return messages.length?messages.join(' '):null;}return pdfExtractionCoverageNotice(coverage);}
 function pdfExtractionCoverageNotice(coverage) {
  if (!coverage || !Array.isArray(coverage.pages_without_selectable_text)) return null;
@@ -9432,7 +9641,10 @@ function bindDocumentReview(id) {
   }
   if (changed) documentJobCheckGeneration++;
 }
-function showDocument(documentResult,reveal=true){const generation=beginDocumentReview();bindDocumentReview(documentResult.id);if(reveal)setWorkspaceView('documents');const panel=document.querySelector('#document-preview');panel.replaceChildren(element('h3',`Extracted text: ${documentResult.name}`),element('p','Review this text. Select a qualification, then copy it to the qualification editor; nothing is saved until you add it.'));const coverageNotice=documentExtractionCoverageNotice(documentResult.coverage);if(coverageNotice)panel.append(element('p',coverageNotice,'review-label'));if(documentResult.coverage?.text_mode==='layout')panel.append(element('p','Layout-preserving extraction: compare with the PDF and normal reading order. This alternative can omit or rearrange text.','review-label'));if(/\.pdf$/i.test(documentResult.name)){const compare=element('button','Compare with PDF','document-compare');compare.type='button';compare.addEventListener('click',()=>previewPdf(documentResult));panel.append(compare);}const text=document.createElement('textarea');text.value=documentResult.text;text.readOnly=true;text.rows=10;if(documentResult.coverage?.text_mode==='layout'){text.className='document-layout-text';text.wrap='off';}text.setAttribute('aria-label','Extracted document text');const use=element('button','Use selection as qualification');use.type='button';use.addEventListener('click',()=>{const selected=text.value.slice(text.selectionStart,text.selectionEnd).trim();if(!selected){notify('Select text from the document first');return;}if(selected.length>4000){notify('Selection exceeds the qualification limit');return;}document.querySelector('#fact-form input').value=selected;setWorkspaceView('profile');document.querySelector('#fact-form input').focus();notify('Review and add the qualification');});panel.append(text,use);if(/\.(docx|pdf)$/i.test(documentResult.name)){const isPdf=/\.pdf$/i.test(documentResult.name),editor=element('section','','template-edit'),heading=element('h4',isPdf?'Edit the PDF template':'Edit the DOCX template'),help=element('p',isPdf?'Select a unique single-line passage within one PDF text object and enter a replacement. The original remains unchanged. Some fonts, layouts, signed files and forms need manual editing. Preview every page of the saved PDF.':'Select a unique single-line passage from the body, header, or footer above, enter its replacement, and review both the saved DOCX and PDF. Stored header and footer variants may not appear on every page. Replacement uses the first affected run’s formatting. Layout may change.','footnote'),before=document.createElement('input'),after=document.createElement('textarea'),pick=element('button','Use selected passage'),save=element('button',isPdf?'Save queued PDF changes':'Save queued DOCX and PDF changes');before.setAttribute('aria-label','Original passage');before.maxLength=1000;after.setAttribute('aria-label','Replacement passage');after.maxLength=4000;after.rows=3;pick.type='button';pick.addEventListener('click',()=>{const selected=text.value.slice(text.selectionStart,text.selectionEnd);if(!selected || /[\r\n\t]/.test(selected)){notify('Select a single-line passage from the document');return;}before.value=selected;after.focus();});const jobs=documentJobPicker('Job for template suggestion',documentResult.job_id),jobSelect=jobs.select,suggestReplacement=element('button','Suggest replacement with local AI'),suggestion=element('div','','template-suggestion');suggestReplacement.type='button';let suggestionBinding=null;suggestReplacement.addEventListener('click',async()=>{if(!before.value || !jobSelect.value){notify('Choose a passage and a job');return;}const selected=before.value,jobId=jobSelect.value;suggestReplacement.disabled=true;suggestion.replaceChildren(element('p','Drafting locally…'));try{const started=await api('/api/documents/template-suggest-start',{id:documentResult.id,job_id:jobId,before:selected});let result;result=await followTemplateSuggestion(started.task_id);if(result.status!=='complete')throw new Error(result.error || 'Suggestion failed');if(typeof result.digest!=='string' || !/^[0-9a-f]{64}$/.test(result.digest))throw new Error('Suggestion context is unavailable; request another suggestion');if(before.value!==selected || jobSelect.value!==jobId)throw new Error('Passage or job changed; request another suggestion');const proposed=result.suggestion;suggestion.replaceChildren(element('p',proposed.text),element('p','Review every claim; citations do not establish factual accuracy.','footnote'));templateSuggestionDetails(suggestion,proposed,selected);const apply=element('button','Use suggested replacement');apply.type='button';apply.addEventListener('click',()=>{if(before.value!==selected || jobSelect.value!==jobId){notify('Passage or job changed; request another suggestion');return;}after.value=proposed.text;suggestionBinding={before:selected,job:jobId,digest:result.digest};after.focus();});suggestion.append(apply);}catch(e){suggestion.replaceChildren(element('p',e.message,'review-label'));}finally{suggestReplacement.disabled=false;}});let editTask=null;const changes=[],queue=element('ol','','template-edit-queue'),addChange=element('button','Add change to queue');addChange.type='button';const renderQueue=()=>{queue.replaceChildren();changes.forEach((change,index)=>{const item=element('li'),description=element('span',`${change.before} → ${change.after || '(remove text)'}`),remove=element('button','Remove');remove.type='button';remove.disabled=Boolean(editTask)||save.disabled;remove.addEventListener('click',()=>{changes.splice(index,1);renderQueue();});item.append(description,remove);queue.append(item);});addChange.disabled=Boolean(editTask)||save.disabled||changes.length>=5;};addChange.addEventListener('click',()=>{if(!before.value||/[\x00-\x1f\x7f]/.test(before.value+after.value)){notify('Choose a single-line passage and replacement');return;}if(new TextEncoder().encode(before.value).length>1000||new TextEncoder().encode(after.value).length>4000){notify('Change exceeds the size limit');return;}if(changes.some(change=>change.before===before.value)){notify('This original passage is already queued');return;}if(suggestionBinding && (suggestionBinding.before!==before.value || suggestionBinding.job!==jobSelect.value)){notify('The passage or job changed after the suggestion; request a new suggestion or reopen the editor');return;}const change={before:before.value,after:after.value};if(suggestionBinding && suggestionBinding.before===before.value && suggestionBinding.job===jobSelect.value){change.suggestion_digest=suggestionBinding.digest;change.suggestion_job_id=suggestionBinding.job;}changes.push(change);suggestionBinding=null;before.value='';after.value='';suggestion.replaceChildren();renderQueue();});const batchControl=batchTemplateSuggestions({text,documentResult,jobSelect,changes,renderQueue,isBusy:()=>Boolean(editTask)||save.disabled||suggestReplacement.disabled,setBusy:busy=>{save.disabled=busy;jobs.field.disabled=busy;suggestReplacement.disabled=busy;addChange.disabled=busy;if(!busy)renderQueue();}});const editStatus=element('div','','template-edit-status');editStatus.setAttribute('role','status');save.type='button';save.addEventListener('click',async()=>{if(!editTask && !changes.length){notify('Add at least one reviewed change to the queue');return;}if(!editTask && before.value){notify('Add or clear the current passage before saving');return;}if(!editTask&&!jobs.selectionReady){notify('Wait for the linked job to load or retry saved job search');return;}const editingJob=jobSelect.value;save.disabled=true;jobs.field.disabled=true;renderQueue();editStatus.replaceChildren(element('p','Preparing the edited document…'));try{if(!editTask){const started=await api('/api/documents/edit-template-start',{id:documentResult.id,edits:changes,reviewed:true,job_id:editingJob || null});editTask=started.task_id;sessionStorage.setItem('waypoint-template-edit',editTask);}const result=await followTemplateEdit(editTask);editTask=null;changes.length=0;editStatus.replaceChildren(element('p',`${result.docx_name ? result.docx_name+' and ' : ''}${result.pdf_name} saved. Review every page before using it.`));const checkMessage=templateTextCheck(result);if(checkMessage)editStatus.append(element('p',checkMessage,result.text_check?.status==='matches'?'footnote':'review-label'));if(result.record_saved===true)editStatus.append(element('p','The original template, changes, and edited files were saved in the selected job’s application records.','footnote'));else if(result.record_saved===false)editStatus.append(element('p',`Files were saved in Documents, but the application record could not be completed: ${result.record_error || 'unknown error'}`,'review-label'));if(result.pdf_id){const check=element('button','Check edited PDF against job');check.type='button';check.addEventListener('click',()=>showAtsCheck({id:result.pdf_id,name:result.pdf_name,job_id:editingJob}));editStatus.append(check);const visual=element('button','Review edited PDF visually');visual.type='button';visual.addEventListener('click',()=>showDocumentVisual({id:result.pdf_id,name:result.pdf_name,job_id:editingJob}));editStatus.append(visual);const preview=element('button','Preview edited PDF');preview.type='button';preview.addEventListener('click',()=>previewPdf({id:result.pdf_id,name:result.pdf_name}));editStatus.append(preview);}await refreshDocumentLibrary().catch(e=>notify(`Saved, but the document list could not refresh: ${e.message}`));}catch(e){if(e.terminal || e.message==='Template edit not found'){editTask=null;sessionStorage.removeItem('waypoint-template-edit');}editStatus.replaceChildren(element('p',e.message,'review-label'));if(isPdf)editStatus.append(element('p','The original remains unchanged. Try a DOCX version or edit the PDF manually.','footnote'));notify(e.message);if(!editTask&&!e.terminal){try{await recoverPendingTemplateEdit();}catch(recoveryError){notify(`Could not recover template edit: ${recoveryError.message}`);}}}finally{save.disabled=false;jobs.field.disabled=false;save.textContent=editTask?'Retry saving edited files':isPdf?'Save queued PDF changes':'Save queued DOCX and PDF changes';renderQueue();}});editor.append(heading,help,pick,before,jobs.field,suggestReplacement,suggestion,batchControl,after,addChange,element('p','Changes are applied in order. Add up to five reviewed changes; if any fails, no edited files are saved. Selecting a job also saves a plaintext preparation record for it.','footnote'),queue,save,editStatus);panel.append(editor);}const suggest=element('button','Suggest qualifications with local model');suggest.type='button';suggest.addEventListener('click',async()=>{suggest.disabled=true;try{const started=await api('/api/documents/suggest',{id:documentResult.id});const pending={task:started.task_id,name:documentResult.name};sessionStorage.setItem('waypoint-document-review',JSON.stringify(pending));const progress=element('p','Reviewing document locally…','document-review-progress');if(generation===documentReviewGeneration)panel.append(progress);const result=await followDocumentReview(pending.task,progress);progress.remove();if(generation===documentReviewGeneration)renderDocumentSuggestions(panel,result);}catch(e){if(e.message==='Document review task not found')sessionStorage.removeItem('waypoint-document-review');if(generation===documentReviewGeneration)notify(sessionStorage.getItem('waypoint-document-review')?`${e.message} Reload the page to recover the review.`:e.message);}finally{suggest.disabled=false;}});panel.append(suggest);}
+function showDocument(documentResult,reveal=true){const generation=beginDocumentReview();bindDocumentReview(documentResult.id);if(reveal)setWorkspaceView('documents');const panel=document.querySelector('#document-preview');panel.replaceChildren(element('h3',`Extracted text: ${documentResult.name}`),element('p','Review this text. Select a qualification, then copy it to the qualification editor; nothing is saved until you add it.'));const coverageNotice=documentExtractionCoverageNotice(documentResult.coverage);if(coverageNotice)panel.append(element('p',coverageNotice,'review-label'));if(documentResult.coverage?.text_mode==='layout')panel.append(element('p','Layout-preserving extraction: compare with the PDF and normal reading order. This alternative can omit or rearrange text.','review-label'));if(/\.pdf$/i.test(documentResult.name)){const compare=element('button','Compare with PDF','document-compare');compare.type='button';compare.addEventListener('click',()=>previewPdf(documentResult));panel.append(compare);}const text=document.createElement('textarea');text.value=documentResult.text;text.readOnly=true;text.rows=10;if(documentResult.coverage?.text_mode==='layout'){text.className='document-layout-text';text.wrap='off';}text.setAttribute('aria-label','Extracted document text');const use=element('button','Use selection as qualification');use.type='button';use.addEventListener('click',()=>{const selected=text.value.slice(text.selectionStart,text.selectionEnd).trim();if(!selected){notify('Select text from the document first');return;}if(selected.length>4000){notify('Selection exceeds the qualification limit');return;}document.querySelector('#fact-form input').value=selected;setWorkspaceView('profile');document.querySelector('#fact-form input').focus();notify('Review and add the qualification');});panel.append(text,use);if(/\.(docx|pdf)$/i.test(documentResult.name)){const isPdf=/\.pdf$/i.test(documentResult.name),editor=element('section','','template-edit'),heading=element('h4',isPdf?'Edit the PDF template':'Edit the DOCX template'),help=element('p',isPdf?'Select a unique single-line passage within one PDF text object and enter a replacement. The original remains unchanged. Some fonts, layouts, signed files and forms need manual editing. Preview every page of the saved PDF.':'Select a unique single-line passage from the body, header, or footer above, enter its replacement, and review both the saved DOCX and PDF. Stored header and footer variants may not appear on every page. Replacement uses the first affected run’s formatting. Layout may change.','footnote'),before=document.createElement('input'),after=document.createElement('textarea'),pick=element('button','Use selected passage'),save=element('button',isPdf?'Save queued PDF changes':'Save queued DOCX and PDF changes');before.setAttribute('aria-label','Original passage');before.maxLength=1000;after.setAttribute('aria-label','Replacement passage');after.maxLength=4000;after.rows=3;pick.type='button';pick.addEventListener('click',()=>{const selected=text.value.slice(text.selectionStart,text.selectionEnd);if(!selected || /[\r\n\t]/.test(selected)){notify('Select a single-line passage from the document');return;}before.value=selected;after.focus();});const jobs=documentJobPicker('Job for template suggestion',documentResult.job_id),jobSelect=jobs.select;
+ const replacement=templateReplacementControl({text,before,after,documentResult,jobSelect,isVisible:()=>generation===documentReviewGeneration});
+ const suggestReplacement=replacement.button,resumeReplacement=replacement.resume,suggestion=replacement.panel;
+ let editTask=null;const changes=[],queue=element('ol','','template-edit-queue'),addChange=element('button','Add change to queue');addChange.type='button';const renderQueue=()=>{queue.replaceChildren();changes.forEach((change,index)=>{const item=element('li'),description=element('span',`${change.before} → ${change.after || '(remove text)'}`),remove=element('button','Remove');remove.type='button';remove.disabled=Boolean(editTask)||save.disabled;remove.addEventListener('click',()=>{changes.splice(index,1);renderQueue();});item.append(description,remove);queue.append(item);});addChange.disabled=Boolean(editTask)||save.disabled||changes.length>=5;};addChange.addEventListener('click',()=>{if(!before.value||/[\x00-\x1f\x7f]/.test(before.value+after.value)){notify('Choose a single-line passage and replacement');return;}if(new TextEncoder().encode(before.value).length>1000||new TextEncoder().encode(after.value).length>4000){notify('Change exceeds the size limit');return;}if(changes.some(change=>change.before===before.value)){notify('This original passage is already queued');return;}const suggestionBinding=replacement.binding;if(suggestionBinding && (suggestionBinding.before!==before.value || suggestionBinding.job!==jobSelect.value)){notify('The passage or job changed after the suggestion; request a new suggestion or reopen the editor');return;}const change={before:before.value,after:after.value};if(suggestionBinding && suggestionBinding.before===before.value && suggestionBinding.job===jobSelect.value){change.suggestion_digest=suggestionBinding.digest;change.suggestion_job_id=suggestionBinding.job;}changes.push(change);replacement.clearBinding();before.value='';after.value='';suggestion.replaceChildren();renderQueue();});const batchControl=batchTemplateSuggestions({text,documentResult,jobSelect,changes,renderQueue,isBusy:()=>Boolean(editTask)||save.disabled||suggestReplacement.disabled,setBusy:busy=>{save.disabled=busy;jobs.field.disabled=busy;suggestReplacement.disabled=resumeReplacement.disabled=busy;addChange.disabled=busy;if(!busy)renderQueue();},isVisible:()=>generation===documentReviewGeneration});const editStatus=element('div','','template-edit-status');editStatus.setAttribute('role','status');save.type='button';save.addEventListener('click',async()=>{if(!editTask && !changes.length){notify('Add at least one reviewed change to the queue');return;}if(!editTask && before.value){notify('Add or clear the current passage before saving');return;}if(!editTask&&!jobs.selectionReady){notify('Wait for the linked job to load or retry saved job search');return;}const editingJob=jobSelect.value;save.disabled=true;jobs.field.disabled=true;renderQueue();editStatus.replaceChildren(element('p','Preparing the edited document…'));try{if(!editTask){const started=await api('/api/documents/edit-template-start',{id:documentResult.id,edits:changes,reviewed:true,job_id:editingJob || null});editTask=started.task_id;sessionStorage.setItem('waypoint-template-edit',editTask);}const result=await followTemplateEdit(editTask);editTask=null;changes.length=0;editStatus.replaceChildren(element('p',`${result.docx_name ? result.docx_name+' and ' : ''}${result.pdf_name} saved. Review every page before using it.`));const checkMessage=templateTextCheck(result);if(checkMessage)editStatus.append(element('p',checkMessage,result.text_check?.status==='matches'?'footnote':'review-label'));if(result.record_saved===true)editStatus.append(element('p','The original template, changes, and edited files were saved in the selected job’s application records.','footnote'));else if(result.record_saved===false)editStatus.append(element('p',`Files were saved in Documents, but the application record could not be completed: ${result.record_error || 'unknown error'}`,'review-label'));if(result.pdf_id){const check=element('button','Check edited PDF against job');check.type='button';check.addEventListener('click',()=>showAtsCheck({id:result.pdf_id,name:result.pdf_name,job_id:editingJob}));editStatus.append(check);const visual=element('button','Review edited PDF visually');visual.type='button';visual.addEventListener('click',()=>showDocumentVisual({id:result.pdf_id,name:result.pdf_name,job_id:editingJob}));editStatus.append(visual);const preview=element('button','Preview edited PDF');preview.type='button';preview.addEventListener('click',()=>previewPdf({id:result.pdf_id,name:result.pdf_name}));editStatus.append(preview);}await refreshDocumentLibrary().catch(e=>notify(`Saved, but the document list could not refresh: ${e.message}`));}catch(e){if(e.terminal || e.message==='Template edit not found'){editTask=null;sessionStorage.removeItem('waypoint-template-edit');}editStatus.replaceChildren(element('p',e.message,'review-label'));if(isPdf)editStatus.append(element('p','The original remains unchanged. Try a DOCX version or edit the PDF manually.','footnote'));notify(e.message);if(!editTask&&!e.terminal){try{await recoverPendingTemplateEdit();}catch(recoveryError){notify(`Could not recover template edit: ${recoveryError.message}`);}}}finally{save.disabled=false;jobs.field.disabled=false;save.textContent=editTask?'Retry saving edited files':isPdf?'Save queued PDF changes':'Save queued DOCX and PDF changes';renderQueue();}});editor.append(heading,help,pick,before,jobs.field,suggestReplacement,resumeReplacement,suggestion,batchControl,after,addChange,element('p','Changes are applied in order. Add up to five reviewed changes; if any fails, no edited files are saved. Selecting a job also saves a plaintext preparation record for it.','footnote'),queue,save,editStatus);panel.append(editor);}const suggest=element('button','Suggest qualifications with local model');suggest.type='button';suggest.addEventListener('click',async()=>{suggest.disabled=true;try{const started=await api('/api/documents/suggest',{id:documentResult.id});const pending={task:started.task_id,name:documentResult.name};sessionStorage.setItem('waypoint-document-review',JSON.stringify(pending));const progress=element('p','Reviewing document locally…','document-review-progress');if(generation===documentReviewGeneration)panel.append(progress);const result=await followDocumentReview(pending.task,progress);progress.remove();if(generation===documentReviewGeneration)renderDocumentSuggestions(panel,result);}catch(e){if(e.message==='Document review task not found')sessionStorage.removeItem('waypoint-document-review');if(generation===documentReviewGeneration)notify(sessionStorage.getItem('waypoint-document-review')?`${e.message} Reload the page to recover the review.`:e.message);}finally{suggest.disabled=false;}});panel.append(suggest);}
 
 async function followDocumentReview(task,progress){
  const stop=modelTaskStopButton('/api/documents/suggest-cancel',task);

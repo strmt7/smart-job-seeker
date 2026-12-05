@@ -20,11 +20,13 @@ pub struct Inputs {
 
 struct Task {
     id: String,
+    binding: Option<String>,
     document_id: String,
     job_id: String,
     before: String,
     digest: String,
     result: Option<Result<Value, String>>,
+    completed_at: Option<std::time::Instant>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 // Retain recent responses for lost HTTP responses or context-check retries.
@@ -32,24 +34,28 @@ static TASK: Mutex<Option<Task>> = Mutex::new(None);
 static COMPLETED: Mutex<Vec<(String, Value, std::time::Instant)>> = Mutex::new(Vec::new());
 
 fn terminal_result(task: &Task) -> Option<Value> {
-    task.result.as_ref().map(|result| match result {
+    task.result.as_ref().map(|result| crate::template_admission::receipt(&task.id, task.binding.as_deref(), match result {
         Ok(suggestion) => json!({"status":"complete","suggestion":suggestion,"document_id":task.document_id,"job_id":task.job_id,"before":task.before,"digest":task.digest}),
         Err(error) => json!({"status":"failed","error":error}),
-    })
+    }))
 }
 
 fn remember_result(
     completed: &mut Vec<(String, Value, std::time::Instant)>,
     id: &str,
     result: Value,
+    at: std::time::Instant,
 ) {
     completed.retain(|(saved_id, _, at)| {
         saved_id != id && at.elapsed() <= std::time::Duration::from_secs(600)
     });
+    if at.elapsed() > std::time::Duration::from_secs(600) {
+        return;
+    }
     if completed.len() >= 16 {
         completed.remove(0);
     }
-    completed.push((id.to_owned(), result, std::time::Instant::now()));
+    completed.push((id.to_owned(), result, at));
 }
 #[cfg(windows)]
 fn run_native(choice: Option<NativeSelection>, input: Inputs) -> Result<Value, String> {
@@ -66,26 +72,77 @@ fn run_native(_choice: Option<NativeSelection>, _input: Inputs) -> Result<Value,
     Err("Native template suggestions are available on Windows".into())
 }
 
-pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), String> {
+fn expire_active(tasks: &mut Option<Task>) {
+    if tasks
+        .as_ref()
+        .and_then(|task| task.completed_at)
+        .is_some_and(|at| at.elapsed() > std::time::Duration::from_secs(600))
+    {
+        *tasks = None;
+    }
+}
+
+/// Checks an exact active or retained passage request without cloning advice.
+/// # Errors
+/// Refuses a reused ID with a different original digest or unavailable state.
+pub fn replay(id: &str, scope: &str) -> Result<bool, String> {
+    let mut tasks = TASK
+        .lock()
+        .map_err(|_| "Template suggestions unavailable")?;
+    expire_active(&mut tasks);
+    if let Some(task) = tasks.as_ref().filter(|task| task.id == id) {
+        crate::template_admission::check(task.binding.as_deref(), Some(scope))?;
+        return Ok(true);
+    }
+    let mut completed = COMPLETED
+        .lock()
+        .map_err(|_| "Template suggestions unavailable")?;
+    completed.retain(|(_, _, at)| at.elapsed() <= std::time::Duration::from_secs(600));
+    if let Some((_, result, _)) = completed.iter().find(|(task_id, _, _)| task_id == id) {
+        crate::template_admission::check(result["request_digest"].as_str(), Some(scope))?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// Starts a new passage suggestion with its exact optional original binding.
+/// # Errors
+/// Refuses an occupied model worker or unavailable state.
+pub fn start(
+    id: String,
+    model: ModelSelection,
+    input: Inputs,
+    binding: Option<String>,
+) -> Result<(), String> {
     let lease = crate::doc_suggest::lease()?;
     let mut task = TASK
         .lock()
         .map_err(|_| "Template suggestions unavailable")?;
+    expire_active(&mut task);
     if let Some(previous) = task.as_ref() {
         let response =
             terminal_result(previous).ok_or("A template suggestion is already running")?;
         let mut completed = COMPLETED
             .lock()
             .map_err(|_| "Template suggestions unavailable")?;
-        remember_result(&mut completed, &previous.id, response);
+        remember_result(
+            &mut completed,
+            &previous.id,
+            response,
+            previous
+                .completed_at
+                .ok_or("Template suggestion completion time is unavailable")?,
+        );
     }
     *task = Some(Task {
         id: id.clone(),
+        binding,
         document_id: input.document_id.clone(),
         job_id: input.job_id.clone(),
         before: input.before.clone(),
         digest: input.digest.clone(),
         result: None,
+        completed_at: None,
     });
     drop(task);
     std::thread::spawn(move || {
@@ -95,6 +152,7 @@ pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), Str
         if let Ok(mut task) = TASK.lock() {
             if let Some(task) = task.as_mut().filter(|t| t.id == id) {
                 task.result = Some(result);
+                task.completed_at = Some(std::time::Instant::now());
             }
         }
     });
@@ -276,25 +334,37 @@ fn first_person_opening(text: &str) -> bool {
                 .iter()
                 .any(|value| ending.eq_ignore_ascii_case(value)))
 }
-pub fn poll(id: &str) -> Result<Value, String> {
+/// Returns or collects only the matching original passage result.
+/// # Errors
+/// Refuses mismatched, missing or expired work.
+pub fn poll(id: &str, scope: Option<&str>) -> Result<Value, String> {
     let mut tasks = TASK
         .lock()
         .map_err(|_| "Template suggestions unavailable")?;
+    expire_active(&mut tasks);
     let mut completed = COMPLETED
         .lock()
         .map_err(|_| "Template suggestions unavailable")?;
     completed.retain(|(_, _, at)| at.elapsed() <= std::time::Duration::from_secs(600));
     if let Some((_, result, _)) = completed.iter().find(|(task_id, _, _)| task_id == id) {
+        crate::template_admission::check(result["request_digest"].as_str(), scope)?;
         return Ok(result.clone());
     }
     let task = tasks
         .as_ref()
         .filter(|t| t.id == id)
         .ok_or("Template suggestion not found")?;
+    crate::template_admission::check(task.binding.as_deref(), scope)?;
     let Some(response) = terminal_result(task) else {
         return Ok(json!({"status":"running"}));
     };
-    remember_result(&mut completed, id, response.clone());
+    remember_result(
+        &mut completed,
+        id,
+        response.clone(),
+        task.completed_at
+            .ok_or("Template suggestion completion time is unavailable")?,
+    );
     *tasks = None;
     Ok(response)
 }
@@ -626,11 +696,13 @@ mod tests {
             crate::template_suggestion_inputs(&ws, "fixture-document", &job, "Original").unwrap();
         *TASK.lock().unwrap() = Some(Task {
             id: "retry-fixture".into(),
+            binding: None,
             document_id: input.document_id,
             job_id: input.job_id,
             before: input.before,
             digest: input.digest,
             result: Some(Ok(json!({"text":"Revised","sources":[]}))),
+            completed_at: Some(std::time::Instant::now()),
         });
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -659,6 +731,104 @@ mod tests {
     }
 
     #[test]
+    fn scoped_passage_replay_retains_completion_age_and_refuses_changed_excerpt() {
+        let _lock = TASK_TEST_LOCK.lock().unwrap();
+        let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
+        let nonce = "b-0123456789abcdef0123456789abcdef";
+        let id = format!("{}{}", crate::template_admission::SUGGEST_PREFIX, nonce);
+        let evidence = BoundJobExcerpt {
+            excerpt: JobExcerpt {
+                text: "Fictional requirement".into(),
+                start_byte: 0,
+                listing_sha256: "a".repeat(64),
+            },
+            request_sha256: "b".repeat(64),
+            binding_sha256: "c".repeat(64),
+        };
+        let digest = crate::template_admission::digest(
+            "missing-document",
+            "fictional-job",
+            Some("Original"),
+            Some(&evidence),
+        );
+        *TASK.lock().unwrap() = Some(Task {
+            id: id.clone(),
+            binding: Some(digest.clone()),
+            document_id: "missing-document".into(),
+            job_id: "fictional-job".into(),
+            before: "Original".into(),
+            digest: "original-context".into(),
+            result: None,
+            completed_at: None,
+        });
+        let body = json!({"id":"missing-document","job_id":"fictional-job","before":"Original","plan_evidence":evidence,"request_id":nonce,"request_digest":digest});
+        let call = |ws: &mut waypoint_workspace::Workspace, path: &str, body: &Value| {
+            crate::history_answer_source_browser_tests::call_path(ws, &mut None, body, path)
+        };
+        let (outcome, receipt) = call(&mut ws, "/api/documents/template-suggest-start", &body);
+        outcome.unwrap();
+        assert_eq!(receipt, json!({"task_id":id,"request_digest":digest}));
+        let mut changed = body.clone();
+        changed["plan_evidence"]["excerpt"]["text"] = json!("Changed quote");
+        assert!(
+            call(&mut ws, "/api/documents/template-suggest-start", &changed)
+                .0
+                .unwrap_err()
+                .contains("digest does not match")
+        );
+        let changed_evidence: BoundJobExcerpt =
+            serde_json::from_value(changed["plan_evidence"].clone()).unwrap();
+        changed["request_digest"] = json!(crate::template_admission::digest(
+            "missing-document",
+            "fictional-job",
+            Some("Original"),
+            Some(&changed_evidence)
+        ));
+        assert!(
+            call(&mut ws, "/api/documents/template-suggest-start", &changed)
+                .0
+                .unwrap_err()
+                .contains("different request")
+        );
+        assert!(poll(&id, Some(&"f".repeat(64))).is_err());
+        let request = json!({"task_id":id,"request_digest":digest});
+        let (_, running) = call(&mut ws, "/api/documents/template-suggest-status", &request);
+        assert_eq!(running["status"], "running");
+        assert_eq!(running["request_digest"], digest);
+        let completed = std::time::Instant::now() - std::time::Duration::from_secs(500);
+        {
+            let mut slot = TASK.lock().unwrap();
+            let task = slot.as_mut().unwrap();
+            task.result = Some(Err("fictional failure".into()));
+            task.completed_at = Some(completed);
+        }
+        assert!(poll(&id, Some(&"f".repeat(64))).is_err());
+        assert!(TASK.lock().unwrap().is_some());
+        let (_, failure) = call(&mut ws, "/api/documents/template-suggest-status", &request);
+        assert_eq!(failure["status"], "failed");
+        assert_eq!(failure["request_digest"], digest);
+        assert_eq!(
+            call(&mut ws, "/api/documents/template-suggest-start", &body).1,
+            receipt
+        );
+        assert_eq!(
+            call(&mut ws, "/api/documents/template-suggest-status", &request).1,
+            failure
+        );
+        {
+            let mut cache = COMPLETED.lock().unwrap();
+            let saved = cache
+                .iter_mut()
+                .find(|(task_id, _, _)| task_id == &id)
+                .unwrap();
+            assert_eq!(saved.2, completed);
+            saved.2 = std::time::Instant::now() - std::time::Duration::from_secs(601);
+        }
+        assert!(!replay(&id, &digest).unwrap());
+        assert!(poll(&id, Some(&digest)).is_err());
+    }
+
+    #[test]
     fn retained_suggestions_are_bounded_and_expire() {
         let mut saved = vec![(
             "expired".into(),
@@ -670,6 +840,7 @@ mod tests {
                 &mut saved,
                 &format!("task-{i}"),
                 json!({"status":"complete"}),
+                std::time::Instant::now(),
             );
         }
         assert_eq!(saved.len(), 16);

@@ -162,6 +162,7 @@ mod source_research_qualification;
 mod source_vision_qualification;
 mod storage_settings;
 mod suggestions;
+mod template_admission;
 mod template_plan;
 mod template_suggest;
 #[cfg(test)]
@@ -1752,6 +1753,31 @@ fn template_plan_inputs(
     })
 }
 
+/// Derives and validates the original advisory template request before any
+/// current workspace or model lookup. Legacy requests receive a random ID.
+/// # Errors
+/// Refuses an invalid nonce or mismatched original digest.
+fn template_advice_admission<'a>(
+    body: &'a Value,
+    prefix: &str,
+    document: &str,
+    job: &str,
+    before: Option<&str>,
+    evidence: Option<&template_plan::BoundJobExcerpt>,
+) -> Result<(String, Option<&'a str>), String> {
+    if body.get("request_digest").is_some() && body.get("request_id").is_none() {
+        return Err("Missing template request ID".into());
+    }
+    let id = form_admission_id(body, prefix, "Invalid template request ID")?;
+    let scope = template_admission::scope(body, &id)?;
+    if let Some(supplied) = scope {
+        if supplied != template_admission::digest(document, job, before, evidence) {
+            return Err("Template request digest does not match the original request".into());
+        }
+    }
+    Ok((id, scope))
+}
+
 fn template_suggestion_inputs(
     ws: &Workspace,
     document_id: &str,
@@ -2916,14 +2942,37 @@ fn serve_request(
             let document = body["id"].as_str().ok_or("Missing document")?;
             let job = JobIdentityId::new(body["job_id"].as_str().ok_or("Missing job")?)
                 .map_err(|e| e.to_string())?;
+            let (task, scope) = template_advice_admission(
+                &body,
+                template_admission::PLAN_PREFIX,
+                document,
+                job.as_str(),
+                None,
+                None,
+            )?;
+            if let Some(digest) = scope {
+                if template_plan::replay(&task, digest)? {
+                    json_reply(
+                        stream,
+                        "200 OK",
+                        template_admission::receipt(&task, scope, json!({"task_id":task})),
+                    );
+                    return Ok(());
+                }
+            }
             let input = template_plan_inputs(ws, document, &job)?;
             let model = model_preferences::ModelSelection::configured(ws)?;
-            let task = random_id()?;
-            template_plan::start(task.clone(), model, input)?;
-            json_reply(stream, "200 OK", json!({"task_id":task}));
+            template_plan::start(task.clone(), model, input, scope.map(str::to_owned))?;
+            json_reply(
+                stream,
+                "200 OK",
+                template_admission::receipt(&task, scope, json!({"task_id":task})),
+            );
         }
         "/api/documents/template-plan-status" => {
-            let mut result = template_plan::poll(body["task_id"].as_str().ok_or("Missing task")?)?;
+            let id = body["task_id"].as_str().ok_or("Missing task")?;
+            let scope = template_admission::scope(&body, id)?;
+            let mut result = template_plan::poll(id, scope)?;
             if result["status"] == "complete" {
                 let document = result["document_id"]
                     .as_str()
@@ -2936,18 +2985,47 @@ fn serve_request(
                     result = json!({"status":"failed","error":"The template, job or supporting information changed; plan again"});
                 }
             }
-            json_reply(stream, "200 OK", result);
+            json_reply(
+                stream,
+                "200 OK",
+                template_admission::receipt(id, scope, result),
+            );
         }
         "/api/documents/template-suggest-start" => {
             let id = body["id"].as_str().ok_or("missing document id")?;
             let job = JobIdentityId::new(body["job_id"].as_str().ok_or("missing job")?)
                 .map_err(|e| e.to_string())?;
             let before = body["before"].as_str().ok_or("missing passage")?;
+            let evidence = if body.get("request_id").is_some() {
+                template_admission::evidence(&body)?
+            } else {
+                None
+            };
+            let (task_id, scope) = template_advice_admission(
+                &body,
+                template_admission::SUGGEST_PREFIX,
+                id,
+                job.as_str(),
+                Some(before),
+                evidence.as_ref(),
+            )?;
+            if let Some(digest) = scope {
+                if template_suggest::replay(&task_id, digest)? {
+                    json_reply(
+                        stream,
+                        "200 OK",
+                        template_admission::receipt(&task_id, scope, json!({"task_id":task_id})),
+                    );
+                    return Ok(());
+                }
+            }
             let mut input = template_suggestion_inputs(ws, id, &job, before)?;
-            if let Some(plan_evidence) = body.get("plan_evidence") {
-                let evidence: template_plan::BoundJobExcerpt =
-                    serde_json::from_value(plan_evidence.clone())
-                        .map_err(|_| "Invalid template plan evidence")?;
+            let evidence = if scope.is_some() {
+                evidence
+            } else {
+                template_admission::evidence(&body)?
+            };
+            if let Some(evidence) = evidence {
                 if !evidence.matches(&input.listing, &input.plan_digest, &input.before) {
                     return Err("The planned passage or job excerpt changed; plan again".into());
                 }
@@ -2958,13 +3036,17 @@ fn serve_request(
                 );
             }
             let model = model_preferences::ModelSelection::configured(ws)?;
-            let task_id = random_id()?;
-            template_suggest::start(task_id.clone(), model, input)?;
-            json_reply(stream, "200 OK", json!({"task_id":task_id}));
+            template_suggest::start(task_id.clone(), model, input, scope.map(str::to_owned))?;
+            json_reply(
+                stream,
+                "200 OK",
+                template_admission::receipt(&task_id, scope, json!({"task_id":task_id})),
+            );
         }
         "/api/documents/template-suggest-status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
-            let mut result = template_suggest::poll(id)?;
+            let scope = template_admission::scope(&body, id)?;
+            let mut result = template_suggest::poll(id, scope)?;
             if result["status"] == "complete" {
                 let ((document, job), before) = result["document_id"]
                     .as_str()
@@ -2979,7 +3061,11 @@ fn serve_request(
                     result = json!({"status":"failed","error":"The document, job or supporting information changed; suggest again"});
                 }
             }
-            json_reply(stream, "200 OK", result);
+            json_reply(
+                stream,
+                "200 OK",
+                template_admission::receipt(id, scope, result),
+            );
         }
         "/api/documents/transcribe-start" => {
             let id = body["id"].as_str().ok_or("missing document id")?;
