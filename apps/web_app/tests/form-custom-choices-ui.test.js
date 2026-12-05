@@ -82,6 +82,7 @@ const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,a
   assert.ok(result2.children.some(item=>/Choice opened/.test(item.text)));
   assert.equal(stored.size,0);
   const selectCalls=[];
+  let selectReads=0;
   const openInventory={choices:[{label:'Job location',selector:'#location',expanded:true,options:['Berlin']}],incomplete:false,snapshot_digest:'c'.repeat(64),can_open:true};
   const selectApi=async(path,body)=>{
     selectCalls.push(path);
@@ -95,7 +96,12 @@ const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,a
     }
     if(path==='/api/form/control-vision-status')return {status:'complete',rank_task_id:'custom-choice-option',session_id:'session',label:'Berlin',comparison:'label_observed',capture_saved:true,result_saved:true,pending_finished:true};
     if(path==='/api/form/custom-choice-select'){assert.equal(body.visual_task_id,'option');assert.equal(body.selector,'#location');assert.equal(body.option,'Berlin');return {task_id:'select-action'};}
-    if(path==='/api/form/custom-choice-action-status')return {status:'complete',selected:true,option:'Berlin',record_saved:true,previous_fields_verified:true};
+    if(path==='/api/form/custom-choice-action-status'){
+      assert.equal(body.task_id,'select-action');assert.equal(body.session_id,'session');
+      assert.equal(body.selector,'#location');assert.equal(body.option,'Berlin');
+      if(selectReads++===0)return {};
+      return {status:'complete',selected:true,option:'Berlin',record_saved:true,previous_fields_verified:true};
+    }
     throw new Error(`Unexpected request ${path}`);
   };
   const choosing=run(new Node('panel'),{session_id:'session'},element,selectApi);await choosing.choicesButton.listeners.click();
@@ -103,6 +109,13 @@ const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,a
   const actions=option.children[2],confirm=actions.children[0].children[0],select=actions.children[1];
   await select.listeners.click();assert.ok(!selectCalls.includes('/api/form/custom-choice-select'));
   confirm.checked=true;await select.listeners.click();assert.ok(selectCalls.includes('/api/form/custom-choice-select'));
+  assert.equal(select.textContent,'Retry selection status');
+  assert.equal(JSON.parse(stored.get('waypoint-choice-select-action')).task,'select-action');
+  assert.ok(!actions.children.some(item=>item.text.startsWith('Option selected.')));
+  await select.listeners.click();
+  assert.equal(selectCalls.filter(path=>path==='/api/form/custom-choice-select').length,1);
+  assert.equal(selectReads,2);
+  assert.equal(stored.has('waypoint-choice-select-action'),false);
   const verify=actions.children.find(item=>item.text==='Check selected value with local vision');await verify.listeners.click();
   assert.ok(actions.children.some(item=>/selected value was visually checked/.test(item.text)));
   assert.equal(stored.size,0);

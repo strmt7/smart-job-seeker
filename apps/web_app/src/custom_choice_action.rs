@@ -5,16 +5,35 @@ use std::sync::{mpsc, Mutex};
 use waypoint_domain::JobIdentityId;
 use waypoint_workspace::Workspace;
 
+pub(crate) struct Binding {
+    session: String,
+    selector: String,
+    option: Option<String>,
+}
+
+impl Binding {
+    fn check_selection(&self, selection: Option<(&str, &str, &str)>) -> Result<(), String> {
+        if selection.is_some_and(|(session, selector, option)| {
+            self.session != session
+                || self.selector != selector
+                || self.option.as_deref() != Some(option)
+        }) {
+            return Err("The choice action belongs to a different option, field or review".into());
+        }
+        Ok(())
+    }
+}
+
 struct Task {
     id: String,
-    session_id: String,
+    binding: Binding,
     job_id: JobIdentityId,
     inspection_id: String,
     revision: i64,
     rx: mpsc::Receiver<(ReviewSession, Value)>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
-static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
+static COMPLETED: Mutex<Option<(String, Binding, Value)>> = Mutex::new(None);
 
 pub fn busy() -> bool {
     TASK.lock().map(|task| task.is_some()).unwrap_or(true)
@@ -64,7 +83,7 @@ pub fn pending() -> Result<Value, String> {
     let task = TASK.lock().map_err(|_| "Choice action unavailable")?;
     Ok(task.as_ref().map_or_else(
         || json!({"active":false}),
-        |task| json!({"active":true,"task_id":task.id,"session_id":task.session_id}),
+        |task| json!({"active":true,"task_id":task.id,"session_id":task.binding.session}),
     ))
 }
 
@@ -89,7 +108,11 @@ pub fn start(
     let (tx, rx) = mpsc::channel();
     *task = Some(Task {
         id: id.clone(),
-        session_id: session.id.clone(),
+        binding: Binding {
+            session: session.id.clone(),
+            selector: selector.clone(),
+            option: option.clone(),
+        },
         job_id: session.job_id.clone(),
         inspection_id: session.inspection_task_id.clone(),
         revision,
@@ -163,40 +186,49 @@ pub fn start(
     Ok(())
 }
 
-pub enum Poll {
+pub(crate) enum Poll {
     Running,
-    Complete(Box<ReviewSession>, Value, i64),
-    Lost(JobIdentityId, i64),
+    Complete(Box<ReviewSession>, Value, i64, Binding),
+    Lost(JobIdentityId, i64, Binding),
     Cached(Value),
 }
-pub fn poll(id: &str) -> Result<Poll, String> {
+
+/// Collects an action and optionally requires the exact reviewed selection before taking its result.
+///
+/// # Errors
+/// Refuses unknown tasks, mismatched selections and unavailable worker state.
+pub(crate) fn poll(id: &str, selection: Option<(&str, &str, &str)>) -> Result<Poll, String> {
     let mut task = TASK.lock().map_err(|_| "Choice action unavailable")?;
     let Some(active) = task.as_mut().filter(|task| task.id == id) else {
-        return COMPLETED
-            .lock()
-            .map_err(|_| "Choice action unavailable")?
+        let completed = COMPLETED.lock().map_err(|_| "Choice action unavailable")?;
+        let (_, binding, value) = completed
             .as_ref()
-            .filter(|(key, _)| key == id)
-            .map(|(_, value)| Poll::Cached(value.clone()))
-            .ok_or_else(|| "Choice action not found".into());
+            .filter(|(key, _, _)| key == id)
+            .ok_or("Choice action not found")?;
+        binding.check_selection(selection)?;
+        return Ok(Poll::Cached(value.clone()));
     };
+    active.binding.check_selection(selection)?;
     match active.rx.try_recv() {
         Ok((session, result)) => {
-            let revision = active.revision;
-            *task = None;
-            Ok(Poll::Complete(Box::new(session), result, revision))
+            let active = task.take().expect("matched choice action");
+            Ok(Poll::Complete(
+                Box::new(session),
+                result,
+                active.revision,
+                active.binding,
+            ))
         }
         Err(mpsc::TryRecvError::Empty) => Ok(Poll::Running),
         Err(mpsc::TryRecvError::Disconnected) => {
-            let job = active.job_id.clone();
-            let revision = active.revision;
-            *task = None;
-            Ok(Poll::Lost(job, revision))
+            let active = task.take().expect("matched choice action");
+            Ok(Poll::Lost(active.job_id, active.revision, active.binding))
         }
     }
 }
-pub fn remember(id: &str, value: Value) -> Result<(), String> {
-    *COMPLETED.lock().map_err(|_| "Choice action unavailable")? = Some((id.into(), value));
+
+pub(crate) fn remember(id: &str, binding: Binding, value: Value) -> Result<(), String> {
+    *COMPLETED.lock().map_err(|_| "Choice action unavailable")? = Some((id.into(), binding, value));
     Ok(())
 }
 
@@ -808,15 +840,26 @@ mod tests {
         )
         .unwrap();
         let action_id = started["task_id"].as_str().unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        let selected = loop {
-            let value = request(
+        let action_route = "/api/form/custom-choice-action-status";
+        for (review, field, option) in [
+            ("another-review", selector.as_str(), "Berlin"),
+            ("choice-session", "#unrelated-choice", "Berlin"),
+            ("choice-session", selector.as_str(), "Lisbon"),
+        ] {
+            let error = request(
                 &mut ws,
                 &mut session,
-                "/api/form/custom-choice-action-status",
-                json!({"task_id":action_id}),
+                action_route,
+                json!({"task_id":action_id,"session_id":review,"selector":field,"option":option}),
             )
-            .unwrap();
+            .unwrap_err();
+            assert!(error.contains("belongs to a different option"), "{error}");
+            assert!(session.is_none());
+        }
+        let action_scope = json!({"task_id":action_id,"session_id":"choice-session","selector":selector,"option":"Berlin"});
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let selected = loop {
+            let value = request(&mut ws, &mut session, action_route, action_scope.clone()).unwrap();
             if value["status"] != "running" {
                 break value;
             }
@@ -825,6 +868,18 @@ mod tests {
         };
         assert_eq!(selected["selected"], true, "{:?}", selected["error"]);
         assert_eq!(selected["option"], "Berlin");
+        assert!(selected.get("selector").is_none());
+        let wrong_replay = request(
+            &mut ws,
+            &mut session,
+            action_route,
+            json!({"task_id":action_id,"session_id":"choice-session","selector":"#unrelated-choice","option":"Berlin"}),
+        ).unwrap_err();
+        assert!(wrong_replay.contains("belongs to a different option"));
+        assert_eq!(
+            request(&mut ws, &mut session, action_route, action_scope).unwrap(),
+            selected
+        );
         assert!(request(
             &mut ws,
             &mut session,

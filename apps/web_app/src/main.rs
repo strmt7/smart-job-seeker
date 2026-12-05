@@ -522,6 +522,30 @@ fn form_admission_id(body: &Value, prefix: &str, invalid: &str) -> Result<String
     Ok(format!("{prefix}{request}"))
 }
 
+/// Validates a reviewed option binding from the matching request field names.
+///
+/// # Errors
+/// Rejects missing or invalid review, selector and displayed option values.
+fn choice_option_scope<'a>(
+    body: &'a Value,
+    selector_field: &str,
+    option_field: &str,
+) -> Result<(&'a str, &'a str, &'a str), String> {
+    let session = body["session_id"]
+        .as_str()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or("The option check needs its review session")?;
+    let selector = body[selector_field]
+        .as_str()
+        .filter(|value| !value.trim().is_empty() && value.len() <= 4096)
+        .ok_or("Invalid option field selector")?;
+    let option = body[option_field]
+        .as_str()
+        .filter(|value| !value.is_empty() && value.len() <= 200 && *value == value.trim())
+        .ok_or("Invalid choice option")?;
+    Ok((session, selector, option))
+}
+
 fn experience_snapshot_current(
     revisions: &[(String, u64)],
     current: &[waypoint_workspace::form_experience::ExperienceMatch],
@@ -3578,16 +3602,7 @@ fn serve_request(
                 .ok_or("missing visual review")?;
             let evidence =
                 if selecting && (body.get("selector").is_some() || body.get("option").is_some()) {
-                    let selector = body["selector"]
-                        .as_str()
-                        .filter(|value| !value.trim().is_empty() && value.len() <= 4096)
-                        .ok_or("Invalid option field selector")?;
-                    let option = body["option"]
-                        .as_str()
-                        .filter(|value| {
-                            !value.is_empty() && value.len() <= 200 && *value == value.trim()
-                        })
-                        .ok_or("Invalid choice option")?;
+                    let (_, selector, option) = choice_option_scope(&body, "selector", "option")?;
                     control_vision::poll_option(task_id, id, selector, option)?
                 } else {
                     control_vision::poll(task_id)?
@@ -3815,18 +3830,23 @@ fn serve_request(
         }
         "/api/form/custom-choice-action-status" => {
             let id = body["task_id"].as_str().ok_or("missing choice task")?;
-            let result = match custom_choice_action::poll(id)? {
+            let selection = if body.get("selector").is_some() || body.get("option").is_some() {
+                Some(choice_option_scope(&body, "selector", "option")?)
+            } else {
+                None
+            };
+            let result = match custom_choice_action::poll(id, selection)? {
                 custom_choice_action::Poll::Running => json!({"status":"running"}),
                 custom_choice_action::Poll::Cached(value) => value,
-                custom_choice_action::Poll::Lost(job, revision) => {
+                custom_choice_action::Poll::Lost(job, revision, binding) => {
                     ws.mark_manual_review(&job, "Custom choice action outcome is uncertain", now())
                         .map_err(|error| error.to_string())?;
                     custom_choice_action::finish_pending(ws, &job, id, revision)?;
                     let value = json!({"status":"uncertain","error":"The review session ended; inspect the application manually"});
-                    custom_choice_action::remember(id, value.clone())?;
+                    custom_choice_action::remember(id, binding, value.clone())?;
                     value
                 }
-                custom_choice_action::Poll::Complete(returned, mut value, revision) => {
+                custom_choice_action::Poll::Complete(returned, mut value, revision, binding) => {
                     let job = returned.job_id.clone();
                     if session.is_some() {
                         ws.mark_manual_review(
@@ -3852,7 +3872,7 @@ fn serve_request(
                                 .map_err(|error| error.to_string())?;
                         }
                     }
-                    custom_choice_action::remember(id, value.clone())?;
+                    custom_choice_action::remember(id, binding, value.clone())?;
                     value
                 }
             };
@@ -4186,20 +4206,8 @@ fn serve_request(
                 if selected.is_some() {
                     return Err("Choose a single visual check scope".into());
                 }
-                let review = body["session_id"]
-                    .as_str()
-                    .filter(|value| !value.trim().is_empty())
-                    .ok_or("The option check needs its review session")?;
-                let selector = body["option_selector"]
-                    .as_str()
-                    .filter(|value| !value.trim().is_empty() && value.len() <= 4096)
-                    .ok_or("Invalid option field selector")?;
-                let label = body["option_label"]
-                    .as_str()
-                    .filter(|value| {
-                        !value.is_empty() && value.len() <= 200 && *value == value.trim()
-                    })
-                    .ok_or("Invalid choice option")?;
+                let (review, selector, label) =
+                    choice_option_scope(&body, "option_selector", "option_label")?;
                 control_vision::poll_option(id, review, selector, label)?
             } else if let Some(selector) = selected {
                 let selector = selector
