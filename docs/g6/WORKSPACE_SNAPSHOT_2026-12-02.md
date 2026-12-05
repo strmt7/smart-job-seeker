@@ -9113,3 +9113,9 @@ is not native model or installed Windows qualification.
 | Chrome DOM protocol settled capture | `7931d72e80046cefaa73e1d9d6c1353bb2a83b55de114c7bcb8b2184e0e51b03` |
 | Initial rejected marker capture | `918f16fb966e7227eb21bb256d161c5cfff68f59507af993a979677cd41dd4f3` |
 | Initial rejected unsettled capture | `74540fcae08b1e669faa30abf2d56c918d2119c16f1c7b33e1a70d4b96e26b66` |
+
+The preceding advisory-route and adaptive-claim checkpoint `37a02806`
+passed hosted Windows coverage (1,760 tests, 469 ignored) and all five
+CI jobs, including zero-warning Clippy and the build/layout job.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47557716104) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47557716124).
