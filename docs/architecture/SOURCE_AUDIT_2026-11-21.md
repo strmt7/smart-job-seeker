@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `416e27e5` covers 944 first-party files, 297,433
-physical lines and 13,935 function and callback ranges. The parser
+The structural map at `dac321b7` covers 945 first-party files, 297,783
+physical lines and 13,950 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 265 explicit calls. Two radio starts now use the existing visual review
@@ -200,9 +200,9 @@ traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `e0b7ef7fef8fcf47396de21ebaabc8b7b5548a3dd6ff4e2daa5855ee00ea0200` |
-| HTTP method ledger | `df50d03e0090ec9ae5ab7f53e9026a770b10051dce258f1cec23a3fcd0ba32a9` |
-| Contextual request trace | `d253fcf139596f9ed3960feabfda59cb0d2f9f6158e2a5f9c42c1ed3a3b83499` |
+| Structural map | `6d9d031614a5b1113383d9c730c477d0aa5ea8480b6be2676c1f586b0f177b88` |
+| HTTP method ledger | `967da977c2238e949f61c65cf5bec07d613db5775d56263d5e0cc47cca26ceed` |
+| Contextual request trace | `7eab6020fb5815705d345056108660bea50bd5efaa3087b3b16cfd373bd3b136` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -298,6 +298,12 @@ original crop instead of acquiring new evidence. Scoped status still
 requires live requalification against the capture hash and snapshot.
 The receipt does not authorize a subsequent interaction.
 [Visual admission qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-focused-and-choice-visual-reviews)
+
+The reviewed action owner keeps active and last completed action
+state under one lock. Exact admission is bound to the original
+operation and one-use visual task. Replay returns only a receipt;
+status checks the review and action scope before collecting.
+[Choice action admission qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-reviewed-choice-actions)
 
 ### Native form geometry, readback and frame contracts
 

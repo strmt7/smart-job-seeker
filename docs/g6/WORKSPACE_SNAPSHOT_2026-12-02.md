@@ -6265,3 +6265,66 @@ interrupted board checkpoint fixture.
 | Native form fixtures | `85acee5f687ea44c1203bb6d93820c6ef8434799b8de4c0865c7db6308fbc643` |
 | Linux workspace suite | `14d552db85ab8495eac79e5973a4aece755cf90084a9cf3cba880cd416875b0f` |
 | Layout and zoom | `6ee283f3e064ff41e10d3978952b0822c5df707383c0278ebbb617041555531d` |
+
+## Preallocating reviewed choice actions
+
+5 December 2026 · R04 · [Source](https://github.com/strmt7/smart-job-seeker/commit/dac321b70f6dd6c23ac1d0165f11ba7c5f722869)
+
+Open, select and both scroll directions save the exact action ID before
+sending the reviewed request. The server binds the route, original
+review, selector, option or direction and one-use visual task to the
+admission. Both confirmations still have to be true. An identical
+active or last completed receipt returns before consuming another
+visual observation or recording another action grant. Scoped status
+collects the existing result, including uncertainty; neither transport
+failure nor an incomplete acknowledgement repeats the interaction.
+If the original outcome is no longer available, inspect the live form
+and review new evidence. This is not an indefinite idempotency ledger.
+
+[Stripe's API idempotency documentation](https://docs.stripe.com/api/idempotent_requests)
+was read through the bounded Crawl4AI adapter on 5 December 2026.
+It distinguishes endpoint execution from validation, compares repeated
+request parameters and describes finite retention. Smart Jobseeker's
+reviewed browser actions deliberately use status-only retry, not
+automatic repetition of failed or partially completed work. The native
+capture receipt is retained privately.
+
+Sixteen direct compiled HTTP checks passed on each executable.
+Twenty-four paired browser trials at 1,280 and 412 pixels exercised
+all four operations with lost, empty and unrelated acknowledgements.
+The earlier build made 16 post-start pending lookups and collected 16
+results. The updated build made none and collected all 24 through the
+original preallocated task ID. Every trial started and collected once;
+no external action occurred. Eight dedicated JavaScript cases also
+cover closure, known rejection and missing original status.
+
+Three real native browser fixtures passed on fictional local forms.
+Active and completed action admission replay returned the same task
+ID for open, select and scroll, did not change the pending revision,
+and refused a different visual task and unscoped status. A new legacy
+start with already-consumed evidence was still refused. The existing
+opening fixture's browser click count remained unchanged after replay.
+The upload-cleared fixture preserved its manual review stop.
+All 334 JavaScript tests, 73 CRLF checks, 358 compiled layout cases and
+1,600 Rust workspace tests passed (332 ignored). No native inference or
+external application interaction was performed.
+
+The board discovery checkpoint's full Windows CI passed (145 browser
+tests, 358 compiled layout cases, 14 restored files, five PDFs and
+nine verified packet files). The later choice advice checkpoint's
+Windows coverage passed 1,726 tests with 468 ignored.
+[Board CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47500367401) · [Choice advice coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47501778868)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized executable | `27b001e9cd1eb6d4d0ba300fcb6c62c735d59ec286bfc20440787c8d208c6982` |
+| Earlier HTTP contract | `04474e0d4055f045a90f8896ed4a653d80cb80f81ca44563e5aecac03928ee64` |
+| Exact action admission HTTP contract | `9ced3b5ec539590656fb7ca8a843c7c32d7e8bb713696e9712bbeb0f5445d059` |
+| Earlier action admission browser trials | `5b6f45339d96868f130bea2c94d6c67db9f5018c4d2e207efe6942084e2997e7` |
+| Exact action admission browser trials | `f59697b1fe2c34f018dbd5beb22a6e1bfa0fd0cb611b66d644e132314e208173` |
+| JavaScript suite | `58cc341a03ae6343ed6280cb69ae513510b61b11f8423cafe36d2dc97034dee0` |
+| CRLF source checks | `4a38779c4632d9e33cd5055359ed58caa93862a3d56b44c41d31cf4ed7a91f22` |
+| Native reviewed choice action fixtures | `4f5722c0ef1063ad16ac87a4695a8c026341673950ae8c6875d59d1218561835` |
+| Linux workspace suite | `7232c66129c40f850481319d0deeb5cf7f0d6d6a55e133e90cb81e294fa5ea2a` |
+| Layout and zoom | `3c40f9832f25598fa3beb96c33af6275d0d52ccb412bc42b6244354098b2db4b` |
+| Primary API guidance, native capture | `1e1bd1ef0ad5ea1a9861cc6855153b2a2a52e06259330a5300b60d125c0e65ac` |

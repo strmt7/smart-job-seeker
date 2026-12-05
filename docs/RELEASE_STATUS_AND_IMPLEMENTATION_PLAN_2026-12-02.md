@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `416e27e5` covers 297,433 physical lines across
-944 first-party source, test and configuration files. It maps 13,935
+The December source map for `dac321b7` covers 297,783 physical lines across
+945 first-party source, test and configuration files. It maps 13,950
 function and callback spans. The route inventory includes 245 server
 addresses and 265 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -59,6 +59,13 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `dac321b7`, reviewed open, select and scroll actions preallocate
+their exact request before admission. Twenty-four paired compiled
+trials replaced 16 post-start pending lookups with exact status;
+three native fixtures passed, including active and retained one-use
+evidence replay and unchanged pending revisions.
+[Choice action admission qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-reviewed-choice-actions)
 
 At `416e27e5`, six visual review starts save their receipt before
 admission. Thirty-six paired compiled browser trials replaced 24
@@ -2190,14 +2197,22 @@ child's exit before completing shutdown.
    only when qualified hardware is available.
    [Visual admission qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-focused-and-choice-visual-reviews)
 
-   Next, preallocate the reviewed open, select and scroll action
-   receipts. Bind the review, field, direction or exact option and
-   one-use visual task to the request. Replay the original active or
-   last completed admission before consuming visual evidence or
-   granting another action. Recover uncertain acknowledgements by
-   polling the exact ID only; never repeat the interaction. Test
-   actual local browser clicks, one-use evidence, retained results,
-   pending revisions, changed scopes and lost or unrelated responses.
+   Reviewed open, select and scroll actions now preallocate a receipt
+   bound to the exact review, option or direction and one-use visual
+   task. Identical active or last completed admission returns before
+   another grant or interaction; uncertain status is not repeated.
+   Repeat the same local fictional cases with the final installed app.
+   [Choice action admission qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-reviewed-choice-actions)
+
+   Next, consolidate foreground and recovered whole-page visual
+   status. Scope each result to the original review, segment, half
+   and targeted field; check that scope before consumption and final
+   rechecks. Return after the same bounded status window, preserve
+   the exact receipt on malformed or interrupted replies, and render
+   recovered segments and field close-ups as historical observations,
+   not a combined form verdict. Test with prepared observations and
+   actual local browser route contracts; no native inference is
+   needed for this control-plane work.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

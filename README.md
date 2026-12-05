@@ -126,7 +126,9 @@ field and option.
 
 Use **Retry choice check status** or **Retry choice action status**
 on the same field when a reply is interrupted. For a scroll, use
-the original direction.
+the original direction. The app checks the original reviewed action
+without repeating it; if the result cannot be recovered, inspect the
+live form and review new evidence before interacting again.
 [Choice opening and scrolling recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-choice-opening-and-scrolling)
 
 If a radio visual check is interrupted, use **Check question with local
