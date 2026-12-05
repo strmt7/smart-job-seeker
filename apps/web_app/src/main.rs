@@ -2219,6 +2219,9 @@ fn serve_request(
     if let Some(result) = draft_routes::reply(stream, ws, &path, &body) {
         return result;
     }
+    if let Some(result) = draft_routes::packet_reply(stream, ws, &path, &body) {
+        return result;
+    }
     if let Some(result) = ats_check_routes::reply(stream, ws, &path, &body) {
         return result;
     }
@@ -4122,52 +4125,6 @@ fn serve_request(
         "/api/form/recapture-status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
             json_reply(stream, "200 OK", settle_form_recapture(ws, session, id)?);
-        }
-        "/api/packet/read" => {
-            let id = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)
-                .map_err(|e| e.to_string())?;
-            let packet = ws
-                .packet(&id)
-                .map_err(|e| e.to_string())?
-                .ok_or("No draft exists for this job")?;
-            let readiness = ws
-                .packet_readiness(&id)
-                .map_err(|e| e.to_string())?
-                .ok_or("Draft readiness unavailable")?;
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"body":packet.body,"supported_spans":readiness.supported_spans,"unsupported":readiness.unsupported,"invalidated_at":readiness.invalidated_at,"profile_revision":packet.profile_revision}),
-            );
-        }
-        "/api/packet/prepare" => {
-            use waypoint_workspace::work::FirstPacket;
-            let id = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)
-                .map_err(|e| e.to_string())?;
-            match ws.prepare_first_packet(&id, now())? {
-                FirstPacket::Prepared(packet) => json_reply(
-                    stream,
-                    "200 OK",
-                    json!({"body":packet.body,"supported_spans":packet.supported_spans,"unsupported":packet.unsupported,"profile_revision":packet.profile_revision,"invalidated_at":null}),
-                ),
-                FirstPacket::Existing => json_reply(
-                    stream,
-                    "400 Bad Request",
-                    json!({"code":"packet_exists","error":"A draft already exists for this job"}),
-                ),
-                result @ (FirstPacket::Archived | FirstPacket::Unavailable) => {
-                    let error = if matches!(result, FirstPacket::Archived) {
-                        "Restore the archived job before preparing its draft."
-                    } else {
-                        "Check the closed or unverified posting before preparing its draft."
-                    };
-                    json_reply(
-                        stream,
-                        "409 Conflict",
-                        json!({"code":"packet_inactive","error":error}),
-                    );
-                }
-            }
         }
         _ => return Err("unknown endpoint".into()),
     }

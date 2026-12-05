@@ -260,6 +260,25 @@ impl Workspace {
         Ok(self.store.packet_for_job(job_id)?)
     }
 
+    /// Returns the saved packet for `job_id` and its current evidence readiness
+    /// from one read snapshot. An absent packet returns None; readiness is
+    /// computed from the captured packet rather than reading it again.
+    ///
+    /// # Errors
+    /// Returns workspace read failures or unreadable stored packet evidence.
+    pub fn packet_with_readiness(
+        &self,
+        job_id: &JobIdentityId,
+    ) -> Result<Option<(StoredPacket, PacketReadiness)>, WorkspaceError> {
+        self.read_snapshot(|ws| {
+            let Some(packet) = ws.store.packet_for_job(job_id)? else {
+                return Ok(None);
+            };
+            let readiness = Self::packet_readiness_for(&ws.store, &packet)?;
+            Ok(Some((packet, readiness)))
+        })
+    }
+
     pub fn grant(&self, job_id: &JobIdentityId) -> Result<Option<StoredGrant>, WorkspaceError> {
         Ok(self.store.grant_for_job(job_id)?)
     }
@@ -653,6 +672,51 @@ fn domain_claims(claims: &[StoredClaim]) -> Vec<Claim> {
 #[cfg(test)]
 mod atomic_correction_tests {
     use super::*;
+    #[test]
+    fn packet_and_readiness_snapshot_preserves_body_after_fact_correction() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let job = JobIdentityId::new("fictional-packet-snapshot").unwrap();
+        assert!(ws.packet_with_readiness(&job).unwrap().is_none());
+        ws.import_job(waypoint_store::StoredJob {
+            id: job.clone(),
+            title: "Fictional engineer".into(),
+            employer: "Fictional company".into(),
+            location: String::new(),
+            state: ApplicationState::Discovered,
+            canonical_url: None,
+            content_hash: None,
+            first_seen: None,
+            last_seen: None,
+            remote: false,
+            source: "fixture".into(),
+            requisition_id: None,
+            posted_at: None,
+        })
+        .unwrap();
+        let text = "Designed fictional useful systems";
+        let fact = ws.add_fact(text, FactOrigin::UserAttested).unwrap();
+        ws.shortlist_selection(std::slice::from_ref(&job)).unwrap();
+        assert!(matches!(
+            ws.prepare_first_packet(&job, 1).unwrap(),
+            FirstPacket::Prepared(_)
+        ));
+        let (packet, readiness) = ws.packet_with_readiness(&job).unwrap().unwrap();
+        assert_eq!(readiness, ws.packet_readiness(&job).unwrap().unwrap());
+        assert!(readiness.is_approvable());
+        assert!(packet.body.contains(text));
+        let report = ws
+            .correct_fact_if_unchanged(&fact, text, "Corrected fictional experience", 2)
+            .unwrap();
+        assert_eq!(report.invalidated_packets, vec![job.as_str().to_owned()]);
+        let (current, readiness) = ws.packet_with_readiness(&job).unwrap().unwrap();
+        assert_eq!(current.body, packet.body);
+        assert_eq!(current.profile_revision, packet.profile_revision);
+        assert_eq!(readiness, ws.packet_readiness(&job).unwrap().unwrap());
+        assert!(readiness.invalidated_at.is_some());
+        assert!(!readiness.unsupported.is_empty());
+        assert!(!readiness.is_approvable());
+    }
+
     #[test]
     fn corrections_compare_the_active_source_before_any_revision_change() {
         let mut ws = Workspace::in_memory().unwrap();
