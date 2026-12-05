@@ -109,16 +109,20 @@ struct Task {
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 
-fn reserve(tasks: &mut Option<Task>, task: Task) -> Result<(), String> {
+fn reserve(
+    tasks: &mut Option<Task>,
+    task: Task,
+    run: impl FnOnce() + Send + 'static,
+) -> Result<(), String> {
     if tasks
         .as_ref()
         .is_some_and(|current| current.result.is_none())
     {
         return Err("An inbox status check is already running".into());
     }
-    // A new explicit check supersedes a completed count that was never collected.
-    *tasks = Some(task);
-    Ok(())
+    // Supersede a completed count only after the new thread is admitted.
+    crate::task_slot::spawn(tasks, task, "gmail-inbox", run)
+        .map_err(|_| "Gmail inbox status check could not start".into())
 }
 
 /// Registers an inbox-count observation task using the current saved Gmail connection and
@@ -126,6 +130,7 @@ fn reserve(tasks: &mut Option<Task>, task: Task) -> Result<(), String> {
 ///
 /// # Errors
 /// Reports unavailable or invalid saved connection, retained running work or task state failure.
+/// Reports OS thread startup failure without replacing a prior completed count.
 pub fn start(id: String, ws: &Workspace) -> Result<(), String> {
     let bytes = Zeroizing::new(
         ws.gmail_credentials()
@@ -145,22 +150,21 @@ pub fn start(id: String, ws: &Workspace) -> Result<(), String> {
             digest,
             result: None,
         },
+        move || {
+            let result = std::panic::catch_unwind(|| match &credentials {
+                Connection::AppPassword(credentials) => {
+                    crate::gmail_password::inbox_counts(&credentials.email, &credentials.password)
+                }
+                Connection::OAuth(credentials) => oauth_counts(credentials),
+            })
+            .unwrap_or_else(|_| Err("Gmail inbox status check stopped unexpectedly".into()));
+            if let Ok(mut tasks) = TASK.lock() {
+                if let Some(task) = tasks.as_mut().filter(|task| task.id == id) {
+                    task.result = Some(result);
+                }
+            }
+        },
     )?;
-    drop(tasks);
-    std::thread::spawn(move || {
-        let result = std::panic::catch_unwind(|| match &credentials {
-            Connection::AppPassword(credentials) => {
-                crate::gmail_password::inbox_counts(&credentials.email, &credentials.password)
-            }
-            Connection::OAuth(credentials) => oauth_counts(credentials),
-        })
-        .unwrap_or_else(|_| Err("Gmail inbox status check stopped unexpectedly".into()));
-        if let Ok(mut tasks) = TASK.lock() {
-            if let Some(task) = tasks.as_mut().filter(|task| task.id == id) {
-                task.result = Some(result);
-            }
-        }
-    });
     Ok(())
 }
 
@@ -211,11 +215,26 @@ mod tests {
         }
     }
     #[test]
+    fn failed_inbox_worker_launch_keeps_previous_result() {
+        let mut tasks = Some(task("old", Some(Ok((3, 1)))));
+        crate::task_slot::reject_next_launch_for_test();
+        assert_eq!(
+            reserve(&mut tasks, task("new", None), || panic!(
+                "unstarted callback"
+            ))
+            .unwrap_err(),
+            "Gmail inbox status check could not start"
+        );
+        let retained = tasks.unwrap();
+        assert_eq!(retained.id, "old");
+        assert_eq!(retained.result, Some(Ok((3, 1))));
+    }
+    #[test]
     fn new_check_can_replace_abandoned_result_but_not_running_work() {
         let mut tasks = Some(task("old", Some(Ok((3, 1)))));
-        reserve(&mut tasks, task("new", None)).unwrap();
+        reserve(&mut tasks, task("new", None), || {}).unwrap();
         assert_eq!(tasks.as_ref().unwrap().id, "new");
-        assert!(reserve(&mut tasks, task("other", None)).is_err());
+        assert!(reserve(&mut tasks, task("other", None), || {}).is_err());
         assert_eq!(tasks.as_ref().unwrap().id, "new");
     }
     #[test]

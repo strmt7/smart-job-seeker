@@ -50,6 +50,7 @@ static RECHECK_COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
 ///
 /// # Errors
 /// Reports an unavailable task owner or an unrelated running recheck.
+/// Reports unavailable admission or OS thread startup failure without replacing retained work.
 pub(crate) fn start_recheck(
     job: &JobIdentityId,
     document: &str,
@@ -74,19 +75,21 @@ pub(crate) fn start_recheck(
         }
     }
     let id = crate::random_id()?;
-    *task = Some(RecheckTask {
-        id: id.clone(),
-        job: job.as_str().to_owned(),
-        document: document.to_owned(),
-        attempt,
-        pdf_hash,
-        text_hash,
-        outcome: None,
-    });
-    drop(task);
     let worker_id = id.clone();
-    std::thread::spawn(move || {
-        let result = std::panic::catch_unwind(|| {
+    crate::task_slot::spawn(
+        &mut task,
+        RecheckTask {
+            id: id.clone(),
+            job: job.as_str().to_owned(),
+            document: document.to_owned(),
+            attempt,
+            pdf_hash,
+            text_hash,
+            outcome: None,
+        },
+        "pdf-text-recheck",
+        move || {
+            let result = std::panic::catch_unwind(|| {
             crate::convert_task::compare_pdf_text(
                 &text,
                 crate::pdf_extract::extract_checked_with_coverage(&pdf),
@@ -95,12 +98,14 @@ pub(crate) fn start_recheck(
         .unwrap_or_else(
             |_| json!({"status":"unavailable","reason":"PDF text recheck stopped unexpectedly"}),
         );
-        if let Ok(mut tasks) = RECHECK.lock() {
-            if let Some(task) = tasks.as_mut().filter(|task| task.id == worker_id) {
-                task.outcome = Some(result);
+            if let Ok(mut tasks) = RECHECK.lock() {
+                if let Some(task) = tasks.as_mut().filter(|task| task.id == worker_id) {
+                    task.outcome = Some(result);
+                }
             }
-        }
-    });
+        },
+    )
+    .map_err(|_| "PDF text recheck could not start")?;
     Ok(id)
 }
 
@@ -226,6 +231,9 @@ pub(crate) struct ExportRequest {
 /// Starts a conversion for the reviewed `request` or reuses its keyed admission.
 /// Returns whether generation provenance was retained. While a different task
 /// owns the worker, a new conversion waits for explicit collection.
+///
+/// # Errors
+/// Reports unavailable admission or OS thread startup failure without replacing retained work.
 pub(crate) fn start(request: ExportRequest) -> Result<bool, String> {
     let ExportRequest {
         id,
@@ -258,33 +266,37 @@ pub(crate) fn start(request: ExportRequest) -> Result<bool, String> {
         return Err("An export is running or awaiting its result".into());
     }
     let provenance_available = draft_provenance.is_some();
-    *task = Some(Task {
-        id: id.clone(),
-        request_hash,
-        job_id,
-        kind: kind.clone(),
-        digest,
-        reviewed_text: text.clone(),
-        draft_provenance,
-        result: None,
-    });
-    drop(task);
-    std::thread::spawn(move || {
-        let result = std::panic::catch_unwind(|| {
-            let docx = build_docx(&text, &kind)?;
-            let pdf = crate::document_convert::docx_to_pdf(&docx)?;
-            let check = crate::convert_task::compare_docx_to_pdf(&docx, &pdf);
-            Ok((pdf, check))
-        })
-        .unwrap_or_else(|_| Err("Letter export stopped unexpectedly".into()));
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(task) = task.as_mut() {
-                if task.id == id {
-                    task.result = Some(result)
+    crate::task_slot::spawn(
+        &mut task,
+        Task {
+            id: id.clone(),
+            request_hash,
+            job_id,
+            kind: kind.clone(),
+            digest,
+            reviewed_text: text.clone(),
+            draft_provenance,
+            result: None,
+        },
+        "letter-export",
+        move || {
+            let result = std::panic::catch_unwind(|| {
+                let docx = build_docx(&text, &kind)?;
+                let pdf = crate::document_convert::docx_to_pdf(&docx)?;
+                let check = crate::convert_task::compare_docx_to_pdf(&docx, &pdf);
+                Ok((pdf, check))
+            })
+            .unwrap_or_else(|_| Err("Letter export stopped unexpectedly".into()));
+            if let Ok(mut task) = TASK.lock() {
+                if let Some(task) = task.as_mut() {
+                    if task.id == id {
+                        task.result = Some(result)
+                    }
                 }
             }
-        }
-    });
+        },
+    )
+    .map_err(|_| "Letter export could not start")?;
     Ok(provenance_available)
 }
 struct PublishedExport {

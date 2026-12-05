@@ -577,6 +577,10 @@ pub fn needs_followup(review: &Value) -> bool {
 
 /// Archives the admitted PDF and context, then starts one advisory worker.
 /// Returns its admission receipt; errors leave any incomplete archive for review.
+///
+/// # Errors
+/// Reports unavailable admission, archive failure or OS thread startup failure.
+/// On startup failure the archived PDF and failed review evidence are retained.
 pub(crate) fn start(
     id: String,
     model: ModelSelection,
@@ -632,54 +636,81 @@ pub(crate) fn start(
     let admission = receipt.admission();
     record.event(json!({"type":"document_visual_started","time":crate::now(),"task_id":id,"document_id":receipt.scope.document,"material":material,"document_sha256":document_sha,"context_sha256":context_sha,"reference_date_utc":reference_date_utc,"source_coverage":source_coverage,"model":model_name,"note":"Visual review is advisory and does not submit an application."}))?;
     let cancelled = Arc::new(AtomicBool::new(false));
-    state.active = Some(Task {
+    let registered = Task {
         receipt,
         outcome: None,
         pages_processed: 0,
         completed: None,
         record_saved: false,
         cancelled: cancelled.clone(),
-    });
-    drop(state);
+    };
     let name_for_record = name.to_owned();
     let model_for_record = model_name;
-    std::thread::spawn(move || {
-        let _lease = lease;
-        // Partial archive writes are retained on panic; the outcome becomes an
-        // error and no model work or page write is resumed with this record.
-        let mut outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            review_native(&id, model.0, &bytes, &context, &cancelled, &mut record)
-        }))
-        .unwrap_or_else(|_| Err("Document visual review stopped unexpectedly".into()));
-        if outcome
-            .as_ref()
-            .is_ok_and(|report| report["document_sha256"].as_str() != Some(document_sha.as_str()))
-        {
-            outcome = Err("Visual review result did not match the archived PDF".into());
-        }
-        if let Ok(report) = outcome.as_mut() {
-            report["reference_date_utc"] = json!(reference_date_utc);
-            report["source_coverage"] = source_coverage.clone();
-        }
-        let evidence = match &outcome {
-            Ok(report) => {
-                json!({"status":if report["complete"] == true {"complete"} else {"partial"},"recorded_at":crate::now(),"material":material,"document_name":name_for_record,"document_sha256":document_sha,"context_sha256":context_sha,"model":model_for_record,"report":report,"note":"Advisory model output; not a submission or proof of correctness."})
+    // The archive was already created. A refused launch must retain the
+    // original PDF and an explicit failed review rather than imply execution.
+    let reason = "Document visual review could not start";
+    let mut startup_failure = json!({"status":"failed","material":material,
+        "document_name":name_for_record,"document_sha256":document_sha,
+        "context_sha256":context_sha,"model":model_for_record,"error":reason,
+        "note":"Visual review is incomplete; manual review is required."});
+    let worker = crate::task_slot::spawn_with_input(
+        record,
+        "document-visual-review",
+        move |mut record| {
+            let _lease = lease;
+            // Partial archive writes are retained on panic; the outcome becomes an
+            // error and no model work or page write is resumed with this record.
+            let mut outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                review_native(&id, model.0, &bytes, &context, &cancelled, &mut record)
+            }))
+            .unwrap_or_else(|_| Err("Document visual review stopped unexpectedly".into()));
+            if outcome.as_ref().is_ok_and(|report| {
+                report["document_sha256"].as_str() != Some(document_sha.as_str())
+            }) {
+                outcome = Err("Visual review result did not match the archived PDF".into());
             }
-            Err(error) => {
-                json!({"status":"failed","recorded_at":crate::now(),"material":material,"document_name":name_for_record,"document_sha256":document_sha,"context_sha256":context_sha,"model":model_for_record,"error":error,"note":"Visual review is incomplete; manual review is required."})
+            if let Ok(report) = outcome.as_mut() {
+                report["reference_date_utc"] = json!(reference_date_utc);
+                report["source_coverage"] = source_coverage.clone();
             }
-        };
-        let record_saved = record.document_visual_report(&evidence).is_ok();
-        let _ = record.event(json!({"type":"document_visual_finished","time":crate::now(),"report_saved":record_saved,"status":evidence["status"]}));
-        if let Ok(mut state) = STATE.lock() {
-            if let Some(task) = state.active.as_mut().filter(|t| t.receipt.id == id) {
-                task.outcome = Some(outcome);
-                task.record_saved = record_saved;
-                task.completed = Some(std::time::Instant::now());
+            let evidence = match &outcome {
+                Ok(report) => {
+                    json!({"status":if report["complete"] == true {"complete"} else {"partial"},"recorded_at":crate::now(),"material":material,"document_name":name_for_record,"document_sha256":document_sha,"context_sha256":context_sha,"model":model_for_record,"report":report,"note":"Advisory model output; not a submission or proof of correctness."})
+                }
+                Err(error) => {
+                    json!({"status":"failed","recorded_at":crate::now(),"material":material,"document_name":name_for_record,"document_sha256":document_sha,"context_sha256":context_sha,"model":model_for_record,"error":error,"note":"Visual review is incomplete; manual review is required."})
+                }
+            };
+            let record_saved = record.document_visual_report(&evidence).is_ok();
+            let _ = record.event(json!({"type":"document_visual_finished","time":crate::now(),"report_saved":record_saved,"status":evidence["status"]}));
+            if let Ok(mut state) = STATE.lock() {
+                if let Some(task) = state.active.as_mut().filter(|t| t.receipt.id == id) {
+                    task.outcome = Some(outcome);
+                    task.record_saved = record_saved;
+                    task.completed = Some(std::time::Instant::now());
+                }
+            }
+        },
+    );
+    match worker {
+        Ok(_) => {
+            state.active = Some(registered);
+            Ok(admission)
+        }
+        Err((mut record, _)) => {
+            startup_failure["recorded_at"] = json!(crate::now());
+            let record_saved = record.document_visual_report(&startup_failure).is_ok();
+            let _ = record.event(
+                json!({"type":"document_visual_finished","time":crate::now(),
+                "report_saved":record_saved,"status":"failed","error":reason}),
+            );
+            if record_saved {
+                Err(reason.into())
+            } else {
+                Err(format!("{reason}; the failed review report could not be saved. Check the application record."))
             }
         }
-    });
-    Ok(admission)
+    }
 }
 
 /// Requests cancellation for the exact original review and preserves partial evidence.
@@ -755,6 +786,49 @@ pub(crate) fn poll(id: &str, scope: Option<&Scope>) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    static VISUAL_STATE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    #[test]
+    fn failed_visual_worker_launch_retains_original_pdf_and_failed_report() {
+        let _guard = VISUAL_STATE_TEST_LOCK.lock().unwrap();
+        let (_folder, ws, job, _) = crate::source_answer::tests::fixture();
+        let id = format!("{ADMISSION_PREFIX}b-0123456789abcdef0123456789abcdef");
+        let bytes = b"%PDF-fictional".to_vec();
+        let scope = Scope {
+            document: "fictional-pdf".into(),
+            job: job.clone(),
+        };
+        let context = crate::document_context::DocumentVisualContext {
+            prompt: "fixture".into(),
+            digest: "b".repeat(64),
+            reference_date_utc: "2026-12-05".into(),
+            source_coverage: json!({}),
+        };
+        crate::task_slot::reject_next_launch_for_test();
+        assert_eq!(
+            start(
+                id.clone(),
+                ModelSelection(None),
+                bytes.clone(),
+                context,
+                &ws,
+                scope,
+                "fictional.pdf"
+            )
+            .unwrap_err(),
+            "Document visual review could not start"
+        );
+        assert!(STATE.lock().unwrap().active.is_none());
+        let saved =
+            crate::attempt_record::document_visual_review(&ws, &job, archive_id(&id)).unwrap();
+        assert_eq!(saved["status"], "failed");
+        assert_eq!(saved["error"], "Document visual review could not start");
+        assert_eq!(
+            saved["document_sha256"],
+            waypoint_domain::sha256_hex(&bytes)
+        );
+        assert!(saved.get("report").is_none());
+    }
+
     #[test]
     fn optional_suggestions_remain_visible_without_becoming_defects() {
         let result=inspect(b"fictional PDF",|_,_|Ok(json!({"pages":1,"image":"fixture","text_geometry":{"status":"checked","overlapping_pairs":0,"clipped_chars":0}})),|_|Ok(json!({"issues":[],"suggestions":["An expected graduation date could be added if known."]}))).unwrap();
@@ -1098,6 +1172,7 @@ mod tests {
     }
     #[test]
     fn completed_partial_review_can_be_retrieved_again() {
+        let _guard = VISUAL_STATE_TEST_LOCK.lock().unwrap();
         let cancelled = Arc::new(AtomicBool::new(false));
         let receipt = Receipt {
             id: "fictional-review".into(),

@@ -267,6 +267,7 @@ pub fn inbox_counts(email: &str, password: &str) -> Result<(u64, u64), String> {
 ///
 /// # Errors
 /// Rejects unavailable storage, invalid inputs, active connection or unavailable task state.
+/// Reports OS thread startup failure without beginning a provider operation.
 pub fn start(id: String, email: String, password: String, ws: &Workspace) -> Result<(), String> {
     let password = Zeroizing::new(password);
     if !ws.can_store_gmail_credentials() {
@@ -291,51 +292,55 @@ pub fn start(id: String, email: String, password: String, ws: &Workspace) -> Res
         return Err("A Gmail connection is already running".into());
     }
     let cancelled = Arc::new(AtomicBool::new(false));
-    *task = Some(Task {
-        id: id.clone(),
-        cancelled: cancelled.clone(),
-        result: None,
-        finished_at: None,
-    });
-    drop(task);
-    std::thread::spawn(move || {
-        #[derive(serde::Serialize)]
-        struct Credentials<'a> {
-            auth_type: &'static str,
-            email: &'a str,
-            password: &'a str,
-        }
-        let result = std::panic::catch_unwind(|| {
-            authenticate_smtp(&email, &password)
-                .map_err(|error| format!("SMTP check: {error}"))
-                .and_then(|_| {
-                    if cancelled.load(Ordering::SeqCst) {
-                        return Err("Gmail connection cancelled".into());
-                    }
-                    authenticate_imap(&email, &password)
-                        .map_err(|error| format!("IMAP check: {error}"))
-                })
-                .and_then(|_| {
-                    if cancelled.load(Ordering::SeqCst) {
-                        return Err("Gmail connection cancelled".into());
-                    }
-                    serde_json::to_vec(&Credentials {
-                        auth_type: "app_password",
-                        email: &email,
-                        password: &password,
-                    })
-                    .map(Zeroizing::new)
-                    .map_err(|_| "Cannot encode Gmail credentials".into())
-                })
-        })
-        .unwrap_or_else(|_| Err("Gmail connection stopped unexpectedly".into()));
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(task) = task.as_mut().filter(|task| task.id == id) {
-                task.result = Some(result);
-                task.finished_at = Some(Instant::now());
+    crate::task_slot::spawn(
+        &mut task,
+        Task {
+            id: id.clone(),
+            cancelled: cancelled.clone(),
+            result: None,
+            finished_at: None,
+        },
+        "gmail-password",
+        move || {
+            #[derive(serde::Serialize)]
+            struct Credentials<'a> {
+                auth_type: &'static str,
+                email: &'a str,
+                password: &'a str,
             }
-        }
-    });
+            let result = std::panic::catch_unwind(|| {
+                authenticate_smtp(&email, &password)
+                    .map_err(|error| format!("SMTP check: {error}"))
+                    .and_then(|_| {
+                        if cancelled.load(Ordering::SeqCst) {
+                            return Err("Gmail connection cancelled".into());
+                        }
+                        authenticate_imap(&email, &password)
+                            .map_err(|error| format!("IMAP check: {error}"))
+                    })
+                    .and_then(|_| {
+                        if cancelled.load(Ordering::SeqCst) {
+                            return Err("Gmail connection cancelled".into());
+                        }
+                        serde_json::to_vec(&Credentials {
+                            auth_type: "app_password",
+                            email: &email,
+                            password: &password,
+                        })
+                        .map(Zeroizing::new)
+                        .map_err(|_| "Cannot encode Gmail credentials".into())
+                    })
+            })
+            .unwrap_or_else(|_| Err("Gmail connection stopped unexpectedly".into()));
+            if let Ok(mut task) = TASK.lock() {
+                if let Some(task) = task.as_mut().filter(|task| task.id == id) {
+                    task.result = Some(result);
+                    task.finished_at = Some(Instant::now());
+                }
+            }
+        },
+    )
+    .map_err(|_| "Gmail connection could not start")?;
     Ok(())
 }
 

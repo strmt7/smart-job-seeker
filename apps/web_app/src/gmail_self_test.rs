@@ -62,6 +62,7 @@ fn transmit(stream: &mut (impl Read + Write), address: &str, id: &str) -> Result
 ///
 /// # Errors
 /// Reports missing or unsupported connection, unavailable state or retained self-test.
+/// Reports OS thread startup failure without beginning a provider operation.
 pub fn start(id: String, ws: &Workspace) -> Result<(), String> {
     let bytes = Zeroizing::new(
         ws.gmail_credentials()
@@ -77,26 +78,33 @@ pub fn start(id: String, ws: &Workspace) -> Result<(), String> {
     if task.is_some() {
         return Err("A Gmail self-test is running or awaiting its result".into());
     }
-    *task = Some(Task {
-        id: id.clone(),
-        result: None,
-    });
-    drop(task);
-    std::thread::spawn(move || {
-        let result = std::panic::catch_unwind(|| {
-            let mut stream =
-                crate::gmail_password::open_smtp(&credentials.email, &credentials.password)?;
-            transmit(&mut stream, &credentials.email, &id)
-        })
-        .unwrap_or_else(|_| {
-            Err("Test stopped unexpectedly; delivery may be uncertain, check the mailbox".into())
-        });
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(task) = task.as_mut().filter(|task| task.id == id) {
-                task.result = Some(result);
+    crate::task_slot::spawn(
+        &mut task,
+        Task {
+            id: id.clone(),
+            result: None,
+        },
+        "gmail-self-test",
+        move || {
+            let result = std::panic::catch_unwind(|| {
+                let mut stream =
+                    crate::gmail_password::open_smtp(&credentials.email, &credentials.password)?;
+                transmit(&mut stream, &credentials.email, &id)
+            })
+            .unwrap_or_else(|_| {
+                Err(
+                    "Test stopped unexpectedly; delivery may be uncertain, check the mailbox"
+                        .into(),
+                )
+            });
+            if let Ok(mut task) = TASK.lock() {
+                if let Some(task) = task.as_mut().filter(|task| task.id == id) {
+                    task.result = Some(result);
+                }
             }
-        }
-    });
+        },
+    )
+    .map_err(|_| "Gmail self-test could not start")?;
     Ok(())
 }
 

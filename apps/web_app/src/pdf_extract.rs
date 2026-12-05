@@ -317,59 +317,83 @@ fn run(
     }
     #[cfg(not(windows))]
     {
-        let mut command = command;
-        let mut output = tempfile::tempfile().map_err(|e| e.to_string())?;
-        command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::from(output.try_clone().map_err(|e| e.to_string())?))
-            .stderr(Stdio::null());
-        let mut child = command
-            .spawn()
-            .map_err(|e| format!("Could not start PDF worker: {e}"))?;
-        let mut stdin = child.stdin.take().ok_or("PDF worker input unavailable")?;
-        let input = input.to_vec();
-        let writer = std::thread::spawn(move || stdin.write_all(&input));
-        let deadline = Instant::now() + Duration::from_secs(30);
-        let outcome = loop {
-            if input_kind == InputKind::Probe {
-                if let Err(error) = crate::runtime_start::check_shutting_down() {
-                    break Err(error);
-                }
-            }
-            match child.try_wait() {
-                Ok(Some(status)) => break Ok(status),
-                Ok(None) if Instant::now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(50))
-                }
-                Ok(None) => break Err("PDF operation timed out".into()),
-                Err(error) => break Err(error.to_string()),
+        run_local_worker(command, input, limit, input_kind == InputKind::Probe)
+    }
+}
+#[cfg(not(windows))]
+fn run_local_worker(
+    mut command: Command,
+    input: &[u8],
+    limit: u64,
+    probe: bool,
+) -> Result<Vec<u8>, String> {
+    let mut output = tempfile::tempfile().map_err(|e| e.to_string())?;
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::from(output.try_clone().map_err(|e| e.to_string())?))
+        .stderr(Stdio::null());
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("Could not start PDF worker: {e}"))?;
+    let Some(mut stdin) = child.stdin.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("PDF worker input unavailable".into());
+    };
+    let input = input.to_vec();
+    let writer =
+        match crate::task_slot::launch_named("pdf-input-writer", move || stdin.write_all(&input)) {
+            Ok(writer) => writer,
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("Could not start PDF worker input writer".into());
             }
         };
-        if outcome.is_err() {
-            let _ = child.kill();
-            let _ = child.wait();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let outcome = loop {
+        if probe {
+            if let Err(error) = crate::runtime_start::check_shutting_down() {
+                break Err(error);
+            }
         }
-        let _ = writer.join();
-        let status = outcome?;
-        output.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
-        let mut data = Vec::new();
-        output
-            .take(limit + 1)
-            .read_to_end(&mut data)
-            .map_err(|e| e.to_string())?;
-        if data.len() as u64 > limit {
-            return Err("PDF worker output exceeds its limit".into());
+        match child.try_wait() {
+            Ok(Some(status)) => break Ok(status),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+            Ok(None) => break Err("PDF operation timed out".into()),
+            Err(error) => break Err(error.to_string()),
         }
-        if !status.success() {
-            let message = String::from_utf8_lossy(&data);
-            return Err(if message.trim().is_empty() {
-                "PDF operation failed".into()
-            } else {
-                message.trim().chars().take(600).collect()
-            });
-        }
-        Ok(data)
+    };
+    if outcome.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
     }
+    let written = writer
+        .join()
+        .map_err(|_| "PDF input writer stopped unexpectedly".to_owned())
+        .and_then(|result| {
+            result.map_err(|_| "Could not write complete PDF worker input".to_owned())
+        });
+    let status = outcome?;
+    output.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+    let mut data = Vec::new();
+    output
+        .take(limit + 1)
+        .read_to_end(&mut data)
+        .map_err(|e| e.to_string())?;
+    if data.len() as u64 > limit {
+        return Err("PDF worker output exceeds its limit".into());
+    }
+    if !status.success() {
+        let message = String::from_utf8_lossy(&data);
+        return Err(if message.trim().is_empty() {
+            "PDF operation failed".into()
+        } else {
+            message.trim().chars().take(600).collect()
+        });
+    }
+    written?;
+    Ok(data)
 }
 /// Extract selectable text and identify pages where none was found.
 pub fn extract_with_coverage(bytes: &[u8]) -> Result<(String, serde_json::Value), String> {
@@ -675,6 +699,29 @@ except Exception as error:
 
 #[cfg(test)]
 mod tests {
+    #[cfg(not(windows))]
+    #[test]
+    fn local_pdf_worker_input_launch_failure_and_complete_input_are_distinct() {
+        use super::*;
+        let input = b"fictional local worker input";
+        assert_eq!(
+            run_local_worker(Command::new("/bin/cat"), input, 1024, false).unwrap(),
+            input
+        );
+        crate::task_slot::reject_next_launch_for_test();
+        assert_eq!(
+            run_local_worker(Command::new("/bin/cat"), input, 1024, false).unwrap_err(),
+            "Could not start PDF worker input writer"
+        );
+        let mut exits_early = Command::new("/bin/sh");
+        exits_early.args(["-c", "exit 0"]);
+        let incomplete = vec![b'x'; 1024 * 1024];
+        assert_eq!(
+            run_local_worker(exits_early, &incomplete, 1024, false).unwrap_err(),
+            "Could not write complete PDF worker input"
+        );
+    }
+
     #[test]
     fn stages_long_pdf_worker_source_outside_argv() {
         let source = "# PDF worker fixture\n".repeat(2000);

@@ -91,10 +91,10 @@ pub fn finish_pending(
 /// admission failure returns the session with the error.
 ///
 /// # Errors
-/// Reports unavailable or already active task.
+/// Reports unavailable or already active task, or failed thread creation.
 pub fn start(
     id: String,
-    mut session: ReviewSession,
+    session: ReviewSession,
     revision: i64,
 ) -> Result<(), (Box<ReviewSession>, String)> {
     // Keep ownership with the caller on lock failure or an already-active task.
@@ -106,89 +106,98 @@ pub fn start(
         return Err((Box::new(session), "A recapture is already running".into()));
     }
     let (tx, rx) = mpsc::channel();
-    *task = Some(Task {
+    let registered = Task {
         id: id.clone(),
         session_id: session.id.clone(),
         job: session.job_id.clone(),
         inspection: session.inspection_task_id.clone(),
         revision,
         rx,
-    });
-    drop(task);
-    std::thread::spawn(move || {
-        let captured = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let record = session
-                .record
-                .as_mut()
-                .ok_or("Application record unavailable".to_owned())?;
-            session
+    };
+    let worker = crate::task_slot::spawn_with_input(
+        session,
+        "form-recapture",
+        move |mut session| {
+            let captured = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let record = session
+                    .record
+                    .as_mut()
+                    .ok_or("Application record unavailable".to_owned())?;
+                session.driver.with_review_timeout(|driver| {
+                    attempt_record::capture_page(driver, record, now())
+                })
+            }))
+            .unwrap_or_else(|_| Err("Recapture stopped unexpectedly".into()));
+            let check = session.completed_selectors.first().cloned().map(|first| {
+                session.driver.with_review_timeout(|driver| {
+                    form_preview::verify_completed_fields(
+                        driver,
+                        &session.preview,
+                        &session.completed_selectors,
+                        &first,
+                    )
+                })
+            });
+            let fields_ok = check.as_ref().is_none_or(|check| {
+                check.selected_retained && check.failed_labels.is_empty() && check.unverified == 0
+            });
+            let attachments_ok = crate::choice_attachments_verified(&mut session);
+            let page_ok = session
                 .driver
-                .with_review_timeout(|driver| attempt_record::capture_page(driver, record, now()))
-        }))
-        .unwrap_or_else(|_| Err("Recapture stopped unexpectedly".into()));
-        let check = session.completed_selectors.first().cloned().map(|first| {
-            session.driver.with_review_timeout(|driver| {
-                form_preview::verify_completed_fields(
-                    driver,
-                    &session.preview,
-                    &session.completed_selectors,
-                    &first,
-                )
-            })
-        });
-        let fields_ok = check.as_ref().is_none_or(|check| {
-            check.selected_retained && check.failed_labels.is_empty() && check.unverified == 0
-        });
-        let attachments_ok = crate::choice_attachments_verified(&mut session);
-        let page_ok = session
-            .driver
-            .with_review_timeout(|driver| driver.inspect_current())
-            .is_ok_and(|live| {
-                form_preview::same_reviewable_walls(&session.preview, &live.walls)
-                    && live.schema == session.preview.schema
-                    && live.origin == session.preview.schema.origin
-            })
-            && crate::verify_selected_choices(&mut session).is_ok();
-        let captured_ok = captured.is_ok();
-        let event_saved = session.record.as_mut().is_some_and(|record| {
+                .with_review_timeout(|driver| driver.inspect_current())
+                .is_ok_and(|live| {
+                    form_preview::same_reviewable_walls(&session.preview, &live.walls)
+                        && live.schema == session.preview.schema
+                        && live.origin == session.preview.schema.origin
+                })
+                && crate::verify_selected_choices(&mut session).is_ok();
+            let captured_ok = captured.is_ok();
+            let event_saved = session.record.as_mut().is_some_and(|record| {
             let failure_saved = captured.as_ref().err().is_none_or(|error| record.event(json!({"type":"capture_incomplete","time":now(),"error":error})).is_ok());
             let result_saved = record.event(json!({"type":"user_recapture_result","time":now(),"captured":captured_ok,"fields_verified":fields_ok,"attachments_verified":attachments_ok,"page_verified":page_ok,"note":"Capture and checks do not prove application correctness or submission."})).is_ok();
             let status_saved = record.status("manual_review", now()).is_ok();
             failure_saved && result_saved && status_saved
         });
-        let guidance = captured
-            .as_ref()
-            .err()
-            .and_then(|error| attempt_record::capture_failure_guidance(error));
-        if !captured_ok
-            && !session
-                .preview
-                .manual_review
-                .iter()
-                .any(|reason| reason == "Attempt screenshot capture was incomplete")
-        {
-            session
-                .preview
-                .manual_review
-                .push("Attempt screenshot capture was incomplete".into());
+            let guidance = captured
+                .as_ref()
+                .err()
+                .and_then(|error| attempt_record::capture_failure_guidance(error));
+            if !captured_ok
+                && !session
+                    .preview
+                    .manual_review
+                    .iter()
+                    .any(|reason| reason == "Attempt screenshot capture was incomplete")
+            {
+                session
+                    .preview
+                    .manual_review
+                    .push("Attempt screenshot capture was incomplete".into());
+            }
+            if (!fields_ok || !attachments_ok || !page_ok || !event_saved)
+                && !session
+                    .preview
+                    .manual_review
+                    .iter()
+                    .any(|reason| reason == "Recapture checks need manual review")
+            {
+                session
+                    .preview
+                    .manual_review
+                    .push("Recapture checks need manual review".into());
+            }
+            session.created = std::time::Instant::now();
+            let result = json!({"status":"complete","session_id":session.id,"job_id":session.job_id.as_str(),"captured":captured_ok,"fields_verified":fields_ok,"fields_checked":check.as_ref().map_or(0, |item| item.verified),"attachments_verified":attachments_ok,"page_verified":page_ok,"event_saved":event_saved,"guidance":guidance,"manual_review_required":true});
+            let _ = tx.send((session, result));
+        },
+    );
+    match worker {
+        Ok(_) => {
+            *task = Some(registered);
+            Ok(())
         }
-        if (!fields_ok || !attachments_ok || !page_ok || !event_saved)
-            && !session
-                .preview
-                .manual_review
-                .iter()
-                .any(|reason| reason == "Recapture checks need manual review")
-        {
-            session
-                .preview
-                .manual_review
-                .push("Recapture checks need manual review".into());
-        }
-        session.created = std::time::Instant::now();
-        let result = json!({"status":"complete","session_id":session.id,"job_id":session.job_id.as_str(),"captured":captured_ok,"fields_verified":fields_ok,"fields_checked":check.as_ref().map_or(0, |item| item.verified),"attachments_verified":attachments_ok,"page_verified":page_ok,"event_saved":event_saved,"guidance":guidance,"manual_review_required":true});
-        let _ = tx.send((session, result));
-    });
-    Ok(())
+        Err((session, _)) => Err((Box::new(session), "Recapture could not start".into())),
+    }
 }
 
 pub enum Poll {

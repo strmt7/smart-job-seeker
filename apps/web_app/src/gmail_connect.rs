@@ -45,6 +45,7 @@ pub fn busy() -> bool {
 /// # Errors
 /// Rejects concurrent connection, unavailable protected storage, invalid client size or
 /// unavailable task state.
+/// Reports OS thread startup failure without beginning a provider operation.
 pub fn start(id: String, client: Vec<u8>, ws: &Workspace) -> Result<(), String> {
     if crate::gmail_password::busy() {
         return Err("A Gmail connection is already running".into());
@@ -61,28 +62,32 @@ pub fn start(id: String, client: Vec<u8>, ws: &Workspace) -> Result<(), String> 
     if task.is_some() {
         return Err("A Gmail connection is active or awaiting its result".into());
     }
-    *task = Some(Task {
-        id: id.clone(),
-        cancel: cancel.clone(),
-        result: None,
-        finished_at: None,
-    });
-    drop(task);
-    std::thread::spawn(move || {
-        let result = std::panic::catch_unwind(|| {
-            gmail_oauth::login(client, true, &cancel).map_err(|_| {
-                "Gmail authorization did not complete; check your OAuth client and consent"
-                    .to_owned()
+    crate::task_slot::spawn(
+        &mut task,
+        Task {
+            id: id.clone(),
+            cancel: cancel.clone(),
+            result: None,
+            finished_at: None,
+        },
+        "gmail-oauth",
+        move || {
+            let result = std::panic::catch_unwind(|| {
+                gmail_oauth::login(client, true, &cancel).map_err(|_| {
+                    "Gmail authorization did not complete; check your OAuth client and consent"
+                        .to_owned()
+                })
             })
-        })
-        .unwrap_or_else(|_| Err("Gmail authorization stopped unexpectedly".into()));
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(task) = task.as_mut().filter(|task| task.id == id) {
-                task.result = Some(result);
-                task.finished_at = Some(Instant::now());
+            .unwrap_or_else(|_| Err("Gmail authorization stopped unexpectedly".into()));
+            if let Ok(mut task) = TASK.lock() {
+                if let Some(task) = task.as_mut().filter(|task| task.id == id) {
+                    task.result = Some(result);
+                    task.finished_at = Some(Instant::now());
+                }
             }
-        }
-    });
+        },
+    )
+    .map_err(|_| "Gmail authorization could not start")?;
     Ok(())
 }
 

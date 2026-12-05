@@ -41,7 +41,12 @@ pub(crate) fn spawn<T>(
     reserve_and_launch(slot, registered, || launch_named(name, run).map(drop))
 }
 
-fn launch_named<R: Send + 'static>(
+/// Creates a named worker and returns its join handle.
+/// The caller remains responsible for ownership and draining.
+///
+/// # Errors
+/// Returns OS thread creation failure without running the callback.
+pub(crate) fn launch_named<R: Send + 'static>(
     name: &'static str,
     run: impl FnOnce() -> R + Send + 'static,
 ) -> io::Result<thread::JoinHandle<R>> {
