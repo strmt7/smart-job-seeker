@@ -2,7 +2,8 @@
 
 use crate::{
     convert_task::{self, ConversionKind},
-    document_extract, extract_task, json_reply, pdf_extract, pdf_preview_task, random_id,
+    document_extract, extract_task, form_admission_id, json_reply, pdf_extract, pdf_preview_task,
+    random_id,
     request_error::RequestError,
 };
 use serde_json::{json, Value};
@@ -24,9 +25,7 @@ pub(crate) fn reply(
     let result = match path {
         "/api/documents/convert-pdf-start" => convert(ws, body),
         "/api/documents/convert-pdf-pending" => convert_task::pending().map_err(RequestError::from),
-        "/api/documents/convert-pdf-status" => {
-            task_id(body).and_then(|id| convert_task::poll(id, ws).map_err(RequestError::from))
-        }
+        "/api/documents/convert-pdf-status" => conversion_status(ws, body),
         "/api/documents/preview-start" => preview(ws, body),
         "/api/documents/preview-status" => {
             task_id(body).and_then(|id| pdf_preview_task::poll(id).map_err(RequestError::from))
@@ -77,17 +76,32 @@ pub(crate) fn read_source<T>(
 /// Returns the task ID for polling or recovering the converted PDF.
 fn convert(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let id = body["id"].as_str().ok_or("missing document id")?;
+    let task_id = form_admission_id(
+        body,
+        convert_task::ADMISSION_PREFIX,
+        "Invalid PDF conversion request ID",
+    )?;
+    if body.get("request_id").is_some() {
+        if let Some(replayed) = convert_task::replay_admission(&task_id, id, ws)? {
+            return Ok(replayed);
+        }
+    }
     let (name, bytes, kind) = read_source(ws, id, "document not found", conversion_kind)?;
     let stem = name.rsplit_once('.').map_or("document", |(stem, _)| stem);
-    let task_id = random_id()?;
-    convert_task::start(
-        task_id.clone(),
-        id.to_owned(),
-        format!("{stem}.pdf"),
-        bytes,
-        kind,
-    )?;
-    Ok(json!({"task_id": task_id}))
+    convert_task::start(task_id, id.to_owned(), format!("{stem}.pdf"), bytes, kind)
+        .map_err(RequestError::from)
+}
+
+/// Collects only the exact original conversion for a stable source receipt.
+/// Legacy task-only readers retain the previous response shape.
+fn conversion_status(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
+    let id = task_id(body)?;
+    let scope = match body.get("source_document_id") {
+        None if !id.starts_with(convert_task::ADMISSION_PREFIX) => None,
+        Some(Value::String(source)) if !source.is_empty() => Some(source.as_str()),
+        _ => return Err("Conversion status requires its original source document".into()),
+    };
+    convert_task::poll_scoped(id, scope, ws).map_err(RequestError::from)
 }
 
 /// Returns the CPU converter for the saved filename extension.

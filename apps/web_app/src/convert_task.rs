@@ -1,18 +1,114 @@
 //! Convert one document in the background, then save the result from the workspace thread.
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use waypoint_workspace::Workspace;
 
+pub(crate) const ADMISSION_PREFIX: &str = "pdf-conversion-";
+
 struct Task {
     id: String,
     source_id: String,
+    source_sha: String,
     name: String,
     result: Option<Result<ConversionOutput, String>>,
 }
 struct ConversionOutput {
     pdf: Vec<u8>,
     text_check: Value,
+}
+
+/// Exact saved source and published PDF evidence retained across app restarts.
+#[derive(Serialize, Deserialize)]
+struct PublishedConversion {
+    task_id: String,
+    source_document_id: String,
+    source_sha256: String,
+    pdf_id: String,
+    pdf_sha256: String,
+    name: String,
+    text_check: Value,
+}
+
+impl PublishedConversion {
+    fn response(&self) -> Value {
+        binding(
+            &self.task_id,
+            &self.source_document_id,
+            &self.source_sha256,
+            json!({"status":"complete","id":self.pdf_id,"name":self.name,"pdf_sha256":self.pdf_sha256,"text_check":self.text_check}),
+        )
+    }
+}
+
+/// Adds the original source binding to a stable task response.
+fn binding(id: &str, source_id: &str, source_sha: &str, mut response: Value) -> Value {
+    if id.starts_with(ADMISSION_PREFIX) {
+        response["task_id"] = json!(id);
+        response["source_document_id"] = json!(source_id);
+        response["source_sha256"] = json!(source_sha);
+    }
+    response
+}
+
+fn check_scope(id: &str, source_id: &str, scope: Option<&str>) -> Result<(), String> {
+    if scope.is_some_and(|scope| scope != source_id)
+        || id.starts_with(ADMISSION_PREFIX) && scope.is_none()
+    {
+        return Err("Conversion does not match the original source document".into());
+    }
+    Ok(())
+}
+
+/// Reads a durable result and verifies its output against the exact receipt.
+/// The original source may have been removed; the saved PDF is independent.
+fn published(
+    ws: &Workspace,
+    id: &str,
+    scope: Option<&str>,
+) -> Result<Option<PublishedConversion>, String> {
+    use crate::request_error::RequestError;
+    ws.read_snapshot(|ws| -> Result<_, RequestError> {
+        let Some(saved) = ws.conversion_receipt(id)? else {
+            return Ok(None);
+        };
+        check_scope(id, &saved.source_document_id, scope)?;
+        let receipt: PublishedConversion = serde_json::from_slice(&saved.outcome)
+            .map_err(|_| "The conversion receipt is unreadable")?;
+        if receipt.task_id != id
+            || receipt.source_document_id != saved.source_document_id
+            || receipt.pdf_id != saved.pdf_id
+            || receipt.pdf_id == receipt.source_document_id
+            || !receipt.name.to_ascii_lowercase().ends_with(".pdf")
+            || receipt.source_sha256.len() != 64
+            || !receipt
+                .source_sha256
+                .bytes()
+                .all(|b| matches!(b,b'0'..=b'9'|b'a'..=b'f'))
+            || !matches!(
+                receipt.text_check["status"].as_str(),
+                Some("matches" | "differs" | "unavailable" | "not_checked")
+            )
+        {
+            return Err("The conversion receipt does not match the original source".into());
+        }
+        let info = ws
+            .document_info(&receipt.pdf_id)?
+            .ok_or("The converted PDF is no longer available")?;
+        let bytes = ws
+            .document_content(&receipt.pdf_id)?
+            .ok_or("The converted PDF is no longer available")?;
+        if info.name != receipt.name
+            || bytes.len() > crate::MAX_DOCUMENT
+            || !bytes.starts_with(b"%PDF-")
+            || waypoint_domain::sha256_hex(&bytes) != receipt.pdf_sha256
+        {
+            return Err("The conversion receipt does not match the saved PDF".into());
+        }
+        Ok(Some(receipt))
+    })
+    .map_err(|error| error.to_string())
 }
 
 fn compare_plain_text(source: &[u8], extracted: Result<String, String>) -> Value {
@@ -75,18 +171,70 @@ const MAX_RECEIPTS: usize = 8;
 
 struct ConversionState {
     active: Option<Task>,
-    receipts: VecDeque<(String, Value)>,
+    receipts: VecDeque<Retained>,
+}
+
+struct Retained {
+    id: String,
+    source_id: String,
+    source_sha: String,
+    value: Value,
 }
 
 impl ConversionState {
-    fn finish(&mut self, id: &str, receipt: Value) -> Value {
-        self.active = None;
-        if self.receipts.len() == MAX_RECEIPTS {
-            self.receipts.pop_front();
+    fn finish(&mut self, result: Value) -> Value {
+        let Some(task) = self.active.take() else {
+            return result;
+        };
+        let receipt = binding(&task.id, &task.source_id, &task.source_sha, result);
+        // A successful stable result is owned by the durable publication receipt.
+        // Keep the previous eight-result process-local bound for failures/legacy.
+        if !(task.id.starts_with(ADMISSION_PREFIX) && receipt["status"] == "complete") {
+            if self.receipts.len() == MAX_RECEIPTS {
+                self.receipts.pop_front();
+            }
+            self.receipts.push_back(Retained {
+                id: task.id,
+                source_id: task.source_id,
+                source_sha: task.source_sha,
+                value: receipt.clone(),
+            });
         }
-        self.receipts.push_back((id.to_owned(), receipt.clone()));
         receipt
     }
+}
+
+/// Replays the exact active, retained or published conversion before new work.
+/// Returns None only when no original result is available.
+pub(crate) fn replay_admission(
+    id: &str,
+    source: &str,
+    ws: &Workspace,
+) -> Result<Option<Value>, String> {
+    let state = CONVERSION
+        .lock()
+        .map_err(|_| "Conversion state unavailable")?;
+    if let Some(task) = state.active.as_ref().filter(|task| task.id == id) {
+        check_scope(id, &task.source_id, Some(source))?;
+        return Ok(Some(binding(
+            id,
+            source,
+            &task.source_sha,
+            json!({"task_id":id}),
+        )));
+    }
+    if let Some(receipt) = state.receipts.iter().find(|receipt| receipt.id == id) {
+        check_scope(id, &receipt.source_id, Some(source))?;
+        return Ok(Some(binding(
+            id,
+            source,
+            &receipt.source_sha,
+            json!({"task_id":id}),
+        )));
+    }
+    published(ws, id, Some(source)).map(|receipt| {
+        receipt.map(|saved| binding(id, source, &saved.source_sha256, json!({"task_id":id})))
+    })
 }
 
 static CONVERSION: Mutex<ConversionState> = Mutex::new(ConversionState {
@@ -110,10 +258,13 @@ pub fn pending() -> Result<Value, String> {
         .lock()
         .map_err(|_| "Conversion state unavailable")?;
     Ok(match state.active.as_ref() {
-        Some(task) => {
+        Some(task) => binding(
+            &task.id,
+            &task.source_id,
+            &task.source_sha,
             json!({"active":true,"task_id":task.id,"source_document_id":task.source_id,
-                "name":task.name,"ready":task.result.is_some()})
-        }
+                "name":task.name,"ready":task.result.is_some()}),
+        ),
         None => json!({"active":false}),
     })
 }
@@ -130,16 +281,19 @@ pub fn start(
     name: String,
     bytes: Vec<u8>,
     kind: ConversionKind,
-) -> Result<(), String> {
+) -> Result<Value, String> {
     let mut state = CONVERSION
         .lock()
         .map_err(|_| "Conversion state unavailable")?;
     if state.active.is_some() {
         return Err("A conversion is running or awaiting its result".into());
     }
+    let source_sha = waypoint_domain::sha256_hex(&bytes);
+    let admission = binding(&id, &source_id, &source_sha, json!({"task_id":id}));
     state.active = Some(Task {
         id: id.clone(),
         source_id,
+        source_sha,
         name,
         result: None,
     });
@@ -180,30 +334,39 @@ pub fn start(
             }
         }
     });
-    Ok(())
+    Ok(admission)
 }
 
-/// Collects conversion `id` from the worker and saves its PDF in `ws` once.
-/// Returns running status, a saved PDF receipt, or a terminal worker failure.
-/// The eight most recent receipts are replayable until this process exits.
-///
+/// Collects the original conversion and publishes its PDF exactly once.
+/// Stable requests must name the original source document in `scope`.
+/// The PDF and stable receipt are saved together; failed storage keeps the
+/// converted bytes for another read. Published results survive app restart.
 /// # Errors
-/// Returns an error if the task or its receipt is gone or its PDF cannot be
-/// saved. A failed save keeps the converted bytes available for another poll.
-pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
+/// Refuses mismatched scope, unavailable results or a failed publication.
+pub fn poll_scoped(id: &str, scope: Option<&str>, ws: &Workspace) -> Result<Value, String> {
     let mut state = CONVERSION
         .lock()
         .map_err(|_| "Conversion state unavailable")?;
     let Some(task) = state.active.as_mut().filter(|task| task.id == id) else {
-        return state
-            .receipts
-            .iter()
-            .find(|(task_id, _)| task_id == id)
-            .map(|(_, result)| result.clone())
-            .ok_or_else(|| "Conversion not found".into());
+        if let Some(receipt) = state.receipts.iter().find(|receipt| receipt.id == id) {
+            check_scope(id, &receipt.source_id, scope)?;
+            return Ok(receipt.value.clone());
+        }
+        if id.starts_with(ADMISSION_PREFIX) {
+            if let Some(saved) = published(ws, id, scope)? {
+                return Ok(saved.response());
+            }
+        }
+        return Err("Conversion not found".into());
     };
+    check_scope(id, &task.source_id, scope)?;
     let Some(result) = task.result.take() else {
-        return Ok(json!({"status":"running"}));
+        return Ok(binding(
+            id,
+            &task.source_id,
+            &task.source_sha,
+            json!({"status":"running"}),
+        ));
     };
     let receipt = match result {
         Err(error) => json!({"status":"failed","error":error}),
@@ -218,17 +381,46 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
                     return Err(error);
                 }
             };
-            if ws
-                .add_document(&new_id, &task.name, &output.pdf, crate::now())
-                .is_err()
-            {
-                task.result = Some(Ok(output));
-                return Err("PDF created but could not be saved; retry status".into());
+            let saved = if id.starts_with(ADMISSION_PREFIX) {
+                let receipt = PublishedConversion {
+                    task_id: id.to_owned(),
+                    source_document_id: task.source_id.clone(),
+                    source_sha256: task.source_sha.clone(),
+                    pdf_id: new_id.clone(),
+                    pdf_sha256: waypoint_domain::sha256_hex(&output.pdf),
+                    name: task.name.clone(),
+                    text_check: output.text_check.clone(),
+                };
+                use crate::request_error::RequestError;
+                ws.write_transaction(|ws| -> Result<_, RequestError> {
+                    let encoded = serde_json::to_vec(&receipt)
+                        .map_err(|_| "Could not encode conversion receipt")?;
+                    ws.add_document(&new_id, &task.name, &output.pdf, crate::now())?;
+                    ws.add_conversion_receipt(id, &task.source_id, &new_id, &encoded)?;
+                    Ok(receipt.response())
+                })
+                .map_err(|_| ())
+            } else {
+                ws.add_document(&new_id,&task.name,&output.pdf,crate::now())
+                    .map(|_|json!({"status":"complete","id":new_id,"name":task.name,"text_check":&output.text_check}))
+                    .map_err(|_|())
+            };
+            match saved {
+                Ok(receipt) => receipt,
+                Err(()) => {
+                    task.result = Some(Ok(output));
+                    return Err("PDF created but could not be saved; retry status".into());
+                }
             }
-            json!({"status":"complete","id":new_id,"name":task.name,"text_check":output.text_check})
         }
     };
-    Ok(state.finish(id, receipt))
+    Ok(state.finish(receipt))
+}
+
+/// Legacy task-only test entry point for the existing worker contract.
+#[cfg(test)]
+pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
+    poll_scoped(id, None, ws)
 }
 
 #[cfg(test)]
@@ -308,12 +500,110 @@ mod tests {
             .is_some_and(|pages| !pages.is_empty()));
     }
     #[test]
+    fn stable_conversion_preserves_scope_and_published_pdf_after_restart() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open(folder.path()).unwrap();
+        let nonce = "b-0123456789abcdef0123456789abcdef";
+        let id = format!("{ADMISSION_PREFIX}{nonce}");
+        let source = "fictional-original";
+        let source_sha = waypoint_domain::sha256_hex(b"Fictional notes");
+        let scope = json!({"task_id":id,"source_document_id":source});
+        let start = json!({"id":source,"request_id":nonce});
+        CONVERSION.lock().unwrap().active = Some(Task {
+            id: id.clone(),
+            source_id: source.into(),
+            source_sha: source_sha.clone(),
+            name: "fictional.pdf".into(),
+            result: None,
+        });
+        let call = |ws: &mut Workspace, route: &str, body: &Value| {
+            crate::history_answer_source_browser_tests::call_path(ws, &mut None, body, route)
+        };
+        // No source is present: replay must precede any read of original bytes.
+        let (outcome, admitted) = call(&mut ws, "/api/documents/convert-pdf-start", &start);
+        outcome.unwrap();
+        assert_eq!(admitted["task_id"], id);
+        assert_eq!(admitted["source_document_id"], source);
+        assert_eq!(admitted["source_sha256"], source_sha);
+        let (_, running) = call(&mut ws, "/api/documents/convert-pdf-status", &scope);
+        assert_eq!(running["status"], "running");
+        assert!(call(
+            &mut ws,
+            "/api/documents/convert-pdf-status",
+            &json!({"task_id":id})
+        )
+        .0
+        .is_err());
+        let wrong = json!({"task_id":id,"source_document_id":"other-source"});
+        assert!(call(&mut ws, "/api/documents/convert-pdf-status", &wrong)
+            .0
+            .unwrap_err()
+            .contains("original source document"));
+        assert!(call(
+            &mut ws,
+            "/api/documents/convert-pdf-start",
+            &json!({"id":"other-source","request_id":nonce})
+        )
+        .0
+        .unwrap_err()
+        .contains("original source document"));
+        ws.add_document(source, "fictional.txt", b"Fictional notes", 1)
+            .unwrap();
+        CONVERSION.lock().unwrap().active.as_mut().unwrap().result = Some(Ok(ConversionOutput {
+            pdf: b"%PDF-fictional".to_vec(),
+            text_check: json!({"status":"matches"}),
+        }));
+        assert!(call(&mut ws, "/api/documents/convert-pdf-status", &wrong)
+            .0
+            .is_err());
+        assert_eq!(ws.documents().unwrap().len(), 1);
+        let (outcome, complete) = call(&mut ws, "/api/documents/convert-pdf-status", &scope);
+        outcome.unwrap();
+        assert_eq!(complete["status"], "complete");
+        assert_eq!(complete["source_sha256"], source_sha);
+        assert_eq!(
+            complete["pdf_sha256"],
+            waypoint_domain::sha256_hex(b"%PDF-fictional")
+        );
+        let pdf = complete["id"].as_str().unwrap();
+        assert_eq!(
+            ws.document_content(pdf).unwrap().unwrap(),
+            b"%PDF-fictional"
+        );
+        assert_eq!(ws.documents().unwrap().len(), 2);
+        // Successful stable receipts no longer depend on process-local state.
+        assert!(CONVERSION
+            .lock()
+            .unwrap()
+            .receipts
+            .iter()
+            .all(|receipt| receipt.id != id));
+        drop(ws);
+        let mut ws = Workspace::open(folder.path()).unwrap();
+        assert_eq!(
+            call(&mut ws, "/api/documents/convert-pdf-status", &scope).1,
+            complete
+        );
+        assert_eq!(
+            call(&mut ws, "/api/documents/convert-pdf-start", &start).1,
+            admitted
+        );
+        assert!(call(&mut ws, "/api/documents/convert-pdf-status", &wrong)
+            .0
+            .unwrap_err()
+            .contains("original source document"));
+        assert_eq!(ws.documents().unwrap().len(), 2);
+    }
+
+    #[test]
     fn saved_conversion_can_be_retried_without_duplicate_documents() {
         let _guard = TEST_LOCK.lock().unwrap();
         let ws = Workspace::in_memory().unwrap();
         CONVERSION.lock().unwrap().active = Some(Task {
             id: "fictional-pdf-task".into(),
             source_id: "pdf-source".into(),
+            source_sha: "a".repeat(64),
             name: "fictional.pdf".into(),
             result: Some(Ok(output(b"%PDF-fixture".to_vec()))),
         });
@@ -332,6 +622,7 @@ mod tests {
             CONVERSION.lock().unwrap().active = Some(Task {
                 id: id.into(),
                 source_id: format!("source-{id}"),
+                source_sha: "a".repeat(64),
                 name: format!("{id}.pdf"),
                 result: Some(result),
             });
@@ -361,6 +652,7 @@ mod tests {
         CONVERSION.lock().unwrap().active = Some(Task {
             id: "fictional-revision-task".into(),
             source_id: "revision-source".into(),
+            source_sha: "a".repeat(64),
             name: "fictional.pdf".into(),
             result: Some(Ok(ConversionOutput {
                 pdf: b"%PDF-fixture".to_vec(),
@@ -379,6 +671,7 @@ mod tests {
         CONVERSION.lock().unwrap().active = Some(Task {
             id: "lost-start".into(),
             source_id: "lost-start-source".into(),
+            source_sha: "a".repeat(64),
             name: "fictional.pdf".into(),
             result: None,
         });
@@ -481,6 +774,7 @@ mod tests {
         CONVERSION.lock().unwrap().active = Some(Task {
             id: "oversized-fixture".into(),
             source_id: "oversized-source".into(),
+            source_sha: "a".repeat(64),
             name: "fictional.pdf".into(),
             result: Some(Ok(output(vec![0; crate::MAX_DOCUMENT + 1]))),
         });

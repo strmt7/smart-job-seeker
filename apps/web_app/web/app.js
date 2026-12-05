@@ -4956,16 +4956,72 @@ void recoverPendingLetterExport(letterExportRecovery).catch(error => {
 
 function showPacket(job, packet){setWorkspaceView('applications');const panel=document.querySelector('#packet');panel.replaceChildren(element('h3',`${job.title} · ${job.employer}`),element('p',`Draft from profile revision ${packet.profile_revision}. Supported passages: ${packet.supported_spans}.`));if(packet.invalidated_at)panel.append(element('p','This draft is stale because a supporting fact changed.'));for(const issue of packet.unsupported)panel.append(element('p',issue));const text=element('pre',packet.body);panel.append(text);}
 /** @typedef {{id: string, name: string, size: number}} SavedDocument */
-let conversionFollowing=false;
-let conversionAdmission=false;
-function updateConversionControl(){const button=document.querySelector('#resume-conversion');button.hidden=!sessionStorage.getItem('waypoint-conversion');button.disabled=conversionFollowing;}
-async function followConversion(id){
- if(conversionFollowing)return;
- conversionFollowing=true;updateConversionControl();
+let conversionFollowing=false,conversionAdmission=false,conversionRuntime;
+const conversionKey='waypoint-conversion';
+
+/** @param {object|string} value Saved reference or legacy task ID. @returns {object|null} Original conversion identity. */
+function conversionReference(value){
+ if(typeof value==='string')return /^[0-9a-f]{32}$/.test(value)?{task:value}:null;
+ if(typeof value?.task!=='string'||!value.task.trim())return null;
+ const stable=value.task.startsWith('pdf-conversion-');
+ if(stable&&(!/^pdf-conversion-b-[0-9a-f]{32}$/.test(value.task)||typeof value.source!=='string'||!value.source))return null;
+ if(!stable&&!/^[0-9a-f]{32}$/.test(value.task))return null;
+ if(value.sha256!==undefined&&(typeof value.sha256!=='string'||!/^[0-9a-f]{64}$/.test(value.sha256)))return null;
+ return {task:value.task,...(typeof value.source==='string'&&value.source?{source:value.source}:{}),...(value.sha256===undefined?{}:{sha256:value.sha256})};
+}
+/** @returns {object|null} Original receipt with runtime fallback when tab storage is unavailable. */
+function pendingConversion(){
+ if(conversionRuntime!==undefined)return conversionRuntime;
  try{
-  let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/documents/convert-pdf-status',{task_id:id});}while(result.status==='running');
-  sessionStorage.removeItem('waypoint-conversion');
-  if(result.status!=='complete')throw new Error(result.error || 'Conversion failed');
+  const raw=sessionStorage.getItem(conversionKey);if(!raw)return null;
+  try{return conversionReference(JSON.parse(raw))||conversionReference(raw);}catch(_){return conversionReference(raw);}
+ }catch(_){return null;}
+}
+/** @param {object} a Original receipt. @param {object} b Current receipt. @returns {boolean} Exact task/source match. */
+function sameConversion(a,b){return Boolean(a&&b&&a.task===b.task&&a.source===b.source);}
+/** @param {object} receipt Original request. @returns {void} Keeps the small receipt before admission. */
+function rememberConversion(receipt){
+ conversionRuntime=receipt;try{sessionStorage.setItem(conversionKey,JSON.stringify(receipt));}catch(_){}
+}
+/** @param {object} receipt Original request. @returns {void} Retires only the matching pointer. */
+function clearConversion(receipt){
+ if(!sameConversion(receipt,pendingConversion()))return;
+ conversionRuntime=null;
+ try{sessionStorage.removeItem(conversionKey);}catch(_){}
+}
+/** @param {object} receipt Original reference. @returns {object} Scoped status request, or legacy task-only request. */
+function conversionScope(receipt){return {task_id:receipt.task,...(receipt.task.startsWith('pdf-conversion-')?{source_document_id:receipt.source}:{})};}
+/** @param {object} receipt Original reference. @param {object} reply Admission or status. @returns {void} Refuses changed source evidence. */
+function checkConversionScope(receipt,reply){
+ if(!receipt.task.startsWith('pdf-conversion-'))return;
+ if(reply?.task_id!==receipt.task||reply.source_document_id!==receipt.source||!/^[0-9a-f]{64}$/.test(reply.source_sha256||'')
+  ||receipt.sha256!==undefined&&receipt.sha256!==reply.source_sha256)throw new Error('Conversion reply did not match the original source document');
+}
+/** @param {object} receipt Original reference. @param {object} reply Status result. @returns {void} Validates the complete PDF receipt. */
+function validateConversion(receipt,reply){
+ checkConversionScope(receipt,reply);
+ if(!['running','failed','complete'].includes(reply?.status))throw new Error('Conversion status is incomplete');
+ if(reply.status==='complete'&&(typeof reply.id!=='string'||!reply.id||typeof reply.name!=='string'||!reply.name.toLowerCase().endsWith('.pdf')
+  ||receipt.task.startsWith('pdf-conversion-')&&(!/^[0-9a-f]{32}$/.test(reply.id)||reply.id===receipt.source||!/^[0-9a-f]{64}$/.test(reply.pdf_sha256||''))
+  ||!['matches','differs','unavailable','not_checked'].includes(reply.text_check?.status)))throw new Error('Converted PDF receipt is incomplete');
+}
+/** @param {object} receipt Original reference. @param {object} reply Checked response. @returns {void} Learns the admitted source digest. */
+function rememberConversionSource(receipt,reply){
+ if(receipt.task.startsWith('pdf-conversion-')&&receipt.sha256===undefined){
+  receipt.sha256=reply.source_sha256;rememberConversion(receipt);
+ }
+}
+function updateConversionControl(){
+ const button=document.querySelector('#resume-conversion');button.hidden=!pendingConversion();button.disabled=conversionFollowing||conversionAdmission;
+}
+function conversionProgress(text){
+ let report=document.querySelector('#conversion-result');
+ if(!report){report=element('div');report.id='conversion-result';document.querySelector('#resume-conversion').after(report);}
+ const status=element('p',text,'footnote');status.setAttribute('role','status');status.setAttribute('aria-atomic','true');
+ report.replaceChildren(status);
+}
+/** @param {object} result Verified saved PDF and its text check. @returns {Promise<void>} Refreshes the library and offers preview. */
+async function showConvertedPdf(result){
   await refreshDocumentLibrary().catch(error=>notify(`Saved, but the document list could not refresh: ${error.message}`));
   const check=result.text_check?.status,docx=result.text_check?.scope==='docx_extract',source=docx?'extracted DOCX text':'source text';
   const detail=check==='matches'?` Selectable PDF text matches the ${source} after whitespace normalization.`:check==='differs'?` Selectable PDF text differs from the ${source}; inspect it carefully.`:check==='unavailable'?' Selectable text could not be compared; inspect it carefully.':' Selectable text was not compared.';
@@ -4975,72 +5031,89 @@ async function followConversion(id){
   if(!report){report=element('div');report.id='conversion-result';document.querySelector('#resume-conversion').after(report);}
   const preview=element('button','Preview converted PDF');preview.type='button';preview.addEventListener('click',()=>previewPdf({id:result.id,name:result.name}));
   report.replaceChildren(element('p',summary,'review-label'),preview);notify('PDF conversion completed.');
+}
+/** Collects only an admitted conversion, including durable results after restart.
+ * @param {object} receipt Original task and source.
+ * @returns {Promise<void>} Shows a verified PDF or returns control with the pointer intact.
+ */
+async function followConversion(receipt){
+ if(conversionFollowing||!sameConversion(receipt,pendingConversion()))return;
+ conversionFollowing=true;updateConversionControl();
+ const owns=()=>sameConversion(receipt,pendingConversion());
+ try{
+  conversionProgress('Converting the original document locally…');
+  const deadline=performance.now()+240000;
+  for(let reads=0;reads<240&&performance.now()<deadline;reads++){
+   if(!owns())return;
+   await new Promise(resolve=>setTimeout(resolve,1000));
+   if(!owns())return;
+   const result=await api('/api/documents/convert-pdf-status',conversionScope(receipt));
+   if(!owns())return;
+   validateConversion(receipt,result);rememberConversionSource(receipt,result);
+   if(result.status==='running')continue;
+   clearConversion(receipt);
+   if(result.status!=='complete')throw new Error(result.error||'Conversion failed');
+   await showConvertedPdf(result);return;
+  }
+  if(owns())conversionProgress('Conversion is still running. Use Resume pending PDF conversion to retrieve the original result.');
  }finally{conversionFollowing=false;updateConversionControl();}
 }
-function conversionError(error){if(error.message==='Conversion not found')sessionStorage.removeItem('waypoint-conversion');updateConversionControl();notify(`${error.message}${sessionStorage.getItem('waypoint-conversion')?' · Resume the pending conversion to retry.':''}`);}
-
-/**
- * Starts a saved document conversion and collects the admitted PDF.
- * @param {SavedDocument} doc The selected original file.
- * @param {HTMLButtonElement} button The control to disable while collecting.
- * @returns {Promise<void>} A lost acknowledgement is followed only for the selected source ID.
- */
-async function startDocumentConversion(doc, button) {
-  if (sessionStorage.getItem('waypoint-conversion')) {
-    notify('Resume the pending PDF conversion first.');
-    return;
-  }
-  if (conversionAdmission || conversionFollowing) {
-    notify('Checking the current PDF conversion. Try again in a moment.');
-    return;
-  }
-  conversionAdmission = true;
-  button.disabled = true;
-  notify(/\.md$/i.test(doc.name) ? 'Converting Markdown as plain text; this can take up to 60 seconds' : 'Converting locally; this can take up to 60 seconds');
-  try {
-    let started;
-    try {
-      started = await api('/api/documents/convert-pdf-start', {id: doc.id});
-      if (typeof started?.task_id !== 'string' || !/^[0-9a-f]{32}$/.test(started.task_id)) {
-        throw new Error('Conversion start returned no task.');
-      }
-    } catch (error) {
-      if (error.httpStatus) throw error;
-      const pending = await api('/api/documents/convert-pdf-pending', {}).catch(() => null);
-      if (pending?.active !== true || pending.source_document_id !== doc.id
-          || typeof pending.task_id !== 'string' || !/^[0-9a-f]{32}$/.test(pending.task_id)) throw error;
-      started = pending;
-    }
-    sessionStorage.setItem('waypoint-conversion', started.task_id);
-    updateConversionControl();
-    await followConversion(started.task_id);
-  } catch (error) {
-    conversionError(error);
-  } finally {
-    button.disabled = false;
-    conversionAdmission = false;
-  }
+/** @param {Error} error Failed request. @param {object} [receipt] Original task. @returns {void} Retains recoverable work and explains the retry. */
+function conversionError(error,receipt){
+ if(receipt&&error.httpStatus===400&&error.message==='Conversion not found')clearConversion(receipt);
+ updateConversionControl();
+ const pending=pendingConversion();
+ const message=`${error.message}${pending?' · Resume the pending conversion to retry.':' · Check Documents for any previously saved PDF before starting again.'}`;
+ conversionProgress(message);notify(message);
 }
 
-/**
- * Checks the app and current tab for an unfinished conversion after startup.
- * @returns {Promise<void>} Collects the known task once and releases the admission guard.
+/** Starts conversion of the selected saved document with a preallocated receipt.
+ * @param {SavedDocument} doc Original document.
+ * @param {HTMLButtonElement} button Control to disable while collecting.
+ * @returns {Promise<void>} Checks only the original result after uncertain admission.
  */
-async function recoverPendingConversion() {
-  if (conversionAdmission || conversionFollowing) return;
-  conversionAdmission = true;
-  try {
-    const active = await api('/api/documents/convert-pdf-pending', {});
-    if (active.active && typeof active.task_id === 'string') sessionStorage.setItem('waypoint-conversion', active.task_id);
-    updateConversionControl();
-    const pending = sessionStorage.getItem('waypoint-conversion');
-    if (pending) await followConversion(pending);
-  } finally {
-    conversionAdmission = false;
-  }
+async function startDocumentConversion(doc,button){
+ if(pendingConversion()){notify('Resume the pending PDF conversion first.');return;}
+ if(conversionAdmission||conversionFollowing){notify('Checking the current PDF conversion. Try again in a moment.');return;}
+ conversionAdmission=true;button.disabled=true;
+ let receipt,admissionError;
+ try{
+  const requestId=newDraftRequestId();
+  receipt={task:'pdf-conversion-'+requestId,source:doc.id};rememberConversion(receipt);updateConversionControl();
+  notify(/\.md$/i.test(doc.name)?'Converting Markdown as plain text; this can take up to 60 seconds':'Converting locally; this can take up to 60 seconds');
+  try{
+   const started=await api('/api/documents/convert-pdf-start',{id:doc.id,request_id:requestId});
+   if(!sameConversion(receipt,pendingConversion()))return;
+   checkConversionScope(receipt,started);rememberConversionSource(receipt,started);
+  }catch(error){admissionError=error;}
+  await followConversion(receipt);
+ }catch(error){
+  if(receipt&&error.httpStatus===400&&error.message==='Conversion not found'){
+   clearConversion(receipt);conversionError(admissionError||error);
+  }else conversionError(error,receipt);
+ }finally{button.disabled=false;conversionAdmission=false;updateConversionControl();}
 }
 
-document.querySelector('#resume-conversion').addEventListener('click',()=>{const pending=sessionStorage.getItem('waypoint-conversion');if(pending)followConversion(pending).catch(conversionError);});
+/** Discovers pending work only if this tab has no original receipt.
+ * @returns {Promise<void>} Presents an explicit resume control without starting or saving another PDF.
+ */
+async function recoverPendingConversion(){
+ if(conversionAdmission||conversionFollowing)return;
+ conversionAdmission=true;
+ try{
+  if(pendingConversion()){updateConversionControl();return;}
+  const active=await api('/api/documents/convert-pdf-pending',{});
+  if(active?.active===true){
+   const receipt=conversionReference({task:active.task_id,source:active.source_document_id,sha256:active.source_sha256});
+   if(!receipt||receipt.task.startsWith('pdf-conversion-')&&!receipt.sha256)throw new Error('Pending conversion receipt is incomplete');
+   if(!pendingConversion())rememberConversion(receipt);
+  }else if(active?.active!==false)throw new Error('Pending conversion status is incomplete');
+ }finally{conversionAdmission=false;updateConversionControl();}
+}
+
+document.querySelector('#resume-conversion').addEventListener('click',()=>{
+ const receipt=pendingConversion();if(receipt)followConversion(receipt).catch(error=>conversionError(error,receipt));
+});
 /**
  * Collect a local document result, allowing two consecutive transport retries.
  * @param {() => Promise<{status: string}>} readStatus Reads the same admitted task.

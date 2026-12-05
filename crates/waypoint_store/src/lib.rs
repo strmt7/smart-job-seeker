@@ -592,11 +592,13 @@ const MIGRATIONS: &[&str] = &[
     include_str!("archive_rebuild.sql"),
     include_str!("reviewed_export_receipts.sql"),
     include_str!("template_edit_receipts.sql"),
+    include_str!("conversion_receipts.sql"),
 ];
 
 pub mod archive_history;
 pub mod archive_rebuild;
 mod board_discovery;
+pub mod conversion_receipts;
 pub mod document_roles;
 pub mod documents;
 pub mod duplicates;
@@ -1059,6 +1061,7 @@ impl Store {
 
         migrated += self.seal_reviewed_export_receipts()?;
         migrated += self.seal_template_edit_receipts()?;
+        migrated += self.seal_conversion_receipts()?;
 
         let profile: Option<Vec<u8>> = {
             use rusqlite::OptionalExtension;

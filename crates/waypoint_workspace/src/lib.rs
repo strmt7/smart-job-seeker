@@ -885,6 +885,30 @@ impl Workspace {
         Ok(self.store.reviewed_export_receipt(task_id)?)
     }
 
+    /// Stores the conversion result for `task_id`, `source_document_id` and
+    /// `pdf_id` in the transaction that publishes the converted PDF.
+    pub fn add_conversion_receipt(
+        &self,
+        task_id: &str,
+        source_document_id: &str,
+        pdf_id: &str,
+        outcome: &[u8],
+    ) -> Result<(), WorkspaceError> {
+        Ok(self
+            .store
+            .add_conversion_receipt(task_id, source_document_id, pdf_id, outcome)?)
+    }
+
+    /// Reads the exact source and published PDF receipt for `task_id`.
+    /// Returns None if no saved PDF remains for the task.
+    pub fn conversion_receipt(
+        &self,
+        task_id: &str,
+    ) -> Result<Option<waypoint_store::conversion_receipts::ConversionReceipt>, WorkspaceError>
+    {
+        Ok(self.store.conversion_receipt(task_id)?)
+    }
+
     /// Stores the template edit receipt in the same transaction as the file at `pdf_id`.
     pub fn add_template_edit_receipt(
         &self,

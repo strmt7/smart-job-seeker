@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync('apps/web_app/web/app.js','utf8');
-const code=source.slice(source.indexOf('async function followConversion('),source.indexOf('function conversionError('));
+const code=source.slice(source.indexOf('async function showConvertedPdf('),source.indexOf('/** Collects only an admitted conversion'));
 const coverage=source.match(/^function pdfExtractionCoverageNotice\(coverage\) \{[\s\S]*?^\}/m)?.[0];
 async function run(status,scope,accepted_revision_view=false,pdf_coverage=null,reason_code=null){
  let report,previewed=false;
@@ -9,7 +9,7 @@ async function run(status,scope,accepted_revision_view=false,pdf_coverage=null,r
   api:async()=>({status:'complete',id:'fictional',name:'cv.pdf',text_check:{status,scope,accepted_revision_view,pdf_coverage,reason_code}}),
   document:{querySelector:selector=>selector==='#resume-conversion'?resume:report},
   element:(_tag,text)=>({text,addEventListener(_event,fn){this.click=fn;},replaceChildren(...children){this.children=children;}})};
- await vm.runInNewContext(`${coverage}\n${code}; followConversion`,context)('task');
+ await vm.runInNewContext(`${coverage}\n${code}; showConvertedPdf`,context)(await context.api());
  report.children[1].click();
  assert.ok(previewed);
  return report.children[0].text;
