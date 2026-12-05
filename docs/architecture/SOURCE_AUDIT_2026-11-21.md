@@ -3669,3 +3669,54 @@ passed, including retention of a selected document and a group of PDFs.
 The separate Linux workspace passed 1,580 Rust tests, and the compiled
 app passed all 358 layout and zoom checks with clean exit.
 [Local attachment reader](../../crates/waypoint_browser/src/file_readback.rs) · [Browser readback fixture](../../crates/waypoint_browser/tests/cdp_live.rs)
+
+## December 5 function contract inventory
+
+The syntax-tree inventory at `2b0c2711` counted visible Rust function items
+(`pub` and restricted `pub(...)`) in 309 files under the web app and
+crates. It excludes test paths and simple `cfg(test)` modules. It counts
+attached documentation comments/attributes, not their meaning. A direct
+`Result<...>` return is a structural heuristic; aliases, nested return
+shapes and trait declarations without bodies are not covered by that count.
+The inventory includes alternate platform implementations. It is not proof
+that every parameter, return, invariant or error is correctly documented.
+
+| Scope | Function items | With documentation | Remaining |
+| --- | ---: | ---: | ---: |
+| All visible | 1,910 | 871 | 1,039 |
+| `pub` | 1,214 | 594 | 620 |
+| Restricted visibility | 696 | 277 | 419 |
+| Direct `Result` return | 1,365 | 670 | 695 |
+| HTTP route owners (subset) | 32 | 32 | 0 |
+
+230 direct `Result` items have an attached `# Errors` heading; all 31 of
+the HTTP-owner items with direct `Result` returns do. The private
+inventory SHA-256 is `1cc07b61d0e39e4a52ea27e2089a5831c1515795901fd598e1c8cace4b7becfb`.
+Do not use a percentage target as a reason to generate boilerplate or
+assert behavior without reading the function and its callers.
+
+Prioritize subsequent contract reviews by boundary and observable risk:
+
+1. Workspace state and persistence: 155 visible undocumented items, 89 in
+   the workspace root module and 13 in the facts/packet owner. Document
+   empty vs missing results, revisions, units, atomicity, side effects,
+   and the distinction between current evidence and historical artifacts.
+2. Store transaction and projection owners: 102 visible undocumented
+   items. Start with the callers of job/work and reviewed-history reads;
+   retain exact data and error semantics.
+3. Web app workflow/task owners: 549 visible undocumented items excluding
+   dedicated HTTP owners. Prioritize attempt records (42), visual review
+   (26), form task (22), model preferences (16) and document boundaries.
+   Keep the explicit fictional fixture or normal entry point for each.
+4. Browser driver contracts: 133 visible undocumented items. Document
+   inputs, ownership and observation/result guarantees, not new action
+   capabilities. Continue only with local fictional fixtures in CPU work.
+5. Smaller and earlier libraries: annotate the current domain and
+   materials APIs first; the earlier scoring library and lifecycle
+   proposals are not connected to the web app's declared dependencies.
+   Document their actual behavior and do not create a second ranking
+   authority or expose unconnected execution paths.
+
+Use the language-specific [function contract conventions](../agent-tools.md#function-contracts-and-documentation-ownership).
+The structural map and these counts supplement, rather than replace, the
+file-level semantic review and tested workflow evidence.

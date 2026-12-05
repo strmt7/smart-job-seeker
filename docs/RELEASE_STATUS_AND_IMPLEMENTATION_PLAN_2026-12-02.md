@@ -52,6 +52,13 @@ reviews cover 45 whole files at an earlier revision and eight archive,
 installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
+A structural Rust documentation inventory on `2b0c2711` found 1,910
+visible non-test function items (871 with documentation). All 32 visible
+HTTP-owner functions had documentation; each of the 31 direct `Result`
+returns had an errors section. This measures presence, not semantic
+completeness, and does not cover every private helper or trait method.
+[Function contract inventory and prioritized review](architecture/SOURCE_AUDIT_2026-11-21.md#december-5-function-contract-inventory)
+
 The active plan's verification history is keyed and archived on demand.
 [Historical CPU verification records](g6/CPU_VERIFICATION_ARCHIVE_2026-12-05.json) ·
 [Plan context qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-historical-verification-out-of-the-active-context)
