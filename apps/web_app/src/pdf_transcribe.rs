@@ -18,16 +18,38 @@ fn contains_uncertain_marker(text: &str) -> bool {
         })
 }
 
+pub(crate) const ADMISSION_PREFIX: &str = "pdf-transcribe-";
+
+/// Exact saved-document page and region chosen by the user.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Scope {
+    pub(crate) document: String,
+    pub(crate) page: usize,
+    pub(crate) region: String,
+}
+
 struct Task {
     id: String,
-    document: String,
-    page: usize,
-    region: String,
+    scope: Scope,
     result: Option<Result<Value, String>>,
     completed: Option<std::time::Instant>,
 }
-static TASK: Mutex<Option<Task>> = Mutex::new(None);
-static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
+
+struct Retained {
+    id: String,
+    scope: Scope,
+    value: Value,
+}
+
+struct State {
+    active: Option<Task>,
+    completed: Option<Retained>,
+}
+
+static STATE: Mutex<State> = Mutex::new(State {
+    active: None,
+    completed: None,
+});
 
 pub(crate) fn transcribe<F, G>(
     bytes: &[u8],
@@ -162,99 +184,249 @@ fn run_native(
     Err("Native PDF transcription is available on Windows".into())
 }
 
+/// Retires an uncollected completion after the existing ten-minute limit.
+fn expire_active(state: &mut State) {
+    if state
+        .active
+        .as_ref()
+        .and_then(|task| task.completed)
+        .is_some_and(|at| at.elapsed() > std::time::Duration::from_secs(600))
+    {
+        state.active = None;
+    }
+}
+
+/// Verifies the original page scope before reading or collecting a result.
+fn check_scope(actual: &Scope, expected: Option<&Scope>) -> Result<(), String> {
+    if expected.is_some_and(|expected| expected != actual) {
+        return Err("PDF transcription belongs to a different document, page or region".into());
+    }
+    Ok(())
+}
+
+/// Adds the exact original page scope to stable responses.
+fn receipt(id: &str, scope: &Scope, mut result: Value) -> Value {
+    if id.starts_with(ADMISSION_PREFIX) {
+        result["task_id"] = json!(id);
+        result["document_id"] = json!(scope.document);
+        result["page"] = json!(scope.page);
+        result["region"] = json!(scope.region);
+    }
+    result
+}
+
+/// Replays an original active or retained page before loading PDF bytes.
+/// # Errors
+/// Refuses the same task ID with a different page, region or document.
+pub fn replay_admission(id: &str, scope: &Scope) -> Result<Option<Value>, String> {
+    let mut state = STATE.lock().map_err(|_| "PDF transcription unavailable")?;
+    expire_active(&mut state);
+    if let Some(task) = state.active.as_ref().filter(|task| task.id == id) {
+        check_scope(&task.scope, Some(scope))?;
+        return Ok(Some(receipt(id, scope, json!({"task_id":id}))));
+    }
+    if let Some(task) = state.completed.as_ref().filter(|task| task.id == id) {
+        check_scope(&task.scope, Some(scope))?;
+        return Ok(Some(receipt(id, scope, json!({"task_id":id}))));
+    }
+    Ok(None)
+}
+
+/// Starts transcription of the exact stored PDF page and normalized region.
+/// # Errors
+/// Refuses invalid PDF or page bounds, occupied workers or unavailable state.
 pub fn start(
     id: String,
-    document: String,
+    scope: Scope,
     model: ModelSelection,
     bytes: Vec<u8>,
-    page: usize,
-    region: String,
-) -> Result<(), String> {
+) -> Result<Value, String> {
     if !matches!(
-        region.as_str(),
+        scope.region.as_str(),
         "full" | "top" | "bottom" | "left" | "right"
-    ) || page >= crate::pdf_extract::PDF_MAX_PAGES
+    ) || scope.page >= crate::pdf_extract::PDF_MAX_PAGES
         || bytes.len() > 10 * 1024 * 1024
         || !bytes.starts_with(b"%PDF-")
     {
         return Err("Invalid PDF or page".into());
     }
-    let mut task = TASK.lock().map_err(|_| "PDF transcription unavailable")?;
-    if task.as_ref().is_some_and(|task| {
-        task.completed
-            .is_some_and(|at| at.elapsed() > std::time::Duration::from_secs(600))
-    }) {
-        *task = None;
-    }
-    if task.is_some() {
+    let mut state = STATE.lock().map_err(|_| "PDF transcription unavailable")?;
+    expire_active(&mut state);
+    if state.active.is_some() {
         return Err("A PDF transcription is running or awaiting its result".into());
     }
     let lease = crate::doc_suggest::lease()?;
-    *task = Some(Task {
+    let started = receipt(&id, &scope, json!({"task_id":id}));
+    let page = scope.page;
+    let region = scope.region.clone();
+    state.active = Some(Task {
         id: id.clone(),
-        document,
-        page,
-        region: region.clone(),
+        scope,
         result: None,
         completed: None,
     });
-    drop(task);
+    drop(state);
     std::thread::spawn(move || {
         let _lease = lease;
         let result = std::panic::catch_unwind(|| run_native(model.0, &bytes, page, &region))
             .unwrap_or_else(|_| Err("PDF transcription stopped unexpectedly".into()));
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(task) = task.as_mut().filter(|task| task.id == id) {
+        if let Ok(mut state) = STATE.lock() {
+            if let Some(task) = state.active.as_mut().filter(|task| task.id == id) {
                 task.result = Some(result);
                 task.completed = Some(std::time::Instant::now());
             }
         }
     });
-    Ok(())
+    Ok(started)
 }
 
+/// Returns the active exact page reference without consuming its result.
+/// # Errors
+/// Returns an error if the task state is unavailable.
 pub fn pending() -> Result<Value, String> {
-    let mut task = TASK.lock().map_err(|_| "PDF transcription unavailable")?;
-    if task.as_ref().is_some_and(|task| {
-        task.completed
-            .is_some_and(|at| at.elapsed() > std::time::Duration::from_secs(600))
-    }) {
-        *task = None;
-    }
-    Ok(task.as_ref().map_or_else(
+    let mut state = STATE.lock().map_err(|_| "PDF transcription unavailable")?;
+    expire_active(&mut state);
+    Ok(state.active.as_ref().map_or_else(
         || json!({"active":false}),
-        |task| json!({"active":true,"task_id":task.id,"document":task.document,"page":task.page,"region":task.region}),
+        |task| receipt(&task.id,&task.scope,json!({"active":true,"task_id":task.id,"document":task.scope.document,"page":task.scope.page,"region":task.scope.region})),
     ))
 }
 
-pub fn poll(id: &str) -> Result<Value, String> {
-    let mut task = TASK.lock().map_err(|_| "PDF transcription unavailable")?;
-    let Some(current) = task.as_mut().filter(|task| task.id == id) else {
-        return COMPLETED
-            .lock()
-            .map_err(|_| "PDF transcription unavailable")?
+/// Returns exact active progress or the retained result after scope validation.
+/// # Errors
+/// Refuses an unavailable or differently scoped page before consuming it.
+pub fn poll(id: &str, scope: Option<&Scope>) -> Result<Value, String> {
+    let mut state = STATE.lock().map_err(|_| "PDF transcription unavailable")?;
+    expire_active(&mut state);
+    let Some(current) = state.active.as_mut().filter(|task| task.id == id) else {
+        let task = state
+            .completed
             .as_ref()
-            .filter(|(key, _)| key == id)
-            .map(|(_, value)| value.clone())
-            .ok_or_else(|| "PDF transcription not found".into());
+            .filter(|task| task.id == id)
+            .ok_or("PDF transcription not found")?;
+        check_scope(&task.scope, scope)?;
+        return Ok(task.value.clone());
     };
+    check_scope(&current.scope, scope)?;
     let Some(result) = current.result.take() else {
-        return Ok(json!({"status":"running"}));
+        return Ok(receipt(id, &current.scope, json!({"status":"running"})));
     };
     let value = match result {
+        Ok(result)
+            if id.starts_with(ADMISSION_PREFIX)
+                && (result["page"].as_u64() != Some(current.scope.page as u64)
+                    || result["region"].as_str() != Some(current.scope.region.as_str())) =>
+        {
+            json!({"status":"failed","error":"PDF transcription result does not match its original page or region"})
+        }
         Ok(result) => json!({"status":"complete","result":result}),
         Err(error) => json!({"status":"failed","error":error}),
     };
-    *COMPLETED
-        .lock()
-        .map_err(|_| "PDF transcription unavailable")? = Some((id.to_owned(), value.clone()));
-    *task = None;
+    let value = receipt(id, &current.scope, value);
+    let scope = current.scope.clone();
+    state.active = None;
+    state.completed = Some(Retained {
+        id: id.to_owned(),
+        scope,
+        value: value.clone(),
+    });
     Ok(value)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_pdf_page_replay_checks_scope_before_consuming_prepared_result() {
+        let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
+        let nonce = "b-0123456789abcdef0123456789abcdef";
+        let id = format!("{ADMISSION_PREFIX}{nonce}");
+        let scope = Scope {
+            document: "fictional-pdf".into(),
+            page: 1,
+            region: "left".into(),
+        };
+        STATE.lock().unwrap().active = Some(Task {
+            id: id.clone(),
+            scope: scope.clone(),
+            result: None,
+            completed: None,
+        });
+        let call = |ws: &mut waypoint_workspace::Workspace, route: &str, body: &Value| {
+            crate::history_answer_source_browser_tests::call_path(ws, &mut None, body, route)
+        };
+        let start =
+            json!({"id":scope.document,"page":scope.page,"region":scope.region,"request_id":nonce});
+        let status = json!({"task_id":id,"document_id":scope.document,"page":scope.page,"region":scope.region});
+        let (outcome, admitted) = call(&mut ws, "/api/documents/transcribe-start", &start);
+        outcome.unwrap();
+        assert_eq!(admitted, status);
+        assert_eq!(pending().unwrap()["document_id"], scope.document);
+        for (key, value) in [
+            ("document_id", json!("other-pdf")),
+            ("page", json!(0)),
+            ("region", json!("right")),
+        ] {
+            let mut wrong = status.clone();
+            wrong[key] = value.clone();
+            assert!(call(&mut ws, "/api/documents/transcribe-status", &wrong)
+                .0
+                .unwrap_err()
+                .contains("different document, page or region"));
+            let mut wrong_start = start.clone();
+            wrong_start[if key == "document_id" { "id" } else { key }] = value;
+            assert!(
+                call(&mut ws, "/api/documents/transcribe-start", &wrong_start)
+                    .0
+                    .unwrap_err()
+                    .contains("different document, page or region")
+            );
+        }
+        let (_, running) = call(&mut ws, "/api/documents/transcribe-status", &status);
+        assert_eq!(running["status"], "running");
+        assert_eq!(running["page"], 1);
+        assert_eq!(running["region"], "left");
+        let prepared = json!({"page":1,"pages":2,"region":"left","text":"Fictional transcription","image":"ZmljdGlvbmFs","uncertain":true,"document_sha256":"a".repeat(64)});
+        {
+            let mut state = STATE.lock().unwrap();
+            let task = state.active.as_mut().unwrap();
+            task.result = Some(Ok(prepared.clone()));
+            task.completed = Some(std::time::Instant::now());
+        }
+        let mut wrong = status.clone();
+        wrong["region"] = json!("right");
+        assert!(call(&mut ws, "/api/documents/transcribe-status", &wrong)
+            .0
+            .is_err());
+        assert!(STATE.lock().unwrap().active.is_some());
+        let (_, complete) = call(&mut ws, "/api/documents/transcribe-status", &status);
+        assert_eq!(complete["status"], "complete");
+        assert_eq!(complete["result"], prepared);
+        assert_eq!(
+            call(&mut ws, "/api/documents/transcribe-start", &start).1,
+            admitted
+        );
+        assert_eq!(
+            call(&mut ws, "/api/documents/transcribe-status", &status).1,
+            complete
+        );
+        assert!(call(&mut ws, "/api/documents/transcribe-status", &wrong)
+            .0
+            .is_err());
+        let bad_id = format!("{ADMISSION_PREFIX}b-{}", "f".repeat(32));
+        STATE.lock().unwrap().active = Some(Task {
+            id: bad_id.clone(),
+            scope: scope.clone(),
+            result: Some(Ok(json!({"page":0,"region":"right"}))),
+            completed: Some(std::time::Instant::now()),
+        });
+        let failed = poll(&bad_id, Some(&scope)).unwrap();
+        assert_eq!(failed["status"], "failed");
+        assert!(failed.get("result").is_none());
+        assert_eq!(failed["page"], 1);
+        assert_eq!(failed["region"], "left");
+    }
 
     #[cfg(windows)]
     #[test]

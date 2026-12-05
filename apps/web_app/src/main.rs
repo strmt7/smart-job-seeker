@@ -541,6 +541,36 @@ fn document_review_scope<'a>(body: &'a Value, id: &str) -> Result<Option<&'a str
     }
 }
 
+/// Decodes the exact original PDF page and region for a stable request.
+/// # Errors
+/// Refuses missing or invalid document, page or region scope.
+fn pdf_transcription_scope(
+    body: &Value,
+    id: &str,
+) -> Result<Option<pdf_transcribe::Scope>, String> {
+    if !id.starts_with(pdf_transcribe::ADMISSION_PREFIX)
+        && !["document_id", "page", "region"]
+            .iter()
+            .any(|key| body.get(*key).is_some())
+    {
+        return Ok(None);
+    }
+    let document = body["document_id"]
+        .as_str()
+        .filter(|value| !value.is_empty())
+        .ok_or("PDF transcription status requires its original document")?;
+    let page = body["page"]
+        .as_u64()
+        .filter(|page| *page < pdf_extract::PDF_MAX_PAGES as u64)
+        .ok_or("invalid page number")? as usize;
+    let region = pdf_transcribe::requested_region(Some(&body["region"]))?;
+    Ok(Some(pdf_transcribe::Scope {
+        document: document.to_owned(),
+        page,
+        region: region.to_owned(),
+    }))
+}
+
 /// Validates a choice review and field selector from a scoped request.
 ///
 /// # Errors
@@ -3085,6 +3115,22 @@ fn serve_request(
                 .filter(|page| *page < pdf_extract::PDF_MAX_PAGES as u64)
                 .ok_or("invalid page number")? as usize;
             let region = pdf_transcribe::requested_region(body.get("region"))?;
+            let scope = pdf_transcribe::Scope {
+                document: id.to_owned(),
+                page,
+                region: region.to_owned(),
+            };
+            let task_id = form_admission_id(
+                &body,
+                pdf_transcribe::ADMISSION_PREFIX,
+                "Invalid PDF transcription request ID",
+            )?;
+            if body.get("request_id").is_some() {
+                if let Some(result) = pdf_transcribe::replay_admission(&task_id, &scope)? {
+                    json_reply(stream, "200 OK", result);
+                    return Ok(());
+                }
+            }
             let (_, bytes, ()) =
                 document_read_routes::read_source(ws, id, "Document not found", |name| {
                     if name.to_ascii_lowercase().ends_with(".pdf") {
@@ -3094,23 +3140,16 @@ fn serve_request(
                     }
                 })?;
             let model = model_preferences::ModelSelection::configured(ws)?;
-            let task_id = random_id()?;
-            pdf_transcribe::start(
-                task_id.clone(),
-                id.to_owned(),
-                model,
-                bytes,
-                page,
-                region.to_owned(),
-            )?;
-            json_reply(stream, "200 OK", json!({"task_id":task_id}));
+            let result = pdf_transcribe::start(task_id, scope, model, bytes)?;
+            json_reply(stream, "200 OK", result);
         }
         "/api/documents/transcribe-pending" => {
             json_reply(stream, "200 OK", pdf_transcribe::pending()?);
         }
         "/api/documents/transcribe-status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", pdf_transcribe::poll(id)?);
+            let scope = pdf_transcription_scope(&body, id)?;
+            json_reply(stream, "200 OK", pdf_transcribe::poll(id, scope.as_ref())?);
         }
         "/api/documents/visual-review-start" => {
             let id = body["id"].as_str().ok_or("missing document id")?;

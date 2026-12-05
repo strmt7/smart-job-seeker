@@ -5176,27 +5176,131 @@ async function previewPdf(doc, page = 0) {
     pdfPreviewBusy = false;
   }
 }
+/**
+ * Transcribes or reconnects to the exact saved PDF page and selected area.
+ * @param {object} doc Saved PDF metadata.
+ * @param {number} page Zero-based original page.
+ * @param {HTMLElement} panel Current preview panel.
+ * @param {number} generation Original preview generation.
+ * @param {HTMLButtonElement} button Explicit transcription control.
+ * @param {string} region Exact normalized area.
+ * @returns {Promise<void>} Displays verified receipt-bound advisory text and image.
+ */
 async function transcribePdfPage(doc,page,panel,generation,button,region='full'){
- button.disabled=true;let pending=null;
+ if(button.disabled)return;
+ button.disabled=true;
+ const visible=()=>generation===documentReviewGeneration&&panel.isConnected!==false;
+ let pending=null,progress=null;
  try{
-  try{pending=JSON.parse(sessionStorage.getItem('waypoint-pdf-transcribe')||'null');}catch(_){pending=null;}
-  if(!pending){const active=await api('/api/documents/transcribe-pending',{});if(active.active)pending={task:active.task_id,doc:active.document,page:active.page,region:active.region || 'full'};}
-  if(pending && (pending.doc!==doc.id || pending.page!==page || (pending.region || 'full')!==region))throw new Error('Another page transcription is pending; open its original document, page and area to resume');
-  if(!pending){const started=await api('/api/documents/transcribe-start',{id:doc.id,page,region});pending={task:started.task_id,doc:doc.id,page,region};}
-  sessionStorage.setItem('waypoint-pdf-transcribe',JSON.stringify(pending));
-  notify('Transcribing this page locally; check every word against the image');let response;
-  do{await new Promise(resolve=>setTimeout(resolve,1500));response=await api('/api/documents/transcribe-status',{task_id:pending.task});}while(response.status==='running');
-  if(generation!==documentReviewGeneration)return;
-  sessionStorage.removeItem('waypoint-pdf-transcribe');
-  if(response.status!=='complete')throw new Error(response.error || 'Page transcription failed');
-  const result=response.result, section=element('section','','answer-draft pdf-transcription');
-  section.append(element('h4',`AI transcription · page ${result.page+1} of ${result.pages} · ${result.region==='top'?'top half':result.region==='bottom'?'bottom half':result.region==='left'?'left half':result.region==='right'?'right half':'full page'}`),element('p',`This is unverified model output and may invent, omit or misread content. Compare every word with this exact page image before using it.${result.uncertain?' The transcription has uncertainty.':''}`,'review-label'));
-  const image=document.createElement('img');image.alt=`Page ${result.page+1} ${result.region==='top'?'top half':result.region==='bottom'?'bottom half':result.region==='left'?'left half':result.region==='right'?'right half':'full page'} used for transcription`;image.src=`data:image/png;base64,${result.image}`;
-  const text=document.createElement('textarea');text.value=result.text;text.readOnly=true;text.rows=10;text.setAttribute('aria-label','Unverified AI page transcription');
-  const use=element('button','Use selected text as a qualification');use.type='button';use.addEventListener('click',()=>{const selected=text.value.slice(text.selectionStart,text.selectionEnd).trim();if(!selected){notify('Select and verify text against the image first');return;}if(new TextEncoder().encode(selected).length>4000){notify('Selection exceeds the qualification limit');return;}document.querySelector('#fact-form input').value=selected;setWorkspaceView('profile');document.querySelector('#fact-form input').focus();notify('Check the qualification and add it explicitly');});
-  section.append(image,text,use);panel.append(section);
- }catch(error){if(/PDF transcription not found/i.test(error.message))sessionStorage.removeItem('waypoint-pdf-transcribe');if(generation===documentReviewGeneration)notify(`${error.message}. Review the page manually.`);}finally{button.disabled=false;}
+  if(!Number.isSafeInteger(page)||page<0||page>=pdfTranscriptionPageLimit||!pdfTranscriptionRegions.includes(region))throw new Error('Invalid PDF page or area');
+  panel.querySelector?.('.pdf-transcription-status')?.remove();
+  progress=element('p','Checking the original page transcription…','pdf-transcription-status');
+  progress.setAttribute('role','status');progress.setAttribute('aria-atomic','true');panel.append(progress);
+  pending=currentPdfTranscription();
+  if(!pending){
+   const active=await api('/api/documents/transcribe-pending',{});
+   if(!visible())return;
+   if(typeof active?.active!=='boolean')throw new Error('The pending page transcription is incomplete');
+   if(active.active){
+    pending=pdfTranscriptionReference({task:active.task_id,doc:active.document,page:active.page,region:active.region});
+    if(!pending||pending.task.startsWith('pdf-transcribe-')&&active.document_id!==pending.doc)throw new Error('The pending page transcription is incomplete');
+   }
+  }
+  if(pending&&(pending.doc!==doc.id||pending.page!==page||pending.region!==region))throw new Error('Another page transcription is pending; open its original document, page and area to resume');
+  if(!pending){
+   const requestId=newDraftRequestId();pending={task:'pdf-transcribe-'+requestId,doc:doc.id,page,region};
+   rememberPdfTranscription(pending);
+   try{await api('/api/documents/transcribe-start',{id:doc.id,page,region,request_id:requestId});}
+   catch(error){
+    if(error.httpStatus>=400&&error.httpStatus<500&&error.httpStatus!==408){clearPdfTranscription(pending);throw error;}
+   }
+  }else if(!currentPdfTranscription())rememberPdfTranscription(pending);
+  const owns=()=>visible()&&samePdfTranscription(pending,currentPdfTranscription());
+  progress.textContent='Transcribing this page locally; check every word against the image.';
+  const deadline=performance.now()+240000;
+  let response;
+  for(let count=0;count<240;count++){
+   const remaining=deadline-performance.now();if(remaining<=0)break;
+   if(!owns())return;
+   await new Promise(resolve=>setTimeout(resolve,Math.min(1500,remaining)));
+   if(!owns())return;
+   if(performance.now()>=deadline)break;
+   const body={task_id:pending.task,...(pending.task.startsWith('pdf-transcribe-')?{document_id:pending.doc,page:pending.page,region:pending.region}:{})};
+   try{response=await api('/api/documents/transcribe-status',body);}
+   catch(error){if(owns()&&error.httpStatus===400&&error.message==='PDF transcription not found')clearPdfTranscription(pending);throw error;}
+   if(!owns())return;
+   validatePdfTranscription(pending,response);
+   if(response.status!=='running')break;
+  }
+  if(!owns())return;
+  if(!response||response.status==='running')throw new Error('Page transcription is still running; retry the original document, page and area');
+  clearPdfTranscription(pending);
+  if(response.status!=='complete')throw new Error(response.error||'Page transcription failed');
+  progress.remove?.();
+  renderPageTranscription(panel,response.result,visible);
+ }catch(error){if(visible()){if(progress)progress.textContent=`${error.message}. Review the page manually.`;else notify(error.message);}}
+ finally{button.disabled=false;}
 }
+
+const pdfTranscriptionKey='waypoint-pdf-transcribe';
+const pdfTranscriptionRegions=['full','top','bottom','left','right'];
+const pdfTranscriptionPageLimit=50;
+let pdfTranscriptionRuntime=null;
+
+/** @param {object} value Stored page receipt. @returns {object|null} Exact normalized page identity. */
+function pdfTranscriptionReference(value){
+ if(typeof value?.task!=='string'||!value.task.trim()||typeof value.doc!=='string'||!value.doc||!Number.isSafeInteger(value.page)||value.page<0||value.page>=pdfTranscriptionPageLimit)return null;
+ if(value.task.startsWith('pdf-transcribe-')&&(!/^pdf-transcribe-b-[0-9a-f]{32}$/.test(value.task)||typeof value.region!=='string'))return null;
+ const region=value.region??'full';if(!pdfTranscriptionRegions.includes(region))return null;
+ return {task:value.task,doc:value.doc,page:value.page,region};
+}
+/** @returns {object|null} Original retained page reference, including runtime fallback. */
+function currentPdfTranscription(){
+ try{return pdfTranscriptionReference(JSON.parse(sessionStorage.getItem(pdfTranscriptionKey)||'null'))||pdfTranscriptionRuntime;}
+ catch(_){return pdfTranscriptionRuntime;}
+}
+/** @param {object} a Original receipt. @param {object} b Current receipt. @returns {boolean} Exact page and region match. */
+function samePdfTranscription(a,b){return Boolean(a&&b&&a.task===b.task&&a.doc===b.doc&&a.page===b.page&&a.region===b.region);}
+/** @param {object} receipt Original page request. @returns {void} Saves the small reference before admission. */
+function rememberPdfTranscription(receipt){
+ pdfTranscriptionRuntime=receipt;try{sessionStorage.setItem(pdfTranscriptionKey,JSON.stringify(receipt));}catch(_){}
+}
+/** @param {object} receipt Original request. @returns {void} Clears only its matching pointer. */
+function clearPdfTranscription(receipt){
+ if(samePdfTranscription(pdfTranscriptionRuntime,receipt))pdfTranscriptionRuntime=null;
+ try{if(samePdfTranscription(pdfTranscriptionReference(JSON.parse(sessionStorage.getItem(pdfTranscriptionKey)||'null')),receipt))sessionStorage.removeItem(pdfTranscriptionKey);}catch(_){}
+}
+/** @param {object} receipt Original page and region. @param {object} response Status reply. @returns {void} Refuses mismatched or incomplete image/text results. */
+function validatePdfTranscription(receipt,response){
+ const stable=receipt.task.startsWith('pdf-transcribe-');
+ if(stable&&(response?.task_id!==receipt.task||response.document_id!==receipt.doc||response.page!==receipt.page||response.region!==receipt.region))throw new Error('Page transcription reply did not match the original document, page and area');
+ if(!['running','complete','failed'].includes(response?.status))throw new Error('Page transcription status is incomplete');
+ if(response.status!=='complete')return;
+ const result=response.result;
+ if(result?.page!==receipt.page||result.region!==receipt.region||!Number.isSafeInteger(result.pages)||result.pages<=result.page||result.pages>pdfTranscriptionPageLimit
+  ||typeof result.text!=='string'||!result.text.trim()||new TextEncoder().encode(result.text).length>12000||typeof result.uncertain!=='boolean'
+  ||typeof result.image!=='string'||!result.image.length||result.image.length>4*1024*1024
+  ||stable&&(!/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(result.image)||result.image.length%4!==0||!/^[0-9a-f]{64}$/.test(result.document_sha256||'')))throw new Error('Page transcription result is incomplete or describes a different area');
+}
+
+/** @param {HTMLElement} panel Preview destination. @param {object} result Verified page receipt content. @param {Function} visible Current preview predicate. @returns {void} Renders advisory text beside the exact image. */
+function renderPageTranscription(panel,result,visible){
+ const section=element('section','','answer-draft pdf-transcription');
+ const area=({top:'top half',bottom:'bottom half',left:'left half',right:'right half'})[result.region]||'full page';
+ section.append(element('h4',`AI transcription · page ${result.page+1} of ${result.pages} · ${area}`),element('p',`This is unverified model output and may invent, omit or misread content. Compare every word with this exact page image before using it.${result.uncertain?' The transcription has uncertainty.':''}`,'review-label'));
+ const image=document.createElement('img');image.alt=`Page ${result.page+1} ${area} used for transcription`;image.src=`data:image/png;base64,${result.image}`;
+ const text=document.createElement('textarea');text.value=result.text;text.readOnly=true;text.rows=10;text.setAttribute('aria-label','Unverified AI page transcription');
+ const use=element('button','Use selected text as a qualification');use.type='button';
+ use.addEventListener('click',()=>{
+  if(!visible()||section.isConnected===false)return;
+  const selected=text.value.slice(text.selectionStart,text.selectionEnd).trim();
+  if(!selected){notify('Select and verify text against the image first');return;}
+  if(new TextEncoder().encode(selected).length>4000){notify('Selection exceeds the qualification limit');return;}
+  document.querySelector('#fact-form input').value=selected;setWorkspaceView('profile');document.querySelector('#fact-form input').focus();notify('Check the qualification and add it explicitly');
+ });
+ section.append(image,text,use);panel.append(section);
+}
+
 function pendingDocumentVisual(){try{const p=JSON.parse(sessionStorage.getItem('waypoint-document-visual')||'null');return p && typeof p.task==='string' && typeof p.doc==='string' && typeof p.job==='string'?p:null;}catch(_){return null;}}
 function showTextGeometryWarning(output,geometry){if(geometry?.status==='checked'){if(geometry.overlapping_pairs>0)output.append(element('p','Selectable text may overlap. Inspect this page; font effects and duplicate text can cause false warnings.','review-label'));if(geometry.clipped_chars>0)output.append(element('p','Selectable text extends beyond the visible page bounds and may be clipped. Inspect this page.','review-label'));else if(!Number.isInteger(geometry.clipped_chars) || geometry.clipped_chars<0)output.append(element('p','Page-boundary text could not be checked; inspect this page manually.','review-label'));}else if(geometry?.status==='no_selectable_text')output.append(element('p','No selectable text was available for the text geometry check.','review-label'));else output.append(element('p','Text geometry could not be checked; inspect this page manually.','review-label'));}
 function showPageVisionFindings(output,page){if(page.vision_status==='failed')output.append(element('p','The model did not review this page; inspect it manually.','review-label'));else if(!page.issues.length)output.append(element('p','No issues reported by the model; this is not a pass.'));for(const issue of page.issues)output.append(element('p',`${issue.category}: ${issue.description}`,'review-label'));if(Array.isArray(page.suggestions)&&page.suggestions.length){output.append(element('h5','Optional suggestions'));for(const suggestion of page.suggestions)output.append(element('p',suggestion,'footnote'));}const check=page.content_check;if(check&&Number.isSafeInteger(check.examined)&&Number.isSafeInteger(check.total)){const details=element('details'),summary=element('summary',`Content check: ${check.examined} of ${check.total} observations reviewed`);details.append(summary,element('p','A second local-model judgment is advisory. Unknown or unchecked observations remain for review.','footnote'));for(const item of check.items||[])details.append(element('p',`Original observation: ${item.original?.description||'Unavailable'}`,'footnote'),element('p',`${({confirmed:'Retained for review',not_issue:'Removed after review',suggestion:'Optional suggestion',unknown:'Unresolved',unsupported_change:'Unsupported factual change rejected'})[item.verdict]||'Unresolved'}: ${item.reason}`,['confirmed','unknown'].includes(item.verdict)?'review-label':'footnote'));if(!check.items?.length)details.append(element('p',`Check unavailable: ${check.status}. Original observations were retained.`,'review-label'));output.append(details);}}
