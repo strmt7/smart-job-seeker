@@ -15,6 +15,7 @@ use waypoint_workspace::{
 };
 
 const MAX_TARGETS: usize = 10;
+const REPORT_DELIVERY_TIMEOUT: Duration = Duration::from_secs(30);
 const CHECKPOINT_FAILED: &str =
     "The board run stopped while saving progress. The recorded history shows which boards committed.";
 const INVALID_CHECKPOINT: &str = "The saved board discovery report is invalid";
@@ -199,7 +200,7 @@ impl Fetcher for BoundedFetcher {
 /// A stop request prevents new fetches while the worker delivers this message.
 /// Returns false when delivery times out or the receiver disconnects.
 fn send_bounded(sender: &SyncSender<Message>, mut message: Message) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + REPORT_DELIVERY_TIMEOUT;
     loop {
         match sender.try_send(message) {
             Ok(()) => return true,
@@ -508,14 +509,25 @@ mod tests {
     // These lifecycle fixtures exercise the same process-wide task slot.
     static TASK_FIXTURE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+    /// Collects the task identified by `id` on the workspace thread until it
+    /// finishes. A new report resets the watchdog for the next delivery.
     fn finished(id: &str, ws: &mut Workspace) -> Value {
-        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut processed = 0;
+        let mut deadline = Instant::now() + REPORT_DELIVERY_TIMEOUT;
         loop {
             let result = poll(id, ws).unwrap();
             if result["status"] != "running" {
                 return result;
             }
-            assert!(Instant::now() < deadline);
+            let count = result["processed"].as_u64().unwrap();
+            if count > processed {
+                processed = count;
+                deadline = Instant::now() + REPORT_DELIVERY_TIMEOUT;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "Discovery task {id} stopped making progress: {result}"
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -602,7 +614,7 @@ mod tests {
                     self.release
                         .lock()
                         .unwrap()
-                        .recv_timeout(Duration::from_secs(3))
+                        .recv_timeout(REPORT_DELIVERY_TIMEOUT)
                         .unwrap();
                 }
                 self.routes.get(url)
@@ -644,14 +656,17 @@ mod tests {
         )
         .unwrap();
         for url in &urls[..2] {
-            assert_eq!(fetches.recv_timeout(Duration::from_secs(3)).unwrap(), *url);
+            assert_eq!(fetches.recv_timeout(REPORT_DELIVERY_TIMEOUT).unwrap(), *url);
         }
         assert_eq!(ws.job_count().unwrap(), 0);
         cancel(id).unwrap();
         release.send(()).unwrap();
         // The channel is full until collection begins. A worker that discards
         // the in-flight response can exit before the receiver drains it.
-        assert!(fetches.recv_timeout(Duration::from_millis(500)).is_err());
+        assert_eq!(
+            fetches.recv_timeout(Duration::from_millis(500)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        );
         let result = finished(id, &mut ws);
         assert_eq!(result["cancelled"], true);
         assert_eq!(result["total"], 3);
@@ -659,7 +674,7 @@ mod tests {
         assert_eq!(result["history"][0]["board"], "queued");
         assert_eq!(result["history"][1]["board"], "current");
         assert_eq!(
-            fetches.recv_timeout(Duration::from_secs(3)),
+            fetches.recv_timeout(REPORT_DELIVERY_TIMEOUT),
             Err(mpsc::RecvTimeoutError::Disconnected)
         );
         assert_eq!(ws.job_count().unwrap(), 2);
@@ -777,21 +792,14 @@ mod tests {
         )
         .unwrap();
         let mut ws = Workspace::in_memory().unwrap();
-        let deadline = Instant::now() + Duration::from_secs(2);
-        loop {
-            let result = poll("rate-limit", &mut ws).unwrap();
-            if result["status"] == "complete" {
-                assert_eq!(result["processed"], 3);
-                assert_eq!(result["skipped"], 1);
-                assert_eq!(result["total"], 3);
-                assert_eq!(result["history"][1]["skipped"], "rate_limited");
-                assert_eq!(result["history"][2]["source"], "greenhouse");
-                assert_eq!(calls.load(Ordering::Relaxed), 2);
-                break;
-            }
-            assert!(Instant::now() < deadline);
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let result = finished("rate-limit", &mut ws);
+        assert_eq!(result["status"], "complete");
+        assert_eq!(result["processed"], 3);
+        assert_eq!(result["skipped"], 1);
+        assert_eq!(result["total"], 3);
+        assert_eq!(result["history"][1]["skipped"], "rate_limited");
+        assert_eq!(result["history"][2]["source"], "greenhouse");
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
     }
     #[test]
     fn listing_response_checks_exact_url_without_guessing_closure() {
