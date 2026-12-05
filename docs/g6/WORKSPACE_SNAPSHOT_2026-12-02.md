@@ -7069,3 +7069,89 @@ of the correction remains open until the next CI receipt.
 | Paged-search compiled regression | `db8bb5afee1ead733b3a28d9e6134130f9d9289692c49d9bc49a303c852073e8` |
 | MDN timeout scheduling reference | `bbd3e85c06bb1f082d56686cb9254a87def4215ef25405ba26811ca1e61ebec7` |
 | AWS idempotent API reference | `8acd84326c452329c9cc5e0917fb0a591f68524f56cdaab96f6821e0c774406b` |
+
+## Binding template advice to its original document and passage
+
+5 December 2026 · R06, R12 · [Source](https://github.com/strmt7/smart-job-seeker/commit/6ed1a574a5cc5f8c49d025c4eb3568c0f437e679)
+
+Planning and passage suggestions use separate caller-provided task
+identities and one versioned ordered admission digest. It covers
+the exact document, job, literal passage and optional previously
+verified job excerpt (quote, byte offset, listing and request digests).
+The server independently recomputes it before workspace/model lookup,
+replays only matching work, and checks status before collecting an
+active or retained result. The full current document, job, supporting
+facts and evidence digests and existing model limits are unchanged.
+Passage retention remains at most 16 results and ten minutes,
+now measured from actual completion rather than first collection.
+
+The browser saves a small task, document, job, kind and digest receipt,
+without passage or excerpt text. An uncertain start checks that exact
+task. A four-minute or 240-read foreground bound preserves a pending
+receipt for explicit resume. The separate single-passage controller
+checks its document view, original passage and unchanged replacement
+editor before allowing an explicit copy. The batch controller keeps
+its completed cards and in-memory cursor when a passage is uncertain.
+It collects that same passage before any subsequent work and stops
+if the reviewed queue changed. After reload a saved passage receipt
+recovers that one suggestion, not a guessed replacement batch.
+Nothing is added to the edit queue or saved without user review.
+
+Twenty-four direct HTTP cases passed per executable. Twenty-six
+paired compiled trials at 1,280 and 412 pixels exercised both modes,
+including a lost automatic plan. Eight lost, empty or foreign
+starts recovered the original advice (none before). Eight unrelated
+suggestions appeared before and none after. Four wrong or incomplete
+status replies retained their exact receipts. Two edited replacement
+fields previously received the earlier suggestion; the new controller
+preserved both edits. Two running cases returned control after 240
+reads and settled with six more. Two partial batches kept the first
+card, recovered the second and drafted the third without repeating
+a start. In two changed-queue cases the recovered second suggestion
+did not start a third. Four single/batch reload cases recovered the
+original receipt without another start; batch reload recovered one
+passage only. No native inference or template-edit request was made
+in these synthetic compiled trials.
+
+Thirty-two focused native template tests passed (one ignored),
+including prepared exact replay, scope before collection, completion
+age retention and mixed-language digest parity. Final Linux workspace
+tests passed 1,612 (332 ignored), all 397 JavaScript tests, 11 CRLF
+checks and 358 compiled layout cases passed, as did the 53 earlier
+career-history interaction and browser-zoom cases. Linux Clippy reported
+existing platform-specific unused-code warnings only, with no Clippy
+diagnostics.
+
+[AWS Builders' Library: Making retries safe with idempotent APIs](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/)
+(read 5 December 2026) distinguishes caller-supplied intent,
+different parameters under a reused identifier, and finite retention.
+The template workflow implements those distinctions without adding
+model calls. [MDN status role](https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Roles/status_role)
+(updated 23 June 2025; read 5 December 2026) describes polite,
+atomic advisory status without automatic focus changes. Apply this
+to the next document qualification-review collector.
+
+The previous career-history and paged-search correction checkpoint
+passed hosted Windows coverage (1,735 tests, 468 ignored) and all
+five CI jobs, including zero-warning Clippy and 145 native browser
+tests (four filtered). The earlier paged-search Clippy failure is
+closed for this corrected source.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47519795071) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47519795035)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `9bbc1df5bd7a84fef656d1293d602714e1894c28c371e2121cfc992472f0b925` |
+| Earlier HTTP contract | `729742e8c18b976908709c5caab3388c2bf172fa3a0119d3841e0df420319fb4` |
+| Exact HTTP contract | `bf167a756bac8608e05354496c76461c74861382b6ad3cf930baf40c6a3ef424` |
+| Earlier compiled browser trials | `78cbaf60c7c3d31c69dc2b1af7efb1ab7a356d706131402579418a74f95a4a57` |
+| Exact compiled browser trials | `0ede2d644ad5a336e35de105252a738659a1b34a094a282ce94373e10f12de7a` |
+| JavaScript suite | `ec670ac72d9e62771a800e89c18902555e0bb9edbadd15328a8e9a4db027f65e` |
+| CRLF checks | `94a0613ffc97dc6191869e045e757471b28f21acf772aa5249097d0839816111` |
+| Focused native template tests | `748833ef41e0c284cca769b3249f4e247083e151c06c128aef1085aafd358d18` |
+| Final Linux workspace suite | `20f90409efa6316b8208bdfc6e8cc54e65a8cfd883b18beb7eb5d84d18daa437` |
+| Linux Clippy analysis | `621e7d4a9303bd49736e962daedb99015c7e1a1e4077963a72e9cdd7e9257c56` |
+| Compiled layout and zoom | `37099ef597187170f7a854f65c6b6d382ce1883fa3f2b0248456f743851c917b` |
+| Career history interaction and zoom regression | `ebb615c51a913f59958c065c164ccf0807cd1288b750c8e212c28556bab0528f` |
+| AWS idempotent API reference | `8acd84326c452329c9cc5e0917fb0a591f68524f56cdaab96f6821e0c774406b` |
+| MDN advisory status role reference | `be4a3db7a4a88409ca0fe4da3f7abb8ba85287b37cb54e2e2a25364376a6c761` |

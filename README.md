@@ -202,6 +202,11 @@ Saved PDFs stay available in **Documents** when you reopen the app. Check
 the PDF layout before attaching it.
 [Reviewed PDF workflow](docs/architecture/SOURCE_AUDIT_2026-11-21.md#reopening-a-reviewed-pdf-after-an-app-restart)
 
+If a template suggestion is interrupted, use **Resume replacement
+suggestion** or **Resume template advice** in the original document and job.
+An interrupted batch retains its earlier reviewed suggestions; after reload,
+a pending passage can be recovered without starting the rest of the batch.
+
 When a reviewed template edit saves its files but the job record still
 needs to be saved, open **Documents** and choose **Retry saving template
 job record**. The app uses the edited files already in the library. You

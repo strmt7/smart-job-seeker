@@ -40,14 +40,14 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `a9f72ce7` covers 302,849 physical lines across
-955 first-party source, test and configuration files. It maps 14,495
+The December source map for `6ed1a574` covers 303,663 physical lines across
+957 first-party source, test and configuration files. It maps 14,593
 function and callback spans. The route inventory includes 245 server
-addresses and 259 explicit browser calls. Eight inspection and navigation
+addresses and 256 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
-one request function. The current contextual pass traced 40 indirect
+one request function. The current contextual pass traced 42 indirect
 requests and three fixed snapshot POST variants. Together they map
-to 35 distinct route and method pairs. The recorded manual
+to 37 distinct route and method pairs. The recorded manual
 reviews cover 45 whole files at an earlier revision and eight archive,
 installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
@@ -59,6 +59,12 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `6ed1a574`, template planning and passage suggestions preserve
+the original document, job and verified excerpt receipts. Twenty-six
+paired compiled trials recovered uncertain advice, protected edited
+replacements and stopped a changed queue before another passage.
+[Template-advice qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-template-advice-to-its-original-document-and-passage)
 
 At `a9f72ce7`, career-history advice keeps exact session and ordered
 field receipts through uncertain admission, and copies only an intact
@@ -2319,8 +2325,8 @@ child's exit before completing shutdown.
    remains compatible with earlier checkpoints; scope deferrals without
    replacing actual results. The extended Windows interrupted/retry
    fixture passed hosted coverage; a separate Clippy failure was
-   corrected without changing the request contract. Hosted CI
-   requalification remains open. [Paged-search qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-paged-search-admission-to-the-ordered-plan)
+   corrected without changing the request contract. The next hosted
+   Windows zero-warning Clippy and full CI both passed. [Paged-search qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-paged-search-admission-to-the-ordered-plan)
 
    Live career-history advice now verifies an exact preallocated
    session, entry and ordered field receipt before model admission,
@@ -2328,21 +2334,27 @@ child's exit before completing shutdown.
    remains authoritative. Changed source/value or stale review
    preserves editor values. [History-advice qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-history-advice-to-the-original-review-and-fields)
 
-   Next, scope template planning and passage suggestions (R06, R12).
-   Bind a preallocated task to kind, document, job, exact original
-   passage and optional verified job excerpt using a compact versioned
-   digest. Recompute at admission before consulting mutable context
-   or model configuration. Preserve existing checked evidence and
-   current document/job/input digests, bounded retained results and
-   model budget. Scope running, retained and failed replies before
-   collection. Store only a small receipt, not document text. Stop
-   the sequential batch at an uncertain passage; recover exactly
-   that task and continue only if the original context and queue still
-   match. Keep existing cards and require explicit review before
-   adding any suggestion. Test mixed-language digest parity, exact
-   prepared replay, changed excerpt or job, lost/empty/foreign reply,
-   bounded recovery and changed document view on fictional compiled
-   inputs; no native model run or document mutation.
+   Template advice now scopes planning and passage tasks to exact
+   document/job/passage/evidence receipts. Interrupted batches retain
+   earlier cards and resume one exact passage before considering the
+   next. Changed replacements and queues remain untouched.
+   [Template-advice qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-template-advice-to-its-original-document-and-passage)
+
+   Next, scope document qualification extraction (R06, R12).
+   Preallocate the original document-review identity and bind the
+   exact stored document before local-model admission. Preserve the
+   source SHA-256 and full coverage accounting without repeating
+   document bytes in every status request. Match the original document
+   before collection or cancellation; preserve partial and stopped
+   outcomes. Keep only a small browser receipt and a bounded foreground
+   collector with explicit retry and polite advisory status. Reject
+   old callbacks after a different document opens. Preserve user
+   qualification edits and source links; no automatic claim saving.
+   Test prepared active/retained/cancelled scope, source digest,
+   lost/empty/foreign start, malformed status, replacement view and
+   storage-unavailable recovery through fictional compiled routes.
+   Then scope PDF page transcription and visual document review
+   individually; keep native model qualification separate.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered
