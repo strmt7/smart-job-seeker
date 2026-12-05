@@ -182,6 +182,8 @@ fn status(
 
 /// Builds bounded reviewed history inputs for `entry` and ordered `selectors`.
 /// Returns the inputs and the exact current evidence binding digest.
+/// Captures the job, destination and raw profile in one workspace read snapshot;
+/// profile decoding and field/source construction happen after the read closes.
 /// # Errors
 /// Rejects expired/filled reviews, changed job or profile, or ineligible fields.
 pub(crate) fn history_inputs(
@@ -193,20 +195,22 @@ pub(crate) fn history_inputs(
     if session.created.elapsed() > session.ttl || session.filled {
         return Err("Inspect the current form again".into());
     }
-    let job = ws
-        .job(&session.job_id)
-        .map_err(|error| error.to_string())?
-        .ok_or("Job not found")?;
-    if !matches!(
-        job.state,
-        ApplicationState::Shortlisted | ApplicationState::Prepared
-    ) || !form_destination_current(ws, &job, &session.url, session.listing_binding.as_ref())?
-    {
-        return Err("Job or destination changed; inspect again".into());
-    }
-    let profile: Value = ws
-        .candidate_profile()
-        .map_err(|error| error.to_string())?
+    let (job, raw_profile) = ws.read_snapshot(|ws| {
+        let job = ws
+            .job(&session.job_id)
+            .map_err(|error| error.to_string())?
+            .ok_or("Job not found")?;
+        if !matches!(
+            job.state,
+            ApplicationState::Shortlisted | ApplicationState::Prepared
+        ) || !form_destination_current(ws, &job, &session.url, session.listing_binding.as_ref())?
+        {
+            return Err("Job or destination changed; inspect again".into());
+        }
+        let raw_profile = ws.candidate_profile().map_err(|error| error.to_string())?;
+        Ok::<_, RequestError>((job, raw_profile))
+    })?;
+    let profile: Value = raw_profile
         .map(|raw| serde_json::from_str(&raw))
         .transpose()
         .map_err(|_| "Stored profile is invalid")?

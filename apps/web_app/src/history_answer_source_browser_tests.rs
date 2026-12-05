@@ -111,6 +111,25 @@ fn history_sources_survive_reviewed_fill_and_archive_without_stale_reuse() {
         last_visual_freshness_key: None,
         record: None,
     });
+    // The original version-2 binding uses the same job/profile/schema/source
+    // bytes and ordered selectors, even with a different read transaction.
+    let selected_entry = "a".repeat(32);
+    let selected_selectors = vec!["#organization".into()];
+    let current = session.as_ref().unwrap();
+    let (selected_input, selected_digest) =
+        history_inputs(&ws, current, &selected_entry, &selected_selectors).unwrap();
+    let selected_source = history_advice::HistorySource::Selected(
+        candidate_history::selected(&raw, &selected_entry).unwrap(),
+    );
+    assert_eq!(
+        serde_json::to_value(&selected_input.source).unwrap(),
+        serde_json::to_value(&selected_source).unwrap()
+    );
+    let old_binding = json!({"version":2,"session":current.id,"job":ws.job(&job).unwrap().unwrap(),"url":current.url,"profile":current.profile_digest.as_str(),"schema":current.preview.schema.schema_hash_input(),"source":selected_source,"history_month":null,"selectors":selected_selectors});
+    assert_eq!(
+        selected_digest,
+        Sha256Digest::of(&old_binding.to_string()).as_str()
+    );
     let selectors = vec!["#organization".into(), "#month".into()];
     let (batch_input, batch_digest) =
         history_inputs(&ws, session.as_ref().unwrap(), "all", &selectors).unwrap();
