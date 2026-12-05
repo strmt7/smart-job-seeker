@@ -38,7 +38,7 @@ pub fn read_review(
     document: &str,
     attempt: &str,
 ) -> Result<Value, String> {
-    let visual = crate::document_visual_digest(ws, job).ok();
+    let visual = crate::document_context::document_visual_digest(ws, job).ok();
     read_review_with_context(ws, job, document, attempt, visual.as_ref())
 }
 
@@ -69,7 +69,7 @@ pub(crate) fn read_review_with_context(
 
 #[cfg(test)]
 pub fn inspect(ws: &Workspace, job: &JobIdentityId, document: &str) -> Result<Value, String> {
-    let visual = crate::document_visual_digest(ws, job).ok();
+    let visual = crate::document_context::document_visual_digest(ws, job).ok();
     inspect_with_context(ws, job, document, visual.as_ref()).map(|(value, _)| value)
 }
 
@@ -245,7 +245,7 @@ mod tests {
         .unwrap();
         let changed = inspect(&disk, &job, "pdf").unwrap();
         assert_eq!(changed["provenance"]["context_current"], false);
-        let visual_context = crate::document_visual_context(&disk, &job).unwrap();
+        let visual_context = crate::document_context::document_visual_context(&disk, &job).unwrap();
         let attempt = "0123456789abcdef0123456789abcdef";
         let mut record = crate::attempt_record::AttemptRecord::start(&disk, &job, attempt, 1)
             .unwrap()

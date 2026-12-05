@@ -27,7 +27,7 @@ function fixture({savedEdit=null,savedArchive=null,replies=[],api=null,storageDe
   sessionStorage:{getItem:k=>{if(storageDenied)throw Error('denied');return storage.get(k)??null;},setItem:(k,v)=>{if(storageDenied)throw Error('denied');storage.set(k,v);},removeItem:k=>storage.delete(k)},
   async api(path,body){calls.push([path,clone(body)]);const reply=api?await api(path,body,calls):await replies.shift();if(reply instanceof Error)throw reply;return reply;}
  };
- const controls=vm.runInNewContext([coverage,excerpt,textCheck,archiveCode,startupCode,';({templateEditDigest,reserveTemplateEdit,admitTemplateEdit,followTemplateEdit,pendingTemplateEdit,pendingTemplateArchive,setTemplateArchiveReference,updateTemplateArchiveControl,retryTemplateArchive,recoverPendingTemplateEdit,resumeTemplateEdit})'].join('\n'),ctx);
+ const controls=vm.runInNewContext([coverage,excerpt,textCheck,archiveCode,startupCode,';({templateEditDigest,reserveTemplateEdit,admitTemplateEdit,templateEditAdmissionRefused,followTemplateEdit,pendingTemplateEdit,pendingTemplateArchive,setTemplateArchiveReference,updateTemplateArchiveControl,retryTemplateArchive,recoverPendingTemplateEdit,resumeTemplateEdit})'].join('\n'),ctx);
  return {controls,storage,calls,nodes,notices,setTime:t=>{time=t;},edit:()=>controls.pendingTemplateEdit(),archive:()=>controls.pendingTemplateArchive()};
 }
 const statuses=f=>f.calls.filter(([path])=>path.endsWith('status'));
@@ -46,6 +46,11 @@ test('lost, empty or mismatched acknowledgement recovers only the preallocated r
   assert.deepEqual(f.calls[1],[ '/api/documents/edit-template-status',{task_id:task,request_digest:digest}]);
   assert.equal(f.edit(),null);assert.deepEqual(clone(f.archive()),receipt);
  }
+});
+test('admission timeout and service responses preserve uncertain edit identity; client refusals do not',()=>{
+ const f=fixture();
+ for(const status of [400,401,403,404,409,422])assert.equal(f.controls.templateEditAdmissionRefused({httpStatus:status}),true);
+ for(const status of [undefined,408,500,502,503,504])assert.equal(f.controls.templateEditAdmissionRefused({httpStatus:status}),false);
 });
 test('wrong original digest or malformed saved-file receipt preserves the edit',async()=>{
  for(const bad of [{...complete,request_digest:'f'.repeat(64)},{...complete,pdf_id:'invalid'},{...complete,document_id:'other'},{...complete,job_id:null}]){

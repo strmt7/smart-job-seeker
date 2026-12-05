@@ -157,7 +157,7 @@ pub(crate) fn preserve_attempt_receipt(
 /// returning those details. This is a review aid, not submission approval.
 #[cfg(test)]
 pub fn gmail_review(ws: &Workspace, job: &JobIdentityId, attempt: &str) -> Result<Value, String> {
-    let visual = crate::document_visual_digest(ws, job)?;
+    let visual = crate::document_context::document_visual_digest(ws, job)?;
     let value = read_gmail_review(ws, job, attempt, &visual)?;
     finish_gmail_review(ws, job, value)
 }

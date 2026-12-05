@@ -288,7 +288,8 @@ pub(crate) fn stage_inputs(
             .as_deref()
             .map(|attempt| {
                 let job = JobIdentityId::new(job).map_err(|error| error.to_string())?;
-                let review = crate::verified_visual_review(ws, &job, attempt, &bytes)?;
+                let review =
+                    crate::document_context::verified_visual_review(ws, &job, attempt, &bytes)?;
                 let encoded = serde_json::to_vec(&review)
                     .map_err(|_| "Cannot encode the saved visual check")?;
                 if encoded.len() > MAX_REVIEW_BYTES {
@@ -491,7 +492,7 @@ pub(crate) fn project_review_currency(
         .filter_map(|doc| doc["visual_review"]["context_sha256"].as_str())
         .collect();
     if !reviews.is_empty() {
-        let current = crate::document_visual_digest(ws, job)
+        let current = crate::document_context::document_visual_digest(ws, job)
             .ok()
             .map(|context| reviews.iter().all(|review| *review == context.as_str()));
         preview["linked_visual_context_current"] = json!(current);

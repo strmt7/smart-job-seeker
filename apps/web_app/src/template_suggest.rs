@@ -692,8 +692,13 @@ mod tests {
         let job = waypoint_domain::JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
         ws.add_document("fixture-document", "fixture.docx", b"fictional", 1)
             .unwrap();
-        let input =
-            crate::template_suggestion_inputs(&ws, "fixture-document", &job, "Original").unwrap();
+        let input = crate::document_context::template_suggestion_inputs(
+            &ws,
+            "fixture-document",
+            &job,
+            "Original",
+        )
+        .unwrap();
         *TASK.lock().unwrap() = Some(Task {
             id: "retry-fixture".into(),
             binding: None,

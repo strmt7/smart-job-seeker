@@ -990,7 +990,7 @@ mod tests {
                 let original = fictional_docx();
                 ws.add_document("template", "fictional.docx", &original, 1)
                     .map_err(|error| error.to_string())?;
-                let inputs = crate::template_plan_inputs(&ws, "template", &job)?;
+                let inputs = crate::document_context::template_plan_inputs(&ws, "template", &job)?;
                 input_identity = json!({
                     "template_sha256": sha256_hex(&original),
                     "listing_sha256": sha256_hex(description.as_bytes()),
@@ -1017,7 +1017,9 @@ mod tests {
                 let planned: BoundJobExcerpt =
                     serde_json::from_value(selected["job_evidence"].clone())
                         .map_err(|error| error.to_string())?;
-                let mut input = crate::template_suggestion_inputs(&ws, "template", &job, ORIGINAL)?;
+                let mut input = crate::document_context::template_suggestion_inputs(
+                    &ws, "template", &job, ORIGINAL,
+                )?;
                 if !planned.matches(&input.listing, &input.plan_digest, ORIGINAL)
                     || !planned.excerpt.text.contains("measurement tools in Rust")
                     || planned.excerpt.start_byte <= 2_000
@@ -1048,7 +1050,7 @@ mod tests {
                     return Err("The actual rewrite did not retain the planned evidence through context packing".into());
                 }
                 let queued = json!({"before":ORIGINAL,"after":after,"suggestion_job_id":job.as_str(),"suggestion_digest":evidence["binding_sha256"],"job_evidence":evidence});
-                let changes = crate::validate_template_edit_bindings(
+                let changes = crate::document_context::validate_template_edit_bindings(
                     &ws,
                     "template",
                     Some(job.as_str()),

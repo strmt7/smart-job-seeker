@@ -581,13 +581,13 @@ pub(crate) fn start(
     id: String,
     model: ModelSelection,
     bytes: Vec<u8>,
-    context: crate::DocumentVisualContext,
+    context: crate::document_context::DocumentVisualContext,
     ws: &waypoint_workspace::Workspace,
     scope: Scope,
     name: &str,
 ) -> Result<Value, String> {
     let model_name = model.name().to_owned();
-    let crate::DocumentVisualContext {
+    let crate::document_context::DocumentVisualContext {
         prompt: context,
         digest: context_sha,
         reference_date_utc,

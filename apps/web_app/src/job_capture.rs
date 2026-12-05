@@ -2708,7 +2708,7 @@ mod tests {
         let material = review.material(name, &pdf).unwrap();
         let sha = waypoint_domain::sha256_hex(&pdf);
         review.document_visual_report(&json!({"status":"complete","material":material,
-            "document_sha256":sha,"context_sha256":crate::document_visual_digest(&ws,&job).unwrap().as_str(),
+            "document_sha256":sha,"context_sha256":crate::document_context::document_visual_digest(&ws,&job).unwrap().as_str(),
             "report":{"complete":true,"document_sha256":sha,"pages":1,"pages_inspected":1,"findings":[]}
         })).unwrap();
         published["pdf_id"] = json!(document);
@@ -3585,7 +3585,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let material = review.material("Fictional CV.pdf", pdf).unwrap();
-        let context = crate::document_visual_digest(&ws, &task.job).unwrap();
+        let context = crate::document_context::document_visual_digest(&ws, &task.job).unwrap();
         review
             .document_visual_report(&json!({
                 "status":"complete","material":material,"document_sha256":pdf_digest,

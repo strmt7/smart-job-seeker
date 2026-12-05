@@ -277,7 +277,7 @@ impl ReadRequest {
 
 impl SavedReview {
     fn read(&self, ws: &Workspace, job: &JobIdentityId) -> Result<ReadResult, String> {
-        let context = crate::document_visual_digest(ws, job);
+        let context = crate::document_context::document_visual_digest(ws, job);
         let mut draft = None;
         let visual;
         let value = match self {
@@ -345,7 +345,7 @@ pub(crate) fn finish_saved_review(
         .job(job)
         .map_err(|error| error.to_string())?
         .ok_or("Job not found")?;
-    if crate::document_visual_digest(ws, job).ok() != observed.visual
+    if crate::document_context::document_visual_digest(ws, job).ok() != observed.visual
         || observed.draft.is_some_and(|digest| {
             crate::job_candidate_revision(ws, &current_job).ok() != Some(digest)
         })

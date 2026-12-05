@@ -246,7 +246,9 @@ impl Preparation {
             let review = selection
                 .visual
                 .as_deref()
-                .map(|attempt| crate::verified_visual_review(ws, &input.job, attempt, &bytes))
+                .map(|attempt| {
+                    crate::document_context::verified_visual_review(ws, &input.job, attempt, &bytes)
+                })
                 .transpose()?;
             attachments.push((info.name.clone(), bytes));
             reviews.push(review);

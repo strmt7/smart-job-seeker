@@ -1,9 +1,11 @@
 //! HTTP admission and collection for advisory model work on saved documents.
 use crate::{
-    attempt_record, doc_suggest, document_read_routes, document_visual, document_visual_context,
-    form_admission_id, json_reply, model_preferences, pdf_extract, pdf_transcribe,
-    request_error::RequestError, template_admission, template_plan, template_plan_inputs,
-    template_suggest, template_suggestion_inputs,
+    attempt_record, doc_suggest,
+    document_context::{document_visual_context, template_plan_inputs, template_suggestion_inputs},
+    document_read_routes, document_visual, form_admission_id, json_reply, model_preferences,
+    pdf_extract, pdf_transcribe,
+    request_error::RequestError,
+    template_admission, template_plan, template_suggest,
 };
 use serde_json::{json, Value};
 use std::io::Write;

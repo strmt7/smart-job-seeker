@@ -9754,6 +9754,10 @@ async function reserveTemplateEdit(request){
   storeTemplateEdit(templateEditKey,receipt);return receipt;
  }finally{templateEditAdmission=false;updateTemplateEditControl();}
 }
+/** @param {Error} error Admission error. @returns {boolean} Whether a client refusal establishes that no edit was admitted. */
+function templateEditAdmissionRefused(error){
+ return error.httpStatus>=400&&error.httpStatus<500&&error.httpStatus!==408;
+}
 /** @param {object} receipt Original edit. @param {object} request Frozen reviewed queue. @returns {Promise<void>} Validates the original start reply. */
 async function admitTemplateEdit(receipt,request){
  templateEditAdmission=true;updateTemplateEditControl();
@@ -10207,7 +10211,7 @@ function showDocument(documentResult,reveal=true){const generation=beginDocument
     editTask=await reserveTemplateEdit(request);
     try{await admitTemplateEdit(editTask,request);}
     catch(error){
-     if(error.httpStatus){clearTemplateEdit(editTask);editTask=null;error.terminal=true;throw error;}
+     if(templateEditAdmissionRefused(error)){clearTemplateEdit(editTask);editTask=null;error.terminal=true;throw error;}
      admissionError=error;
     }
    }else if(await templateEditDigest(request)!==editTask.digest){
