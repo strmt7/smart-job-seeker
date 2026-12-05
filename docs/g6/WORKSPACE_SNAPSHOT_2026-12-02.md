@@ -9239,3 +9239,11 @@ this comment-only pass.
 | Strict Rustdoc | `bb26f0c5fd6b4c632bdf5a2f683c64188c676cc334bd0491c67673b96999637b` |
 | Clippy for all affected crates/tests | `60fd028a7fb733ccc454b608a0ae2cb42c80ee1382c2e11ab9c7f30ac44b338f` |
 | Rust API guidelines reference | `e252f90b3e48a0fc001c71ca9fb080b1a7df3c4813c3724234d17c71a7d4d322` |
+
+The preceding static form-tree inventory checkpoint `90fdc2aa` passed
+hosted Windows coverage (1,761 tests, 469 ignored across 28 result rows)
+and all five CI jobs. The separate CI build job passed 1,764 tests,
+469 ignored across 45 result rows, with zero-warning Clippy.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47561134015) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47561134001).
+Subsequent source remains separately qualified.

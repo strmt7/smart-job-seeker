@@ -92,6 +92,28 @@
     }
   },
   "latest_cpu_verification": {
+    "static_form_tree_scan_hosted": {
+      "source": "90fdc2aa7c1d93da0cb0e367d5f1e9126e598d65",
+      "coverage_run_id": 47561134015,
+      "coverage_job_id": 145802427521,
+      "coverage_tests": 1761,
+      "coverage_ignored": 469,
+      "coverage_test_result_rows": 28,
+      "coverage_artifact_id": 15951116739,
+      "coverage_archive_bytes": 987975,
+      "ci_run_id": 47561134001,
+      "ci_build_job_id": 145802427551,
+      "ci_status_at_recording": "success",
+      "completed_successful_ci_jobs": 5,
+      "windows_clippy_zero_warnings": true,
+      "ci_build_tests": 1764,
+      "ci_build_ignored": 469,
+      "ci_build_test_result_rows": 45,
+      "browser_artifact_id": 15950920380,
+      "layout_artifact_id": 15950162786,
+      "coverage_log_sha256": "431f0b4e74df8073088fa7f1ddc5a5296a5b2ce2b1b7403083fdf21cfe6a224d",
+      "ci_build_log_sha256": "3ba0930ff285f4ba25364a944e340c1d7643d13c205d5465a4ae56ece1d036f8"
+    },
     "small_libraries_and_persisted_evidence_contracts": {
       "source": "da1dd64fd6b7bdecac94ef63889b23ecf733ddfb",
       "source_files_documentation_only": 42,
@@ -592,27 +614,12 @@
       "native_observed_after_sha256": "11ce32f1583628db5b4ce928c489b72907c9f842d444a383f65067f1db8d84a2",
       "native_failed_before_sha256": "6e288e4b612293c6aedd43d689b83d20f61e3d13663174c745bcb24aef0740c0",
       "native_failed_after_sha256": "858da2cf1c3b80efa89e2680fdb8a81bd5b65ff87ed1d8642aed215105b67c66"
-    },
-    "live_form_answers_hosted": {
-      "source": "e75c15b61f4e323f522c32c9cb64f70cfbc0d883",
-      "coverage_run_id": 47552134536,
-      "coverage_job_id": 145774003019,
-      "coverage_tests": 1757,
-      "coverage_ignored": 468,
-      "coverage_artifact_id": 15946772975,
-      "coverage_archive_bytes": 994266,
-      "ci_run_id": 47552134517,
-      "ci_status_at_recording": "success",
-      "completed_successful_ci_jobs": 5,
-      "windows_clippy_zero_warnings": true,
-      "browser_artifact_id": 15946786432,
-      "layout_artifact_id": 15947141451
     }
   },
   "cpu_verification_archive": {
     "path": "docs/g6/CPU_VERIFICATION_ARCHIVE_2026-12-05.json",
-    "record_count": 357,
-    "sha256": "a3c14c5161149bfab326462b9e222519937e8ea0392ed4d6d6379e4a7dbe8d75",
+    "record_count": 358,
+    "sha256": "adb78d6e39cea5c49cf1aea43d684774d4a9095a0c592d6a73e282c62e4f5ba1",
     "selection": "Read by exact record key when historical evidence is needed; the active plan retains the most recent records."
   },
   "current_hosted_checks": {
