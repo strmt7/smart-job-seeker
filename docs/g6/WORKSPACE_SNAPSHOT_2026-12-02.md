@@ -6805,3 +6805,82 @@ browser tests with four filtered.
 | Linux workspace suite | `1bba372ba80f3008b0259cf8f858ec3117a004d1bab8b8db0bb594f27f04c0f3` |
 | Compiled layout and zoom | `b93e87c03472738d96f9cd81a73c68e8124195755626e8d81fafcc050bf05993` |
 | WHATWG URL Living Standard capture | `6517802383ba451f612c438f13e4596023533f2985cc3681f3d9471c23fe68b2` |
+
+## Binding quick search to the original query and provider
+
+5 December 2026 · R07, R01, R12 · [Source](https://github.com/strmt7/smart-job-seeker/commit/fff06c50e928c5e2253a2bb7f74e1c73dd523fe3)
+
+One active and one last actual quick-search result share a state owner.
+A separate last deferred admission preserves its provider pause without
+evicting the earlier actual result. Exact admission binds normalized
+provider URL, trimmed query, freshness preference and optional reviewed
+plan attachment. Replay of an existing exact request precedes checking
+a now-changed generated plan; a new request still checks the current
+plan. Scoped status validates all four choices before reading a worker
+result or marking background results collected. The task-only legacy
+contract remains readable. Retention is bounded to the current process,
+not a durable quick-search history.
+
+The browser preallocates and saves the original receipt before sending.
+A local receipt takes precedence over unrelated global pending work.
+A changed query cannot replace an unfinished receipt. Successful
+results remain replayable; a known refusal, exact deferred admission
+or unavailable new admission restores the earlier settled reference
+without another search. Wrong or incomplete status leaves the original
+receipt available, and a replacement pointer cannot receive old
+results or errors. Foreground collection returns control after 240
+reads or four monotonic elapsed minutes, whichever comes first; a
+suspended tab or in-flight request may settle later.
+
+Fourteen direct HTTP cases passed on each executable. Forty-eight
+paired compiled trials exercised ordinary and freshness-preferred
+queries at 1,280 and 412 pixels. All 12 lost, empty or foreign start
+acknowledgements recovered the original result in one status read.
+The baseline displayed eight unrelated results (four foreign start
+receipts and four wrong-scope status replies); the updated clients
+displayed none. Eight incomplete or wrong-scope responses retained
+the matching receipt. All four long-running candidate trials returned
+control at 240 reads and settled the last six on retry. Eight lost
+deferred responses recovered their exact pause (none before).
+All 12 cases with an earlier settled result and a refused or deferred
+new start retained that earlier reference. Two additional paired
+startup trials preserved the earlier result rather than substituting
+the global pending query. No live provider was contacted in these
+compiled-reply trials.
+
+Twenty enabled native quick-search tests passed (two ignored),
+including prepared exact active, background, retained and deferred
+receipts and the existing fictional loopback provider test. The
+prepared deferred fixture verifies separate retained state and no
+new provider call, not Windows DPAPI pause persistence across restart.
+All 375 JavaScript tests, 14 CRLF checks, 358 compiled layout cases
+and 1,605 Linux Rust workspace tests passed (332 ignored).
+
+[MDN Retry-After](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Retry-After)
+(updated 21 November 2025; read on 5 December 2026) distinguishes
+HTTP 429 and 503 retry guidance from successful responses. The
+existing provider retry schedule remains authoritative; a lost
+acknowledgement does not trigger another provider request or imply
+that a paused provider is available.
+
+The earlier application-check checkpoint passed hosted Windows
+coverage with 1,729 tests and 468 ignored and all five CI jobs,
+including 145 browser tests with four filtered.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47511865888) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47511865973)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `cd1d595a69b0dcebe6ac3a5db5e4aa74c6b45c9e1233d07b2a05a700379d10cb` |
+| Earlier HTTP contract | `5f2da69dc294a7f8524b8480cd8f9f4b5b63a58bc520f4b3ff01c119c1353132` |
+| Exact HTTP contract | `72a95f8e39fc34558720e73267579796b4e11ee1b8b5b5d0dea76461dbcca229` |
+| Earlier compiled browser trials | `14fb5a87c7fb242deec382792e771622c3c503dd7fa94fe39f142f86192c9fed` |
+| Exact compiled browser trials | `cd953fe5f0d79e12efb45952864767dd6847c30139184295c7fffdee53d56c6d` |
+| Earlier saved-receipt precedence | `c0502713a7d08f11b1a054cb4d36f06e07c5f228a2a100fa1b34fba457b2b83e` |
+| Exact saved-receipt precedence | `b8ad420df4daa6626050fdec4b27f48de9269dfe969699110835b93707b522a2` |
+| JavaScript suite | `26d0e34f7c59a9e3a9a490cf22400e2bf9ffa457716f472a8f0195eba075da44` |
+| CRLF checks | `d6a47f8223d4cd322c13ebc1d86025776f2f76c04073837699989f7eb6129b7d` |
+| Native quick-search checks | `f455bdf48ffef5c3e59acc3bcfc564608b7c9ea60323d2f7906d92ec2651101b` |
+| Final Linux workspace suite | `acc89fd381cd9021b08282e7331876eefce1d461af51c27ee2345ba567a3e654` |
+| Compiled layout and zoom | `c6c80db9927efa226a343e2c40590af3b98cc8981f483016d97bf53bcfa41388` |
+| MDN Retry-After primary reference | `b8fde0dd7dd74a89c2aae5bf1a811c9b56b62b83e4ac4f56d36c3b8d03b6cb05` |

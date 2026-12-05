@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `6abcfb5d` covers 300,808 physical lines across
-951 first-party source, test and configuration files. It maps 14,235
+The December source map for `fff06c50` covers 301,328 physical lines across
+952 first-party source, test and configuration files. It maps 14,306
 function and callback spans. The route inventory includes 245 server
 addresses and 260 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -59,6 +59,13 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `fff06c50`, quick search preserves the original provider,
+query, freshness and plan attachment even after uncertain admission.
+Forty-eight paired compiled trials recovered eight lost defer replies
+and rejected eight previously displayed unrelated results. Two
+startup recovery cases preserved their earlier saved result.
+[Quick-search qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-quick-search-to-the-original-query-and-provider)
 
 At `6abcfb5d`, listing inspection retains the normalized URL,
 search attribution and caller. Forty-two paired browser trials and
@@ -2287,19 +2294,30 @@ child's exit before completing shutdown.
    passed, preserving the previous pointer and stale-description checks.
    [Listing inspection qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-listing-inspections-to-their-original-url-and-caller)
 
-   Next, consolidate single web-search admission and status recovery
-   (R07). Bind the original provider, normalized query, freshness choice
-   and generated-plan attachment to one stable request; replay an exact
-   receipt before rechecking mutable planning inputs or issuing another
-   provider request. Preserve provider deferral and retry-after reporting,
-   background collection and earlier saved results. Distinguish a known
-   refused or deferred request from an uncertain acknowledgement, and
-   bound foreground status reads while retaining unfinished work.
-   Verify exact recovery, changed queries, provider pauses and stale or
-   malformed status with prepared native results and fictional compiled
-   replies. Do not fetch a real provider as part of this qualification.
-   Then apply the same contract to the durable paged search batch,
-   including its page plan, retry source, saved checkpoints and cancel.
+   Quick search now binds one original provider, query, freshness
+   preference and plan attachment. Forty-eight paired tests recovered
+   exact status and provider pauses; an earlier settled result remains
+   available after a refused or deferred admission.
+   [Quick-search qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-quick-search-to-the-original-query-and-provider)
+
+   Next, scope durable paged web-search batches (R07, R10). Normalize
+   the ordered query/page plan, provider, freshness, generated-plan
+   attachment and optional prior retry source into one small versioned
+   request digest. Bind the digest to a preallocated request ID before
+   admission and independently recompute it on the server. Store the
+   digest in the sealed run's plan metadata with a backward-compatible
+   reader; use it for exact replay before rechecking a mutable plan or
+   reading earlier successful pages. Scope status, acknowledged page
+   counts and cancellation to that digest before mutating delivery.
+   Keep a deferred pause separate from the last actual result. Preserve
+   partial history and checkpoints through restart, without starting
+   another provider request. Bound foreground collection and preserve
+   unfinished receipts without repeating the full ordered plan on each
+   poll. Verify mixed-language digest parity, selected-page retries,
+   changed plan/acknowledgement, provider deferrals, cancellation and
+   restart recovery on prepared native and fictional compiled tests.
+   Keep the existing worker deadline and provider retry policy. Repeat
+   the durable DPAPI fixture on Windows; no live provider fetches.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

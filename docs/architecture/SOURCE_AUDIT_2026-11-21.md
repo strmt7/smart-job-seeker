@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `6abcfb5d` covers 951 first-party files, 300,808
-physical lines and 14,235 function and callback ranges. The parser
+The structural map at `fff06c50` covers 952 first-party files, 301,328
+physical lines and 14,306 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 260 explicit calls. Two radio starts now use the existing visual review
@@ -202,9 +202,9 @@ pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `a7a82f1b28ae7b2ac00b74ffb999f5d132ff60395ed5917e0cdff42396aa2ddc` |
-| HTTP method ledger | `8149ff5938e25192d488a034b0d4923cfddf4e43f4867b5071511f355ddc3961` |
-| Contextual request trace | `d1a2ad025661f44752f22b9e984e600a51a36807a2a3533d9a6c14f14a6e1fd2` |
+| Structural map | `6bbcbf593211cb09426cce25d821a47e9aa8268d6cb3208f5e3694e17e5a429e` |
+| HTTP method ledger | `1aab4e7187a9f93455ac6b6a2ebb93653619c53718f3d2dfaccaf569162a6064` |
+| Contextual request trace | `b505836f7b5bdbe7d1919d09358b2c69799b2d8b54fdf7424239e3d4c3557e9e` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -350,6 +350,13 @@ saved-reinspection target is checked before starting and before saving.
 The search card and the queue now share literal admission and status
 routes without sharing their receipt storage.
 [Listing inspection qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-listing-inspections-to-their-original-url-and-caller)
+
+Quick search has one active, last actual result and last deferred
+admission under one owner. Original normalized provider/query,
+freshness and plan attachment bind status before consuming results.
+The browser preserves an earlier settled reference when admission
+never fetches; the provider pause and worker deadlines stay unchanged.
+[Quick-search qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-quick-search-to-the-original-query-and-provider)
 
 ### Native form geometry, readback and frame contracts
 
