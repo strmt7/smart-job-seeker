@@ -17,14 +17,44 @@ REVISIONS = (1, 2, 3, 4, 5)
 
 
 def json_bytes(value):
+    """Encode deterministic frozen JSON metadata.
+
+    Args:
+        value: JSON-compatible value.
+
+    Returns:
+        Sorted compact UTF-8 bytes.
+    """
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
 def digest_bytes(value):
+    """Hash exact fixture bytes.
+
+    Args:
+        value: Fixture content bytes.
+
+    Returns:
+        SHA-256 hex digest.
+    """
     return hashlib.sha256(value).hexdigest()
 
 
 def control(field, label, kind, section, selector, *, required=True, expected=None):
+    """Build one authored independent expected control.
+
+    Args:
+        field: Stable field identifier.
+        label: Expected leaf caption.
+        kind: Expected control kind.
+        section: Declared section caption.
+        selector: Frozen structural selector.
+        required: Whether the control is required.
+        expected: Independent expected value or None for unknown.
+
+    Returns:
+        Expected field descriptor with logical identity.
+    """
     structural = {"schema": 1, "selector": selector, "scopes": []}
     return {"id": field, "label": label, "kind": kind, "required": required,
             "answerability": "unknown" if expected is None else "answerable", "expected": expected,
@@ -32,6 +62,15 @@ def control(field, label, kind, section, selector, *, required=True, expected=No
 
 
 def final_row(field, value):
+    """Build one authored final-review row bound to an expected field.
+
+    Args:
+        field: Frozen expected field descriptor.
+        value: Independent expected final value.
+
+    Returns:
+        Final-row field, section/label key and value.
+    """
     return {"field": field["id"], "key": {"label": field["label"],
                                          "sections": field["control"]["sections"]}, "value": value}
 
@@ -40,6 +79,30 @@ def stage_case(root, case_id, family, locale, contacts, fields, terminal, *,
                attachments=(), history=None, conditional=None, additional_pages=None,
                sections=None, terminal_page=None,
                frozen_on="2026-11-30"):
+    """Create one fictional development case with immutable local input and independent terminal truth.
+
+    Args:
+        root: New private fixture root.
+        case_id: Stable case identifier.
+        family: Template family identifier.
+        locale: Declared fixture locale.
+        contacts: Fictional candidate contact values.
+        fields: Authored expected fields.
+        terminal: Independent terminal expectation.
+        attachments: Optional fictional attachment inputs.
+        history: Optional checked fictional career records.
+        conditional: Optional conditional inventory truth.
+        additional_pages: Optional authored additional recorded pages.
+        sections: Optional ordered section membership.
+        terminal_page: Optional authored terminal page.
+        frozen_on: Recorded frozen date.
+
+    Returns:
+        Case descriptor bound to the newly staged archived inputs and candidate snapshot.
+
+    Raises:
+        OSError: New fixture files could not be created.
+    """
     origin = f"https://{case_id}.fixture.invalid"
     entry_url = origin + "/apply"
     case_dir = root / case_id
@@ -120,6 +183,18 @@ def stage_case(root, case_id, family, locale, contacts, fields, terminal, *,
 
 
 def stage_panel(root, revision=REVISIONS[-1]):
+    """Stage the selected authored fictional development panel and validate its frozen corpus.
+
+    Args:
+        root: New private fixture directory.
+        revision: Supported frozen development panel revision.
+
+    Returns:
+        Validated corpus metadata also written to a new private file.
+
+    Raises:
+        ValueError: Revision or corpus truth is invalid.
+    """
     if revision not in REVISIONS:
         raise ValueError("Unknown fictional development panel revision")
     pdf = fictional_pdf()
@@ -179,6 +254,14 @@ def stage_panel(root, revision=REVISIONS[-1]):
 def bind_recorded_labels(cases):
     # Recorded control labels include their verified section captions. Review rows
     # keep the independent rendered leaf label and separate section identity.
+    """Bind authored recorded field captions to their declared section labels while retaining radio labels.
+
+    Args:
+        cases: Mutable authored case descriptors.
+
+    Returns:
+        None; updates expected field captions, not final-summary row truth.
+    """
     for case in cases:
         for field in case["expected_fields"]:
             if field["kind"] != "radio":
@@ -186,6 +269,14 @@ def bind_recorded_labels(cases):
 
 
 def stage_additional_cases(root):
+    """Stage the additional fictional framed, staged and retained value development cases.
+
+    Args:
+        root: New private fixture directory.
+
+    Returns:
+        List of authored case descriptors.
+    """
     fieldset = f"{MAIN} > form:nth-child(1) > fieldset:nth-child(1)"
     framed_email = control("email", "E-Mail-Adresse", "text", "Bewerberkontakt",
                            f"{fieldset} > input:nth-child(3)",
@@ -229,6 +320,14 @@ def stage_additional_cases(root):
 
 
 def stage_typed_cases(root):
+    """Stage fictional typed and formatted answer development cases.
+
+    Args:
+        root: New private fixture directory.
+
+    Returns:
+        List of authored case descriptors.
+    """
     first_group = f"{FORM} > fieldset:nth-child(1)"
     second_group = f"{FORM} > fieldset:nth-child(2)"
     phone = "+12025550117"
@@ -268,6 +367,14 @@ def stage_typed_cases(root):
 
 
 def stage_document_cases(root):
+    """Stage fictional document and withheld-attachment development cases.
+
+    Args:
+        root: New private fixture directory.
+
+    Returns:
+        List of authored case descriptors.
+    """
     resume, letter = fictional_pdf(), fictional_pdf(page_width=595)
     cv_pdf = ("resume.pdf", "fictional-registry-cv", "cv", resume)
     letter_pdf = ("cover-letter.pdf", "fictional-registry-letter", "cover_letter", letter)
@@ -296,6 +403,14 @@ def stage_document_cases(root):
 
 
 def stage_repeated_employment(root):
+    """Stage the authored repeated employment-history development case.
+
+    Args:
+        root: New private fixture directory.
+
+    Returns:
+        Bound authored case descriptor.
+    """
     employment = []
     fields, rows = [], []
     for index, (role, employer, start, end, current) in enumerate([
@@ -322,6 +437,14 @@ def stage_repeated_employment(root):
 
 
 def stage_native_state_cases(root):
+    """Stage fictional native control-state review development cases.
+
+    Args:
+        root: New private fixture directory.
+
+    Returns:
+        List of authored native-state cases.
+    """
     location = control("country", "Country of residence", "radio", "Country of residence",
                        f"{FORM} > fieldset:nth-child(1) > label:nth-child(2) > input:nth-child(1)",
                        expected={"value": "New Zealand"})
@@ -352,6 +475,14 @@ def stage_native_state_cases(root):
 
 
 def stage_manual_cases(root):
+    """Stage fictional declared manual-review stops.
+
+    Args:
+        root: New private fixture directory.
+
+    Returns:
+        List of authored login, closure and unknown-control cases.
+    """
     given = control("first-name", "First name", "text", "Candidate introduction",
                     f"{FORM} > fieldset:nth-child(1) > input:nth-child(3)", expected={"value": "Jules"})
     account = f"{MAIN} > article:nth-child(1) > form:nth-child(3) > fieldset:nth-child(1)"
@@ -385,11 +516,27 @@ def stage_manual_cases(root):
 
 
 def stage_extended_cases(root):
+    """Stage the extended authored development case collection in its frozen order.
+
+    Args:
+        root: New private fixture directory.
+
+    Returns:
+        List of authored extended cases.
+    """
     return [*stage_document_cases(root), stage_repeated_employment(root),
             *stage_native_state_cases(root), *stage_manual_cases(root)]
 
 
 def main():
+    """Create a new private directory for the requested frozen development panel revision.
+
+    Returns:
+        None; prints the new fixture root.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", type=int, choices=REVISIONS, default=REVISIONS[-1])
     args = parser.parse_args()

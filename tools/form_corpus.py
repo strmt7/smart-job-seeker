@@ -17,11 +17,33 @@ LOCALE = re.compile(r"[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8}){0,3}\Z")
 
 
 def sha(path):
+    """Hash an exact existing input file.
+
+    Args:
+        path: Input path.
+
+    Returns:
+        SHA-256 hex digest.
+
+    Raises:
+        OSError: File cannot be read.
+    """
     with Path(path).open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def candidate_snapshot_sha(path):
+    """Hash the bounded ordinary frozen candidate snapshot.
+
+    Args:
+        path: Frozen candidate snapshot file.
+
+    Returns:
+        SHA-256 of the exact bytes.
+
+    Raises:
+        ValueError: File type or snapshot size is invalid.
+    """
     path = Path(path)
     if not path.is_file() or path.is_symlink() or path.is_junction():
         raise ValueError('Expected an ordinary saved candidate snapshot')
@@ -33,11 +55,27 @@ def candidate_snapshot_sha(path):
 
 
 def bounded_value(value):
+    """Check whether a retained form value fits the evaluator text bounds.
+
+    Args:
+        value: Observed or expected form value.
+
+    Returns:
+        True for a bounded valid text value.
+    """
     return (isinstance(value, str) and len(value) <= 4000 and len(value.encode('utf-8')) <= 16000
             and not any(ord(c) < 32 and c not in '\r\n\t' or ord(c) == 127 for c in value))
 
 
 def canonical_iso_date(value):
+    """Check a date against its canonical ISO representation.
+
+    Args:
+        value: Date string.
+
+    Returns:
+        True when parsing and canonical serialization agree.
+    """
     try:
         return date.fromisoformat(value).isoformat() == value
     except ValueError:
@@ -49,6 +87,14 @@ PHONE_COMPARISON = 'international_telephone_presentation'
 
 def canonical_international_telephone(value):
     # Independent evaluator implementation; no browser/model normalizer is reused.
+    """Normalize an admitted international telephone presentation independently of the product normalizer.
+
+    Args:
+        value: Expected or observed telephone text.
+
+    Returns:
+        Canonical plus-prefixed digits or None for invalid presentation.
+    """
     if not isinstance(value, str) or not 2 <= len(value) <= 128 or not value.startswith('+'):
         return None
     digits, group_start = [], None
@@ -71,6 +117,15 @@ def canonical_international_telephone(value):
 
 
 def expected_value_matches(field, row):
+    """Compare independently declared field truth with retained native value or attachment evidence.
+
+    Args:
+        field: Frozen expected field descriptor.
+        row: Observed native entry.
+
+    Returns:
+        True only when the expected comparison and required retained evidence match.
+    """
     if field['kind'] == 'file':
         return isinstance(row.get('attachment'), dict) and row['attachment'].get('sha256') == field['expected']['sha256']
     actual = row.get('native_value')
@@ -94,6 +149,17 @@ def expected_value_matches(field, row):
 
 
 def section_key(sections):
+    """Validate and canonicalize an ordered native section path.
+
+    Args:
+        sections: Section caption sequence.
+
+    Returns:
+        Tuple of ordered section captions.
+
+    Raises:
+        ValueError: Section identity is invalid.
+    """
     if (not isinstance(sections, list) or len(sections) > 16
             or any(not isinstance(x, str) or not 1 <= len(x) <= 400 or any(ord(c) < 32 for c in x) for x in sections)):
         raise ValueError('Invalid native section path')
@@ -101,6 +167,17 @@ def section_key(sections):
 
 
 def logical_key(logical):
+    """Validate and canonicalize the complete structural control identity.
+
+    Args:
+        logical: Recorded logical identity and nested scopes.
+
+    Returns:
+        Tuple including schema kind, document, selector and scope chain.
+
+    Raises:
+        ValueError: Logical identity or scope is invalid.
+    """
     def text(value, limit):
         return (isinstance(value, str) and 1 <= len(value) <= limit
                 and not any(ord(c) < 32 or ord(c) == 127 for c in value))
@@ -124,6 +201,18 @@ def logical_key(logical):
 
 
 def control_key(control, version=2):
+    """Canonicalize the control identity using the frozen corpus schema.
+
+    Args:
+        control: Expected or observed control identity.
+        version: Corpus schema version.
+
+    Returns:
+        Origin, selector or logical identity, and section path tuple.
+
+    Raises:
+        ValueError: Required control identity fields are invalid.
+    """
     required = {'origin', 'sections'} | ({'logical'} if version >= 3 else {'selector'})
     if (not isinstance(control, dict) or not required <= set(control)
             or not set(control) <= {'origin', 'selector', 'sections', 'logical', 'logical_error'}
@@ -142,6 +231,17 @@ def control_key(control, version=2):
 
 
 def summary_key(key):
+    """Canonicalize the independent final-review row identity.
+
+    Args:
+        key: Final row section path and label.
+
+    Returns:
+        Section-path and label tuple.
+
+    Raises:
+        ValueError: Row identity is invalid.
+    """
     if (not isinstance(key, dict) or set(key) != {'label', 'sections'}
             or not bounded_value(key['label']) or not key['label'].strip()):
         raise ValueError('Invalid final review row identity')
@@ -149,6 +249,18 @@ def summary_key(key):
 
 
 def validate_journey(workflow, fields):
+    """Validate independent expected section membership and terminal truth.
+
+    Args:
+        workflow: Frozen ordered workflow and terminal expectation.
+        fields: Expected control descriptors.
+
+    Returns:
+        None when the declared journey is structurally valid.
+
+    Raises:
+        ValueError: Section, conditional or terminal truth is inconsistent.
+    """
     base = {'sections', 'terminal'}
     if not isinstance(workflow, dict) or set(workflow) not in (base, base | {'conditional_steps'}):
         raise ValueError('Invalid saved journey truth')
@@ -196,6 +308,19 @@ def validate_journey(workflow, fields):
 
 
 def validate_conditional_steps(steps, sections, fields):
+    """Validate the frozen conditional control inventories and trigger sequence.
+
+    Args:
+        steps: Expected before/after conditional observations.
+        sections: Ordered section membership.
+        fields: Frozen expected field descriptors.
+
+    Returns:
+        None when every conditional step is consistent with its section truth.
+
+    Raises:
+        ValueError: Invalid trigger, membership or unchanged inventory.
+    """
     if not isinstance(steps, list) or len(steps) > 128:
         raise ValueError('Invalid conditional view sequence')
     answerable = {field['id'] for field in fields if field['answerability'] == 'answerable'}
@@ -219,6 +344,17 @@ def validate_conditional_steps(steps, sections, fields):
 
 
 def read_corpus(path):
+    """Read the bounded frozen corpus without accepting duplicate JSON keys.
+
+    Args:
+        path: Corpus metadata file.
+
+    Returns:
+        Parsed corpus and SHA-256 of exact source bytes.
+
+    Raises:
+        ValueError: Corpus metadata exceeds its budget or is ambiguous.
+    """
     with Path(path).open('rb') as stream:
         raw = stream.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
@@ -235,6 +371,17 @@ def read_corpus(path):
 
 
 def validate_provenance(value):
+    """Validate frozen case provenance and template ancestry.
+
+    Args:
+        value: Case provenance record.
+
+    Returns:
+        None when the declared provenance shape is valid.
+
+    Raises:
+        ValueError: Invalid provenance, date or ancestry.
+    """
     keys = {'case_revision', 'locale', 'template_ancestors', 'source_permission',
             'fixture_kind', 'route_class', 'frozen_on'}
     if (not isinstance(value, dict) or set(value) != keys
@@ -254,6 +401,17 @@ def validate_provenance(value):
 
 
 def validate_corpus(corpus):
+    """Validate frozen corpus identity, partitions and independent expected field/workflow truth.
+
+    Args:
+        corpus: Parsed frozen corpus.
+
+    Returns:
+        Case-by-ID mapping and partition counts.
+
+    Raises:
+        ValueError: Inconsistent identity, partition, fields or workflow truth.
+    """
     if (not isinstance(corpus, dict) or set(corpus) != {'schema', 'corpus_id', 'revision', 'cases'}
             or corpus['schema'] not in [1, 2, 3, 4, 5, 6] or type(corpus['schema']) is not int
             or not isinstance(corpus['corpus_id'], str) or not ID.fullmatch(corpus['corpus_id'])
@@ -360,6 +518,21 @@ def validate_corpus(corpus):
 
 
 def bind_case(path, case_id, input_manifest, profile, *, candidate_snapshot=None):
+    """Bind one requested case to exact frozen input and candidate/profile identities.
+
+    Args:
+        path: Corpus metadata file.
+        case_id: Frozen case identifier.
+        input_manifest: Exact recorded input manifest path.
+        profile: Original profile path for legacy corpus versions.
+        candidate_snapshot: Required frozen candidate snapshot for schema 6.
+
+    Returns:
+        Bound corpus/case identity, digest and partition counts.
+
+    Raises:
+        ValueError: Case, schema or input binding does not match.
+    """
     corpus, corpus_digest = read_corpus(path)
     cases, partitions = validate_corpus(corpus)
     version = corpus['schema']
@@ -416,6 +589,20 @@ def model_evidence(admission):
 
 
 def evaluate_case(binding, rehearsal, admission, *, evidence_root=None):
+    """Account for observed entries against the independently bound frozen case and runtime evidence.
+
+    Args:
+        binding: Exact frozen case binding.
+        rehearsal: Retained observed rehearsal report.
+        admission: Actual native runtime evidence.
+        evidence_root: Optional owned evidence directory required by applicable schema.
+
+    Returns:
+        Case scoring result retaining field gate and uncertainty; not submission evidence.
+
+    Raises:
+        ValueError: Case, runtime or retained observation cannot be verified.
+    """
     case = binding['case']
     if (rehearsal.get('profile_sha256') != case['profile_sha256']
             or rehearsal.get('profile_error') is not None):
@@ -473,6 +660,15 @@ def evaluate_case(binding, rehearsal, admission, *, evidence_root=None):
 
 
 def image_bound(row, root):
+    """Check the exact retained screenshot path, size and digest.
+
+    Args:
+        row: Native observation screenshot reference.
+        root: Owned evidence directory.
+
+    Returns:
+        True for matching ordinary screenshot evidence.
+    """
     name, digest = row.get('image'), row.get('sha256')
     if not isinstance(name, str) or not re.fullmatch(r'[0-9]{4}\.png', name) or not isinstance(digest, str) or not SHA.fullmatch(digest):
         return False
@@ -613,16 +809,43 @@ def evaluate_saved_preview(binding, preview, *, evidence_root):
 
 
 def case_passed(result):
+    """Read the version-specific declared gate result.
+
+    Args:
+        result: Accounted case result.
+
+    Returns:
+        True for the required field or declared workflow gate.
+    """
     if result['binding']['schema'] >= 5:
         return result['workflow_completion'] in {'verified_declared_final_review', 'verified_declared_manual_review'}
     return result['field_gate_passed']
 
 
 def exact_count(value, expected):
+    """Check an integer observation without accepting boolean coercion.
+
+    Args:
+        value: Observed count.
+        expected: Exact expected integer.
+
+    Returns:
+        True when type and count match.
+    """
     return type(value) is int and value == expected
 
 
 def transition_document(receipt, key, view):
+    """Resolve the recorded transition document evidence against its corresponding view.
+
+    Args:
+        receipt: Archived transition record.
+        key: Requested transition-side identity field.
+        view: Matching observed view.
+
+    Returns:
+        Document fingerprint, or None when the identity does not bind.
+    """
     document = view.get('document_url_sha256')
     if key not in receipt:
         return document
@@ -639,6 +862,16 @@ def transition_document(receipt, key, view):
 
 
 def archived_transition_binds(receipt, source_view, target_view):
+    """Check that archived transition evidence matches the source and target observed views.
+
+    Args:
+        receipt: Retained transition evidence.
+        source_view: Original observed view.
+        target_view: Next observed view.
+
+    Returns:
+        True only when the retained transition identities agree.
+    """
     if not isinstance(receipt, dict):
         return False
     source_document = transition_document(receipt, 'embedded_source', source_view)
@@ -654,6 +887,22 @@ def archived_transition_binds(receipt, source_view, target_view):
 
 
 def check_conditional_steps(expected_steps, steps, views, inventories, entries, controls):
+    """Verify observed conditional inventory changes against independent declared triggers.
+
+    Args:
+        expected_steps: Frozen conditional truth.
+        steps: Observed transition steps.
+        views: Retained view inventory.
+        inventories: Observed field IDs by view.
+        entries: Recorded field entries.
+        controls: Frozen control mapping.
+
+    Returns:
+        None when all declared and observed conditional changes bind.
+
+    Raises:
+        ValueError: Missing, extra or mismatched conditional evidence.
+    """
     observed = [step for step in steps if step['status'] == 'conditional_reinspection']
     if len(observed) != len(expected_steps):
         raise ValueError('Conditional reinspections differ from the declared sequence')
@@ -683,6 +932,21 @@ def check_conditional_steps(expected_steps, steps, views, inventories, entries, 
 
 
 def observe_journey_views(workflow, fields, rehearsal, views, root):
+    """Verify the ordered observed section and terminal evidence against the frozen workflow.
+
+    Args:
+        workflow: Independent declared workflow.
+        fields: Expected fields.
+        rehearsal: Retained observed rehearsal.
+        views: Retained native view records.
+        root: Owned screenshot evidence root.
+
+    Returns:
+        Matching terminal observation.
+
+    Raises:
+        ValueError: View identity, progression or entry evidence is incomplete.
+    """
     def view_at(index):
         if type(index) is not int or not 1 <= index <= len(views):
             raise ValueError('Invalid native view reference')
@@ -799,6 +1063,21 @@ def observe_journey_views(workflow, fields, rehearsal, views, root):
 
 
 def check_final_rows(terminal, fields, entries, view, root):
+    """Verify all declared final-review rows against exact native, visual and entered-control evidence.
+
+    Args:
+        terminal: Frozen final-review truth.
+        fields: Frozen field descriptors.
+        entries: Observed entered controls.
+        view: Matching final-review observation.
+        root: Owned screenshot evidence root.
+
+    Returns:
+        None when the complete declared final-review evidence matches.
+
+    Raises:
+        ValueError: Row, attachment or visual evidence is incomplete or differs.
+    """
     expected = {summary_key(row['key']): row for row in terminal['rows']}
     file_fields = {field['id']: field['expected']['sha256'] for field in fields
                    if field['kind'] == 'file' and field['answerability'] == 'answerable'}

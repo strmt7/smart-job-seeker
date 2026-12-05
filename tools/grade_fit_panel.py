@@ -13,6 +13,18 @@ MAX_CRITERIA = 12  # The production assessor's limit, including any ignored pref
 
 
 def read_json(path, limit):
+    """Read bounded JSON evidence and retain the exact input digest.
+
+    Args:
+        path: Evidence file path.
+        limit: Maximum bytes read.
+
+    Returns:
+        Parsed JSON and SHA-256 of exact bytes.
+
+    Raises:
+        ValueError: Input exceeds its bound or is invalid.
+    """
     with path.open("rb") as stream:
         raw = stream.read(limit + 1)
     if len(raw) > limit:
@@ -21,6 +33,14 @@ def read_json(path, limit):
 
 
 def load_panel():
+    """Load and verify the frozen fit panel and independent oracle identities.
+
+    Returns:
+        Case-by-ID mapping and bound oracle.
+
+    Raises:
+        ValueError: Input or oracle identity does not match.
+    """
     cases, fixture_digest = read_json(FIXTURES / "assessment-cases.json", 64 * 1024)
     oracle, _ = read_json(FIXTURES / "assessment-oracle.json", 64 * 1024)
     by_id = {case["id"]: case for case in cases}
@@ -46,11 +66,28 @@ def load_panel():
 
 
 def expected_qualification(case, item):
+    """Resolve the independent expected qualification for a rubric item.
+
+    Args:
+        case: Frozen case and facts.
+        item: Independent expected criterion.
+
+    Returns:
+        Expected fact text or None when no qualification is declared.
+    """
     index = item["fact_index"]
     return None if index is None else case["facts"][index - 1]
 
 
 def expected_score(items):
+    """Calculate the independent weighted rubric score and uncertainty range.
+
+    Args:
+        items: Independent expected rubric items.
+
+    Returns:
+        Score and lower/upper range.
+    """
     weights = dict.fromkeys(("supported", "unknown", "contradicted"), 0)
     for item in items:
         weights[item["status"]] += WEIGHTS[item["importance"]]
@@ -71,6 +108,17 @@ def expected_score(items):
 
 
 def grade_assessment(case, items, assessment, scoring_version):
+    """Compare an observed fit assessment with independent criterion and score truth.
+
+    Args:
+        case: Frozen case.
+        items: Expected rubric criteria.
+        assessment: Observed assessment.
+        scoring_version: Expected score contract version.
+
+    Returns:
+        Per-case grade including coverage and exact-score result.
+    """
     expected = expected_score(items)
     rows = assessment.get("rubric")
     if not isinstance(rows, list):
@@ -116,6 +164,15 @@ def grade_assessment(case, items, assessment, scoring_version):
 
 
 def check_comparison(comparison, grades):
+    """Check the independently expected comparison between graded cases.
+
+    Args:
+        comparison: Frozen comparison truth.
+        grades: Available cases and their results.
+
+    Returns:
+        Passed, failed or unverified classification.
+    """
     before = grades[comparison["before"]]
     after = grades[comparison["after"]]
     if not before["passed"] or not after["passed"]:
@@ -130,6 +187,15 @@ def check_comparison(comparison, grades):
 
 
 def native_call_matches_profile(call, runtime):
+    """Check whether a retained model call matches the verified native runtime profile.
+
+    Args:
+        call: Recorded inference call.
+        runtime: Verified runtime identity.
+
+    Returns:
+        True only for a matching completed call.
+    """
     request = call.get("request", {})
     decoding = request.get("requested_decoding", {})
     return (
@@ -159,11 +225,30 @@ def retained_answer(call):
 
 
 def pair_digest(requirement, fact):
+    """Fingerprint the exact requirement and qualification evidence pair.
+
+    Args:
+        requirement: Recorded requirement excerpt.
+        fact: Qualification evidence text.
+
+    Returns:
+        SHA-256 hex identity.
+    """
     pair = json.dumps([requirement, fact], separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(pair.encode()).hexdigest()
 
 
 def verdicts(call, limit, allowed):
+    """Collect admitted verdicts from a bounded retained review call.
+
+    Args:
+        call: Recorded model review call.
+        limit: Maximum expected review items.
+        allowed: Admitted verdict categories.
+
+    Returns:
+        Validated verdict mapping or empty mapping when unavailable.
+    """
     answers = retained_answer(call).get("items")
     if not isinstance(answers, list) or not 1 <= len(answers) <= limit:
         return {}
@@ -179,6 +264,16 @@ def verdicts(call, limit, allowed):
 
 
 def last_review(calls, schema, fingerprint):
+    """Find the last matching review call for an exact schema and prompt fingerprint.
+
+    Args:
+        calls: Recorded inference calls.
+        schema: Expected review schema.
+        fingerprint: Exact reviewed prompt digest.
+
+    Returns:
+        Matching call receipt or empty mapping.
+    """
     if not isinstance(fingerprint, str) or len(fingerprint) != 64 or any(c not in "0123456789abcdef" for c in fingerprint):
         return {}
     return next((call for call in reversed(calls) if call.get("schema") == schema
@@ -186,6 +281,17 @@ def last_review(calls, schema, fingerprint):
 
 
 def confirms_row(row, binding, primary, followups):
+    """Check that a rubric row has matching primary or follow-up review evidence.
+
+    Args:
+        row: Observed rubric row.
+        binding: Reviewed evidence-pair binding.
+        primary: Primary retained verdicts.
+        followups: Retained follow-up review calls.
+
+    Returns:
+        True only for matching sufficient review evidence.
+    """
     index = binding["id"]
     status = row["status"]
     if "tiebreak_prompt_sha256" in binding:
@@ -206,6 +312,18 @@ def confirms_row(row, binding, primary, followups):
 
 
 def verified_review_items(review, rubric, call, followups, limit):
+    """Validate retained qualification review items against the asserted rubric evidence.
+
+    Args:
+        review: Review summary and evidence bindings.
+        rubric: Observed rubric rows.
+        call: Primary retained review call.
+        followups: Retained follow-up review calls.
+        limit: Maximum admitted review items.
+
+    Returns:
+        True when asserted supported or contradicted rows have matching proof.
+    """
     proof = review.get("proof")
     if not isinstance(proof, dict) or not last_review([call], "fit_qualification_check", proof.get("prompt_sha256")):
         return False
@@ -238,6 +356,16 @@ def verified_review_items(review, rubric, call, followups, limit):
 
 
 def verifies_qualification_review(assessment, items, trace):
+    """Check the recorded qualification-review coverage and bound native call evidence.
+
+    Args:
+        assessment: Observed assessment and review summary.
+        items: Independent expected criteria.
+        trace: Retained model call trace.
+
+    Returns:
+        True for admitted review evidence; otherwise False.
+    """
     review = assessment.get("qualification_check")
     if not isinstance(review, dict) or review.get("status") != "completed":
         return False
@@ -275,6 +403,19 @@ def verifies_qualification_review(assessment, items, trace):
 
 
 def grade_report(by_id, oracle, report):
+    """Grade an actual retained native fit report against the frozen independent oracle.
+
+    Args:
+        by_id: Frozen case mapping.
+        oracle: Independent bound oracle.
+        report: Retained native report or recovered checkpoint inventory.
+
+    Returns:
+        Panel grade, denominators, runtime lifecycle and qualified flag.
+
+    Raises:
+        ValueError: Report input binding or case membership is invalid.
+    """
     if report.get("fixture_sha256") != oracle["fixture_sha256"]:
         raise ValueError("Native report was generated from different inputs")
     rows = report["cases"]
@@ -385,6 +526,14 @@ def read_native_panel(path, case_ids, fixture_digest):
 
 
 def main():
+    """Grade the supplied retained native fit report without launching a model.
+
+    Returns:
+        Exit status zero if qualified, one otherwise.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path, help="Native report or stopped run directory with per-case checkpoints")
     arguments = parser.parse_args()
