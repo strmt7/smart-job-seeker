@@ -1,6 +1,6 @@
 # Release status and implementation plan
 
-Updated 4 December 2026 · Single-worker development on `main` · Windows-first prototype
+Updated 5 December 2026 · Single-worker development on `main` · Windows-first prototype
 
 A job seeker can save and shortlist a role, archive it without losing its
 application stage, prepare an unsent email with selected PDFs, and recover the
@@ -40,10 +40,10 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `6611773f` covers 294,013 physical lines across
-938 first-party source, test and configuration files. It maps 13,793
+The December source map for `bb8578e8` covers 294,296 physical lines across
+938 first-party source, test and configuration files. It maps 13,807
 function and callback spans. The route inventory includes 245 server
-addresses and 287 explicit browser calls. Eight inspection and navigation
+addresses and 285 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
 one request function. The current contextual pass traced 38 indirect
 requests and three fixed snapshot POST variants. Together they map
@@ -53,6 +53,13 @@ installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+
+At `bb8578e8`, selected-value status checks the exact review and
+field on the active or retained visual task. A changed capture clears
+saved proof. Fourteen browser trials and two native Chromium fixtures
+passed, along with 302 JavaScript tests, 993 Rust app tests and 358
+compiled layout and zoom checks.
+[Selected-value recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#verifying-the-selected-value-on-the-exact-field)
 
 At `6611773f`, a focused control check can recover its earlier task
 and rejects a result for a different review, rank, control or task kind.
@@ -1929,16 +1936,20 @@ child's exit before completing shutdown.
    reader.
    [Focused control trials](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-focused-control-check)
 
-   For selected-value reviews, use two controls with the same option
-   in one session. Carry the review, exact field selector and task kind
-   into the selected-value status request. Validate all three against
-   the active or retained task before recording completion. Keep the
-   selector internal to the owner. Preserve the receipt during an
-   incomplete read, require the existing selected-value proof for
-   success and offer a status-only retry. Exercise different fields
-   with the same value, an edited value, navigation between fields,
-   a lost start and restored receipts. Keep existing choice action
-   confirmation and page readback in every trial.
+   Selected-value review now binds its status to the exact field
+   and marks earlier proof stale when the capture changes. Repeat the
+   selected-value matrix on the installed Windows package. Include two
+   controls with the same visible option, an edited value, navigation
+   between fields, an interrupted start and a restored receipt. Verify
+   that the completed receipt can be replayed for its field and that
+   an obsolete crop leaves the case in manual review.
+   [Selected-value trials](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#verifying-the-selected-value-on-the-exact-field)
+
+   Next, trace the option review used before a selected value changes.
+   Compare the request's field and option with the resulting proof in
+   each entry point. Qualify duplicate visible option text, a changed
+   page and interrupted status. Preserve the existing confirmation,
+   one-use evidence and live field readback in each case.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

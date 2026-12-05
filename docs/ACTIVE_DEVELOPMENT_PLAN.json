@@ -8,9 +8,9 @@
   "form_intelligence_plan": "docs/FORM_INTELLIGENCE_RELEASE_PLAN.md",
   "next_task": "R02",
   "implementation_status": {
-    "date": "2026-12-04",
+    "date": "2026-12-05",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "6611773feaec2b8cfaa1ae2c7da9079ead2b78a3",
+    "code_checkpoint": "bb8578e863380e87d067779b54f574e01c2a3951",
     "contract_documentation_checkpoint": "56852c78f022f3766de26ca1d15dca918169ff84",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
@@ -21,6 +21,48 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "form_exact_selected_value_recovery": {
+      "source": "bb8578e863380e87d067779b54f574e01c2a3951", "baseline_source": "6611773feaec2b8cfaa1ae2c7da9079ead2b78a3",
+      "baseline_trials": 3, "candidate_trials": 14, "widths_px": [1280, 412],
+      "candidate_starts": 10, "scoped_status_reads": 16, "foreign_success_indications": 0,
+      "real_http_checks": 5, "focused_control_regression_trials": 14, "compiled_layout_cases": 358,
+      "javascript_tests": 302, "crlf_checks": 37, "rust_app_tests": 993, "rust_app_ignored": 166,
+      "native_chromium_choice_fixtures": 2, "inference_calls": 0,
+      "linux_executable_sha256": "1568ad5046c7f3cda649fe57c0c64423bc0fc7621570914ff753bf22292373bb", "baseline_sha256": "a37d24c39dedbf0eabad066e2c0bdba4c065bb722ed79ec9dccd5dc503a3ac34",
+      "candidate_sha256": "db05455da84e1b536168cb62d6eea51f862cefd30bc4670918e905cd67e160b3", "focused_control_regression_sha256": "329eb177570ffec354f6536935effda35b8945ab1baa0a942be49a98aaf22f9b",
+      "http_checks_sha256": "f781afd6c269deb64dbdb5fe57e2829d3dc5e86ced334dce2563f3d29526c584", "javascript_log_sha256": "a92938ec0fd7e2b87d112031598a246cd11b6680e0d2283f74ad69af788b3e48",
+      "crlf_log_sha256": "9f8bdc68ff9ed377f943368c43b899d528a814f87a2b6df4a4cb4b45b0ef6fb1", "rust_executable_sha256": "2af5a2cb29fbc30f3d5352f030fdc48e15722bff660a2a0f00e476db7a769a8f",
+      "rust_focused_log_sha256": "2db555a140bea5ee8f26834b40183046fa5d30ea9e064dfcae7124939cfab737", "rust_app_log_sha256": "8d483a8653dce0461a863d16a0bbc5970eb0529760df758c2ca42fd5916326b3",
+      "native_choice_log_sha256": "11cf46b784ea2458cddf1b3025ea59691c50cf1382b75572980680c192f09312", "layout_sha256": "6a3116ca260cfd6f177377604de646ca8e50266dc34c7b8cabcbc95790d0b7e7",
+      "w3c_capture_sha256": "c4d02f50195d3f276cf1c9d097127697ba484fb99c9f4198567225e5bee5d9aa",
+      "source_structure": {"first_party_files": 938, "lines": 294296, "functions": 13807,
+        "server_addresses": 245, "explicit_calls": 285, "indirect_sites": 37,
+        "inventory_sha256": "97d8ced18113366eac37beb79fb5911fdae0f2de0e7475fda6925df0d576efff", "http_methods_sha256": "64fa643ffd94f9db9b8e6fdf37e24d0f3c4cdb4261f9656de4b444e69392adcb",
+        "indirect_review_sha256": "555f56bb7070c18d6d25fa7b35cd0892656a87daffe5d9bb223ee32da027ca29", "expanded_indirect_requests": 38,
+        "computed_routes": 3, "distinct_traced_route_method_pairs": 33}
+    },
+    "focused_control_full_cpu_qualification": {
+      "source": "6611773feaec2b8cfaa1ae2c7da9079ead2b78a3", "linux_workspace_tests": 1599,
+      "linux_workspace_failed": 0, "linux_workspace_ignored": 332,
+      "verified_frozen_inputs": 102, "native_scores": 0,
+      "workspace_log_sha256": "7827f9a9378efa2dc9fa2ef8191c12d36c86271517881cd4e77f7a821c006908", "preflight_sha256": "a36cf1dcee5a164a80e8d51d725df6b0afa4539b544457fdf76f09d891cf0264"
+    },
+    "form_link_and_control_windows_coverage": {
+      "source": "f73685b60b47704bb55f0655e85ebe3dde125dc4",
+      "run_id": 47449294990, "job_id": 145446662952, "workspace_tests": 1725,
+      "workspace_failed": 0, "workspace_ignored": 468, "artifact_id": 15902364362,
+      "artifact_archive_bytes": 964627, "job_log_sha256": "ca71e81ed50852f2c22f8e68fe8f81e5058b231a07bf579e7945170144ecd87b"
+    },
+    "form_link_and_control_windows_ci": {
+      "source": "f73685b60b47704bb55f0655e85ebe3dde125dc4",
+      "run_id": 47449295067, "successful_ci_jobs": 5, "browser_job_id": 145446662870,
+      "browser_tests": 145, "browser_filtered": 4, "browser_artifact_id": 15902661688,
+      "build_job_id": 145446663231, "compiled_layout_cases": 358, "layout_artifact_id": 15902709173,
+      "restored_files": 14, "restored_pdfs": 5, "verified_packet_files": 9,
+      "executable_sha256": "d0395c47185d907a48729fb51556b30f24ed032c85d33a1bbd4873e39db70f67",
+      "layout_sha256": "2bf732f6398928532eb03ad6f594d4095f0553bee6c5c05f352a78c907182a04",
+      "restored_manifest_sha256": "5e2b8853d6453b33efc66e1c1258a759cea955c8d848856e74b3811f7a41d7fc"
+    },
     "focused_form_control_recovery": {
       "source": "6611773feaec2b8cfaa1ae2c7da9079ead2b78a3", "baseline_executable_source": "f64641fe18cd287d294f19a53b20f2b2eb9e9fca",
       "javascript_tests": 302, "crlf_checks": 36, "baseline_browser_trials": 5,

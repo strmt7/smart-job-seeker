@@ -100,6 +100,11 @@ and review before displaying the observation. Use the live page to
 confirm the control's purpose.
 [Focused control recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-focused-control-check)
 
+Use **Retry selected value status** on the same combobox if its check
+stops loading. The review checks that the result belongs to that field
+and that the displayed selection still matches.
+[Selected-value review recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#verifying-the-selected-value-on-the-exact-field)
+
 If the reply to a CV, cover-letter or template redraft start is interrupted,
 the app checks the exact request for that role. A retained request can also
 be reopened when you reload the workspace.

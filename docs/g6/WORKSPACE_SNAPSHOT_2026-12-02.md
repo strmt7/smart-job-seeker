@@ -5140,3 +5140,67 @@ selector. This exercised the response consumer with modeled replies.
 The next qualification needs the compiled producer and consumer to
 exercise the same case together.
 [Selected-value implementation steps](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md#architecture-work-that-can-proceed-on-cpu)
+
+## Verifying the selected value on the exact field
+
+5 December 2026 · R04
+
+Selected-value status now binds the task to the review, check kind and
+field selector. The producer checks that scope for both active and
+retained tasks before collecting the result. The status response omits
+the internal selector. When the current capture changes, the producer
+clears its earlier proof. Confirmation requires a current observation
+of the expected value. Incomplete replies keep the scoped receipt for
+**Retry selected value status**.
+[Source checkpoint](https://github.com/strmt7/smart-job-seeker/commit/bb8578e863380e87d067779b54f574e01c2a3951) · [W3C guidance on names and descriptions](https://www.w3.org/WAI/ARIA/apg/practices/names-and-descriptions/)
+
+Three baseline desktop trials reproduced confirmation for a different
+field with the same value, another start after malformed status and
+display of stale proof. Fourteen candidate trials at 1,280 and 412
+pixels covered those cases, interrupted and empty starts, a restored
+receipt and a changed value. The restored receipts and foreign
+field cases started no check. Incomplete status recovered by checking
+the original task. The changed or stale values received manual-review
+guidance. The listeners closed with zero model calls, control actions
+and external requests.
+
+The same compiled app passed 14 focused-control regression trials,
+five real status-owner HTTP requests and 358 layout and zoom checks.
+The JavaScript suite passed 302 tests and 37 CRLF-source checks.
+The exact Rust app suite passed 993 tests with 166 ignored. Two
+headless Chromium fixtures used the real status route and a fictional
+combobox. Each rejected a different field and review before collection,
+collected and replayed the exact proof, and retired it after the
+selection changed. The fixtures used preloaded transcriptions and
+started no model.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `1568ad5046c7f3cda649fe57c0c64423bc0fc7621570914ff753bf22292373bb` |
+| Baseline browser trials | `a37d24c39dedbf0eabad066e2c0bdba4c065bb722ed79ec9dccd5dc503a3ac34` |
+| Candidate browser trials | `db05455da84e1b536168cb62d6eea51f862cefd30bc4670918e905cd67e160b3` |
+| Focused-control regression | `329eb177570ffec354f6536935effda35b8945ab1baa0a942be49a98aaf22f9b` |
+| Compiled HTTP checks | `f781afd6c269deb64dbdb5fe57e2829d3dc5e86ced334dce2563f3d29526c584` |
+| JavaScript tests | `a92938ec0fd7e2b87d112031598a246cd11b6680e0d2283f74ad69af788b3e48` |
+| CRLF-source tests | `9f8bdc68ff9ed377f943368c43b899d528a814f87a2b6df4a4cb4b45b0ef6fb1` |
+| Rust test executable | `2af5a2cb29fbc30f3d5352f030fdc48e15722bff660a2a0f00e476db7a769a8f` |
+| Focused Rust tests | `2db555a140bea5ee8f26834b40183046fa5d30ea9e064dfcae7124939cfab737` |
+| Rust app suite | `8d483a8653dce0461a863d16a0bbc5970eb0529760df758c2ca42fd5916326b3` |
+| Native Chromium choice fixtures | `11cf46b784ea2458cddf1b3025ea59691c50cf1382b75572980680c192f09312` |
+| Compiled layout and zoom | `6a3116ca260cfd6f177377604de646ca8e50266dc34c7b8cabcbc95790d0b7e7` |
+
+The earlier focused-control checkpoint passed 1,599 full Linux workspace
+tests with 332 ignored. Its preflight reverified all 102 frozen inputs.
+The product's native holdout remains at zero scored cases.
+
+## Hosted Windows coverage for link and control recovery
+
+5 December 2026 · `f73685b6`
+
+Windows coverage passed 1,725 tests across 28 result summaries with zero
+failures and 468 ignored. The report archive is 964,627 bytes. The
+aggregate coverage percentage remains unverified. All five CI jobs
+passed, including 145 browser tests with four filtered and 358
+compiled layout and zoom cases. The workspace restore recovered 14
+files, five PDFs and nine verified packet files.
+[Hosted Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47449295067) · [Hosted coverage artifact run](https://github.com/strmt7/smart-job-seeker/actions/runs/47449294990/job/145446662952)
