@@ -9,10 +9,25 @@ use waypoint_inference::Inference;
 
 const STOPPED: &str = "Document review stopped";
 static BUSY: AtomicBool = AtomicBool::new(false);
-static TASK: Mutex<Option<Task>> = Mutex::new(None);
-static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
+pub(crate) const ADMISSION_PREFIX: &str = "document-review-";
+
+#[derive(Clone)]
+struct DocumentBinding {
+    document_id: String,
+    source_sha256: String,
+}
+struct State {
+    active: Option<Task>,
+    completed: Option<(String, Value)>,
+}
+static STATE: Mutex<State> = Mutex::new(State {
+    active: None,
+    completed: None,
+});
+
 struct Task {
     id: String,
+    binding: Option<DocumentBinding>,
     outcome: Option<Result<Option<ReviewResult>, String>>,
     progress: ReviewProgress,
     cancelled: Arc<AtomicBool>,
@@ -125,28 +140,91 @@ fn run_native(
     Err("Native document review is available on Windows".into())
 }
 
+/// Checks an original document review before reading the document or model.
+/// # Errors
+/// Refuses a reused task ID with a different document or unavailable state.
+pub fn replay_admission(id: &str, document: &str) -> Result<Option<Value>, String> {
+    let state = STATE
+        .lock()
+        .map_err(|_| "Document review state unavailable")?;
+    if let Some(task) = state.active.as_ref().filter(|task| task.id == id) {
+        check_scope(
+            task.binding
+                .as_ref()
+                .map(|binding| binding.document_id.as_str()),
+            Some(document),
+        )?;
+        return Ok(Some(receipt(
+            id,
+            task.binding.as_ref(),
+            json!({"task_id":id}),
+        )));
+    }
+    if let Some((_, result)) = state
+        .completed
+        .as_ref()
+        .filter(|(task_id, _)| task_id == id)
+    {
+        check_scope(result["document_id"].as_str(), Some(document))?;
+        return Ok(Some(
+            json!({"task_id":id,"document_id":document,"document_sha256":result["document_sha256"]}),
+        ));
+    }
+    Ok(None)
+}
+
+/// Matches an optional caller scope before accessing or changing the review.
+fn check_scope(actual: Option<&str>, expected: Option<&str>) -> Result<(), String> {
+    if expected.is_some() && actual != expected {
+        return Err("Document review belongs to a different document".into());
+    }
+    Ok(())
+}
+
+/// Adds the exact stable document receipt, including the original source hash.
+fn receipt(id: &str, binding: Option<&DocumentBinding>, mut result: Value) -> Value {
+    if let Some(binding) = binding {
+        result["task_id"] = json!(id);
+        result["document_id"] = json!(binding.document_id);
+        result["document_sha256"] = json!(binding.source_sha256);
+    }
+    result
+}
+
+/// Starts a document review with the original stored bytes and optional
+/// caller-bound document ID. The source bytes are hashed once on admission.
+/// # Errors
+/// Refuses occupied review/model work or unavailable state.
 pub fn start(
     id: String,
     model: ModelSelection,
     name: String,
     bytes: Vec<u8>,
-) -> Result<(), String> {
+    document: Option<String>,
+) -> Result<Value, String> {
     let cancelled = Arc::new(AtomicBool::new(false));
-    let guard = {
-        let mut task = TASK
+    let (guard, source_sha256, started) = {
+        let mut state = STATE
             .lock()
             .map_err(|_| "Document review state unavailable")?;
-        if task.is_some() {
+        if state.active.is_some() {
             return Err("A document review is running or awaiting its result".into());
         }
         let guard = lease()?;
-        *task = Some(Task {
+        let source_sha256 = waypoint_domain::sha256_hex(&bytes);
+        let binding = document.map(|document_id| DocumentBinding {
+            document_id,
+            source_sha256: source_sha256.clone(),
+        });
+        let started = receipt(&id, binding.as_ref(), json!({"task_id":id}));
+        state.active = Some(Task {
             id: id.clone(),
+            binding,
             outcome: None,
             progress: ReviewProgress::default(),
             cancelled: cancelled.clone(),
         });
-        guard
+        (guard, source_sha256, started)
     };
     std::thread::spawn(move || {
         let result = std::panic::catch_unwind(|| {
@@ -159,8 +237,8 @@ pub fn start(
                 return Err("No document text was found".into());
             }
             let report_progress = |progress: &ReviewProgress| {
-                if let Ok(mut tasks) = TASK.lock() {
-                    if let Some(task) = tasks.as_mut().filter(|task| task.id == id) {
+                if let Ok(mut state) = STATE.lock() {
+                    if let Some(task) = state.active.as_mut().filter(|task| task.id == id) {
                         task.progress = progress.clone();
                     }
                 }
@@ -168,86 +246,124 @@ pub fn start(
             let review = run_native(model.0, &cancelled, &text, report_progress)?;
             Ok(review.map(|mut review| {
                 review.coverage = coverage;
-                review.document_sha256 = Some(waypoint_domain::sha256_hex(&bytes));
+                review.document_sha256 = Some(source_sha256);
                 review
             }))
         })
         .unwrap_or_else(|_| Err("Document review stopped unexpectedly".into()));
         drop(guard);
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(task) = task.as_mut() {
-                if task.id == id {
-                    task.outcome = Some(result.map(|review| {
-                        review.map(|mut review| {
-                            if cancelled.load(Ordering::Acquire) {
-                                review.stopped = Some(STOPPED.into());
-                            }
-                            review
-                        })
-                    }));
-                }
+        if let Ok(mut state) = STATE.lock() {
+            if let Some(task) = state.active.as_mut().filter(|task| task.id == id) {
+                task.outcome = Some(result.map(|review| {
+                    review.map(|mut review| {
+                        if cancelled.load(Ordering::Acquire) {
+                            review.stopped = Some(STOPPED.into());
+                        }
+                        review
+                    })
+                }));
             }
         }
     });
-    Ok(())
+    Ok(started)
 }
 
+#[cfg(test)]
 pub fn cancel(id: &str) -> Result<Value, String> {
-    let tasks = TASK
+    cancel_scoped(id, None)
+}
+
+/// Requests stop only for the matching original active document.
+/// # Errors
+/// Refuses a mismatched or unavailable task.
+pub fn cancel_scoped(id: &str, document: Option<&str>) -> Result<Value, String> {
+    let state = STATE
         .lock()
         .map_err(|_| "Document review state unavailable")?;
-    if let Some(task) = tasks.as_ref().filter(|task| task.id == id) {
-        if task.outcome.is_none() {
+    if let Some(task) = state.active.as_ref().filter(|task| task.id == id) {
+        check_scope(
+            task.binding
+                .as_ref()
+                .map(|binding| binding.document_id.as_str()),
+            document,
+        )?;
+        let status = if task.outcome.is_none() {
             task.cancelled.store(true, Ordering::Release);
-            return Ok(json!({"status":"stopping"}));
-        }
-        return Ok(json!({"status":"finished"}));
+            "stopping"
+        } else {
+            "finished"
+        };
+        return Ok(receipt(id, task.binding.as_ref(), json!({"status":status})));
     }
-    if COMPLETED
-        .lock()
-        .map_err(|_| "Document review state unavailable")?
+    if let Some((_, result)) = state
+        .completed
         .as_ref()
-        .is_some_and(|(key, _)| key == id)
+        .filter(|(task_id, _)| task_id == id)
     {
-        return Ok(json!({"status":"finished"}));
+        check_scope(result["document_id"].as_str(), document)?;
+        return Ok(if document.is_some() {
+            json!({"status":"finished","task_id":id,"document_id":result["document_id"],"document_sha256":result["document_sha256"]})
+        } else {
+            json!({"status":"finished"})
+        });
     }
     Err("Document review task not found".into())
 }
 
+#[cfg(test)]
 pub fn poll(id: &str) -> Result<Value, String> {
-    let mut tasks = TASK
+    poll_scoped(id, None)
+}
+
+/// Returns progress or the retained result only after matching the document.
+/// # Errors
+/// Refuses mismatched or unavailable work before consuming its outcome.
+pub fn poll_scoped(id: &str, document: Option<&str>) -> Result<Value, String> {
+    let mut state = STATE
         .lock()
         .map_err(|_| "Document review state unavailable")?;
-    let Some(task) = tasks.as_mut().filter(|task| task.id == id) else {
-        return COMPLETED
-            .lock()
-            .map_err(|_| "Document review state unavailable")?
+    let Some(task) = state.active.as_mut().filter(|task| task.id == id) else {
+        let (_, result) = state
+            .completed
             .as_ref()
             .filter(|(task_id, _)| task_id == id)
-            .map(|(_, value)| value.clone())
-            .ok_or("Document review task not found".into());
+            .ok_or("Document review task not found")?;
+        check_scope(result["document_id"].as_str(), document)?;
+        return Ok(result.clone());
     };
-    match task.outcome.take() {
-        None => Ok(
+    check_scope(
+        task.binding
+            .as_ref()
+            .map(|binding| binding.document_id.as_str()),
+        document,
+    )?;
+    let Some(outcome) = task.outcome.take() else {
+        return Ok(receipt(
+            id,
+            task.binding.as_ref(),
             json!({"status":"running","total_bytes":task.progress.total_bytes,"presented_bytes":task.progress.presented_bytes,"attempted_sections":task.progress.attempted_sections,"failed_sections":task.progress.failed_sections}),
-        ),
-        Some(outcome) => {
-            let value = match outcome {
-                Ok(Some(review)) => {
-                    json!({"status":"complete","excerpts":review.excerpts,"coverage":review.coverage,"document_sha256":review.document_sha256,"inference":review.inference,"truncated":review.progress.presented_bytes < review.progress.total_bytes,"total_bytes":review.progress.total_bytes,"presented_bytes":review.progress.presented_bytes,"attempted_sections":review.progress.attempted_sections,"failed_sections":review.progress.failed_sections,"limited_sections":review.limited_sections,"omitted_excerpts":review.omitted_excerpts,"rejected_excerpts":review.rejected_excerpts,"stopped":review.stopped})
-                }
-                Ok(None) => json!({"status":"cancelled","error":STOPPED}),
-                Err(error) => json!({"status":"failed","error":error}),
-            };
-            *COMPLETED
-                .lock()
-                .map_err(|_| "Document review state unavailable")? =
-                Some((id.to_owned(), value.clone()));
-            *tasks = None;
-            Ok(value)
+        ));
+    };
+    let result = match outcome {
+        Ok(Some(review))
+            if task.binding.as_ref().is_some_and(|binding| {
+                review.document_sha256.as_deref() != Some(binding.source_sha256.as_str())
+            }) =>
+        {
+            json!({"status":"failed","error":"Document review source does not match its original bytes"})
         }
-    }
+        Ok(Some(review)) => {
+            json!({"status":"complete","excerpts":review.excerpts,"coverage":review.coverage,"document_sha256":review.document_sha256,"inference":review.inference,"truncated":review.progress.presented_bytes < review.progress.total_bytes,"total_bytes":review.progress.total_bytes,"presented_bytes":review.progress.presented_bytes,"attempted_sections":review.progress.attempted_sections,"failed_sections":review.progress.failed_sections,"limited_sections":review.limited_sections,"omitted_excerpts":review.omitted_excerpts,"rejected_excerpts":review.rejected_excerpts,"stopped":review.stopped})
+        }
+        Ok(None) => json!({"status":"cancelled","error":STOPPED}),
+        Err(error) => json!({"status":"failed","error":error}),
+    };
+    let result = receipt(id, task.binding.as_ref(), result);
+    state.active = None;
+    state.completed = Some((id.to_owned(), result.clone()));
+    Ok(result)
 }
+
 fn suggest(
     inference: &mut dyn Inference,
     text: &str,
@@ -431,6 +547,7 @@ fn validated_excerpts(response: &Value, source: &str) -> Result<(Vec<String>, us
 #[cfg(test)]
 mod tests {
     use super::*;
+    static REVIEW_TEST_LOCK: Mutex<()> = Mutex::new(());
     use waypoint_inference::{CapabilityReport, InferenceError, UsageReport};
     struct Fake(Value);
     #[test]
@@ -448,8 +565,10 @@ mod tests {
     }
     #[test]
     fn completed_document_review_is_available_until_collected() {
-        *TASK.lock().unwrap() = Some(Task {
+        let _lock = REVIEW_TEST_LOCK.lock().unwrap();
+        STATE.lock().unwrap().active = Some(Task {
             id: "first".into(),
+            binding: None,
             outcome: Some(Ok(Some(ReviewResult {
                 excerpts: vec!["Fictional qualification".into()],
                 coverage: Some(json!({"pages_with_images_and_text":[1]})),
@@ -474,6 +593,7 @@ mod tests {
             ModelSelection(None),
             "document.txt".into(),
             vec![],
+            None,
         )
         .unwrap_err();
         assert!(error.contains("awaiting its result"));
@@ -493,6 +613,116 @@ mod tests {
             "Fictional qualification"
         );
     }
+    #[test]
+    fn exact_document_review_replay_scope_and_source_hash_precede_collection() {
+        let _lock = REVIEW_TEST_LOCK.lock().unwrap();
+        let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
+        let nonce = "b-0123456789abcdef0123456789abcdef";
+        let task_id = format!("{ADMISSION_PREFIX}{nonce}");
+        let document_id = "fictional-document";
+        let bytes = b"Fictional qualification";
+        let source_sha256 = waypoint_domain::sha256_hex(bytes);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        STATE.lock().unwrap().active = Some(Task {
+            id: task_id.clone(),
+            binding: Some(DocumentBinding {
+                document_id: document_id.into(),
+                source_sha256: source_sha256.clone(),
+            }),
+            progress: ReviewProgress {
+                total_bytes: bytes.len(),
+                presented_bytes: 0,
+                attempted_sections: 0,
+                failed_sections: 0,
+            },
+            outcome: None,
+            cancelled: cancelled.clone(),
+        });
+        let call = |ws: &mut waypoint_workspace::Workspace, path: &str, body: &Value| {
+            crate::history_answer_source_browser_tests::call_path(ws, &mut None, body, path)
+        };
+        let start = json!({"id":document_id,"request_id":nonce});
+        let (_, admitted) = call(&mut ws, "/api/documents/suggest", &start);
+        assert_eq!(
+            admitted,
+            json!({"task_id":task_id,"document_id":document_id,"document_sha256":source_sha256})
+        );
+        let changed = json!({"id":"other-document","request_id":nonce});
+        assert!(call(&mut ws, "/api/documents/suggest", &changed)
+            .0
+            .unwrap_err()
+            .contains("different document"));
+        let wrong = json!({"task_id":task_id,"document_id":"other-document"});
+        for path in [
+            "/api/documents/suggest-status",
+            "/api/documents/suggest-cancel",
+        ] {
+            assert!(call(&mut ws, path, &wrong)
+                .0
+                .unwrap_err()
+                .contains("different document"));
+        }
+        assert!(!cancelled.load(Ordering::Acquire));
+        let scope = json!({"task_id":task_id,"document_id":document_id});
+        let (_, running) = call(&mut ws, "/api/documents/suggest-status", &scope);
+        assert_eq!(running["status"], "running");
+        assert_eq!(running["document_sha256"], source_sha256);
+        let (_, stopped) = call(&mut ws, "/api/documents/suggest-cancel", &scope);
+        assert_eq!(stopped["status"], "stopping");
+        assert!(cancelled.load(Ordering::Acquire));
+        ws.add_document(document_id, "fictional.txt", bytes, 1)
+            .unwrap();
+        let review = |hash: String| ReviewResult {
+            excerpts: vec!["Fictional qualification".into()],
+            coverage: None,
+            document_sha256: Some(hash),
+            inference: None,
+            progress: ReviewProgress {
+                total_bytes: bytes.len(),
+                presented_bytes: bytes.len(),
+                attempted_sections: 1,
+                failed_sections: 0,
+            },
+            limited_sections: 0,
+            omitted_excerpts: 0,
+            rejected_excerpts: 0,
+            stopped: Some(STOPPED.into()),
+        };
+        STATE.lock().unwrap().active.as_mut().unwrap().outcome =
+            Some(Ok(Some(review(source_sha256.clone()))));
+        assert!(call(&mut ws, "/api/documents/suggest-status", &wrong)
+            .0
+            .is_err());
+        assert!(STATE.lock().unwrap().active.is_some());
+        let (_, complete) = call(&mut ws, "/api/documents/suggest-status", &scope);
+        assert_eq!(complete["status"], "complete");
+        assert_eq!(complete["document_sha256"], source_sha256);
+        assert_eq!(complete["stopped"], STOPPED);
+        assert_eq!(complete["excerpts"], json!(["Fictional qualification"]));
+        assert_eq!(call(&mut ws, "/api/documents/suggest", &start).1, admitted);
+        assert_eq!(
+            call(&mut ws, "/api/documents/suggest-status", &scope).1,
+            complete
+        );
+        assert!(call(&mut ws, "/api/documents/suggest-cancel", &wrong)
+            .0
+            .is_err());
+        STATE.lock().unwrap().active = Some(Task {
+            id: "bad-source".into(),
+            binding: Some(DocumentBinding {
+                document_id: document_id.into(),
+                source_sha256,
+            }),
+            outcome: Some(Ok(Some(review("f".repeat(64))))),
+            progress: ReviewProgress::default(),
+            cancelled: Arc::new(AtomicBool::new(false)),
+        });
+        let bad = poll_scoped("bad-source", Some(document_id)).unwrap();
+        assert_eq!(bad["status"], "failed");
+        assert!(bad.get("excerpts").is_none());
+        assert!(bad["error"].as_str().unwrap().contains("original bytes"));
+    }
+
     impl Inference for Fake {
         fn probe(&mut self) -> Result<CapabilityReport, InferenceError> {
             unreachable!()

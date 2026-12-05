@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
-const line = source.split('\n').find(value => value.startsWith('function renderDocumentSuggestions('));
+const line = source.match(/^function renderDocumentSuggestions\([^\n]*\{[\s\S]*?^\}/m)?.[0];
 assert.ok(line, 'document review renderer must exist');
 const node = (tag,text='',className='') => ({tag,textContent:text,className,children:[],append(...items){this.children.push(...items);},addEventListener(){}});
 const notice=source.match(/^function pdfExtractionCoverageNotice\(coverage\) \{[\s\S]*?^\}/m)?.[0];

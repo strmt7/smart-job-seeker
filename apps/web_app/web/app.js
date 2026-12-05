@@ -9644,26 +9644,207 @@ function bindDocumentReview(id) {
 function showDocument(documentResult,reveal=true){const generation=beginDocumentReview();bindDocumentReview(documentResult.id);if(reveal)setWorkspaceView('documents');const panel=document.querySelector('#document-preview');panel.replaceChildren(element('h3',`Extracted text: ${documentResult.name}`),element('p','Review this text. Select a qualification, then copy it to the qualification editor; nothing is saved until you add it.'));const coverageNotice=documentExtractionCoverageNotice(documentResult.coverage);if(coverageNotice)panel.append(element('p',coverageNotice,'review-label'));if(documentResult.coverage?.text_mode==='layout')panel.append(element('p','Layout-preserving extraction: compare with the PDF and normal reading order. This alternative can omit or rearrange text.','review-label'));if(/\.pdf$/i.test(documentResult.name)){const compare=element('button','Compare with PDF','document-compare');compare.type='button';compare.addEventListener('click',()=>previewPdf(documentResult));panel.append(compare);}const text=document.createElement('textarea');text.value=documentResult.text;text.readOnly=true;text.rows=10;if(documentResult.coverage?.text_mode==='layout'){text.className='document-layout-text';text.wrap='off';}text.setAttribute('aria-label','Extracted document text');const use=element('button','Use selection as qualification');use.type='button';use.addEventListener('click',()=>{const selected=text.value.slice(text.selectionStart,text.selectionEnd).trim();if(!selected){notify('Select text from the document first');return;}if(selected.length>4000){notify('Selection exceeds the qualification limit');return;}document.querySelector('#fact-form input').value=selected;setWorkspaceView('profile');document.querySelector('#fact-form input').focus();notify('Review and add the qualification');});panel.append(text,use);if(/\.(docx|pdf)$/i.test(documentResult.name)){const isPdf=/\.pdf$/i.test(documentResult.name),editor=element('section','','template-edit'),heading=element('h4',isPdf?'Edit the PDF template':'Edit the DOCX template'),help=element('p',isPdf?'Select a unique single-line passage within one PDF text object and enter a replacement. The original remains unchanged. Some fonts, layouts, signed files and forms need manual editing. Preview every page of the saved PDF.':'Select a unique single-line passage from the body, header, or footer above, enter its replacement, and review both the saved DOCX and PDF. Stored header and footer variants may not appear on every page. Replacement uses the first affected run’s formatting. Layout may change.','footnote'),before=document.createElement('input'),after=document.createElement('textarea'),pick=element('button','Use selected passage'),save=element('button',isPdf?'Save queued PDF changes':'Save queued DOCX and PDF changes');before.setAttribute('aria-label','Original passage');before.maxLength=1000;after.setAttribute('aria-label','Replacement passage');after.maxLength=4000;after.rows=3;pick.type='button';pick.addEventListener('click',()=>{const selected=text.value.slice(text.selectionStart,text.selectionEnd);if(!selected || /[\r\n\t]/.test(selected)){notify('Select a single-line passage from the document');return;}before.value=selected;after.focus();});const jobs=documentJobPicker('Job for template suggestion',documentResult.job_id),jobSelect=jobs.select;
  const replacement=templateReplacementControl({text,before,after,documentResult,jobSelect,isVisible:()=>generation===documentReviewGeneration});
  const suggestReplacement=replacement.button,resumeReplacement=replacement.resume,suggestion=replacement.panel;
- let editTask=null;const changes=[],queue=element('ol','','template-edit-queue'),addChange=element('button','Add change to queue');addChange.type='button';const renderQueue=()=>{queue.replaceChildren();changes.forEach((change,index)=>{const item=element('li'),description=element('span',`${change.before} → ${change.after || '(remove text)'}`),remove=element('button','Remove');remove.type='button';remove.disabled=Boolean(editTask)||save.disabled;remove.addEventListener('click',()=>{changes.splice(index,1);renderQueue();});item.append(description,remove);queue.append(item);});addChange.disabled=Boolean(editTask)||save.disabled||changes.length>=5;};addChange.addEventListener('click',()=>{if(!before.value||/[\x00-\x1f\x7f]/.test(before.value+after.value)){notify('Choose a single-line passage and replacement');return;}if(new TextEncoder().encode(before.value).length>1000||new TextEncoder().encode(after.value).length>4000){notify('Change exceeds the size limit');return;}if(changes.some(change=>change.before===before.value)){notify('This original passage is already queued');return;}const suggestionBinding=replacement.binding;if(suggestionBinding && (suggestionBinding.before!==before.value || suggestionBinding.job!==jobSelect.value)){notify('The passage or job changed after the suggestion; request a new suggestion or reopen the editor');return;}const change={before:before.value,after:after.value};if(suggestionBinding && suggestionBinding.before===before.value && suggestionBinding.job===jobSelect.value){change.suggestion_digest=suggestionBinding.digest;change.suggestion_job_id=suggestionBinding.job;}changes.push(change);replacement.clearBinding();before.value='';after.value='';suggestion.replaceChildren();renderQueue();});const batchControl=batchTemplateSuggestions({text,documentResult,jobSelect,changes,renderQueue,isBusy:()=>Boolean(editTask)||save.disabled||suggestReplacement.disabled,setBusy:busy=>{save.disabled=busy;jobs.field.disabled=busy;suggestReplacement.disabled=resumeReplacement.disabled=busy;addChange.disabled=busy;if(!busy)renderQueue();},isVisible:()=>generation===documentReviewGeneration});const editStatus=element('div','','template-edit-status');editStatus.setAttribute('role','status');save.type='button';save.addEventListener('click',async()=>{if(!editTask && !changes.length){notify('Add at least one reviewed change to the queue');return;}if(!editTask && before.value){notify('Add or clear the current passage before saving');return;}if(!editTask&&!jobs.selectionReady){notify('Wait for the linked job to load or retry saved job search');return;}const editingJob=jobSelect.value;save.disabled=true;jobs.field.disabled=true;renderQueue();editStatus.replaceChildren(element('p','Preparing the edited document…'));try{if(!editTask){const started=await api('/api/documents/edit-template-start',{id:documentResult.id,edits:changes,reviewed:true,job_id:editingJob || null});editTask=started.task_id;sessionStorage.setItem('waypoint-template-edit',editTask);}const result=await followTemplateEdit(editTask);editTask=null;changes.length=0;editStatus.replaceChildren(element('p',`${result.docx_name ? result.docx_name+' and ' : ''}${result.pdf_name} saved. Review every page before using it.`));const checkMessage=templateTextCheck(result);if(checkMessage)editStatus.append(element('p',checkMessage,result.text_check?.status==='matches'?'footnote':'review-label'));if(result.record_saved===true)editStatus.append(element('p','The original template, changes, and edited files were saved in the selected job’s application records.','footnote'));else if(result.record_saved===false)editStatus.append(element('p',`Files were saved in Documents, but the application record could not be completed: ${result.record_error || 'unknown error'}`,'review-label'));if(result.pdf_id){const check=element('button','Check edited PDF against job');check.type='button';check.addEventListener('click',()=>showAtsCheck({id:result.pdf_id,name:result.pdf_name,job_id:editingJob}));editStatus.append(check);const visual=element('button','Review edited PDF visually');visual.type='button';visual.addEventListener('click',()=>showDocumentVisual({id:result.pdf_id,name:result.pdf_name,job_id:editingJob}));editStatus.append(visual);const preview=element('button','Preview edited PDF');preview.type='button';preview.addEventListener('click',()=>previewPdf({id:result.pdf_id,name:result.pdf_name}));editStatus.append(preview);}await refreshDocumentLibrary().catch(e=>notify(`Saved, but the document list could not refresh: ${e.message}`));}catch(e){if(e.terminal || e.message==='Template edit not found'){editTask=null;sessionStorage.removeItem('waypoint-template-edit');}editStatus.replaceChildren(element('p',e.message,'review-label'));if(isPdf)editStatus.append(element('p','The original remains unchanged. Try a DOCX version or edit the PDF manually.','footnote'));notify(e.message);if(!editTask&&!e.terminal){try{await recoverPendingTemplateEdit();}catch(recoveryError){notify(`Could not recover template edit: ${recoveryError.message}`);}}}finally{save.disabled=false;jobs.field.disabled=false;save.textContent=editTask?'Retry saving edited files':isPdf?'Save queued PDF changes':'Save queued DOCX and PDF changes';renderQueue();}});editor.append(heading,help,pick,before,jobs.field,suggestReplacement,resumeReplacement,suggestion,batchControl,after,addChange,element('p','Changes are applied in order. Add up to five reviewed changes; if any fails, no edited files are saved. Selecting a job also saves a plaintext preparation record for it.','footnote'),queue,save,editStatus);panel.append(editor);}const suggest=element('button','Suggest qualifications with local model');suggest.type='button';suggest.addEventListener('click',async()=>{suggest.disabled=true;try{const started=await api('/api/documents/suggest',{id:documentResult.id});const pending={task:started.task_id,name:documentResult.name};sessionStorage.setItem('waypoint-document-review',JSON.stringify(pending));const progress=element('p','Reviewing document locally…','document-review-progress');if(generation===documentReviewGeneration)panel.append(progress);const result=await followDocumentReview(pending.task,progress);progress.remove();if(generation===documentReviewGeneration)renderDocumentSuggestions(panel,result);}catch(e){if(e.message==='Document review task not found')sessionStorage.removeItem('waypoint-document-review');if(generation===documentReviewGeneration)notify(sessionStorage.getItem('waypoint-document-review')?`${e.message} Reload the page to recover the review.`:e.message);}finally{suggest.disabled=false;}});panel.append(suggest);}
+ let editTask=null;const changes=[],queue=element('ol','','template-edit-queue'),addChange=element('button','Add change to queue');addChange.type='button';const renderQueue=()=>{queue.replaceChildren();changes.forEach((change,index)=>{const item=element('li'),description=element('span',`${change.before} → ${change.after || '(remove text)'}`),remove=element('button','Remove');remove.type='button';remove.disabled=Boolean(editTask)||save.disabled;remove.addEventListener('click',()=>{changes.splice(index,1);renderQueue();});item.append(description,remove);queue.append(item);});addChange.disabled=Boolean(editTask)||save.disabled||changes.length>=5;};addChange.addEventListener('click',()=>{if(!before.value||/[\x00-\x1f\x7f]/.test(before.value+after.value)){notify('Choose a single-line passage and replacement');return;}if(new TextEncoder().encode(before.value).length>1000||new TextEncoder().encode(after.value).length>4000){notify('Change exceeds the size limit');return;}if(changes.some(change=>change.before===before.value)){notify('This original passage is already queued');return;}const suggestionBinding=replacement.binding;if(suggestionBinding && (suggestionBinding.before!==before.value || suggestionBinding.job!==jobSelect.value)){notify('The passage or job changed after the suggestion; request a new suggestion or reopen the editor');return;}const change={before:before.value,after:after.value};if(suggestionBinding && suggestionBinding.before===before.value && suggestionBinding.job===jobSelect.value){change.suggestion_digest=suggestionBinding.digest;change.suggestion_job_id=suggestionBinding.job;}changes.push(change);replacement.clearBinding();before.value='';after.value='';suggestion.replaceChildren();renderQueue();});const batchControl=batchTemplateSuggestions({text,documentResult,jobSelect,changes,renderQueue,isBusy:()=>Boolean(editTask)||save.disabled||suggestReplacement.disabled,setBusy:busy=>{save.disabled=busy;jobs.field.disabled=busy;suggestReplacement.disabled=resumeReplacement.disabled=busy;addChange.disabled=busy;if(!busy)renderQueue();},isVisible:()=>generation===documentReviewGeneration});const editStatus=element('div','','template-edit-status');editStatus.setAttribute('role','status');save.type='button';save.addEventListener('click',async()=>{if(!editTask && !changes.length){notify('Add at least one reviewed change to the queue');return;}if(!editTask && before.value){notify('Add or clear the current passage before saving');return;}if(!editTask&&!jobs.selectionReady){notify('Wait for the linked job to load or retry saved job search');return;}const editingJob=jobSelect.value;save.disabled=true;jobs.field.disabled=true;renderQueue();editStatus.replaceChildren(element('p','Preparing the edited document…'));try{if(!editTask){const started=await api('/api/documents/edit-template-start',{id:documentResult.id,edits:changes,reviewed:true,job_id:editingJob || null});editTask=started.task_id;sessionStorage.setItem('waypoint-template-edit',editTask);}const result=await followTemplateEdit(editTask);editTask=null;changes.length=0;editStatus.replaceChildren(element('p',`${result.docx_name ? result.docx_name+' and ' : ''}${result.pdf_name} saved. Review every page before using it.`));const checkMessage=templateTextCheck(result);if(checkMessage)editStatus.append(element('p',checkMessage,result.text_check?.status==='matches'?'footnote':'review-label'));if(result.record_saved===true)editStatus.append(element('p','The original template, changes, and edited files were saved in the selected job’s application records.','footnote'));else if(result.record_saved===false)editStatus.append(element('p',`Files were saved in Documents, but the application record could not be completed: ${result.record_error || 'unknown error'}`,'review-label'));if(result.pdf_id){const check=element('button','Check edited PDF against job');check.type='button';check.addEventListener('click',()=>showAtsCheck({id:result.pdf_id,name:result.pdf_name,job_id:editingJob}));editStatus.append(check);const visual=element('button','Review edited PDF visually');visual.type='button';visual.addEventListener('click',()=>showDocumentVisual({id:result.pdf_id,name:result.pdf_name,job_id:editingJob}));editStatus.append(visual);const preview=element('button','Preview edited PDF');preview.type='button';preview.addEventListener('click',()=>previewPdf({id:result.pdf_id,name:result.pdf_name}));editStatus.append(preview);}await refreshDocumentLibrary().catch(e=>notify(`Saved, but the document list could not refresh: ${e.message}`));}catch(e){if(e.terminal || e.message==='Template edit not found'){editTask=null;sessionStorage.removeItem('waypoint-template-edit');}editStatus.replaceChildren(element('p',e.message,'review-label'));if(isPdf)editStatus.append(element('p','The original remains unchanged. Try a DOCX version or edit the PDF manually.','footnote'));notify(e.message);if(!editTask&&!e.terminal){try{await recoverPendingTemplateEdit();}catch(recoveryError){notify(`Could not recover template edit: ${recoveryError.message}`);}}}finally{save.disabled=false;jobs.field.disabled=false;save.textContent=editTask?'Retry saving edited files':isPdf?'Save queued PDF changes':'Save queued DOCX and PDF changes';renderQueue();}});editor.append(heading,help,pick,before,jobs.field,suggestReplacement,resumeReplacement,suggestion,batchControl,after,addChange,element('p','Changes are applied in order. Add up to five reviewed changes; if any fails, no edited files are saved. Selecting a job also saves a plaintext preparation record for it.','footnote'),queue,save,editStatus);panel.append(editor);}panel.append(documentReviewControl({document:documentResult,isVisible:()=>generation===documentReviewGeneration}));}
 
-async function followDocumentReview(task,progress){
- const stop=modelTaskStopButton('/api/documents/suggest-cancel',task);
+const documentReviewKey='waypoint-document-review';
+let documentReviewRuntime=null;
+
+/** @param {object} value Saved document review receipt. @returns {object|null} Exact small reference, including legacy task-only receipts. */
+function documentReviewReference(value){
+ if(typeof value?.task!=='string'||!value.task.trim())return null;
+ if(value.task.startsWith('document-review-')){
+  if(!/^document-review-b-[0-9a-f]{32}$/.test(value.task)||typeof value.doc!=='string'||!value.doc)return null;
+  if(value.sha256!==undefined&&!/^[0-9a-f]{64}$/.test(value.sha256))return null;
+ }
+ return {task:value.task,...(typeof value.doc==='string'?{doc:value.doc}:{}),name:typeof value.name==='string'?value.name:'Document',
+  ...(typeof value.sha256==='string'?{sha256:value.sha256}:{})};
+}
+/** @returns {object|null} Original document review reference with no document text. */
+function currentDocumentReview(){
+ try{return documentReviewReference(JSON.parse(sessionStorage.getItem(documentReviewKey)||'null'))||documentReviewRuntime;}
+ catch(_){return documentReviewRuntime;}
+}
+/** @param {object} a Original receipt. @param {object} b Current receipt. @returns {boolean} Exact task and document match. */
+function sameDocumentReview(a,b){return Boolean(a&&b&&a.task===b.task&&a.doc===b.doc);}
+/** @param {object} receipt Original task. @returns {void} Retains a small reference before admission. */
+function rememberDocumentReview(receipt){
+ documentReviewRuntime=receipt;
+ try{sessionStorage.setItem(documentReviewKey,JSON.stringify(receipt));}catch(_){}
+}
+/** @param {object} receipt Original task. @returns {void} Retires only its matching reference. */
+function clearDocumentReview(receipt){
+ if(sameDocumentReview(documentReviewRuntime,receipt))documentReviewRuntime=null;
+ try{if(sameDocumentReview(documentReviewReference(JSON.parse(sessionStorage.getItem(documentReviewKey)||'null')),receipt))sessionStorage.removeItem(documentReviewKey);}catch(_){}
+}
+/** @param {object} receipt Original task. @returns {object} Exact status or cancellation request. */
+function documentReviewScope(receipt){return {task_id:receipt.task,...(receipt.doc===undefined?{}:{document_id:receipt.doc})};}
+/** @param {object} receipt Original reference. @param {object} result Reply. @returns {void} Checks exact document and source before updating state. */
+function checkDocumentReviewScope(receipt,result){
+ if(receipt.doc===undefined)return;
+ if(result?.task_id!==receipt.task||result.document_id!==receipt.doc||!/^[0-9a-f]{64}$/.test(result.document_sha256||'')
+  ||receipt.sha256!==undefined&&receipt.sha256!==result.document_sha256)throw new Error('Document review reply did not match the original document');
+}
+/** @param {object} result Progress or completion. @returns {boolean} Valid accounted byte and section counts. */
+function validDocumentReviewProgress(result){
+ return ['total_bytes','presented_bytes','attempted_sections','failed_sections'].every(key=>Number.isSafeInteger(result?.[key])&&result[key]>=0)
+  &&result.presented_bytes<=result.total_bytes&&result.failed_sections<=result.attempted_sections;
+}
+/** @param {object} receipt Original request. @param {object} result Status reply. @returns {void} Refuses incomplete or mismatched stable results. */
+function validateDocumentReviewResult(receipt,result){
+ checkDocumentReviewScope(receipt,result);
+ if(!['running','complete','cancelled','failed'].includes(result?.status))throw new Error('Document review status is incomplete');
+ if(receipt.doc===undefined)return;
+ if((result.status==='running'||result.status==='complete')&&!validDocumentReviewProgress(result))throw new Error('Document review progress is incomplete');
+ if(result.status==='complete'&&(!Array.isArray(result.excerpts)||result.excerpts.length>128||result.excerpts.some(value=>typeof value!=='string'||!value.trim())
+  ||typeof result.truncated!=='boolean'||!['limited_sections','omitted_excerpts','rejected_excerpts'].every(key=>Number.isSafeInteger(result[key])&&result[key]>=0)
+  ||result.limited_sections>result.attempted_sections))throw new Error('Document review result is incomplete');
+}
+/** @param {object} receipt Original request. @param {object} result Verified scoped reply. @returns {void} Remembers the original source hash once learned. */
+function rememberDocumentReviewSource(receipt,result){
+ if(receipt.doc!==undefined&&receipt.sha256===undefined){
+  receipt.sha256=result.document_sha256;rememberDocumentReview(receipt);
+ }
+}
+
+/**
+ * Collects bounded status for one exact document review.
+ * @param {object} receipt Original task and document.
+ * @param {HTMLElement} progress Advisory status region.
+ * @param {Function} visible Whether the original view still owns the reply.
+ * @returns {Promise<object>} Verified terminal response.
+ */
+async function followDocumentReview(receipt,progress,visible=()=>true){
+ const owns=()=>visible()&&sameDocumentReview(receipt,currentDocumentReview());
+ const stop=element('button','Stop');stop.type='button';
+ stop.addEventListener('click',async()=>{
+  if(!owns())return;
+  stop.disabled=true;stop.textContent='Stopping…';
+  try{
+   const stopped=await api('/api/documents/suggest-cancel',documentReviewScope(receipt));
+   if(!owns())return;
+   checkDocumentReviewScope(receipt,stopped);
+   if(!['stopping','finished'].includes(stopped.status))throw new Error('Document review cancellation is incomplete');
+   rememberDocumentReviewSource(receipt,stopped);
+   progress.textContent=stopped.status==='stopping'?'Stopping the document review…':'Collecting the completed document review…';
+  }catch(error){if(owns()){stop.disabled=false;stop.textContent='Stop';notify(error.message);}}
+ });
  progress.after(stop);
  try{
-  let result;
-  do{
-   await new Promise(resolve=>setTimeout(resolve,1500));
-   result=await api('/api/documents/suggest-status',{task_id:task});
-   if(result.status==='running' && result.total_bytes>0)progress.textContent=`Reviewing locally: attempted through byte ${result.presented_bytes} of ${result.total_bytes} across ${result.attempted_sections} ${result.attempted_sections===1?'section':'sections'}; ${result.failed_sections} failed.`;
-  }while(result.status==='running');
-  sessionStorage.removeItem('waypoint-document-review');
-  if(!['complete','cancelled'].includes(result.status))throw new Error(result.error || 'Document review failed');
-  return result;
+  const deadline=performance.now()+240000;
+  for(let count=0;count<240;count++){
+   const remaining=deadline-performance.now();if(remaining<=0)break;
+   if(!owns())throw new Error('The document review changed; reopen the original document to recover it');
+   await new Promise(resolve=>setTimeout(resolve,Math.min(1500,remaining)));
+   if(!owns())throw new Error('The document review changed; reopen the original document to recover it');
+   if(performance.now()>=deadline)break;
+   let result;
+   try{result=await api('/api/documents/suggest-status',documentReviewScope(receipt));}
+   catch(error){if(owns()&&error.httpStatus===400&&error.message==='Document review task not found')clearDocumentReview(receipt);throw error;}
+   if(!owns())throw new Error('The document review changed; reopen the original document to recover it');
+   validateDocumentReviewResult(receipt,result);rememberDocumentReviewSource(receipt,result);
+   if(result.status==='running'){
+    if(result.total_bytes>0)progress.textContent=`Reviewing locally: attempted through byte ${result.presented_bytes} of ${result.total_bytes} across ${result.attempted_sections} ${result.attempted_sections===1?'section':'sections'}; ${result.failed_sections} failed.`;
+    continue;
+   }
+   clearDocumentReview(receipt);
+   if(!['complete','cancelled'].includes(result.status))throw new Error(result.error||'Document review failed');
+   return result;
+  }
+  throw new Error('Document review is still running; retry the original review');
  }finally{stop.remove();}
 }
-function renderDocumentSuggestions(panel,result){if(result.status==='cancelled'){panel.append(element('p','Document review stopped.'));return;}const coverageNotice=documentExtractionCoverageNotice(result.coverage);if(coverageNotice)panel.append(element('p',coverageNotice,'review-label'));if(Number.isSafeInteger(result.total_bytes)&&Number.isSafeInteger(result.presented_bytes)){panel.append(element('p',`Attempted through byte ${result.presented_bytes} of ${result.total_bytes} across ${result.attempted_sections} overlapping ${result.attempted_sections===1?'section':'sections'}; ${result.failed_sections} ${result.failed_sections===1?'section':'sections'} failed.`,'footnote'));if(result.truncated)panel.append(element('p','Some document text was not attempted. Review the remaining text manually.','review-label'));if(result.failed_sections)panel.append(element('p','One or more sections could not be reviewed; inspect the document manually.','review-label'));if(result.limited_sections || result.omitted_excerpts)panel.append(element('p',`The model returned at least 12 suggestions in ${result.limited_sections} ${result.limited_sections===1?'section':'sections'}; it may have missed more. ${result.omitted_excerpts} additional distinct excerpts were omitted by the overall limit.`,'review-label'));if(result.rejected_excerpts)panel.append(element('p',`${result.rejected_excerpts} model suggestions were discarded because they were not exact document excerpts. Review the document for missed qualifications.`,'review-label'));if(result.stopped)panel.append(element('p',result.stopped==='Document review stopped'?'Review stopped. Completed excerpts are available below.':`Review stopped: ${result.stopped}`,'review-label'));}else if(result.truncated)panel.append(element('p','Only part of the document was reviewed. Inspect the remainder manually.','review-label'));panel.append(element('p','Review each excerpt in context; selecting it attests that it is accurate.'));const options=[];for(const excerpt of result.excerpts){const label=element('label','','field-selection'),box=document.createElement('input');box.type='checkbox';box.value=excerpt;label.append(box,document.createTextNode(` ${excerpt}`));panel.append(label);options.push(box);}if(!options.length){panel.append(element('p','No exact excerpts were suggested.'));return;}const add=element('button','Add selected qualifications');add.type='button';add.addEventListener('click',async()=>{const chosen=options.filter(box=>box.checked&&!box.disabled);if(!chosen.length){notify('Select qualifications to add');return;}add.disabled=true;let added=0;const errors=[];for(const box of chosen){try{await api('/api/facts',{text:box.value});box.checked=false;box.disabled=true;added++;}catch(error){errors.push(error.message);}}await refresh().catch(()=>{});notify(errors.length?`Added ${added}; ${errors.length} failed: ${errors[0]}`:`Added ${added} ${added===1?'qualification':'qualifications'}`);add.disabled=false;});panel.append(add);}
-try{const pending=JSON.parse(sessionStorage.getItem('waypoint-document-review') || 'null');if(pending){const generation=beginDocumentReview();const panel=document.querySelector('#document-preview');const progress=element('p','Reviewing document locally…','document-review-progress');panel.replaceChildren(element('h3',`Recovering document review: ${pending.name}`),progress);followDocumentReview(pending.task,progress).then(result=>{if(generation!==documentReviewGeneration)return;panel.replaceChildren(element('h3',`Document review: ${pending.name}`));renderDocumentSuggestions(panel,result);}).catch(e=>{if(e.message==='Document review task not found')sessionStorage.removeItem('waypoint-document-review');if(generation===documentReviewGeneration)panel.append(element('p',e.message,'review-label'));});}}catch(_){sessionStorage.removeItem('waypoint-document-review');}
 
+/**
+ * Builds a document-specific review or an explicit startup recovery control.
+ * @param {object} input Current document, view predicate and optional original recovery task.
+ * @returns {HTMLElement} Advisory progress and review controls.
+ */
+function documentReviewControl({document:doc,isVisible=()=>true,recoveryTask=null}){
+ const box=element('section','','document-review-control'),start=element('button','Suggest qualifications with local model'),
+  retry=element('button','Retry document review'),progress=element('p','','document-review-progress'),results=element('div');
+ start.type=retry.type='button';progress.setAttribute('role','status');progress.setAttribute('aria-atomic','true');
+ if(recoveryTask)box.append(element('p',`Pending document review: ${doc.name}`,'footnote'));
+ else box.append(start);
+ box.append(retry,progress,results);
+ let busy=false;
+ const visible=()=>isVisible()&&box.isConnected!==false;
+ const matches=receipt=>Boolean(receipt&&(recoveryTask?receipt.task===recoveryTask:receipt.doc===doc.id));
+ function refreshControls(){retry.hidden=!matches(currentDocumentReview());start.disabled=retry.disabled=busy;}
+ async function collect(recover){
+  if(busy)return;
+  let receipt=currentDocumentReview();
+  if(receipt&&!matches(receipt)){notify('Recover the original document review before starting another one');return;}
+  if(!receipt&&(recover||recoveryTask)){progress.textContent='The original document review is no longer available.';refreshControls();return;}
+  busy=true;refreshControls();results.replaceChildren();
+  progress.textContent='Reviewing document locally…';
+  try{
+   if(!receipt){
+    const requestId=newDraftRequestId();receipt={task:'document-review-'+requestId,doc:doc.id,name:doc.name};
+    rememberDocumentReview(receipt);
+    try{
+     const started=await api('/api/documents/suggest',{id:doc.id,request_id:requestId});
+     if(visible()&&sameDocumentReview(receipt,currentDocumentReview())){
+      try{checkDocumentReviewScope(receipt,started);rememberDocumentReviewSource(receipt,started);}catch(_){}
+     }
+    }catch(error){
+     if(error.httpStatus>=400&&error.httpStatus<500&&error.httpStatus!==408){clearDocumentReview(receipt);throw error;}
+    }
+   }
+   const result=await followDocumentReview(receipt,progress,visible);
+   if(!visible())return;
+   progress.textContent=result.status==='cancelled'?'Document review stopped.':'Document review ready; review the excerpts before adding qualifications.';
+   renderDocumentSuggestions(results,result,visible);
+  }catch(error){if(visible())progress.textContent=error.message;}
+  finally{busy=false;refreshControls();}
+ }
+ start.addEventListener('click',()=>collect(false));retry.addEventListener('click',()=>collect(true));refreshControls();
+ return box;
+}
+
+/** @param {HTMLElement} panel Destination for verified excerpts. @param {object} result Completed review. @param {Function} visible Current view predicate. @returns {void} Renders explicit qualification review only. */
+function renderDocumentSuggestions(panel,result,visible=()=>true){
+ if(result.status==='cancelled'){panel.append(element('p','Document review stopped.'));return;}
+ const coverageNotice=documentExtractionCoverageNotice(result.coverage);if(coverageNotice)panel.append(element('p',coverageNotice,'review-label'));
+ if(Number.isSafeInteger(result.total_bytes)&&Number.isSafeInteger(result.presented_bytes)){
+  panel.append(element('p',`Attempted through byte ${result.presented_bytes} of ${result.total_bytes} across ${result.attempted_sections} overlapping ${result.attempted_sections===1?'section':'sections'}; ${result.failed_sections} ${result.failed_sections===1?'section':'sections'} failed.`,'footnote'));
+  if(result.truncated)panel.append(element('p','Some document text was not attempted. Review the remaining text manually.','review-label'));
+  if(result.failed_sections)panel.append(element('p','One or more sections could not be reviewed; inspect the document manually.','review-label'));
+  if(result.limited_sections||result.omitted_excerpts)panel.append(element('p',`The model returned at least 12 suggestions in ${result.limited_sections} ${result.limited_sections===1?'section':'sections'}; it may have missed more. ${result.omitted_excerpts} additional distinct excerpts were omitted by the overall limit.`,'review-label'));
+  if(result.rejected_excerpts)panel.append(element('p',`${result.rejected_excerpts} model suggestions were discarded because they were not exact document excerpts. Review the document for missed qualifications.`,'review-label'));
+  if(result.stopped)panel.append(element('p',result.stopped==='Document review stopped'?'Review stopped. Completed excerpts are available below.':`Review stopped: ${result.stopped}`,'review-label'));
+ }else if(result.truncated)panel.append(element('p','Only part of the document was reviewed. Inspect the remainder manually.','review-label'));
+ panel.append(element('p','Review each excerpt in context; selecting it attests that it is accurate.'));
+ const options=[];
+ for(const excerpt of result.excerpts||[]){
+  const label=element('label','','field-selection'),choice=document.createElement('input');
+  choice.type='checkbox';choice.value=excerpt;label.append(choice,document.createTextNode(` ${excerpt}`));panel.append(label);options.push(choice);
+ }
+ if(!options.length){panel.append(element('p','No exact excerpts were suggested.'));return;}
+ const add=element('button','Add selected qualifications');add.type='button';
+ add.addEventListener('click',async()=>{
+  if(!visible())return;
+  const chosen=options.filter(choice=>choice.checked&&!choice.disabled);if(!chosen.length){notify('Select qualifications to add');return;}
+  add.disabled=true;let added=0;const errors=[];
+  for(const choice of chosen){
+   if(!visible())break;
+   try{await api('/api/facts',{text:choice.value});choice.checked=false;choice.disabled=true;added++;}
+   catch(error){errors.push(error.message);}
+  }
+  await refresh().catch(()=>{});
+  if(visible())notify(errors.length?`Added ${added}; ${errors.length} failed: ${errors[0]}`:`Added ${added} ${added===1?'qualification':'qualifications'}`);
+  add.disabled=false;
+ });
+ panel.append(add);
+}
+
+/** Offers a saved receipt without replacing another document's preview on startup. */
+function restoreDocumentReview(){
+ const pending=currentDocumentReview();if(!pending)return;
+ const generation=documentReviewGeneration,panel=document.querySelector('#document-review-task');
+ if(!panel)return;
+ panel.append(documentReviewControl({document:{id:pending.doc,name:pending.name},isVisible:()=>generation===documentReviewGeneration,recoveryTask:pending.task}));
+}
+restoreDocumentReview();
 
 
 async function gmailStatus(){const state=await api('/api/gmail/status',{});document.querySelector('#gmail-info').textContent=state.connected?'Gmail credentials saved locally. In-app sending is not available yet.':state.secure_storage?'No Gmail account connected.':'Gmail connection requires Windows DPAPI storage.';}

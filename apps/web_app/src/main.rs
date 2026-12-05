@@ -530,6 +530,17 @@ fn form_admission_id(body: &Value, prefix: &str, invalid: &str) -> Result<String
     Ok(format!("{prefix}{request}"))
 }
 
+/// Decodes the exact original document for a stable qualification review.
+/// # Errors
+/// Refuses absent or malformed document scope for stable tasks.
+fn document_review_scope<'a>(body: &'a Value, id: &str) -> Result<Option<&'a str>, String> {
+    match body.get("document_id") {
+        None if !id.starts_with(doc_suggest::ADMISSION_PREFIX) => Ok(None),
+        Some(Value::String(value)) if !value.trim().is_empty() => Ok(Some(value)),
+        _ => Err("Document review status requires its original document ID".into()),
+    }
+}
+
 /// Validates a choice review and field selector from a scoped request.
 ///
 /// # Errors
@@ -3142,20 +3153,44 @@ fn serve_request(
         }
         "/api/documents/suggest" => {
             let id = body["id"].as_str().ok_or("missing document id")?;
+            let task_id = form_admission_id(
+                &body,
+                doc_suggest::ADMISSION_PREFIX,
+                "Invalid document review request ID",
+            )?;
+            let stable = body.get("request_id").is_some();
+            if stable {
+                if id.is_empty() {
+                    return Err("missing document id".into());
+                }
+                if let Some(result) = doc_suggest::replay_admission(&task_id, id)? {
+                    json_reply(stream, "200 OK", result);
+                    return Ok(());
+                }
+            }
             let (name, bytes, ()) =
                 document_read_routes::read_source(ws, id, "document not found", |_| Ok(()))?;
             let model = model_preferences::ModelSelection::configured(ws)?;
-            let task_id = random_id()?;
-            doc_suggest::start(task_id.clone(), model, name, bytes)?;
-            json_reply(stream, "200 OK", json!({"task_id":task_id}));
+            let started =
+                doc_suggest::start(task_id, model, name, bytes, stable.then(|| id.to_owned()))?;
+            json_reply(stream, "200 OK", started);
         }
         "/api/documents/suggest-status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", doc_suggest::poll(id)?);
+            let scope = document_review_scope(&body, id)?;
+            let mut result = doc_suggest::poll_scoped(id, scope)?;
+            if let Some(document) = scope {
+                if result["status"] == "complete" && ws.document_info(document)?.is_none() {
+                    result = json!({"status":"failed","task_id":id,"document_id":document,
+                        "document_sha256":result["document_sha256"],"error":"The original document is no longer available"});
+                }
+            }
+            json_reply(stream, "200 OK", result);
         }
         "/api/documents/suggest-cancel" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", doc_suggest::cancel(id)?);
+            let scope = document_review_scope(&body, id)?;
+            json_reply(stream, "200 OK", doc_suggest::cancel_scoped(id, scope)?);
         }
         "/api/shortlist" => {
             use waypoint_workspace::ShortlistStatus;
