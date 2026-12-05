@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `b0a4402a` covers 941 first-party files, 295,781
-physical lines and 13,860 function and callback ranges. The parser
+The structural map at `0728b62a` covers 941 first-party files, 295,832
+physical lines and 13,863 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 265 explicit calls. Two radio starts now use the existing visual review
@@ -199,9 +199,9 @@ traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `812ca35d7d323cc157e0d0ffb363c95e337798d863805470b6038efd8365eea1` |
-| HTTP method ledger | `ca87aae4ee931f6b5936edaea737f804a8a154fef56f840122f3759e4abf9cc0` |
-| Contextual request trace | `3d7c9a906a5a3f9aed4df99ce264399b9f3851d9da186ea6dbc9d10aaa61f8f7` |
+| Structural map | `6b5fc21bfc88ff80d8365ca26113e856f74f4bca751ddaa781ca3b858eb91e03` |
+| HTTP method ledger | `191e294d7699590df800befea2ee619e4c052024e133f1e3e6d51c4ba4e75961` |
+| Contextual request trace | `d707b52df5393560e9c6f98f4a8c9073b639f4578868463e0af3364fbe44373c` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -251,6 +251,11 @@ at `2322163c` to 3,099 at `b0a4402a`. Its branch count decreased from
 537 to 410 as the logic moved to the route owners. The 245 server
 addresses remain accounted for.
 [Choice action owner qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#owning-the-reviewed-choice-action-lifecycle)
+
+Control advice, focused checks, reviewed actions and link ranking now
+have bounded foreground polling. Their existing receipts govern status
+retry and are retained when the wait limit is reached.
+[Foreground wait qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#bounded-foreground-waits-across-form-review-tasks)
 
 ### Native form geometry, readback and frame contracts
 

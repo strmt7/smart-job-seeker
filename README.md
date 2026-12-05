@@ -125,8 +125,9 @@ vision** or **Check option with local vision** again on the same group.
 Review and change radio selections in the visible browser.
 [Radio visual recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-radio-question-or-option-check)
 
-If a visual check is still running when the panel returns control, use
-the same check again to retrieve its result.
+If a visual check, suggestion or reviewed choice action is still running
+when the panel returns control, use its retry button to retrieve the
+original result.
 [Long-running visual recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#returning-control-during-a-long-visual-review)
 
 If option advice is interrupted, use **Suggest a visible option** for a

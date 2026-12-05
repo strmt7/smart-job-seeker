@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `b0a4402a` covers 295,781 physical lines across
-941 first-party source, test and configuration files. It maps 13,860
+The December source map for `0728b62a` covers 295,832 physical lines across
+941 first-party source, test and configuration files. It maps 13,863
 function and callback spans. The route inventory includes 245 server
 addresses and 265 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -58,6 +58,11 @@ The hosted Windows qualification for `269c15cd` is in progress. It
 includes the packaged CPU tools, fresh standard-user installation and
 reviewed form journey.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215)
+
+At `0728b62a`, four more form collectors return control after a
+bounded foreground wait. Eight compiled long-running trials passed,
+with no second start on retry.
+[Foreground wait qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#bounded-foreground-waits-across-form-review-tasks)
 
 At `b0a4402a`, five reviewed choice action routes use a dedicated owner.
 Forty-one matched HTTP replies, 28 browser trials and three native
@@ -2091,11 +2096,15 @@ child's exit before completing shutdown.
    Repeat the installed action fixtures before the release decision.
    [Choice action owner qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#owning-the-reviewed-choice-action-lifecycle)
 
-   Extend foreground wait limits to the remaining control advice, focused
-   control review, choice action and link ranking collectors. Four local
-   clock simulations followed running tasks beyond the earlier radio
-   limit. Verify that each returns control, retains its exact receipt and
-   recovers the terminal result without a second start.
+   The remaining form review collectors now bound their foreground wait.
+   On the installed Windows app, repeat the four long-running cases with
+   their exact saved receipts and verify status-only recovery.
+   [Foreground wait qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#bounded-foreground-waits-across-form-review-tasks)
+
+   Check focused control status binding at the server before collecting
+   an active or retained task. The browser already checks the rank and
+   control index after collection. Preserve that identity through the
+   request and verify exact scope, mismatched rank and index, and replay.
    [Visual status owner qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#visual-status-route-ownership)
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,

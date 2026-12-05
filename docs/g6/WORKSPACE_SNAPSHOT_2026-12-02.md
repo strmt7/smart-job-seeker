@@ -5776,3 +5776,55 @@ addresses. The separate modules carry the extracted logic.
 | Native choice fixtures | `cd36133f4610eb6156656d9da7714789310ecbe2aad3b4e1db3a14db8846e66e` |
 | Rust workspace suite | `c78bcacce092d19d637411972aadc03977afdc5532fe484da244109f7bb1b258` |
 | Layout and zoom | `e78bb078afb40af1abfe603b27c59b80129115a062be6cd5d10cb071a60acd5b` |
+
+## Bounded foreground waits across form review tasks
+
+5 December 2026 · R04
+
+The remaining control advice, focused visual check, reviewed choice action
+and link ranking collectors now return control while their tasks run.
+The one-second loops follow up to 126 status intervals. The 700-millisecond
+choice collectors follow up to 180. Each keeps its existing task receipt
+and the original retry entry point.
+
+The earlier clock simulations followed 145 polling intervals for the
+three one-second collectors and 200 for the reviewed action. All four
+updated collectors returned after 126 seconds of simulated wait time
+and collected the terminal status on retry. Eight compiled browser
+trials used accelerated timers at 1,280 and 412 pixels. Each serial
+workflow had one initial start and no additional start when it resumed.
+The fixtures made no inference calls or real external actions.
+[Source checkpoint](https://github.com/strmt7/smart-job-seeker/commit/0728b62a9810182f098e6dfd560d2afd04004b02)
+
+The same executable passed 18 radio and 16 choice-advice recovery trials,
+and 358 layout and zoom cases. The full JavaScript suite passed 305 tests
+and the focused CRLF-source suite passed 41. Transport time is additional
+to the interval count.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `c7c2eaf8c4f1dfc82976011ff5dd729674811bfef1bc5bd09a49d8012f3aa93a` |
+| Earlier collector clock simulation | `c5edbfe76af771703ff736fb0d5c08dec592d7befc51af8ba66496ee838c9306` |
+| Bounded collector clock simulation | `e70a1f886485953120bd8da8200e86a9e54370468cf6b4768d65340783ff14c0` |
+| Control advice browser trials | `0481e5f2b67985d73134271bbbbedd120243693a8dc5765c04cbed24ee849bea` |
+| Focused visual browser trials | `15299da6c029189a72db5b738baf4ceca0343ee0d41ff89938191d8eebf6e0c8` |
+| Link ranking browser trials | `3e5a39d1e7e3b5e85b1f3b28d49add65686fab3a01613e6eaf07374a4be3f982` |
+| Reviewed action browser trials | `29bc296e9e25677b772732332c2e38f74c27d775182fa340364769c004c944db` |
+| Radio recovery regression | `b52aa37533fc4073575cd5d8f3b93172cc22cb3dd6e1ee063fd957a125bc71ab` |
+| Choice advice regression | `c12e20b58d6352df439d67716b6c9df67f6b063cbdfcce585102efc78ffd7104` |
+| JavaScript suite | `f596930d1a55da3475e177d872d06665888257fcd0f2d0b9935642977927235d` |
+| CRLF source checks | `02fd8d947c5068156860d56969ac7add5cf741a45e6606216fcb186adf2ae168` |
+| Layout and zoom | `2b81648b1da2c7d824349819517d93ab8bfb9863351ef691e97cb4dc784f22e6` |
+
+## Hosted Windows verification of discovery and visual admission
+
+5 December 2026 · `269c15cd`
+
+All five CI jobs passed, including 145 browser tests, 358 layout
+cases and restore of 14 files, five PDFs and nine verified packet files.
+Coverage passed 1,725 tests with 468 ignored. The discovery stopping
+fixture passed both hosted suites. The CI test runner reported that
+fixture running for over 60 seconds before its successful result.
+The installed-package qualification under the same source remained
+in progress when these results were collected.
+[Hosted CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472059) · [Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472068) · [Installed qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215)
