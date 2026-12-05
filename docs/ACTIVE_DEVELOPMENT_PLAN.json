@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-05",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "58617a33f16fdd2f24d4a6b7c3663a2043d4783c",
+    "code_checkpoint": "8fdd9d7f4c1750cc9d5ca2bb125fa47a0fda2901",
     "contract_documentation_checkpoint": "56852c78f022f3766de26ca1d15dca918169ff84",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
@@ -21,6 +21,49 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "form_visual_status_route_owner": {
+      "source": "8fdd9d7f4c1750cc9d5ca2bb125fa47a0fda2901",
+      "base": "0214b540",
+      "matched_http_replies": 25,
+      "radio_browser_trials": 18,
+      "field_browser_trials": 16,
+      "widths_px": [
+        1280,
+        412
+      ],
+      "layout_cases": 358,
+      "native_radio_fixtures": 2,
+      "native_choice_fixtures": 3,
+      "rust_workspace_tests": 1599,
+      "rust_workspace_ignored": 332,
+      "rust_app_tests": 993,
+      "rust_app_ignored": 166,
+      "linux_executable_sha256": "b9dc4b23c5272f3731a2631698809cbdd5d469f90a57f61627e669b0d2576b3b",
+      "baseline_http_sha256": "c58caaf6b4c19c952846531cdf4cc452172633d56fa58e64bf7ae3efa86068e3",
+      "candidate_http_sha256": "84ba0820d0f3c5d273f303c2b2d7eedb7237187046df9c83403cd245041b63a9",
+      "normalized_rust_sha256": "ee20effb8666a3783f3a8510e314755c2a1b352c1678052cc1f85fa04a5b8303",
+      "radio_browser_sha256": "36a518a1b88f93c2db846777e428af3cb083da2c1b80f3ed24d3e2d55a372217",
+      "field_browser_sha256": "0eb2b51bf23e332930a09808a15ff63bec134a8dfaad7a5b6fc06a28e9e8966d",
+      "layout_sha256": "07a0834b76d1e4f09bd6f25a197acc3e852fa3b1f90694a6a33af435d6760020",
+      "native_radio_sha256": "2f22a046dfbe09dd8e0c8a5d795a1b068c1592c6d3e8e6563d86bc0e4fd2ff25",
+      "native_choice_sha256": "bf11621a6da1bef74bb6aa643974dc3f97099dc9a24625b65beaf551f9f4305d",
+      "rust_workspace_sha256": "d219c7ee76306636ee2100db16c2995dee287ab410bb9f22767798b7054fc2cd",
+      "source_structure": {
+        "first_party_files": 939,
+        "lines": 295528,
+        "functions": 13848,
+        "server_addresses": 245,
+        "explicit_client_pairs": 209,
+        "explicit_client_calls": 265,
+        "indirect_sites": 41,
+        "expanded_indirect_requests": 46,
+        "computed_routes": 3,
+        "distinct_traced_route_method_pairs": 41,
+        "inventory_sha256": "e333081b6770f8a9e281587f8f36abc81c96393a2adaa55300ef73d9d0a961cf",
+        "http_methods_sha256": "ef6b561698d35448f843837565a441ede4919a38a988ba3c657f3a12c872d5a5",
+        "indirect_review_sha256": "56e3a4f840be521ad09c2f4b0cd1d3c657e4c08d8a3150a88f8b13ea26510685"
+      }
+    },
     "mixed_native_and_custom_radio_groups": {
       "source": "58617a33f16fdd2f24d4a6b7c3663a2043d4783c",
       "baseline": "57e0b64413b4c0370e595b18eaf62352df151505",
@@ -54,6 +97,32 @@
         "http_methods_sha256": "4246039c717f0906ec5427ad1d8d9a22a8812bfd02a72da2083bc7e1d37dd847",
         "indirect_review_sha256": "4fc04869d1cd34b0313f1e31ea9712437ea466ba5d3a9fe0de7114f8b52c2c61"
       }
+    },
+    "form_exact_radio_visual_windows_ci": {
+      "source": "57e0b64413b4c0370e595b18eaf62352df151505",
+      "run_id": 47459491675,
+      "successful_ci_jobs": 5,
+      "browser_tests": 145,
+      "browser_filtered": 4,
+      "browser_artifact_id": 15905698548,
+      "layout_artifact_id": 15907008049,
+      "compiled_layout_cases": 358,
+      "restored_files": 14,
+      "restored_pdfs": 5,
+      "verified_packet_files": 9,
+      "executable_sha256": "4c0a369b9bda68681e6a2cca23a2e48003a055a902d7d6675cac0acb381c97ee",
+      "layout_sha256": "aa6a55c029def4e2a32809d6047fae7a3507d484909296489c46b98d9d5da3eb"
+    },
+    "form_exact_radio_visual_windows_coverage": {
+      "source": "57e0b64413b4c0370e595b18eaf62352df151505",
+      "run_id": 47459491379,
+      "job_id": 145481267542,
+      "workspace_tests": 1725,
+      "workspace_failed": 0,
+      "workspace_ignored": 468,
+      "artifact_id": 15906893053,
+      "artifact_archive_bytes": 966403,
+      "job_log_sha256": "1f24acd5d2dbbba13e4a8d304237b897f796a084e72293f3d1168c905e1aabd0"
     },
     "form_exact_radio_visual_recovery": {
       "source": "e6d25bdea25331181326779189e342c735edba94",

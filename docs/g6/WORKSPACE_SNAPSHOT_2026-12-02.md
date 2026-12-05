@@ -5521,3 +5521,50 @@ four filtered out. The build passed 358 layout and zoom cases.
 A closed-workspace restore recovered 14 files, five PDFs and nine
 verified packet files.
 [Hosted Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47458070396)
+
+## Visual status route ownership
+
+5 December 2026 · R13
+
+The visual pending and status endpoints now have a dedicated HTTP
+owner. It validates the scope, compares current page evidence and
+records the result before replying. The main dispatcher forwards
+requests for those two endpoints to that owner. The refactor preserves
+task-only status for older clients and keeps scoped checks ahead of
+status collection. The normalized Rust comparison found matching
+scope and qualification logic.
+[Source checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8fdd9d7f4c1750cc9d5ca2bb125fa47a0fda2901) · [Visual status owner](../../apps/web_app/src/control_vision_routes.rs)
+
+The compiled before-and-after comparison matched all 25 HTTP replies,
+including pending status, malformed and conflicting scopes, older task-only
+requests, and nearby start routes. The new build passed 18 radio and 16
+choice recovery trials at 1,280 and 412 pixels and 358 layout and zoom
+checks. Two native radio and three native choice fixtures exercised the
+production route with preloaded observations on fictional pages. The
+full Linux Rust workspace passed 1,599 tests with 332 ignored, including
+993 passing app tests.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `b9dc4b23c5272f3731a2631698809cbdd5d469f90a57f61627e669b0d2576b3b` |
+| Baseline HTTP replies | `c58caaf6b4c19c952846531cdf4cc452172633d56fa58e64bf7ae3efa86068e3` |
+| Candidate HTTP replies | `84ba0820d0f3c5d273f303c2b2d7eedb7237187046df9c83403cd245041b63a9` |
+| Normalized Rust comparison | `ee20effb8666a3783f3a8510e314755c2a1b352c1678052cc1f85fa04a5b8303` |
+| Radio recovery browser trials | `36a518a1b88f93c2db846777e428af3cb083da2c1b80f3ed24d3e2d55a372217` |
+| Choice recovery browser trials | `0eb2b51bf23e332930a09808a15ff63bec134a8dfaad7a5b6fc06a28e9e8966d` |
+| Layout and zoom | `07a0834b76d1e4f09bd6f25a197acc3e852fa3b1f90694a6a33af435d6760020` |
+| Native radio fixtures | `2f22a046dfbe09dd8e0c8a5d795a1b068c1592c6d3e8e6563d86bc0e4fd2ff25` |
+| Native choice fixtures | `bf11621a6da1bef74bb6aa643974dc3f97099dc9a24625b65beaf551f9f4305d` |
+| Rust workspace suite | `d219c7ee76306636ee2100db16c2995dee287ab410bb9f22767798b7054fc2cd` |
+
+## Hosted Windows checks for radio visual recovery
+
+5 December 2026 · `57e0b644`
+
+All five CI jobs passed. The browser job passed 145 tests with four
+filtered out. The build passed 358 layout and zoom checks and restored
+14 files, five PDFs and nine verified packet files. Windows coverage
+passed 1,725 tests across 28 result summaries with 468 ignored. GitHub
+retained the 966,403-byte report archive. The aggregate coverage
+percentage remains unverified.
+[Hosted Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47459491675) · [Hosted Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47459491379/job/145481267542)

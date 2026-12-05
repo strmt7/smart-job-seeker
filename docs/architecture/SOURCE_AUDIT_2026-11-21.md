@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `58617a33` covers 938 first-party files, 295,480
-physical lines and 13,845 function and callback ranges. The parser
+The structural map at `8fdd9d7f` covers 939 first-party files, 295,528
+physical lines and 13,848 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 265 explicit calls. Two radio starts now use the existing visual review
@@ -199,9 +199,9 @@ traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `68a85618d4ebcd8326b5ca8eee9c5b0f9b70cfcb96f0d6fa08fe0a065d53f917` |
-| HTTP method ledger | `4246039c717f0906ec5427ad1d8d9a22a8812bfd02a72da2083bc7e1d37dd847` |
-| Contextual request trace | `4fc04869d1cd34b0313f1e31ea9712437ea466ba5d3a9fe0de7114f8b52c2c61` |
+| Structural map | `e333081b6770f8a9e281587f8f36abc81c96393a2adaa55300ef73d9d0a961cf` |
+| HTTP method ledger | `ef6b561698d35448f843837565a441ede4919a38a988ba3c657f3a12c872d5a5` |
+| Contextual request trace | `56e3a4f840be521ad09c2f4b0cd1d3c657e4c08d8a3150a88f8b13ea26510685` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -221,6 +221,12 @@ inspection. The result for a group with a mixture of visible native inputs
 and custom options stays incomplete for that group. Recorded form
 projection and captured-frame mapping use complete custom observations.
 [Mixed radio qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#inspecting-native-and-custom-radio-groups-on-one-page)
+
+The pending and status endpoints for control vision now have a dedicated
+HTTP owner. Scope validation, live capture qualification, result recording
+and pending review cleanup move together. Normalized Rust comparison and
+paired compiled HTTP requests check the same error and status behavior.
+[Visual status route ownership](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#visual-status-route-ownership)
 
 ### Native form geometry, readback and frame contracts
 
