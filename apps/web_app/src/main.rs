@@ -2093,9 +2093,9 @@ fn serve_open_workspace(
     let mut ranked_reads = job_capture::archive_read::Pending::for_ranking();
     #[cfg(windows)]
     let mut email_preparations = job_capture::email_prepare_worker::Pending::default();
-    let mut index_worker = indexer.map(|indexer| {
+    let mut index_worker = indexer.and_then(|indexer| {
         let index_stop = stop.clone();
-        std::thread::spawn(move || {
+        std::thread::Builder::new().name("duplicate-index".into()).spawn(move || {
             let mut cursor = String::new();
             let mut next = Instant::now();
             while !index_stop.load(std::sync::atomic::Ordering::Acquire) {
@@ -2118,7 +2118,7 @@ fn serve_open_workspace(
                 }
                 std::thread::sleep(Duration::from_millis(200));
             }
-        })
+        }).map_err(|error| eprintln!("Background duplicate index worker could not start: {error}; using idle indexing")).ok()
     });
     let mut session: Option<ReviewSession> = None;
     let mut duplicate_cursor = String::new();

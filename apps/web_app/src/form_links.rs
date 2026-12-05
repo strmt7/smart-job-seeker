@@ -826,16 +826,15 @@ fn start_with_destination_check(
     let job_id = session.job_id.clone();
     let inspection_task_id = session.inspection_task_id.clone();
     let ttl = session.ttl;
-    // Keep ownership recoverable until the thread is admitted.
-    let input = Arc::new(Mutex::new(Some(session)));
-    let start_input = input.clone();
     let delivery = Arc::new(Delivery::default());
     let worker_delivery = delivery.clone();
     let cancelled = Arc::new(AtomicBool::new(false));
     let stop = cancelled.clone();
-    let worker = std::thread::Builder::new().name("application-navigation".into()).spawn(move || {
-        let mut session = start_input.lock().unwrap_or_else(|error| error.into_inner()).take().expect("reserved navigation session");
-        let navigation = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let worker = crate::task_slot::spawn_with_input(
+        session,
+        "application-navigation",
+        move |mut session| {
+            let navigation = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             form_task::check_cancel(&stop)?;
             let mut capture_warning = None;
             let mut observed_url = None;
@@ -904,30 +903,30 @@ fn start_with_destination_check(
             form_task::check_cancel(&stop)?;
             Ok::<_, String>((experience_revisions, inference, observed_url))
         })).unwrap_or_else(|_| Err(NAVIGATION_INTERRUPTED.into()));
-        let result = match navigation {
-            Ok((experience_revisions, inference, observed_url)) => Ok(CompletedNavigation {
-                session, pending_revision, experience_revisions, inference, observed_url,
-            }),
-            Err(mut reason) => {
-                if let Err(error) = close_navigation(session) {
-                    reason.push_str(&format!(". Browser cleanup was not confirmed: {error}"));
+            let result = match navigation {
+                Ok((experience_revisions, inference, observed_url)) => Ok(CompletedNavigation {
+                    session,
+                    pending_revision,
+                    experience_revisions,
+                    inference,
+                    observed_url,
+                }),
+                Err(mut reason) => {
+                    if let Err(error) = close_navigation(session) {
+                        reason.push_str(&format!(". Browser cleanup was not confirmed: {error}"));
+                    }
+                    Err(reason)
                 }
-                Err(reason)
-            }
-        };
-        worker_delivery.publish(result, &stop, ttl, (
+            };
+            worker_delivery.publish(result, &stop, ttl, (
             NAVIGATION_STOPPED,
             "The navigation result expired before it was collected. Inspect the application again.",
         ), |finished| close_navigation(finished.session));
-    });
+        },
+    );
     let worker = match worker {
         Ok(worker) => worker,
-        Err(_) => {
-            let session = input
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .take()
-                .expect("unstarted navigation session");
+        Err((session, _)) => {
             return Err((
                 Box::new(session),
                 "Could not start the navigation worker".into(),

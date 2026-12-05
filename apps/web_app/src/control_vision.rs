@@ -390,6 +390,7 @@ fn transcribe(
 /// The original crop and pending revision remain bound to its task receipt.
 /// # Errors
 /// Rejects an oversized image, an occupied slot or unavailable worker.
+/// Reports an OS thread startup failure without retaining the new reservation.
 pub fn start(request: Request) -> Result<(), String> {
     if request.image.is_empty() || request.image.len() > 4 * 1024 * 1024 {
         return Err("Control image exceeds the vision limit".into());
@@ -426,45 +427,49 @@ pub fn start(request: Request) -> Result<(), String> {
     let option = rank_task == "custom-choice-option" || rank_task == "custom-radio-option";
     let selected = rank_task == "custom-choice-selected";
     let lifetime = Lifetime::default();
-    *task = Some(Task {
-        id: id.clone(),
-        admission_digest,
-        session,
-        rank_task,
-        control_index,
-        job_id,
-        pending_revision,
-        selector,
-        digest,
-        image_hash: waypoint_domain::Sha256Digest::of(&image).as_str().into(),
-        image: image.clone(),
-        label,
-        ambiguous,
-        capture_saved,
-        choice,
-        result: None,
-        finished: None,
-        lifetime: lifetime.clone(),
-    });
-    drop(task);
-    std::thread::spawn(move || {
-        let result = std::panic::catch_unwind(|| {
-            transcribe(
-                model,
-                &lifetime,
-                &image,
-                visual_prompt(choice, option, selected),
-            )
-        })
-        .unwrap_or_else(|_| Err("Control visual review stopped unexpectedly".into()));
-        drop(lease);
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(task) = task.as_mut().filter(|t| t.id == id) {
-                task.result = Some(result);
-                task.finished = Some(std::time::Instant::now());
+    crate::task_slot::spawn(
+        &mut task,
+        Task {
+            id: id.clone(),
+            admission_digest,
+            session,
+            rank_task,
+            control_index,
+            job_id,
+            pending_revision,
+            selector,
+            digest,
+            image_hash: waypoint_domain::Sha256Digest::of(&image).as_str().into(),
+            image: image.clone(),
+            label,
+            ambiguous,
+            capture_saved,
+            choice,
+            result: None,
+            finished: None,
+            lifetime: lifetime.clone(),
+        },
+        "control-vision",
+        move || {
+            let result = std::panic::catch_unwind(|| {
+                transcribe(
+                    model,
+                    &lifetime,
+                    &image,
+                    visual_prompt(choice, option, selected),
+                )
+            })
+            .unwrap_or_else(|_| Err("Control visual review stopped unexpectedly".into()));
+            drop(lease);
+            if let Ok(mut task) = TASK.lock() {
+                if let Some(task) = task.as_mut().filter(|t| t.id == id) {
+                    task.result = Some(result);
+                    task.finished = Some(std::time::Instant::now());
+                }
             }
-        }
-    });
+        },
+    )
+    .map_err(|_| "Control visual review could not start")?;
     Ok(())
 }
 /// Reads an active or retained visual check by its task ID.

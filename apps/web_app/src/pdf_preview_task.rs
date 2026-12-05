@@ -59,7 +59,7 @@ pub(crate) fn replay_admission(id: &str, scope: &Scope) -> Result<Option<Value>,
 /// Starts rendering the zero-based `page` from the saved PDF `bytes` under `id`.
 ///
 /// # Errors
-/// Rejects a new preview while the current renderer is running or thread startup failure.
+/// Reports an occupied renderer or OS thread startup failure.
 pub(crate) fn start_scoped(id: String, scope: Scope, bytes: Vec<u8>) -> Result<Value, String> {
     let page = scope.page;
     let mut task = TASK.lock().map_err(|_| "PDF preview unavailable")?;
@@ -137,6 +137,36 @@ fn poll(id: &str) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn failed_preview_worker_launch_keeps_previous_receipt() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let scope = Scope {
+            document: "fixture".into(),
+            page: 0,
+        };
+        let id = "pdf-preview-previous-fixture";
+        let original = Task {
+            id: id.into(),
+            scope: scope.clone(),
+            source_sha: "a".repeat(64),
+            outcome: Some(Ok(json!({"page":0,"pages":1,"image":"fictional"}))),
+        };
+        *TASK.lock().unwrap() = Some(original);
+        let receipt = replay_admission(id, &scope).unwrap().unwrap();
+        let result = poll_scoped(id, Some(&scope)).unwrap();
+        crate::task_slot::reject_next_launch_for_test();
+        assert_eq!(
+            start_scoped("pdf-preview-new-fixture".into(), scope.clone(), Vec::new()).unwrap_err(),
+            "PDF preview could not start"
+        );
+        assert_eq!(replay_admission(id, &scope).unwrap().unwrap(), receipt);
+        assert_eq!(poll_scoped(id, Some(&scope)).unwrap(), result);
+        assert!(replay_admission("pdf-preview-new-fixture", &scope)
+            .unwrap()
+            .is_none());
+        *TASK.lock().unwrap() = None;
+    }
+
     use std::time::{Duration, Instant};
 
     #[test]

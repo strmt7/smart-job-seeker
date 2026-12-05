@@ -251,6 +251,7 @@ pub fn replay_admission(id: &str, scope: &Scope) -> Result<Option<Value>, String
 /// Starts transcription of the exact stored PDF page and normalized region.
 /// # Errors
 /// Refuses invalid PDF or page bounds, occupied workers or unavailable state.
+/// Reports an OS thread startup failure without retaining the new reservation.
 pub fn start(
     id: String,
     scope: Scope,
@@ -275,24 +276,28 @@ pub fn start(
     let started = receipt(&id, &scope, json!({"task_id":id}));
     let page = scope.page;
     let region = scope.region.clone();
-    state.active = Some(Task {
-        id: id.clone(),
-        scope,
-        result: None,
-        completed: None,
-    });
-    drop(state);
-    std::thread::spawn(move || {
-        let _lease = lease;
-        let result = std::panic::catch_unwind(|| run_native(model.0, &bytes, page, &region))
-            .unwrap_or_else(|_| Err("PDF transcription stopped unexpectedly".into()));
-        if let Ok(mut state) = STATE.lock() {
-            if let Some(task) = state.active.as_mut().filter(|task| task.id == id) {
-                task.result = Some(result);
-                task.completed = Some(std::time::Instant::now());
+    crate::task_slot::spawn(
+        &mut state.active,
+        Task {
+            id: id.clone(),
+            scope,
+            result: None,
+            completed: None,
+        },
+        "pdf-transcription",
+        move || {
+            let _lease = lease;
+            let result = std::panic::catch_unwind(|| run_native(model.0, &bytes, page, &region))
+                .unwrap_or_else(|_| Err("PDF transcription stopped unexpectedly".into()));
+            if let Ok(mut state) = STATE.lock() {
+                if let Some(task) = state.active.as_mut().filter(|task| task.id == id) {
+                    task.result = Some(result);
+                    task.completed = Some(std::time::Instant::now());
+                }
             }
-        }
-    });
+        },
+    )
+    .map_err(|_| "PDF transcription could not start")?;
     Ok(started)
 }
 

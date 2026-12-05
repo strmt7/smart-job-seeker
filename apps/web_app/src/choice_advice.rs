@@ -324,6 +324,7 @@ pub struct Request {
 /// model-backed work.
 /// # Errors
 /// Rejects changed bindings, unsupported answers, busy work or model failures.
+/// Reports an OS thread startup failure without retaining the new reservation.
 pub fn admit(
     request: Request,
     configure_model: impl FnOnce() -> Result<ModelSelection, String>,
@@ -384,32 +385,36 @@ pub fn admit(
     let model = configure_model()?;
     let lease = crate::doc_suggest::lease()?;
     let lifetime = Lifetime::default();
-    state.active = Some(Task {
-        id: id.clone(),
-        binding,
-        result: None,
-        finished: None,
-        lifetime: lifetime.clone(),
-    });
-    drop(state);
     let receipt = json!({"task_id":id});
-    std::thread::spawn(move || {
-        let result = std::panic::catch_unwind(|| {
-            let (option, inference) = model.run_advisory(lifetime.request_guard(), |llm| {
-                suggest(llm, &question, &answer, &options)
-            })?;
-            lifetime.check()?;
-            Ok(Advice { option, inference })
-        })
-        .unwrap_or_else(|_| Err("Choice advice stopped unexpectedly".into()));
-        drop(lease);
-        if let Ok(mut state) = ADVICE.lock() {
-            if let Some(task) = state.active.as_mut().filter(|task| task.id == id) {
-                task.result = Some(result);
-                task.finished = Some(std::time::Instant::now());
+    crate::task_slot::spawn(
+        &mut state.active,
+        Task {
+            id: id.clone(),
+            binding,
+            result: None,
+            finished: None,
+            lifetime: lifetime.clone(),
+        },
+        "choice-advice",
+        move || {
+            let result = std::panic::catch_unwind(|| {
+                let (option, inference) = model.run_advisory(lifetime.request_guard(), |llm| {
+                    suggest(llm, &question, &answer, &options)
+                })?;
+                lifetime.check()?;
+                Ok(Advice { option, inference })
+            })
+            .unwrap_or_else(|_| Err("Choice advice stopped unexpectedly".into()));
+            drop(lease);
+            if let Ok(mut state) = ADVICE.lock() {
+                if let Some(task) = state.active.as_mut().filter(|task| task.id == id) {
+                    task.result = Some(result);
+                    task.finished = Some(std::time::Instant::now());
+                }
             }
-        }
-    });
+        },
+    )
+    .map_err(|_| "Choice advice could not start")?;
     Ok(receipt)
 }
 

@@ -322,36 +322,40 @@ fn transcribe_scanned_template(
 ///
 /// # Errors
 /// Reports unavailable state, a retained task or failure to acquire the document-generation lease.
+/// Reports an OS thread startup failure without discarding the prior completed draft.
 pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), String> {
-    let lease = {
-        let mut task = TASK.lock().map_err(|_| "Draft state unavailable")?;
-        if task.is_some() {
-            return Err("A draft is running or awaiting its result".into());
-        }
-        let lease = crate::doc_suggest::lease()?;
-        *COMPLETED.lock().map_err(|_| "Draft state unavailable")? = None;
-        *task = Some(Task {
+    let mut task = TASK.lock().map_err(|_| "Draft state unavailable")?;
+    if task.is_some() {
+        return Err("A draft is running or awaiting its result".into());
+    }
+    let lease = crate::doc_suggest::lease()?;
+    let mut completed = COMPLETED.lock().map_err(|_| "Draft state unavailable")?;
+    crate::task_slot::spawn(
+        &mut task,
+        Task {
             id: id.clone(),
             job_id: input.job_id.clone(),
             kind: input.kind.clone(),
             digest: input.digest.clone(),
             result: None,
             saved: false,
-        });
-        lease
-    };
-    std::thread::spawn(move || {
-        let _lease = lease;
-        let result = std::panic::catch_unwind(|| run_native(model.0, &input))
-            .unwrap_or_else(|_| Err("Drafting stopped unexpectedly".into()));
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(task) = task.as_mut() {
-                if task.id == id {
-                    task.result = Some(result)
+        },
+        "document-draft",
+        move || {
+            let _lease = lease;
+            let result = std::panic::catch_unwind(|| run_native(model.0, &input))
+                .unwrap_or_else(|_| Err("Drafting stopped unexpectedly".into()));
+            if let Ok(mut task) = TASK.lock() {
+                if let Some(task) = task.as_mut() {
+                    if task.id == id {
+                        task.result = Some(result)
+                    }
                 }
             }
-        }
-    });
+        },
+    )
+    .map_err(|_| "Drafting could not start")?;
+    *completed = None;
     Ok(())
 }
 

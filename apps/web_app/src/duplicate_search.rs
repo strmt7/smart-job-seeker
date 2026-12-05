@@ -173,6 +173,7 @@ pub fn pending() -> Result<Value, String> {
 /// the configured `model`. The caller owns publication of candidates.
 /// # Errors
 /// Reports an unavailable worker or an uncollected previous search.
+/// Reports an OS thread startup failure without retaining the new reservation.
 pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), String> {
     let lease = crate::doc_suggest::lease()?;
     let mut state = STATE.lock().map_err(|_| "Duplicate search unavailable")?;
@@ -184,57 +185,61 @@ pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), Str
     let candidates = input.candidates.clone();
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = cancel.clone();
-    state.active = Some(Task {
-        id: id.clone(),
-        input,
-        result: None,
-        cancel,
-    });
-    drop(state);
-    std::thread::spawn(move || {
-        let result = std::panic::catch_unwind(|| {
-            if candidates.is_empty() {
-                return Ok(SearchResult::default());
-            }
-            let flag = worker_cancel.clone();
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15 * 60);
-            let result = model.run_advisory(
-                Arc::new(move || {
-                    if flag.load(Ordering::Acquire) {
-                        return Err(STOPPED.into());
-                    }
-                    if std::time::Instant::now() >= deadline {
-                        return Err("Duplicate search reached its time limit".into());
-                    }
-                    Ok(())
-                }),
-                |llm| search_with_cancel(llm, &target, &candidates, &worker_cancel),
-            );
-            match result {
-                Ok((mut result, inference)) => {
-                    result.inference = inference;
-                    Ok(result)
+    crate::task_slot::spawn(
+        &mut state.active,
+        Task {
+            id: id.clone(),
+            input,
+            result: None,
+            cancel,
+        },
+        "duplicate-search",
+        move || {
+            let result = std::panic::catch_unwind(|| {
+                if candidates.is_empty() {
+                    return Ok(SearchResult::default());
                 }
-                Err(error) if error == STOPPED => Ok(SearchResult {
-                    cancelled: true,
-                    unexamined: candidates.len(),
-                    ..SearchResult::default()
-                }),
-                Err(error) => Err(error),
+                let flag = worker_cancel.clone();
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15 * 60);
+                let result = model.run_advisory(
+                    Arc::new(move || {
+                        if flag.load(Ordering::Acquire) {
+                            return Err(STOPPED.into());
+                        }
+                        if std::time::Instant::now() >= deadline {
+                            return Err("Duplicate search reached its time limit".into());
+                        }
+                        Ok(())
+                    }),
+                    |llm| search_with_cancel(llm, &target, &candidates, &worker_cancel),
+                );
+                match result {
+                    Ok((mut result, inference)) => {
+                        result.inference = inference;
+                        Ok(result)
+                    }
+                    Err(error) if error == STOPPED => Ok(SearchResult {
+                        cancelled: true,
+                        unexamined: candidates.len(),
+                        ..SearchResult::default()
+                    }),
+                    Err(error) => Err(error),
+                }
+            })
+            .unwrap_or_else(|_| Err("Duplicate search stopped unexpectedly".into()));
+            drop(lease);
+            if let Ok(mut state) = STATE.lock() {
+                if let Some(t) = state
+                    .active
+                    .as_mut()
+                    .filter(|t| t.id == id && t.input.job_id == job_id)
+                {
+                    t.result = Some(result);
+                }
             }
-        })
-        .unwrap_or_else(|_| Err("Duplicate search stopped unexpectedly".into()));
-        drop(lease);
-        if let Ok(mut state) = STATE.lock() {
-            if let Some(t) = state
-                .active
-                .as_mut()
-                .filter(|t| t.id == id && t.input.job_id == job_id)
-            {
-                t.result = Some(result);
-            }
-        }
-    });
+        },
+    )
+    .map_err(|_| "Duplicate search could not start")?;
     Ok(())
 }
 /// Requests cancellation of `id` only after matching its supplied `scope`.

@@ -200,6 +200,7 @@ fn receipt(id: &str, binding: Option<&DocumentBinding>, mut result: Value) -> Va
 /// caller-bound document ID. The source bytes are hashed once on admission.
 /// # Errors
 /// Refuses occupied review/model work or unavailable state.
+/// Reports an OS thread startup failure without retaining the new reservation.
 pub fn start(
     id: String,
     model: ModelSelection,
@@ -208,68 +209,70 @@ pub fn start(
     document: Option<String>,
 ) -> Result<Value, String> {
     let cancelled = Arc::new(AtomicBool::new(false));
-    let (guard, source_sha256, started) = {
-        let mut state = STATE
-            .lock()
-            .map_err(|_| "Document review state unavailable")?;
-        if state.active.is_some() {
-            return Err("A document review is running or awaiting its result".into());
-        }
-        let guard = lease()?;
-        let source_sha256 = waypoint_domain::sha256_hex(&bytes);
-        let binding = document.map(|document_id| DocumentBinding {
-            document_id,
-            source_sha256: source_sha256.clone(),
-        });
-        let started = receipt(&id, binding.as_ref(), json!({"task_id":id}));
-        state.active = Some(Task {
+    let mut state = STATE
+        .lock()
+        .map_err(|_| "Document review state unavailable")?;
+    if state.active.is_some() {
+        return Err("A document review is running or awaiting its result".into());
+    }
+    let guard = lease()?;
+    let source_sha256 = waypoint_domain::sha256_hex(&bytes);
+    let binding = document.map(|document_id| DocumentBinding {
+        document_id,
+        source_sha256: source_sha256.clone(),
+    });
+    let started = receipt(&id, binding.as_ref(), json!({"task_id":id}));
+    crate::task_slot::spawn(
+        &mut state.active,
+        Task {
             id: id.clone(),
             binding,
             outcome: None,
             progress: ReviewProgress::default(),
             cancelled: cancelled.clone(),
-        });
-        (guard, source_sha256, started)
-    };
-    std::thread::spawn(move || {
-        let result = std::panic::catch_unwind(|| {
-            let extraction = crate::document_extract::extract_for_model(&name, &bytes);
-            if cancelled.load(Ordering::Acquire) {
-                return Ok(None);
-            }
-            let (text, coverage) = extraction?;
-            if text.is_empty() {
-                return Err("No document text was found".into());
-            }
-            let report_progress = |progress: &ReviewProgress| {
-                if let Ok(mut state) = STATE.lock() {
-                    if let Some(task) = state.active.as_mut().filter(|task| task.id == id) {
-                        task.progress = progress.clone();
-                    }
+        },
+        "document-review",
+        move || {
+            let result = std::panic::catch_unwind(|| {
+                let extraction = crate::document_extract::extract_for_model(&name, &bytes);
+                if cancelled.load(Ordering::Acquire) {
+                    return Ok(None);
                 }
-            };
-            let review = run_native(model.0, &cancelled, &text, report_progress)?;
-            Ok(review.map(|mut review| {
-                review.coverage = coverage;
-                review.document_sha256 = Some(source_sha256);
-                review
-            }))
-        })
-        .unwrap_or_else(|_| Err("Document review stopped unexpectedly".into()));
-        drop(guard);
-        if let Ok(mut state) = STATE.lock() {
-            if let Some(task) = state.active.as_mut().filter(|task| task.id == id) {
-                task.outcome = Some(result.map(|review| {
-                    review.map(|mut review| {
-                        if cancelled.load(Ordering::Acquire) {
-                            review.stopped = Some(STOPPED.into());
+                let (text, coverage) = extraction?;
+                if text.is_empty() {
+                    return Err("No document text was found".into());
+                }
+                let report_progress = |progress: &ReviewProgress| {
+                    if let Ok(mut state) = STATE.lock() {
+                        if let Some(task) = state.active.as_mut().filter(|task| task.id == id) {
+                            task.progress = progress.clone();
                         }
-                        review
-                    })
-                }));
+                    }
+                };
+                let review = run_native(model.0, &cancelled, &text, report_progress)?;
+                Ok(review.map(|mut review| {
+                    review.coverage = coverage;
+                    review.document_sha256 = Some(source_sha256);
+                    review
+                }))
+            })
+            .unwrap_or_else(|_| Err("Document review stopped unexpectedly".into()));
+            drop(guard);
+            if let Ok(mut state) = STATE.lock() {
+                if let Some(task) = state.active.as_mut().filter(|task| task.id == id) {
+                    task.outcome = Some(result.map(|review| {
+                        review.map(|mut review| {
+                            if cancelled.load(Ordering::Acquire) {
+                                review.stopped = Some(STOPPED.into());
+                            }
+                            review
+                        })
+                    }));
+                }
             }
-        }
-    });
+        },
+    )
+    .map_err(|_| "Document review could not start")?;
     Ok(started)
 }
 

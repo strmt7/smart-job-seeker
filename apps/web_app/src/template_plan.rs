@@ -205,6 +205,7 @@ pub fn replay(id: &str, scope: &str) -> Result<bool, String> {
 /// Starts a new template plan with its optional original request binding.
 /// # Errors
 /// Refuses an occupied model worker or unavailable state.
+/// Reports an OS thread startup failure without retaining the new reservation.
 pub fn start(
     id: String,
     model: ModelSelection,
@@ -219,14 +220,12 @@ pub fn start(
     {
         return Err("A template plan is already running".into());
     }
-    *tasks = Some(Task {
+    crate::task_slot::spawn(&mut tasks, Task {
         id: id.clone(),
         binding,
         result: json!({"status":"running"}),
         completed: None,
-    });
-    drop(tasks);
-    std::thread::spawn(move || {
+    }, "template-plan", move || {
         let _lease = lease;
         let outcome = std::panic::catch_unwind(|| run_native(model.0, &input))
             .unwrap_or_else(|_| Err("Template planning stopped unexpectedly".into()));
@@ -242,7 +241,7 @@ pub fn start(
                 task.completed = Some(std::time::Instant::now());
             }
         }
-    });
+    }).map_err(|_| "Template planning could not start")?;
     Ok(())
 }
 /// Returns the exact active or retained original plan result.

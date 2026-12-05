@@ -906,7 +906,7 @@ pub fn start(id: String, job_id: String, url: String, allow_external: bool) -> R
 /// Starts one check of `url` for `job_id`, retaining the original `options`
 /// and saved listing binding under `id`. The model selection remains optional.
 /// # Errors
-/// Rejects an active or uncollected prior check.
+/// Rejects an active or uncollected prior check, or failed thread creation.
 pub(crate) fn start_bound(
     id: String,
     job_id: String,
@@ -930,7 +930,7 @@ pub(crate) fn start_bound(
     } else {
         "listing"
     };
-    std::thread::spawn(move || {
+    std::thread::Builder::new().name("application-check".into()).spawn(move || {
         let mut contacts = Vec::new();
         let mut inference = None;
         let result = (|| -> Result<(String, bool), String> {
@@ -1170,7 +1170,7 @@ pub(crate) fn start_bound(
             contacts,
             inference,
         });
-    });
+    }).map_err(|_| "Application check could not start")?;
     state.active = Some(Task {
         id,
         job_id,

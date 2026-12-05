@@ -108,6 +108,7 @@ pub fn replay(id: &str, scope: &str) -> Result<bool, String> {
 /// Starts a new passage suggestion with its exact optional original binding.
 /// # Errors
 /// Refuses an occupied model worker or unavailable state.
+/// Retains the previous suggestion and receipts on OS thread startup failure.
 pub fn start(
     id: String,
     model: ModelSelection,
@@ -119,43 +120,57 @@ pub fn start(
         .lock()
         .map_err(|_| "Template suggestions unavailable")?;
     expire_active(&mut task);
-    if let Some(previous) = task.as_ref() {
+    let previous_completion = if let Some(previous) = task.as_ref() {
         let response =
             terminal_result(previous).ok_or("A template suggestion is already running")?;
-        let mut completed = COMPLETED
-            .lock()
-            .map_err(|_| "Template suggestions unavailable")?;
-        remember_result(
-            &mut completed,
-            &previous.id,
+        Some((
+            previous.id.clone(),
             response,
             previous
                 .completed_at
                 .ok_or("Template suggestion completion time is unavailable")?,
-        );
-    }
-    *task = Some(Task {
-        id: id.clone(),
-        binding,
-        document_id: input.document_id.clone(),
-        job_id: input.job_id.clone(),
-        before: input.before.clone(),
-        digest: input.digest.clone(),
-        result: None,
-        completed_at: None,
-    });
-    drop(task);
-    std::thread::spawn(move || {
-        let _lease = lease;
-        let result = std::panic::catch_unwind(|| run_native(model.0, input))
-            .unwrap_or_else(|_| Err("Template suggestion stopped unexpectedly".into()));
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(task) = task.as_mut().filter(|t| t.id == id) {
-                task.result = Some(result);
-                task.completed_at = Some(std::time::Instant::now());
+        ))
+    } else {
+        None
+    };
+    let mut completed = if previous_completion.is_some() {
+        Some(
+            COMPLETED
+                .lock()
+                .map_err(|_| "Template suggestions unavailable")?,
+        )
+    } else {
+        None
+    };
+    crate::task_slot::spawn(
+        &mut task,
+        Task {
+            id: id.clone(),
+            binding,
+            document_id: input.document_id.clone(),
+            job_id: input.job_id.clone(),
+            before: input.before.clone(),
+            digest: input.digest.clone(),
+            result: None,
+            completed_at: None,
+        },
+        "template-suggestion",
+        move || {
+            let _lease = lease;
+            let result = std::panic::catch_unwind(|| run_native(model.0, input))
+                .unwrap_or_else(|_| Err("Template suggestion stopped unexpectedly".into()));
+            if let Ok(mut task) = TASK.lock() {
+                if let Some(task) = task.as_mut().filter(|t| t.id == id) {
+                    task.result = Some(result);
+                    task.completed_at = Some(std::time::Instant::now());
+                }
             }
-        }
-    });
+        },
+    )
+    .map_err(|_| "Template suggestion could not start")?;
+    if let (Some(completed), Some((id, response, at))) = (completed.as_mut(), previous_completion) {
+        remember_result(completed, &id, response, at);
+    }
     Ok(())
 }
 /// Returns an advisory replacement passage and source evidence for the uniquely selected template

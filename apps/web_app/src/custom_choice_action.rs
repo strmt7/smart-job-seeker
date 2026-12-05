@@ -169,10 +169,11 @@ pub fn pending() -> Result<Value, String> {
 /// admission failure.
 ///
 /// # Errors
-/// Rejects invalid/unavailable active task or admission failure.
+/// Rejects an occupied/unavailable slot or failed thread creation, returning the session without
+/// executing the requested action.
 pub fn start(
     id: String,
-    mut session: ReviewSession,
+    session: ReviewSession,
     selector: String,
     option: Option<String>,
     scroll: Option<bool>,
@@ -190,7 +191,7 @@ pub fn start(
         ));
     }
     let (tx, rx) = mpsc::channel();
-    state.active = Some(Task {
+    let task = Task {
         id: id.clone(),
         binding: Binding {
             session: session.id.clone(),
@@ -203,73 +204,85 @@ pub fn start(
         inspection_id: session.inspection_task_id.clone(),
         revision,
         rx,
-    });
-    drop(state);
-    std::thread::spawn(move || {
-        let action = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if let Some(down) = scroll {
-                session
-                    .driver
-                    .scroll_custom_choice_options(&selector, down)
-                    .map(Some)
-            } else if let Some(value) = option.as_deref() {
-                session
-                    .driver
-                    .select_custom_choice_option(&selector, value)
-                    .map(|()| None)
-            } else {
-                session.driver.open_custom_choice(&selector).map(Some)
-            }
-        }))
-        .map_err(|_| "Choice opening stopped unexpectedly".to_string())
-        .and_then(|result| result.map_err(|error| error.to_string()));
-        let screenshot = session
-            .driver
-            .with_review_timeout(|driver| driver.screenshot_base64())
-            .ok();
-        let saved = match (&mut session.record, &screenshot) {
+    };
+    let worker = crate::task_slot::spawn_with_input(
+        session,
+        "custom-choice-action",
+        move |mut session| {
+            let action = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if let Some(down) = scroll {
+                    session
+                        .driver
+                        .scroll_custom_choice_options(&selector, down)
+                        .map(Some)
+                } else if let Some(value) = option.as_deref() {
+                    session
+                        .driver
+                        .select_custom_choice_option(&selector, value)
+                        .map(|()| None)
+                } else {
+                    session.driver.open_custom_choice(&selector).map(Some)
+                }
+            }))
+            .map_err(|_| "Choice opening stopped unexpectedly".to_string())
+            .and_then(|result| result.map_err(|error| error.to_string()));
+            let screenshot = session
+                .driver
+                .with_review_timeout(|driver| driver.screenshot_base64())
+                .ok();
+            let saved = match (&mut session.record, &screenshot) {
             (Some(record), Some(image)) => record.screenshot_with_name(image).and_then(|name| record.event(json!({"type":"custom_choice_action_result","time":now(),"selector":selector,"option":option,"scroll_down":scroll,"succeeded":action.is_ok(),"screenshot":format!("screenshots/{name}"),"note":"A new visual review is required before further action."}))).is_ok(),
             _ => false,
         };
-        let check = session.completed_selectors.first().cloned().map(|first| {
-            session.driver.with_review_timeout(|driver| {
-                form_preview::verify_completed_fields(
-                    driver,
-                    &session.preview,
-                    &session.completed_selectors,
-                    &first,
-                )
-            })
-        });
-        let previous_verified = check.as_ref().is_none_or(|check| {
-            check.selected_retained && check.failed_labels.is_empty() && check.unverified == 0
-        }) && crate::verify_selected_choices_except(
-            &mut session,
-            option.as_ref().map(|_| selector.as_str()),
-        )
-        .is_ok();
-        let attachments_verified = crate::choice_attachments_verified(&mut session);
-        let previous_verified = previous_verified && attachments_verified;
-        let result = match action {
-            Ok(Some(choice)) => {
-                json!({"status":"complete","opened":scroll.is_none(),"scrolled":scroll.is_some(),"choice":choice,"screenshot":screenshot,"record_saved":saved,"previous_fields_verified":previous_verified,"attachments_verified":attachments_verified,"visual_review_required":true})
-            }
-            Ok(None) => {
-                json!({"status":"complete","selected":true,"option":option,"screenshot":screenshot,"record_saved":saved,"previous_fields_verified":previous_verified,"attachments_verified":attachments_verified,"visual_review_required":true})
-            }
-            Err(error) => {
-                json!({"status":"uncertain","opened":false,"error":error,"screenshot":screenshot,"record_saved":saved,"previous_fields_verified":previous_verified,"attachments_verified":attachments_verified,"visual_review_required":true})
-            }
-        };
-        session.pending_choice_visual = Some((selector, id, revision, option));
-        session
-            .preview
-            .manual_review
-            .push(form_preview::POST_CHOICE_VISUAL_REQUIRED.into());
-        session.created = std::time::Instant::now();
-        let _ = tx.send((session, result));
-    });
-    Ok(())
+            let check = session.completed_selectors.first().cloned().map(|first| {
+                session.driver.with_review_timeout(|driver| {
+                    form_preview::verify_completed_fields(
+                        driver,
+                        &session.preview,
+                        &session.completed_selectors,
+                        &first,
+                    )
+                })
+            });
+            let previous_verified = check.as_ref().is_none_or(|check| {
+                check.selected_retained && check.failed_labels.is_empty() && check.unverified == 0
+            }) && crate::verify_selected_choices_except(
+                &mut session,
+                option.as_ref().map(|_| selector.as_str()),
+            )
+            .is_ok();
+            let attachments_verified = crate::choice_attachments_verified(&mut session);
+            let previous_verified = previous_verified && attachments_verified;
+            let result = match action {
+                Ok(Some(choice)) => {
+                    json!({"status":"complete","opened":scroll.is_none(),"scrolled":scroll.is_some(),"choice":choice,"screenshot":screenshot,"record_saved":saved,"previous_fields_verified":previous_verified,"attachments_verified":attachments_verified,"visual_review_required":true})
+                }
+                Ok(None) => {
+                    json!({"status":"complete","selected":true,"option":option,"screenshot":screenshot,"record_saved":saved,"previous_fields_verified":previous_verified,"attachments_verified":attachments_verified,"visual_review_required":true})
+                }
+                Err(error) => {
+                    json!({"status":"uncertain","opened":false,"error":error,"screenshot":screenshot,"record_saved":saved,"previous_fields_verified":previous_verified,"attachments_verified":attachments_verified,"visual_review_required":true})
+                }
+            };
+            session.pending_choice_visual = Some((selector, id, revision, option));
+            session
+                .preview
+                .manual_review
+                .push(form_preview::POST_CHOICE_VISUAL_REQUIRED.into());
+            session.created = std::time::Instant::now();
+            let _ = tx.send((session, result));
+        },
+    );
+    match worker {
+        Ok(_) => {
+            state.active = Some(task);
+            Ok(())
+        }
+        Err((session, _)) => Err((
+            Box::new(session),
+            "Choice action could not start; inspect again".into(),
+        )),
+    }
 }
 
 pub(crate) enum Poll {

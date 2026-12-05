@@ -108,46 +108,57 @@ pub(crate) fn replay_admission(id: &str, scope: &Scope<'_>) -> Result<Option<Val
 /// Retains any completed previous result; never changes a duplicate decision.
 /// # Errors
 /// Reports unavailable worker state or an existing running comparison.
+/// Retains the preceding comparison on OS thread startup failure.
 pub fn start(id: String, model: ModelSelection, inputs: Inputs) -> Result<(), String> {
     let lease = crate::doc_suggest::lease()?;
     let mut state = STATE
         .lock()
         .map_err(|_| "Duplicate comparison unavailable")?;
-    if let Some(previous) = state.active.as_ref() {
+    let previous_completion = if let Some(previous) = state.active.as_ref() {
         let result = terminal_result(previous).ok_or("A comparison is already running")?;
-        state.completed = Some(Completed {
+        Some(Completed {
             id: previous.id.clone(),
             value: result,
             at: std::time::Instant::now(),
-        });
-    }
-    state.active = Some(Task {
-        id: id.clone(),
-        pair_revision: inputs.pair_revision,
-        first_id: inputs.first_id.clone(),
-        second_id: inputs.second_id.clone(),
-        digest: inputs.digest.clone(),
-        first_truncated: inputs.first_truncated,
-        second_truncated: inputs.second_truncated,
-        result: None,
-    });
-    drop(state);
-    std::thread::spawn(move || {
-        let result = std::panic::catch_unwind(|| {
-            let (mut assessment, inference) = model.run_advisory(Arc::new(|| Ok(())), |llm| {
-                compare(llm, &inputs.first, &inputs.second)
-            })?;
-            assessment["inference"] = json!(inference);
-            Ok(assessment)
         })
-        .unwrap_or_else(|_| Err("Duplicate comparison stopped unexpectedly".into()));
-        drop(lease);
-        if let Ok(mut state) = STATE.lock() {
-            if let Some(task) = state.active.as_mut().filter(|t| t.id == id) {
-                task.result = Some(result);
+    } else {
+        None
+    };
+    crate::task_slot::spawn(
+        &mut state.active,
+        Task {
+            id: id.clone(),
+            pair_revision: inputs.pair_revision,
+            first_id: inputs.first_id.clone(),
+            second_id: inputs.second_id.clone(),
+            digest: inputs.digest.clone(),
+            first_truncated: inputs.first_truncated,
+            second_truncated: inputs.second_truncated,
+            result: None,
+        },
+        "duplicate-compare",
+        move || {
+            let result = std::panic::catch_unwind(|| {
+                let (mut assessment, inference) = model
+                    .run_advisory(Arc::new(|| Ok(())), |llm| {
+                        compare(llm, &inputs.first, &inputs.second)
+                    })?;
+                assessment["inference"] = json!(inference);
+                Ok(assessment)
+            })
+            .unwrap_or_else(|_| Err("Duplicate comparison stopped unexpectedly".into()));
+            drop(lease);
+            if let Ok(mut state) = STATE.lock() {
+                if let Some(task) = state.active.as_mut().filter(|t| t.id == id) {
+                    task.result = Some(result);
+                }
             }
-        }
-    });
+        },
+    )
+    .map_err(|_| "Duplicate comparison could not start")?;
+    if let Some(previous_completion) = previous_completion {
+        state.completed = Some(previous_completion);
+    }
     Ok(())
 }
 

@@ -89,6 +89,7 @@ fn run_native(
 ///
 /// # Errors
 /// Rejects unavailable lease or active task state.
+/// Reports an OS thread startup failure without retaining the new reservation.
 pub fn start(
     id: String,
     model: ModelSelection,
@@ -99,36 +100,39 @@ pub fn start(
 ) -> Result<(), String> {
     let lease = crate::doc_suggest::lease()?;
     let cancelled = Arc::new(AtomicBool::new(false));
-    {
-        let mut task = TASK.lock().map_err(|_| "Search planning unavailable")?;
-        if task.is_some() {
-            return Err("A search plan is awaiting its result".into());
-        }
-        *task = Some(Task {
+    let mut task = TASK.lock().map_err(|_| "Search planning unavailable")?;
+    if task.is_some() {
+        return Err("A search plan is awaiting its result".into());
+    }
+    crate::task_slot::spawn(
+        &mut task,
+        Task {
             id: id.clone(),
             input_digest,
             result: None,
             cancelled: cancelled.clone(),
-        });
-    }
-    std::thread::spawn(move || {
-        let result = std::panic::catch_unwind(|| {
-            run_native(model.0, &cancelled, &facts, &instructions, &protected)
-        })
-        .unwrap_or_else(|_| Err("Search planning stopped unexpectedly".into()));
-        drop(lease);
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(task) = task.as_mut().filter(|task| task.id == id) {
-                task.result = Some(result.map(|plan| {
-                    if cancelled.load(Ordering::Acquire) {
-                        None
-                    } else {
-                        plan
-                    }
-                }));
+        },
+        "search-plan",
+        move || {
+            let result = std::panic::catch_unwind(|| {
+                run_native(model.0, &cancelled, &facts, &instructions, &protected)
+            })
+            .unwrap_or_else(|_| Err("Search planning stopped unexpectedly".into()));
+            drop(lease);
+            if let Ok(mut task) = TASK.lock() {
+                if let Some(task) = task.as_mut().filter(|task| task.id == id) {
+                    task.result = Some(result.map(|plan| {
+                        if cancelled.load(Ordering::Acquire) {
+                            None
+                        } else {
+                            plan
+                        }
+                    }));
+                }
             }
-        }
-    });
+        },
+    )
+    .map_err(|_| "Search planning could not start")?;
     Ok(())
 }
 

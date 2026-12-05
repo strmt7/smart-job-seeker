@@ -375,6 +375,7 @@ pub(crate) fn prepare_batch(
 ///
 /// # Errors
 /// Returns an error if another template edit is awaiting completion or collection.
+/// Reports an OS thread startup failure without retaining the new reservation.
 pub(crate) fn start_scoped_batch(
     id: String,
     batch: PreparedBatch,
@@ -401,7 +402,7 @@ pub(crate) fn start_scoped_batch(
     if task.is_some() {
         return Err("Finish or recover the previous template edit first".into());
     }
-    *task = Some(Task {
+    crate::task_slot::spawn(&mut task, Task {
         id: id.clone(),
         scope,
         document_id,
@@ -411,9 +412,7 @@ pub(crate) fn start_scoped_batch(
         context_digest,
         edits: edits.clone(),
         result: None,
-    });
-    drop(task);
-    std::thread::spawn(move || {
+    }, "template-edit", move || {
         let result = std::panic::catch_unwind(|| {
             let mut edited = source;
             for (index, Edit { before, after, .. }) in edits.iter().enumerate() {
@@ -448,7 +447,7 @@ pub(crate) fn start_scoped_batch(
                 t.result = Some(result);
             }
         }
-    });
+    }).map_err(|_| "Template editing could not start")?;
     Ok(admitted)
 }
 

@@ -99,7 +99,7 @@ pub(crate) fn replay_admission(id: &str, scope: &Scope) -> Result<Option<Value>,
 /// Layout mode is available for PDF files.
 ///
 /// # Errors
-/// Rejects unsupported layout requests or an occupied worker or thread startup failure.
+/// Rejects unsupported layout requests, an occupied worker or failed thread creation.
 pub(crate) fn start_scoped(
     id: String,
     scope: Scope,
@@ -197,6 +197,45 @@ fn poll(id: &str) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn failed_extraction_worker_launch_keeps_collected_receipt() {
+        use super::*;
+        let _guard = TEST_LOCK.lock().unwrap();
+        let scope = Scope {
+            document: "fixture".into(),
+            layout: false,
+        };
+        let id = "document-extract-previous-fixture";
+        *TASK.lock().unwrap() = Some(Task {
+            id: id.into(),
+            scope: scope.clone(),
+            name: "Fictional.txt".into(),
+            source_sha: "b".repeat(64),
+            outcome: Some(Ok(("Fictional text".into(), None))),
+            completed: Some(Instant::now()),
+            collected: true,
+        });
+        let receipt = replay_admission(id, &scope).unwrap().unwrap();
+        let result = poll_scoped(id, Some(&scope)).unwrap();
+        crate::task_slot::reject_next_launch_for_test();
+        assert_eq!(
+            start_scoped(
+                "document-extract-new-fixture".into(),
+                scope.clone(),
+                "Fictional.txt".into(),
+                Vec::new()
+            )
+            .unwrap_err(),
+            "Document extraction could not start"
+        );
+        assert_eq!(replay_admission(id, &scope).unwrap().unwrap(), receipt);
+        assert_eq!(poll_scoped(id, Some(&scope)).unwrap(), result);
+        assert!(replay_admission("document-extract-new-fixture", &scope)
+            .unwrap()
+            .is_none());
+        *TASK.lock().unwrap() = None;
+    }
+
     #[test]
     fn extraction_modes_are_explicit_and_layout_requires_pdf() {
         assert!(!super::layout_mode(None).unwrap());

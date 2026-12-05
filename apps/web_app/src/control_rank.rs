@@ -310,6 +310,7 @@ fn rank_pass(
 /// worker again. New work ranks `controls` with their bounded `context`.
 /// # Errors
 /// Rejects changed bindings, unavailable controls, a busy worker or model failure.
+/// Reports an OS thread startup failure without retaining the new reservation.
 pub fn start(
     id: String,
     session: String,
@@ -337,33 +338,38 @@ pub fn start(
     let model = configure_model()?;
     let lease = crate::doc_suggest::lease()?;
     let lifetime = Lifetime::default();
-    rankings.active = Some(Task {
-        id: id.clone(),
-        binding,
-        controls: controls.clone(),
-        result: None,
-        completed: None,
-        lifetime: lifetime.clone(),
-    });
-    drop(rankings);
-    std::thread::spawn(move || {
-        let result = std::panic::catch_unwind(|| {
-            let (mut result, inference) = model.run_advisory(lifetime.request_guard(), |llm| {
-                rank(llm, &controls, &context)
-            })?;
-            lifetime.check()?;
-            result.inference = inference;
-            Ok(result)
-        })
-        .unwrap_or_else(|_| Err("Control advice stopped unexpectedly".into()));
-        drop(lease);
-        if let Ok(mut rankings) = RANKINGS.lock() {
-            if let Some(task) = rankings.active.as_mut().filter(|task| task.id == id) {
-                task.result = Some(result);
-                task.completed = Some(std::time::Instant::now());
+    crate::task_slot::spawn(
+        &mut rankings.active,
+        Task {
+            id: id.clone(),
+            binding,
+            controls: controls.clone(),
+            result: None,
+            completed: None,
+            lifetime: lifetime.clone(),
+        },
+        "control-advice",
+        move || {
+            let result = std::panic::catch_unwind(|| {
+                let (mut result, inference) = model
+                    .run_advisory(lifetime.request_guard(), |llm| {
+                        rank(llm, &controls, &context)
+                    })?;
+                lifetime.check()?;
+                result.inference = inference;
+                Ok(result)
+            })
+            .unwrap_or_else(|_| Err("Control advice stopped unexpectedly".into()));
+            drop(lease);
+            if let Ok(mut rankings) = RANKINGS.lock() {
+                if let Some(task) = rankings.active.as_mut().filter(|task| task.id == id) {
+                    task.result = Some(result);
+                    task.completed = Some(std::time::Instant::now());
+                }
             }
-        }
-    });
+        },
+    )
+    .map_err(|_| "Control advice could not start")?;
     Ok(())
 }
 

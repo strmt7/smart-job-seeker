@@ -129,6 +129,7 @@ pub fn snapshot(
 ///
 /// # Errors
 /// Refuses changed inputs, unavailable links, a busy worker or an unavailable model.
+/// Reports an OS thread startup failure without retaining the new reservation.
 pub fn start(
     id: String,
     session: String,
@@ -176,32 +177,36 @@ pub fn start(
     let model = configure_model()?;
     let lease = crate::doc_suggest::lease()?;
     let lifetime = Lifetime::default();
-    rankings.active = Some(Task {
-        id: id.clone(),
-        binding,
-        result: None,
-        completed_at: None,
-        lifetime: lifetime.clone(),
-    });
-    drop(rankings);
-    std::thread::spawn(move || {
-        let result = std::panic::catch_unwind(|| {
-            let guard = lifetime.request_guard();
-            let (mut report, inference) =
-                model.run_advisory(guard, |llm| rank_batched(llm, &links, &context))?;
-            lifetime.check()?;
-            report.inference = inference;
-            Ok(report)
-        })
-        .unwrap_or_else(|_| Err("Link ranking stopped unexpectedly".into()));
-        drop(lease);
-        if let Ok(mut rankings) = RANKINGS.lock() {
-            if let Some(task) = rankings.active.as_mut().filter(|task| task.id == id) {
-                task.result = Some(result);
-                task.completed_at = Some(Instant::now());
+    crate::task_slot::spawn(
+        &mut rankings.active,
+        Task {
+            id: id.clone(),
+            binding,
+            result: None,
+            completed_at: None,
+            lifetime: lifetime.clone(),
+        },
+        "link-ranking",
+        move || {
+            let result = std::panic::catch_unwind(|| {
+                let guard = lifetime.request_guard();
+                let (mut report, inference) =
+                    model.run_advisory(guard, |llm| rank_batched(llm, &links, &context))?;
+                lifetime.check()?;
+                report.inference = inference;
+                Ok(report)
+            })
+            .unwrap_or_else(|_| Err("Link ranking stopped unexpectedly".into()));
+            drop(lease);
+            if let Ok(mut rankings) = RANKINGS.lock() {
+                if let Some(task) = rankings.active.as_mut().filter(|task| task.id == id) {
+                    task.result = Some(result);
+                    task.completed_at = Some(Instant::now());
+                }
             }
-        }
-    });
+        },
+    )
+    .map_err(|_| "Link ranking could not start")?;
     Ok(())
 }
 
