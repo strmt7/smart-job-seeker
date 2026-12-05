@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `bfb86229` covers 308,363 physical lines across
-969 first-party source, test and configuration files. It maps 15,067
+The December source map for `ab2f5061` covers 308,458 physical lines across
+969 first-party source, test and configuration files. It maps 15,073
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -63,6 +63,11 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `ab2f5061`, deterministic packet preparation/readback shares
+the draft owner and reads one original packet/evidence snapshot.
+Actual CPU creation, interrupted reply recovery and correction
+retained the original body. [Packet qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-the-deterministic-packet-and-readiness-together)
 
 At `bfb86229`, seven saved-job mutation and review routes share
 an HTTP owner. Forty-eight paired actual HTTP cases and two
@@ -2499,16 +2504,21 @@ child's exit before completing shutdown.
    browser batch outcomes matched.
    [Saved job qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-saved-job-mutations-and-review-reasons)
 
-   Next, consolidate the deterministic packet read and first-draft
-   preparation routes with the draft HTTP owner (R06, R13).
-   Read the saved packet and its current evidence readiness in
-   one workspace snapshot, using the already captured packet
-   rather than reloading it. Preserve the first-draft transaction,
-   packet-exists/inactive conflict responses and current fact
-   validation. Compare actual fictional draft creation, exact
-   readback, refusal to overwrite, archived-role conflict and
-   correction-driven invalidation while the original body remains
-   unchanged. No native model.
+   Deterministic packet readback now captures its original saved body
+   and current evidence readiness in one read snapshot, with the
+   first-packet write and conflict semantics unchanged. Actual
+   creation, interrupted-reply recovery and fact correction matched.
+   [Packet qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-the-deterministic-packet-and-readiness-together)
+
+   Next, consolidate local runtime/model setup and workspace folder
+   Settings routes (R01, R11, R13). Preserve all worker admission,
+   status/cancel, native preference revision and process-override
+   semantics. Compare existing method routing, malformed runtime
+   selection/local file pair, missing tasks and Linux platform
+   refusal; verify storage status and override refusal in an
+   isolated workspace. Run the existing controlled setup UI
+   regressions without launching native inference, downloading
+   model weights or changing the real workspace folder.
 
    In parallel with subsequent single-worker local development,
    run the existing hosted Windows CPU installation qualification

@@ -8174,9 +8174,8 @@ capture returned insufficient content and the Microsoft HAX
 guidelines navigation timed out; neither was treated as evidence.
 
 The preceding shared job-context checkpoint passed hosted Windows
-coverage (1,751 tests, 468 ignored), four completed CI jobs and
-zero-warning Clippy. The remaining build/layout job was still
-running at the time of recording.
+coverage (1,751 tests, 468 ignored), all five CI jobs including
+release build/layout, and zero-warning Clippy.
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47540936855)
 · [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47540936879).
 
@@ -8258,3 +8257,78 @@ tests preserve their existing conflict and stale-write semantics.
 | Compiled http after | `7131f66181a31731906cd4182df6945507eb06dbdcecd577019ac094e36c0df4` |
 | Compiled browser before | `1ea171826feb957af2885902de9c8a23dc2fb5f20c14ae8e003ea221e807dd5a` |
 | Compiled browser after | `3ea0654453be1637f0544d4c06e3c284e8b15665aaa44d88bff17e7249875e19` |
+
+## Reading the deterministic packet and readiness together
+
+5 December 2026 · R06, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/ab2f50616449f63d19b8a8f57af46f06e83a3723)
+
+The draft HTTP owner now also owns deterministic first-packet
+creation and readback. The regular generated-draft owner keeps
+its read-only workspace signature; first-packet preparation
+continues to use its original atomic write and never replaces
+an existing draft. Both retain the original success, existing
+draft and inactive-role status/code responses.
+
+Packet readback now captures the saved packet and its current
+evidence readiness in one workspace read snapshot. It passes the
+captured packet to the existing readiness calculation instead of
+loading it again. A missing draft retains its original absence
+message; the separate-read race in which the packet disappeared
+before readiness lookup no longer exists. The original body is
+not reconstructed from the corrected facts.
+
+Twenty-one paired actual loopback HTTP cases matched after
+normalizing generated claim identities and invalidation time.
+The discovered job could not create a packet until shortlisted;
+the first packet read back exactly, a repeated preparation was
+refused without replacing it, and the archived role retained
+its conflict response. Correcting the cited fact invalidated
+that exact saved job packet, and the subsequent read retained
+the original body while exposing unsupported evidence.
+
+Four actual compiled browser trials per executable (normal and
+lost reply at both 1,280 and 412 pixels) matched. In the two lost
+reply trials, the actual first creation finished before the reply
+was interrupted. Retrying reached the existing-packet response
+and the UI read the original saved body. After a fact correction
+and reload, all four trials displayed the same body with an
+explicit stale warning. Automatic fit admission was blocked by
+the fictional fixture; no native model or employer page ran.
+Initial browser attempts had to navigate through the existing
+application preparation action; the final fixture uses that
+actual route and the saved job detail on reload.
+
+The new native test verifies missing packet, current readiness,
+fact correction, original body/profile revision and blocked
+approval. The initial test compile compared a string job ID to
+a typed job ID; correcting the test assertion allowed the full
+suite to pass. All 1,629 Linux workspace tests (332 ignored),
+427 JavaScript tests and 358 compiled layout/zoom checks passed.
+Linux Clippy retained existing platform-specific unused warnings.
+
+[SQLite: Transaction](https://www.sqlite.org/lang_transaction.html)
+(read 5 December 2026) describes the consistent read snapshot
+used here. The existing first-packet write transaction remains
+separate and authoritative.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `a581b14e8f220aa2bb3869765c01d3e98ae70d393b180030768a7bcf39738b09` |
+| Previous optimized candidate | `a63db83def83a04f0ba4463b5d241c541fe4fcd577c6888e4e3821970c628403` |
+| JavaScript suite | `ee8b53fb2f3dfbf7675e45e4c576130e58192c0d90f89b6c72037e34913b8278` |
+| Linux workspace suite | `900b58f4d914cba6e71f9dc0cb53fb14baad3109d30366c800bb97aa06466b64` |
+| Initial test-only type mismatch | `501422e7a0e8a587884a8e346b60b162debdf96b23beebadce12d76c1e706e8a` |
+| Linux Clippy analysis | `9a795b12385a3e3473b296551e128c1cf33a984b117d7475a484bd5d73ad3f1e` |
+| Compiled layout and zoom | `abba1714328a16c623b377ea73a00eef4b7679bf16f8e614b1c54cb1f9e8421f` |
+| SQLite transaction reference | `5c8a525aba2389c8879747e8515898bf4e6e33e080599e5e90b358efd909c7f7` |
+| Initial browser preparation navigation | `9fa91183d9f6c2521b0e5905180bb10a93fecbc81c3830783cca4b8025a43a44` |
+| Initial browser reload navigation | `004ab81ac4dc9ca4bef239d631b841721e7a671e7157e22611b6f42421982e43` |
+| Compiled http before | `c868601c39487fb7e1da5483c5a64e742c12f17f6d53420428faad001d3fc4c5` |
+| Compiled http after | `fcfce2bf8cc36f6e6bce3bb544edd7ababa7335641c9e691b6de530f36cf6ac7` |
+| Compiled browser before | `2700f2036dc84293bc1b77c7d6ab338ebb699857ead93019cca8cd650fcdcb78` |
+| Compiled browser after | `122c449d720c91173a575b07b2ad4bee2876b9b1bb30629ed40c745e4595ee86` |
+
+The earlier prepared-binding and form-experience checkpoint `7479e208`
+passed hosted Windows coverage with 1,753 tests and 468 ignored. All
+five CI jobs, including the build/layout job and zero-warning Clippy,
+completed successfully. [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47542857055) · [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47542857103).
