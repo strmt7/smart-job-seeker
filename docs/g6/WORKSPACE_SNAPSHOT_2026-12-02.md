@@ -8197,3 +8197,64 @@ running at the time of recording.
 | Compiled http after | `1686a5d7e0ce8f82e5c1a5df8b120338364d20939f32c1e826ca46ac83f4947f` |
 | Compiled browser before | `2b758572174b7cb168dbd512b8bdc185210920919fdf264413f513e89b9ceabd` |
 | Compiled browser after | `6c575d4e52aa344231cead2c73de153b67cf60cc9866c8ea4c017d09e2a3348f` |
+
+## One owner for saved-job mutations and review reasons
+
+5 December 2026 · R01, R09, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/bfb86229ba023bc84a3cc20ceacaaf326fa792ed)
+
+Manual add, saved-job visibility, single/batch shortlist and the
+three manual-review routes now share one HTTP owner. The owner
+retains the exact HTTP conflict status and application-level error
+codes, the observed archive/review revisions, the original order
+and per-job outcome of each selected-ID batch, and the protected
+reasons from an active form review. The central dispatcher decreased
+from 2,271 to 2,139 lines and from
+308 to 287 branches. All 245 server
+addresses remain registered.
+
+Forty-eight paired actual loopback HTTP cases matched after
+normalizing time-dependent fields. The fictional saved jobs were
+created, archived, restored and shortlisted; a stale archive choice
+was refused, and the ordered batch returned already shortlisted,
+archived, shortlisted and missing outcomes. The manual-review
+path kept stale revisions from clearing a reason or the full
+review, then accepted the matching current revision. Wrong methods
+and malformed IDs/counts retained their existing replies.
+
+Two paired actual compiled browser trials at 1,280 and 412
+pixels selected four discovered fictional jobs. Just before the
+single browser batch reached the server, a separate local request
+shortlisted one job and archived another. The original ordered
+batch returned already shortlisted, archived and two shortlisted
+outcomes, and the browser cleared the handled selection. Request
+and result sequences matched exactly. The initial fixture
+archived/shortlisted jobs before opening the UI; startup
+reconciliation correctly reduced that selection to two. Subsequent
+fixtures opened the existing batch-tool disclosures before the
+action. No native model or external employer site was used.
+
+All 1,628 Linux workspace tests (332 ignored), 427 JavaScript
+tests and 358 compiled layout/zoom checks passed. Linux Clippy
+retained existing platform-specific unused warnings.
+
+[RFC 9110: HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.html#name-if-match)
+(read 5 December 2026) describes conditional requests as a means
+of preventing lost updates. The app uses its own explicit
+workspace revisions rather than HTTP entity tags; the paired
+tests preserve their existing conflict and stale-write semantics.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `a63db83def83a04f0ba4463b5d241c541fe4fcd577c6888e4e3821970c628403` |
+| Previous optimized candidate | `64fc8e199b633fca9dca8d1bcbcbdeda224031865164a4f6c5ab30cf4391ab4b` |
+| JavaScript suite | `ee881961336233fb493ab5b5f8f8aa8cf41370d726179a16c221e637dead9f96` |
+| Linux workspace suite | `e8b3dbbfac8ff3205594368b607746a57f44f5ee177e4de00ff40a5db050d7c2` |
+| Linux Clippy analysis | `335db7333159b50b0cecf8959aa66e030486cca810c18246c5651ad297fd2950` |
+| Compiled layout and zoom | `7a152396f1e9b6b6e8dec2f5214c0ffdc2055867eed30f3014d644d0de5e0181` |
+| HTTP conditional request reference | `7d715c232999aee1cdee3a69b30b45f93c2193bb37ee71be35e1e001041ed6b2` |
+| Initial browser selection reconciliation observation | `66ee713bd0d8f5b0b9ef49c663696385744cbc44b0416a08943fb438a945490e` |
+| Initial unopened batch controls | `b8b69693adbf44b8468b09856bd5134b75987c5ca02316ff74c5b3c05ba91843` |
+| Compiled http before | `ea204096403a5632b774e969b5e454f7c2529def3d425902db7a6a612eecd5f7` |
+| Compiled http after | `7131f66181a31731906cd4182df6945507eb06dbdcecd577019ac094e36c0df4` |
+| Compiled browser before | `1ea171826feb957af2885902de9c8a23dc2fb5f20c14ae8e003ea221e807dd5a` |
+| Compiled browser after | `3ea0654453be1637f0544d4c06e3c284e8b15665aaa44d88bff17e7249875e19` |

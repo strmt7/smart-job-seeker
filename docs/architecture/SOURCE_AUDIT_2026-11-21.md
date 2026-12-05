@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `5c31780d` covers 968 first-party files, 308,285
-physical lines and 15,057 function and callback ranges. The parser
+The structural map at `bfb86229` covers 969 first-party files, 308,363
+physical lines and 15,067 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -204,9 +204,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `3247982534ad23753fc031bf45ceccaf54cf15655aa1401e354c77d9b1986262` |
-| HTTP method ledger | `0e446ea153d56aa70aa5e24cb8273d2c552a5ec7c5a5b48e5f5566ef7062c38a` |
-| Contextual request trace | `db7ac64e1db9eb192bf6af27e1d1ea383f2174ff3bd18c9bf1ea2553385d781d` |
+| Structural map | `843637ac02562eb417351609cc316aa773cd4902a304e0e1fbd9d23c07fd09d4` |
+| HTTP method ledger | `2ad05d830c682a85138fd335e8edca3222152353d45c9eae4887b7f068231f7a` |
+| Contextual request trace | `3aac4c3a8568e9e99fd1ff758bbcb74a5b5ddce09f3ae0c48080a8d7f6ee4e31` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -445,6 +445,10 @@ unchanged. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-ca
 The reviewed form-experience HTTP owner retains the active-review
 guard and operation-specific confirmation/revision checks, and
 keeps Linux's missing-sealing refusal explicit. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-reviewed-form-experience-routes)
+
+The saved-job mutation owner retains explicit archive/review
+revisions and ordered per-job shortlist outcomes, including
+protected active review reasons. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-saved-job-mutations-and-review-reasons)
 
 ### Native form geometry, readback and frame contracts
 

@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `5c31780d` covers 308,285 physical lines across
-968 first-party source, test and configuration files. It maps 15,057
+The December source map for `bfb86229` covers 308,363 physical lines across
+969 first-party source, test and configuration files. It maps 15,067
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -63,6 +63,11 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `bfb86229`, seven saved-job mutation and review routes share
+an HTTP owner. Forty-eight paired actual HTTP cases and two
+browser mixed-selection races preserved their original outcomes.
+[Saved job owner qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-saved-job-mutations-and-review-reasons)
 
 At `5c31780d`, eight reviewed experience routes share an HTTP owner.
 Forty paired Linux HTTP responses and both compiled browser
@@ -2488,15 +2493,22 @@ child's exit before completing shutdown.
    Windows-native qualification requirement.
    [Reviewed experience qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-reviewed-form-experience-routes)
 
-   Next, extract saved-job mutation and manual-review ownership
-   (R01, R09, R13). Move manual add, visibility, single/batch
-   shortlist and review/reasons/resolve into one owner. Preserve
-   conflict HTTP status, archive and shortlist revisions, exact
-   selected-ID order and protected current form reasons. Verify
-   actual fictional saved-job state changes, stale revisions,
-   mixed batch outcomes, review resolution and wrong methods
-   across paired compiled binaries. Retain current ranked-page
-   and browser selection regressions. No live provider or model.
+   The saved-job mutation owner now contains manual add, archive
+   visibility, single/batch shortlist and manual-review routes.
+   Actual local state changes, stale revisions and ordered mixed
+   browser batch outcomes matched.
+   [Saved job qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-saved-job-mutations-and-review-reasons)
+
+   Next, consolidate the deterministic packet read and first-draft
+   preparation routes with the draft HTTP owner (R06, R13).
+   Read the saved packet and its current evidence readiness in
+   one workspace snapshot, using the already captured packet
+   rather than reloading it. Preserve the first-draft transaction,
+   packet-exists/inactive conflict responses and current fact
+   validation. Compare actual fictional draft creation, exact
+   readback, refusal to overwrite, archived-role conflict and
+   correction-driven invalidation while the original body remains
+   unchanged. No native model.
 
    In parallel with subsequent single-worker local development,
    run the existing hosted Windows CPU installation qualification
