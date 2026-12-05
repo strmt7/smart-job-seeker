@@ -8026,9 +8026,8 @@ still capture a selected job when it needs an archived record, and
 the publication and archive recovery rechecks must remain independent.
 
 The template snapshot/plan maintenance checkpoint passed hosted
-Windows coverage (1,749 tests, 468 ignored), four completed CI jobs
-and zero-warning Clippy. The release build/layout job was still
-running at the time of recording.
+Windows coverage (1,749 tests, 468 ignored), all five CI jobs
+including release build/layout, and zero-warning Clippy.
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47538749680)
 · [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47538749700).
 
@@ -8057,3 +8056,67 @@ running at the time of recording.
 | template-advice compiled browser regression | `c6ff4410c5e0ca77a9b9d1e07fd57365257aa84876847972ad586d0b0433183d` |
 | edit compiled browser regression | `12ad9f4569d322f2d4261ac1e0cb1e1cee3d4e379038f4a2c0627d33d5f0ad1a` |
 | edit-real compiled browser regression | `96249496397b1f9d5ed21e93085984e18cecf9fc3d465258f6f44baa7174825b` |
+
+## Reusing the captured binding during reviewed edit preparation
+
+5 December 2026 · R06, R12, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/9e95cf716b5a2397ac4f2e17fb85e7646ac108af)
+
+The reviewed-edit route already owns the selected document, its
+validated bytes and the preparation snapshot. Linked suggestion
+validation now uses those source bytes instead of loading a second
+copy, and its common basis contains only the source digest and
+the saved evidence needed for passage checks. The owned advice
+worker still receives its original document bytes. The original
+plan-digest formula uses the already captured source SHA-256.
+
+After checking the ordered queue, linked suggestions return an
+internal typed job binding for the same document ID, source hash
+and selected job. Preparation checks all three before reusing the
+captured job digest. A manual-only queue linked to a job still
+loads its context once, and an unlinked manual edit loads none.
+The source SHA-256 is prepared before entering the task mutex
+and carried into the worker receipt. Publication and archived job
+record recovery continue to read and check current source and job
+context independently.
+
+The prepared native test verifies that a matching capture invokes
+no fallback job read, four different document/source/job bindings
+are refused without a fallback, a manual selected job invokes one
+read, and an unlinked manual change invokes none. The prepared
+batch retains the exact original source and job digests. The mixed
+queue, frozen digests, error/absence semantics and historic
+snapshot tests continue to pass.
+
+Ninety-five paired HTTP cases remained identical. Three actual CPU
+edit and archive checks per executable preserved the source, the
+expected replacement text and durable recovery. Sixty compiled
+browser cases (template advice and controlled/actual edits), 358
+layout/zoom checks and 427 JavaScript tests passed. The full Linux
+workspace suite passed 1,627 tests (332 ignored); Linux Clippy
+retained existing platform-specific unused warnings.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `66193b065b0cada4f2506020d43b187c3d326c12cf2d6af62ba99c25f9b018c6` |
+| Previous optimized candidate | `fb2a29196a7c213220ee0e35128e5c4bd6364b610ed94d22337f612b0388a582` |
+| JavaScript suite | `368a7ce06b839e7b1d41db290f7f32d97a37ccd56371db848d70fbfe1967a670` |
+| Linux workspace suite | `9db480b15d50e937a64524083b88921060876b22949f2f417b2c1b59b7c54f60` |
+| Linux Clippy analysis | `330cdb340f03e8c6c048725b2fa538d9a876c06ba509f6b37d29d4c7590b7a34` |
+| Compiled layout and zoom | `6c148ad89f7bb09c82adb5604f4bfa90a254e7f2d91a945466ce1d4861dfb7a9` |
+| SQLite transaction reference | `5c8a525aba2389c8879747e8515898bf4e6e33e080599e5e90b358efd909c7f7` |
+| NIST AI RMF Playbook reference for next owner | `f6c5adf36818b43ec638b89595d6eb4c083bd12f47ee9addb02ae91ffa3fbd81` |
+| methods HTTP before | `9e9bebe98b24d25504a267dbf8546005a2addc9b81142c845b4dae2e9e66bd62` |
+| methods HTTP after | `23df83aa1488d6be53e52519963b90399e200d11c41b433ca7120f49451f4182` |
+| document-review HTTP before | `47b89f86ecc77eeae4761dcac94f0c12c8ec58597918deafb39c364dba09048e` |
+| document-review HTTP after | `216f9d1326be78d1dbc0d8b8222adb0dcbbe3428da645b5d56205f7db1f0cfe8` |
+| document-visual HTTP before | `88070d238bb361f2a9aff4847b20866fd22d7aadd2beacbc4fd04cede6498fef` |
+| document-visual HTTP after | `bbb579d046b05caef863f4468872a62021a50b0ec756b813727214e3a59340e4` |
+| pdf-transcription HTTP before | `414cca7206f2f5b1c9879fec7a0d536309dffcff0599f3bd3eb31b4b20914f4b` |
+| pdf-transcription HTTP after | `ff08f67be56e98c0706f2385a1ff38242d3d8370cc6861650f85685c07429288` |
+| template-advice HTTP before | `afdc3ccf7c6042646bfeb9b66e4fd5a0f73cd3211e73e0f8d4ad3900d5d1db53` |
+| template-advice HTTP after | `08a120b5e5e1546401efb35cd060d8eea2cfa7617fec89bcd9da9895303116ba` |
+| Actual CPU edit before | `34b81ea32a9a9e2f841bd4d10b8e9058f1a9fc90921aaf8c2474ea1782e3aa12` |
+| Actual CPU edit after | `2b1a417a122a3f3a75db0976eb5da869881e990731a86d6d250196c1c218a965` |
+| template-advice compiled browser regression | `faf0f504c62f76af91e671840cefb1641105ca19972deab4925dd3dc7e3df428` |
+| edit compiled browser regression | `0395c48ce2663fcf55983b172a5ff4cc49dbfa02e839c33fad1f0e45d3657cb7` |
+| edit-real compiled browser regression | `009ad6ff88a6f34c5c75e481937e495e95a3268ef5c422f530dec56fe5652ad3` |

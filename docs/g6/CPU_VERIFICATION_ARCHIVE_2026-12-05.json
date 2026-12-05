@@ -3,8 +3,22 @@
   "recorded_on": "2026-12-05",
   "source_checkpoint": "b14f7188b64d0fc6f2d507a27e502c125f1690b6",
   "description": "Historical CPU verification records moved losslessly from docs/ACTIVE_DEVELOPMENT_PLAN.json. Most recent records stay in the active plan.",
-  "record_count": 326,
+  "record_count": 327,
   "records": {
+    "document_model_route_hosted": {
+      "source": "dfc126d4d501f21b7659d79392b2c997367dae64",
+      "coverage_run_id": 47528931390,
+      "coverage_job_id": 145701585964,
+      "coverage_tests": 1740,
+      "coverage_ignored": 468,
+      "coverage_artifact_id": 15937640628,
+      "coverage_archive_bytes": 984286,
+      "ci_run_id": 47528931366,
+      "completed_successful_ci_jobs": 5,
+      "windows_clippy_zero_warnings": true,
+      "browser_artifact_id": 15936847302,
+      "layout_artifact_id": 15937790376
+    },
     "durable_conversion_exact_admission": {
       "source": "f776f391ceb9d3899b541aad98b5c5b8c5af0985",
       "schema_version": 75,

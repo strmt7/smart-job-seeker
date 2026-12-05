@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `3a7a3354` covers 307,946 physical lines across
-967 first-party source, test and configuration files. It maps 15,039
+The December source map for `9e95cf71` covers 308,176 physical lines across
+967 first-party source, test and configuration files. It maps 15,045
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -63,6 +63,10 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `9e95cf71`, reviewed editing reuses the captured source and exact
+job binding during preparation; manual-only edits keep their original
+context behavior. [Prepared binding qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-captured-binding-during-reviewed-edit-preparation)
 
 At `3a7a3354`, template tools reuse one saved role and candidate
 projection. Three frozen digests matched and source tracing reduced
@@ -2465,14 +2469,24 @@ child's exit before completing shutdown.
    existing snapshot. Frozen digests and prior error/absence
    semantics matched. [Shared job context qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-saved-role-and-candidate-context-for-template-tools)
 
-   Next, pass the exact captured job binding from linked suggestion
-   validation to reviewed-edit preparation when both occur in the
-   same snapshot. A manual-only queue still reads its selected job
-   for archive context; an unlinked manual queue needs no job
-   context. Keep the publication and archived-record rechecks
-   independent and authoritative. Compare manual and mixed queues,
-   wrong job or suggestion evidence, exact file output, durable
-   archive recovery and current-context changes. No model call.
+   Reviewed-edit preparation now consumes the exact job binding and
+   original source from linked suggestion validation. Manual-only
+   linked edits still load their saved job context, and independent
+   publication and archived-record checks remain authoritative.
+   [Prepared binding qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-captured-binding-during-reviewed-edit-preparation)
+
+   Next, consolidate the eight reviewed form-experience HTTP routes
+   (R09, R13). Preserve all category/confirmation/revision errors,
+   the active-review guard and note-use permission. Keep saved
+   observations separate from executable actions, and retain
+   the production Linux refusal when no sealing backend exists.
+   Compare all compiled malformed/missing and list/related cases
+   plus the existing native in-memory successful observation
+   lifecycle. No live employer page or native model.
+   [NIST AI RMF Playbook](https://airc.nist.gov/airmf-resources/playbook/)
+   Governing 5.2 and Measure 3.3 describe adjudicated feedback and
+   reporting/appeal processes; retain the app's explicit review,
+   correction and revocation instead of automatically promoting notes.
 
    In parallel with subsequent single-worker local development,
    run the existing hosted Windows CPU installation qualification

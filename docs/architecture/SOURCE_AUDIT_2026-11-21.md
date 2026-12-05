@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `3a7a3354` covers 967 first-party files, 307,946
-physical lines and 15,039 function and callback ranges. The parser
+The structural map at `9e95cf71` covers 967 first-party files, 308,176
+physical lines and 15,045 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -204,9 +204,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `abf88bb47281568cb5be62723bccbb8f5192e18cb4c88a20cef0d993d3b26f8d` |
-| HTTP method ledger | `bd5987c9c0aee2f33a3bab221dffb12389474fba168bd1d362c0b663916fec5d` |
-| Contextual request trace | `5e6029c77ac664db1b9822751562f9424913e22f35271ffd3b0584a26cecf099` |
+| Structural map | `e2806fbd3b307a11b59cda281e82859dc0e94f8d3c9c87cbf669a821babeced7` |
+| HTTP method ledger | `d16d4aee7325cc20a543e4d90f5cc50c40d99497671ced43f1edcfc451ed64f1` |
+| Contextual request trace | `2a797a20d0dfc4c19017639c75a93d623ae150bf01cd64cbdbff4bb998e914d5` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -436,6 +436,11 @@ The saved job binding and common template projection now have one
 owner. The legacy fit projection uses the captured full listing,
 and the exact description option and instruction bounds remain
 part of the original digest contracts. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-saved-role-and-candidate-context-for-template-tools)
+
+Linked reviewed edits transfer the captured source/job binding to
+preparation; the worker lock no longer encloses source hashing.
+Manual-only context and independent publication rechecks remain
+unchanged. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-captured-binding-during-reviewed-edit-preparation)
 
 ### Native form geometry, readback and frame contracts
 
