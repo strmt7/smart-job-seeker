@@ -2,14 +2,62 @@
 use serde_json::{json, Value};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+pub(crate) const ADMISSION_PREFIX: &str = "document-extract-";
+
+/// Exact saved document and normalized extraction mode.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Scope {
+    pub(crate) document: String,
+    pub(crate) layout: bool,
+}
+
+impl Scope {
+    fn mode(&self) -> &'static str {
+        if self.layout {
+            "layout"
+        } else {
+            "normal"
+        }
+    }
+}
+
 struct Task {
     id: String,
+    scope: Scope,
+    name: String,
+    source_sha: String,
     outcome: Option<Result<(String, Option<Value>), String>>,
     completed: Option<Instant>,
     collected: bool,
 }
+impl Task {
+    fn attach(&self, mut value: Value) -> Value {
+        if self.id.starts_with(ADMISSION_PREFIX) {
+            value["task_id"] = json!(self.id);
+            value["document_id"] = json!(self.scope.document);
+            value["mode"] = json!(self.scope.mode());
+            value["source_sha256"] = json!(self.source_sha);
+            value["name"] = json!(self.name);
+        }
+        value
+    }
+    fn admission(&self) -> Value {
+        self.attach(json!({"task_id":self.id,"id":self.scope.document,"name":self.name}))
+    }
+    fn check_scope(&self, scope: Option<&Scope>) -> Result<(), String> {
+        if scope.is_some_and(|scope| scope != &self.scope)
+            || self.id.starts_with(ADMISSION_PREFIX) && scope.is_none()
+        {
+            return Err("Extraction does not match the original document and mode".into());
+        }
+        Ok(())
+    }
+}
+
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 const RETENTION: Duration = Duration::from_secs(60);
+#[cfg(test)]
+static TEST_LOCK: Mutex<()> = Mutex::new(());
 
 fn expire_completed(task: &mut Option<Task>) {
     if task
@@ -31,12 +79,34 @@ pub fn layout_mode(value: Option<&Value>) -> Result<bool, String> {
     }
 }
 
+/// Replays an active or retained extraction before reading the saved source.
+/// Returns None if the task no longer exists.
+/// # Errors
+/// Refuses a changed document or extraction mode.
+pub(crate) fn replay_admission(id: &str, scope: &Scope) -> Result<Option<Value>, String> {
+    let mut tasks = TASK
+        .lock()
+        .map_err(|_| "Extraction task state unavailable")?;
+    expire_completed(&mut tasks);
+    let Some(task) = tasks.as_ref().filter(|task| task.id == id) else {
+        return Ok(None);
+    };
+    task.check_scope(Some(scope))?;
+    Ok(Some(task.admission()))
+}
+
 /// Starts extracting `bytes` for `id`, using the saved `name` to select a reader.
 /// Layout mode is available for PDF files.
 ///
 /// # Errors
 /// Rejects unsupported layout requests or an occupied worker.
-pub fn start(id: String, name: String, bytes: Vec<u8>, layout: bool) -> Result<(), String> {
+pub(crate) fn start_scoped(
+    id: String,
+    scope: Scope,
+    name: String,
+    bytes: Vec<u8>,
+) -> Result<Value, String> {
+    let layout = scope.layout;
     if layout && !name.to_ascii_lowercase().ends_with(".pdf") {
         return Err("Layout text review requires a PDF".into());
     }
@@ -47,12 +117,17 @@ pub fn start(id: String, name: String, bytes: Vec<u8>, layout: bool) -> Result<(
     if task.as_ref().is_some_and(|t| !t.collected) {
         return Err("A document extraction is running or its result is awaiting collection; uncollected results expire after 60 seconds".into());
     }
-    *task = Some(Task {
+    let registered = Task {
         id: id.clone(),
+        scope,
+        name: name.clone(),
+        source_sha: waypoint_domain::sha256_hex(&bytes),
         outcome: None,
         completed: None,
         collected: false,
-    });
+    };
+    let admitted = registered.admission();
+    *task = Some(registered);
     drop(task);
     std::thread::spawn(move || {
         let outcome = std::panic::catch_unwind(|| {
@@ -73,14 +148,14 @@ pub fn start(id: String, name: String, bytes: Vec<u8>, layout: bool) -> Result<(
             }
         }
     });
-    Ok(())
+    Ok(admitted)
 }
 /// Returns the running or completed state for `id`. Reading the terminal state
 /// allows the worker to accept the next task while this result remains replayable.
 ///
 /// # Errors
 /// Returns an error if the task was replaced, expired or unavailable.
-pub fn poll(id: &str) -> Result<Value, String> {
+pub(crate) fn poll_scoped(id: &str, scope: Option<&Scope>) -> Result<Value, String> {
     let mut tasks = TASK
         .lock()
         .map_err(|_| "Extraction task state unavailable")?;
@@ -89,17 +164,36 @@ pub fn poll(id: &str) -> Result<Value, String> {
         .as_mut()
         .filter(|task| task.id == id)
         .ok_or("Extraction task not found")?;
-    match &task.outcome {
-        None => Ok(json!({"status":"running"})),
+    task.check_scope(scope)?;
+    let value = match &task.outcome {
+        None => json!({"status":"running"}),
         Some(Ok((text, coverage))) => {
             task.collected = true;
-            Ok(json!({"status":"complete","text":text,"coverage":coverage}))
+            json!({"status":"complete","text":text,"coverage":coverage})
         }
         Some(Err(error)) => {
             task.collected = true;
-            Ok(json!({"status":"failed","error":error}))
+            json!({"status":"failed","error":error})
         }
-    }
+    };
+    Ok(task.attach(value))
+}
+
+#[cfg(test)]
+fn start(id: String, name: String, bytes: Vec<u8>, layout: bool) -> Result<Value, String> {
+    start_scoped(
+        id,
+        Scope {
+            document: String::new(),
+            layout,
+        },
+        name,
+        bytes,
+    )
+}
+#[cfg(test)]
+fn poll(id: &str) -> Result<Value, String> {
+    poll_scoped(id, None)
 }
 
 #[cfg(test)]
@@ -127,6 +221,7 @@ mod tests {
     #[test]
     #[ignore = "requires an explicitly configured local pypdf runtime"]
     fn background_pdf_extraction_reports_unreadable_pages() {
+        let _guard = super::TEST_LOCK.lock().unwrap();
         super::start(
             "partial-fixture".into(),
             "cv.pdf".into(),
@@ -152,7 +247,86 @@ mod tests {
     }
 
     #[test]
+    fn exact_extraction_scope_precedes_collection_and_source_read() {
+        use super::*;
+        let _guard = TEST_LOCK.lock().unwrap();
+        let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
+        let nonce = "b-0123456789abcdef0123456789abcdef";
+        let id = format!("{ADMISSION_PREFIX}{nonce}");
+        let scope = Scope {
+            document: "fictional-pdf".into(),
+            layout: true,
+        };
+        *TASK.lock().unwrap() = Some(Task {
+            id: id.clone(),
+            scope: scope.clone(),
+            name: "Fictional.pdf".into(),
+            source_sha: "a".repeat(64),
+            outcome: None,
+            completed: None,
+            collected: false,
+        });
+        let call = |ws: &mut waypoint_workspace::Workspace, route: &str, body: &Value| {
+            crate::history_answer_source_browser_tests::call_path(ws, &mut None, body, route)
+        };
+        let start = json!({"id":scope.document,"mode":"layout","request_id":nonce});
+        let status = json!({"task_id":id,"document_id":scope.document,"mode":"layout"});
+        let (outcome, admitted) = call(&mut ws, "/api/documents/extract-start", &start);
+        outcome.unwrap();
+        assert_eq!(admitted["document_id"], scope.document);
+        assert_eq!(admitted["source_sha256"], "a".repeat(64));
+        assert_eq!(
+            call(&mut ws, "/api/documents/extract-status", &status).1["status"],
+            "running"
+        );
+        for (key, value) in [("document_id", "other"), ("mode", "normal")] {
+            let mut wrong = status.clone();
+            wrong[key] = json!(value);
+            assert!(call(&mut ws, "/api/documents/extract-status", &wrong)
+                .0
+                .unwrap_err()
+                .contains("original document and mode"));
+            let mut wrong_start = start.clone();
+            wrong_start[if key == "document_id" { "id" } else { key }] = json!(value);
+            assert!(call(&mut ws, "/api/documents/extract-start", &wrong_start)
+                .0
+                .unwrap_err()
+                .contains("original document and mode"));
+        }
+        {
+            let mut state = TASK.lock().unwrap();
+            let task = state.as_mut().unwrap();
+            task.outcome = Some(Ok((
+                "Exact fictional text".into(),
+                Some(json!({"pages":2})),
+            )));
+            task.completed = Some(Instant::now());
+        }
+        let mut wrong = status.clone();
+        wrong["mode"] = json!("normal");
+        assert!(call(&mut ws, "/api/documents/extract-status", &wrong)
+            .0
+            .is_err());
+        assert!(!TASK.lock().unwrap().as_ref().unwrap().collected);
+        let (outcome, complete) = call(&mut ws, "/api/documents/extract-status", &status);
+        outcome.unwrap();
+        assert_eq!(complete["text"], "Exact fictional text");
+        assert_eq!(complete["mode"], "layout");
+        assert_eq!(
+            call(&mut ws, "/api/documents/extract-start", &start).1,
+            admitted
+        );
+        assert_eq!(
+            call(&mut ws, "/api/documents/extract-status", &status).1,
+            complete
+        );
+        assert!(TASK.lock().unwrap().as_ref().unwrap().collected);
+        *TASK.lock().unwrap() = None;
+    }
+
+    #[test]
     fn background_extraction_returns_text() {
+        let _guard = super::TEST_LOCK.lock().unwrap();
         super::start(
             "fixture".into(),
             "cv.txt".into(),
@@ -215,6 +389,12 @@ mod tests {
     fn completed_result_is_retained_until_collection_or_expiry() {
         let mut task = Some(super::Task {
             id: "first".into(),
+            scope: super::Scope {
+                document: "fixture".into(),
+                layout: false,
+            },
+            name: "fixture.txt".into(),
+            source_sha: "a".repeat(64),
             outcome: Some(Ok(("Fictional CV".into(), None))),
             completed: Some(std::time::Instant::now()),
             collected: false,

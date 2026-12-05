@@ -234,6 +234,8 @@ async function checkSavedEmailDownload(address) {
     const png = fs
       .readFileSync(path.join(root, 'apps/web_app/tests/fictional-styled-document.png'))
       .toString('base64');
+    const previewTasks = new Map();
+    const previewSource = crypto.createHash('sha256').update('fictional layout PDF source').digest('hex');
     await context.route('**/*', async (route) => {
       try {
         const u = new URL(route.request().url());
@@ -257,16 +259,34 @@ async function checkSavedEmailDownload(address) {
             career_history: JSON.stringify({version:1,employment:[{id:'a'.repeat(32),employer:'Fictional Centre for Applied Engineering and Environmental Research',title:'Systems engineer with a deliberately long title for layout qualification',location:'Fictional City',start_date:'2020',end_date:'',current:true,description:'Built fictional systems. '.repeat(8),reviewed:true}],education:[{id:'b'.repeat(32),institution:'Fictional University',qualification:'MSc',start_date:'2014',end_date:'2018',reviewed:false}]}) };
           return route.fulfill({ response, json: data });
         }
-        if (u.pathname === '/api/documents/preview-start')
-          return route.fulfill({ json: { task_id: 'fictional-preview' } });
+        if (u.pathname === '/api/documents/preview-start') {
+          const body = route.request().postDataJSON();
+          if (body.id !== pdf.id || body.page !== 0)
+            throw Error('Layout fixture received another PDF or page');
+          if (body.request_id === undefined)
+            return route.fulfill({ json: { task_id: 'fictional-preview' } });
+          if (!/^b-[0-9a-f]{32}$/.test(body.request_id))
+            throw Error('Layout fixture received an invalid preview request');
+          const task = 'pdf-preview-' + body.request_id;
+          const receipt = { task_id: task, document_id: pdf.id, page_index: 0, source_sha256: previewSource };
+          previewTasks.set(task, receipt);
+          return route.fulfill({ json: receipt });
+        }
         if (u.pathname === '/api/listing-description') {
           const { id } = route.request().postDataJSON();
           return route.fulfill({ json: { job_id: id, description: 'Fictional duties for the saved role.', truncated: false } });
         }
-        if (u.pathname === '/api/documents/preview-status')
+        if (u.pathname === '/api/documents/preview-status') {
+          const body = route.request().postDataJSON();
+          const receipt = previewTasks.get(body.task_id);
+          if (receipt && (body.document_id !== receipt.document_id || body.page !== receipt.page_index))
+            throw Error('Layout fixture received a mismatched preview status');
+          if (!receipt && body.task_id !== 'fictional-preview')
+            throw Error('Layout fixture received an unknown preview task');
           return route.fulfill({
-            json: { status: 'complete', page: { page: 0, pages: 1, image: png } },
+            json: { ...receipt, status: 'complete', page: { page: 0, pages: 1, image: png } },
           });
+        }
         const file = u.pathname === '/' ? 'index.html' : u.pathname.slice(1);
         if (
           options['source-assets'] &&

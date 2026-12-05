@@ -13,6 +13,7 @@ const requests = [];
 const shown = [];
 const views = [];
 const errors = [];
+let nonce=0;const storage=new Map();
 const ctx = vm.createContext({
   documentJobCheckGeneration: 0,
   documentReviewGeneration: 0,
@@ -20,16 +21,18 @@ const ctx = vm.createContext({
   documentExtractionView: null,
   notify: message => errors.push(message),
   document: { querySelector: selector => nodes[selector] },
-  followDocumentRead: status => status(),
+  TextEncoder,performance:{now:()=>0},setTimeout:fn=>fn(),newDraftRequestId:()=>'b-'+String(++nonce).padStart(32,'0'),
+  sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
   beginDocumentReview() { return ++ctx.documentReviewGeneration; },
   setWorkspaceView(view) { views.push(view); },
   element: (_tag, text) => text,
-  api: (route, { id, task_id }) => route === '/api/documents/extract-status'
-    ? Promise.resolve({ status: 'complete', text: task_id })
-    : new Promise(resolve => requests.push({ id, resolve })),
+  api: (route, body) => route === '/api/documents/extract-status'
+    ? Promise.resolve({task_id:body.task_id,document_id:body.document_id==='third'?'outside':body.document_id,mode:body.mode,name:body.document_id==='second'?'Second.txt':'First.txt',source_sha256:'a'.repeat(64),status:'complete',text:`text for ${body.document_id}`,coverage:null})
+    : new Promise(resolve => requests.push({ id:body.id,task:'document-extract-'+body.request_id,resolve})),
   showDocument: document => shown.push(document),
 });
 vm.runInContext(source.slice(source.indexOf('function bindDocumentReview('), source.indexOf('function showDocument(')), ctx);
+vm.runInContext(source.slice(source.indexOf('const documentReadKey='),source.indexOf('let pdfPreviewBusy=')),ctx);
 vm.runInContext(source.slice(source.indexOf('async function reviewDocumentText('), source.indexOf('async function previewPdf(')), ctx);
 
 ctx.bindDocumentReview('first');
@@ -55,19 +58,19 @@ assert.deepEqual(nodes['#packet'].children, ['First document']);
   const first = ctx.reviewDocumentText({ id: 'first', name: 'First.txt' }, firstButton);
   const second = ctx.reviewDocumentText({ id: 'second', name: 'Second.txt' }, secondButton, { jobId: 'fixture-role' });
   assert.deepEqual(requests.map(request => request.id), ['first', 'second']);
-  requests[1].resolve({ id: 'second', task_id: 'text for second', name: 'Second.txt' });
+  requests[1].resolve({task_id:requests[1].task,document_id:'second',mode:'normal',name:'Second.txt',source_sha256:'a'.repeat(64)});
   await second;
-  requests[0].resolve({ id: 'first', task_id: 'text for first', name: 'First.txt' });
+  requests[0].resolve({task_id:requests[0].task,document_id:'first',mode:'normal',name:'First.txt',source_sha256:'a'.repeat(64)});
   await first;
   assert.deepEqual(shown.map(document => [document.id, document.text, document.job_id]), [['second', 'text for second', 'fixture-role']]);
   assert.equal(firstButton.disabled, false);
   assert.equal(secondButton.disabled, false);
 
   const mismatch = ctx.reviewDocumentText({ id: 'third', name: 'Third.txt' }, {});
-  requests[2].resolve({ id: 'outside', task_id: 'wrong text', name: 'Outside.txt' });
+  requests[2].resolve({task_id:'outside',document_id:'outside',mode:'normal',name:'Outside.txt',source_sha256:'a'.repeat(64)});
   await mismatch;
   assert.equal(shown.length, 1);
-  assert.match(errors.at(-1), /different document/);
+  assert.match(errors.at(-1), /did not match the original document/);
   assert.deepEqual(nodes['#packet'].children, ['First document']);
   console.log('Document reviews retain the current document, ignore late results and preserve the application editor.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

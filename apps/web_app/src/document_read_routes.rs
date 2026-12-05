@@ -27,13 +27,9 @@ pub(crate) fn reply(
         "/api/documents/convert-pdf-pending" => convert_task::pending().map_err(RequestError::from),
         "/api/documents/convert-pdf-status" => conversion_status(ws, body),
         "/api/documents/preview-start" => preview(ws, body),
-        "/api/documents/preview-status" => {
-            task_id(body).and_then(|id| pdf_preview_task::poll(id).map_err(RequestError::from))
-        }
+        "/api/documents/preview-status" => preview_status(body),
         "/api/documents/extract-start" => extract_start(ws, body),
-        "/api/documents/extract-status" => {
-            task_id(body).and_then(|id| extract_task::poll(id).map_err(RequestError::from))
-        }
+        "/api/documents/extract-status" => extract_status(body),
         "/api/documents/extract" => extract(ws, body),
         _ => return None,
     };
@@ -126,26 +122,120 @@ fn preview(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     if page >= pdf_extract::PDF_MAX_PAGES as u64 {
         return Err("Page number exceeds 50-page limit".into());
     }
+    let scope = pdf_preview_task::Scope {
+        document: id.to_owned(),
+        page: page as usize,
+    };
+    let stable = body.get("request_id").is_some();
+    let prepared = if stable {
+        let task_id = form_admission_id(
+            body,
+            pdf_preview_task::ADMISSION_PREFIX,
+            "Invalid PDF preview request ID",
+        )?;
+        if let Some(result) = pdf_preview_task::replay_admission(&task_id, &scope)? {
+            return Ok(result);
+        }
+        Some(task_id)
+    } else {
+        None
+    };
     let (_, bytes, ()) = read_source(ws, id, "document not found", |name| {
         if !name.to_ascii_lowercase().ends_with(".pdf") {
             return Err("Choose a PDF".into());
         }
         Ok(())
     })?;
-    let task_id = random_id()?;
-    pdf_preview_task::start(task_id.clone(), bytes, page as usize)?;
-    Ok(json!({"task_id": task_id}))
+    let task_id = match prepared {
+        Some(id) => id,
+        None => random_id()?,
+    };
+    pdf_preview_task::start_scoped(task_id, scope, bytes).map_err(RequestError::from)
 }
 
-/// Starts text extraction for saved document `id` using the requested mode.
-/// Returns the task ID, document ID and saved filename.
+/// Collects the original PDF preview. Stable status requires document and page.
+fn preview_status(body: &Value) -> Result<Value, RequestError> {
+    let id = task_id(body)?;
+    let scope = if !id.starts_with(pdf_preview_task::ADMISSION_PREFIX)
+        && body.get("document_id").is_none()
+        && body.get("page").is_none()
+    {
+        None
+    } else {
+        let document = body["document_id"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .ok_or("PDF preview status requires its original document")?;
+        let page = body["page"].as_u64().ok_or("missing page number")?;
+        if page >= pdf_extract::PDF_MAX_PAGES as u64 {
+            return Err("Page number exceeds 50-page limit".into());
+        }
+        Some(pdf_preview_task::Scope {
+            document: document.to_owned(),
+            page: page as usize,
+        })
+    };
+    pdf_preview_task::poll_scoped(id, scope.as_ref()).map_err(RequestError::from)
+}
+
+/// Starts text extraction for saved document `id` and mode in `body`.
+/// Returns the task ID, document ID and saved filename. Stable replay
+/// verifies the original mode before reading the source or starting a worker.
 fn extract_start(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let id = body["id"].as_str().ok_or("missing document id")?;
+    let prepared = if body.get("request_id").is_some() {
+        let task_id = form_admission_id(
+            body,
+            extract_task::ADMISSION_PREFIX,
+            "Invalid extraction request ID",
+        )?;
+        let scope = extract_task::Scope {
+            document: id.to_owned(),
+            layout: extract_task::layout_mode(body.get("mode"))?,
+        };
+        if let Some(result) = extract_task::replay_admission(&task_id, &scope)? {
+            return Ok(result);
+        }
+        Some((task_id, scope))
+    } else {
+        None
+    };
     let (name, bytes, ()) = read_source(ws, id, "document not found", |_| Ok(()))?;
-    let task_id = random_id()?;
-    let layout = extract_task::layout_mode(body.get("mode"))?;
-    extract_task::start(task_id.clone(), name.clone(), bytes, layout)?;
-    Ok(json!({"task_id":task_id,"id":id,"name":name}))
+    let (task_id, scope) = match prepared {
+        Some(prepared) => prepared,
+        None => (
+            random_id()?,
+            extract_task::Scope {
+                document: id.to_owned(),
+                layout: extract_task::layout_mode(body.get("mode"))?,
+            },
+        ),
+    };
+    extract_task::start_scoped(task_id, scope, name, bytes).map_err(RequestError::from)
+}
+
+/// Collects text extraction for its original document and normalized mode.
+fn extract_status(body: &Value) -> Result<Value, RequestError> {
+    let id = task_id(body)?;
+    let scope = if !id.starts_with(extract_task::ADMISSION_PREFIX)
+        && body.get("document_id").is_none()
+        && body.get("mode").is_none()
+    {
+        None
+    } else {
+        let document = body["document_id"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .ok_or("Extraction status requires its original document")?;
+        let mode = body
+            .get("mode")
+            .ok_or("Extraction status requires its original mode")?;
+        Some(extract_task::Scope {
+            document: document.to_owned(),
+            layout: extract_task::layout_mode(Some(mode))?,
+        })
+    };
+    extract_task::poll_scoped(id, scope.as_ref()).map_err(RequestError::from)
 }
 
 /// Extracts text from saved document `id` in the current request.

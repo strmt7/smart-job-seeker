@@ -7,7 +7,7 @@ const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const start = source.indexOf('async function followDocumentRead(');
 const end = source.indexOf('\nlet pdfPreviewBusy', start);
 assert.ok(start >= 0 && end > start);
-const read = vm.runInNewContext(`(${source.slice(start, end)})`, { setTimeout: callback => callback() });
+const read = vm.runInNewContext(`(${source.slice(start, end)})`, { setTimeout: callback => callback(), performance:{now:()=>0} });
 
 test('a successful status read resets the consecutive document retry count', async () => {
   const failure = Error('connection reset');
@@ -40,4 +40,13 @@ test('an HTTP refusal of a document status is reported immediately', async () =>
     throw error;
   }), /not found/);
   assert.equal(calls, 1);
+});
+
+test('bounded document collection returns control after 240 reads or a detached view',async()=>{
+ let calls=0;
+ assert.equal(await read(async()=>{calls++;return {status:'running'};}),null);
+ assert.equal(calls,240);
+ calls=0;
+ assert.equal(await read(async()=>{calls++;return {status:'running'};},{visible:()=>calls===0}),null);
+ assert.equal(calls,1);
 });

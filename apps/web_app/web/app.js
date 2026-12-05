@@ -5114,25 +5114,125 @@ async function recoverPendingConversion(){
 document.querySelector('#resume-conversion').addEventListener('click',()=>{
  const receipt=pendingConversion();if(receipt)followConversion(receipt).catch(error=>conversionError(error,receipt));
 });
+const documentReadKey='waypoint-document-reads';
+const documentReadPrefixes={extract:'document-extract-',preview:'pdf-preview-'};
+let documentReadRuntime;
+const documentReadsFollowing=new Set();
+
+/** @param {object} value Saved read reference. @returns {object|null} Exact normalized read identity. */
+function documentReadReference(value){
+ if(!['extract','preview'].includes(value?.kind))return null;
+ const prefix=documentReadPrefixes[value.kind];
+ if(!prefix||typeof value.task!=='string'||!value.task.startsWith(prefix)||!/^b-[0-9a-f]{32}$/.test(value.task.slice(prefix.length))
+  ||typeof value.document!=='string'||!value.document||typeof value.name!=='string'||!value.name)return null;
+ if(value.kind==='extract'&&!['normal','layout'].includes(value.detail)||value.kind==='preview'&&(!Number.isSafeInteger(value.detail)||value.detail<0||value.detail>=50))return null;
+ if(value.sha256!==undefined&&(typeof value.sha256!=='string'||!/^[0-9a-f]{64}$/.test(value.sha256)))return null;
+ return {kind:value.kind,task:value.task,document:value.document,name:value.name,detail:value.detail,...(value.sha256===undefined?{}:{sha256:value.sha256})};
+}
+/** @returns {object[]} Bounded tab references with an in-memory fallback. */
+function pendingDocumentReads(){
+ if(documentReadRuntime!==undefined)return documentReadRuntime;
+ let values;
+ try{values=JSON.parse(sessionStorage.getItem(documentReadKey)||'[]');}catch(_){}
+ documentReadRuntime=Array.isArray(values)?values.map(documentReadReference).filter(Boolean).slice(0,8):[];
+ return documentReadRuntime;
+}
+function persistDocumentReads(){
+ try{
+  if(pendingDocumentReads().length)sessionStorage.setItem(documentReadKey,JSON.stringify(documentReadRuntime));
+  else sessionStorage.removeItem(documentReadKey);
+ }catch(_){}
+}
+/** @param {object} receipt Original read. @returns {boolean} Whether the exact reference remains retained. */
+function ownsDocumentRead(receipt){return pendingDocumentReads().some(value=>value.task===receipt.task&&value.kind===receipt.kind&&value.document===receipt.document&&value.detail===receipt.detail);}
+/** @param {string} kind Preview or extraction. @param {object} doc Saved source. @param {string|number} detail Mode or page.
+ * @returns {{receipt:object,newlyReserved:boolean}} Exact pending read, or a fresh reference reserved before POST.
+ */
+function reserveDocumentRead(kind,doc,detail){
+ const existing=pendingDocumentReads().find(value=>value.kind===kind&&value.document===doc.id&&value.detail===detail);
+ if(existing)return {receipt:existing,newlyReserved:false};
+ if(pendingDocumentReads().filter(value=>value.kind===kind).length>=4)throw new Error('Resume pending original document reads before starting another');
+ const receipt=documentReadReference({kind,task:documentReadPrefixes[kind]+newDraftRequestId(),document:doc.id,name:doc.name,detail});
+ if(!receipt)throw new Error('Invalid original document read');
+ pendingDocumentReads().push(receipt);persistDocumentReads();return {receipt,newlyReserved:true};
+}
+/** @param {object} receipt Original read. @returns {void} Clears only its exact retained identity. */
+function clearDocumentRead(receipt){
+ if(!ownsDocumentRead(receipt))return;
+ documentReadRuntime=pendingDocumentReads().filter(value=>value.task!==receipt.task);persistDocumentReads();
+}
+/** @param {object} receipt Original read. @returns {object} Exact scoped status body. */
+function documentReadScope(receipt){
+ return {task_id:receipt.task,document_id:receipt.document,...(receipt.kind==='extract'?{mode:receipt.detail}:{page:receipt.detail})};
+}
+/** @param {object} receipt Original reference. @param {object} reply Admission or status. @returns {void} Checks source and operation identity. */
+function checkDocumentReadScope(receipt,reply){
+ if(reply?.task_id!==receipt.task||reply.document_id!==receipt.document||!/^[0-9a-f]{64}$/.test(reply.source_sha256||'')
+  ||receipt.sha256!==undefined&&receipt.sha256!==reply.source_sha256
+  ||(receipt.kind==='extract'?(reply.mode!==receipt.detail||typeof reply.name!=='string'||!reply.name||reply.name!==receipt.name):reply.page_index!==receipt.detail))
+  throw new Error('Document read reply did not match the original document and selection');
+}
+/** @param {object} receipt Original reference. @param {object} reply Checked reply. @returns {void} Remembers the original source digest. */
+function rememberDocumentReadSource(receipt,reply){
+ if(receipt.sha256===undefined&&ownsDocumentRead(receipt)){receipt.sha256=reply.source_sha256;persistDocumentReads();}
+}
+/** @param {object|null} coverage PDF extraction counts. @returns {boolean} Valid bounded page accounting. */
+function validDocumentReadCoverage(coverage){
+ if(!coverage||!Number.isSafeInteger(coverage.pages)||coverage.pages<1||coverage.pages>50||!Array.isArray(coverage.pages_without_selectable_text))return false;
+ return ['pages_without_selectable_text','structurally_blank_pages','pages_with_images_and_text','pages_with_unknown_image_inventory','pages_with_form_fields']
+  .every(key=>coverage[key]===undefined||Array.isArray(coverage[key])&&coverage[key].length<=coverage.pages&&coverage[key].every((page,index,values)=>Number.isSafeInteger(page)&&page>=1&&page<=coverage.pages&&(index===0||page>values[index-1])));
+}
+/** @param {object} receipt Original read. @param {object} reply Status reply. @returns {void} Checks result shape before rendering or retiring. */
+function validateDocumentRead(receipt,reply){
+ checkDocumentReadScope(receipt,reply);
+ if(!['running','complete','failed'].includes(reply?.status))throw new Error('Document read status is incomplete');
+ if(reply.status!=='complete')return;
+ if(receipt.kind==='extract'){
+  if(typeof reply.text!=='string'||new TextEncoder().encode(reply.text).length>200000
+   ||receipt.name.toLowerCase().endsWith('.pdf')&&!validDocumentReadCoverage(reply.coverage)
+   ||reply.coverage!==null&&reply.coverage!==undefined&&!validDocumentReadCoverage(reply.coverage))throw new Error('Document extraction result is incomplete');
+ }else{
+  const page=reply.page;
+  if(page?.page!==receipt.detail||!Number.isSafeInteger(page.pages)||page.pages<=page.page||page.pages>50
+   ||typeof page.image!=='string'||page.image.length>4*1024*1024||page.image.length%4!==0||!/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(page.image))throw new Error('PDF preview result is incomplete or describes a different page');
+ }
+}
+/** @param {object} receipt Original read. @returns {Promise<void>} Checks the original admission acknowledgement. */
+async function admitDocumentRead(receipt){
+ const route=receipt.kind==='extract'?'/api/documents/extract-start':'/api/documents/preview-start';
+ const started=await api(route,{id:receipt.document,request_id:receipt.task.slice(documentReadPrefixes[receipt.kind].length),...(receipt.kind==='extract'?{mode:receipt.detail}:{page:receipt.detail})});
+ checkDocumentReadScope(receipt,started);rememberDocumentReadSource(receipt,started);
+}
+/** @param {object} receipt Original read. @returns {Promise<object>} Reads status for the matching document and selection. */
+function documentReadStatus(receipt){
+ const route=receipt.kind==='extract'?'/api/documents/extract-status':'/api/documents/preview-status';
+ return api(route,documentReadScope(receipt));
+}
 /**
  * Collect a local document result, allowing two consecutive transport retries.
- * @param {() => Promise<{status: string}>} readStatus Reads the same admitted task.
- * @returns {Promise<object>} The first terminal response.
+ * @param {() => Promise<object>} readStatus Reads the same admitted task.
+ * @param {{visible?:Function,onReply?:Function}} [options] Current owner and reply qualification.
+ * @returns {Promise<object|null>} First terminal response, or null on deadline or detached view.
  */
-async function followDocumentRead(readStatus) {
-  let failures = 0;
-  for (;;) {
-    await new Promise(resolve => setTimeout(resolve, 500));
+async function followDocumentRead(readStatus,{visible=()=>true,onReply=()=>{}}={}) {
+  let failures=0;
+  const deadline=performance.now()+240000;
+  for(let reads=0;reads<240&&performance.now()<deadline;reads++){
+    if(!visible())return null;
+    await new Promise(resolve=>setTimeout(resolve,500));
+    if(!visible())return null;
     let result;
-    try {
-      result = await readStatus();
-      failures = 0;
-    } catch (error) {
-      if (error.httpStatus || ++failures > 2) throw error;
+    try{
+      result=await readStatus();failures=0;
+    }catch(error){
+      if(error.httpStatus||++failures>2)throw error;
       continue;
     }
-    if (result.status !== 'running') return result;
+    if(!visible())return null;
+    onReply(result);
+    if(result.status!=='running')return result;
   }
+  return null;
 }
 let pdfPreviewBusy=false,documentReviewGeneration=0;
 const DOCUMENTS_PER_PAGE = 50;
@@ -5142,36 +5242,59 @@ let documentLibrarySequence = 0, documentLibraryTemplates = null;
 let documentExtractionIssued = 0;
 let documentExtractionView = null;
 function beginDocumentReview(){documentReviewGeneration++;if(pdfPreviewBusy)document.querySelector('#pdf-preview').replaceChildren();return documentReviewGeneration;}
-async function reviewDocumentText(doc, button, { mode = 'normal', jobId } = {}) {
-  const request = ++documentExtractionIssued;
-  const previousGeneration = documentReviewGeneration;
-  let generation;
-  setWorkspaceView('documents');
-  const panel = document.querySelector('#document-preview');
-  button.disabled = true;
-  try {
-    const started = await api('/api/documents/extract-start', { id: doc.id, mode });
-    if (started.id !== doc.id) throw new Error('The extracted text belongs to a different document.');
-    const readingCurrentView = documentReviewGeneration === previousGeneration
-      || documentReviewGeneration === documentExtractionView?.generation;
-    if (readingCurrentView && request > (documentExtractionView?.request ?? 0)) {
-      generation = beginDocumentReview();
-      documentExtractionView = { request, generation };
-      bindDocumentReview(doc.id);
-      panel.replaceChildren(element('h3', `Review text: ${doc.name}`), element('p', 'Extracting text locally…'));
-      if (!document.querySelector('#documents-section').hidden) panel.scrollIntoView({ block: 'start' });
-    }
-    const result = await followDocumentRead(() => api('/api/documents/extract-status', { task_id: started.task_id }));
-    if (generation !== documentReviewGeneration) return;
-    if (result.status !== 'complete') throw new Error(result.error || 'Document extraction failed');
-    showDocument({ id: doc.id, name: started.name, text: result.text, coverage: result.coverage, job_id: jobId }, false);
-    documentExtractionView.generation = documentReviewGeneration;
-  } catch (error) {
-    if (generation === documentReviewGeneration) panel.replaceChildren(element('p', error.message, 'review-label'));
-    else if (generation === undefined && request === documentExtractionIssued) notify(error.message);
-  } finally {
-    button.disabled = false;
+/** Opens the saved document's exact extracted text and preserves the accepted newer view.
+ * @param {object} doc Saved document. @param {HTMLButtonElement} button Explicit read control.
+ * @param {{mode?:string,jobId?:string}} [options] Extraction mode and selected role.
+ * @returns {Promise<void>} Renders qualified text or leaves the original receipt for explicit retry.
+ */
+async function reviewDocumentText(doc,button,{mode='normal',jobId}={}){
+ const request=++documentExtractionIssued,previousGeneration=documentReviewGeneration;
+ let generation,receipt,admissionError,following=false;
+ setWorkspaceView('documents');
+ const panel=document.querySelector('#document-preview');
+ button.disabled=true;
+ const mayOwn=()=> (documentReviewGeneration===previousGeneration||documentReviewGeneration===documentExtractionView?.generation)
+  &&request>(documentExtractionView?.request??0);
+ const visible=()=>generation===undefined?mayOwn():generation===documentReviewGeneration;
+ const showProgress=()=>{
+  if(generation!==undefined||!mayOwn())return;
+  generation=beginDocumentReview();documentExtractionView={request,generation};bindDocumentReview(doc.id);
+  panel.replaceChildren(element('h3',`Review text: ${doc.name}`),element('p','Extracting text locally…'));
+  if(!document.querySelector('#documents-section').hidden)panel.scrollIntoView({block:'start'});
+ };
+ const retry=(message)=>{
+  const notice=element('p',message,'review-label');notice.setAttribute('role','status');
+  panel.replaceChildren(notice);
+  if(receipt&&ownsDocumentRead(receipt)){
+   const button=element('button','Retry original extraction');button.type='button';
+   button.addEventListener('click',()=>reviewDocumentText(doc,button,{mode,jobId}));panel.append(button);
   }
+ };
+ try{
+  const reserved=reserveDocumentRead('extract',doc,mode);receipt=reserved.receipt;
+  if(documentReadsFollowing.has(receipt.task)){notify('The original extraction is already being collected');return;}
+  documentReadsFollowing.add(receipt.task);following=true;
+  if(reserved.newlyReserved){
+   try{await admitDocumentRead(receipt);showProgress();}
+   catch(error){
+    if(error.httpStatus){clearDocumentRead(receipt);throw error;}
+    admissionError=error;
+   }
+  }else showProgress();
+  const result=await followDocumentRead(()=>documentReadStatus(receipt),{visible:()=>visible()&&ownsDocumentRead(receipt),onReply:reply=>{
+   validateDocumentRead(receipt,reply);rememberDocumentReadSource(receipt,reply);showProgress();
+  }});
+  if(!visible()||!ownsDocumentRead(receipt))return;
+  if(!result){showProgress();if(generation===documentReviewGeneration)retry('Extraction is still running. Retry the original extraction.');return;}
+  clearDocumentRead(receipt);
+  if(result.status!=='complete')throw new Error(result.error||'Document extraction failed');
+  showDocument({id:doc.id,name:receipt.name,text:result.text,coverage:result.coverage,job_id:jobId},false);
+  documentExtractionView.generation=documentReviewGeneration;
+ }catch(error){
+  if(receipt&&error.httpStatus===400&&error.message==='Extraction task not found'){clearDocumentRead(receipt);error=admissionError||error;}
+  if(generation===documentReviewGeneration)retry(error.message);
+  else if(generation===undefined&&request===documentExtractionIssued)notify(error.message);
+ }finally{if(following)documentReadsFollowing.delete(receipt.task);button.disabled=false;}
 }
 
 function openDocumentEvidencePanel(doc) {
@@ -5199,11 +5322,29 @@ async function previewPdf(doc, page = 0) {
   const panel = document.querySelector('#pdf-preview');
   const heading = element('h3', `PDF preview: ${doc.name}`);
   panel.replaceChildren(heading, element('p', 'Rendering locally…'));
+  let receipt,admissionError;
+  const visible=()=>generation===documentReviewGeneration;
+  const retry=message=>{
+    const notice=element('p',message,'review-label');notice.setAttribute('role','status');
+    panel.replaceChildren(heading,notice);
+    if(receipt&&ownsDocumentRead(receipt)){
+      const button=element('button','Retry original PDF page');button.type='button';
+      button.addEventListener('click',()=>previewPdf(doc,page));panel.append(button);
+    }
+  };
   try {
-    const started = await api('/api/documents/preview-start', { id: doc.id, page });
-    const result = await followDocumentRead(() => api('/api/documents/preview-status', { task_id: started.task_id }));
-    if (generation !== documentReviewGeneration) return;
-    if (result.status !== 'complete') throw new Error(result.error || 'PDF preview failed');
+    const reserved=reserveDocumentRead('preview',doc,page);receipt=reserved.receipt;
+    if(reserved.newlyReserved){
+      try{await admitDocumentRead(receipt);}
+      catch(error){if(error.httpStatus){clearDocumentRead(receipt);throw error;}admissionError=error;}
+    }
+    const result=await followDocumentRead(()=>documentReadStatus(receipt),{visible:()=>visible()&&ownsDocumentRead(receipt),onReply:reply=>{
+      validateDocumentRead(receipt,reply);rememberDocumentReadSource(receipt,reply);
+    }});
+    if(!visible()||!ownsDocumentRead(receipt))return;
+    if(!result){retry('PDF preview is still running. Retry the original page.');return;}
+    clearDocumentRead(receipt);
+    if(result.status!=='complete')throw new Error(result.error||'PDF preview failed');
     const view = result.page;
     const pageNumber = view.page + 1;
     panel.replaceChildren(heading, element('p', `Page ${pageNumber} of ${view.pages}. Check every page, including text, spacing and clipping.`));
@@ -5243,8 +5384,9 @@ async function previewPdf(doc, page = 0) {
     controls.append(transcribe, close);
     panel.append(controls, element('p', 'Opposite halves overlap. Review both areas to cover the page; each transcription can miss or misread text.', 'footnote'));
     panel.scrollIntoView({ behavior: 'instant', block: 'start' });
-  } catch (error) {
-    if (generation === documentReviewGeneration) panel.replaceChildren(element('p', error.message, 'review-label'));
+  } catch(error){
+    if(receipt&&error.httpStatus===400&&error.message==='PDF preview not found'){clearDocumentRead(receipt);error=admissionError||error;}
+    if(visible())retry(error.message);
   } finally {
     pdfPreviewBusy = false;
   }
