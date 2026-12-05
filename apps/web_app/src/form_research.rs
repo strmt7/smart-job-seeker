@@ -275,6 +275,9 @@ impl PublicTools for Broker {
     }
 }
 
+/// Returns a general technical research question from the supplied control category, public
+/// platform family and visual-refusal flag, requesting read-only evidence and uncertainty rather
+/// than applicant answers.
 pub(crate) fn technical_question(kind: &str, platform: &str, visual_refused: bool) -> String {
     let question = if visual_refused {
         "Which visual and native observations can establish that a control matches its accessible label and current state, and what uncertainty requires manual review?".to_owned()

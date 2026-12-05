@@ -121,6 +121,11 @@ fn reserve(tasks: &mut Option<Task>, task: Task) -> Result<(), String> {
     Ok(())
 }
 
+/// Registers an inbox-count observation task using the current saved Gmail connection and
+/// credential digest. Does not retrieve message content.
+///
+/// # Errors
+/// Reports unavailable or invalid saved connection, retained running work or task state failure.
 pub fn start(id: String, ws: &Workspace) -> Result<(), String> {
     let bytes = Zeroizing::new(
         ws.gmail_credentials()
@@ -159,6 +164,11 @@ pub fn start(id: String, ws: &Workspace) -> Result<(), String> {
     Ok(())
 }
 
+/// Collects the matching inbox observation, checking that the saved connection digest is unchanged
+/// before returning counts or a failed status.
+///
+/// # Errors
+/// Reports missing task, unavailable state or credential read failure.
 pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Gmail inbox status unavailable")?;
     let task = tasks

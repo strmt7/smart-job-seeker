@@ -99,6 +99,7 @@ pub(crate) struct Pending {
 }
 
 impl Pending {
+    /// Creates a fresh pending reader lane restricted to ranking requests.
     pub(crate) fn for_ranking() -> Self {
         Self {
             reading: None,
@@ -281,6 +282,7 @@ impl Pending {
 }
 
 impl Pending {
+    /// Requests cancellation of the active archive reader if present; does not join it.
     pub(crate) fn request_stop(&self) {
         if let Some(reading) = &self.reading {
             reading.cancel.store(true, Ordering::Release);
@@ -471,6 +473,9 @@ fn json_response(status: &str, value: Value) -> Response {
     response
 }
 
+/// Reads one bounded framed worker request and returns its route-specific response or write
+/// receipt through stdout. Returns zero for successful response output, one for incomplete worker
+/// execution.
 pub(crate) fn worker_main() -> i32 {
     // The parent sends the request only after the child is in its owned Job.
     let mut input = std::io::stdin().lock();

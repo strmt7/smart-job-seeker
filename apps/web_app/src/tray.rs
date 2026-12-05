@@ -13,6 +13,11 @@ use winit::{
     event_loop::{ControlFlow, EventLoop},
 };
 
+/// Runs the desktop tray event loop for the supplied workspace URL and worker, requesting shared
+/// shutdown on exit and ending when the worker finishes.
+///
+/// # Errors
+/// Reports event loop or menu initialization or execution failure.
 pub fn run(url: String, stop: &AtomicBool, worker: &JoinHandle<()>) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     let menu = Menu::new();

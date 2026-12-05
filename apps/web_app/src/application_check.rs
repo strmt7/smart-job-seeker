@@ -627,8 +627,9 @@ fn append_page_advice(
 // Follow only one unambiguous same-origin link. In particular, never navigate
 // a URL that looks like a final submit action or contains query parameters.
 // A simple fragment route may identify an in-page application section.
-/// Returns the unambiguous permitted same-site application destination among the supplied links
-/// relative to the current HTTPS listing. This does not verify listing identity.
+/// Returns the unique permitted same-origin application destination resolved from the supplied
+/// links. Returns None when any candidate is rejected or the remaining set is not exactly one.
+/// This does not verify listing identity.
 pub(crate) fn application_destination(current: &str, links: &[String]) -> Option<String> {
     application_destination_with_external(current, links, false)
 }

@@ -39,6 +39,11 @@ pub(crate) fn read(workspace: &Workspace, body: &Value) -> Result<Value, Request
     })
 }
 
+/// Returns the selected saved job after checking the optional displayed listing identity. Requires
+/// that identity when the flag is set.
+///
+/// # Errors
+/// Reports invalid or missing identity, listing changes or workspace failure.
 pub(crate) fn selected(
     workspace: &Workspace,
     body: &Value,
@@ -61,6 +66,11 @@ pub(crate) fn selected(
     Ok(job)
 }
 
+/// Returns saved listing capture evidence and board-specific salary or compensation observations
+/// for the supplied job and description. Unreadable capture projection retains an explicit status.
+///
+/// # Errors
+/// Reports workspace evidence read failure.
 pub(crate) fn load(
     workspace: &Workspace,
     job: &StoredJob,
@@ -170,6 +180,11 @@ fn listing_values(job: &StoredJob, description: Option<&str>) -> Value {
     })
 }
 
+/// Returns optional captured contact inventory and the digest of its current page capture for the
+/// supplied saved listing context. Does not verify recipient purpose.
+///
+/// # Errors
+/// Reports unavailable captures or invalid saved posting evidence.
 pub(crate) fn load_contacts(
     workspace: &Workspace,
     job: &StoredJob,

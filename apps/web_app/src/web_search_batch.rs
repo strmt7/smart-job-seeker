@@ -384,12 +384,18 @@ pub fn previous_successful_history(
     }
     Ok(groups)
 }
+/// Returns whether an active search batch is retained; unavailable state is conservatively busy.
 pub fn busy() -> bool {
     STATE
         .lock()
         .map(|state| state.active.is_some())
         .unwrap_or(true)
 }
+/// Returns the active search batch identity, binding and history or the retained prior terminal
+/// result when idle.
+///
+/// # Errors
+/// Reports unavailable batch state.
 pub fn pending() -> Result<Value, String> {
     let state = STATE.lock().map_err(|_| "Web search unavailable")?;
     Ok(match state.active.as_ref() {
@@ -643,6 +649,13 @@ pub fn start(id: String, provider: String, queries: Vec<String>, pages: u8) -> R
     Ok(())
 }
 
+/// Registers a batch of distinct phrases and pages using the selected provider and freshness
+/// preference, optional workspace and request binding. Requests cover every first page before
+/// deeper pages.
+///
+/// # Errors
+/// Reports concurrent work, invalid queries or page count, unsupported provider or admission
+/// failure.
 pub fn start_with_freshness(
     ws: Option<&Workspace>,
     id: String,

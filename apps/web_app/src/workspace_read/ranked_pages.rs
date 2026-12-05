@@ -85,6 +85,11 @@ impl Search {
         Ok(search)
     }
 
+    /// Returns the bound ranked workspace page using the current time, returning changed status
+    /// for stale cursor or rank context.
+    ///
+    /// # Errors
+    /// Reports workspace read or ranking publication failure.
     pub(super) fn read(self, ws: &Workspace) -> Result<ResultPage, RequestError> {
         self.read_at(ws, crate::now())
     }

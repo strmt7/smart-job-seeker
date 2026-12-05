@@ -103,6 +103,8 @@ pub(crate) fn replay_admission(id: &str, scope: &Scope<'_>) -> Result<Option<Val
 pub(crate) const OMITTED: &str = "\n[... omitted ...]\n";
 const STOPPED: &str = "Duplicate search stopped";
 
+/// Returns a review explanation combining the supplied saved comparison and advisory model reason
+/// and listing excerpts; does not confirm duplicate identity.
 pub(crate) fn candidate_reason(comparison: &str, item: &Value) -> String {
     format!(
         "Local AI flagged a possible duplicate; its explanation may be inaccurate. {} Model explanation: {}. Listing excerpts: {} / {}. Compare both complete listings.",

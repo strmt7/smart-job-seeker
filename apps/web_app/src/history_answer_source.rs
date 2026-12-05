@@ -21,6 +21,11 @@ pub fn source_digest(record: &SelectedRecord, component: &str) -> Option<Sha256D
     ))
 }
 
+/// Binds the submitted history-linked answer proposals to checked current profile and captured
+/// preview evidence in the supplied field records.
+///
+/// # Errors
+/// Reports invalid, unavailable, changed or ambiguous history answer binding.
 pub fn attach(
     profile: &Value,
     preview: &FormPreview,
@@ -165,6 +170,8 @@ pub fn current_records(profile: &Value) -> Result<Vec<SelectedRecord>, String> {
         crate::candidate_history::reviewed(raw)
     }
 }
+/// Classifies retained history-source evidence against current records and the requested value,
+/// distinguishing invalid, missing, unavailable or changed evidence from a current match.
 pub fn current_status(
     records: &Result<Vec<SelectedRecord>, String>,
     source: &Value,

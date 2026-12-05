@@ -117,6 +117,8 @@ fn check_stop(stop: &AtomicBool) -> Result<(), String> {
     Ok(())
 }
 
+/// Returns the opened workspace with a background duplicate indexer when available, otherwise
+/// retains the workspace for idle indexing.
 pub(crate) fn prepare_indexer(workspace: Workspace) -> Opened {
     let indexer = match workspace.duplicate_indexer() {
         Ok(indexer) => Some(indexer),
@@ -157,6 +159,8 @@ pub(crate) fn wait(mut server: Server, stop: &Arc<AtomicBool>) -> Option<(Opened
     None
 }
 
+/// Writes a ready status for the recognized workspace startup status or retry request and returns
+/// true; other requests are left untouched.
 pub(crate) fn reply_if_ready(stream: &mut impl std::io::Write, method: &str, path: &str) -> bool {
     if !matches!((method, path), ("GET", STATUS) | ("POST", RETRY)) {
         return false;

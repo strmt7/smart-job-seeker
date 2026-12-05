@@ -158,6 +158,12 @@ pub fn start(
     });
     Ok(())
 }
+/// Returns an advisory replacement passage and source evidence for the uniquely selected template
+/// text and supplied job context, using the provided inference client.
+///
+/// # Errors
+/// Reports invalid or ambiguous passage, stale job excerpt, extraction, inference or proposal
+/// validation failure.
 pub(crate) fn suggest(model: &mut dyn Inference, input: Inputs) -> Result<Value, String> {
     let text = crate::document_extract::extract(&input.document_name, &input.source)?;
     let unique = text.find(&input.before).is_some_and(|at| {

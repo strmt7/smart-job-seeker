@@ -32,6 +32,10 @@ pub(crate) struct Catalogue {
     pub(crate) projector: Artifact,
 }
 
+/// Returns the embedded native model catalogue after checking supported schema and revision shape.
+///
+/// # Errors
+/// Reports malformed or unsupported catalogue.
 pub(crate) fn catalogue() -> Result<Catalogue, String> {
     let catalogue: Catalogue = serde_json::from_str(include_str!("../native-model.json"))
         .map_err(|_| "The native model catalogue is invalid")?;
@@ -51,6 +55,12 @@ fn root() -> Result<PathBuf, String> {
     Ok(crate::storage_settings::control_dir()?.join("native-models"))
 }
 
+/// Returns the installed model directory for the supplied catalogue when its retained receipt
+/// matches. Missing directory returns None; receipt matching is not a new native model
+/// qualification.
+///
+/// # Errors
+/// Reports invalid or changed cache, unavailable or mismatched installation receipt.
 pub(crate) fn installed(catalogue: &Catalogue) -> Result<Option<PathBuf>, String> {
     let root = root()?;
     let path = root.join(&catalogue.revision);
@@ -83,6 +93,12 @@ fn cancelled(stop: &AtomicBool) -> bool {
     stop.load(Ordering::Acquire) || crate::runtime_start::check_shutting_down().is_err()
 }
 
+/// Executes the owned native model installation task with the supplied cancellation flag and
+/// optional local file pair. Returns its installation result.
+///
+/// # Errors
+/// Reports cancellation, insufficient setup resources, unavailable artifacts, installer or cleanup
+/// failure.
 pub(crate) fn run(
     id: &str,
     stop: &AtomicBool,

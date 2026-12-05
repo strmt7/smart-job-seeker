@@ -8,6 +8,8 @@ pub enum HandoffError {
     Uncertain,
 }
 
+/// Returns whether the supplied address matches the supported bounded ASCII mailbox syntax. Does
+/// not verify mailbox existence or recipient identity.
 pub(crate) fn address_valid(address: &str) -> bool {
     let Some((local, domain)) = address.split_once('@') else {
         return false;

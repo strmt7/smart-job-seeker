@@ -54,6 +54,11 @@ fn verify_material(dir: &Path, report: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Returns the saved visual review report for the supplied workspace job and attempt after
+/// checking its archive material binding.
+///
+/// # Errors
+/// Reports invalid or unavailable review evidence or changed material.
 pub fn document_visual_review(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -62,6 +67,11 @@ pub fn document_visual_review(
     document_visual_review_at(archive_root(ws)?, job, attempt)
 }
 
+/// Returns the bounded review report from the specified archive root, job and attempt after
+/// checking its material binding.
+///
+/// # Errors
+/// Reports invalid identity, unavailable report or inconsistent material.
 pub(crate) fn document_visual_review_at(
     root: &Path,
     job: &JobIdentityId,
@@ -73,6 +83,11 @@ pub(crate) fn document_visual_review_at(
     Ok(report)
 }
 
+/// Returns bounded saved reviews matching the document digest for the requested job, marking
+/// current context matches and reporting truncation and unreadable counts.
+///
+/// # Errors
+/// Reports archive or workspace lookup failure.
 pub fn matching_document_reviews(
     ws: &Workspace,
     job: &JobIdentityId,

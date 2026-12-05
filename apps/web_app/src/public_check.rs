@@ -27,6 +27,7 @@ pub enum State<T> {
 }
 
 impl<T> State<T> {
+    /// Returns the retained terminal report, or running status until the observation is settled.
     pub fn status(&self) -> Value {
         match self {
             Self::Complete(report) => report.clone(),
@@ -34,6 +35,13 @@ impl<T> State<T> {
         }
     }
 
+    /// Collects one available public check result and settles it through the supplied finalizer. A
+    /// disconnected worker becomes the supplied stopped error; workspace contention retains the
+    /// ready result.
+    ///
+    /// # Errors
+    /// Propagates workspace contention for a later collection attempt; other finalizer errors
+    /// become terminal failed status.
     pub fn collect(
         &mut self,
         stopped: &str,

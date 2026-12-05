@@ -51,6 +51,12 @@ static STATE: Mutex<State> = Mutex::new(State {
     completed: None,
 });
 
+/// Returns visual transcription evidence for the requested zero-based PDF page and region using
+/// supplied rendering and vision callbacks, including original document digest and uncertainty.
+///
+/// # Errors
+/// Reports rendering or inference failure, inconsistent page evidence, invalid transcription or
+/// missing uncertainty.
 pub(crate) fn transcribe<F, G>(
     bytes: &[u8],
     page: usize,
@@ -117,6 +123,11 @@ where
     )
 }
 
+/// Returns a supported page region from the supplied JSON field, defaulting to full only when
+/// absent.
+///
+/// # Errors
+/// Rejects unsupported region or type.
 pub fn requested_region(value: Option<&Value>) -> Result<&str, String> {
     match value {
         None => Ok("full"),
@@ -133,6 +144,11 @@ pub fn requested_region(value: Option<&Value>) -> Result<&str, String> {
 }
 
 #[cfg(windows)]
+/// Renders the requested zero-based PDF page and region and returns bounded transcription evidence
+/// from the supplied native vision client.
+///
+/// # Errors
+/// Reports rendering, inference, page binding or transcription validation failure.
 pub(crate) fn transcribe_native(
     model: &mut waypoint_inference::llama_cpp::LlamaCppInference,
     bytes: &[u8],

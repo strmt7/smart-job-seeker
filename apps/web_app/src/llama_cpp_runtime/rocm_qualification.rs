@@ -29,6 +29,12 @@ struct Inventory {
     sha256: String,
 }
 
+/// Returns the optional requested ROCm qualification bundle after checking the owned qualification
+/// context, task guard and local candidate location. Does not run the model.
+///
+/// # Errors
+/// Reports unauthorized qualification context, invalid location, guard or bundle verification
+/// failure.
 pub(super) fn verify_requested(check: &RequestGuard) -> Result<Option<VerifiedRuntime>, String> {
     let Some(candidate) = std::env::var_os(REQUEST) else {
         return Ok(None);
@@ -48,6 +54,11 @@ pub(super) fn verify_requested(check: &RequestGuard) -> Result<Option<VerifiedRu
     verify_bundle(&candidate.join("app/dependencies/llama-cpp/llama-server.exe")).map(Some)
 }
 
+/// Returns the verified bundle for the supplied runtime executable using the embedded ROCm
+/// qualification recipe and retained file inventory.
+///
+/// # Errors
+/// Reports invalid or unsupported recipe or missing or mismatched bundle artifacts.
 pub(super) fn verify_bundle(binary: &Path) -> Result<VerifiedRuntime, String> {
     let recipe: Recipe =
         serde_json::from_str(PIN).map_err(|_| "Invalid ROCm qualification recipe")?;

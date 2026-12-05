@@ -80,6 +80,12 @@ fn extended_filename_parameters(name: &str) -> String {
         .join(";\r\n ")
 }
 
+/// Checks recipient address syntax and bounded nonempty subject and body text. Does not verify
+/// recipient identity.
+///
+/// # Errors
+/// Rejects unsupported recipient, empty or oversized subject or body, or subject control
+/// characters.
 pub(crate) fn validate_message(recipient: &str, subject: &str, body: &str) -> Result<(), String> {
     if !crate::smtp_handoff::address_valid(recipient) {
         return Err(
@@ -97,6 +103,11 @@ pub(crate) fn validate_message(recipient: &str, subject: &str, body: &str) -> Re
     Ok(())
 }
 
+/// Returns unsent MIME bytes for the supplied recipient, subject, body, PDF attachments and
+/// boundary.
+///
+/// # Errors
+/// Reports invalid message, attachment type, count, size or name collision, or invalid boundary.
 pub fn build(
     recipient: &str,
     subject: &str,

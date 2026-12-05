@@ -77,6 +77,8 @@ pub struct PageContext {
     pub multi_step: bool,
 }
 
+/// Returns bounded origin, nonsensitive field labels and multi-step status for advisory link
+/// ranking.
 pub fn page_context(
     origin: &str,
     schema: &waypoint_applications::form_mapping::FormSchema,
@@ -100,6 +102,11 @@ fn snapshot_digest(url: &str, schema: &FormSchema, links: &[PageLink]) -> String
         .to_owned()
 }
 
+/// Returns current page context, unrecognized eligible link observations and a digest binding URL,
+/// schema and links.
+///
+/// # Errors
+/// Reports current review walls, unavailable inspection, URL or link inventory.
 pub fn snapshot(
     driver: &mut dyn BrowserDriver,
 ) -> Result<(PageContext, Vec<PageLink>, String), String> {

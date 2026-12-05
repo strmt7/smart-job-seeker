@@ -11,6 +11,11 @@ const WORD_NAMESPACES: [&[u8]; 2] = [
 const MAX_REFERENCES: usize = 128;
 const REL_NS: &[u8] = b"http://schemas.openxmlformats.org/package/2006/relationships";
 
+/// Returns the optional internal DOCX footnote and endnote part paths in that order from the
+/// relationship XML.
+///
+/// # Errors
+/// Rejects invalid XML, ambiguous or unsupported note relationships.
 pub(crate) fn note_relationships(xml: &[u8]) -> Result<[Option<String>; 2], String> {
     let mut reader = NsReader::from_reader(xml);
     let mut result: [Option<String>; 2] = [None, None];
@@ -363,6 +368,11 @@ fn extract_note_part(
     Ok(found)
 }
 
+/// Returns extracted referenced note text and coverage from the supplied DOCX archive and body-
+/// part names. Unresolved note references remain measurable.
+///
+/// # Errors
+/// Reports invalid XML, relationships or archive parts, or extraction budget failure.
 pub(crate) fn extract(
     archive: &mut zip::ZipArchive<Cursor<&[u8]>>,
     parts: &[String],

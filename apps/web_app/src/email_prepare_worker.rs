@@ -147,6 +147,8 @@ impl Pending {
 }
 
 impl Pending {
+    /// Requests cancellation of the running email preparation worker if present, without joining
+    /// it.
     pub(crate) fn request_stop(&self) {
         if let Some(running) = &self.running {
             running.stop.store(true, Ordering::Release);
@@ -245,6 +247,8 @@ fn respond_error(server: &mut Server, connection: usize, status: &str, detail: &
     respond(server, connection, response);
 }
 
+/// Reads one bounded preparation request, saves its unsent draft evidence and writes the receipt
+/// and MIME result to stdout. Returns zero for completed output, one for worker failure.
 pub(crate) fn worker_main() -> i32 {
     let mut bytes = Vec::new();
     if std::io::stdin()

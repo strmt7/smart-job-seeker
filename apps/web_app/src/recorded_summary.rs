@@ -216,6 +216,9 @@ fn read_region(
     }
 }
 
+/// Returns offline saved-summary review evidence using the captured form, native observation,
+/// prepared answers and visual save/read callbacks. Unavailable or mismatched evidence remains
+/// manual review.
 pub(super) fn inspect(
     driver: &mut CdpDriver,
     form: &LiveForm,

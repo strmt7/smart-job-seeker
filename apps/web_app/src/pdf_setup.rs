@@ -271,6 +271,11 @@ pub fn start(id: String, configured: String, repair: bool) -> Result<(), String>
     Ok(())
 }
 
+/// Takes the retained PDF setup worker and waits for it to stop within the supplied absolute
+/// deadline.
+///
+/// # Errors
+/// Reports unavailable task state or worker shutdown failure.
 pub(crate) fn shutdown(deadline: Instant) -> Result<(), String> {
     let task = TASK.lock().map_err(|_| "PDF setup unavailable")?.take();
     task.map_or(Ok(()), |task| {

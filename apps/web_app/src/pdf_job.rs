@@ -8,6 +8,11 @@ pub struct WorkerOutput {
 }
 
 #[cfg(windows)]
+/// Runs the supplied document worker command with optional input bytes and memory and output byte
+/// limits and timeout in seconds. Returns exit status and captured stdout.
+///
+/// # Errors
+/// Reports worker startup, resource, timeout, output or cleanup failure.
 pub fn run(
     command: &std::process::Command,
     input: Option<&[u8]>,
@@ -19,6 +24,11 @@ pub fn run(
 }
 
 #[cfg(windows)]
+/// Runs the supplied setup worker command under memory and output byte limits, timeout in seconds
+/// and the application shutdown guard.
+///
+/// # Errors
+/// Reports shutdown, worker startup, resource, timeout, output or cleanup failure.
 pub(crate) fn run_setup(
     command: &std::process::Command,
     memory: usize,

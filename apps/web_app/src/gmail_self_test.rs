@@ -57,6 +57,11 @@ fn transmit(stream: &mut (impl Read + Write), address: &str, id: &str) -> Result
     Ok(())
 }
 
+/// Registers the explicitly requested Gmail self-test task using the workspace's supported app-
+/// password connection. A successful return means admission, not delivery.
+///
+/// # Errors
+/// Reports missing or unsupported connection, unavailable state or retained self-test.
 pub fn start(id: String, ws: &Workspace) -> Result<(), String> {
     let bytes = Zeroizing::new(
         ws.gmail_credentials()
@@ -95,6 +100,11 @@ pub fn start(id: String, ws: &Workspace) -> Result<(), String> {
     Ok(())
 }
 
+/// Collects the exact self-test status, returning running, accepted or failed. Acceptance is not
+/// mailbox delivery confirmation.
+///
+/// # Errors
+/// Reports unknown task or unavailable state.
 pub fn poll(id: &str) -> Result<Value, String> {
     let mut task = TASK.lock().map_err(|_| "Gmail self-test unavailable")?;
     let task_ref = task

@@ -28,6 +28,8 @@ fn supplied(value: &Value) -> bool {
 }
 
 impl Signature {
+    /// Returns signature evidence based on the supplied profile full name or available first and
+    /// last name fields, preserving missing or invalid source state.
     pub fn from_profile(profile: &Value) -> Self {
         let full = &profile["full_name"];
         let fields = if supplied(full) {
@@ -139,6 +141,11 @@ pub fn compose(draft: &Value, kind: &str) -> Result<String, String> {
     Ok(text)
 }
 
+/// Adds the supplied signature evidence for a cover letter and updates the composed draft text for
+/// its document kind.
+///
+/// # Errors
+/// Reports signature encoding or composition failure; the draft may already contain the signature.
 pub fn attach(draft: &mut Value, kind: &str, signature: &Signature) -> Result<(), String> {
     if kind == "cover_letter" {
         draft["signature"] =

@@ -61,6 +61,12 @@ fn displayed_job(
     Ok(job)
 }
 
+/// Binds the selected job and current workspace drafting inputs, then starts an unsent email-body
+/// advice task. Returns its task ID.
+///
+/// # Errors
+/// Reports invalid or stale job, unavailable source facts, model selection, identity or task
+/// admission failure.
 pub(crate) fn start(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let job = job_id(&body["id"])?;
     let input = selected_inputs(ws, &job, body)?;
@@ -70,6 +76,11 @@ pub(crate) fn start(ws: &Workspace, body: &Value) -> Result<Value, RequestError>
     Ok(json!({"task_id":task}))
 }
 
+/// Returns progress or settles the matching email-body advice result, checking the current job
+/// input digest before retaining completion.
+///
+/// # Errors
+/// Reports invalid request scope, workspace or task state failure.
 pub(crate) fn status(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let task = body["task_id"].as_str().ok_or("missing task id")?;
     let expected = body.get("job_id").map(job_id).transpose()?;
@@ -101,6 +112,12 @@ enum DraftContext {
     Ready(answer_task::Inputs),
 }
 
+/// Returns the selected saved job's eligible email-body drafting inputs from one workspace read
+/// snapshot.
+///
+/// # Errors
+/// Reports missing or stale job, ineligible application state or source evidence, or workspace
+/// failure.
 pub(crate) fn selected_inputs(
     ws: &Workspace,
     id: &JobIdentityId,

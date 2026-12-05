@@ -61,6 +61,11 @@ impl Drop for ModelLease {
         BUSY.store(false, Ordering::Release);
     }
 }
+/// Acquires the shared local model task lease; on Windows also holds the process-level file lock
+/// until drop.
+///
+/// # Errors
+/// Reports another active model task or inability to acquire the host lease.
 pub fn lease() -> Result<ModelLease, String> {
     BUSY.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
         .map_err(|_| "A local model task is already running")?;

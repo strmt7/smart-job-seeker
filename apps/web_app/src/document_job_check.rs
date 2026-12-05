@@ -42,6 +42,11 @@ pub fn read_review(
     read_review_with_context(ws, job, document, attempt, visual.as_ref())
 }
 
+/// Returns the saved document review bound to the current PDF bytes, job and attempt, including
+/// optional comparison with the supplied context digest.
+///
+/// # Errors
+/// Reports missing job or PDF, unavailable review or changed document bytes.
 pub(crate) fn read_review_with_context(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -73,6 +78,11 @@ pub fn inspect(ws: &Workspace, job: &JobIdentityId, document: &str) -> Result<Va
     inspect_with_context(ws, job, document, visual.as_ref()).map(|(value, _)| value)
 }
 
+/// Returns inspection evidence for the saved PDF and job, including generated-draft provenance and
+/// current visual context comparison. Also returns the optional draft revision.
+///
+/// # Errors
+/// Reports missing job, invalid PDF selection or inspection and workspace errors.
 pub(crate) fn inspect_with_context(
     ws: &Workspace,
     job: &JobIdentityId,

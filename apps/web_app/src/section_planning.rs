@@ -65,6 +65,11 @@ fn resolve(
     )
 }
 
+/// Returns the bounded inference prompt and response schema for the observed form and section
+/// options in an isolated saved copy.
+///
+/// # Errors
+/// Reports excessive navigation context.
 pub(crate) fn request(
     form: &LiveForm,
     options: &[RecordedSectionOption],
@@ -114,6 +119,11 @@ pub(crate) fn request(
     Ok((prompt, schema))
 }
 
+/// Obtains advisory section intent from the supplied model using captured form and eligible
+/// options, returning the checked plan rather than taking a navigation action.
+///
+/// # Errors
+/// Reports excessive context, inference or response-budget failure.
 pub(crate) fn propose(
     model: &mut dyn Inference,
     form: &LiveForm,
@@ -126,6 +136,11 @@ pub(crate) fn propose(
     observed_plan(options, observation, form.schema.fields.is_empty())
 }
 
+/// Returns an advisory plan from a bounded observation and the supplied eligible options and item-
+/// list state. An unresolved choice remains absent.
+///
+/// # Errors
+/// Reports excessive response size.
 pub(crate) fn observed_plan(
     options: &[RecordedSectionOption],
     observation: Value,

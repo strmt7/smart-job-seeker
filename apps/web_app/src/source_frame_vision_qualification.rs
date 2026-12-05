@@ -105,6 +105,12 @@ pub(super) struct CallEvidence {
     pub(super) context: u32,
 }
 
+/// Writes bounded native vision qualification evidence to the supplied path, replacing image data
+/// with digests and reporting prompt and context observations.
+///
+/// # Errors
+/// Reports unexpected input shape, missing image or prompt, oversized evidence or file write
+/// failure.
 pub(super) fn retain_call(
     path: &Path,
     input: &Value,

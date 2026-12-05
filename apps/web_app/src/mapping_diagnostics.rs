@@ -70,6 +70,8 @@ impl Capture {
     }
 
     #[cfg(any(windows, test))]
+    /// Retains bounded llama.cpp completion and request metadata for the supplied schema and
+    /// context-token count, using digests for request and prompt instead of retaining their text.
     pub(crate) fn observe_llama_cpp(
         &self,
         schema: &str,
@@ -128,6 +130,8 @@ impl Capture {
     }
 
     #[cfg(any(windows, test))]
+    /// Returns the last retained completion summary, including requested and observed reasoning
+    /// indicators and token counts; None when unavailable.
     pub(crate) fn last_completion(&self) -> Option<Value> {
         let state = self.0.lock().ok()?;
         let row = state.records.last()?;
@@ -138,6 +142,8 @@ impl Capture {
             "done":row["done"],"done_reason":row["done_reason"],"output_tokens":row["eval_count"]}),
         )
     }
+    /// Returns a snapshot of retained native-generation diagnostics and omission and budget
+    /// counts, or an unavailable state.
     pub(crate) fn finish(&self) -> Value {
         match self.0.lock() {
             Ok(state) => {

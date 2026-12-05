@@ -415,6 +415,12 @@ impl PageRows {
     }
 }
 
+/// Returns the requested zero-based attempt history page with current context evidence and
+/// optional expected revision. Reports limitations and unreadable records; a changed expected
+/// revision is refused.
+///
+/// # Errors
+/// Reports unavailable or changed archive context or invalid page.
 pub(crate) fn list_page_with_context(
     ws: &Workspace,
     id: &JobIdentityId,

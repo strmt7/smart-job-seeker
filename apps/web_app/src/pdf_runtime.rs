@@ -153,6 +153,8 @@ fn fetch(artifact: &Artifact) -> Result<Vec<u8>, String> {
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
+/// Fetches the selected pinned runtime artifact and writes its bytes or an error to stdout.
+/// Returns zero for completed artifact output and one for failure.
 pub(crate) fn worker_main() -> i32 {
     use std::io::Write;
     let result = (|| {

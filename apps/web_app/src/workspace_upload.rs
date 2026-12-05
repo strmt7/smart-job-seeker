@@ -17,6 +17,11 @@ pub(crate) struct Upload {
 }
 
 impl Upload {
+    /// Returns a new upload identity, decoded filename, byte count and timestamp from the supplied
+    /// document request.
+    ///
+    /// # Errors
+    /// Rejects invalid filename, empty or oversized body, or identity generation failure.
     pub(crate) fn bind(request: &Request) -> Result<Self, RequestError> {
         let name = percent_encoding::percent_decode_str(&request.filename)
             .decode_utf8()
@@ -40,11 +45,21 @@ impl Upload {
     }
 
     #[cfg(any(test, not(windows)))]
+    /// Stores the supplied document bytes under the admitted upload identity, name and timestamp
+    /// in the workspace.
+    ///
+    /// # Errors
+    /// Reports workspace document write failure.
     pub(crate) fn save_local(&self, ws: &Workspace, bytes: &[u8]) -> Result<(), RequestError> {
         Ok(ws.add_document(&self.id, &self.name, bytes, self.timestamp)?)
     }
 
     #[cfg(windows)]
+    /// Reads exactly the admitted byte count from the supplied pipe and commits the document under
+    /// its bound identity in the given workspace database.
+    ///
+    /// # Errors
+    /// Reports invalid size, incomplete or excess input, contention or workspace write failure.
     pub(crate) fn save_from_pipe(
         &self,
         database: &std::path::Path,

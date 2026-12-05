@@ -122,6 +122,11 @@ fn listeners(port: u16) -> Result<Vec<ListenerOwner>, String> {
     Ok(result)
 }
 
+/// Checks that the observed listener inventory for the port contains exactly one IPv4 loopback
+/// listener owned by the supplied process ID.
+///
+/// # Errors
+/// Reports native inventory failure or changed or ambiguous listener ownership.
 pub(crate) fn require_owned_loopback(port: u16, pid: u32) -> Result<(), String> {
     if listeners(port)?
         == [ListenerOwner {
@@ -135,6 +140,10 @@ pub(crate) fn require_owned_loopback(port: u16, pid: u32) -> Result<(), String> 
     }
 }
 
+/// Returns whether the native listener inventory for the port is empty.
+///
+/// # Errors
+/// Reports native inventory failure.
 pub(crate) fn is_released(port: u16) -> Result<bool, String> {
     Ok(listeners(port)?.is_empty())
 }

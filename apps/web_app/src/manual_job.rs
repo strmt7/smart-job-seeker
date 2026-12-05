@@ -18,6 +18,11 @@ fn input<'a>(body: &'a Value, key: &str, max: usize, required: bool) -> Result<&
     Ok(text)
 }
 
+/// Checks that the proposed title and employer match the existing saved listing identity under the
+/// shared normalization rules.
+///
+/// # Errors
+/// Reports conflicting identity for the shared URL.
 pub(crate) fn check_shared_url_identity(
     existing: &StoredJob,
     title: &str,
@@ -31,9 +36,15 @@ pub(crate) fn check_shared_url_identity(
     }
     Ok(())
 }
+/// Returns the source-policy identifier for the supplied hostname.
 pub fn source(host: &str) -> &'static str {
     waypoint_policy::source_for_host(host)
 }
+/// Adds or reconciles a manually supplied job at the specified timestamp using the workspace,
+/// without a captured listing observation.
+///
+/// # Errors
+/// Reports invalid request, conflicting listing identity or workspace failure.
 pub fn add(ws: &mut Workspace, body: &Value, timestamp: i64) -> Result<Value, RequestError> {
     add_with_observation(ws, body, timestamp, None)
 }

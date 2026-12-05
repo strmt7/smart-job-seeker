@@ -83,6 +83,11 @@ fn conflicts_with_explicit_role(field: &FormField, role: Role) -> bool {
         .any(|expected| expected != role)
 }
 
+/// Returns an advisory mapping plan of supplied document choices to captured upload controls,
+/// including unresolved review items. Does not attach files.
+///
+/// # Errors
+/// Reports invalid or ambiguous document or control inventory, budget or model failure.
 pub(crate) fn propose(
     inference: &mut dyn Inference,
     schema: &FormSchema,

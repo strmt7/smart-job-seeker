@@ -78,6 +78,11 @@ fn start_with_fetch(
     Ok(response)
 }
 
+/// Collects available saved pay-check evidence for the exact task and returns its current status.
+/// Workspace contention leaves the task pending.
+///
+/// # Errors
+/// Reports unavailable or unknown task or noncontention collection failure.
 pub fn poll(ws: &Workspace, id: &str) -> Result<Value, RequestError> {
     let mut slot = TASK
         .lock()
@@ -93,6 +98,10 @@ pub fn poll(ws: &Workspace, id: &str) -> Result<Value, RequestError> {
     Ok(task.state.status())
 }
 
+/// Collects available evidence from the retained pay check into the workspace if present.
+///
+/// # Errors
+/// Reports unavailable task state or collection failure.
 pub fn collect_background(ws: &Workspace) -> Result<(), RequestError> {
     if let Some(task) = TASK
         .lock()

@@ -363,6 +363,8 @@ pub(crate) fn fit_assessment_digest(
     Ok((pool, source.excerpt, digest))
 }
 
+/// Returns the advisory wording for the optional structured remote flag, distinguishing unknown
+/// from false without inferring eligible locations.
 pub(crate) fn fit_remote_status_text(status: Option<bool>) -> &'static str {
     match status {
         Some(true) => "Source indicates remote work; eligible locations are not established by this flag",

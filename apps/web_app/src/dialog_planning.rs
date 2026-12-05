@@ -12,6 +12,8 @@ pub(crate) struct SectionDialogs(HashSet<waypoint_domain::Sha256Digest>);
 
 #[cfg(windows)]
 impl SectionDialogs {
+    /// Records a digest of the supplied dialog description and returns true only on the first
+    /// observation in this section.
     pub(crate) fn record(&mut self, description: &Value) -> bool {
         self.0
             .insert(waypoint_domain::Sha256Digest::of(&description.to_string()))
@@ -25,6 +27,8 @@ pub(crate) struct Plan {
     pub model_response: Option<Value>,
 }
 
+/// Returns whether the supplied visual observation reports complete inspection and no blocking
+/// dialogs in the expected two-field shape.
 pub(crate) fn visual_closed(value: &Value) -> bool {
     value.as_object().is_some_and(|object| object.len() == 2)
         && value["inspection"] == "complete"
@@ -47,6 +51,11 @@ enum Decision {
     Review,
 }
 
+/// Returns a bounded advisory plan for an optional dialog in an isolated saved copy, retaining
+/// uncertain outcomes for review; does not act.
+///
+/// # Errors
+/// Reports invalid control inventory, excessive context or unavailable inference.
 pub(crate) fn propose(
     inference: &mut dyn Inference,
     description: &waypoint_browser::DialogDescription,

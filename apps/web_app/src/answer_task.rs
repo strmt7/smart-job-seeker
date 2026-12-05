@@ -58,6 +58,8 @@ static TASK: Mutex<Option<Task>> = Mutex::new(None);
 pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
 static COMPLETED: Mutex<Option<Completed>> = Mutex::new(None);
 
+/// Returns whether the retained answer task belongs to the supplied session. Unavailable state is
+/// conservatively busy.
 pub fn pending_for_session(session: &str) -> bool {
     TASK.lock()
         .map(|task| {
@@ -174,6 +176,11 @@ pub(crate) fn start(
     Ok(())
 }
 
+/// Generates an advisory answer after selecting evidence from the owned inputs, within their
+/// captured context.
+///
+/// # Errors
+/// Reports evidence selection, inference, length or grounded-answer validation failure.
 pub(crate) fn generate_with_selection(
     llm: &mut dyn Inference,
     mut input: Inputs,
@@ -619,6 +626,11 @@ fn check_omissions(
     });
     json!({"status":"completed","sources_supplied":sources.len(),"limit_reached":items.len()==3,"omissions":clean})
 }
+/// Generates an advisory answer from the supplied question, listing, facts and field constraints
+/// without additional evidence selection.
+///
+/// # Errors
+/// Reports incompatible field constraints, inference or answer validation failure.
 pub(crate) fn generate(llm: &mut dyn Inference, input: &Inputs) -> Result<Value, String> {
     generate_for_context(llm, input, false)
 }

@@ -266,7 +266,7 @@ pub fn inbox_counts(email: &str, password: &str) -> Result<(u64, u64), String> {
 /// requiring protected workspace storage. Does not persist credentials until collection.
 ///
 /// # Errors
-/// Rejects unavailable storage, invalid inputs, active connection or worker startup failure.
+/// Rejects unavailable storage, invalid inputs, active connection or unavailable task state.
 pub fn start(id: String, email: String, password: String, ws: &Workspace) -> Result<(), String> {
     let password = Zeroizing::new(password);
     if !ws.can_store_gmail_credentials() {

@@ -134,6 +134,8 @@ fn compare_plain_text(source: &[u8], extracted: Result<String, String>) -> Value
     json!({"status":if source == normalize(&extracted) {"matches"} else {"differs"}})
 }
 
+/// Returns text-comparison evidence for the supplied source bytes and extracted PDF text or
+/// extraction failure, retaining PDF coverage and missing-tool status when available.
 pub(crate) fn compare_pdf_text(source: &[u8], extracted: Result<(String, Value), String>) -> Value {
     match extracted {
         Ok((text, coverage)) => {
@@ -153,6 +155,8 @@ pub(crate) fn compare_pdf_text(source: &[u8], extracted: Result<(String, Value),
     }
 }
 
+/// Compares extractable DOCX text with the converted PDF text and returns comparison evidence
+/// scoped to DOCX extraction. Does not establish layout equivalence.
 pub(crate) fn compare_docx_to_pdf(docx: &[u8], pdf: &[u8]) -> Value {
     let mut check = match crate::document_extract::extract("source.docx", docx) {
         Ok(source) if source.len() > 200_000 || source.trim().is_empty() => {

@@ -15,6 +15,8 @@ pub struct ExperienceInference<'a> {
 }
 
 impl<'a> ExperienceInference<'a> {
+    /// Wraps the supplied inference client with the first ten experience matches usable at
+    /// creation time. Initializes per-batch and attempted-hint evidence.
     pub fn new(inner: &'a mut dyn Inference, experiences: &[ExperienceMatch]) -> Self {
         let as_of = crate::now();
         let experiences: Vec<_> = experiences
@@ -123,6 +125,8 @@ impl<'a> ExperienceInference<'a> {
         self.conflicting_reports_attempted
     }
 
+    /// Returns whether any retained experience was included in a mapping attempt, not whether it
+    /// improved an outcome.
     pub fn attempted_with_hints(&self) -> bool {
         self.included_in_mapping.contains(&true)
     }

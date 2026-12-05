@@ -539,6 +539,8 @@ pub(crate) fn select_semantic_facts(
     select_facts_with_focus(model, pool, available, preferences, listing, false)
 }
 
+/// Selects bounded answer-relevant facts from the supplied pool using the question and listing;
+/// returns the selected facts and selection evidence including the available count.
 pub(crate) fn select_answer_facts(
     model: &mut dyn Inference,
     pool: &[String],

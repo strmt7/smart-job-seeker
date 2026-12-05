@@ -342,6 +342,11 @@ fn report(name: &str, bytes: &[u8], listing: &str, facts: &[String]) -> Result<V
         json!({"document_sha256":waypoint_domain::sha256_hex(bytes),"job_text_sha256":Sha256Digest::of(listing).as_str(),"extracted_characters":text.chars().count(),"extracted_words":words(&text).len(),"reading_order_preview":lines,"preview_line_truncated":preview_line_truncated,"structure_notes":structure,"terms":terms,"terms_truncated":truncated,"limitations":"One local text extractor and literal single-word matching (two-letter ASCII alphabetic terms require uppercase spelling); not a real ATS result. Inspect the extracted reading order, layout, headers, footers and all claims. Missing terms may be irrelevant or not true for you; do not add unsupported claims."}),
     )
 }
+/// Registers a CV check task bound to the supplied document, job, named document bytes, listing
+/// and facts. Success denotes worker admission.
+///
+/// # Errors
+/// Reports unavailable task state or a retained check.
 pub fn start(
     id: String,
     document: String,
@@ -381,6 +386,10 @@ pub fn start(
     });
     Ok(())
 }
+/// Returns the retained CV-check task, document and job identifiers, expiring old completed tasks.
+///
+/// # Errors
+/// Reports unavailable task state.
 pub fn active() -> Result<Option<Value>, String> {
     let mut tasks = TASK.lock().map_err(|_| "CV check unavailable")?;
     if tasks
@@ -393,6 +402,11 @@ pub fn active() -> Result<Option<Value>, String> {
         .as_ref()
         .map(|task| json!({"task_id":task.id,"document_id":task.document,"job_id":task.job})))
 }
+/// Returns running or terminal status for the exact CV-check task, or replays a retained completed
+/// result.
+///
+/// # Errors
+/// Reports unavailable state or missing or expired task.
 pub fn poll(id: &str) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "CV check unavailable")?;
     if tasks

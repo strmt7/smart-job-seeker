@@ -97,6 +97,11 @@ fn start_with_fetch(
     Ok(response)
 }
 
+/// Collects the retained Jobicy availability observation for the exact task into the workspace and
+/// returns its status.
+///
+/// # Errors
+/// Reports unavailable or unknown task or workspace collection failure.
 pub fn poll(ws: &mut Workspace, id: &str) -> Result<Value, RequestError> {
     let mut slot = TASK
         .lock()
@@ -109,6 +114,10 @@ pub fn poll(ws: &mut Workspace, id: &str) -> Result<Value, RequestError> {
     Ok(task.state.status())
 }
 
+/// Collects available Jobicy evidence for the retained task into the workspace if present.
+///
+/// # Errors
+/// Reports unavailable state or collection failure.
 pub fn collect_background(ws: &mut Workspace) -> Result<(), RequestError> {
     if let Some(task) = TASK
         .lock()

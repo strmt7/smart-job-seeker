@@ -9,6 +9,7 @@ pub(crate) enum RuntimeStopReason {
 }
 
 impl RuntimeStopReason {
+    /// Returns the user-facing explanation for this owned runtime stop reason.
     pub(crate) fn message(self) -> &'static str {
         match self {
             Self::HostMemory => "The owned runtime stopped to preserve host RAM",

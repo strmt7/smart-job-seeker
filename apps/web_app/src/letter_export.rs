@@ -104,6 +104,11 @@ pub(crate) fn start_recheck(
     Ok(id)
 }
 
+/// Returns running or terminal PDF text recheck evidence for the exact task, including the saved
+/// job, document, attempt and digests when complete.
+///
+/// # Errors
+/// Reports unavailable task state or unknown recheck.
 pub fn poll_recheck(id: &str) -> Result<Value, String> {
     let tasks = RECHECK.lock().map_err(|_| "PDF text recheck unavailable")?;
     let Some(task) = tasks.as_ref().filter(|task| task.id == id) else {
@@ -123,6 +128,11 @@ pub fn poll_recheck(id: &str) -> Result<Value, String> {
     })
 }
 
+/// Moves the matching finished PDF text recheck into its completed cache with the supplied result
+/// and returns that result, or replays existing completion.
+///
+/// # Errors
+/// Reports unavailable state or missing finished recheck.
 pub fn complete_recheck(id: &str, result: Value) -> Result<Value, String> {
     let mut tasks = RECHECK.lock().map_err(|_| "PDF text recheck unavailable")?;
     let mut completed = RECHECK_COMPLETED
@@ -143,6 +153,10 @@ pub fn complete_recheck(id: &str, result: Value) -> Result<Value, String> {
             .ok_or_else(|| "PDF text recheck not found".into())
     }
 }
+/// Returns the retained export task ID and its job ID, if present.
+///
+/// # Errors
+/// Reports unavailable export state.
 pub fn pending() -> Result<Option<(String, String)>, String> {
     Ok(TASK
         .lock()

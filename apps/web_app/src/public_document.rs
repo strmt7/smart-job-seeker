@@ -141,6 +141,11 @@ fn finish(text: String, mut output: Extracted, focus: Option<&str>) -> Result<Ex
     output.focus_matches = count;
     Ok(output)
 }
+/// Extracts bounded public document evidence from supplied content, optional MIME type and
+/// requested and reached URLs, with no focus phrase.
+///
+/// # Errors
+/// Reports invalid reference, unsupported fragment or unavailable or oversized extraction.
 pub(crate) fn extract(
     body: &str,
     mime: Option<&str>,
@@ -149,6 +154,12 @@ pub(crate) fn extract(
 ) -> Result<Extracted, String> {
     extract_focused(body, mime, requested, final_url, None)
 }
+/// Extracts bounded public document evidence using the supplied content, MIME and URL context and
+/// optional focus phrase. Does not fetch the document.
+///
+/// # Errors
+/// Reports invalid reference, unsupported or unresolved fragment, or unavailable or oversized
+/// extraction.
 pub(crate) fn extract_focused(
     body: &str,
     mime: Option<&str>,

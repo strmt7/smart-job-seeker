@@ -67,6 +67,11 @@ pub struct SelectedRecord {
     pub values: BTreeMap<String, String>,
 }
 
+/// Returns a reviewed employment or education record selected by exact ID from the validated
+/// history, with locally resolved component values.
+///
+/// # Errors
+/// Reports invalid history or absence of the reviewed record.
 pub fn selected(raw: &str, id: &str) -> Result<SelectedRecord, String> {
     let canonical = canonicalize(raw)?;
     let history: History =
@@ -172,6 +177,8 @@ pub(crate) fn checked_snapshot(raw: &str) -> Result<String, String> {
     serde_json::to_string(&history).map_err(|_| "Cannot preserve checked career history".into())
 }
 
+/// Returns the inclusive zero-based month-ordinal range (year times twelve plus month minus one)
+/// represented by a valid year or year-month. Missing and invalid dates return None.
 pub(crate) fn known_date_range(value: &str) -> Option<(u32, u32)> {
     date_range(value).ok().flatten()
 }
@@ -238,6 +245,12 @@ fn identity(id: &str, seen: &mut HashSet<String>) -> Result<(), String> {
     Ok(())
 }
 
+/// Validates version-one career history JSON and returns its canonical serialized form; empty
+/// input remains empty. Retains partial date precision.
+///
+/// # Errors
+/// Rejects invalid structure, unsupported version, excess entries or bytes, duplicate identity,
+/// invalid text or inconsistent dates.
 pub fn canonicalize(raw: &str) -> Result<String, String> {
     if raw.is_empty() {
         return Ok(String::new());

@@ -290,6 +290,12 @@ fn changes_by_run<'a>(
     Ok(runs)
 }
 
+/// Returns a rewritten DOCX archive replacing one uniquely matched text passage while retaining
+/// other package parts. Does not modify the supplied bytes.
+///
+/// # Errors
+/// Reports unsupported or oversized text or archive, missing or ambiguous passage, or rewriting
+/// failure.
 pub fn replace(docx: &[u8], before: &str, after: &str) -> Result<Vec<u8>, String> {
     if docx.len() > 10 * 1024 * 1024 {
         return Err("DOCX exceeds 10 MiB".into());

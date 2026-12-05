@@ -491,6 +491,11 @@ fn listing_response_status(
     }
 }
 
+/// Collects available discovery results for the matching task into the supplied workspace and
+/// returns progress or terminal evidence, or replays a saved completed run.
+///
+/// # Errors
+/// Reports unknown run, unavailable state or workspace collection failure.
 pub fn poll(id: &str, ws: &mut Workspace) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Discovery task unavailable")?;
     let Some(task) = tasks.as_mut().filter(|t| t.id == id) else {
@@ -630,6 +635,10 @@ fn collect_background_inner(ws: &mut Workspace) -> Result<(), String> {
     }
     Ok(())
 }
+/// Requests cancellation of the exact active discovery run without waiting for the worker.
+///
+/// # Errors
+/// Reports unavailable state or unknown task.
 pub fn cancel(id: &str) -> Result<(), String> {
     let tasks = TASK.lock().map_err(|_| "Discovery task unavailable")?;
     let task = tasks
