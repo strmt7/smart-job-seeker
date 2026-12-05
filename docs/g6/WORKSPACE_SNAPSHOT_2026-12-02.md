@@ -9432,3 +9432,65 @@ result rows, with zero-warning Clippy.
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47564951392) ·
 [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47564951343).
 The record is for that earlier exact source, not the later field-context changes.
+
+## Native label, section context and application contracts
+
+5 December 2026 · R06, R09, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/89f5d0e89a430db2695ad866a1aff1c783fde64a)
+
+The field-label resolver owns the 154-line label observation phase and
+its 64-check budget; the section resolver owns the 109-line section phase
+and 32-heading cache. Both borrow the existing inspection maps. The
+native timeout callbacks, shared question budget, required-field
+observations, radio leaf labels and conservative review walls are
+preserved. The source comparison permits only the recorded context
+field names, borrowed counter, callback and formatting changes, with
+quoted strings unchanged. The final 395-line
+mapping from the password check onward remains byte-identical.
+The remaining inspection method is 561 lines with
+58 branches (before: 795 and 92).
+
+Two pure regressions verify cache reuse, radio leaf labels, the shared
+heading budget and refusal of a selectable partial section path. In
+the archive owner, visual evidence sequence allocation now uses checked
+addition, consistent with other record methods: the new regression
+sets the sequence to its maximum and verifies an error, unchanged
+counter and no file write. The retained [Rust reference on integer
+overflow](https://doc.rust-lang.org/reference/expressions/operator-expr.html#overflow)
+supports making this boundary explicit rather than depending on the
+build's overflow-check profile.
+
+A separate comment-only subset adds 222 visible function contracts
+across 39 app files. Exact non-comment lines match the preceding
+source. The inventory now documents 1,833 of 1,938
+visible Rust function items; 105 remain in the app. This measures
+presence, not semantic completeness, private helper coverage or native
+qualification.
+
+The prior field-context candidate provides 18 actual local read-only
+native cases and the exact full oracle baseline. All 18 candidate cases
+passed; the ordered schema/walls/entry and reinspection evidence
+matches across 17 fictional forms (67 fields and nine walls).
+The Linux workspace suite passed all 1,641 tests (334 ignored), strict
+Rustdoc passed with broken intra-doc links denied, and Clippy passed
+with existing app platform-dependent warnings. All 427 JavaScript and
+358 compiled layout/zoom checks passed. No native model, external
+employer page, provider connection or Windows installation was tested.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Linux workspace suite | `747df2177bf75fb2db385123632d59855782a17edf80aa683ec6eaaa4b585206` |
+| Strict new owner and app Rustdoc | `0c500be3da1d7dd7db12c2fbcc5005997ac8d09198285b3fd0f66f73ad12ed9d` |
+| Browser and app Clippy | `7a0d9aa566113eadc8c7535162bc8d3dcb7cee001325fd097ebbdcc1d7a72e09` |
+| Adjusted label/section source and exact remaining mapping/documentation comparison | `799e9fb0b4577320dd75648181af9c281cd7a4e50ef8e3f59d7e72b90c1dbc98` |
+| Prior native read-only cases | `07398b984e01b0cd16141fb89079ccb1b78b153a761d9ca224878b66aff9436e` |
+| Candidate native read-only cases | `0ca8a2687417d27124fe65f30f01d1ac2b91cdc0d1b7cda235453ff59cc835af` |
+| Prior exact ordered native schema oracle | `9a2b68e8570b223e9cd37bce7018496ca15ead28183a58f6830143354338ad4b` |
+| Candidate exact ordered native schema oracle | `9a2b68e8570b223e9cd37bce7018496ca15ead28183a58f6830143354338ad4b` |
+| Matched workspace feature artifacts | `5f3be2d45109ae811fdcdaece51dcc1c1b228e364d48262966b97b7e5f28cbd9` |
+| Exact oracle fixture list | `4ce6dddbfb7cca8516ee3260e40746f5ee1bf9c158947cd35f804ca79387ca3c` |
+| Exact native fixture list | `63494ad9b4ae8288038cae4e31b8fec24810ea8935cd0b42b0dc4bfb2f5df33c` |
+| JavaScript suite | `932161b3bc932d21a12ec177e04eab3518b81038b8353273feb07b435b72f151` |
+| Retained Rust overflow reference | `48fc59eeee2cf2c6f1e155848b8aa5bc7357ee1a36ad05e6b4a3b42900c83f78` |
+| Compiled layout/zoom | `dc2c06da0569780a4f0e55a4a38833c4f16eb78fd5463bf5f2c909ce2808a952` |
+| Optimized candidate | `ec5870e9c858186d616633735748f87efe9c99c5f9808806fa4b882877d67e1a` |
+| Visible function inventory | `96eee1c99cd42872ef36a155d82170939cbb10b6574bec3c0014b0bd8d7584e1` |

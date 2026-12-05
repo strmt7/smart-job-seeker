@@ -193,8 +193,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `c51e621a` covers 986 first-party files, 312,493
-physical lines and 15,146 function and callback ranges. The parser
+The structural map at `89f5d0e8` covers 988 first-party files, 313,563
+physical lines and 15,152 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `18feec550e8f0af5df3d7732c1b835b4ebcb8952e3c0c1999f402c500fa2403d` |
-| HTTP method ledger | `269622b0c70c588174a7b4a5bafe55de009e02c1ac2cbdf8e540fbf721752161` |
-| Contextual request trace | `d786de43b095d80b7dd243a4a64a0d8f658fcd75607ccee381dcde9f962d58bf` |
+| Structural map | `a684dc114b78297ce74aaa36c7b5884389d29b38ff529ed4e49bb9e91e3a7e37` |
+| HTTP method ledger | `36ce3d1d292f5eb2d6d1354a5ee1c95f90735a625ef32ba977153eb2e8f5dbe8` |
+| Contextual request trace | `ca17c8265ad75d45bdee3b46aef6080032b5ae10da0f5011bde90395db69f389` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -527,6 +527,11 @@ Three pure field context helpers preserve bounded reference priority
 and radio owner distinctions before final native mapping. Two new pure
 regressions and the exact 17-form native oracle passed.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#native-field-reference-and-selector-context)
+
+The bounded field-label and section-context owners retain the native
+observation order, shared budgets and remaining mapping. Three new
+regressions include visual evidence sequence exhaustion.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#native-label-section-context-and-application-contracts)
 
 ### Native form geometry, readback and frame contracts
 
@@ -3832,3 +3837,10 @@ under the structural inventory measure. 1,608 of
 1,935 visible items overall are documented; 327 app items remain.
 All 47 source files preserve exact non-comment lines.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#remaining-library-and-core-app-function-contracts)
+
+### App task and evidence contracts
+
+At `89f5d0e8`, 222 further visible app functions have contracts with
+exact non-comment source preserved in 39 files. The inventory now
+documents 1,833 of 1,938 items; 105 app items remain.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#native-label-section-context-and-application-contracts)

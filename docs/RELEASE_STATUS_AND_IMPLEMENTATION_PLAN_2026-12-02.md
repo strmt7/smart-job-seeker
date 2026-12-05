@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `c51e621a` covers 312,493 physical lines across
-986 first-party source, test and configuration files. It maps 15,146
+The December source map for `89f5d0e8` covers 313,563 physical lines across
+988 first-party source, test and configuration files. It maps 15,152
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -76,6 +76,13 @@ including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 This does not qualify the subsequently changed code or the final bundle.
+
+At `89f5d0e8`, the final label and section context phases have narrow
+owners with preserved review budgets and exact fixture parity. Visual
+evidence numbering now refuses overflow without writing a file. An
+additional 222 app function contracts passed exact non-comment and
+strict documentation checks; 105 app items remain.
+[Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#native-label-section-context-and-application-contracts)
 
 At `c51e621a`, all remaining visible library functions and 222 core app
 functions have contracts. All library crate groups are documented under
@@ -2703,17 +2710,16 @@ child's exit before completing shutdown.
    original timing boundaries are retained.
    [Field context qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#native-field-reference-and-selector-context)
 
-   The remaining visible library contracts and 222 core app contracts are
-   complete under the presence inventory. Continue with the 327
-   outstanding app items, prioritizing worker admission/collection,
-   document custody, saved context/draft evidence and runtime recovery. Document actual input,
-   return/mutation meaning and error paths, with no boilerplate.
-   [Library contract qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#remaining-library-and-core-app-function-contracts)
-   Separate the final section-context resolver with its shared native
-   heading cache, preserving the 32-heading bound and refusal of a
-   selectable partial section path. Qualify on pure cache/budget cases
-   and the same matched native oracle. Later isolate other field
-   projection phases where a distinct authority or test benefit exists.
+   All visible library contracts and 444 app contracts from the last
+   two passes are complete under the presence inventory. Finish the
+   105 outstanding app functions with actual input/return, mutation,
+   authority and error descriptions, then review existing contracts for
+   correctness rather than treating presence as semantic completion.
+   The label and section context resolvers preserve their native
+   budgets and matched oracle evidence. Later isolate remaining field
+   projection phases only where a distinct authority or test benefit
+   exists. Keep current readback and conservative refusal rules.
+   [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#native-label-section-context-and-application-contracts)
 
    In parallel with subsequent single-worker local development,
    run the existing hosted Windows CPU installation qualification
