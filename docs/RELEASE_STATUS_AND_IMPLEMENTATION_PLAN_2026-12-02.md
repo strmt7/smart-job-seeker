@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `5fb21890` covers 316,410 physical lines across
-991 first-party source, test and configuration files. It maps 15,183
+The December source map for `2cd791a0` covers 317,335 physical lines across
+992 first-party source, test and configuration files. It maps 15,188
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -76,6 +76,12 @@ including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 This does not qualify the subsequently changed code or the final bundle.
+
+At `2cd791a0`, static section and radio-group observation is a distinct
+owner. The 17 full native schema cases match and all named production
+web functions now have contracts (581 top-level, 181 nested); all
+1,948 visible Rust functions have documentation.
+[Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#static-group-scan-and-complete-named-web-contracts)
 
 At `5fb21890`, the registry reader has fallible admission and 53 more
 web contracts preserve exact parsed tokens. Windows qualification is
@@ -2745,9 +2751,13 @@ child's exit before completing shutdown.
    writer passed local tests; retain the failure evidence and
    ownership rules. The Windows-only discovery reader now handles
    thread refusal; its hosted qualification is pending.
-   Continue the remaining app.js named contracts (90 top-level,
-   74 nested), then semantic/private contract review and
-   callback documentation where meaningful.
+   The named web declaration contract inventory is complete
+   (581 top-level, 181 nested) and the visible Rust count is 1,948.
+   Continue semantic/private review and callback documentation where
+   meaningful. The static group scan is a narrow owner; consider
+   bounding repeated radio-requirement observation only with a
+   conservative incomplete-context result and matching native fixtures.
+   [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#static-group-scan-and-complete-named-web-contracts)
    [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#remaining-app-worker-launch-and-web-contracts)
    Refactor UI preview phases only where there is a distinct
    lifecycle or test benefit; preserve the existing compiled UI and

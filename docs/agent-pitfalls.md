@@ -4,6 +4,15 @@ Consult the entries relevant to the code or workflow under review. The linked ch
 
 ## Implementation evidence
 
+- Linux Clippy cannot see Windows-only qualification modules. Before removing
+  a crate-root import, search direct and inherited references in all target
+  configurations; import required types in their owning modules. Run
+  `cargo fmt --all -- --check` before every source checkpoint (including
+  test-only corrections), then retain the separate Windows CI and coverage
+  outcomes. Do not infer hosted success from Linux or from a formatting-only
+  fix. See [worker and Windows correction evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#remaining-app-worker-launch-and-web-contracts)
+  and [registry reader and workspace contracts](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#windows-registry-reader-and-workspace-contracts).
+
 - Inspectors and model rehearsals share one isolated browser admission slot
   per Windows account. Run them in sequence. An `another_rehearsal_is_active`
   refusal protects the active browser even when host RAM is available. Wait

@@ -1,4 +1,4 @@
-## Current development entry point — 2026-12-04
+## Current development entry point — 2026-12-05
 
 Use the release plan for exact source revisions, current verification, the
 remaining release gates and the Windows runbook. The development queue records
@@ -11,6 +11,13 @@ restart. If storing its application record was interrupted, the export
 result offers a retry against those same bytes. The latest form and assessment
 changes are in the architecture source audit.
 [Reviewed PDF recovery](docs/architecture/SOURCE_AUDIT_2026-11-21.md#reopening-a-reviewed-pdf-after-an-app-restart) · [Form label evidence](docs/architecture/SOURCE_AUDIT_2026-11-21.md#keeping-labels-with-their-native-form-controls) · [Assessment input owner](docs/architecture/SOURCE_AUDIT_2026-11-21.md#assessment-input-snapshot)
+
+The current CPU checkpoint separates native and static form evidence,
+recovers failed background admissions without losing retained receipts,
+and documents all tracked named production web declarations and visible
+Rust functions. The exact release plan distinguishes local verification
+from pending Windows corrections and model/held-out qualification.
+[Current CPU evidence](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#static-group-scan-and-complete-named-web-contracts)
 
 ## Development entry points — 2026-11-17
 

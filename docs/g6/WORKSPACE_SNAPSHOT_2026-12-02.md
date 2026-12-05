@@ -9794,3 +9794,88 @@ real provider or employer operation, or release occurred.
 | Local full-workspace format check after correction | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
 | Compiled layout and zoom | `957578853a1ba3d437168be5c803b34716789909ae083bd2bda670426c7e8de2` |
 | Optimized candidate | `b66e6f843cd7acfb1d18db84c248c493243f8be38518e95fbc070e1ebaa5a1a5` |
+
+## Static group scan and complete named web contracts
+
+5 December 2026 · R06, R09, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/2cd791a0acd963e7b23ff97e5df66174b28c885d)
+
+The static group scanner owns the 183-line original section and radio
+group observation phase, retains the same shared 50,000-node budget,
+outer-before-inner traversal, nearest native radio requirement,
+nine-context bound, ambiguous headings and missing backend identity.
+It receives the supplied DOM node, normalized tag and original
+attributes; no native calls, visibility decisions or admission
+authority move into this owner. Its exact normalized body matches
+after state ownership substitution and formatter closure braces;
+the remaining original scan matches after the narrow boundary
+and output substitutions. The static scan now has 457 lines
+and 59 branches (previously 644 and 74). Two pure
+regressions check nearest-group precedence and budget/identity evidence.
+The retained [fieldset](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/fieldset)
+and [native radio semantics](https://html.spec.whatwg.org/multipage/input.html#radio-button-state-(type=radio))
+references remain advisory context for native qualification.
+
+All 18 actual fictional read-only native cases passed on both
+checkpoints; the 17 full native oracle cases match exactly (67 fields,
+nine walls). The unchanged Rust source at
+`cdc969ad` passed all 1,658 Linux workspace tests (334 ignored).
+The initial multi-line comments split three compact source lines
+used by four line-extraction JS fixture harnesses; the failure is
+retained. The final comment placement preserves those line boundaries
+without changing the parse tree or the tests. At the corrected source
+`2cd791a0`, all 427 JavaScript tests and 358 compiled layout/zoom
+cases passed. The
+whole-workspace format check, strict Rustdoc and Clippy passed;
+existing Linux platform warnings remain. The earlier Windows format
+diagnostic is retained separately. No native model, external
+employer/provider action, or release occurred.
+
+The final 164 JSDoc comments document 90 top-level and 74 nested
+declarations. The complete non-comment parsed tree, including node
+structure and leaves, is identical. The tracked production web
+inventory now has 581/581 top-level and 181/181 nested named
+declarations documented across all modules. All 1,948 visible Rust
+functions also have documentation. This is declaration-level presence,
+not proof every private helper, arrow callback, argument meaning,
+implementation behavior or platform path is fully documented. Continue
+semantic reviews of private and externally significant callbacks instead
+of duplicating accurate prose merely to increase the count.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Linux workspace suite | `57316a1cbf7bd2c7bc289402640ddd14bb9ebd3eb35f5a8b521e2e0fed93dbb3` |
+| Browser and app Clippy | `fad204d8102baad316a7ad32acd99e729e68fa1ba2a0e5e3505adacb381a4a57` |
+| Strict Rustdoc | `dd02af7bb6a1548d1d051da316c6f9c470baf023d4ccb545cb1d9ffa6b33bcf7` |
+| Whole-workspace format check | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| Exact static group owner and remaining scan comparison | `a61e54c22ded40790ee5e857e1d14b36bdda6c60fc44be40f9d1b47ddc1cba33` |
+| Complete JavaScript noncomment parse tree comparison | `8da004032547ad61ce533052314c472d20ffbb52e256f34d48ebb4e9765df55f` |
+| JavaScript suite | `90521fbf0331e6214d8281a2b83d99e87716e092491468ed6cbe570de3dc40ca` |
+| Initial source-line fixture extraction failures | `f5872539091b9956978eda9b157e0e5f9d9dc80fcfb979c4d6db00a06add0e51` |
+| Initial identical parsed tree | `12ab4e5a3f444ffaa19896b5aa99161d5e8ddb967152b9c328786874e7949997` |
+| Prior actual read-only native fixture results | `c551a066cb6a39aded28d2e2b1d441340ee139d3cd6e8776eef7aaf4a5a32199` |
+| Current actual read-only native fixture results | `29297a045138564a8ce69af9cac75943362342cc00d1c2c4a7e7786cf22c92e0` |
+| Prior full schema oracle | `9a2b68e8570b223e9cd37bce7018496ca15ead28183a58f6830143354338ad4b` |
+| Current full schema oracle | `9a2b68e8570b223e9cd37bce7018496ca15ead28183a58f6830143354338ad4b` |
+| Matched native workspace feature artifacts | `5f3be2d45109ae811fdcdaece51dcc1c1b228e364d48262966b97b7e5f28cbd9` |
+| Explicit read-only native fixtures | `63494ad9b4ae8288038cae4e31b8fec24810ea8935cd0b42b0dc4bfb2f5df33c` |
+| Explicit schema oracle fixtures | `4ce6dddbfb7cca8516ee3260e40746f5ee1bf9c158947cd35f804ca79387ca3c` |
+| Current visible Rust declarations | `ac008de325608304695afd5abf49915729a01fd38f37895e6c9732d110e3f123` |
+| Current named JS declarations | `daeaf30a3cfe9d637cd13fcd0001d212e2829e9aaec1d43f57a8014a53d956fc` |
+| Retained JSDoc parameter reference | `927e020921031a68da1e1ad13d617f22e53ab4bf6290d29023b11b903323d928` |
+| Retained JSDoc return reference | `1fb65b7f121bc6c6036ba7905515bb61db0407e8dfd2220251409ec2b4aa1a80` |
+| Retained MDN fieldset semantics | `e025bc9770766092cd205fb1e2443853c4e0e91619d921cb00c42c2bb9ba2445` |
+| Retained WHATWG native radio semantics | `d59b64fd2fdd134924baf6d59141c0ba8db6802dd693910eeb63fb7ca8a30f03` |
+| Retained Windows format-only failure log | `7481e3259c76f3e3adb85925dcb25a756201835cb130960b4a6369549f121fdc` |
+| Compiled layout and zoom | `2058636b002a8e182a20850ddd99a03520fcd614728d71c030a14bbf7fef22a4` |
+| Optimized candidate | `abbc18313192e9f7a94d3fe5b94745d04e9fdd0157f2610eafcdca4da2a6c3f4` |
+
+The earlier source `50173f18` passed hosted Windows coverage:
+1,780 tests (470 ignored, 28 result rows), including archived visual
+review and retained inbox receipt startup-refusal tests.
+Its separate CI run had four successful jobs and one build failure at
+the two Windows-only import ordering format differences; that run
+did not reach CI Clippy or workspace tests.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47573284023) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47573284036).
+The local formatting correction `0adfb6dd` passes full workspace
+formatting; a subsequent hosted run is required for its exact source.

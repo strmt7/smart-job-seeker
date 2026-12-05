@@ -193,8 +193,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `5fb21890` covers 991 first-party files, 316,410
-physical lines and 15,183 function and callback ranges. The parser
+The structural map at `2cd791a0` covers 992 first-party files, 317,335
+physical lines and 15,188 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `5f324a1a0a8a19dc1393557cd2006d0223e610618fd0da6c93f4405ae350d3c9` |
-| HTTP method ledger | `b77d138c74966561b534efd1565924fe29e3f781f29bd1c3f3842ddf17e3f70d` |
-| Contextual request trace | `77faf9cc03daabc4b0d406138bf73e9a41eb19731e53efcfb2fb115e03395277` |
+| Structural map | `1c70e6fd8dab2b981534d201ea560ebdd7cb814eb406bcbe2d85fab710e57733` |
+| HTTP method ledger | `4f3c8050a98fc8c488e68b1576f9d3759b7cbbce742ac0a327b1301e6608f343` |
+| Contextual request trace | `7e17aaaf6a9889cb68a69130ad593e7d20de7ad3082d4c40e674696c8d446928` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -3884,3 +3884,9 @@ At `5fb21890`, 491/581 top-level and 107/181 nested named
 web declarations are documented. The Windows registry reader
 uses a fallible launch; hosted Windows qualification remains pending.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#windows-registry-reader-and-workspace-contracts)
+
+At `2cd791a0`, all 581 top-level and 181 nested named web
+declarations have contracts, and all 1,948 visible Rust functions
+are documented. The static group scan now has 457 lines
+(59 branches); the full native schema oracle matches.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#static-group-scan-and-complete-named-web-contracts)
