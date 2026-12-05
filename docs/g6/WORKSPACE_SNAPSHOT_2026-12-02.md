@@ -8703,3 +8703,54 @@ The preceding packet projection and function-contract checkpoint
 all five CI jobs, including zero-warning Clippy and the build/layout job.
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47550271832) ·
 [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47550271860).
+
+## One owner for existing-value snapshots
+
+5 December 2026 · R06, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/7ce9beaf422c7eee33eb2429d09c2ab03fa46ca8)
+
+Selection, text and choice snapshot requests share one session/field/page
+check with an explicit dispatch to their original native readers. The
+existing digest stays bound to the same reviewed field and prefill ID.
+No field is changed by these readbacks. The new native dispatch test covers
+all 13 field kinds, including the file field that cannot use these readers.
+The dispatcher decreased from 1,756 to 1,643 lines and
+242 to 233 branches. All 245 addresses remain registered.
+
+Twenty-one paired actual loopback method/refusal cases matched exactly.
+The previous full existing-value replacement fixture requires a sealed
+lesson save: an attempted Linux run refused unavailable storage before
+reaching the value reader. Its Windows qualification remains intact and
+its ignored-test description now names the prerequisite. A separate
+read-only native fixture was added and first run against the old route
+owner, then against the new one. Both passed the real local form's text,
+select, checkbox, multi-select and radio readbacks and their original
+reader/digest oracles, incompatible/manual/missing field refusal and
+filled-session refusal. It neither fills a field nor submits anything.
+
+Two controlled compiled browser trials per executable at 1,280 and 412
+pixels matched: a cleared review stayed clear after a delayed response,
+a late earlier field did not replace the current field, editing expired
+approval and an explicit new review enabled it again. These controlled
+replies do not qualify native model work; no fill, draft or attachment
+request was sent by the fixture.
+
+All 1,633 Linux workspace tests (333 ignored, including the new explicit
+read-only fixture), 427 JavaScript tests and 358 compiled layout/zoom
+checks passed. Linux Clippy retained the existing platform warnings.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `b7f7ccb5333dbbb462a3320f0006522979f9602bfdee6a02538f56e1cac38ce9` |
+| Previous optimized candidate | `2b0575c07f9edf4c21c2ca0ac3ca9079d58214cd631daa6943e53378065e1a32` |
+| JavaScript suite | `f48b5b8ed28afcd40287bdfde028a4cc1da8834a427492cd3ecf9536943f8cda` |
+| Linux workspace suite | `08e16acb09f2ca67ed468a15f299c9241d85ea519efb5d322d5340ecbb4e7663` |
+| Linux Clippy analysis | `71fa2793ed938986b626ee1a3fb7a990b3b03b2d8be28420074f691db389cca2` |
+| Compiled layout and zoom | `6b6ac01195bda2a6198e93c8c55a448d3a87fdf2f98fc1c36fbf605ef5c5002e` |
+| Actual read-only fictional form before | `a50e460c411f8162a513d50906444eb24e156c14db98e819aea1324e9ca1d37b` |
+| Actual read-only fictional form after | `63efdb1cd1f477b8b02c8005656ca5a8ea628333b9b90a1275fe0da4e647253a` |
+| Initial full fixture unavailable sealed lesson on Linux | `9d10bd04b8319c955765f8c8bcfa65f31b98ed97c340aec3201942d9c698eeb6` |
+| Remaining dispatcher arm inventory at preceding source | `d4eb7c40885b0c844f2e1eceb4fd3fd29d669a1c2427e282745a80679bb00976` |
+| Compiled http before | `4cce650f65d537f87a0c3bc761c6b0cbcfb93e8012294ce6aec8b3dd9cce9026` |
+| Compiled http after | `7492fb6d160cb4a4d7fcf8ed32152d190d1c70d505900409aa78b05725b5d5cc` |
+| Compiled browser before | `db73a6cec34635a4cad10eed29af2ee0adfad6908512615ec3f85164eb9e6b3f` |
+| Compiled browser after | `e3285ca01068af05426093ce46e08ce1bb082f40b436a18cde9755745456c9a6` |

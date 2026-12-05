@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `562e137d` covers 309,134 physical lines across
-972 first-party source, test and configuration files. It maps 15,095
+The December source map for `7ce9beaf` covers 309,410 physical lines across
+974 first-party source, test and configuration files. It maps 15,100
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -76,6 +76,11 @@ including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 This does not qualify the subsequently changed code or the final bundle.
+
+At `7ce9beaf`, three existing-value snapshot routes share the original
+field/session/page guard and compatible reader dispatch. The real
+fictional read-only fixture and digest oracles passed before and after.
+[Snapshot qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-existing-value-snapshots)
 
 At `562e137d`, two live-form answer routes and five exact evidence
 helpers share one owner. Prepared scope/terminal replay, local wizard
@@ -2581,16 +2586,21 @@ child's exit before completing shutdown.
    stale terminal replay and fictional wizard/controller recovery passed.
    [Answer qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-live-form-answers-and-exact-provenance)
 
-   Next, consolidate the three existing-value snapshot routes (R06,
-   R13) into one owner with a shared session/field/page guard and
-   explicit reader dispatch for the original field types. Preserve the
-   original digest and error precedence. Compare actual refusal, every
-   field-kind dispatch and a read-only fictional existing-value fixture.
-   The existing full replacement fixture saves a sealed lesson, and its
-   Linux attempt refused unavailable sealing before reaching the reader.
-   Keep that full fixture for Windows; qualify the separate read-only
-   fixture before and after the move, with no new automatic field action
-   or external form.
+   The three existing-value snapshot routes share one guard and
+   original reader dispatch. The paired real read-only local fixture,
+   method refusals and controlled replacement-review races passed.
+   [Snapshot qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-existing-value-snapshots)
+
+   Next, extract the original reviewed-fill HTTP operation (R06, R13)
+   into its own owner without changing confirmation, action admission,
+   explicit scope, partial outcomes, staged evidence or session restoration.
+   The preceding dispatcher inventory found the fill and attachment arms
+   at 511 and 406 lines respectively (917 combined). They are the largest
+   remaining ownership boundaries. Qualify fill first, then attachment
+   separately with exact native fictional fixtures and actual refusal
+   cases; preserve historical and current artifact evidence, and do not
+   add a new execution path or external employer interaction. Then review
+   visual-focus, recapture and link-ranking ownership in that order.
 
    In parallel with subsequent single-worker local development,
    run the existing hosted Windows CPU installation qualification

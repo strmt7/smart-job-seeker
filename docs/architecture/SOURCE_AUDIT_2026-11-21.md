@@ -193,8 +193,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `562e137d` covers 972 first-party files, 309,134
-physical lines and 15,095 function and callback ranges. The parser
+The structural map at `7ce9beaf` covers 974 first-party files, 309,410
+physical lines and 15,100 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `33f40958ccfe4da568766a05c261fd4f0ad33ac115dd38aa411f9ee052c26e6b` |
-| HTTP method ledger | `03704746e9cbe2ccc5f5304f5d17f6d4bf3493f252da27b3c91e3e7c621a3561` |
-| Contextual request trace | `07d0321126f68ee7e52cdcbf80972b335f2e20eab8987f8e5010aee72ceee6e9` |
+| Structural map | `6de4b7d73813b2f3423fba98379543fee3b1bf489b7844aece36073fa1c7197f` |
+| HTTP method ledger | `5093e63fa8dcc0fc16dec7af7de69f5472c08f6ace44cdf06aa9fdf2a94bd1eb` |
+| Contextual request trace | `476974bfd974b6b0b319353301602a17ffe8ba6eabeec3bbcd1620642070ad21` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -485,6 +485,11 @@ Live form answer scope, current input and exact provenance use one
 owner shared with fill and navigation. The five moved helper bodies
 matched exactly; scope refusal and stale terminal replay were verified.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-live-form-answers-and-exact-provenance)
+
+The three existing-value snapshots share one original session/field/page
+check and retain their compatible native reader and exact digest.
+The actual local read-only form fixture passed without production sealing
+or a field write. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-existing-value-snapshots)
 
 ### Native form geometry, readback and frame contracts
 
