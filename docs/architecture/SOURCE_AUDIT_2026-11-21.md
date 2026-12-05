@@ -193,8 +193,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `e2d9e988` covers 990 first-party files, 314,264
-physical lines and 15,165 function and callback ranges. The parser
+The structural map at `822c33b6` covers 991 first-party files, 315,002
+physical lines and 15,179 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `ff95bfd67368008f3be731c437b56ea19e545373d79b04d7ae32aa406978b1f8` |
-| HTTP method ledger | `94f68800b846304a201b2ecdb953d5263cfe2678ea55d8804b5140183a34282f` |
-| Contextual request trace | `53f9b9f1104e42a06da3d5c2910ae085d34403850aef13b34b5dff82f74b92d0` |
+| Structural map | `5db4398d6b53898e4c470e7043c4f056bbbcaf429cf42f3cf3d88ecd9126a4e6` |
+| HTTP method ledger | `b1d30a37038c6dd79b6e4591b68aee4628d1656c84daca07958e03505d214389` |
+| Contextual request trace | `1976708f7d55e167bbc8b67b01586e47b8fd38ca67445ab19be6f0164d6c75f8` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -538,6 +538,11 @@ separate original deadlines and cache; exact native mapping parity and
 new focused checks passed. Six detached task admissions also use
 fallible reservation and startup handling.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#visible-function-contracts-validation-and-worker-launch)
+
+The ordered native radio projection and 17 worker-start paths now
+have focused owner boundaries. The exact native oracle and five
+actual fictional worker journeys passed.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#native-radio-projection-recoverable-workers-and-web-contracts)
 
 ### Native form geometry, readback and frame contracts
 
@@ -3858,3 +3863,13 @@ under the structural inventory; no missing item remains. This is
 presence only, not full semantic review or private/trait coverage.
 The last 55 comment-only files retained exact non-comment lines.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#visible-function-contracts-validation-and-worker-launch)
+
+### Named JavaScript function contracts
+
+At `822c33b6`, the production web inventory counts 581 named top-level
+declarations (309 documented) and 181 nested declarations (75
+documented). Seven modules gained 44 contracts with identical
+non-comment parse tokens. This excludes arrow callbacks and measures
+presence, not semantic completeness. All 1,945 visible Rust
+functions remain documented under the separate measure.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#native-radio-projection-recoverable-workers-and-web-contracts)

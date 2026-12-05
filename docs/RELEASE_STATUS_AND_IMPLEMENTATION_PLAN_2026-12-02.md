@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `e2d9e988` covers 314,264 physical lines across
-990 first-party source, test and configuration files. It maps 15,165
+The December source map for `822c33b6` covers 315,002 physical lines across
+991 first-party source, test and configuration files. It maps 15,179
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -76,6 +76,13 @@ including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 This does not qualify the subsequently changed code or the final bundle.
+
+At `822c33b6`, ordered radio projection is a narrow owner; 17 more
+worker paths share fallible/recoverable launch or existing fallback
+behavior. Five actual fictional choice/navigation journeys and the
+full native schema oracle matched. Seven web modules add 44 explicit
+JSDoc contracts with exact non-comment tokens.
+[Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#native-radio-projection-recoverable-workers-and-web-contracts)
 
 At `e2d9e988`, all 1,943 visible Rust functions have documented
 contracts under the presence inventory. Validation-message and
@@ -2724,14 +2731,16 @@ child's exit before completing shutdown.
    context and six detached-task owners now have focused regressions.
    [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#visible-function-contracts-validation-and-worker-launch)
 
-   Next CPU steps: convert remaining detached admissions in cohesive
-   owner groups. Keep retained receipts on launch failure and distinguish
-   task reservations from persistent review/approval side effects.
-   Test injected launch refusal and normal admission/collection, then
-   integrate with the existing workspace and compiled browser gates.
-   Later isolate remaining radio projection or UI preview phases only
-   when the resulting owner reduces coupling and preserves exact
-   schema, review walls, visible semantics and resource budgets.
+   Radio aggregation and the next detached-task owner group passed
+   matched native and actual fictional workflow tests. Continue the
+   remaining fallible worker starts under their existing ownership
+   rules; failed admission must preserve retained receipts and never
+   restore consumed authorization or retry external operations.
+   [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#native-radio-projection-recoverable-workers-and-web-contracts)
+   Continue JSDoc contracts with the saved-page copy and application
+   view owners, preserving non-comment parsed tokens. Refactor UI
+   preview phases only where there is a distinct lifecycle or test
+   benefit; use the existing compiled UI and native qualification.
 
    In parallel with subsequent single-worker local development,
    run the existing hosted Windows CPU installation qualification

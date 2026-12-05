@@ -9579,3 +9579,83 @@ tests, 470 ignored across 45 result rows, with zero-warning Clippy.
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47569000486) ·
 [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47569000435).
 This records the earlier exact source, not subsequent worker changes.
+
+## Native radio projection, recoverable workers and web contracts
+
+5 December 2026 · R06, R09, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/822c33b665bbd00ecc36117b6b0b4ad840162cda)
+
+Radio-group aggregation now owns the 160-line original projection
+phase. It borrows the same captured native owner, container and
+reference maps, receives the existing field identity by move and
+returns it for ungrouped controls. The shared native question budget,
+first selector, option order, required and sensitive states, section
+identity conflicts and multi-container review walls are retained.
+Adjusted source and final projection compare exactly under the
+recorded substitutions. Three pure regressions check contained,
+uncontained and cross-container native groups. The original
+inspection method now has 372 lines and 30
+branches (before: 503 and 45).
+
+Thirteen more admissions share fallible task-slot reservation:
+choice/control/link advice and visual review, duplicate search and
+comparison, template plan/suggestion/edit, PDF transcription, search
+planning, document review and drafting. Prior completed results remain
+recoverable if launch fails; publication and completion remain with
+the original owners. Application check uses fallible creation before
+recording its slot, and the background duplicate index falls back to
+existing idle indexing if its worker cannot start. Navigation and
+reviewed choice share recoverable owned-input launch, returning the
+same session if no thread started. This does not restore a consumed
+review grant or authorize an automatic retry; normal caller cleanup
+and explicit new review remain required.
+All 17 normal worker bodies match except formatting and the original
+owned-input transfer. Four new regressions cover preserved PDF preview
+and extraction receipts on injected launch refusal and exact owned-input
+recovery/transfer; the injection is test-only and thread-local.
+The retained [Rust thread Builder documentation](https://doc.rust-lang.org/std/thread/struct.Builder.html)
+supports this fallible boundary.
+
+The seven small web modules have 44 new JSDoc contracts with identical
+non-comment parsed tokens. The named-function presence inventory
+counts 309 of 581 top-level declarations
+and 75 of 181 nested declarations
+documented. This excludes arrow-function callbacks and is not proof
+of semantic completeness. All 1,945 visible Rust items remain
+documented under their separate inventory.
+
+All 18 local read-only native cases passed before and after; all 17
+full native oracle cases match (67 fields and nine walls).
+The same five actual fictional choice/navigation fixture tests passed
+before and after, including reviewed one-use opening and recovery,
+multiple ARIA references, changed attachment refusal and an unsent
+local wizard transition. All 1,653 workspace tests (334 ignored),
+427 JavaScript tests and 358 compiled layout/zoom checks passed.
+Strict Rustdoc and Clippy passed; the initial unused Rust import was
+removed and its diagnostic retained. App warnings remain the existing
+platform-dependent Linux ones. No native model or live external
+employer/provider operation occurred.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Linux workspace suite | `662fc0b28e0111e5c92a2b02789bcfc25fad6c02781a4bcc1c1b0c6559cf3828` |
+| Strict browser and app Rustdoc | `c9c4bda4bff6c9b4e23eecfd13b95e4f23bf3c2bd62ea6f1950f3ab570578152` |
+| Browser and app Clippy | `047a6e9d0aa3781ee2ac4e0b88900ffdb3b54f3d9f54666b4b80bbe5f150fc9c` |
+| Initial unused import warning retained | `eca6852a19d51a1bd663ac7b8b1cfd4a2736b6063a5efa1da55af9f30c15a85c` |
+| Radio/17 worker bodies and seven JS exact token inventories | `7dffe5d4ecc2c21580beecf89cd7715ae88788282df7160bfd2780afa7048465` |
+| Prior native read-only cases | `1bdb7a40d82c347569cf090f6d48dbec071e697ec9e70d423e969340ae018a09` |
+| Candidate native read-only cases | `c551a066cb6a39aded28d2e2b1d441340ee139d3cd6e8776eef7aaf4a5a32199` |
+| Prior exact native schema oracle | `9a2b68e8570b223e9cd37bce7018496ca15ead28183a58f6830143354338ad4b` |
+| Candidate exact native schema oracle | `9a2b68e8570b223e9cd37bce7018496ca15ead28183a58f6830143354338ad4b` |
+| Matched workspace feature artifacts | `5f3be2d45109ae811fdcdaece51dcc1c1b228e364d48262966b97b7e5f28cbd9` |
+| Exact oracle fixture list | `4ce6dddbfb7cca8516ee3260e40746f5ee1bf9c158947cd35f804ca79387ca3c` |
+| Exact native fixture list | `63494ad9b4ae8288038cae4e31b8fec24810ea8935cd0b42b0dc4bfb2f5df33c` |
+| Prior actual fictional choice/navigation tests | `fce154ff63ef04e31177a506ed1bc53712c52ebb3a7b24ed5703f0ffba1278ee` |
+| Candidate actual fictional choice/navigation tests | `dea23c691fdbe2cfdc73ba41553176b7266914f7fc45240f8ed5ca45234efa48` |
+| JavaScript suite | `7880dc1529ed965875988cf821650a7446ba15a9b35390f19f3ad2996df5d8d1` |
+| Retained Rust thread builder reference | `472ba33b976a19df2be1862747d811a1e03254f18c116dd6a619dddb948f464e` |
+| Prior named JS contract inventory | `f18da67cfd0bdbcbf81cdca8d157fb017c096b7a17b3e81777e7309ea27063f3` |
+| Current named JS contract inventory | `e6840767927d41ea6b50a57076d96b814e3522e4532c4ad34888c1b2b80d8377` |
+| Explicit fictional worker fixture list | `d544b168acbc1c423e08155f9682947c0619aa7b5d72426209a29643ef3c94fe` |
+| Compiled layout and zoom | `3dae7ecf82085061e05e5e3e36814a161c03ba112f5a05f7c9e5a13210a642bb` |
+| Optimized candidate | `f8c90afb20dad890ee151b18677cc34fbbcc8af38732ce8ef6738c16e8e24b6a` |
+| Visible Rust function inventory | `ecce6f26c1852b56f06b5888db184d2fa40ee55b4f0a63106ff0958189750674` |
