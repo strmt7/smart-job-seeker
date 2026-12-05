@@ -40,7 +40,7 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `76068e4e` covers 310,356 physical lines across
+The December source map for `da1dd64f` covers 310,767 physical lines across
 984 first-party source, test and configuration files. It maps 15,139
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
@@ -76,6 +76,12 @@ including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 This does not qualify the subsequently changed code or the final bundle.
+
+At `da1dd64f`, 131 more visible functions have reviewed contracts across
+nine smaller crates and workspace/store evidence and review paths. The
+42 changed source files preserve exact non-comment lines; strict Rustdoc,
+Clippy and the full CPU suite passed.
+[Contract qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#small-libraries-and-persisted-evidence-function-contracts)
 
 At `76068e4e`, the remaining 28 direct operations have four explicit
 HTTP owners. 83 paired local HTTP cases and two actual local native
@@ -2662,6 +2668,12 @@ child's exit before completing shutdown.
    contracts. The dispatcher is 222 lines. All 83 paired safe
    HTTP cases and two actual local read-only native inventory fixtures
    matched. [Remaining direct route qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#remaining-direct-http-route-owners)
+
+   The smaller libraries and persisted evidence/review contracts now
+   include 131 newly documented visible functions, bringing coverage to
+   1,172 of 1,931. Continue the browser recorded-form,
+   workspace/store root, and app evidence/task contracts, starting with
+   the highest-impact owner boundaries. [Contract qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#small-libraries-and-persisted-evidence-function-contracts)
 
    Next, separate the rendered-control and navigation reference
    verification from final field mapping in native inspection. Preserve

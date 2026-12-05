@@ -193,7 +193,7 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `76068e4e` covers 984 first-party files, 310,356
+The structural map at `da1dd64f` covers 984 first-party files, 310,767
 physical lines and 15,139 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `0546585e6d75cdbe61483d9cbd67f32a0c02ff3d0690832ad139d3666c24496f` |
-| HTTP method ledger | `7fe27fc204ad3dc74d4653537a3e28d2c13ac1b4e64b4b0a8721ab344670d67e` |
-| Contextual request trace | `66663f0ef7d11839a075b6e726dde4ecc4c824cdd7985f1f83ae799bbc689142` |
+| Structural map | `b785cac3a41ab709b6ddb56ce8e14b2abdc4e5a7c96c3de465f55f74c27be31f` |
+| HTTP method ledger | `ac79b2d180f715bd172b4cb430552063adc032a071a1d86d3a3ba5369c5476c0` |
+| Contextual request trace | `e94377a0677297782b3de9cdfba0c73b01e649e7c2fdcd9faafbb8209db742c0` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -3805,3 +3805,12 @@ documentation under the structural inventory measure. 1,035
 of 1,925 visible items overall are documented; 890
 remain. The eleven files have exact non-comment source equivalence.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#domain-materials-and-inference-function-contracts)
+
+### Smaller library and persisted evidence contract progress
+
+At `da1dd64f`, nine smaller libraries have documented visible functions
+under the structural measure. The additional workspace/store review
+contracts distinguish persisted observations and receipts from live
+verification. 1,172 of 1,931 visible items overall
+are documented; 759 remain. All 42 changed
+files preserve exact non-comment source. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#small-libraries-and-persisted-evidence-function-contracts)

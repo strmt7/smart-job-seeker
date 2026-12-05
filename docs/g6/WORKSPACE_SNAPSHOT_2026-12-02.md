@@ -9187,3 +9187,55 @@ separate runs on that exact checkpoint, not qualification of the
 subsequent route/native source.
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47559466283) ·
 [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47559466359).
+
+## Small libraries and persisted evidence function contracts
+
+5 December 2026 · R06, R09, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/da1dd64fd6b7bdecac94ef63889b23ecf733ddfb)
+
+This documentation-only pass makes 140 edits in 42 Rust source files,
+adding reviewed descriptions to 131 previously undocumented visible
+function items. All exact non-comment lines match. The nine completed
+scopes are search, connectors, research, applications, policy, sealed
+storage, network, smart_job_core and lifecycle. The earlier core and
+lifecycle crates describe their actual behavior without adding a second
+active ranking or workflow authority. Search descriptions distinguish
+literal criteria from semantic inference; public evidence describes
+what is parsed rather than what is verified; the research gate's
+declared-candidate-data refusal is explicit.
+
+The workspace/store contracts cover source-run admission, persisted
+operation keys and generation bindings, cleanup receipts, listing URL
+and timestamp restrictions, Greenhouse posting and request provenance,
+bounded discovery checkpoint storage, ranking, reviewed email history,
+selection and journal projections, and experience revisions. A stored
+receipt describes state; it does not establish external delivery,
+worker termination or live listing availability. Descriptions include
+input identity, return and mutation meaning, and relevant refusal or
+failure cases rather than generic boilerplate. The current [Rust API
+Guidelines](https://rust-lang.github.io/api-guidelines/documentation.html)
+remain the reference.
+
+The structural inventory now counts 1,172 documented of
+1,931 visible Rust function items, versus 1,041;
+759 remain, mainly in browser, workspace,
+persistence and web app. Documented Result items increased from
+775 to 846, and
+explicit Errors headings from 352 to
+428. This measures documentation presence,
+not semantic completeness or private-helper coverage.
+
+Strict Rustdoc with broken intra-doc links denied generated all eleven
+affected crates; Clippy including test targets was clean. The full
+Linux CPU suite passed 1,636 tests (334 ignored). No UI, native model,
+live provider or Windows-only runtime qualification is inferred from
+this comment-only pass.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Exact non-comment source equivalence | `437b32812a0cb79ff995a2e22b15da0845f222bb428b9ae8a1bad923cdb564f5` |
+| Visible function inventory before | `c1ec4e200c7432af8288c4fd5d72d821eb0f589f4f05f7375b5eacb831585979` |
+| Visible function inventory after | `468132a04ff599be70667ca548e711506fe6464001d5bad7c71577d7b4e1eb8f` |
+| Linux workspace suite | `821163df2358a362d40ac6d2f77b3cf08860a1d46392fed31166f4f9d0d2a7f7` |
+| Strict Rustdoc | `bb26f0c5fd6b4c632bdf5a2f683c64188c676cc334bd0491c67673b96999637b` |
+| Clippy for all affected crates/tests | `60fd028a7fb733ccc454b608a0ae2cb42c80ee1382c2e11ab9c7f30ac44b338f` |
+| Rust API guidelines reference | `e252f90b3e48a0fc001c71ca9fb080b1a7df3c4813c3724234d17c71a7d4d322` |
