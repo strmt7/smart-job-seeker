@@ -2926,6 +2926,7 @@ impl CdpDriver {
         }
         let group = self
             .custom_radio_group_at(node, &path)?
+            .into_custom()
             .filter(|group| !group.incomplete)
             .ok_or_else(review)?;
         let mut matching = group.options.iter().filter(|option| option.label == label);

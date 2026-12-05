@@ -450,6 +450,22 @@ pub struct CustomRadioGroups {
     pub incomplete: bool,
 }
 
+enum RadioGroupObservation {
+    Custom(CustomRadioGroup),
+    NativeOnly,
+    Unavailable,
+}
+
+impl RadioGroupObservation {
+    /// Returns the custom group when it was observed.
+    fn into_custom(self) -> Option<CustomRadioGroup> {
+        match self {
+            Self::Custom(group) => Some(group),
+            Self::NativeOnly | Self::Unavailable => None,
+        }
+    }
+}
+
 // All referenced IDs must resolve uniquely and exactly one must identify a
 // listbox. The same fixed resolver is used for observation and actions.
 const CHOICE_LIST_RESOLVER: &str = r#"const singleChoiceListId = owner => {
@@ -1058,23 +1074,27 @@ impl CdpDriver {
                 continue;
             }
             match self.custom_radio_group_at(node, &selector)? {
-                Some(group) => groups.push(group),
-                None => incomplete = true,
+                RadioGroupObservation::Custom(group) => groups.push(group),
+                RadioGroupObservation::NativeOnly => {}
+                RadioGroupObservation::Unavailable => incomplete = true,
             }
         }
         Ok(CustomRadioGroups { groups, incomplete })
     }
 
+    /// Inspect the radio group at `node` and retain its exact `selector` for custom options.
+    /// Native-only groups belong to ordinary form inspection. Unresolved groups
+    /// leave the custom catalog incomplete.
     fn custom_radio_group_at(
         &mut self,
         node: u64,
         selector: &str,
-    ) -> Result<Option<CustomRadioGroup>, DriverError> {
+    ) -> Result<RadioGroupObservation, DriverError> {
         let Ok(resolved) = self.cdp.call("DOM.resolveNode", json!({"nodeId":node})) else {
-            return Ok(None);
+            return Ok(RadioGroupObservation::Unavailable);
         };
         let Some(object) = resolved.pointer("/object/objectId").and_then(Value::as_str) else {
-            return Ok(None);
+            return Ok(RadioGroupObservation::Unavailable);
         };
         let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function() {
             if (!this.isConnected || (this.getAttribute('role') || '').toLowerCase() !== 'radiogroup') return null;
@@ -1092,13 +1112,24 @@ impl CdpDriver {
                 if (groupRefs.length && refs.length>groupRefs.length && groupRefs.every((id,index)=>refs[index]===id)) { const prefix=name(this); if(prefix && full.startsWith(prefix+' ')) return full.slice(prefix.length).trim(); }
                 return full;
             };
-            const all=this.querySelectorAll('[role="radio"]'); if (!all.length) return null;
-            let incomplete=all.length>30; const options=[];
+            const belongs = item => item.closest('[role="radiogroup" i]') === this;
+            const isNativeRadio = item => item.matches('input[type="radio" i]');
+            const visible = item => item.getClientRects().length > 0
+                && getComputedStyle(item).visibility === 'visible'
+                && !item.closest('[hidden], [aria-hidden="true" i]');
+            const native = Array.prototype.some.call(this.querySelectorAll('input[type="radio" i]'),
+                item => belongs(item) && visible(item));
+            const all = this.querySelectorAll('[role="radio" i]');
+            const ownsOtherNodes = Boolean((this.getAttribute('aria-owns') || '').trim());
+            if (native && !ownsOtherNodes && Array.prototype.every.call(all, item => belongs(item) && isNativeRadio(item))) {
+                return {nativeOnly: true};
+            }
+            if (!all.length) return null;
+            let incomplete=native || all.length>30; const options=[];
             for (const item of Array.from(all).slice(0,30)) {
-                if (item.closest('[role="radiogroup"]') !== this || item.tagName === 'INPUT') { incomplete=true; continue; }
+                if (!belongs(item) || item.tagName === 'INPUT') { incomplete=true; continue; }
                 const label=optionName(item), state=(item.getAttribute('aria-checked') || '').toLowerCase();
-                const visible=item.getClientRects().length>0 && getComputedStyle(item).visibility==='visible' && !item.closest('[hidden], [aria-hidden="true" i]');
-                if (!visible || !label || label.length>200) { incomplete=true; continue; }
+                if (!visible(item) || !label || label.length>200) { incomplete=true; continue; }
                 if (state!=='true' && state!=='false') incomplete=true;
                 options.push({label,checked:state==='true'?true:state==='false'?false:null,disabled:!!item.closest('[aria-disabled="true" i]')});
             }
@@ -1112,18 +1143,21 @@ impl CdpDriver {
         let result = result.map_err(derr)?;
         released.map_err(derr)?;
         if result.get("exceptionDetails").is_some() {
-            return Ok(None);
+            return Ok(RadioGroupObservation::Unavailable);
         }
         let Some(value) = result
             .pointer("/result/value")
             .filter(|value| value.is_object())
         else {
-            return Ok(None);
+            return Ok(RadioGroupObservation::Unavailable);
         };
+        if value["nativeOnly"] == true {
+            return Ok(RadioGroupObservation::NativeOnly);
+        }
         let mut value = value.clone();
         value["selector"] = json!(selector);
         serde_json::from_value(value)
-            .map(Some)
+            .map(RadioGroupObservation::Custom)
             .map_err(|_| DriverError("The radio group state could not be inspected".into()))
     }
 
@@ -5063,6 +5097,7 @@ impl CdpDriver {
                         && !dialog_obscured
                     {
                         self.custom_radio_group_at(control.node_id, &path)?
+                            .into_custom()
                     } else {
                         None
                     };

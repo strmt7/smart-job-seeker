@@ -6573,6 +6573,7 @@ fn custom_radio_inventory_reports_page_state_without_changing_it() {
         .open(&file_url("form_custom_radio_required.html"))
         .unwrap();
     let inventory = driver.page_custom_radio_groups().unwrap();
+    assert!(!inventory.incomplete);
     assert_eq!(inventory.groups.len(), 1);
     let group = &inventory.groups[0];
     assert_eq!(group.label, "Work arrangement");
@@ -6657,6 +6658,16 @@ fn custom_radio_inventory_marks_ambiguous_states_incomplete() {
     assert!(group.incomplete);
     assert_eq!(group.options.len(), 3);
     assert_eq!(group.options[2].checked, None);
+    let mixed = inventory
+        .groups
+        .iter()
+        .find(|group| group.label == "Mixed radio types")
+        .unwrap();
+    assert!(mixed.incomplete);
+    assert_eq!(mixed.options[0].label, "Custom option");
+    assert!(driver
+        .select_custom_radio_option(&mixed.selector, "Custom option")
+        .is_err());
     assert!(driver
         .select_custom_radio_option(&group.selector, "Same")
         .is_err());

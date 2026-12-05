@@ -1,3 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Fictional radio states</title></head><body>
-<form><div role="radiogroup"><div role="radio" aria-checked="true">Same</div><div role="radio" aria-checked="true">Same</div><div role="radio">Unknown</div><div role="radio" style="display:none">Hidden</div></div></form>
+<form><div role="radiogroup"><div role="radio" aria-checked="true">Same</div><div role="radio" aria-checked="true">Same</div><div role="radio">Unknown</div><div role="radio" style="display:none">Hidden</div></div>
+<div role="radiogroup" aria-label="Mixed radio types">
+  <label><input type="radio" name="mixed">Native option</label>
+  <div role="radio" aria-checked="false">Custom option</div>
+</div></form>
 </body></html>
