@@ -8025,6 +8025,13 @@ inside the same reviewed-edit snapshot. A manual-only queue must
 still capture a selected job when it needs an archived record, and
 the publication and archive recovery rechecks must remain independent.
 
+The template snapshot/plan maintenance checkpoint passed hosted
+Windows coverage (1,749 tests, 468 ignored), four completed CI jobs
+and zero-warning Clippy. The release build/layout job was still
+running at the time of recording.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47538749680)
+· [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47538749700).
+
 | Evidence | SHA-256 |
 | --- | --- |
 | Optimized candidate | `fb2a29196a7c213220ee0e35128e5c4bd6364b610ed94d22337f612b0388a582` |
