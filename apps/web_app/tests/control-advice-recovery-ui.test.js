@@ -46,7 +46,7 @@ function fixture(replies) {
 const pendingCall = ['control-rank-pending', {}];
 const visionCall = ['control-vision-pending', {}];
 const startCall = ['control-rank-start', {session_id: session}];
-const statusCall = ['control-rank-status', {task_id: receipt.task}];
+const statusCall = ['control-rank-status', {task_id: receipt.task, session_id: receipt.session}];
 
 test('recovers an accepted start from its existing owner after the reply is lost', async () => {
   for (const ack of [{}, Error('Interrupted transport')]) {
@@ -73,6 +73,18 @@ test('incomplete or foreign status keeps the original task and never nominates a
     assert.deepEqual(f.calls, [statusCall, statusCall]);
     assert.equal(f.saved.has(key), false);
   }
+});
+
+test('a mismatched saved ranking is retired and the next retry collects the current owner', async () => {
+  const mismatch = Object.assign(Error('The control advice task does not match this review'), {httpStatus: 400});
+  const f = fixture([mismatch, active, complete]);
+  const foreign = {task: 'foreign-ranking', session};
+  f.saved.set(key, JSON.stringify(foreign));
+  await assert.rejects(f.collect(), /does not match/);
+  assert.equal(f.saved.has(key), false);
+  assert.equal((await f.collect()).advice, complete);
+  assert.deepEqual(f.calls, [['control-rank-status', {task_id: foreign.task, session_id: session}], pendingCall, statusCall]);
+  assert.equal(f.saved.has(key), false);
 });
 
 test('an unconfirmed pending lookup never admits a new ranking', async () => {

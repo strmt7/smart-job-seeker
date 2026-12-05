@@ -15,7 +15,19 @@ struct Task {
     lifetime: Lifetime,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
-static COMPLETED: Mutex<Option<(String, Value, std::time::Instant)>> = Mutex::new(None);
+struct Completed {
+    id: String,
+    session: String,
+    result: Value,
+    at: std::time::Instant,
+}
+
+impl Completed {
+    fn is_current(&self, id: &str) -> bool {
+        self.id == id && self.at.elapsed() <= std::time::Duration::from_secs(600)
+    }
+}
+static COMPLETED: Mutex<Option<Completed>> = Mutex::new(None);
 
 pub fn pending() -> Result<Value, String> {
     let mut task = TASK.lock().map_err(|_| "Control advice unavailable")?;
@@ -303,7 +315,29 @@ pub fn start(
     Ok(())
 }
 
+/// Reads the active or retained ranking identified by `id`.
+/// # Errors
+/// Reports missing, expired or unavailable advice.
 pub fn poll(id: &str) -> Result<Value, String> {
+    poll_with_scope(id, None)
+}
+
+/// Reads the ranking identified by `id` for its original review `session`.
+/// The returned status belongs to that review, even when the live review has ended.
+/// # Errors
+/// Reports unavailable advice or a task owned by a different review.
+pub(crate) fn poll_for_session(id: &str, session: &str) -> Result<Value, String> {
+    poll_with_scope(id, Some(session))
+}
+
+fn check_session(expected: Option<&str>, actual: &str) -> Result<(), String> {
+    if expected.is_some_and(|expected| expected != actual) {
+        return Err("The control advice task does not match this review".into());
+    }
+    Ok(())
+}
+
+fn poll_with_scope(id: &str, session: Option<&str>) -> Result<Value, String> {
     let mut task = TASK.lock().map_err(|_| "Control advice unavailable")?;
     if task
         .as_ref()
@@ -313,16 +347,15 @@ pub fn poll(id: &str) -> Result<Value, String> {
         *task = None;
     }
     let Some(task) = task.as_ref().filter(|task| task.id == id) else {
-        return COMPLETED
-            .lock()
-            .map_err(|_| "Control advice unavailable")?
+        let completed = COMPLETED.lock().map_err(|_| "Control advice unavailable")?;
+        let completed = completed
             .as_ref()
-            .filter(|(task_id, _, at)| {
-                task_id == id && at.elapsed() <= std::time::Duration::from_secs(600)
-            })
-            .map(|(_, value, _)| value.clone())
-            .ok_or_else(|| "Control advice not found".into());
+            .filter(|entry| entry.is_current(id))
+            .ok_or("Control advice not found")?;
+        check_session(session, &completed.session)?;
+        return Ok(completed.result.clone());
     };
+    check_session(session, &task.session)?;
     Ok(match &task.result {
         None => json!({"status":"running","session_id":task.session}),
         Some(_) if task.lifetime.ended() => {
@@ -334,24 +367,27 @@ pub fn poll(id: &str) -> Result<Value, String> {
         Some(Err(error)) => json!({"status":"failed","session_id":task.session,"error":error}),
     })
 }
+/// Retains the qualified terminal result for `id` and releases its active slot.
+/// Later collections update the result and retention time, not its original owner.
+/// # Errors
+/// Reports a missing terminal task or unavailable advice state.
 pub fn complete(id: &str, result: Value) -> Result<(), String> {
     let mut task = TASK.lock().map_err(|_| "Control advice unavailable")?;
     let mut completed = COMPLETED.lock().map_err(|_| "Control advice unavailable")?;
-    if task
-        .as_ref()
-        .is_some_and(|task| task.id == id && task.result.is_some())
-    {
-        *completed = Some((id.into(), result, std::time::Instant::now()));
-        *task = None;
-        Ok(())
-    } else if completed.as_ref().is_some_and(|(task_id, _, at)| {
-        task_id == id && at.elapsed() <= std::time::Duration::from_secs(600)
-    }) {
-        *completed = Some((id.into(), result, std::time::Instant::now()));
-        Ok(())
+    if let Some(task) = task.take_if(|active| active.id == id && active.result.is_some()) {
+        *completed = Some(Completed {
+            id: task.id,
+            session: task.session,
+            result,
+            at: std::time::Instant::now(),
+        });
+    } else if let Some(entry) = completed.as_mut().filter(|entry| entry.is_current(id)) {
+        entry.result = result;
+        entry.at = std::time::Instant::now();
     } else {
-        Err("Control advice not found".into())
+        return Err("Control advice not found".into());
     }
+    Ok(())
 }
 pub fn collect_orphaned(active_session: Option<&str>) -> Result<(), String> {
     let mut task = TASK.lock().map_err(|_| "Control advice unavailable")?;
@@ -362,11 +398,12 @@ pub fn collect_orphaned(active_session: Option<&str>) -> Result<(), String> {
         if orphan.result.is_none() {
             return Ok(());
         }
-        *COMPLETED.lock().map_err(|_| "Control advice unavailable")? = Some((
-            orphan.id.clone(),
-            json!({"status":"failed","session_id":orphan.session,"error":ENDED}),
-            std::time::Instant::now(),
-        ));
+        *COMPLETED.lock().map_err(|_| "Control advice unavailable")? = Some(Completed {
+            id: orphan.id.clone(),
+            session: orphan.session.clone(),
+            result: json!({"status":"failed","session_id":orphan.session,"error":ENDED}),
+            at: std::time::Instant::now(),
+        });
         *task = None;
     }
     Ok(())
@@ -905,6 +942,16 @@ mod tests {
             completed: Some(std::time::Instant::now()),
             lifetime: Lifetime::default(),
         });
+        let prepared = TASK.lock().unwrap().as_mut().unwrap().result.take();
+        assert_eq!(
+            poll_for_session("fixture-stale", "fixture-session").unwrap(),
+            json!({"status":"running","session_id":"fixture-session"})
+        );
+        assert_eq!(
+            poll_for_session("fixture-stale", "different-review").unwrap_err(),
+            "The control advice task does not match this review"
+        );
+        TASK.lock().unwrap().as_mut().unwrap().result = prepared;
         let partial = poll("fixture-stale").unwrap();
         assert_eq!(partial["indices"], json!([0]));
         assert_eq!(partial["navigation_incomplete"], true);
@@ -994,16 +1041,37 @@ mod tests {
         assert!(error.contains("page changed"));
         drop(stale_server);
         drop(stale_client);
-        let body = json!({"task_id":"fixture-stale"}).to_string();
-        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        write!(client,"POST /api/form/control-rank-status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
-        let (mut server, _) = listener.accept().unwrap();
-        crate::serve(&mut server, &mut ws, &mut session, "fixture-token", port).unwrap();
-        drop(server);
-        let mut response = String::new();
-        client.read_to_string(&mut response).unwrap();
-        let value: Value =
-            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let mut status =
+            |review: Option<&str>| -> Result<Value, crate::request_error::RequestError> {
+                let mut body = json!({"task_id":"fixture-stale"});
+                if let Some(review) = review {
+                    body["session_id"] = json!(review);
+                }
+                let body = body.to_string();
+                let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+                write!(client,"POST /api/form/control-rank-status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+                let (mut server, _) = listener.accept().unwrap();
+                crate::serve(&mut server, &mut ws, &mut session, "fixture-token", port)?;
+                drop(server);
+                let mut response = String::new();
+                client.read_to_string(&mut response).unwrap();
+                Ok(serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap())
+            };
+        let mismatch = "The control advice task does not match this review";
+        assert_eq!(
+            status(Some("different-review")).unwrap_err().to_string(),
+            mismatch
+        );
+        assert_eq!(pending().unwrap()["task_id"], "fixture-stale");
+        assert_eq!(poll("fixture-stale").unwrap()["status"], "complete");
+        let value = status(Some("fixture-session")).unwrap();
+        assert_eq!(pending().unwrap()["active"], false);
+        assert_eq!(
+            status(Some("different-review")).unwrap_err().to_string(),
+            mismatch
+        );
+        assert_eq!(status(Some("fixture-session")).unwrap(), value);
+        assert_eq!(status(None).unwrap(), value);
         assert_eq!(value["status"], "failed");
         assert!(value["indices"].is_null());
         assert!(!ws.manual_review_reasons(&job_id).unwrap().is_empty());

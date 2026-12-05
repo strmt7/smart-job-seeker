@@ -10370,9 +10370,10 @@ async function collectControlAdvice(session, stillVisible, onEnded) {
       if (!stillVisible()) return null;
       let advice;
       try {
-        advice = await api('/api/form/control-rank-status', {task_id: receipt.task});
+        advice = await api('/api/form/control-rank-status', {task_id: receipt.task, session_id: receipt.session});
       } catch (error) {
-        if (error.httpStatus === 400 && error.message === 'Control advice not found') clearControlAdvice(receipt);
+        if (error.httpStatus === 400 && (error.message === 'Control advice not found'
+          || error.message === 'The control advice task does not match this review')) clearControlAdvice(receipt);
         throw error;
       }
       if (!stillVisible()) return null;
