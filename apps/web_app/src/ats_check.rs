@@ -346,7 +346,7 @@ fn report(name: &str, bytes: &[u8], listing: &str, facts: &[String]) -> Result<V
 /// and facts. Success denotes worker admission.
 ///
 /// # Errors
-/// Reports unavailable task state or a retained check.
+/// Reports unavailable task state or a retained check or thread startup failure.
 pub fn start(
     id: String,
     document: String,
@@ -366,24 +366,28 @@ pub fn start(
     if task.is_some() {
         return Err("A CV check is running or awaiting its result".into());
     }
-    *task = Some(Task {
-        id: id.clone(),
-        document,
-        job,
-        result: None,
-        completed: None,
-    });
-    drop(task);
-    std::thread::spawn(move || {
-        let result = std::panic::catch_unwind(|| report(&name, &bytes, &listing, &facts))
-            .unwrap_or_else(|_| Err("CV check stopped unexpectedly".into()));
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(task) = task.as_mut().filter(|t| t.id == id) {
-                task.result = Some(result);
-                task.completed = Some(std::time::Instant::now());
+    crate::task_slot::spawn(
+        &mut task,
+        Task {
+            id: id.clone(),
+            document,
+            job,
+            result: None,
+            completed: None,
+        },
+        "cv-check",
+        move || {
+            let result = std::panic::catch_unwind(|| report(&name, &bytes, &listing, &facts))
+                .unwrap_or_else(|_| Err("CV check stopped unexpectedly".into()));
+            if let Ok(mut task) = TASK.lock() {
+                if let Some(task) = task.as_mut().filter(|t| t.id == id) {
+                    task.result = Some(result);
+                    task.completed = Some(std::time::Instant::now());
+                }
             }
-        }
-    });
+        },
+    )
+    .map_err(|_| "CV check could not start")?;
     Ok(())
 }
 /// Returns the retained CV-check task, document and job identifiers, expiring old completed tasks.

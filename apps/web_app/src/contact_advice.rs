@@ -201,7 +201,7 @@ pub fn pending() -> Result<Value, String> {
 /// contacts. Success means worker admission, not a finished classification.
 ///
 /// # Errors
-/// Reports unavailable state, retained work or inference lease failure.
+/// Reports unavailable state, retained work or inference lease failure, or thread startup failure.
 pub fn start(
     id: String,
     job: String,
@@ -221,30 +221,34 @@ pub fn start(
     if task.is_some() {
         return Err("Contact advice is running or awaiting its result".into());
     }
-    *task = Some(Task {
-        id: id.clone(),
-        job,
-        digest,
-        result: None,
-        completed: None,
-    });
-    drop(task);
-    std::thread::spawn(move || {
-        let result = std::panic::catch_unwind(|| {
-            let (mut advice, inference) =
-                model.run_advisory(Arc::new(|| Ok(())), |llm| classify(llm, &contacts))?;
-            advice["inference"] = json!(inference);
-            Ok(advice)
-        })
-        .unwrap_or_else(|_| Err("Contact advice stopped unexpectedly".into()));
-        drop(lease);
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(task) = task.as_mut().filter(|task| task.id == id) {
-                task.result = Some(result);
-                task.completed = Some(std::time::Instant::now());
+    crate::task_slot::spawn(
+        &mut task,
+        Task {
+            id: id.clone(),
+            job,
+            digest,
+            result: None,
+            completed: None,
+        },
+        "contact-advice",
+        move || {
+            let result = std::panic::catch_unwind(|| {
+                let (mut advice, inference) =
+                    model.run_advisory(Arc::new(|| Ok(())), |llm| classify(llm, &contacts))?;
+                advice["inference"] = json!(inference);
+                Ok(advice)
+            })
+            .unwrap_or_else(|_| Err("Contact advice stopped unexpectedly".into()));
+            drop(lease);
+            if let Ok(mut task) = TASK.lock() {
+                if let Some(task) = task.as_mut().filter(|task| task.id == id) {
+                    task.result = Some(result);
+                    task.completed = Some(std::time::Instant::now());
+                }
             }
-        }
-    });
+        },
+    )
+    .map_err(|_| "Contact advice could not start")?;
     Ok(())
 }
 

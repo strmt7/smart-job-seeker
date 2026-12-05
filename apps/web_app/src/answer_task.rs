@@ -89,6 +89,7 @@ pub(crate) fn set_completed_fixture(purpose: Purpose, id: &str, input: Inputs, a
 ///
 /// # Errors
 /// Refuses mismatched inputs, unavailable worker state or a busy model.
+/// Reports an OS thread startup failure without retaining the new reservation.
 pub(crate) fn start(
     purpose: Purpose,
     id: String,
@@ -141,38 +142,42 @@ pub(crate) fn start(
     if task.is_some() {
         return Err("An answer is running or awaiting its result".into());
     }
-    *task = Some(Task {
-        id: id.clone(),
-        binding,
-        result: None,
-        completed_at: None,
-    });
-    drop(task);
-    std::thread::spawn(move || {
-        let _lease = lease;
-        let result = std::panic::catch_unwind(|| -> Result<Value, String> {
-            #[cfg(windows)]
-            {
-                let (mut answer, inference) = crate::llama_cpp_runtime::run(model, |client| {
-                    generate_with_selection(client, input)
-                })?;
-                answer["inference"] = inference;
-                Ok(answer)
+    crate::task_slot::spawn(
+        &mut task,
+        Task {
+            id: id.clone(),
+            binding,
+            result: None,
+            completed_at: None,
+        },
+        "answer-drafting",
+        move || {
+            let _lease = lease;
+            let result = std::panic::catch_unwind(|| -> Result<Value, String> {
+                #[cfg(windows)]
+                {
+                    let (mut answer, inference) = crate::llama_cpp_runtime::run(model, |client| {
+                        generate_with_selection(client, input)
+                    })?;
+                    answer["inference"] = inference;
+                    Ok(answer)
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = (model, input);
+                    Err("Native answer drafting is available on Windows".into())
+                }
+            })
+            .unwrap_or_else(|_| Err("Answer drafting stopped unexpectedly".into()));
+            if let Ok(mut task) = TASK.lock() {
+                if let Some(task) = task.as_mut().filter(|t| t.id == id) {
+                    task.result = Some(result);
+                    task.completed_at = Some(std::time::Instant::now());
+                }
             }
-            #[cfg(not(windows))]
-            {
-                let _ = (model, input);
-                Err("Native answer drafting is available on Windows".into())
-            }
-        })
-        .unwrap_or_else(|_| Err("Answer drafting stopped unexpectedly".into()));
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(task) = task.as_mut().filter(|t| t.id == id) {
-                task.result = Some(result);
-                task.completed_at = Some(std::time::Instant::now());
-            }
-        }
-    });
+        },
+    )
+    .map_err(|_| "Answer drafting could not start")?;
     Ok(())
 }
 

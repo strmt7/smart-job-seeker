@@ -99,7 +99,7 @@ pub(crate) fn replay_admission(id: &str, scope: &Scope) -> Result<Option<Value>,
 /// Layout mode is available for PDF files.
 ///
 /// # Errors
-/// Rejects unsupported layout requests or an occupied worker.
+/// Rejects unsupported layout requests or an occupied worker or thread startup failure.
 pub(crate) fn start_scoped(
     id: String,
     scope: Scope,
@@ -127,9 +127,7 @@ pub(crate) fn start_scoped(
         collected: false,
     };
     let admitted = registered.admission();
-    *task = Some(registered);
-    drop(task);
-    std::thread::spawn(move || {
+    crate::task_slot::spawn(&mut task, registered, "document-extract", move || {
         let outcome = std::panic::catch_unwind(|| {
             if layout {
                 crate::pdf_extract::extract_layout_with_coverage(&bytes)
@@ -147,7 +145,8 @@ pub(crate) fn start_scoped(
                 }
             }
         }
-    });
+    })
+    .map_err(|_| "Document extraction could not start")?;
     Ok(admitted)
 }
 /// Returns the running or completed state for `id`. Reading the terminal state

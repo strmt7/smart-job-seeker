@@ -182,6 +182,7 @@ mod source_research_qualification;
 mod source_vision_qualification;
 mod storage_settings;
 mod suggestions;
+mod task_slot;
 mod template_admission;
 mod template_edit_admission;
 mod template_plan;

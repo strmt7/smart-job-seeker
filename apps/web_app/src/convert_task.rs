@@ -279,6 +279,7 @@ pub fn pending() -> Result<Value, String> {
 ///
 /// # Errors
 /// Returns an error if a previous task is active or its result awaits collection.
+/// Reports an OS thread startup failure without retaining the new reservation.
 pub fn start(
     id: String,
     source_id: String,
@@ -294,50 +295,54 @@ pub fn start(
     }
     let source_sha = waypoint_domain::sha256_hex(&bytes);
     let admission = binding(&id, &source_id, &source_sha, json!({"task_id":id}));
-    state.active = Some(Task {
-        id: id.clone(),
-        source_id,
-        source_sha,
-        name,
-        result: None,
-    });
-    drop(state);
-    std::thread::spawn(move || {
-        let result = std::panic::catch_unwind(|| {
-            let (pdf, text_check) = match kind {
-                ConversionKind::Image => (
-                    crate::pdf_extract::image_to_pdf(&bytes)?,
-                    json!({"status":"not_checked"}),
-                ),
-                ConversionKind::Docx => {
-                    let (pdf, accepted_view) =
-                        crate::document_convert::docx_to_pdf_with_revision_info(&bytes)?;
-                    let mut check = compare_docx_to_pdf(&bytes, &pdf);
-                    check["accepted_revision_view"] = json!(accepted_view);
-                    (pdf, check)
+    crate::task_slot::spawn(
+        &mut state.active,
+        Task {
+            id: id.clone(),
+            source_id,
+            source_sha,
+            name,
+            result: None,
+        },
+        "document-conversion",
+        move || {
+            let result = std::panic::catch_unwind(|| {
+                let (pdf, text_check) = match kind {
+                    ConversionKind::Image => (
+                        crate::pdf_extract::image_to_pdf(&bytes)?,
+                        json!({"status":"not_checked"}),
+                    ),
+                    ConversionKind::Docx => {
+                        let (pdf, accepted_view) =
+                            crate::document_convert::docx_to_pdf_with_revision_info(&bytes)?;
+                        let mut check = compare_docx_to_pdf(&bytes, &pdf);
+                        check["accepted_revision_view"] = json!(accepted_view);
+                        (pdf, check)
+                    }
+                    ConversionKind::PlainText => {
+                        let pdf = crate::document_convert::text_to_pdf(&bytes)?;
+                        let check = if bytes.len() > 200_000 {
+                            compare_plain_text(&bytes, Err(String::new()))
+                        } else {
+                            compare_pdf_text(
+                                &bytes,
+                                crate::pdf_extract::extract_checked_with_coverage(&pdf),
+                            )
+                        };
+                        (pdf, check)
+                    }
+                };
+                Ok(ConversionOutput { pdf, text_check })
+            })
+            .unwrap_or_else(|_| Err("Conversion stopped unexpectedly".into()));
+            if let Ok(mut state) = CONVERSION.lock() {
+                if let Some(task) = state.active.as_mut().filter(|task| task.id == id) {
+                    task.result = Some(result);
                 }
-                ConversionKind::PlainText => {
-                    let pdf = crate::document_convert::text_to_pdf(&bytes)?;
-                    let check = if bytes.len() > 200_000 {
-                        compare_plain_text(&bytes, Err(String::new()))
-                    } else {
-                        compare_pdf_text(
-                            &bytes,
-                            crate::pdf_extract::extract_checked_with_coverage(&pdf),
-                        )
-                    };
-                    (pdf, check)
-                }
-            };
-            Ok(ConversionOutput { pdf, text_check })
-        })
-        .unwrap_or_else(|_| Err("Conversion stopped unexpectedly".into()));
-        if let Ok(mut state) = CONVERSION.lock() {
-            if let Some(task) = state.active.as_mut().filter(|task| task.id == id) {
-                task.result = Some(result);
             }
-        }
-    });
+        },
+    )
+    .map_err(|_| "Document conversion could not start")?;
     Ok(admission)
 }
 

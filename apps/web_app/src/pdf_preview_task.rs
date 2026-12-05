@@ -59,7 +59,7 @@ pub(crate) fn replay_admission(id: &str, scope: &Scope) -> Result<Option<Value>,
 /// Starts rendering the zero-based `page` from the saved PDF `bytes` under `id`.
 ///
 /// # Errors
-/// Rejects a new preview while the current renderer is running.
+/// Rejects a new preview while the current renderer is running or thread startup failure.
 pub(crate) fn start_scoped(id: String, scope: Scope, bytes: Vec<u8>) -> Result<Value, String> {
     let page = scope.page;
     let mut task = TASK.lock().map_err(|_| "PDF preview unavailable")?;
@@ -73,9 +73,7 @@ pub(crate) fn start_scoped(id: String, scope: Scope, bytes: Vec<u8>) -> Result<V
         outcome: None,
     };
     let admitted = registered.admission();
-    *task = Some(registered);
-    drop(task);
-    std::thread::spawn(move || {
+    crate::task_slot::spawn(&mut task, registered, "pdf-preview", move || {
         let outcome = std::panic::catch_unwind(|| crate::pdf_extract::render_page(&bytes, page))
             .unwrap_or_else(|_| Err("PDF preview stopped unexpectedly".into()));
         if let Ok(mut task) = TASK.lock() {
@@ -83,7 +81,8 @@ pub(crate) fn start_scoped(id: String, scope: Scope, bytes: Vec<u8>) -> Result<V
                 task.outcome = Some(outcome);
             }
         }
-    });
+    })
+    .map_err(|_| "PDF preview could not start")?;
     Ok(admitted)
 }
 
