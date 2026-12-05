@@ -62,6 +62,19 @@
     }
   },
   "latest_cpu_verification": {
+    "template_job_context_hosted": {
+      "source": "5038fd99a9752d162d999e7a53cd6bcf224a4b54",
+      "coverage_run_id": 47540936855,
+      "coverage_job_id": 145738812266,
+      "coverage_tests": 1751,
+      "coverage_ignored": 468,
+      "coverage_artifact_id": 15942292293,
+      "coverage_archive_bytes": 992475,
+      "ci_run_id": 47540936879,
+      "ci_status_at_recording": "in_progress",
+      "completed_successful_ci_jobs": 4,
+      "windows_clippy_zero_warnings": true
+    },
     "form_experience_route_owner": {
       "source": "5c31780dc428f4d6ad9e77f2d2e25781b840c3d8",
       "reviewed_experience_routes_extracted": 8,
@@ -503,26 +516,12 @@
       "layout_sha256": "5aea63556331166f4f47a5c7d0fd649451d60173ec2d9a27f199b8a0e82b6881",
       "advice_regression_sha256": "c0cb91fd5d4e9674beb0ea38b5c6e666162d7afbab5d541600ed88f8894fa3ae",
       "wordprocessingml_reference_sha256": "30bbcb62ab8efc96be5a29649e82a18e8d39918e210689ea2f532983e262a899"
-    },
-    "durable_conversion_hosted": {
-      "source": "6e476fa1b97ab277f6d0244ffeb82115a8db15f5",
-      "coverage_run_id": 47530744479,
-      "coverage_job_id": 145707146976,
-      "coverage_tests": 1743,
-      "coverage_ignored": 468,
-      "coverage_artifact_id": 15937763005,
-      "coverage_archive_bytes": 987371,
-      "ci_run_id": 47530744496,
-      "completed_successful_ci_jobs": 5,
-      "windows_clippy_zero_warnings": true,
-      "browser_artifact_id": 15937642404,
-      "layout_artifact_id": 15937823934
     }
   },
   "cpu_verification_archive": {
     "path": "docs/g6/CPU_VERIFICATION_ARCHIVE_2026-12-05.json",
-    "record_count": 328,
-    "sha256": "6b3bcec6064c8b59183828d345f1f9adbe134ef73743fbbacf32c043c46e7121",
+    "record_count": 329,
+    "sha256": "c51e57c5c2ff1ed8f235a22bba77bfed21aa5d0a28305a3783861a6c52458263",
     "selection": "Read by exact record key when historical evidence is needed; the active plan retains the most recent records."
   },
   "current_hosted_checks": {

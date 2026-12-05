@@ -8173,6 +8173,13 @@ hints, distinct from actionable instructions. The PAIR guidebook
 capture returned insufficient content and the Microsoft HAX
 guidelines navigation timed out; neither was treated as evidence.
 
+The preceding shared job-context checkpoint passed hosted Windows
+coverage (1,751 tests, 468 ignored), four completed CI jobs and
+zero-warning Clippy. The remaining build/layout job was still
+running at the time of recording.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47540936855)
+· [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47540936879).
+
 | Evidence | SHA-256 |
 | --- | --- |
 | Optimized candidate | `64fc8e199b633fca9dca8d1bcbcbdeda224031865164a4f6c5ab30cf4391ab4b` |
