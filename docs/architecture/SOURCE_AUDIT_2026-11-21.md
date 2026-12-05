@@ -193,8 +193,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `3b7f6cc0` covers 985 first-party files, 310,870
-physical lines and 15,140 function and callback ranges. The parser
+The structural map at `507d824c` covers 986 first-party files, 311,019
+physical lines and 15,146 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `9af9a271cc011bbc79b081f020828f4fb5df8b309381be22ef0c910071c56624` |
-| HTTP method ledger | `d1aaaa2ce464c8a5ada7e69397d878b34008c66ef0745e01ea1749958e4c728c` |
-| Contextual request trace | `7f2c73602378c843f715f61fa5a07c7256b64170d42178de5eaadfa9751d5e44` |
+| Structural map | `c54a3d84f8926bc99be463b0e9083a314a32b8c98ca4fb0cc9723766cc345bdd` |
+| HTTP method ledger | `9ed2b5364c78024fa7da9b47c69141b7515aebd55228e7b2dc28a4881ce0fb51` |
+| Contextual request trace | `82d54f581251a42de3f9b858961073be24b4bf37b3811f37fbe18cec31b1d656` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -522,6 +522,11 @@ The native rendered verification phase now returns a typed inventory
 before final field mapping. The moved and retained phases match their
 original bodies, and the 18 native tests and 17-form full oracle match.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#typed-rendered-form-inventory)
+
+Three pure field context helpers preserve bounded reference priority
+and radio owner distinctions before final native mapping. Two new pure
+regressions and the exact 17-form native oracle passed.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#native-field-reference-and-selector-context)
 
 ### Native form geometry, readback and frame contracts
 

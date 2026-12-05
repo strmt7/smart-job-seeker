@@ -9312,3 +9312,62 @@ The preceding direct-route and small-library contract checkpoint
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47562909521) ·
 [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47562909549).
 This records the exact earlier source, not the subsequent native changes.
+
+## Native field reference and selector context
+
+5 December 2026 · R06, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/507d824cbdfab7d6f3021bdda3e18c91b07ecde7)
+
+Three pure helpers now own bounded label/group reference selection,
+validation-message reference selection and selector/radio-owner context.
+They preserve the first 160 name references in the original priority
+order, the separate 32 invalid-field error-reference limit, and distinct
+native radio scopes even where structural selectors overlap. The
+98 moved lines match after the slice-iteration and formatting
+adjustment. The original radio key closure, timer starts and subsequent
+707-line field mapping remain byte-identical where measured. The
+remaining inspection method is 795 lines with
+92 branches (previously 879 and 108).
+No live check or refusal was removed.
+
+Two pure regressions verify direct-label priority, separate error
+reference budget and distinct radio owners sharing a selector. The
+prior rendered inventory candidate provides the exact-source native
+baseline; the same 18 actual local read-only cases pass on the new
+candidate. The initial standalone oracle link selected a dependency
+compiled under a narrower feature set and was rejected by Rust. Linking
+the matching workspace artifacts corrected the harness without changing
+product source; both link records remain retained. Across 17 fictional forms (67 fields and nine walls), all
+ordered schema fields, review walls, entry barriers and reinspection
+scope observations match exactly. The retained [W3C Accessible Name
+and Description Computation 1.2 draft](https://www.w3.org/TR/2026/WD-accname-1.2-20261104/)
+supports keeping bounded reference candidates separate from confirmed
+native labels; this is not a conformance claim.
+
+All 1,638 workspace tests (334 ignored), 427 JavaScript tests and 358
+compiled layout/zoom checks passed. Browser Clippy including its tests
+was clean; app Clippy retained platform warnings. No external employer
+page, native model or installed Windows action was tested.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `07ac67bbcc395f02cb0919a85693a6228310616bcf7e2692f74cf5ff84d0921e` |
+| Prior qualified optimized baseline | `ae07652a5ddf5f713b86afd69017257f9b34257ce5f137e272f8e8cc6045a710` |
+| Linux workspace suite | `6be17f393f6bdb7b8d5d7f374728876b3981cdcaf07ba8055a53c7364d0ea418` |
+| New pure focused regressions | `7c077cd32eda508d59c411bf6089178db5735fb6198597c1fb598b696f58e03a` |
+| Browser Clippy and test targets | `081788b281d8f1357b7b1a23fa58e6da4d49af23481e57c832135b7b04945158` |
+| App Clippy and test targets | `38f443bcf9fbf83bdfa8a6f483c36a48804f329db0b4fbaaac2837795603db94` |
+| JavaScript suite | `d8ed55fab481a76ae540898b8a2774bd73e9a2676d3f5c0def2c0a944b715819` |
+| Compiled layout and zoom | `7dbfbdbd2a592b6a31ed7a7e613bd6814df6b3cdc36d490a8c8b0d3691d3adaa` |
+| Adjusted slice-source and exact mapping comparison | `ae05f24a020ee9c1c5c20d2536fbe1d2b342008b7b0fb8a4f4cb3062581cfaef` |
+| Prior source actual local read-only fixtures | `ea174def798935ecc4002c4804a00a96200a2bce31aa3d391a2cba6e80096675` |
+| Actual local read-only fixtures after | `07398b984e01b0cd16141fb89079ccb1b78b153a761d9ca224878b66aff9436e` |
+| Explicit native fixture test names | `63494ad9b4ae8288038cae4e31b8fec24810ea8935cd0b42b0dc4bfb2f5df33c` |
+| Prior exact-source ordered schema/walls oracle | `9a2b68e8570b223e9cd37bce7018496ca15ead28183a58f6830143354338ad4b` |
+| Actual ordered schema/walls oracle after | `9a2b68e8570b223e9cd37bce7018496ca15ead28183a58f6830143354338ad4b` |
+| Read-only native oracle source | `6b0a08b8803da5e0a981af981b6c9aa46211b6168cf64d42bd56d61e56e28d2f` |
+| Baseline oracle executable | `2fd90c62a1d4e3059975d955f523148e8408d838495cce37d084b249dd002f7e` |
+| Candidate oracle executable | `80e138ce1a3864f5e32cb468d86ad4fe513eeb70a43bf480844001b14901115b` |
+| Exact oracle fixture names | `4ce6dddbfb7cca8516ee3260e40746f5ee1bf9c158947cd35f804ca79387ca3c` |
+| Initial mismatched feature-artifact link error | `754c4ee738e927885aea53122210769e8b3e1c4c38eaabe8219e2f6f8c6f4dc1` |
+| Corrected matched workspace artifact link | `bcffc445f108d5cb71338f571593a5e7e96a7c8a8bc92e02640e1b42c95a1f87` |
+| Retained W3C November 2026 draft capture | `fb2e54df0873f6f92411bf655f7ffdb5e590b7f50e1d82c0ebacda71dea7c866` |

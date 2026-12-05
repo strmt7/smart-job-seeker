@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `3b7f6cc0` covers 310,870 physical lines across
-985 first-party source, test and configuration files. It maps 15,140
+The December source map for `507d824c` covers 311,019 physical lines across
+986 first-party source, test and configuration files. It maps 15,146
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -76,6 +76,11 @@ including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 This does not qualify the subsequently changed code or the final bundle.
+
+At `507d824c`, three pure field context helpers own bounded reference
+selection and radio/selector indexing. Two pure regressions and the
+matched 18 native tests/17 full oracle cases passed.
+[Field context qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#native-field-reference-and-selector-context)
 
 At `3b7f6cc0`, native inspection separates rendered verification from
 final field mapping. Both the 353-line moved phase and 846-line retained
@@ -2686,12 +2691,19 @@ child's exit before completing shutdown.
    tests and full oracle observations match.
    [Rendered inventory qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#typed-rendered-form-inventory)
 
-   Next, extract pure bounded label/error-reference collection and
-   selector/radio-group context construction into explicit owners, keeping
-   original observation ordering and native checks. Add pure budget and
-   distinct-radio-owner regressions and repeat the matched native oracle.
-   Complete the remaining documented browser function contracts and
-   continue workspace/store and app evidence/task owner descriptions.
+   Bounded label/error-reference selection and selector/radio context
+   construction have pure owners, two new focused regressions and exact
+   paired native observations. The remaining 707-line field mapping and
+   original timing boundaries are retained.
+   [Field context qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#native-field-reference-and-selector-context)
+
+   Next, finish the remaining browser, workspace and store visible
+   function contracts, then continue app evidence/task owner contracts.
+   Separate the final section-context resolver with its shared native
+   heading cache, preserving the 32-heading bound and refusal of a
+   selectable partial section path. Qualify on pure cache/budget cases
+   and the same matched native oracle. Later isolate other field
+   projection phases where a distinct authority or test benefit exists.
 
    In parallel with subsequent single-worker local development,
    run the existing hosted Windows CPU installation qualification
