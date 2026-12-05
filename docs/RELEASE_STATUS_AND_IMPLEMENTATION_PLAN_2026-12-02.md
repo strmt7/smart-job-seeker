@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `6acc669d` covers 307,081 physical lines across
-964 first-party source, test and configuration files. It maps 14,999
+The December source map for `82b75d36` covers 307,148 physical lines across
+965 first-party source, test and configuration files. It maps 15,001
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -59,6 +59,12 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `82b75d36`, document context moved into one evidence owner with nine
+exact body-token comparisons and 95 paired HTTP responses. An
+ambiguous timeout or service reply after edit admission now preserves
+the original receipt; four real CPU/browser trials recovered inline.
+[Context owner qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#shared-document-context-and-ambiguous-edit-replies)
 
 At `6acc669d`, reviewed template edits reserve exact ordered queues and
 carry their scope through durable edited files and archive retry.
@@ -2420,18 +2426,29 @@ child's exit before completing shutdown.
    same scope; prior task-only receipts remain supported.
    [Reviewed edit qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-exact-reviewed-template-edit)
 
-   Next, consolidate document context ownership (R06, R12).
-   Move the bounded visual review inputs, current-context digest,
-   saved-review check, template planning and passage suggestion
-   input builders, and queued suggestion validation out of the
-   dispatcher module. Preserve error ordering, prompt text,
-   canonical digest versions and current persisted archive compatibility.
-   Compare the frozen document routes and browser fixtures, plus
-   native context tests for unrelated sources, changed facts, profiles,
-   dates and listing evidence. Then evaluate building related inputs
-   in a single snapshot and avoiding repeated reads during reviewed
-   queue preparation, with separate evidence before altering behavior.
-   Check and retain original receipt scope on ambiguous HTTP failures.
+   The document context owner now contains the shared visual-review,
+   planning and suggestion inputs and current-context verification.
+   Nine moved bodies retained exact tokens; the frozen HTTP routes,
+   compiled browser and native context tests passed. Reviewed edits
+   retain exact identity through uncertain timeout/service responses.
+   [Document context qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#shared-document-context-and-ambiguous-edit-replies)
+
+   Next, give template plan and passage suggestion one read snapshot
+   (R06, R12). Split the existing document source reader into an
+   owning snapshot wrapper and an internal projection that can use an
+   existing snapshot. Capture immutable source, full listing,
+   bounded candidate facts/instructions and job context before
+   preparing or validating model inputs. Preserve exact error
+   ordering, request and persisted context digests, prompt versions
+   and current-source checks. Do not nest SQLite transactions.
+   Reuse that immutable context for suggestion-linked changes in a
+   reviewed queue only when it is required. Compute the existing
+   passage-specific digest per change and retain its job excerpt
+   binding; plain manual changes must not require model context.
+   Compare frozen digests, Unicode and full listing inputs, changed
+   source/profile/job evidence, mixed ordered queues and a real
+   second database connection where practical. Measure reads and
+   preserve the existing CPU edit and archive qualification.
    No native model or release action.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,

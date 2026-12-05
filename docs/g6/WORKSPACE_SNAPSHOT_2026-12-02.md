@@ -7746,3 +7746,86 @@ Clippy. [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47530
 | Compiled layout and zoom | `5aea63556331166f4f47a5c7d0fd649451d60173ec2d9a27f199b8a0e82b6881` |
 | Template advice browser regression | `c0cb91fd5d4e9674beb0ea38b5c6e666162d7afbab5d541600ed88f8894fa3ae` |
 | Microsoft Learn WordprocessingML reference | `30bbcb62ab8efc96be5a29649e82a18e8d39918e210689ea2f532983e262a899` |
+
+## Shared document context and ambiguous edit replies
+
+5 December 2026 · R06, R12 · [Source](https://github.com/strmt7/smart-job-seeker/commit/82b75d3604b7bb5ba38131ac47ba8bcb156b6d22)
+
+One document context owner now assembles planning, selected-passage
+suggestion and visual review evidence and verifies the current saved
+review. Its callers explicitly use the same module across document
+routes, reviewed editing, history, records, email and candidate
+preparation. The dispatcher no longer owns these inputs. Its seven
+moved functions and two associated methods have exactly identical
+Rust body-token sequences; only ownership, visibility, call paths
+and documentation changed. Existing digests, prompt and archive
+semantics remain unchanged.
+
+Reviewed edit admission also treats timeout (408) and server replies
+as uncertain, rather than abandoning its reserved identity. A
+definitive client refusal releases the reservation. If an exact
+status lookup says the edit was never admitted, the original queue
+and refusal message remain available and no replacement work starts.
+
+Four actual CPU browser trials per build (503 and 408 replies
+injected after real admission at two widths) verified exactly one
+edited PDF, expected text and the original bytes. The earlier editor
+required reopening Documents and explicitly recovering the task; the
+new editor recovered and cleared its exact queue inline in all four.
+Four additional refusal trials per build created no new document:
+the new app checked exact status on two service-unavailable replies
+and did not poll either definitive client refusal.
+
+Ninety-five paired HTTP cases matched exact responses. All 126
+adjacent compiled document browser cases passed; three actual
+CPU edit checks retained the selected source and archive behavior.
+All 1,621 Linux workspace tests (332 ignored), 427 JavaScript tests,
+ten CRLF checks and 358 compiled layout/zoom cases passed.
+Linux Clippy retained existing platform-specific unused warnings.
+The initial transcription regression used an obsolete task-only
+preview mock; rerunning the already-qualified scoped preview
+fixture passed on the same executable.
+
+[The Rust Programming Language: Control Scope and Privacy with Modules](https://doc.rust-lang.org/book/ch07-02-defining-modules-to-control-scope-and-privacy.html)
+(read 5 December 2026) describes organizing related code and exposing
+only needed items. [RFC 9110: HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.html)
+describes request timeout and temporary service unavailability; exact
+task lookup is preferable to assuming that an uncertain admission did
+not occur. [SQLite: Transaction](https://www.sqlite.org/lang_transaction.html)
+describes the historic view retained by a read transaction. The next
+step is to combine related saved template context reads in one snapshot
+without nesting transactions, while preserving existing prompt and
+digest evidence.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `37a01ee4317ef5cf59448b3fca08d1bc7b8bfe2846e147cfdcb157fc4c4c74a2` |
+| Previous optimized candidate | `6bf75aa53f7fb1068e68d5b0fcf04d3dad2eae29e55f5d5006a1c4db7c907b59` |
+| Exact function body token parity | `938690d3dd6e817c96d69e330cb1a0d74394a1dcb13898fbc356e8403643c415` |
+| JavaScript suite | `b0f48352788a231765eaf10989687d551e149a51d7e2d65cc6d370f1b14021a7` |
+| CRLF checks | `243add3b463d228275d9c57958da7a28bb04dc3a0ab3cbfc85ac6ec0da27e5e7` |
+| Linux workspace suite | `ca4a4616ff27767737818f3e0856a16a6e4311d88d60e29421228bcbcc83840e` |
+| Linux Clippy analysis | `e862493bda821fde9b2437085b81953e67e543169324cb7534351ecb2c44c5fd` |
+| Compiled layout and zoom | `5780f8d905f4e5c223490248089041aa44e3f394671baa7a659c1ac84df09d85` |
+| Rust modules reference | `3176ed1ffd787f9ce9c5dd74d6388c0e36a1f285d3f4e333947812662df4629c` |
+| SQLite transaction reference | `5c8a525aba2389c8879747e8515898bf4e6e33e080599e5e90b358efd909c7f7` |
+| HTTP semantics RFC 9110 reference | `7d715c232999aee1cdee3a69b30b45f93c2193bb37ee71be35e1e001041ed6b2` |
+| methods HTTP before | `247820a29031eb4e30bf065aa346813c00147f8dd19b9ed6757b65b001b62eca` |
+| methods HTTP after | `2e9c545d4991d108326f860d0c87bd98f068939628178e51e74fdc601715ebda` |
+| document-review HTTP before | `c2649eb6922ad1e9330e567a09cad5e05189fb974fb8d0dfaae474c8107d1231` |
+| document-review HTTP after | `afe726d341ec2a25a3f19ef67d5a164c4958c780a596bbfe5b2bb1124ee039d1` |
+| document-visual HTTP before | `18172e405b879dd2c273ea1db6bc9fed8a4bec5e94555a29106122abedf62fad` |
+| document-visual HTTP after | `fb48d857f4ccbfaac1967f41922c8a3074a1fdd52e9329a5fc0fa75a19b42eb4` |
+| pdf-transcription HTTP before | `31e216bd4b8157f86b724767f3e7c9837ae95dc8ff65883ae54a5810c8959f75` |
+| pdf-transcription HTTP after | `243522efa354ac26ec30a8c0e323bec86a00d8d4fb5ae9d416e638683bb48a3f` |
+| template-advice HTTP before | `7415edd08be4cd4f5881863d8acd0424725f9ac302b7425ef066da2c06e6e6ad` |
+| template-advice HTTP after | `4bc29406022ad04fbc4f6c182633e9613306add785aaea008c4b653d5321db5f` |
+| Actual CPU ambiguous reply or refused start: ambiguity-real before | `383e2a974f91513ab6660320ce12ddfc7dfbad5ba803ce9a13fbbf74577ce9a3` |
+| Actual CPU ambiguous reply or refused start: ambiguity-real after | `6664020ead3ab4f5ba46b4b2346ccf18c8d31356a18a273140eeea7c0ae14749` |
+| Actual CPU ambiguous reply or refused start: refusal before | `f5e111fafac79bc7c0d723797ec2f6318814f14e8f020be279ef37a620161977` |
+| Actual CPU ambiguous reply or refused start: refusal after | `1e213b1b610565a088b5e9f003cf030a607b8153a9d4240236ace7fe0666b6be` |
+| Actual CPU edit regression | `532b6d24e8f5d02ca769fa11485ba8326edc7fc1af3497457ba0bb76340b5d22` |
+| document-review compiled browser regression | `107ee47fcb124f2ba3237e6a91a55d137e397acf64f6a23e0ab51d6a0b2a00f1` |
+| document-visual compiled browser regression | `e0ccd074316d3883bb47b575278fa45784cb93ed9a5452ca6fe4ffce9ad32dcc` |
+| pdf-transcription compiled browser regression | `5bc514f164a609a133c0f0470bad531a693c3979c82f9b354a4af7227d2840a5` |
+| template-advice compiled browser regression | `b00394cd492b3d72e9f2142ed55dd897d866b9cc9a45c82d27a7328335438820` |

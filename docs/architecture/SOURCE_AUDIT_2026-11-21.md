@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `6acc669d` covers 964 first-party files, 307,081
-physical lines and 14,999 function and callback ranges. The parser
+The structural map at `82b75d36` covers 965 first-party files, 307,148
+physical lines and 15,001 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -204,9 +204,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `3a864e8e2f9a26b338786255bd4a461ccd593a9c4b1beed19950f2194af5ff76` |
-| HTTP method ledger | `4355e663e386864227840f78dccd2d4fbfae44a426e20c7c8e41a096204b46d9` |
-| Contextual request trace | `41380f2c79592f7759a380186f1cb9c6166f62c7a52dad67afdb397c025be835` |
+| Structural map | `24bdf752df46df9cb1579f1d2fc7ce3acddc98a8c86de7476906fad821f73c38` |
+| HTTP method ledger | `5991f6a7bdd77df55e01bcfbe0970dac238d0f334562902d6d972126e139e459` |
+| Contextual request trace | `08f2fa1fee75bb7d13b0a253dcb702dc67e3bf123a096f0f711cedef759b515b` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -421,6 +421,11 @@ checks the same scope before publication or archived retry; browser
 storage retains only the compact identity. The original rendering
 and current source validation remain authoritative.
 [Reviewed edit qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-exact-reviewed-template-edit)
+
+The document context owner now contains the shared visual-review and
+template evidence projections previously in the dispatcher module.
+The nine moved bodies match exact tokens, and their call sites use
+the named owner directly. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#shared-document-context-and-ambiguous-edit-replies)
 
 ### Native form geometry, readback and frame contracts
 
