@@ -210,6 +210,12 @@ suggestion** or **Resume template advice** in the original document and job.
 An interrupted batch retains its earlier reviewed suggestions; after reload,
 a pending passage can be recovered without starting the rest of the batch.
 
+If PDF transcription is interrupted, reopen the original PDF page,
+choose the same **Transcription area**, and use **Transcribe selected
+area locally** again. Review the image and unverified text before
+transferring any selected text to the qualification editor.
+[PDF transcription recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-pdf-transcription-to-the-original-page-and-region)
+
 When a reviewed template edit saves its files but the job record still
 needs to be saved, open **Documents** and choose **Retry saving template
 job record**. The app uses the edited files already in the library. You

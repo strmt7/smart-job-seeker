@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `68e2671a` covers 304,209 physical lines across
-958 first-party source, test and configuration files. It maps 14,679
+The December source map for `4e9e85aa` covers 304,620 physical lines across
+959 first-party source, test and configuration files. It maps 14,735
 function and callback spans. The route inventory includes 245 server
 addresses and 257 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -59,6 +59,11 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `4e9e85aa`, PDF transcription reserves and retrieves the exact
+saved document, page and selected area. Thirty-six paired compiled
+trials verified bounded recovery, exact scope and unverified text
+transfer. [PDF transcription qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-pdf-transcription-to-the-original-page-and-region)
 
 At `68e2671a`, document qualification review preserves the exact
 saved document and source digest across uncertain admission, status
@@ -2351,21 +2356,27 @@ child's exit before completing shutdown.
    Explicit startup recovery and checked excerpts preserve user
    review. [Document-review qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-document-qualification-review-to-its-original-source)
 
-   Next, scope PDF page transcription (R06, R12). Bind the exact
-   saved document, zero-based page and normalized region to a
-   preallocated request ID. Match scope before model admission or
-   collecting an active or retained result, retaining legacy readers.
-   Keep the existing source SHA-256, rendering and uncertainty
-   checks; validate the outer receipt and inner page/region/image
-   before clearing or presenting advice. Retain a small browser
-   pointer before POST and use bounded foreground recovery with
-   explicit retry in the matching document, page and region. Never
-   substitute a different pending page or automatically add a fact.
-   Test exact prepared replay, changed page/region/doc, malformed
-   image or text, lost acknowledgement, replacement view and
-   storage-unavailable recovery in fictional compiled routes.
-   Then scope visual document review independently; native model
-   and complete document quality gates remain separate.
+   PDF transcription now reserves, collects and explicitly recovers
+   the exact saved PDF, page and normalized area. Incorrect receipts
+   and bad image/text results do not replace the original pointer.
+   [PDF transcription qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-pdf-transcription-to-the-original-page-and-region)
+
+   Next, bind visual document review (R06, R12) to a preallocated
+   request and the exact saved document and job. Replay the active
+   or retained receipt before context, PDF, model or archive setup.
+   Check scope before status collection or cancellation. Keep the
+   archived PDF, source hash, context digest, manual-review flag,
+   page observations and partial/failure report. If the attempt
+   already exists after service restart, refuse a duplicate archive
+   and direct the user to the saved application record. Keep the
+   exact browser receipt before admission with storage fallback,
+   check the attempt and report identity and source digest, and
+   return control after bounded reads/time. Match the original
+   document/job for retry and stop; replacing the current view must
+   preserve the prior pointer. Test prepared replay and scope,
+   interrupted archive admission, incomplete page findings, source
+   mismatch, uncertain response and explicit recovery with fictional
+   PDFs and saved jobs. Native model qualification remains separate.
    After those contracts qualify, extract the local-model document
    route owner from the main dispatcher; preserve the separate CPU
    conversion/read and reviewed-edit owners, and compare the frozen

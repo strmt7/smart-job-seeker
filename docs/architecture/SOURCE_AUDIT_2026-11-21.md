@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `68e2671a` covers 958 first-party files, 304,209
-physical lines and 14,679 function and callback ranges. The parser
+The structural map at `4e9e85aa` covers 959 first-party files, 304,620
+physical lines and 14,735 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 208 explicit browser route and method pairs and
 257 explicit calls. Two radio starts now use the existing visual review
@@ -203,9 +203,9 @@ requests reach 36 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `b65ab69f4fcae164ce316cb54ee8324718e8821b4dc220a873a7b04d5dd4a4a0` |
-| HTTP method ledger | `adfe736267f6e331d284b78495d1781e103f271418f0ee3b4f09afde66d5f1d8` |
-| Contextual request trace | `6d55be860505a1c95e6202141122b3b89ec79cfe5e015771c26b95b5c41d9124` |
+| Structural map | `3e38959457f900d3e5e52391684bb976d6eb1ef568a7fe1d31ba6b13c5e3d357` |
+| HTTP method ledger | `1fc4f972df838559774545101003989624dc228d47e7f0f63f1fbdf886923e8e` |
+| Contextual request trace | `3568770a5dcfde34431b0cb1c898ea17591c47dbd4b56b4e1d16180691f2d7a8` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -384,6 +384,11 @@ retained document identity and the original source hash. Status and
 cancellation check scope before mutation; startup recovery and current
 preview ownership remain separate. Excerpts still need explicit
 user review. [Document-review qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-document-qualification-review-to-its-original-source)
+
+The PDF transcription owner matches the admitted document, page and
+region before consuming results. The browser retains exact recovery,
+checks inner source evidence and keeps text transfer explicit.
+[PDF transcription qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-pdf-transcription-to-the-original-page-and-region)
 
 ### Native form geometry, readback and frame contracts
 

@@ -7237,3 +7237,74 @@ still running at this checkpoint.
 | Template advice compiled regression | `e2cd33901f2b0b92116884fbfa894ba7184b7da16e1ff595a9df7c8d0231cf12` |
 | MDN advisory status role reference | `be4a3db7a4a88409ca0fe4da3f7abb8ba85287b37cb54e2e2a25364376a6c761` |
 | W3C PDF reading order reference | `7bec7ec768c982effbe3f2b59205059d17d879ac1896d27df19aa74a79ece73a` |
+
+## Binding PDF transcription to the original page and region
+
+5 December 2026 · R06, R12 · [Source](https://github.com/strmt7/smart-job-seeker/commit/4e9e85aa2b2cc5135e70efde4c34e9b742ed0c21)
+
+PDF transcription now reserves the task for the saved document,
+zero-based page and one of five regions before local model admission.
+A matching replay returns the original receipt before reading the PDF
+or model configuration. Status checks scope before collecting the
+active or last retained result. Legacy task-only status remains
+supported. The server also checks the inner result's page and region
+against the admitted scope.
+
+The browser retains a small pointer before the first POST, including
+when session storage is unavailable. A saved receipt takes precedence
+over server pending discovery; discovery accepts only the current page
+and region. Checked results retain the exact page image, source hash and
+uncertainty indicator. Invalid scope, page, region, image shape or
+transcription data leaves the pointer available for retry rather than
+showing unrelated text. Foreground collection returns control after
+240 reads or four monotonic minutes. Reopening the original page and
+region retrieves that work, and a detached preview cannot transfer
+stale text to the qualification editor. Transcription is unverified
+advice; transfer to the editor is explicit and never adds a fact.
+
+Sixteen direct HTTP checks passed per executable. Thirty-six paired
+compiled trials at 1,280 and 412 pixels recovered all six lost, empty
+or foreign start acknowledgements (none before), including all five
+ordinary region selections. Six unrelated transcriptions appeared
+before and zero after. Six wrong-scope, wrong-inner-page or malformed
+image replies now retain the original pointer without displaying text.
+Both running trials returned control at 240 reads and settled after
+six more. Detached pointers remained available in both builds.
+Four matching saved/pending trials and two legacy trials recovered
+without a new admission; two unrelated pending trials made no status
+or start request. Explicit transfer to the fictional qualification
+editor made no fact-add requests. No native model ran.
+
+The prepared native test checks replay before document/model lookup,
+wrong document/page/region before collection, and refusal of a
+mismatched inner payload. All 1,614 Linux workspace tests (332 ignored),
+410 JavaScript tests, seven CRLF checks, 358 compiled layout cases,
+and 26 compiled document-review regression trials passed. Linux
+Clippy reported existing platform-specific unused warnings only.
+
+[W3C WCAG 2.2 PDF3](https://www.w3.org/WAI/WCAG22/Techniques/pdf/PDF3)
+(updated 15 July 2025; read 5 December 2026) explains the importance of
+logical reading order in complex PDF layouts. The page and region
+image remain necessary for manual interpretation and uncertainty
+review. [NIST AI 600-1 publication record](https://www.nist.gov/publications/artificial-intelligence-risk-management-framework-generative-artificial-intelligence)
+(2024; publication abstract read 5 December 2026) describes
+trustworthiness across design, development, use and evaluation.
+The next CPU slice binds visual document review to its original
+document, job, and archived attempt; these synthetic tests do not
+establish model correctness or certification.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `9b23b1f249ac278400527f90aee2140bd175da9aa51e68ad18abfcb2b827d243` |
+| Earlier HTTP checks | `28b9222f4126915ca1bc63b8f3b59d7473030ab38d34a251d88bb05245e12900` |
+| Exact HTTP checks | `5b603869ec3da9fd73227da80443d98e866e6b1419994abba59239bbcd731604` |
+| Earlier browser trials | `1c181af04742564bd26d81eb6d26c9da29e44d3b570939adf7d54ff7a4460c25` |
+| Exact browser trials | `6f2d457729d06c0c1bf9b05d1c0f71e6d573623149d1cf280cc94e66ec586340` |
+| JavaScript suite | `18e88d5956d3c9228d0de08d8b0c712bcdc63f5cecb54b90cd5cbba614689186` |
+| CRLF checks | `8b1aff5161b56a75135da861ae701d1cd25629a7d3d0399251f9697960a7ebfe` |
+| Linux workspace suite | `b9a53a7e41a10bd1d841de11b33345009b59ff6279802411e1cf410f5b2b59ac` |
+| Linux Clippy analysis | `020c4b501d4c457c3d1f6d56ae27b6f907d5693b56a0701b30d630d58d458875` |
+| Compiled layout and zoom | `733573e5491cfbd761c0871c33bcbe860fc687d8e2e748a293fd68a182028386` |
+| Document-review browser regression | `c5d5123426930ac9422b651fd3bf3abfc201ccb14515fc22ba020f8aed97a6d9` |
+| W3C PDF reading-order capture | `7bec7ec768c982effbe3f2b59205059d17d879ac1896d27df19aa74a79ece73a` |
+| NIST GenAI publication record capture | `ede9379da386996f46c85e96f9a6e165d6579632f0ac8757e5313233c874ac97` |
