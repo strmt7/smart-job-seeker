@@ -31,7 +31,7 @@ const started=Date.now();
   evidence.browser_version=browser.version();
   const cdp=await browser.newBrowserCDPSession(),extension=await cdp.send('Extensions.loadUnpacked',{path:extensionPath});
   await context.route('**/*',route=>{const url=new URL(route.request().url());return url.origin===origin||url.protocol==='chrome-extension:'?route.continue():route.abort();});
-  async function open(){const page=await context.newPage();page.setDefaultTimeout(12000);page.on('pageerror',error=>evidence.errors.push(error.message));await page.goto(address);await page.waitForFunction(()=>typeof profileEditRevision==='string');await page.locator('#profile-editor > summary').click();await page.getByRole('button',{name:'Add employment',exact:true}).waitFor();return page;}
+  async function open(){const page=await context.newPage();page.setDefaultTimeout(12000);page.on('pageerror',error=>evidence.errors.push(error.message));await page.goto(address);await page.waitForFunction(()=>typeof profileEditRevision==='string');await page.locator('.workspace-nav a[href="#profile-section"]').click();await page.locator('#profile-editor > summary').click();await page.getByRole('button',{name:'Add employment',exact:true}).waitFor();return page;}
   const page=await open();
   await page.getByRole('button',{name:'Add employment',exact:true}).click();
   const entry=page.locator('.history-section').first().locator('.history-entry').first();
@@ -61,7 +61,7 @@ const started=Date.now();
   await education.getByLabel('I have checked these details',{exact:true}).check();
   await page.getByRole('button',{name:'Save personal details',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('#profile-editor').open===false);
-  await page.reload();await page.waitForFunction(()=>typeof profileEditRevision==='string');await page.locator('#profile-editor > summary').click();
+  await page.reload();await page.waitForFunction(()=>typeof profileEditRevision==='string');await page.locator('.workspace-nav a[href="#profile-section"]').click();await page.locator('#profile-editor > summary').click();
   let saved=await page.locator('#career-history-value').inputValue();
   assert.equal(JSON.parse(saved).employment[0].start_date,'2020');
   assert.equal(JSON.parse(saved).employment[0].reviewed,true);
@@ -114,16 +114,16 @@ const started=Date.now();
   const inspected=await page.evaluate(()=>{const input=document.createElement('textarea'),box=profileValuePicker({career_history:document.querySelector('#career-history-value').value},input,{label:'Previous school',field_type:'text',sensitive:false});document.querySelector('#candidate-history').append(box);const select=box.querySelector('select');const option=[...select.options].find(item=>item.value.endsWith(':institution'));select.value=option.value;box.querySelector('button').click();return input.value;});
   assert.equal(inspected,'Fictional University');
   evidence.cases.push('explicit checked education value selection uses exact saved text');
-  const historyCalls=[],historyStarts=[];
+  const historyCalls=[],historyStarts=[];let historyReceipt;
   await page.route('**/api/form/history-advice-*',async route=>{
-   const name=new URL(route.request().url()).pathname;historyCalls.push(name);if(name.endsWith('-start'))historyStarts.push(route.request().postDataJSON());
-   const response=name.endsWith('-start')?{task_id:'fictional-layout'}:{status:'complete',advice:{entry_label:'Engineer at Fictional Co',selection:{basis:'current',evidence:'Current employment'},proposals:[{selector:'#history-employer',label:'Employer',value:{text:'Fictional Co'},entry_id:'c'.repeat(32),component:'employer',source_sha256:'d'.repeat(64)},{selector:'#history-month',label:'Start month',value:{date:'2020-06'},entry_id:'c'.repeat(32),component:'start_year_month',source_sha256:'e'.repeat(64)}],manual_review:[]}};
+   const name=new URL(route.request().url()).pathname,body=route.request().postDataJSON();historyCalls.push(name);if(name.endsWith('-start')){historyStarts.push(body);historyReceipt={task_id:'history-advice-'+body.request_id,session_id:body.session_id,request_digest:body.request_digest};}
+   const response=name.endsWith('-start')?historyReceipt:{status:'complete',advice:{entry_label:'Engineer at Fictional Co',selection:{basis:'current',evidence:'Current employment'},proposals:[{selector:'#history-employer',label:'Employer',value:{text:'Fictional Co'},entry_id:'c'.repeat(32),component:'employer',source_sha256:'d'.repeat(64)},{selector:'#history-month',label:'Start month',value:{date:'2020-06'},entry_id:'c'.repeat(32),component:'start_year_month',source_sha256:'e'.repeat(64)}],manual_review:[]}};
    if(!name.endsWith('-start')&&historyStarts.at(-1)?.entry_id==='all'){
     response.advice.mode='form';response.advice.entry_label='saved career history';delete response.advice.selection;
     response.advice.proposals[0].entry_label='Engineer at Fictional Co';response.advice.proposals[1].entry_label='Engineer at Fictional Co';
     response.advice.manual_review=[];
    }
-   await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(response)});
+   await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({...response,...historyReceipt})});
   });
   await page.evaluate(()=>{
    const host=document.createElement('section');host.id='history-advice-qualification';

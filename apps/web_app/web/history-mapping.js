@@ -13,7 +13,7 @@
   content.append(node('p','Prepare employment and education answers from your checked history. Existing answers are kept. Review suggestions before copying them into the answer editors.','footnote'));
   const all=node('button','Suggest history answers for blank fields'),cancel=node('button','Stop preparing answers','secondary-button'),status=node('p','','footnote');all.type=cancel.type='button';cancel.hidden=true;status.setAttribute('aria-live','polite');
   const specific=node('details'),specificContent=node('div',null,'history-mapping-content');specific.append(node('summary','Choose fields or a particular entry'),specificContent);
-  let currentTask=null;
+  let currentTask=null,pendingBaseline=null,reviewEpoch=0;
   const recordLabel=node('label','History entry'),entry=document.createElement('select');entry.setAttribute('aria-label','History entry');entry.append(new Option('Choose from saved history','auto'));entry.value='auto';
   for(const record of records)entry.append(new Option(`${record.kind==='employment'?'Employment':'Education'} · ${record.label}`,record.id));
   recordLabel.append(entry);specificContent.append(recordLabel);
@@ -33,19 +33,71 @@
   const generate=node('button','Suggest answers'),recover=node('button','Check pending suggestions'),output=node('div',null,'history-mapping-result');generate.type=recover.type='button';specificContent.append(generate);recover.className='secondary-button';const actions=node('div',null,'history-mapping-actions');actions.append(all,recover,cancel);content.append(actions,status,specific,output);
   let busy=false;
   const snapshot=()=>new Map(answers.map(answer=>[answer.selector,answer.input.value]));
-  async function follow(task,baseline){
-   let response;currentTask=task;cancel.hidden=false;cancel.disabled=false;
-   for(let count=0;count<600;count++){
-    if(!box.isConnected)return;
-    response=await api('/api/form/history-advice-status',{task_id:task});
+  const receiptKey='waypoint-history-advice';
+  /** @param {object} receipt Original task, session and digest. @returns {boolean} Whether it belongs to this form. */
+  function validReceipt(receipt){
+   return typeof receipt?.task_id==='string'&&/^history-advice-b-[0-9a-f]{32}$/.test(receipt.task_id)
+    &&receipt.session_id===result.session_id&&/^[0-9a-f]{64}$/.test(receipt.request_digest||'');
+  }
+  /** @param {object} a Original receipt. @param {object} b Candidate receipt. @returns {boolean} Exact task and scope match. */
+  function sameReceipt(a,b){return Boolean(a&&b&&a.task_id===b.task_id&&a.session_id===b.session_id&&a.request_digest===b.request_digest);}
+  /** @returns {object|null} Saved receipt for this exact session, not history content. */
+  function storedReceipt(){
+   try{const receipt=JSON.parse(sessionStorage.getItem(receiptKey)||'null');return validReceipt(receipt)?{task_id:receipt.task_id,session_id:receipt.session_id,request_digest:receipt.request_digest}:null;}catch(_){return null;}
+  }
+  /** @param {object} receipt Original request. @returns {void} Saves only its small receipt when storage is available. */
+  function rememberReceipt(receipt){
+   currentTask=receipt;try{sessionStorage.setItem(receiptKey,JSON.stringify(receipt));}catch(_){}
+  }
+  /** @param {object} receipt Original request. @returns {void} Retires only this matching receipt. */
+  function clearReceipt(receipt){
+   if(sameReceipt(currentTask,receipt)){currentTask=null;pendingBaseline=null;cancel.hidden=true;}
+   try{if(sameReceipt(storedReceipt(),receipt))sessionStorage.removeItem(receiptKey);}catch(_){}
+  }
+  /** @param {string} entryId Chosen history entry. @param {string[]} selectors Ordered selected fields. @returns {Promise<string>} Compact admission digest. */
+  async function requestDigest(entryId,selectors){
+   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['waypoint-history-advice-v1',result.session_id,entryId,selectors])));
+   return Array.from(new Uint8Array(bytes),value=>value.toString(16).padStart(2,'0')).join('');
+  }
+  /** @param {object} receipt Original task. @returns {object} Exact status parameters; legacy ids remain readable. */
+  function statusScope(receipt){return {task_id:receipt.task_id,...(receipt.request_digest===undefined?{}:{session_id:receipt.session_id,request_digest:receipt.request_digest})};}
+  /** @param {object} receipt Original task. @param {object} response Reply. @returns {void} Refuses a mismatched or incomplete result. */
+  function validateReply(receipt,response){
+   if(receipt.request_digest!==undefined&&!sameReceipt(receipt,response))throw Error('History advice reply did not match the original request');
+   if(!['running','complete','failed'].includes(response?.status))throw Error('History advice status is incomplete');
+   if(response.status==='complete'&&(!Array.isArray(response.advice?.proposals)
+     ||new Set(response.advice.proposals.map(item=>item?.selector)).size!==response.advice.proposals.length
+     ||response.advice.proposals.some(item=>!fields.some(field=>field.selector===item?.selector)
+       ||(typeof item.value?.text==='string')===(typeof item.value?.date==='string')
+       ||typeof item.label!=='string'||typeof item.entry_id!=='string'||typeof item.component!=='string'||!/^[0-9a-f]{64}$/.test(item.source_sha256||''))))throw Error('History advice proposals are incomplete');
+  }
+  /** @param {object} proposal Suggested value and source. @returns {string} Exact reviewed proposal identity. */
+  function proposalIdentity(proposal){
+   return JSON.stringify([proposal?.selector,proposal?.label??null,proposal?.entry_label??null,typeof proposal?.value?.text==='string'?['text',proposal.value.text]:['date',proposal?.value?.date],proposal?.entry_id??null,proposal?.component??null,proposal?.source_sha256??null]);
+  }
+  /** @returns {Map} Conservative editor snapshot for a recovered request. */
+  function recoveryBaseline(){const baseline=snapshot();for(const [selector,value] of baseline)if(value)baseline.set(selector,Symbol('review-existing-answer'));return baseline;}
+  /** @param {object} receipt Original request. @param {Map} baseline Editor values before admission. @returns {Promise<void>} Collects bounded exact status. */
+  async function follow(receipt,baseline){
+   let response;currentTask=receipt;pendingBaseline=baseline;cancel.hidden=false;cancel.disabled=false;
+   const epoch=++reviewEpoch,owns=()=>box.isConnected&&epoch===reviewEpoch&&sameReceipt(currentTask,receipt);
+   const deadline=performance.now()+600000;
+   for(let count=0;count<600&&performance.now()<deadline;count++){
+    if(!owns())return;
+    try{response=await api('/api/form/history-advice-status',statusScope(receipt));}
+    catch(error){if(owns()&&error.httpStatus===400&&error.message==='Local advice not found')clearReceipt(receipt);throw error;}
+    if(!owns())return;
+    validateReply(receipt,response);
     if(Number.isSafeInteger(response.expires_in_seconds))options.onExpiry?.(response.expires_in_seconds);
     const progress=response.progress;
     status.textContent=response.cancel_requested?'Stopping the current model request…':progress&&Number.isSafeInteger(progress.processed_fields)?`${progress.processed_fields} of ${progress.total_fields} questions processed · ${progress.proposed_fields} suggestions`:'Preparing history answers locally…';
     if(response.status!=='running')break;
-    await new Promise(resolve=>setTimeout(resolve,1000));
+    const remaining=deadline-performance.now();if(remaining<=0)break;
+    await new Promise(resolve=>setTimeout(resolve,Math.min(1000,remaining)));
    }
+   if(!owns())return;
    if(!response||response.status==='running')throw Error('Suggestions are still running. Check the pending result later.');
-   currentTask=null;cancel.hidden=true;status.textContent='';
+   clearReceipt(receipt);status.textContent='';
    if(response.status!=='complete')throw Error(response.error||'History suggestions need manual review');
    const advice=response.advice;
    output.replaceChildren(node('p',advice.mode==='form'?`${advice.cancelled?'Stopped after preparing':'Prepared'} ${(advice.proposals||[]).length} history suggestions. Check each answer and its source entry.`:`Review suggestions for ${advice.entry_label}. Check that this is the right entry and that every answer is correct.`, 'review-label'));
@@ -68,7 +120,7 @@
     row.append(check,node('span',`${proposal.label}: ${value}`));
     if(advice.mode==='form'&&typeof proposal.entry_label==='string')row.append(node('small',proposal.entry_label,'history-proposal-source'));
     if(changed)row.append(node('span','Your answer changed while suggestions ran; it has been kept.','review-label'));
-    list.append(row);proposals.push({target,check,value,source:typeof proposal.entry_id==='string'&&typeof proposal.component==='string'&&typeof proposal.source_sha256==='string'?{entry_id:proposal.entry_id,component:proposal.component,source_sha256:proposal.source_sha256}:null,baseline:baseline.get(proposal.selector)});
+    list.append(row);proposals.push({target,check,value,source:typeof proposal.entry_id==='string'&&typeof proposal.component==='string'&&typeof proposal.source_sha256==='string'?{entry_id:proposal.entry_id,component:proposal.component,source_sha256:proposal.source_sha256}:null,baseline:baseline.get(proposal.selector),identity:proposalIdentity(proposal)});
    }
    if(proposals.length>1){const label=node('label',null,'history-check'),selectAll=document.createElement('input');selectAll.type='checkbox';label.append(selectAll,document.createTextNode('Select all shown suggestions'));selectAll.addEventListener('change',()=>{for(const item of proposals)if(!item.check.disabled)item.check.checked=selectAll.checked;});for(const item of proposals)item.check.addEventListener('change',()=>{const available=proposals.filter(item=>!item.check.disabled),selected=available.filter(item=>item.check.checked).length;selectAll.checked=!!available.length&&selected===available.length;selectAll.indeterminate=selected>0&&selected<available.length;});output.append(label);}
    if(advice.manual_review?.length){const details=node('details'),labels={not_history:'Use another answer source',wrong_subject:"Another person's information",record_selection_ambiguous:'Choose a history entry',record_role_unavailable:'No checked history entry matches the requested role',saved_value_or_type_unavailable:'The saved detail does not fit this field',ambiguous:'Choose the intended history detail',not_supported:'This question needs another answer source',cancelled:'Not checked before stopping',time_budget:'Not checked within this run',model_call_budget:'Not checked within this run',model_batch_failed:'The local model could not classify this question',answer_check_failed:'The answer check did not finish',answer_check_wrong_period:'The saved entry does not match the requested period',answer_check_wrong_granularity:'The saved detail does not match the requested detail',answer_check_does_not_answer:'The saved detail does not answer this question',answer_check_uncertain:'Check which saved detail fits'};details.append(node('summary',`${advice.manual_review.length} questions not covered by these suggestions`));for(const item of advice.manual_review)details.append(node('p',`${item.label||'Question'}: ${labels[item.reason]||'Review this question separately'}`,'footnote'));output.append(details);}
@@ -76,10 +128,15 @@
    apply.addEventListener('click',async()=>{
     apply.disabled=true;
     try{
-     const fresh=await api('/api/form/history-advice-status',{task_id:task});
+     if(!box.isConnected||epoch!==reviewEpoch)return;
+     const fresh=await api('/api/form/history-advice-status',statusScope(receipt));
+     if(!box.isConnected||epoch!==reviewEpoch)return;
+     validateReply(receipt,fresh);
      if(fresh.status!=='complete')throw Error(fresh.error||'The history or form review changed. Request new suggestions.');
      const selected=proposals.filter(item=>item.check.checked&&!item.check.disabled);
      if(!selected.length)throw Error('Select the suggestions you have reviewed first.');
+     const currentIdentities=new Set(fresh.advice.proposals.map(proposalIdentity));
+     if(selected.some(item=>!currentIdentities.has(item.identity)))throw Error('A reviewed history suggestion changed. Your answers were kept; request new suggestions.');
      // Check every editor before making any changes, preserving edits atomically.
      if(selected.some(item=>item.target.input.value!==item.baseline))throw Error('An answer changed since this proposal. Your edits were kept; request new suggestions.');
      if(selected.some(item=>item.target.input.tagName==='SELECT'&&![...item.target.input.options].some(option=>option.value===item.value)))throw Error('A proposed option is no longer available. Your answers were kept; inspect again.');
@@ -90,27 +147,60 @@
    output.append(apply,node('p','Suggestions are bound to the saved history and inspected session. The live page is checked again by the existing reviewed-fill action.','footnote'));
   }
   async function run(action){if(busy)return;busy=true;all.disabled=generate.disabled=recover.disabled=entry.disabled=sectionPicker.disabled=true;for(const check of choices)check.disabled=true;try{await action();}catch(error){output.replaceChildren(node('p',error.message,'review-label'));}finally{busy=false;all.disabled=generate.disabled=recover.disabled=entry.disabled=sectionPicker.disabled=false;for(const check of choices)check.disabled=false;}}
-  cancel.addEventListener('click',async()=>{if(!currentTask)return;cancel.disabled=true;try{await api('/api/form/history-advice-cancel',{task_id:currentTask,session_id:result.session_id});status.textContent='Stopping the current model request…';}catch(error){notify(error.message);cancel.disabled=false;}});
-  all.addEventListener('click',()=>run(async()=>{const selectors=fields.filter(field=>{const target=answers.find(answer=>answer.selector===field.selector);return target&&typeof target.input.value==='string'&&!target.input.value.trim();}).map(field=>field.selector);if(!selectors.length)throw Error('No blank history-compatible fields are available. Choose specific fields to review an existing answer.');const baseline=snapshot();output.replaceChildren();status.textContent='Preparing history answers locally…';const started=await api('/api/form/history-advice-start',{session_id:result.session_id,entry_id:'all',selectors});if(Number.isSafeInteger(started.expires_in_seconds))options.onExpiry?.(started.expires_in_seconds);await follow(started.task_id,baseline);}));
-  entry.addEventListener('change',()=>output.replaceChildren());for(const check of choices)check.addEventListener('change',()=>output.replaceChildren());
+  /** @param {string} entryId Chosen history entry. @param {string[]} selectors Ordered fields. @returns {Promise<void>} Starts or reconnects exact work. */
+  async function admit(entryId,selectors){
+   const prior=currentTask||storedReceipt();
+   if(prior){await follow(prior,pendingBaseline||recoveryBaseline());return;}
+   const baseline=snapshot(),requestId=newDraftRequestId(),digest=await requestDigest(entryId,selectors);
+   if(!box.isConnected)return;
+   const receipt={task_id:'history-advice-'+requestId,session_id:result.session_id,request_digest:digest};
+   rememberReceipt(receipt);pendingBaseline=baseline;reviewEpoch++;
+   output.replaceChildren();status.textContent='Preparing history answers locally…';
+   try{
+    const started=await api('/api/form/history-advice-start',{session_id:receipt.session_id,entry_id:entryId,selectors,request_id:requestId,request_digest:digest});
+    if(sameReceipt(receipt,started)&&box.isConnected&&Number.isSafeInteger(started.expires_in_seconds))options.onExpiry?.(started.expires_in_seconds);
+   }catch(error){
+    if(error.httpStatus>=400&&error.httpStatus<500&&error.httpStatus!==408){clearReceipt(receipt);throw error;}
+   }
+   await follow(receipt,baseline);
+  }
+  cancel.addEventListener('click',async()=>{
+   const receipt=currentTask;if(!receipt)return;cancel.disabled=true;
+   try{
+    const reply=await api('/api/form/history-advice-cancel',{...statusScope(receipt),session_id:result.session_id});
+    if(!box.isConnected||!sameReceipt(currentTask,receipt))return;
+    if(receipt.request_digest!==undefined&&!sameReceipt(receipt,reply))throw Error('History advice cancellation did not match the original request');
+    if(reply.cancel_requested!==true)throw Error('History advice cancellation was not acknowledged');
+    status.textContent='Stopping the current model request…';
+   }catch(error){notify(error.message);cancel.disabled=false;}
+  });
+  all.addEventListener('click',()=>run(async()=>{
+   const selectors=fields.filter(field=>{const target=answers.find(answer=>answer.selector===field.selector);return target&&typeof target.input.value==='string'&&!target.input.value.trim();}).map(field=>field.selector);
+   if(!selectors.length&&!currentTask&&!storedReceipt())throw Error('No blank history-compatible fields are available. Choose specific fields to review an existing answer.');
+   await admit('all',selectors);
+  }));
+  const changedSelection=()=>{reviewEpoch++;output.replaceChildren();};
+  entry.addEventListener('change',changedSelection);for(const check of choices)check.addEventListener('change',changedSelection);
   generate.addEventListener('click',()=>run(async()=>{
    const selectors=choices.filter(check=>check.checked).map(check=>check.value);
-   if(!entry.value||!selectors.length||selectors.length>20)throw Error('Choose a history option and from one to twenty fields in one section.');
-   const baseline=snapshot();output.replaceChildren(node('p','Mapping the selected fields locally…','footnote'));
-   const started=await api('/api/form/history-advice-start',{session_id:result.session_id,entry_id:entry.value,selectors});
-   if(Number.isSafeInteger(started.expires_in_seconds))options.onExpiry?.(started.expires_in_seconds);
-   await follow(started.task_id,baseline);
+   if((!entry.value||!selectors.length||selectors.length>20)&&!currentTask&&!storedReceipt())throw Error('Choose a history option and from one to twenty fields in one section.');
+   await admit(entry.value,selectors);
   }));
   recover.addEventListener('click',()=>run(async()=>{
+   const prior=currentTask||storedReceipt();
+   if(prior){await follow(prior,pendingBaseline||recoveryBaseline());return;}
    const pending=await api('/api/form/history-advice-pending',{});
    if(!pending.active)throw Error('No history suggestions are awaiting collection.');
    if(pending.binding?.session_id!==result.session_id)throw Error('The pending suggestions belong to another review session.');
-   entry.value=pending.binding.entry_id==='all'?'auto':pending.binding.entry_id;
-   for(const check of choices)check.checked=pending.binding.selectors.includes(check.value);
-   // Recovered proposals never assume an editor has stayed unchanged or empty.
-   const baseline=snapshot();
-   for(const [selector,value] of baseline)if(value)baseline.set(selector,Symbol('review-existing-answer'));
-   await follow(pending.task_id,baseline);
+   const {entry_id,selectors,request_digest}=pending.binding;
+   if(typeof entry_id!=='string'||!Array.isArray(selectors)||!selectors.every(selector=>typeof selector==='string')||typeof pending.task_id!=='string')throw Error('The pending history request is incomplete.');
+   const receipt={task_id:pending.task_id,session_id:result.session_id,...(request_digest===undefined?{}:{request_digest})};
+   if(receipt.task_id.startsWith('history-advice-')&&(!validReceipt(receipt)||await requestDigest(entry_id,selectors)!==request_digest))throw Error('The pending history request was not verified.');
+   if(!box.isConnected)return;
+   entry.value=entry_id==='all'?'auto':entry_id;
+   for(const check of choices)check.checked=selectors.includes(check.value);
+   if(validReceipt(receipt))rememberReceipt(receipt);
+   await follow(receipt,recoveryBaseline());
   }));
   return box;
  }

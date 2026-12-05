@@ -169,6 +169,34 @@ impl Slot {
             state.cached = None;
         }
     }
+    /// Returns the exact admission binding for `id`, without cloning advice.
+    /// # Errors
+    /// Returns an error if the slot is unavailable.
+    pub fn binding(&self, id: &str) -> Result<Option<Value>, String> {
+        let mut state = self.0.lock().map_err(|_| "Local advice unavailable")?;
+        Self::expire(&mut state);
+        if let Some(work) = state.active.as_ref().filter(|work| work.id == id) {
+            return Ok(Some(work.binding.clone()));
+        }
+        Ok(state
+            .cached
+            .as_ref()
+            .filter(|(key, _, _)| key == id)
+            .map(|(_, value, _)| value["binding"].clone()))
+    }
+
+    /// Verifies a supplied session and small original admission digest.
+    fn check_scope(binding: &Value, scope: Option<(&str, &str)>) -> Result<(), String> {
+        if let Some((session, digest)) = scope {
+            if binding["session_id"].as_str() != Some(session)
+                || binding["request_digest"].as_str() != Some(digest)
+            {
+                return Err("History advice belongs to a different request".into());
+            }
+        }
+        Ok(())
+    }
+
     pub fn pending(&self) -> Result<Value, String> {
         let mut state = self.0.lock().map_err(|_| "Local advice unavailable")?;
         Self::expire(&mut state);
@@ -246,10 +274,19 @@ impl Slot {
         }
         Ok(())
     }
+    #[cfg(test)]
     pub fn poll(&self, id: &str) -> Result<Value, String> {
+        self.poll_scoped(id, None)
+    }
+
+    /// Returns matching active or cached advice for `id` and original scope.
+    /// # Errors
+    /// Refuses a different request, unavailable work or unavailable slot.
+    pub fn poll_scoped(&self, id: &str, scope: Option<(&str, &str)>) -> Result<Value, String> {
         let mut state = self.0.lock().map_err(|_| "Local advice unavailable")?;
         Self::expire(&mut state);
         if let Some(work) = state.active.as_ref().filter(|work| work.id == id) {
+            Self::check_scope(&work.binding, scope)?;
             return Ok(match &work.result {
                 None => {
                     json!({"status":"running","binding":work.binding,"progress":work.control.snapshot()?,"cancel_requested":work.control.cancelled()})
@@ -260,12 +297,13 @@ impl Slot {
                 Some(Err(error)) => json!({"status":"failed","binding":work.binding,"error":error}),
             });
         }
-        state
+        let (_, value, _) = state
             .cached
             .as_ref()
             .filter(|(key, _, _)| key == id)
-            .map(|(_, value, _)| value.clone())
-            .ok_or("Local advice not found".into())
+            .ok_or("Local advice not found")?;
+        Self::check_scope(&value["binding"], scope)?;
+        Ok(value.clone())
     }
     pub fn invalidate_session(&self, session: &str, reason: &str) -> Result<(), String> {
         let mut state = self.0.lock().map_err(|_| "Local advice unavailable")?;
@@ -286,13 +324,21 @@ impl Slot {
         }
         Ok(())
     }
+    #[cfg(test)]
     pub fn cancel(&self, id: &str) -> Result<(), String> {
+        self.cancel_scoped(id, None)
+    }
+    /// Requests cancellation for the matching active `id` and original scope.
+    /// # Errors
+    /// Refuses mismatched, settled or unavailable work.
+    pub fn cancel_scoped(&self, id: &str, scope: Option<(&str, &str)>) -> Result<(), String> {
         let state = self.0.lock().map_err(|_| "Local advice unavailable")?;
         let work = state
             .active
             .as_ref()
             .filter(|work| work.id == id && work.result.is_none())
             .ok_or("This advice task is no longer running")?;
+        Self::check_scope(&work.binding, scope)?;
         work.control.cancel()
     }
     pub fn complete(&self, id: &str, value: Value) -> Result<Value, String> {
@@ -343,6 +389,47 @@ mod tests {
             Instant::now() - Duration::from_secs(601);
         assert!(slot.poll("old").is_err());
     }
+    #[test]
+    fn exact_scope_precedes_result_collection_and_cancellation() {
+        let slot = Slot::new();
+        let control = Arc::new(Control::default());
+        let binding =
+            json!({"session_id":"original","request_digest":"digest","selectors":["#field"]});
+        slot.0.lock().unwrap().active = Some(Work {
+            id: "task".into(),
+            binding: binding.clone(),
+            result: None,
+            completed: None,
+            control: control.clone(),
+            invalidated: None,
+        });
+        assert_eq!(slot.binding("task").unwrap(), Some(binding.clone()));
+        assert_eq!(slot.binding("other").unwrap(), None);
+        for wrong in [Some(("other", "digest")), Some(("original", "wrong"))] {
+            assert!(slot.poll_scoped("task", wrong).is_err());
+            assert!(slot.cancel_scoped("task", wrong).is_err());
+            assert!(!control.cancelled());
+            assert_eq!(slot.pending().unwrap()["active"], true);
+        }
+        let scope = Some(("original", "digest"));
+        assert_eq!(
+            slot.poll_scoped("task", scope).unwrap()["status"],
+            "running"
+        );
+        slot.cancel_scoped("task", scope).unwrap();
+        assert!(control.cancelled());
+        slot.0.lock().unwrap().active.as_mut().unwrap().result = Some(Ok(json!({"proposals":[]})));
+        let result = slot.poll_scoped("task", scope).unwrap();
+        assert!(slot
+            .poll_scoped("task", Some(("original", "wrong")))
+            .is_err());
+        assert_eq!(slot.pending().unwrap()["active"], true);
+        assert_eq!(slot.complete("task", result.clone()).unwrap(), result);
+        assert_eq!(slot.binding("task").unwrap(), Some(binding));
+        assert!(slot.poll_scoped("task", Some(("other", "digest"))).is_err());
+        assert_eq!(slot.poll_scoped("task", scope).unwrap(), result);
+    }
+
     #[test]
     fn running_task_cannot_be_collected_as_complete() {
         let slot = Slot::new();
