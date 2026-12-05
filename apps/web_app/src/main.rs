@@ -68,6 +68,7 @@ mod fit_input;
 mod fit_routes;
 mod fit_task;
 mod form_capture_task;
+mod form_experience_routes;
 mod form_inspection_routes;
 mod form_links;
 mod form_navigation_routes;
@@ -2229,165 +2230,11 @@ fn serve_request(
     if let Some(result) = document_model_routes::reply(stream, ws, &path, &body) {
         return result;
     }
+    if let Some(result) = form_experience_routes::reply(stream, ws, session.as_ref(), &path, &body)
+    {
+        return result;
+    }
     match path.as_str() {
-        "/api/form-experiences/list" => {
-            let entries = ws.form_experiences().map_err(|e| e.to_string())?;
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"experiences":entries,"as_of":now()}),
-            );
-        }
-        "/api/form-experiences/related" => {
-            use waypoint_workspace::form_experience::{Control, Platform, Stage};
-            let stage: Stage =
-                serde_json::from_value(body["stage"].clone()).map_err(|_| "Invalid stage")?;
-            let control: Control =
-                serde_json::from_value(body["control"].clone()).map_err(|_| "Invalid control")?;
-            let platform: Option<Platform> =
-                serde_json::from_value(body["platform"].clone()).map_err(|_| "Invalid platform")?;
-            let entries = ws
-                .related_form_experiences(stage, control, platform)
-                .map_err(|e| e.to_string())?;
-            json_reply(stream, "200 OK", json!({"experiences":entries}));
-        }
-        "/api/form-experiences/save" => {
-            use waypoint_workspace::form_experience::Experience;
-            if body["confirmed"] != true {
-                return Err("Review and confirm this experience before saving".into());
-            }
-            let mut value = body["experience"].clone();
-            let object = value.as_object_mut().ok_or("Missing experience")?;
-            object.insert("version".into(), json!(1));
-            object.insert("reviewed".into(), json!(true));
-            object.insert("enabled".into(), json!(true));
-            object.insert("observed_at".into(), json!(now()));
-            let experience: Experience =
-                serde_json::from_value(value).map_err(|_| "Invalid experience categories")?;
-            let id = random_id()?;
-            let revision = ws
-                .save_form_experience(&id, 0, &experience)
-                .map_err(|e| e.to_string())?;
-            json_reply(stream, "200 OK", json!({"id":id,"revision":revision}));
-        }
-        "/api/form-experiences/revoke" => {
-            if form_task::busy()
-                || session
-                    .as_ref()
-                    .is_some_and(|s| s.created.elapsed() <= s.ttl)
-            {
-                return Err("Close the active form review before changing lessons".into());
-            }
-            if body["confirmed"] != true {
-                return Err("Confirm removal before revoking this experience".into());
-            }
-            let id = body["id"].as_str().ok_or("Missing experience ID")?;
-            let revision = body["revision"]
-                .as_u64()
-                .ok_or("Missing experience revision")?;
-            if !ws
-                .revoke_form_experience(id, revision)
-                .map_err(|e| e.to_string())?
-            {
-                return Err("Experience changed or was already removed; reload".into());
-            }
-            json_reply(stream, "200 OK", json!({"ok":true}));
-        }
-        "/api/form-experiences/correct-outcome" => {
-            use waypoint_workspace::form_experience::Outcome;
-            if form_task::busy()
-                || session
-                    .as_ref()
-                    .is_some_and(|s| s.created.elapsed() <= s.ttl)
-            {
-                return Err("Close the active form review before changing lessons".into());
-            }
-            if body["confirmed"] != true {
-                return Err("Confirm the corrected outcome".into());
-            }
-            let id = body["id"].as_str().ok_or("Missing experience ID")?;
-            let revision = body["revision"]
-                .as_u64()
-                .ok_or("Missing experience revision")?;
-            let outcome: Outcome =
-                serde_json::from_value(body["outcome"].clone()).map_err(|_| "Invalid outcome")?;
-            let revision = ws
-                .correct_form_experience_outcome(id, revision, outcome)
-                .map_err(|e| e.to_string())?;
-            json_reply(stream, "200 OK", json!({"revision":revision}));
-        }
-        "/api/form-experiences/correct-note" => {
-            if form_task::busy()
-                || session
-                    .as_ref()
-                    .is_some_and(|s| s.created.elapsed() <= s.ttl)
-            {
-                return Err("Close the active form review before changing lessons".into());
-            }
-            if body["confirmed"] != true {
-                return Err("Confirm the corrected context".into());
-            }
-            let id = body["id"].as_str().ok_or("Missing experience ID")?;
-            let revision = body["revision"]
-                .as_u64()
-                .ok_or("Missing experience revision")?;
-            let note = match body.get("note").ok_or("Missing context")? {
-                Value::Null => None,
-                Value::String(text) => Some(text.clone()),
-                _ => return Err("Invalid context".into()),
-            };
-            let use_note_in_model = body["use_note_in_model"]
-                .as_bool()
-                .ok_or("Choose whether the local model may use this note")?;
-            let revision = ws
-                .correct_form_experience_note(id, revision, note, use_note_in_model)
-                .map_err(|e| e.to_string())?;
-            json_reply(stream, "200 OK", json!({"revision":revision}));
-        }
-        "/api/form-experiences/correct-expiry" => {
-            if form_task::busy()
-                || session
-                    .as_ref()
-                    .is_some_and(|s| s.created.elapsed() <= s.ttl)
-            {
-                return Err("Close the active form review before changing lessons".into());
-            }
-            if body["confirmed"] != true {
-                return Err("Confirm the corrected expiry".into());
-            }
-            let id = body["id"].as_str().ok_or("Missing experience ID")?;
-            let revision = body["revision"]
-                .as_u64()
-                .ok_or("Missing experience revision")?;
-            let expires_at =
-                serde_json::from_value(body.get("expires_at").ok_or("Missing expiry")?.clone())
-                    .map_err(|_| "Invalid expiry")?;
-            let revision = ws
-                .correct_form_experience_expiry(id, revision, expires_at, now())
-                .map_err(|e| e.to_string())?;
-            json_reply(stream, "200 OK", json!({"revision":revision}));
-        }
-        "/api/form-experiences/set-enabled" => {
-            if form_task::busy()
-                || session
-                    .as_ref()
-                    .is_some_and(|s| s.created.elapsed() <= s.ttl)
-            {
-                return Err("Close the active form review before changing lessons".into());
-            }
-            if body["confirmed"] != true {
-                return Err("Confirm the lesson change".into());
-            }
-            let id = body["id"].as_str().ok_or("Missing experience ID")?;
-            let revision = body["revision"]
-                .as_u64()
-                .ok_or("Missing experience revision")?;
-            let enabled = body["enabled"].as_bool().ok_or("Missing enabled state")?;
-            let revision = ws
-                .set_form_experience_enabled(id, revision, enabled)
-                .map_err(|e| e.to_string())?;
-            json_reply(stream, "200 OK", json!({"revision":revision}));
-        }
         "/api/runtime-start/start" => {
             let action = match body.get("engine") {
                 None if body.get("selection").is_none() => {
