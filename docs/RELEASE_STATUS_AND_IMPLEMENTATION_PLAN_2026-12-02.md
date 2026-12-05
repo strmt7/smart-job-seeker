@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `b8ad861a` covers 295,554 physical lines across
-939 first-party source, test and configuration files. It maps 13,848
+The December source map for `b6b21411` covers 295,695 physical lines across
+939 first-party source, test and configuration files. It maps 13,852
 function and callback spans. The route inventory includes 245 server
 addresses and 265 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -53,6 +53,11 @@ installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+
+At `b6b21411`, all visual admission and status routes share an HTTP owner.
+The compiled comparison matched 59 HTTP replies and six native
+form and choice fixtures passed.
+[Visual admission qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sharing-the-visual-review-admission-lifecycle)
 
 At `b8ad861a`, the discovery fixture uses a progress watchdog with the
 existing 30-second delivery bound. Ten repeated cancellation fixtures
@@ -2054,11 +2059,17 @@ child's exit before completing shutdown.
    Repeat the complete Windows suite at this checkpoint to check the
    earlier timing failure under hosted load.
    [Discovery progress qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#watching-discovery-fixture-progress-under-load)
-   Compare visual admissions after that check. Trace the generic control, choice and radio
-   start routes through eligibility, capture, pending review and worker
-   startup. Preserve each scope and error response. Compare expired reviews,
-   stale snapshots and exact successful capture with a fictional form before
-   moving their shared steps.
+   Visual admissions now share capture publication and worker startup.
+   The eligibility comparison and compiled replies matched. Repeat all
+   admission kinds on the installed Windows package with the supported
+   native runtime before claiming live model quality.
+   [Visual admission qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sharing-the-visual-review-admission-lifecycle)
+
+   Consolidate choice and radio advice admission in the same manner.
+   Preserve the verified snapshot, exact selected option, deterministic
+   answer matching and model-only path. Compare malformed and expired
+   requests, deterministic advice and interrupted collection before and
+   after moving the shared lifecycle.
    [Visual status owner qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#visual-status-route-ownership)
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,

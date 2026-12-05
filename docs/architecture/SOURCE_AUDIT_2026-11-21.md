@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `b8ad861a` covers 939 first-party files, 295,554
-physical lines and 13,848 function and callback ranges. The parser
+The structural map at `b6b21411` covers 939 first-party files, 295,695
+physical lines and 13,852 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 265 explicit calls. Two radio starts now use the existing visual review
@@ -199,9 +199,9 @@ traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `78fb6556364b1daf23f8978f394e32f62a65d7fc2a3626cfe46d9989c12ebee7` |
-| HTTP method ledger | `3d1b6baa7b52e4365f0c126a7e5fa633ecf7f13e7f5c37794aeda8f320dd80c6` |
-| Contextual request trace | `309167f6fda1f74b18789aa951b55e6cea9ed030890b84165b449a2856d1be19` |
+| Structural map | `b2fd2280d7df8a840c2c98edbf5741acf4dea184ee9c08b5f66f8938267f40ec` |
+| HTTP method ledger | `12452caab22145bff9a7a6ab7df6dce58c0a008639838d4373f41394845d5eb1` |
+| Contextual request trace | `b48a6a5323b23325d216a1b5ed0df5e2802416c3f2ec1957e207e63e9560c63e` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -232,6 +232,12 @@ The shared visual collector returns to the caller after 126 running
 polls and retains its scoped receipt. This gives the operator the same
 status recovery action across choices and radio groups.
 [Long-running visual recovery](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#returning-control-during-a-long-visual-review)
+
+All six visual start routes now belong to the same HTTP owner as the
+pending and status routes. The three admission paths retain their own
+eligibility and image checks. The capture publication sequence decides
+the event type and records pending work before starting the worker.
+[Visual admission qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sharing-the-visual-review-admission-lifecycle)
 
 ### Native form geometry, readback and frame contracts
 

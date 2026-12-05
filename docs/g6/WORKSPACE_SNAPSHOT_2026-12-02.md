@@ -5656,3 +5656,41 @@ had 332 ignored. Production report delivery retains its original
 | Rust workspace suite | `1ff3de9e4b54234087ba1fbb5c20027f0add1d6d879b3daaa15932a6fadf8290` |
 | Rust receiver reference | `b1322e5bff350ea24590bd1dc17459e0ea79e119c3f1abc3b0cb93d6ad494835` |
 | Rust monotonic clock reference | `cab2d8de2a77af9e68da1072c9c20a4484e1a0e771736bcc787aa9cfb44a70f2` |
+
+## Sharing the visual review admission lifecycle
+
+5 December 2026 · R13
+
+The generic control, choice and radio admission routes now use the
+visual review HTTP owner. Each performs its existing eligibility and
+capture checks. They share the steps that save the screenshot, record
+the pending reason, start the worker and update the review. Failed
+worker startup clears its pending reason. The normalized eligibility
+comparison matched all three kinds and their route-specific event types.
+[Source checkpoint](https://github.com/strmt7/smart-job-seeker/commit/b6b21411cd30643dfe3df4237b01f6a3c9a97463) · [Visual review owner](../../apps/web_app/src/control_vision_routes.rs)
+
+The optimized Linux executable matched 59 earlier HTTP responses for
+admission and status requests, including expired sessions, invalid
+inputs and wrong methods. It passed 18 radio and 16 choice recovery
+trials and 358 layout and zoom checks. Three native form fixtures and
+three choice-action fixtures passed on fictional pages. On Linux the
+radio fixture starts question and option checks through the actual
+admission routes, verifies their pending reasons, and collects the
+expected unavailable-native-worker failure. Scoped replay returns the
+same recorded failure and the pending reason has cleared. No model
+inference is executed. The full Rust workspace passed 1,599 tests
+with 332 ignored.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `7a5683c8e5775772b2f417f1be17a5bcb55e893c9c6a8e961928d08cd9b83549` |
+| Compiled baseline replies | `822d990595c62c8960a3cad44306b4386684fdf7eccd12263f46ac2412fc4c63` |
+| Compiled candidate replies | `293e88b0b1e49adf3915b4929eae067df92fc7e5f892094709bdf36d9e685489` |
+| Normalized eligibility and admission ordering | `f87ebced6ea5a1e8431e6688454917ddd2d48246f7f7621c64027ee27111ae6b` |
+| Radio recovery trials | `be721637069281f644286c8a3181fb83b949180a2b2b51d6295a42e5d71b0ae4` |
+| Choice recovery trials | `9ec6ffc53849c7e17f1c234a77cf0a8f60db3a38c40952811b9c5721e6a4e643` |
+| Rust test executable | `462a1f7af323d3b6e7bba01d2708d5e64c71e48559a55450877b97d0a847e60b` |
+| Native form fixtures | `74ab68164ef60fa784b96116428b7c823ced3de7155fc62fda3d6480ab064f05` |
+| Native choice action fixtures | `4b476e28fc1ee67e33384aecb42f88e1a65f65b30a4311365e94be1fba1c08fd` |
+| Rust workspace suite | `68c8a8703e5adc1ce470605b08904b1024a8a76724bb4de8c84fa584e32c9887` |
+| Layout and zoom | `4f69fe236434e46a6308e9e893f2de9eb2e6097a4961566641249b7eb2f5604f` |
