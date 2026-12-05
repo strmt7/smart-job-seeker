@@ -28,6 +28,7 @@ class Node {
 }
 
 const element = (tag, text) => new Node(tag, text);
+const requestId='b-0123456789abcdef0123456789abcdef';
 const stored = new Map();
 const sessionStorage = {
   getItem: key => stored.get(key),
@@ -41,7 +42,7 @@ const run = vm.runInNewContext(
     ${source.slice(start, end)}
     return {radioButton, radioPanel};
   })`,
-  {sessionStorage, setTimeout: callback => callback(), crypto: webcrypto, TextEncoder}
+  {sessionStorage, setTimeout: callback => callback(), crypto: webcrypto, TextEncoder, newDraftRequestId:()=>requestId}
 );
 
 (async () => {
@@ -68,8 +69,10 @@ const run = vm.runInNewContext(
         return {active: false};
       case '/api/form/custom-radio-advice-start':
         assert.equal(body.answer, answerText);
-        return {task_id: 'advice-task'};
+        assert.equal(body.request_id,requestId);
+        return {task_id: `form-choice-advice-${requestId}`};
       case '/api/form/custom-choice-advice-status':
+        assert.equal(body.task_id,`form-choice-advice-${requestId}`);
         assert.equal(body.selector, group.selector);
         assert.equal(body.radio, true);
         assert.equal(body.answer_sha256, createHash('sha256').update(answerText).digest('hex'));

@@ -677,14 +677,88 @@ mod tests {
         assert_eq!(exact["advice"]["option"], "Berlin");
         assert!(exact["task_id"].is_null());
         assert_eq!(crate::choice_advice::pending().unwrap()["active"], false);
+        let exact_nonce = Sha256Digest::of(&format!("exact:{}", fixture.display()));
+        let exact_request = format!("b-{}", &exact_nonce.as_str()[..32]);
+        let exact_id = format!("form-choice-advice-{exact_request}");
+        let exact_start = json!({"session_id":"choice-session","selector":selector,"snapshot_digest":digest,"answer":" Berlin ","request_id":exact_request});
+        let exact_scope = json!({"task_id":exact_id,"session_id":"choice-session","selector":selector,"radio":false,"answer_sha256":Sha256Digest::of(" Berlin ").as_str()});
+        for _ in 0..2 {
+            assert_eq!(
+                request(
+                    &mut ws,
+                    &mut session,
+                    "/api/form/custom-choice-advice-start",
+                    exact_start.clone()
+                )
+                .unwrap(),
+                exact
+            );
+        }
+        assert_eq!(crate::choice_advice::pending().unwrap()["active"], false);
+        assert_eq!(
+            request(
+                &mut ws,
+                &mut session,
+                "/api/form/custom-choice-advice-status",
+                exact_scope.clone()
+            )
+            .unwrap(),
+            exact
+        );
+        assert!(request(
+            &mut ws,
+            &mut session,
+            "/api/form/custom-choice-advice-status",
+            json!({"task_id":exact_id})
+        )
+        .unwrap_err()
+        .contains("requires its original scope"));
+        let mut changed = exact_start.clone();
+        changed["answer"] = json!("Berlin");
+        assert!(request(
+            &mut ws,
+            &mut session,
+            "/api/form/custom-choice-advice-start",
+            changed
+        )
+        .unwrap_err()
+        .contains("belongs to different inputs"));
         assert!(request(&mut ws, &mut session, "/api/form/custom-choice-advice-start", json!({"session_id":"choice-session","selector":selector,"snapshot_digest":digest,"answer":"Duplicate"})).is_err());
         assert!(request(&mut ws, &mut session, "/api/form/custom-choice-advice-start", json!({"session_id":"choice-session","selector":selector,"snapshot_digest":"0".repeat(64),"answer":"Berlin"})).is_err());
+        let model_nonce = Sha256Digest::of(&format!("model:{}", fixture.display()));
+        let model_request = format!("b-{}", &model_nonce.as_str()[..32]);
+        let model_id = format!("form-choice-advice-{model_request}");
+        let model_start = json!({"session_id":"choice-session","selector":selector,"snapshot_digest":digest,"answer":"I prefer Berlin","request_id":model_request});
         let advice_task = if std::env::var("WAYPOINT_CHOICE_ADVICE_LIVE").as_deref() == Ok("1") {
             request(&mut ws, &mut session, "/api/form/custom-choice-advice-start", json!({"session_id":"choice-session","selector":selector,"snapshot_digest":digest,"answer":"I prefer Berlin"})).unwrap()["task_id"].as_str().unwrap().to_owned()
         } else {
-            crate::choice_advice::set_fixture("choice-advice", "choice-session", &digest);
+            crate::choice_advice::set_fixture(&model_id, "choice-session", &digest);
             crate::choice_advice::scope_fixture(&selector, "I prefer Berlin");
-            "choice-advice".to_owned()
+            assert_eq!(
+                request(
+                    &mut ws,
+                    &mut session,
+                    "/api/form/custom-choice-advice-start",
+                    model_start.clone()
+                )
+                .unwrap(),
+                json!({"task_id":model_id})
+            );
+            assert_eq!(
+                request(
+                    &mut ws,
+                    &mut session,
+                    "/api/form/custom-choice-advice-status",
+                    exact_scope.clone()
+                )
+                .unwrap(),
+                exact
+            );
+            assert_eq!(
+                crate::choice_advice::pending().unwrap()["task_id"],
+                model_id
+            );
+            model_id.to_owned()
         };
         let advice_route = "/api/form/custom-choice-advice-status";
         let answer = Sha256Digest::of("I prefer Berlin");
@@ -724,6 +798,24 @@ mod tests {
         assert_eq!(
             request(&mut ws, &mut session, advice_route, advice_scope).unwrap(),
             advice
+        );
+        if advice_task == model_id {
+            assert_eq!(
+                request(
+                    &mut ws,
+                    &mut session,
+                    "/api/form/custom-choice-advice-start",
+                    model_start
+                )
+                .unwrap(),
+                json!({"task_id":model_id})
+            );
+        }
+        // Model collection has its own retained slot; it cannot displace
+        // the still-recoverable deterministic exact result.
+        assert_eq!(
+            request(&mut ws, &mut session, advice_route, exact_scope.clone()).unwrap(),
+            exact
         );
         crate::choice_advice::set_fixture("choice-advice-stale", "choice-session", "stale");
         let stale = request(
@@ -985,6 +1077,15 @@ mod tests {
         assert_eq!(rescanned["status"], "complete");
         let resumed_session = rescanned["session_id"].as_str().unwrap().to_owned();
         assert_ne!(resumed_session, "choice-session");
+        let ended_exact =
+            request(&mut ws, &mut session, advice_route, exact_scope.clone()).unwrap();
+        assert_eq!(ended_exact["status"], "failed");
+        assert!(ended_exact["advice"].is_null());
+        assert_eq!(ended_exact["error"], "The review session ended or changed");
+        assert_eq!(
+            request(&mut ws, &mut session, advice_route, exact_scope).unwrap(),
+            ended_exact
+        );
         assert!(session
             .as_ref()
             .unwrap()

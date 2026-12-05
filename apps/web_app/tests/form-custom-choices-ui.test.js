@@ -20,14 +20,15 @@ const panel = new Node('panel');
 const element = (tag, text='') => new Node(tag, text);
 const inventory = {choices:[{label:'Job location',selector:'#location',expanded:true,options:['Berlin','Lisbon'],options_incomplete:true},{label:'Department',selector:'#department',expanded:false,options:[]}],incomplete:false,snapshot_digest:'a'.repeat(64)};
 const calls=[];
+const requestId='b-0123456789abcdef0123456789abcdef';
 const api = async (path, body) => {
   calls.push(path);
   if(path==='/api/form/custom-choices'){assert.equal(body.session_id,'session');return inventory;}
   if(path==='/api/form/control-vision-pending')return {active:false};
   if(path==='/api/form/custom-choice-advice-pending')return {active:false};
-  if(path==='/api/form/custom-choice-advice-start'){if(body.answer==='Berlin')return {status:'complete',session_id:'session',radio:false,method:'exact',advice:{option:'Berlin',evidence:'Berlin'}};assert.equal(body.answer,'I prefer Berlin');return {task_id:'advice'};}
+  if(path==='/api/form/custom-choice-advice-start'){assert.equal(body.request_id,requestId);if(body.answer==='Berlin')return {status:'complete',session_id:'session',radio:false,method:'exact',advice:{option:'Berlin',evidence:'Berlin'}};assert.equal(body.answer,'I prefer Berlin');return {task_id:`form-choice-advice-${requestId}`};}
   if(path==='/api/form/custom-choice-advice-status'){
-    assert.equal(body.session_id,'session');assert.equal(body.selector,'#location');assert.equal(body.radio,false);
+    assert.equal(body.task_id,`form-choice-advice-${requestId}`);assert.equal(body.session_id,'session');assert.equal(body.selector,'#location');assert.equal(body.radio,false);
     assert.equal(body.answer_sha256,createHash('sha256').update('I prefer Berlin').digest('hex'));
     return {status:'complete',session_id:'session',radio:false,advice:{option:'Berlin',evidence:'Berlin'}};
   }
@@ -39,7 +40,7 @@ const api = async (path, body) => {
 const stored = new Map();
 const sessionStorage={getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value),removeItem:key=>stored.delete(key)};
 const document={createElement:tag=>new Node(tag),createTextNode:text=>new Node('text',text)};
-const run = vm.runInNewContext(`(function(panel,result,element,api){const activeReviewSession=result.session_id; ${source.slice(selectedStart,selectedEnd)} ${source.slice(start,end)};return {choicesButton,choicesPanel};})`,{sessionStorage,setTimeout:fn=>fn(),document,crypto:webcrypto,TextEncoder});
+const run = vm.runInNewContext(`(function(panel,result,element,api){const activeReviewSession=result.session_id; ${source.slice(selectedStart,selectedEnd)} ${source.slice(start,end)};return {choicesButton,choicesPanel};})`,{sessionStorage,setTimeout:fn=>fn(),document,crypto:webcrypto,TextEncoder,newDraftRequestId:()=>requestId});
 const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,api);
 (async()=>{
   await choicesButton.listeners.click();

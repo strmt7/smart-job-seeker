@@ -4270,6 +4270,71 @@ origin: "https://example.invalid".into(),
         assert_eq!(exact["radio"], true);
         assert!(exact["task_id"].is_null());
         assert_eq!(crate::choice_advice::pending().unwrap()["active"], false);
+        const EXACT_REQUEST: &str = "b-fedcba9876543210fedcba9876543210";
+        const EXACT_ID: &str = "form-choice-advice-b-fedcba9876543210fedcba9876543210";
+        let status_body = json!({"task_id":EXACT_ID,"session_id":"fixture-session","selector":selector,"radio":true,"answer_sha256":waypoint_domain::Sha256Digest::of("On site").as_str()});
+        let start_body = json!({"session_id":"fixture-session","selector":selector,"answer":"On site","snapshot_digest":result["snapshot_digest"],"request_id":EXACT_REQUEST});
+        for (route, body) in [
+            ("/api/form/custom-radio-advice-start", start_body.clone()),
+            ("/api/form/custom-choice-advice-status", status_body.clone()),
+            ("/api/form/custom-radio-advice-start", start_body),
+        ] {
+            let mut response = Vec::new();
+            crate::serve_request(
+                &mut response,
+                crate::http_server::Request {
+                    method: "POST".into(),
+                    path: route.into(),
+                    filename: String::new(),
+                    body: serde_json::to_vec(&body).unwrap(),
+                },
+                &mut ws,
+                &mut session,
+                None,
+            )
+            .unwrap();
+            let response = String::from_utf8(response).unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(response.split_once("\r\n\r\n").unwrap().1).unwrap(),
+                exact
+            );
+        }
+        assert_eq!(crate::choice_advice::pending().unwrap()["active"], false);
+        let mut changed_url = url.clone();
+        changed_url.set_fragment(Some("changed-exact-advice"));
+        session
+            .as_mut()
+            .unwrap()
+            .driver
+            .open(changed_url.as_str())
+            .unwrap();
+        let mut stale_exact = None;
+        for _ in 0..2 {
+            let mut response = Vec::new();
+            crate::serve_request(
+                &mut response,
+                crate::http_server::Request {
+                    method: "POST".into(),
+                    path: "/api/form/custom-choice-advice-status".into(),
+                    filename: String::new(),
+                    body: serde_json::to_vec(&status_body).unwrap(),
+                },
+                &mut ws,
+                &mut session,
+                None,
+            )
+            .unwrap();
+            let response = String::from_utf8(response).unwrap();
+            let value: Value =
+                serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+            assert_eq!(value["status"], "failed");
+            assert_eq!(value["error"], "The page changed; inspect the choice again");
+            assert!(value["advice"].is_null());
+            if let Some(previous) = stale_exact.as_ref() {
+                assert_eq!(&value, previous);
+            }
+            stale_exact = Some(value);
+        }
         let body = json!({"session_id":"fixture-session","selector":selector,"answer":"Remote","snapshot_digest":"0".repeat(64)}).to_string();
         let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
         write!(client,"POST /api/form/custom-radio-advice-start HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();

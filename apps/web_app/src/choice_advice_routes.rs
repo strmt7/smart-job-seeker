@@ -1,8 +1,8 @@
 //! HTTP admission and scoped status collection for advisory form choices.
 
 use crate::{
-    choice_advice, choice_field_scope, custom_choice_snapshot, custom_radio_snapshot, json_reply,
-    model_preferences, random_id, request_error::RequestError, ReviewSession,
+    choice_advice, choice_field_scope, custom_choice_snapshot, custom_radio_snapshot,
+    form_admission_id, json_reply, model_preferences, request_error::RequestError, ReviewSession,
 };
 use serde_json::{json, Value};
 use std::{io::Write, time::Instant};
@@ -35,7 +35,8 @@ pub(crate) fn reply(
 
 /// Resolves the exact answer and current control specified in `body`.
 /// Returns deterministic advice for a unique exact option, or a model task
-/// receipt. `radio` chooses the inspected control kind and error messages.
+/// receipt. An optional request nonce binds either result before the first
+/// send. `radio` chooses the inspected control kind and error messages.
 ///
 /// # Errors
 /// Rejects stale snapshots, invalid answers and unsupported control inventories.
@@ -66,6 +67,11 @@ fn start(
         } else {
             "Missing choice snapshot"
         })?;
+    let task_id = form_admission_id(
+        body,
+        choice_advice::ADMISSION_PREFIX,
+        "Invalid choice advice request ID",
+    )?;
     let current = session
         .as_mut()
         .filter(|s| s.id == id && s.created.elapsed() <= s.ttl)
@@ -75,27 +81,21 @@ fn start(
     } else {
         choice_options(current, selector, expected)?
     };
-    if let Some(advice) = choice_advice::exact_advice(answer, &options)? {
-        current.created = Instant::now();
-        return Ok(
-            json!({"status":"complete","session_id":current.id,"radio":radio,"advice":advice,"method":"exact"}),
-        );
-    }
-    let model = model_preferences::ModelSelection::configured(ws)?;
-    let task_id = random_id()?;
-    choice_advice::start(choice_advice::Request {
-        id: task_id.clone(),
-        session: current.id.clone(),
-        selector: selector.to_owned(),
-        digest,
-        model,
-        question,
-        answer: answer.to_owned(),
-        options,
-        radio,
-    })?;
+    let result = choice_advice::admit(
+        choice_advice::Request {
+            id: task_id,
+            session: current.id.clone(),
+            selector: selector.to_owned(),
+            digest,
+            question,
+            answer: answer.to_owned(),
+            options,
+            radio,
+        },
+        || model_preferences::ModelSelection::configured(ws),
+    )?;
     current.created = Instant::now();
-    Ok(json!({"task_id":task_id}))
+    Ok(result)
 }
 
 /// Returns the labelled choice, its visible options and matching snapshot
@@ -192,6 +192,9 @@ fn status(session: &mut Option<ReviewSession>, body: &Value) -> Result<Value, Re
         } else {
             None
         };
+    if id.starts_with(choice_advice::ADMISSION_PREFIX) && scope.is_none() {
+        return Err("The choice advice requires its original scope".into());
+    }
     let mut result = choice_advice::poll(id, scope)?;
     if matches!(result["status"].as_str(), Some("running" | "complete")) {
         if let Some(current) = session.as_mut().filter(|s| {

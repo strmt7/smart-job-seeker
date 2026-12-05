@@ -18,12 +18,16 @@ pub(crate) struct Scope<'a> {
     pub(crate) answer_digest: &'a Sha256Digest,
 }
 
-#[derive(Clone)]
+pub(crate) const ADMISSION_PREFIX: &str = "form-choice-advice-";
+const REPLAY_WINDOW: std::time::Duration = std::time::Duration::from_secs(600);
+
+#[derive(Clone, PartialEq, Eq)]
 struct Binding {
     session: String,
     selector: String,
     radio: bool,
     answer_digest: Sha256Digest,
+    digest: String,
 }
 
 impl Binding {
@@ -43,7 +47,6 @@ impl Binding {
 struct Task {
     id: String,
     binding: Binding,
-    digest: String,
     result: Option<Result<Advice, String>>,
     finished: Option<std::time::Instant>,
     lifetime: Lifetime,
@@ -67,24 +70,74 @@ impl Completed {
     }
 
     fn is_current(&self) -> bool {
-        self.at.elapsed() <= std::time::Duration::from_secs(600)
+        self.at.elapsed() <= REPLAY_WINDOW
     }
 }
 
-static TASK: Mutex<Option<Task>> = Mutex::new(None);
-static COMPLETED: Mutex<Option<Completed>> = Mutex::new(None);
+struct AdviceState {
+    active: Option<Task>,
+    completed: Option<Completed>,
+    exact: Option<Completed>,
+}
+
+impl AdviceState {
+    fn expire(&mut self) {
+        if self
+            .active
+            .as_ref()
+            .and_then(|task| task.finished)
+            .is_some_and(|at| at.elapsed() > REPLAY_WINDOW)
+        {
+            self.active = None;
+        }
+        for slot in [&mut self.completed, &mut self.exact] {
+            if slot.as_ref().is_some_and(|entry| !entry.is_current()) {
+                *slot = None;
+            }
+        }
+    }
+
+    fn retained(&self, id: &str) -> Option<&Completed> {
+        self.completed
+            .as_ref()
+            .filter(|entry| entry.id == id)
+            .or_else(|| self.exact.as_ref().filter(|entry| entry.id == id))
+    }
+
+    fn retained_mut(&mut self, id: &str) -> Option<&mut Completed> {
+        if self.completed.as_ref().is_some_and(|entry| entry.id == id) {
+            self.completed.as_mut()
+        } else {
+            self.exact.as_mut().filter(|entry| entry.id == id)
+        }
+    }
+
+    fn binding(&self, id: &str) -> Option<&Binding> {
+        self.active
+            .as_ref()
+            .filter(|task| task.id == id)
+            .map(|task| &task.binding)
+            .or_else(|| self.retained(id).map(|entry| &entry.binding))
+    }
+}
+
+static ADVICE: Mutex<AdviceState> = Mutex::new(AdviceState {
+    active: None,
+    completed: None,
+    exact: None,
+});
 
 #[cfg(test)]
 pub(crate) fn set_fixture(id: &str, session: &str, digest: &str) {
-    *TASK.lock().unwrap() = Some(Task {
+    ADVICE.lock().unwrap().active = Some(Task {
         id: id.into(),
         binding: Binding {
             session: session.into(),
             selector: String::new(),
             radio: false,
             answer_digest: Sha256Digest::of(""),
+            digest: digest.into(),
         },
-        digest: digest.into(),
         result: Some(Ok(Advice {
             option: json!({"option":"Berlin","evidence":"Berlin"}),
             inference: None,
@@ -97,7 +150,7 @@ pub(crate) fn set_fixture(id: &str, session: &str, digest: &str) {
 #[cfg(test)]
 pub(crate) fn set_radio_fixture(id: &str, session: &str, digest: &str) {
     set_fixture(id, session, digest);
-    if let Some(task) = TASK.lock().unwrap().as_mut() {
+    if let Some(task) = ADVICE.lock().unwrap().active.as_mut() {
         task.binding.radio = true;
         task.result = Some(Ok(Advice {
             option: json!({"option":"Remote","evidence":"Remote"}),
@@ -108,13 +161,16 @@ pub(crate) fn set_radio_fixture(id: &str, session: &str, digest: &str) {
 
 #[cfg(test)]
 pub(crate) fn scope_fixture(selector: &str, answer: &str) {
-    let mut task = TASK.lock().unwrap();
-    let fixture = task.as_mut().expect("choice advice fixture");
+    let mut advice = ADVICE.lock().unwrap();
+    let fixture = advice.active.as_mut().expect("choice advice fixture");
     fixture.binding.selector = selector.into();
     fixture.binding.answer_digest = Sha256Digest::of(answer);
 }
 
-/// Resolve only a unique, complete option label supplied directly by the user.
+/// Resolves a unique complete label in `options` matching the user's `answer`.
+/// Returns None when model advice is required rather than guessing an option.
+/// # Errors
+/// Rejects empty, oversized or ambiguous exact inputs.
 pub fn exact_advice(answer: &str, options: &[String]) -> Result<Option<Value>, String> {
     if answer.trim().is_empty() || answer.len() > 600 || options.is_empty() || options.len() > 30 {
         return Err("Answer or option list is outside the supported bounds".into());
@@ -248,57 +304,95 @@ fn suggest(
     Ok(json!({"option":options[index],"evidence":evidence}))
 }
 
+/// Captured question and answer inputs for one advisory admission.
 pub struct Request {
     pub id: String,
     pub session: String,
     pub selector: String,
     pub digest: String,
-    pub model: ModelSelection,
     pub question: String,
     pub answer: String,
     pub options: Vec<String>,
     pub radio: bool,
 }
 
-pub fn start(request: Request) -> Result<(), String> {
+/// Admits `request` for its exact review, field, answer and page snapshot.
+/// An exact label returns direct advice without reserving a worker. A
+/// preallocated exact admission retains its result independently of the
+/// model-backed slot so a lost reply can be recovered by status.
+/// Returns direct advice or a task ID. `configure_model` runs only for new
+/// model-backed work.
+/// # Errors
+/// Rejects changed bindings, unsupported answers, busy work or model failures.
+pub fn admit(
+    request: Request,
+    configure_model: impl FnOnce() -> Result<ModelSelection, String>,
+) -> Result<Value, String> {
     let Request {
         id,
         session,
         selector,
         digest,
-        model,
         question,
         answer,
         options,
         radio,
     } = request;
-    let lease = crate::doc_suggest::lease()?;
-    let mut task = TASK.lock().map_err(|_| "Choice advice unavailable")?;
-    if task
-        .as_ref()
-        .and_then(|task| task.finished)
-        .is_some_and(|at| at.elapsed() > std::time::Duration::from_secs(600))
-    {
-        *task = None;
+    let binding = Binding {
+        session,
+        selector,
+        radio,
+        answer_digest: Sha256Digest::of(&answer),
+        digest,
+    };
+    let mut state = ADVICE.lock().map_err(|_| "Choice advice unavailable")?;
+    state.expire();
+    if let Some(original) = state.binding(&id) {
+        if *original != binding {
+            return Err("Choice advice request belongs to different inputs".into());
+        }
+        if let Some(exact) = state
+            .exact
+            .as_ref()
+            .filter(|entry| entry.id == id && entry.value["status"] == "complete")
+        {
+            let mut public = exact.value.clone();
+            if let Some(object) = public.as_object_mut() {
+                object.remove("snapshot_digest");
+            }
+            return Ok(public);
+        }
+        return Ok(json!({"task_id":id}));
     }
-    if task.is_some() {
+    if let Some(advice) = exact_advice(&answer, &options)? {
+        let public = json!({"status":"complete","session_id":binding.session,"radio":binding.radio,"advice":advice,"method":"exact"});
+        if id.starts_with(ADMISSION_PREFIX) {
+            let mut retained = public.clone();
+            retained["snapshot_digest"] = json!(binding.digest);
+            state.exact = Some(Completed {
+                id,
+                binding,
+                value: retained,
+                at: std::time::Instant::now(),
+            });
+        }
+        return Ok(public);
+    }
+    if state.active.is_some() {
         return Err("Choice advice is already running or awaiting its result".into());
     }
+    let model = configure_model()?;
+    let lease = crate::doc_suggest::lease()?;
     let lifetime = Lifetime::default();
-    *task = Some(Task {
+    state.active = Some(Task {
         id: id.clone(),
-        binding: Binding {
-            session,
-            selector,
-            radio,
-            answer_digest: Sha256Digest::of(&answer),
-        },
-        digest,
+        binding,
         result: None,
         finished: None,
         lifetime: lifetime.clone(),
     });
-    drop(task);
+    drop(state);
+    let receipt = json!({"task_id":id});
     std::thread::spawn(move || {
         let result = std::panic::catch_unwind(|| {
             let (option, inference) = model.run_advisory(lifetime.request_guard(), |llm| {
@@ -309,30 +403,24 @@ pub fn start(request: Request) -> Result<(), String> {
         })
         .unwrap_or_else(|_| Err("Choice advice stopped unexpectedly".into()));
         drop(lease);
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(task) = task.as_mut().filter(|task| task.id == id) {
+        if let Ok(mut state) = ADVICE.lock() {
+            if let Some(task) = state.active.as_mut().filter(|task| task.id == id) {
                 task.result = Some(result);
                 task.finished = Some(std::time::Instant::now());
             }
         }
     });
-    Ok(())
+    Ok(receipt)
 }
 
+/// Returns the model-backed active or uncollected advice owner, or idle.
+/// Direct exact results are retained separately and never occupy this slot.
+/// # Errors
+/// Reports unavailable advice state.
 pub fn pending() -> Result<Value, String> {
-    let mut task = TASK.lock().map_err(|_| "Choice advice unavailable")?;
-    if task
-        .as_ref()
-        .and_then(|task| task.finished)
-        .is_some_and(|at| at.elapsed() > std::time::Duration::from_secs(600))
-    {
-        *task = None;
-    }
-    let mut completed = COMPLETED.lock().map_err(|_| "Choice advice unavailable")?;
-    if completed.as_ref().is_some_and(|entry| !entry.is_current()) {
-        *completed = None;
-    }
-    Ok(task.as_ref().map_or_else(
+    let mut state = ADVICE.lock().map_err(|_| "Choice advice unavailable")?;
+    state.expire();
+    Ok(state.active.as_ref().map_or_else(
         || json!({"active":false}),
         |task| json!({"active":true,"task_id":task.id,"session_id":task.binding.session}),
     ))
@@ -343,20 +431,10 @@ pub fn pending() -> Result<Value, String> {
 /// # Errors
 /// Refuses mismatched fields, answers, reviews and unavailable tasks.
 pub(crate) fn poll(id: &str, scope: Option<Scope<'_>>) -> Result<Value, String> {
-    let mut task = TASK.lock().map_err(|_| "Choice advice unavailable")?;
-    if task
-        .as_ref()
-        .and_then(|task| task.finished)
-        .is_some_and(|at| at.elapsed() > std::time::Duration::from_secs(600))
-    {
-        *task = None;
-    }
-    let Some(task) = task.as_ref().filter(|task| task.id == id) else {
-        let completed = COMPLETED.lock().map_err(|_| "Choice advice unavailable")?;
-        let entry = completed
-            .as_ref()
-            .filter(|entry| entry.id == id && entry.is_current())
-            .ok_or("Choice advice not found")?;
+    let mut state = ADVICE.lock().map_err(|_| "Choice advice unavailable")?;
+    state.expire();
+    let Some(task) = state.active.as_ref().filter(|task| task.id == id) else {
+        let entry = state.retained(id).ok_or("Choice advice not found")?;
         entry.binding.check(scope)?;
         return Ok(entry.value.clone());
     };
@@ -367,7 +445,7 @@ pub(crate) fn poll(id: &str, scope: Option<Scope<'_>>) -> Result<Value, String> 
             json!({"status":"failed","session_id":task.binding.session,"error":ENDED})
         }
         Some(Ok(advice)) => {
-            json!({"status":"complete","session_id":task.binding.session,"snapshot_digest":task.digest,"radio":task.binding.radio,"advice":advice.option,"inference":advice.inference})
+            json!({"status":"complete","session_id":task.binding.session,"snapshot_digest":task.binding.digest,"radio":task.binding.radio,"advice":advice.option,"inference":advice.inference})
         }
         Some(Err(error)) => {
             json!({"status":"failed","session_id":task.binding.session,"error":error})
@@ -375,15 +453,20 @@ pub(crate) fn poll(id: &str, scope: Option<Scope<'_>>) -> Result<Value, String> 
     })
 }
 
+/// Retains the qualified terminal `result` for `id` without changing
+/// its immutable binding. A model result releases the active worker slot;
+/// direct exact results stay in their separate replay slot.
+/// # Errors
+/// Reports unavailable state or a task that cannot be collected.
 pub fn complete(id: &str, result: Value) -> Result<(), String> {
-    let mut task = TASK.lock().map_err(|_| "Choice advice unavailable")?;
-    let mut completed = COMPLETED.lock().map_err(|_| "Choice advice unavailable")?;
-    if let Some(task) = task.take_if(|entry| entry.id == id && entry.result.is_some()) {
-        *completed = Some(Completed::from_task(&task, result));
-    } else if let Some(entry) = completed
-        .as_mut()
-        .filter(|entry| entry.id == id && entry.is_current())
+    let mut state = ADVICE.lock().map_err(|_| "Choice advice unavailable")?;
+    state.expire();
+    if let Some(task) = state
+        .active
+        .take_if(|entry| entry.id == id && entry.result.is_some())
     {
+        state.completed = Some(Completed::from_task(&task, result));
+    } else if let Some(entry) = state.retained_mut(id) {
         entry.value = result;
         entry.at = std::time::Instant::now();
     } else {
@@ -392,22 +475,15 @@ pub fn complete(id: &str, result: Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Ends model advice whose review is no longer `active` and preserves
+/// its terminal outcome for status recovery.
+/// # Errors
+/// Reports unavailable advice state.
 pub fn collect_orphaned(active: Option<&str>) -> Result<(), String> {
-    let mut task = TASK.lock().map_err(|_| "Choice advice unavailable")?;
-    if task
-        .as_ref()
-        .and_then(|task| task.finished)
-        .is_some_and(|at| at.elapsed() > std::time::Duration::from_secs(600))
-    {
-        *task = None;
-    }
-    {
-        let mut completed = COMPLETED.lock().map_err(|_| "Choice advice unavailable")?;
-        if completed.as_ref().is_some_and(|entry| !entry.is_current()) {
-            *completed = None;
-        }
-    }
-    if let Some(orphan) = task
+    let mut state = ADVICE.lock().map_err(|_| "Choice advice unavailable")?;
+    state.expire();
+    if let Some(orphan) = state
+        .active
         .as_ref()
         .filter(|task| task.lifetime.end_if_orphaned(&task.binding.session, active))
     {
@@ -415,9 +491,8 @@ pub fn collect_orphaned(active: Option<&str>) -> Result<(), String> {
             return Ok(());
         }
         let result = json!({"status":"failed","session_id":orphan.binding.session,"error":ENDED});
-        *COMPLETED.lock().map_err(|_| "Choice advice unavailable")? =
-            Some(Completed::from_task(orphan, result));
-        *task = None;
+        state.completed = Some(Completed::from_task(orphan, result));
+        state.active = None;
     }
     Ok(())
 }

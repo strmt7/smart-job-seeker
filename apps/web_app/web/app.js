@@ -10777,6 +10777,7 @@ async function choiceAdviceStatus(receipt) {
 
 /**
  * Starts or recovers option advice for the exact answer on the current field.
+ * Saves an identity before the first request, including direct exact advice.
  * @param {{session: string, selector: string, radio: boolean, answer: string, snapshot: string}} input Reviewed request.
  * @param {() => boolean} stillVisible Whether the same answer still has a live review destination.
  * @returns {Promise<object|null>} Matching advice or null if the view closes.
@@ -10785,6 +10786,7 @@ async function collectChoiceAdvice(input, stillVisible) {
   if (choiceAdviceFollowing) throw new Error('Choice advice is already being followed.');
   const {session, selector, radio, answer, snapshot} = input;
   choiceAdviceFollowing = true;
+  let startError;
   try {
     const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(answer));
     const answerDigest = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -10815,27 +10817,41 @@ async function collectChoiceAdvice(input, stillVisible) {
     if (!stillVisible()) return null;
     if (!receipt) {
       const route = radio ? '/api/form/custom-radio-advice-start' : '/api/form/custom-choice-advice-start';
+      const requestId = newDraftRequestId();
+      receipt = {task: `form-choice-advice-${requestId}`, ...binding};
+      sessionStorage.setItem(choiceAdviceKey, JSON.stringify(receipt));
       try {
-        const started = await api(route, {session_id: session, selector, snapshot_digest: snapshot, answer});
+        const started = await api(route, {session_id: session, selector, snapshot_digest: snapshot, answer, request_id: requestId});
         if (started?.status === 'complete') {
-          if (started.session_id !== session || started.radio !== radio) {
+          if (started.session_id !== session || started.radio !== radio || started.method !== 'exact') {
             throw new Error('The exact choice result did not match this request.');
           }
-          return stillVisible() ? started : null;
+          if (!stillVisible()) return null;
+          clearChoiceAdvice(receipt);
+          return started;
         }
-        if (typeof started?.task_id !== 'string' || !started.task_id.trim()) {
-          throw new Error('The advice start reply was incomplete.');
+        if (started?.task_id !== receipt.task) {
+          throw new Error('The advice start reply did not match its request.');
         }
-        receipt = {task: started.task_id, ...binding};
       } catch (error) {
-        if (error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408) throw error;
-        receipt = await existingTask();
-        if (!receipt) throw error;
+        if (error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408) {
+          clearChoiceAdvice(receipt);
+          throw error;
+        }
+        // Both model-backed and exact advice may have been admitted.
+        startError = error;
       }
+    } else {
+      sessionStorage.setItem(choiceAdviceKey, JSON.stringify(receipt));
     }
-    sessionStorage.setItem(choiceAdviceKey, JSON.stringify(receipt));
     for (let attempt = 0; attempt < formReviewFastPollLimit && stillVisible(); attempt++) {
-      const outcome = await choiceAdviceStatus(receipt);
+      let outcome;
+      try {
+        outcome = await choiceAdviceStatus(receipt);
+      } catch (error) {
+        if (error.httpStatus === 400 && error.message === 'Choice advice not found') throw startError || error;
+        throw error;
+      }
       if (!stillVisible()) return null;
       if (outcome.status !== 'running') {
         clearChoiceAdvice(receipt);
