@@ -69,6 +69,7 @@ impl CdpDriver {
             field_containers,
             missing_section_identity,
             group_scan_incomplete,
+            radio_requirement_scan_incomplete,
             mut wall_flags,
             mut reviews,
             mut custom_nodes,
@@ -86,6 +87,15 @@ impl CdpDriver {
         if missing_section_identity {
             return Err(DriverError(
                 "A form section has no stable identity; inspect again or review manually".into(),
+            ));
+        }
+
+        // A partial requirement map can make a required choice appear optional.
+        // Unlike advisory section text, it must not enter a reviewable schema.
+        if radio_requirement_scan_incomplete {
+            return Err(DriverError(
+                "Radio group requirements exceeded the inspection budget; review the form manually"
+                    .into(),
             ));
         }
 

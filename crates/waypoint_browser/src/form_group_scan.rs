@@ -2,10 +2,12 @@
 use super::{
     attributes, collect_text,
     form_tree_scan::{GroupContext, RadioContainer},
-    recorded_combobox, supported_editing_host, walk, walk_group_bounded,
+    recorded_combobox, supported_editing_host, walk_group_bounded,
 };
 use serde_json::Value;
 use std::collections::HashMap;
+
+const GROUP_TRAVERSAL_BUDGET: usize = 50_000;
 
 pub(super) struct GroupScan {
     pub(super) radio_containers: HashMap<u64, RadioContainer>,
@@ -13,11 +15,14 @@ pub(super) struct GroupScan {
     pub(super) field_containers: HashMap<u64, Vec<GroupContext>>,
     pub(super) missing_section_identity: bool,
     pub(super) group_scan_incomplete: bool,
+    pub(super) radio_requirement_scan_incomplete: bool,
     group_scan_budget: usize,
+    radio_requirement_budget: usize,
 }
 
 impl GroupScan {
-    /// Starts a static group scan with the original shared 50,000-node budget.
+    /// Starts a static group scan with independent 50,000-node budgets for
+    /// section metadata and radio requirements, shared across all groups.
     /// The caller supplies nodes in document order; later parent/child observations
     /// retain their original nearest-group precedence.
     pub(super) fn new() -> Self {
@@ -27,7 +32,9 @@ impl GroupScan {
             field_containers: HashMap::new(),
             missing_section_identity: false,
             group_scan_incomplete: false,
-            group_scan_budget: 50_000,
+            radio_requirement_scan_incomplete: false,
+            group_scan_budget: GROUP_TRAVERSAL_BUDGET,
+            radio_requirement_budget: GROUP_TRAVERSAL_BUDGET,
         }
     }
 
@@ -89,22 +96,24 @@ impl GroupScan {
                 .is_some_and(|value| value.eq_ignore_ascii_case("true"));
             // Outer groups are visited before inner ones, so the nearest
             // radiogroup determines the requirement for nested controls.
-            walk(node, false, &mut |child, _| {
-                let child_attrs = attributes(child);
-                if child
-                    .get("nodeName")
-                    .and_then(Value::as_str)
-                    .is_some_and(|tag| tag.eq_ignore_ascii_case("input"))
-                    && child_attrs
-                        .get("type")
-                        .is_some_and(|kind| kind.eq_ignore_ascii_case("radio"))
-                {
-                    if let Some(id) = child.get("nodeId").and_then(Value::as_u64) {
-                        self.radio_group_required.insert(id, required);
+            let completed =
+                walk_group_bounded(node, &mut self.radio_requirement_budget, &mut |child| {
+                    let child_attrs = attributes(child);
+                    if child
+                        .get("nodeName")
+                        .and_then(Value::as_str)
+                        .is_some_and(|tag| tag.eq_ignore_ascii_case("input"))
+                        && child_attrs
+                            .get("type")
+                            .is_some_and(|kind| kind.eq_ignore_ascii_case("radio"))
+                    {
+                        if let Some(id) = child.get("nodeId").and_then(Value::as_u64) {
+                            self.radio_group_required.insert(id, required);
+                        }
                     }
-                }
-                true
-            });
+                    true
+                });
+            self.radio_requirement_scan_incomplete |= !completed;
         }
         if named_field_group || radio_group {
             let mut implicit_heading = None;
@@ -258,6 +267,28 @@ mod tests {
         );
         assert_eq!(scan.field_containers.get(&30).unwrap()[0].0, 100);
         assert!(!scan.missing_section_identity);
+        assert!(!scan.group_scan_incomplete);
+        assert!(!scan.radio_requirement_scan_incomplete);
+    }
+
+    #[test]
+    fn incomplete_radio_requirements_are_sticky_and_do_not_consume_section_budget() {
+        let inner = json!({"nodeName":"DIV","nodeId":2,"backendNodeId":20,
+            "attributes":["role","radiogroup","aria-required","false"],
+            "children":[{"nodeName":"INPUT","nodeId":3,"attributes":["type","radio"]}]});
+        let outer = json!({"nodeName":"DIV","nodeId":1,"backendNodeId":10,
+            "attributes":["role","radiogroup","aria-required","true"],
+            "children":[{"nodeName":"INPUT","nodeId":4,"attributes":["type","radio"]}, inner.clone()]});
+        let mut scan = GroupScan::new();
+        scan.radio_requirement_budget = 2;
+        observe(&mut scan, &outer);
+        assert_eq!(scan.radio_group_required.get(&4), Some(&true));
+        assert!(!scan.radio_group_required.contains_key(&3));
+        assert!(scan.radio_requirement_scan_incomplete);
+        observe(&mut scan, &inner);
+        assert!(scan.radio_requirement_scan_incomplete);
+        assert_eq!(scan.radio_requirement_budget, 0);
+        assert_eq!(scan.group_scan_budget, GROUP_TRAVERSAL_BUDGET);
         assert!(!scan.group_scan_incomplete);
     }
 
