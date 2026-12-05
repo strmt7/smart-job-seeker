@@ -4,9 +4,11 @@ const vm = require('node:vm');
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const start = source.indexOf(' const choicesButton=');
 const end = source.indexOf('\n const sessionEstimate=', start);
-assert.ok(start >= 0 && end > start);
+const selectedStart = source.indexOf('const selectedChoiceReviewKey =');
+const selectedEnd = source.indexOf('const focusedControlReviewKey =', selectedStart);
+assert.ok(start >= 0 && end > start && selectedStart >= 0 && selectedEnd > selectedStart);
 class Node {
-  constructor(tag, text='') { this.tag=tag; this.text=text; this.children=[]; this.listeners={}; }
+  constructor(tag, text='') { this.tag=tag; this.text=text; this.children=[]; this.listeners={}; this.isConnected=true; }
   setAttribute() {}
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children=children; }
@@ -32,7 +34,7 @@ const api = async (path, body) => {
 const stored = new Map();
 const sessionStorage={getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value),removeItem:key=>stored.delete(key)};
 const document={createElement:tag=>new Node(tag),createTextNode:text=>new Node('text',text)};
-const run = vm.runInNewContext(`(function(panel,result,element,api){${source.slice(start,end)};return {choicesButton,choicesPanel};})`,{sessionStorage,setTimeout:fn=>fn(),document});
+const run = vm.runInNewContext(`(function(panel,result,element,api){const activeReviewSession=result.session_id; ${source.slice(selectedStart,selectedEnd)} ${source.slice(start,end)};return {choicesButton,choicesPanel};})`,{sessionStorage,setTimeout:fn=>fn(),document});
 const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,api);
 (async()=>{
   await choicesButton.listeners.click();
@@ -87,7 +89,11 @@ const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,a
     if(path==='/api/form/control-vision-pending'||path==='/api/form/custom-choice-action-pending')return {active:false};
     if(path==='/api/form/custom-choice-option-vision-start')return {task_id:'option'};
     if(path==='/api/form/custom-choice-selected-vision-start')return {task_id:'selected'};
-    if(path==='/api/form/control-vision-status')return body.task_id==='selected'?{status:'complete',rank_task_id:'custom-choice-selected',session_id:'session',label:'Berlin',post_choice_review_finished:true}:{status:'complete',rank_task_id:'custom-choice-option',session_id:'session',label:'Berlin',comparison:'label_observed',capture_saved:true,result_saved:true,pending_finished:true};
+    if(path==='/api/form/control-vision-status' && body.task_id==='selected'){
+      assert.equal(body.session_id,'session');assert.equal(body.selected_selector,'#location');
+      return {status:'complete',rank_task_id:'custom-choice-selected',session_id:'session',label:'Berlin',comparison:'label_observed',post_choice_review_finished:true};
+    }
+    if(path==='/api/form/control-vision-status')return {status:'complete',rank_task_id:'custom-choice-option',session_id:'session',label:'Berlin',comparison:'label_observed',capture_saved:true,result_saved:true,pending_finished:true};
     if(path==='/api/form/custom-choice-select'){assert.equal(body.visual_task_id,'option');return {task_id:'select-action'};}
     if(path==='/api/form/custom-choice-action-status')return {status:'complete',selected:true,option:'Berlin',record_saved:true,previous_fields_verified:true};
     throw new Error(`Unexpected request ${path}`);
@@ -101,11 +107,35 @@ const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,a
   assert.ok(actions.children.some(item=>/selected value was visually checked/.test(item.text)));
   assert.equal(stored.size,0);
   let oldDrained=false;
-  const recoveryApi=async(path,body)=>{if(path==='/api/form/custom-choices')return {choices:[],snapshot_digest:'d'.repeat(64),pending_selected:{selector:'#location',option:'Berlin'}};if(path==='/api/form/control-vision-status' && body.task_id==='old-task'){oldDrained=true;return {status:'failed'};}return selectApi(path,body);};
+  const recoveryApi=async(path,body)=>{if(path==='/api/form/custom-choices')return {choices:[],snapshot_digest:'d'.repeat(64),pending_selected:{selector:'#location',option:'Berlin'}};if(path==='/api/form/control-vision-status' && body.task_id==='old-task'){oldDrained=true;assert.equal(body.session_id,'old-session');assert.equal(body.selected_selector,'#location');return {status:'failed',session_id:'old-session'};}return selectApi(path,body);};
   stored.set('waypoint-choice-selected-vision',JSON.stringify({task:'old-task',session:'old-session',selector:'#location'}));
   const recovery=run(new Node('panel'),{session_id:'session'},element,recoveryApi);await recovery.choicesButton.listeners.click();
   const recovered=recovery.choicesPanel.children[0];assert.match(recovered.children[0].text,/Berlin/);
   await recovered.children[1].listeners.click();assert.ok(recovered.children.some(item=>/selected value was visually checked/.test(item.text)));assert.equal(stored.size,0);assert.equal(oldDrained,true);
+  const fieldCalls=[];
+  let statusAttempts=0;
+  const scopedAPI=async(path,body)=>{
+    fieldCalls.push(path);
+    if(path==='/api/form/custom-choices')return {choices:[],snapshot_digest:'e'.repeat(64),pending_selected:{selector:'#another-location',option:'Berlin'}};
+    if(path==='/api/form/control-vision-pending')return {active:true,task_id:'earlier-field',session_id:'session',rank_task_id:'custom-choice-selected'};
+    if(path==='/api/form/control-vision-status'){
+      assert.equal(body.session_id,'session');assert.equal(body.selected_selector,'#another-location');
+      if(statusAttempts++===0)return {};
+      throw Object.assign(Error('The selected value check belongs to a different field or review'),{httpStatus:400});
+    }
+    throw new Error(`Unexpected request ${path}`);
+  };
+  const scoped=run(new Node('panel'),{session_id:'session'},element,scopedAPI);
+  await scoped.choicesButton.listeners.click();
+  const sameValue=scoped.choicesPanel.children[0];
+  await sameValue.children[1].listeners.click();
+  assert.equal(sameValue.children[1].textContent,'Retry selected value status');
+  assert.equal(JSON.parse(stored.get('waypoint-choice-selected-vision')).task,'earlier-field');
+  await sameValue.children[1].listeners.click();
+  assert.ok(sameValue.children.some(item=>/belongs to a different field/.test(item.text)));
+  assert.ok(!sameValue.children.some(item=>/was visually checked/.test(item.text)));
+  assert.deepEqual(fieldCalls,['/api/form/custom-choices','/api/form/control-vision-pending','/api/form/control-vision-status','/api/form/control-vision-status']);
+  assert.equal(stored.size,0);
   const scrollCalls=[];
   const scrollApi=async(path,body)=>{
     scrollCalls.push(path);

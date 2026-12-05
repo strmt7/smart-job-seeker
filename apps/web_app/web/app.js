@@ -7925,18 +7925,28 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
  }
  panel.append(element('p',`${result.visible ? 'Visible browser open. You can handle sign-in, CAPTCHA and other sections yourself.' : 'Headless browser open.'} Review actions do not intentionally submit an application. A website can still transmit or submit information as you type or interact; review mode cannot guarantee prevention.`));
  const choicesButton=element('button','Inspect custom comboboxes'),choicesPanel=element('div','','application-link');choicesButton.type='button';choicesPanel.setAttribute('aria-live','polite');
- function addSelectedReview(selector,option,target){
-  const verify=element('button','Check selected value with local vision');verify.type='button';target.append(verify);
-  verify.addEventListener('click',async()=>{verify.disabled=true;try{
-   let task;try{task=JSON.parse(sessionStorage.getItem('waypoint-choice-selected-vision')||'null');}catch(_){}
-   if(task){if(task.session!==result.session_id){let previous;try{previous=await api('/api/form/control-vision-status',{task_id:task.task});}catch(_){target.append(element('p','The previous visual check could not be recovered; review its recorded status.','review-label'));}if(previous?.status==='running')throw new Error('A previous visual check is still finishing; try again shortly');sessionStorage.removeItem('waypoint-choice-selected-vision');task=null;}else if(task.selector!==selector)throw new Error('Another selected value check is pending');}
-   if(!task){let active=await api('/api/form/control-vision-pending',{});if(active.active && active.session_id!==result.session_id){const old=await api('/api/form/control-vision-status',{task_id:active.task_id});if(old.status==='running')throw new Error('A previous visual check is still finishing; try again shortly');active={active:false};}if(active.active){if(active.rank_task_id!=='custom-choice-selected')throw new Error('Another control visual check is pending');task={task:active.task_id,session:result.session_id,selector};}else{const current=await api('/api/form/custom-choices',{session_id:result.session_id});const started=await api('/api/form/custom-choice-selected-vision-start',{session_id:result.session_id,selector,snapshot_digest:current.snapshot_digest});task={task:started.task_id,session:result.session_id,selector};}sessionStorage.setItem('waypoint-choice-selected-vision',JSON.stringify(task));}
-   let visual;do{await new Promise(resolve=>setTimeout(resolve,1000));visual=await api('/api/form/control-vision-status',{task_id:task.task});}while(visual.status==='running');sessionStorage.removeItem('waypoint-choice-selected-vision');
-   if(visual.post_choice_review_finished!==true || visual.rank_task_id!=='custom-choice-selected' || visual.session_id!==result.session_id || visual.label!==option)throw new Error('The displayed value could not be verified');
-   target.append(element('p','The selected value was visually checked.','review-label'));
-  }catch(error){target.append(element('p',`Selected value needs manual review: ${error.message}`,'review-label'));}finally{verify.disabled=false;}});
- }
- let choicePage=0;
+ function addSelectedReview(selector, option, target) {
+   const label = 'Check selected value with local vision';
+   const verify = element('button', label);
+   verify.type = 'button';
+   target.append(verify);
+   verify.addEventListener('click', async () => {
+     verify.disabled = true;
+     try {
+       const checked = await collectSelectedChoiceReview(result.session_id, selector, option,
+         () => target.isConnected && activeReviewSession === result.session_id);
+       if (checked) target.append(element('p', 'The selected value was visually checked.', 'review-label'));
+     } catch (error) {
+       if (target.isConnected) target.append(element('p', `Selected value needs manual review: ${error.message}`, 'review-label'));
+     } finally {
+       verify.disabled = false;
+       const pending = savedSelectedChoiceReview();
+       verify.textContent = pending?.session === result.session_id && pending.selector === selector
+         ? 'Retry selected value status' : label;
+     }
+   });
+  }
+  let choicePage=0;
  choicesButton.addEventListener('click',async()=>{
   choicesButton.disabled=true;choicesPanel.replaceChildren(element('p','Inspecting visible custom comboboxes…','footnote'));
   try{
@@ -10313,6 +10323,135 @@ async function collectControlAdvice(session, stillVisible, onEnded) {
     return null;
   } finally {
     controlAdviceFollowing = false;
+  }
+}
+
+const selectedChoiceReviewKey = 'waypoint-choice-selected-vision';
+const selectedChoiceKind = 'custom-choice-selected';
+let selectedChoiceFollowing = false;
+
+/** @returns {{task: string, session: string, selector: string}|null} The saved selected-value check. */
+function savedSelectedChoiceReview() {
+  try {
+    const receipt = JSON.parse(sessionStorage.getItem(selectedChoiceReviewKey) || 'null');
+    if ([receipt?.task, receipt?.session, receipt?.selector].every(value => typeof value === 'string' && value.trim())) return receipt;
+  } catch (_) {}
+  sessionStorage.removeItem(selectedChoiceReviewKey);
+  return null;
+}
+
+/**
+ * Clears the receipt while it belongs to the expected task and field.
+ * @param {{task: string, session: string, selector: string}} receipt Expected selection check.
+ * @returns {void}
+ */
+function clearSelectedChoiceReview(receipt) {
+  const saved = savedSelectedChoiceReview();
+  if (saved?.task === receipt.task && saved.session === receipt.session && saved.selector === receipt.selector) {
+    sessionStorage.removeItem(selectedChoiceReviewKey);
+  }
+}
+
+/**
+ * Checks the review and field with the task owner before collecting status.
+ * @param {{task: string, session: string, selector: string}} receipt Expected selected-value check.
+ * @returns {Promise<object>} The scoped status.
+ */
+async function selectedChoiceStatus(receipt) {
+  try {
+    const result = await api('/api/form/control-vision-status', {
+      task_id: receipt.task, session_id: receipt.session, selected_selector: receipt.selector
+    });
+    if (result?.session_id !== receipt.session || !['running', 'complete', 'failed'].includes(result.status)
+      || (result.status === 'complete' && (result.rank_task_id !== selectedChoiceKind || typeof result.label !== 'string'))) {
+      throw new Error('The selected value status reply was incomplete or did not match this field.');
+    }
+    return result;
+  } catch (error) {
+    if (error.httpStatus === 400 && ['Control visual review not found',
+      'The selected value check belongs to a different field or review'].includes(error.message)) {
+      clearSelectedChoiceReview(receipt);
+    }
+    throw error;
+  }
+}
+
+/**
+ * Collects proof for the displayed selection on the requested field.
+ * @param {string} session Current form review.
+ * @param {string} selector Field whose selection is being checked.
+ * @param {string} option Expected selected value.
+ * @param {() => boolean} stillVisible Whether the field has a live review destination.
+ * @returns {Promise<boolean>} Whether the selection was proved, or false if the view closes.
+ */
+async function collectSelectedChoiceReview(session, selector, option, stillVisible) {
+  if (selectedChoiceFollowing) throw new Error('A selected value check is already being followed.');
+  selectedChoiceFollowing = true;
+  try {
+    let receipt = savedSelectedChoiceReview();
+    if (receipt && receipt.session !== session) {
+      try {
+        if ((await selectedChoiceStatus(receipt)).status === 'running') {
+          throw new Error('A previous selected value check is still finishing.');
+        }
+      } catch (error) {
+        if (error.httpStatus !== 400 || error.message !== 'Control visual review not found') throw error;
+      }
+      clearSelectedChoiceReview(receipt);
+      receipt = null;
+    }
+    if (receipt && receipt.selector !== selector) throw new Error('Another selected value check is pending.');
+    const existingTask = async () => {
+      const active = await api('/api/form/control-vision-pending', {});
+      if (active?.active === false) return null;
+      if (active?.active !== true || typeof active.task_id !== 'string' || !active.task_id.trim()) {
+        throw new Error('The app could not confirm who owns the selected value check.');
+      }
+      if (active.session_id !== session || active.rank_task_id !== selectedChoiceKind) {
+        throw new Error('Another control visual check is pending.');
+      }
+      return {task: active.task_id, session, selector};
+    };
+    if (!receipt) receipt = await existingTask();
+    if (!stillVisible()) return false;
+    if (!receipt) {
+      const current = await api('/api/form/custom-choices', {session_id: session});
+      if (!stillVisible()) return false;
+      if (typeof current?.snapshot_digest !== 'string' || !current.snapshot_digest.trim()) {
+        throw new Error('The current choice snapshot was unavailable.');
+      }
+      try {
+        const started = await api('/api/form/custom-choice-selected-vision-start', {
+          session_id: session, selector, snapshot_digest: current.snapshot_digest
+        });
+        if (typeof started?.task_id !== 'string' || !started.task_id.trim()) {
+          throw new Error('The selected value check start reply was incomplete.');
+        }
+        receipt = {task: started.task_id, session, selector};
+      } catch (error) {
+        if (error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408) throw error;
+        receipt = await existingTask();
+        if (!receipt) throw error;
+      }
+    }
+    sessionStorage.setItem(selectedChoiceReviewKey, JSON.stringify(receipt));
+
+    while (stillVisible()) {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      if (!stillVisible()) return false;
+      const result = await selectedChoiceStatus(receipt);
+      if (!stillVisible()) return false;
+      if (result.status === 'running') continue;
+      clearSelectedChoiceReview(receipt);
+      if (result.status !== 'complete' || result.comparison !== 'label_observed'
+        || result.post_choice_review_finished !== true || result.label !== option) {
+        throw new Error(result.error || 'The displayed value could not be verified.');
+      }
+      return true;
+    }
+    return false;
+  } finally {
+    selectedChoiceFollowing = false;
   }
 }
 

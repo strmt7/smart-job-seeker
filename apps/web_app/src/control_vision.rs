@@ -29,7 +29,33 @@ struct Task {
     lifetime: Lifetime,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
-static COMPLETED: Mutex<Option<(String, Value, std::time::Instant)>> = Mutex::new(None);
+struct Completed {
+    id: String,
+    session: String,
+    rank_task: String,
+    selector: String,
+    result: Value,
+    at: std::time::Instant,
+}
+
+impl Completed {
+    fn from_task(task: &Task, result: Value) -> Self {
+        Self {
+            id: task.id.clone(),
+            session: task.session.clone(),
+            rank_task: task.rank_task.clone(),
+            selector: task.selector.clone(),
+            result,
+            at: std::time::Instant::now(),
+        }
+    }
+
+    fn is_current(&self, id: &str) -> bool {
+        self.id == id && self.at.elapsed() <= std::time::Duration::from_secs(600)
+    }
+}
+
+static COMPLETED: Mutex<Option<Completed>> = Mutex::new(None);
 
 #[cfg(test)]
 pub(crate) fn set_choice_fixture(
@@ -348,7 +374,32 @@ pub fn start(request: Request) -> Result<(), String> {
     });
     Ok(())
 }
+/// Reads an active or retained visual check by its task ID.
 pub fn poll(id: &str) -> Result<Value, String> {
+    poll_with_selected_scope(id, None)
+}
+
+/// Reads a selected-value check bound to the supplied review and field.
+///
+/// # Errors
+/// Refuses another review, field or check kind even if the displayed value is identical.
+pub(crate) fn poll_selected(id: &str, session: &str, selector: &str) -> Result<Value, String> {
+    poll_with_selected_scope(id, Some((session, selector)))
+}
+
+fn poll_with_selected_scope(id: &str, selected: Option<(&str, &str)>) -> Result<Value, String> {
+    let check_binding = |session: &str, rank: &str, selector: &str| {
+        if selected.is_some_and(|(expected_session, expected_selector)| {
+            session != expected_session
+                || rank != "custom-choice-selected"
+                || selector != expected_selector
+        }) {
+            return Err(
+                "The selected value check belongs to a different field or review".to_owned(),
+            );
+        }
+        Ok(())
+    };
     let mut task = TASK.lock().map_err(|_| "Control vision unavailable")?;
     if task
         .as_ref()
@@ -358,16 +409,19 @@ pub fn poll(id: &str) -> Result<Value, String> {
         *task = None;
     }
     let Some(task) = task.as_ref().filter(|t| t.id == id) else {
-        return COMPLETED
-            .lock()
-            .map_err(|_| "Control vision unavailable")?
+        let completed = COMPLETED.lock().map_err(|_| "Control vision unavailable")?;
+        let completed = completed
             .as_ref()
-            .filter(|(task_id, _, at)| {
-                task_id == id && at.elapsed() <= std::time::Duration::from_secs(600)
-            })
-            .map(|(_, result, _)| result.clone())
-            .ok_or_else(|| "Control visual review not found".into());
+            .filter(|entry| entry.is_current(id))
+            .ok_or("Control visual review not found")?;
+        check_binding(
+            &completed.session,
+            &completed.rank_task,
+            &completed.selector,
+        )?;
+        return Ok(completed.result.clone());
     };
+    check_binding(&task.session, &task.rank_task, &task.selector)?;
     Ok(match &task.result {
         None => json!({"status":"running","session_id":task.session}),
         Some(_) if task.lifetime.ended() => {
@@ -385,17 +439,14 @@ pub fn poll(id: &str) -> Result<Value, String> {
 pub fn complete(id: &str, result: Value) -> Result<(), String> {
     let mut task = TASK.lock().map_err(|_| "Control vision unavailable")?;
     let mut completed = COMPLETED.lock().map_err(|_| "Control vision unavailable")?;
-    if task
-        .as_ref()
-        .is_some_and(|t| t.id == id && t.result.is_some())
-    {
-        *task = None;
-    } else if !completed.as_ref().is_some_and(|(key, _, at)| {
-        key == id && at.elapsed() <= std::time::Duration::from_secs(600)
-    }) {
+    if let Some(task) = task.take_if(|active| active.id == id && active.result.is_some()) {
+        *completed = Some(Completed::from_task(&task, result));
+    } else if let Some(entry) = completed.as_mut().filter(|entry| entry.is_current(id)) {
+        entry.result = result;
+        entry.at = std::time::Instant::now();
+    } else {
         return Err("Control visual review not found".into());
     }
-    *completed = Some((id.into(), result, std::time::Instant::now()));
     Ok(())
 }
 
@@ -403,12 +454,12 @@ pub fn complete(id: &str, result: Value) -> Result<(), String> {
 /// A failed or ambiguous action must obtain a new observation rather than retry.
 pub fn consume_choice_evidence(id: &str) -> Result<Value, String> {
     let mut completed = COMPLETED.lock().map_err(|_| "Control vision unavailable")?;
-    let (_, result, _) = completed
+    let entry = completed
         .as_mut()
-        .filter(|(key, _, at)| key == id && at.elapsed() <= std::time::Duration::from_secs(600))
+        .filter(|entry| entry.is_current(id))
         .ok_or("Completed choice visual review not found")?;
-    mark_choice_evidence_consumed(result)?;
-    Ok(result.clone())
+    mark_choice_evidence_consumed(&mut entry.result)?;
+    Ok(entry.result.clone())
 }
 
 fn mark_choice_evidence_consumed(result: &mut Value) -> Result<(), String> {
@@ -434,11 +485,9 @@ pub fn collect_orphaned(active: Option<&str>) -> Result<(), String> {
         if orphan.result.is_none() {
             return Ok(());
         }
-        *COMPLETED.lock().map_err(|_| "Control vision unavailable")? = Some((
-            orphan.id.clone(),
-            json!({"status":"failed","session_id":orphan.session,"job_id":orphan.job_id,"pending_revision":orphan.pending_revision,"error":ENDED}),
-            std::time::Instant::now(),
-        ));
+        let result = json!({"status":"failed","session_id":orphan.session,"job_id":orphan.job_id,"pending_revision":orphan.pending_revision,"error":ENDED});
+        *COMPLETED.lock().map_err(|_| "Control vision unavailable")? =
+            Some(Completed::from_task(orphan, result));
         *task = None;
     }
     Ok(())
@@ -620,7 +669,7 @@ mod tests {
         *TASK.lock().unwrap() = Some(Task {
             id: "orphan-task".into(),
             session: "old-session".into(),
-            rank_task: "rank-task".into(),
+            rank_task: "custom-choice-selected".into(),
             control_index: 2,
             job_id: "fixture-job".into(),
             pending_revision: 42,
@@ -631,14 +680,24 @@ mod tests {
             label: "Next".into(),
             ambiguous: false,
             capture_saved: false,
-            choice: false,
+            choice: true,
             result: None,
             finished: None,
             lifetime: Lifetime::default(),
         });
         let active = pending().unwrap();
-        assert_eq!(active["rank_task_id"], "rank-task");
+        assert_eq!(active["rank_task_id"], "custom-choice-selected");
         assert_eq!(active["control_index"], 2);
+        assert_eq!(
+            poll_selected("orphan-task", "old-session", "button").unwrap()["status"],
+            "running"
+        );
+        for (review, selector) in [("other-session", "button"), ("old-session", "#other")] {
+            assert_eq!(
+                poll_selected("orphan-task", review, selector).unwrap_err(),
+                "The selected value check belongs to a different field or review"
+            );
+        }
         collect_orphaned(None).unwrap();
         assert_eq!(poll("orphan-task").unwrap()["status"], "running");
         {
@@ -657,6 +716,17 @@ mod tests {
         assert_eq!(result["job_id"], "fixture-job");
         assert_eq!(result["pending_revision"], 42);
         assert!(result["buttons"].is_null());
+        assert_eq!(
+            poll_selected("orphan-task", "old-session", "button").unwrap(),
+            result
+        );
+        assert!(poll_selected("orphan-task", "old-session", "#other").is_err());
+        complete("orphan-task", result.clone()).unwrap();
+        assert_eq!(
+            poll_selected("orphan-task", "old-session", "button").unwrap(),
+            result
+        );
+        assert!(poll_selected("orphan-task", "new-session", "button").is_err());
         *COMPLETED.lock().unwrap() = None;
     }
 }

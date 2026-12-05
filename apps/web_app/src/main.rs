@@ -4164,7 +4164,19 @@ fn serve_request(
         }
         "/api/form/control-vision-status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
-            let mut result = control_vision::poll(id)?;
+            let mut result = if let Some(selector) = body.get("selected_selector") {
+                let selector = selector
+                    .as_str()
+                    .filter(|value| !value.trim().is_empty() && value.len() <= 4096)
+                    .ok_or("Invalid selected field selector")?;
+                let review = body["session_id"]
+                    .as_str()
+                    .filter(|value| !value.trim().is_empty())
+                    .ok_or("The selected value check needs its review session")?;
+                control_vision::poll_selected(id, review, selector)?
+            } else {
+                control_vision::poll(id)?
+            };
             if matches!(result["status"].as_str(), Some("running" | "complete")) {
                 let current = session.as_mut().filter(|s| {
                     Some(s.id.as_str()) == result["session_id"].as_str()
@@ -4230,6 +4242,9 @@ fn serve_request(
                         let previously_stale = result["comparison"] == "stale";
                         if !same || previously_stale {
                             result["comparison"] = json!("stale");
+                            if result["rank_task_id"] == "custom-choice-selected" {
+                                result["post_choice_review_finished"] = json!(false);
+                            }
                         }
                         if result["comparison"] != "label_observed" {
                             let reason =

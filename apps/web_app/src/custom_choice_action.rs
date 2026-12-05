@@ -947,15 +947,29 @@ mod tests {
             );
             "selected-visual".to_owned()
         };
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
-        let visual = loop {
-            let value = request(
+        let status_route = "/api/form/control-vision-status";
+        for (review, field) in [
+            (resumed_session.as_str(), "#unrelated-choice"),
+            ("another-review", selector.as_str()),
+        ] {
+            let error = request(
                 &mut ws,
                 &mut session,
-                "/api/form/control-vision-status",
-                json!({"task_id":task}),
+                status_route,
+                json!({"task_id":task,"session_id":review,"selected_selector":field}),
             )
-            .unwrap();
+            .unwrap_err();
+            assert!(
+                error.contains("belongs to a different field or review"),
+                "{error}"
+            );
+            assert!(session.as_ref().unwrap().pending_choice_visual.is_some());
+        }
+        let scope =
+            json!({"task_id":task,"session_id":resumed_session,"selected_selector":selector});
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        let visual = loop {
+            let value = request(&mut ws, &mut session, status_route, scope.clone()).unwrap();
             if value["status"] != "running" {
                 break value;
             }
@@ -963,6 +977,18 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(100));
         };
         assert_eq!(visual["post_choice_review_finished"], true);
+        assert!(visual.get("selector").is_none());
+        let retained_mismatch = request(
+            &mut ws,
+            &mut session,
+            status_route,
+            json!({"task_id":task,"session_id":resumed_session,"selected_selector":"#unrelated-choice"}),
+        )
+        .unwrap_err();
+        assert!(retained_mismatch.contains("belongs to a different field or review"));
+        let retained = request(&mut ws, &mut session, status_route, scope.clone()).unwrap();
+        assert_eq!(retained["post_choice_review_finished"], true);
+        assert!(retained.get("selector").is_none());
         assert!(session.as_ref().unwrap().pending_choice_visual.is_none());
         assert_eq!(
             session.as_ref().unwrap().selected_choices,
@@ -976,6 +1002,9 @@ mod tests {
             .select_custom_choice_option(&selector, "Lisbon")
             .unwrap();
         assert!(crate::verify_selected_choices(session.as_mut().unwrap()).is_err());
+        let stale = request(&mut ws, &mut session, status_route, scope).unwrap();
+        assert_eq!(stale["comparison"], "stale");
+        assert_eq!(stale["post_choice_review_finished"], false);
         let inventory = request(
             &mut ws,
             &mut session,
