@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `ab12b545` covers 946 first-party files, 298,257
-physical lines and 13,991 function and callback ranges. The parser
+The structural map at `b45d76a9` covers 947 first-party files, 298,585
+physical lines and 14,011 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 263 explicit calls. Two radio starts now use the existing visual review
@@ -200,9 +200,9 @@ traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `ee7f94dbb4ad03479a0331b8361e277d71b9edf7cb0d48c5ee2ec8cc3d81175a` |
-| HTTP method ledger | `e937c9acdabc591b5566e92150967f2b0cd3ad701efe183410cb45037e17498f` |
-| Contextual request trace | `598551c75da26eb8f0b5c00a7b6e9b024a72fb3015111f18e9e19128cdab6dae` |
+| Structural map | `9c20818f45b237f2acef0ee13eb9905352748e37b1b2a993d44f7d7d5a924d0b` |
+| HTTP method ledger | `eb379a567a32a007013f20e12f72841aab2cc4d50ddefae6773d51cc1344e5a6` |
+| Contextual request trace | `8f13c3c024758700d44728ea0753e9bd4c90c96fd315078aa69a2945bcf467b4` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -311,6 +311,13 @@ The same browser helper covers foreground collection, final segment
 rechecks and stored receipt recovery; it removes two duplicate
 status call sites and retains malformed receipts.
 [Whole-form recovery qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#scoping-and-bounding-whole-form-visual-recovery)
+
+The dedicated whole-form visual route owner separates admission from
+collection and keeps the original freshness body. Exact receipts
+retain one start image separately from the observation history;
+the archive writer, archive lookup and screenshot viewer share the
+legacy and stable task identity contracts.
+[Whole-form admission qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-whole-form-captures-and-retaining-their-archive)
 
 ### Native form geometry, readback and frame contracts
 

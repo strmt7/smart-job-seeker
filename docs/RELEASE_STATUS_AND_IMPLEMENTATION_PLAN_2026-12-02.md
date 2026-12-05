@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `ab12b545` covers 298,257 physical lines across
-946 first-party source, test and configuration files. It maps 13,991
+The December source map for `b45d76a9` covers 298,585 physical lines across
+947 first-party source, test and configuration files. It maps 14,011
 function and callback spans. The route inventory includes 245 server
 addresses and 263 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -59,6 +59,12 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `b45d76a9`, the two whole-form visual routes share a dedicated
+owner, reducing the dispatcher by 401 lines. Exact admission
+recovery recovered all six ambiguous acknowledgements at both widths,
+with one start each, and the archive round trip was retained.
+[Whole-form admission qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-whole-form-captures-and-retaining-their-archive)
 
 At `ab12b545`, whole-form visual status validates the original
 capture scope before collection. Fourteen paired browser trials
@@ -2217,18 +2223,27 @@ child's exit before completing shutdown.
    than a form-wide verdict. Repeat the same installed Windows cases.
    [Whole-form recovery qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#scoping-and-bounding-whole-form-visual-recovery)
 
-   Next, separate the whole-form visual route admission and collection
-   owner from the dispatcher. Preallocate the page or targeted capture
-   receipt before transmission. Bind the exact review, segment, half
-   and target to the admission; retain at most one original start image
-   in addition to the existing bounded observation history. Preserve
-   pending manual reasons and live freshness checks. A lost admission
-   should recover only the original status, not claim full page
-   coverage. Add a monotonic elapsed check alongside the read count
-   and prevent retry while the preceding UI refresh is still active.
-   Qualify identical admission replay, stale or unrelated inputs,
-   elapsed and count bounds, and the existing 70-case follow-up
-   contract without native inference.
+   The whole-form visual route owner now preallocates exact capture
+   receipts, retains one original image and keeps the bounded result
+   history. Scoped recovery preserves uncertainty about unknown
+   admission metadata. The archive accepts both task ID shapes.
+   Repeat the same qualification on the final installed Windows app.
+   [Whole-form admission qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-whole-form-captures-and-retaining-their-archive)
+
+   Next, qualify the remaining duplicate-comparison control plane and
+   improve the evidence users see when deciding a pair (R08).
+   Bind advisory comparison admission to the ordered saved job pair
+   and its exact review revision. Recover the original status without
+   replacing another pair's receipt, and verify the complete listing
+   digest and current pair revision before presenting advice. Bound
+   the status reads and elapsed window; retain malformed or uncertain
+   receipts. Show source-reported posting dates separately from
+   workspace observation times when available, with no automatic
+   merge based on either. Verify reused identifiers and recycled
+   postings using frozen, independently authored pairs, and keep
+   the remaining independently labeled public corpus requirement
+   visible. Do not change or run native model inference for this
+   control-plane work.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

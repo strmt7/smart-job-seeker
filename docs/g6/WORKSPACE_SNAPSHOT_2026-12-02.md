@@ -6400,3 +6400,91 @@ restored files, five PDFs and nine verified packet files.
 | MDN timer behavior, verified native capture | `0029597b5e45193066137c858f812eb16b263a8db8183638d54b37690bdcc773` |
 | Initial capture with unmatched marker | `a8e865cc9a56e956a5500705dfb7bb9d27d1d90d27c36b913375037288988283` |
 | MDN monotonic clock, native capture | `b8472d6d8c648e543cd96574adc44326b3011142096e64dd8700e85577a145c8` |
+
+## Preallocating whole-form captures and retaining their archive
+
+5 December 2026 · R01, R04, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/b45d76a9bb6fc2784b3cbd6280c38559edac1f1b)
+
+The page and targeted visual HTTP endpoints now have a dedicated
+owner. Dispatcher function span decreased from 2,928 to 2,527 lines;
+its branch count decreased from 396 to 343. All 245 server addresses
+remain in the method ledger. The collection/freshness body matches
+the earlier implementation after normalizing whitespace, one
+trailing comma and a closure block around the same expression.
+
+The browser reserves the exact capture ID before transmission. The
+server binds the review, segment, half and target to the request,
+and retains one original start image (up to the existing 4 MiB
+limit) apart from the 18 retained observation results. Identical
+active or latest retained admission returns the original receipt.
+Once an earlier start image has been replaced, its retained result
+can still be collected: another start is refused. This is a bounded
+in-memory receipt, not an indefinite history. Manual pending reasons
+and archive writes retain their existing meaning. The full scope is
+required for new stable-ID status; older requests remain compatible.
+
+The archive path, screenshot context and browser viewer now accept
+the new exact capture ID as well as legacy 32-hex IDs. Older app
+versions do not recognize the new archived result identity, so
+downgrading is not a reliable way to view newly saved transcriptions.
+No schema migration is needed for existing records.
+
+Twenty-four direct HTTP cases passed on each executable. Ten paired
+browser trials at 1,280 and 412 pixels exercised normal, lost, empty,
+unrelated and known-refusal acknowledgements. The earlier build
+recovered none of six lost/empty/unrelated responses. The updated
+build recovered all six by the original receipt, one start each,
+without presenting unknown coverage as a current complete verdict.
+Two known refusals retired their receipt without polling. Fourteen
+compiled scoped-recovery regression trials passed. The monotonic
+elapsed check now stops admitting new status reads after six elapsed
+minutes in addition to the 240-read ceiling; suspended tabs can
+resume later, and an in-flight read may return after that deadline.
+The UI retry is not offered until the preceding refresh ends.
+
+Three native browser fixtures passed, including a file-backed Linux
+fixture with two real half-segment admissions. Identical active and
+retained replay preserved one capture event and the pending revision;
+a changed request and unscoped status were refused. Both unsupported
+native inference outcomes were archived independently, and the earlier
+start image was replaced without losing its scoped result. Two focused
+archive/scope tests, 342 JavaScript tests, 35 CRLF checks, 358 compiled
+layout cases, 70 visual follow-up cases including 19 viewports and
+1,601 Rust workspace tests passed (332 ignored). The initial optimized
+candidate had an unused import; the final build removed it, changed
+the executable identity, and repeated the compiled admission, scope,
+layout and follow-up trials. No native inference or external form
+interaction occurred.
+
+The preceding choice action checkpoint's Windows coverage passed
+1,726 tests (468 ignored). All five Windows CI jobs passed, including
+145 browser tests, 358 layout cases, 14 restored files, five PDFs and
+nine verified packet files.
+[Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47503423041) · [Hosted CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47503423067)
+
+The next R08 research round verified
+[Google JobPosting guidance](https://developers.google.com/search/docs/appearance/structured-data/job-posting)
+(last updated 8 September 2026) and [Schema.org JobPosting](https://schema.org/JobPosting).
+Publication date, hiring-organization identifier and expiration are
+distinct fields; a provider's stored date is not independent proof
+of vacancy identity or current availability. Use these as separate
+review evidence rather than silently merging a repost.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Final optimized executable | `cec4e00f2b13f105d2f057e7381a6de0cab0d10433c120722cd67ab6d3b61c88` |
+| Initial optimized executable | `5d5003667679b4016cbc37086510265bee3263f21113e0bb926922ae776ba971` |
+| Earlier HTTP contract | `c3c60e32e0ef2e16cc69f608eda9b5a7c385495ff2689bccf8441ce143821aeb` |
+| Exact admission HTTP contract | `4afeec6a3c545c5a74704d262c6696896624429d4a9ab5bb4d2531a2cbd9809c` |
+| Earlier admission browser trials | `4366aa8028112a52fcd22e9d095b286b8fdf55b0ff2bb493c6a86894b4b607a4` |
+| Exact admission browser trials | `f8b1883b2c806ffdf508a3db5d0133191d0ecd0c70c20854943378a6745259b9` |
+| Scoped recovery regression | `e06a2526eac9cf2ca3cf68b16800c973827cd125212f87b44081f838c375ebde` |
+| JavaScript suite | `0ec741e34eccfc207c47ac9390da537dacb585adea549559457c370a2e28a692` |
+| CRLF source checks | `b7631d0a2b289f3c3d5d4050a17ad3502156740f75af8e18fd27fb5d474f8119` |
+| Final native admission and archive fixtures | `e2e25d362796bba5ad9ee0a826e1e90adcd48cf6a050cbc04b8d4965a4b16b30` |
+| Linux workspace suite | `fb1fc81f086a8e1354c81f67ec7ede95229095a1a5e1f821e4dd6766640d6e53` |
+| Layout and zoom | `254a98f23071f36725c74ceb1c9c7707426b3427852cfea00b05a190be84de72` |
+| Compiled visual follow-up qualification | `5c1f564ed5e7eacfaf3ae62135b5057d25d844db555c96c0a4750bd780bd8518` |
+| Normalized collection and freshness body | `b16930b31da484b1cf2bf6e59cfbc85dc0c9eaa328a5a40e6773d5bef74f0066` |
+| Google JobPosting guidance, native capture | `4708109c6ee8214a53c41158ab688d6c36253ff80be27060e11e081096380ef1` |
+| Schema.org JobPosting, native capture | `01db94f8c4ccc4931ed607eae8c6297a7d17b48344dd2dc35535048122cdaf18` |
