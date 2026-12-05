@@ -5828,3 +5828,70 @@ fixture running for over 60 seconds before its successful result.
 The installed-package qualification under the same source remained
 in progress when these results were collected.
 [Hosted CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472059) · [Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472068) · [Installed qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215)
+
+## Binding focused visual status to the reviewed control
+
+5 December 2026 · R04 · [Source](https://github.com/strmt7/smart-job-seeker/commit/57457ae340969a0d3bc8ecfa294faded91bbfc13)
+
+The focused visual collector sends the saved review session, rank task
+and control index along with its visual task ID. The server checks those
+identifiers against the active or retained task before it qualifies or
+collects any result. A radio or dropdown task cannot stand in for a
+focused review. The earlier task-only status contract remains available.
+A known mismatched receipt is retired; the next retry can find the
+matching pending owner without starting a second check.
+
+Twelve baseline and twelve candidate HTTP checks exercised legacy,
+missing, malformed and mixed-scope requests. Sixteen compiled browser
+recovery trials at 1,280 and 412 pixels included wrong-receipt recovery
+without another start. Two accelerated long-running trials kept their
+126 one-second interval bound and recovered on status read 127. Eighteen
+radio recovery trials and 358 compiled layout cases also passed.
+
+The native form fixture rejected mismatched review, rank and control
+index against both the active and retained focused check. The exact
+request collected the result and cleared the pending state; scoped and
+legacy replay matched. All six native form and choice action fixtures,
+306 JavaScript tests, 42 CRLF checks and 1,599 Linux Rust workspace tests
+passed. The workspace suite kept 332 tests ignored. These fictional
+controls and prepared results do not measure native model accuracy.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `7089aa279e0bd40f523d6d733a967a9e8a164de3abcfcaeb0485b0fc5615c5ae` |
+| Earlier HTTP contract | `0cc444048d8328ab63890bb1167051b3709baa9042d2efc10087a95c890ba349` |
+| Scoped HTTP contract | `d2db35a64418ae44cb8a5bb9dc4eb5f7c450d1c446690fdaffd7edaec7fe84be` |
+| Focused check recovery | `509d4de953662b2a1c8c33ae4dd6e3af0fb015ae395e5385f9eab90cb0d34054` |
+| Long-running focused checks | `a85e859575608ca6f80095ee70329574127982cf43d4ec819bae697c6e5fcc14` |
+| Radio recovery regression | `5b38b0e8f57480463ab3863f36496770e6b7a021186ac798cf06fcfee76b7466` |
+| JavaScript suite | `59f46ed368efa8bac4a87071025c0502ec3b4b665b0ea46d80055253bc4b802f` |
+| CRLF source checks | `64b87653f5d5ee0e18be886c692461d5d764a77048566326c319399ed69be353` |
+| Native form fixtures | `fc9b91b8c1118fb58d37c437e2c35a6d22962490dff6016b3a804137545d6ce7` |
+| Native choice actions | `46c380f998bc6a935e51451d9b29ca8ecb060a4c87695b96e15cdee1f38c564d` |
+| Linux workspace suite | `2758905f91ba4e02605fc8fe1b7015608b44b4c318639ef5160afffc45ffa9a8` |
+| Layout and zoom | `294705f542e4995fa8d631c3a597df37d78c728264478db59359289460e93d3f` |
+
+## Fresh Windows standard-user installation
+
+5 December 2026 · [Hosted qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · `269c15cd`
+
+All five jobs passed. The reviewed prefill fixture passed with its screenshot.
+The installed bundle ran under a disposable standard account without
+administrator rights, launched using the default shortcut, restored 14
+files including five PDFs and nine verified packet files, and reopened
+the profile. Bundled document conversion, normal/layout extraction,
+preview replay, browser and PDF setup, and reviewed DOCX and PDF template
+edits passed. Ninety installed viewport cases passed. Repair, interrupted
+repair recovery, uninstall and disposable-account cleanup passed.
+
+The run used a fresh CPU bundle, not upgrade from a previous bundle or
+offline PDF setup. These remain distinct qualification cases. No release
+was published.
+
+| Artifact | Identity |
+| --- | --- |
+| Package SHA-256 | `6517b01ee422d42d5292014bb9183fa82ed6fe6d20ef0ef2465f317d6d69940a` |
+| Executable SHA-256 | `573247e52f058c45ce4e6d0f8464dcd4db7fd10e8cab5dc9f0a879f3cbaa7e5b` |
+| Installed viewport results SHA-256 | `24967cf323e94626336de9d4146857beb40e3ff918a14a7f5f42b6a95afff08b` |
+| Hosted layout artifact | 15922506302 |
+| Hosted browser artifact | 15921881379 |

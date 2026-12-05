@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `0728b62a` covers 295,832 physical lines across
-941 first-party source, test and configuration files. It maps 13,863
+The December source map for `57457ae3` covers 296,015 physical lines across
+941 first-party source, test and configuration files. It maps 13,867
 function and callback spans. The route inventory includes 245 server
 addresses and 265 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -54,10 +54,16 @@ semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
-The hosted Windows qualification for `269c15cd` is in progress. It
-includes the packaged CPU tools, fresh standard-user installation and
-reviewed form journey.
-[Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215)
+The hosted Windows qualification for `269c15cd` passed all five jobs.
+Fresh standard-user installation, default shortcut, workspace restore,
+reviewed form prefill, CPU document tools, repair and uninstall passed.
+This run does not repeat the upgrade or offline PDF setup cases.
+[Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `57457ae3`, focused visual status binds the exact review, rank and
+control index before collection. Twelve direct HTTP cases, 18 focused
+browser trials and six native fixtures passed.
+[Focused scope qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-focused-visual-status-to-the-reviewed-control)
 
 At `0728b62a`, four more form collectors return control after a
 bounded foreground wait. Eight compiled long-running trials passed,
@@ -2101,11 +2107,15 @@ child's exit before completing shutdown.
    their exact saved receipts and verify status-only recovery.
    [Foreground wait qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#bounded-foreground-waits-across-form-review-tasks)
 
-   Check focused control status binding at the server before collecting
-   an active or retained task. The browser already checks the rank and
-   control index after collection. Preserve that identity through the
-   request and verify exact scope, mismatched rank and index, and replay.
-   [Visual status owner qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#visual-status-route-ownership)
+   Focused control status now checks the exact review, rank and index
+   before collecting an active or retained result. Repeat active, stale,
+   mismatched and retained cases on the installed app.
+   [Focused scope qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-focused-visual-status-to-the-reviewed-control)
+
+   Next, carry the saved review identity into control-ranking status.
+   Preserve task-only compatibility and exact cross-session retirement,
+   reject mismatched receipts before collecting the ranking, and verify
+   recovery against active and retained results.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

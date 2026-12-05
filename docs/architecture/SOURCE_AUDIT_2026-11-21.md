@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `0728b62a` covers 941 first-party files, 295,832
-physical lines and 13,863 function and callback ranges. The parser
+The structural map at `57457ae3` covers 941 first-party files, 296,015
+physical lines and 13,867 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 265 explicit calls. Two radio starts now use the existing visual review
@@ -199,9 +199,9 @@ traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `6b5fc21bfc88ff80d8365ca26113e856f74f4bca751ddaa781ca3b858eb91e03` |
-| HTTP method ledger | `191e294d7699590df800befea2ee619e4c052024e133f1e3e6d51c4ba4e75961` |
-| Contextual request trace | `d707b52df5393560e9c6f98f4a8c9073b639f4578868463e0af3364fbe44373c` |
+| Structural map | `aff890db887880165be022448cc83bbe6e9ea8b06c1545d3fb8eba811396077a` |
+| HTTP method ledger | `db00706dafe1b45f9f828193a792e2b87367d508188705ac1a655a2d000ea480` |
+| Contextual request trace | `3c556c4089824702d5a444743d510b2684c12c1f774b3c923bf828a2d8ae187d` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -256,6 +256,12 @@ Control advice, focused checks, reviewed actions and link ranking now
 have bounded foreground polling. Their existing receipts govern status
 retry and are retained when the wait limit is reached.
 [Foreground wait qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#bounded-foreground-waits-across-form-review-tasks)
+
+Focused control visual status now checks the saved review session,
+ranking task and control index against active and retained results before
+processing the status. A non-focused visual task cannot satisfy that
+scope. A positive or negative terminal result retains its binding.
+[Focused scope qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-focused-visual-status-to-the-reviewed-control)
 
 ### Native form geometry, readback and frame contracts
 
