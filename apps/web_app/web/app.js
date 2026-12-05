@@ -993,6 +993,11 @@ function showTieredCompensation(panel, observation) {
     Salary: 'Salary', Bonus: 'Bonus', Commission: 'Commission',
     EquityPercentage: 'Equity percentage', EquityCashValue: 'Equity cash value',
   };
+  /**
+   * Formats one published compensation-component group.
+   * @param {object[]} items - Components in source order.
+   * @returns {HTMLUListElement} Rendered compensation list.
+   */
   function componentList(items) {
     const list = element('ul');
     for (const item of items) {
@@ -1071,12 +1076,22 @@ function showGreenhousePay(panel, observation, job, reloadListing) {
   button.type = 'button';
   const notice = element('p', '', 'footnote');
   notice.setAttribute('role', 'status');
+  /**
+   * Formats a published cents string without floating-point conversion.
+   * @param {string|null} cents - Recorded cents or absent amount.
+   * @returns {string} Decimal amount or empty text.
+   */
   function amount(cents) {
     if (cents == null) return '';
     const digits = cents.padStart(3, '0');
     const fraction = digits.slice(-2);
     return digits.slice(0, -2) + (fraction === '00' ? '' : '.' + fraction);
   }
+  /**
+   * Displays retained Greenhouse pay observations.
+   * @param {object|null} saved - Saved pay receipt.
+   * @returns {void} Updates disclosure and check control.
+   */
   function render(saved) {
     evidence.replaceChildren();
     button.textContent = saved ? 'Recheck Greenhouse pay' : 'Check Greenhouse pay';
@@ -1609,7 +1624,12 @@ function reviewedDimensionText(review){const dims=review?.dimensions;if(!dims ||
  * @param {object} reviewContext Optional job, revision, saved review and completion callback.
  * @returns {HTMLDetailsElement|null} Review disclosure or null for an invalid rubric.
  */
-function fitReviewControls(rubric,reviewContext){if(!fitRubricScore(rubric))return null;let revision=reviewContext?.revision;const saved=reviewContext?.review?.decisions;const box=element('details','','fit-review'),summary=element('summary','Review this estimate'),result=element('p','','footnote'),saveStatus=element('p','','footnote');box.append(summary,element('p','Change a judgment or importance, exclude a criterion, or split a grouped criterion to see its effect. Required criteria have three times the weight of preferred criteria. Your saved review appears beside the unchanged AI estimate on the job badge. Split scenarios are temporary. Check the original listing and qualifications.','footnote'));const selections=[],importances=[],splits=[];for(let index=0;index<rubric.length;index++){const item=rubric[index],prior=Array.isArray(saved)?saved[index]:null,label=element('label',`${item.source}: ${item.excerpt}`),select=document.createElement('select'),importanceLabel=element('label','Importance'),importance=document.createElement('select');select.setAttribute('aria-label',`Judgment for ${item.excerpt}`);for(const status of ['supported','unknown','contradicted','exclude']){const option=element('option',status);option.value=status;select.append(option);}select.value=['supported','unknown','contradicted','exclude'].includes(prior?.status)?prior.status:item.status;importance.setAttribute('aria-label',`Importance for ${item.excerpt}`);for(const level of ['required','preferred']){const option=element('option',level);option.value=level;importance.append(option);}importance.value=['required','preferred'].includes(prior?.importance)?prior.importance:item.importance;label.append(select);importanceLabel.append(importance);box.append(label,importanceLabel);selections.push(select);importances.push(importance);const split=item.source==='listing'?fitSplitControls(item,update):null;splits.push(split);if(split){split.box.addEventListener('toggle',()=>{select.disabled=split.box.open;});box.append(split.box);}}function update(){const items=[];for(let i=0;i<rubric.length;i++){const split=splits[i]?.items();if(split===false){result.textContent='Enter two separate exact excerpts from the original criterion to calculate the split.';return;}if(split){items.push(...split.map(part=>({...part,importance:importances[i].value})));continue;}if(selections[i].value!=='exclude')items.push({...rubric[i],status:selections[i].value,importance:importances[i].value});}const calculated=fitRubricScore(items);result.textContent=calculated?calculated.lower===0&&calculated.upper===100?'Review scenario: insufficient evidence · 0–100% range':`Review scenario: ${calculated.score}% · ${calculated.lower}–${calculated.upper}% range`:'Review scenario unavailable (select 1–12 criteria).';}for(const select of [...selections,...importances])select.addEventListener('change',()=>{update();if(reviewContext?.jobId && revision)saveStatus.textContent='Changes are not saved.';});update();box.append(result);if(reviewContext?.jobId && revision){const save=element('button','Save reviewed scenario');save.type='button';save.addEventListener('click',async()=>{if(splits.some(split=>split?.box.open)){saveStatus.textContent='Close split scenarios before saving; split changes are temporary.';return;}if(!window.confirm('Have you reviewed these judgments and weights against the job and your qualifications?'))return;save.disabled=true;try{const decisions=selections.map((select,index)=>({status:select.value,importance:importances[index].value}));const response=await api('/api/fit/review',{id:reviewContext.jobId,revision,decisions,reviewed:true});revision=response.review_revision;if(reviewContext.onSaved)reviewContext.onSaved(response.user_review);saveStatus.textContent=`Saved reviewed scenario: ${response.user_review.score}% · ${response.user_review.score_range.lower}–${response.user_review.score_range.upper}% range. The AI badge is unchanged. ${reviewedDimensionText(response.user_review)}`;}catch(error){saveStatus.textContent=error.message;}finally{save.disabled=false;}});box.append(save,saveStatus);if(Array.isArray(saved))saveStatus.textContent=`Your saved review is loaded. A new AI assessment moves it into review history. Changes here remain unsaved until you save again. ${reviewedDimensionText(reviewContext.review)}`;}return box;}
+function fitReviewControls(rubric,reviewContext){if(!fitRubricScore(rubric))return null;let revision=reviewContext?.revision;const saved=reviewContext?.review?.decisions;const box=element('details','','fit-review'),summary=element('summary','Review this estimate'),result=element('p','','footnote'),saveStatus=element('p','','footnote');box.append(summary,element('p','Change a judgment or importance, exclude a criterion, or split a grouped criterion to see its effect. Required criteria have three times the weight of preferred criteria. Your saved review appears beside the unchanged AI estimate on the job badge. Split scenarios are temporary. Check the original listing and qualifications.','footnote'));const selections=[],importances=[],splits=[];for(let index=0;index<rubric.length;index++){const item=rubric[index],prior=Array.isArray(saved)?saved[index]:null,label=element('label',`${item.source}: ${item.excerpt}`),select=document.createElement('select'),importanceLabel=element('label','Importance'),importance=document.createElement('select');select.setAttribute('aria-label',`Judgment for ${item.excerpt}`);for(const status of ['supported','unknown','contradicted','exclude']){const option=element('option',status);option.value=status;select.append(option);}select.value=['supported','unknown','contradicted','exclude'].includes(prior?.status)?prior.status:item.status;importance.setAttribute('aria-label',`Importance for ${item.excerpt}`);for(const level of ['required','preferred']){const option=element('option',level);option.value=level;importance.append(option);}importance.value=['required','preferred'].includes(prior?.importance)?prior.importance:item.importance;label.append(select);importanceLabel.append(importance);box.append(label,importanceLabel);selections.push(select);importances.push(importance);const split=item.source==='listing'?fitSplitControls(item,update):null;splits.push(split);if(split){split.box.addEventListener('toggle',()=>{select.disabled=split.box.open;});box.append(split.box);}}
+/**
+ * Recalculates the editable fit-review scenario.
+ * @returns {void} Displays a valid scenario or its input warning.
+ */
+function update(){const items=[];for(let i=0;i<rubric.length;i++){const split=splits[i]?.items();if(split===false){result.textContent='Enter two separate exact excerpts from the original criterion to calculate the split.';return;}if(split){items.push(...split.map(part=>({...part,importance:importances[i].value})));continue;}if(selections[i].value!=='exclude')items.push({...rubric[i],status:selections[i].value,importance:importances[i].value});}const calculated=fitRubricScore(items);result.textContent=calculated?calculated.lower===0&&calculated.upper===100?'Review scenario: insufficient evidence · 0–100% range':`Review scenario: ${calculated.score}% · ${calculated.lower}–${calculated.upper}% range`:'Review scenario unavailable (select 1–12 criteria).';}for(const select of [...selections,...importances])select.addEventListener('change',()=>{update();if(reviewContext?.jobId && revision)saveStatus.textContent='Changes are not saved.';});update();box.append(result);if(reviewContext?.jobId && revision){const save=element('button','Save reviewed scenario');save.type='button';save.addEventListener('click',async()=>{if(splits.some(split=>split?.box.open)){saveStatus.textContent='Close split scenarios before saving; split changes are temporary.';return;}if(!window.confirm('Have you reviewed these judgments and weights against the job and your qualifications?'))return;save.disabled=true;try{const decisions=selections.map((select,index)=>({status:select.value,importance:importances[index].value}));const response=await api('/api/fit/review',{id:reviewContext.jobId,revision,decisions,reviewed:true});revision=response.review_revision;if(reviewContext.onSaved)reviewContext.onSaved(response.user_review);saveStatus.textContent=`Saved reviewed scenario: ${response.user_review.score}% · ${response.user_review.score_range.lower}–${response.user_review.score_range.upper}% range. The AI badge is unchanged. ${reviewedDimensionText(response.user_review)}`;}catch(error){saveStatus.textContent=error.message;}finally{save.disabled=false;}});box.append(save,saveStatus);if(Array.isArray(saved))saveStatus.textContent=`Your saved review is loaded. A new AI assessment moves it into review history. Changes here remain unsaved until you save again. ${reviewedDimensionText(reviewContext.review)}`;}return box;}
 /**
  * Updates the badge and its selected-job mirror when retained.
  * @param {HTMLElement} badge Original fit badge.
@@ -1875,6 +1895,10 @@ function showAutomaticFit(job,result){if(attentionSnapshot)reviewedOrderChanged(
  */
 function loadFitBadges(entries,generation){
  const queue=[];let running=false;
+ /**
+  * Collects visible fit badges in bounded batches for the current render.
+  * @returns {Promise<void>} Updates matching badges and unavailable states.
+  */
  async function drain(){if(running)return;running=true;let active=[];try{while(queue.length && generation===fitRenderGeneration){active=queue.splice(0,20);const result=await api('/api/fit/batch',{ids:active.map(entry=>entry.id)});if(generation!==fitRenderGeneration)return;if(!Array.isArray(result.results))throw new Error('Invalid assessment response');const lookup=new Map(active.map(entry=>[entry.id,entry.badge])),seen=new Set();for(const item of result.results){const badge=lookup.get(item.id);if(!badge || seen.has(item.id))continue;seen.add(item.id);if(badge.dataset.updated)continue;if(item.status==='current' && Number.isInteger(item.score)){showFitBadge(badge,fitBadgeWithReview(fitBadgeLabel(item.score,item.score_range,item.preference_coverage,item.requirement_coverage,item.requirement_audit_incomplete,item.qualification_coverage),item.review_score,item.review_range));}else if(item.status==='stale'){showFitBadge(badge,'AI estimate out of date');}else if(item.status!=='missing'){showFitBadge(badge,'AI estimate unavailable');}}for(const entry of active){if(!seen.has(entry.id)&&!entry.badge.dataset.updated)showFitBadge(entry.badge,'AI estimate unavailable');}active=[];}}catch(_){if(generation===fitRenderGeneration)for(const entry of [...active,...queue])if(!entry.badge.dataset.updated)showFitBadge(entry.badge,'AI estimate unavailable');queue.length=0;}finally{running=false;}}
  if(!('IntersectionObserver' in window)){queue.push(...entries.slice(0,100));void drain();return;}
  const byCard=new Map(entries.map(entry=>[entry.card,entry]));
@@ -1940,6 +1964,16 @@ function matchDetails(row,fitBadge){
  const matches=Array.isArray(row.matched)?row.matched:[];
  if(row.match_basis==='no_reviewed_qualifications')box.append(element('p','Add reviewed qualifications to calculate text overlap.'));else if(row.match_basis==='no_description')box.append(element('p','The saved listing has no description, so a text-overlap score is unavailable.'));else if(matches.length){box.append(element('p','Qualifications found in the saved job text:'));const list=document.createElement('ul');for(const fact of matches)list.append(element('li',fact));box.append(list);}else box.append(element('p','No complete qualification statement matched literally. Individual words or skills can still match; use the AI assessment and review the job for a fuller comparison.'));
  const assess=element('button','Assess with local AI'),output=element('div','','fit-output');
+ /**
+  * Displays saved fit evidence and the optional human review scenario.
+  * @param {object} a - Assessment.
+  * @param {string} notice - Context notice.
+  * @param {object|null} userReview - Reviewed scenario.
+  * @param {number} reviewRevision - Current review revision.
+  * @param {object[]} reviewHistory - Earlier reviews.
+  * @param {boolean} historyOmitted - Whether history is incomplete.
+  * @returns {void} Updates badge and evidence panel.
+  */
  function showAssessment(a,notice,userReview,reviewRevision,reviewHistory,historyOmitted){fitBadge.dataset.updated='1';showFitBadge(fitBadge,fitBadgeWithReview(fitBadgeLabel(a.score,a.score_range,a.preference_coverage,a.requirement_coverage,a.requirement_audit_incomplete,a.qualification_coverage),userReview?.score,userReview?.score_range));output.replaceChildren(element('p',fitAssessmentHeadline(a)),element('p',notice,'footnote'),element('p','This is a subjective estimate, not a probability. A qualification not shown in the supplied facts is unknown, not evidence that you lack it. Check the model explanation and the original job. The assessment uses a bounded mix of text matches and sampled qualifications from the first 500 reviewed facts. A local model selects up to 20 facts in at most six batches; details, unexamined facts, and failed batches can affect the result. Verify every statement and the full listing.','footnote'));if(a.dimensions){for(const [key,label] of [['job_requirements','Job criteria'],['user_preferences','Your preferences'],['required','Required criteria'],['preferred','Preferred criteria']]){const d=a.dimensions[key];if(d && Number.isInteger(d.criteria) && Number.isInteger(d.score) && Number.isInteger(d.score_range?.lower) && Number.isInteger(d.score_range?.upper))output.append(element('p',`${label}: ${d.score_range.lower===0&&d.score_range.upper===100?'insufficient evidence':`${d.score}% estimate`}; evidence range ${d.score_range.lower}–${d.score_range.upper}%, based on ${d.criteria} model-selected ${d.criteria===1?'criterion':'criteria'}.`,'footnote'));}output.append(element('p','These breakdowns describe the original rubric before temporary exclusions; they overlap and are not independent scores. Missing groups mean no criteria were identified, not that the group matches.','footnote'));}if(a.repeatability){const r=a.repeatability;const delta=r.score_change>0?`+${r.score_change}`:String(r.score_change);output.append(element('p',`Previous assessment on the same saved inputs and model name: ${r.previous_score}%; change ${delta} percentage points. ${repeatabilityRangeMessage(r.range_change)}${repeatabilityDimensionMessage(r)}${repeatabilityQualificationMessage(r)}${r.same_rubric?'The recorded criteria and judgments matched.':'The recorded criteria or judgments changed; review the current estimate and source material.'} ${Number.isInteger(r.added_criteria)?`Exact excerpt comparison: ${r.added_criteria} added, ${r.removed_criteria} removed, ${r.changed_judgments} with changed weight, judgment or cited evidence. Different wording is counted as a replacement, even when it means the same thing. `:''}${r.identity_basis==='digest_context_snapshots'?'The reported model digest and context matched at the start and end of each assessment; the runtime or model could still change between checks.':'This older comparison used the model name only and did not verify weights or context.'} This compares only the preceding assessment.`,'review-label'));}if(a.selection){const x=a.selection;output.append(element('p',`Qualification selection: ${x.examined} of ${x.pool} pooled facts evaluated${Number.isInteger(x.sampled_examined)?` (${x.sampled_examined} sampled beyond the lexical candidates)`:' '}, ${x.selected} used${x.method==='bounded_semantic_with_lexical_fallback'?` (${x.semantic_selected} model-selected, ${x.fallback_selected} fallback)`:''}; ${x.failed_batches} failed batches${x.budget_truncated?', batch limit reached':''}${x.selection_capped?', selection limit reached':''}${x.oversized_facts?`, ${x.oversized_facts} facts too large for selection`:''}${x.listing_truncated?', selection used separate job excerpts and omitted other text':''}${x.preferences_truncated?', preferences shortened for selection':''}. The pool came from ${x.available_bounded} bounded reviewed facts.`,'footnote'));}{const selectedFacts=selectedFactsDetails(a.selection);if(selectedFacts)output.append(selectedFacts);const check=factCrossCheckMessage(a.selection);if(check)output.append(element('p',check,'review-label'));}if(a.preference_audit && a.preference_audit.status!=='no_instructions'){const r=a.preference_audit;const status={completed:`completed; ${r.added} possible preferences added`,invalid:'returned invalid results; no preferences added',unavailable:'unavailable; no preferences added',input_limit:'skipped because the input exceeded the local limit',criterion_limit:'skipped because the criterion limit was reached'}[r.status] || 'status unavailable';output.append(element('p',`Additional preference check: ${status}${r.instructions_truncated?'; only part of the instructions was checked':''}${r.criterion_limit_reached?'; criterion limit reached':''}${r.audit_limit_reached?'; check reached its three-preference limit':''}. Model extraction can miss or misinterpret preferences; review all instructions and the rubric.`,'review-label'));}if(a.requirement_audit){const r=a.requirement_audit;const status={completed:`completed; ${r.added} possible requirements added`,invalid:'returned invalid results; no requirements added',unavailable:'unavailable; no requirements added',input_limit:'skipped because the input exceeded the local limit',criterion_limit:'skipped because the criterion limit was reached'}[r.status] || 'status unavailable';output.append(element('p',`Additional requirement check: ${status}${r.listing_truncated?'; only part of the listing was checked':''}${r.criterion_limit_reached?'; criterion limit reached':''}${r.audit_limit_reached?'; check reached its three-requirement limit':''}. The local model can miss or misinterpret requirements; review the full listing and rubric.`,'review-label'));}if(a.redundancy_review){const r=a.redundancy_review;if(r.status==='completed'){const excerpts=(r.possible_redundant_ids||[]).map(id=>a.rubric?.[id-1]?.excerpt).filter(Boolean);output.append(element('p',excerpts.length?`Possible overlapping criteria: ${excerpts.join('; ')}${r.listing_truncated?' (review used a shortened listing)':''}. Check the original listing; the model can be wrong. These criteria still count in the score, but you can exclude them temporarily below.`:`No possible duplicate criteria identified in this review${r.listing_truncated?' of the shortened listing':''}; duplicates can still be missed.`,'review-label'));}else if(r.status!=='not_needed')output.append(element('p',`Duplicate-criteria review ${r.status}; review the rubric for overlap.`,'review-label'));}if(a.unknown_qualification_search){const u=a.unknown_qualification_search;output.append(element('p',`Additional evidence search: ${u.status}; ${u.selected} of ${u.total} unknown requirements selected, ${u.proposed} possible facts proposed. Proposals are subject to the qualification cross-check.`,'footnote'));}if(a.qualification_check){const q=a.qualification_check;output.append(element('p',`Qualification cross-check: ${q.status}; ${q.checked} checked, ${q.downgraded} moved to unknown${q.reconciled?`, ${q.reconciled} supported after a tie-breaker`:""}. Model agreement is not proof; review the facts and requirements.`,'footnote'));}if(a.preference_comparison){const p=a.preference_comparison;output.append(element('p',`Preference comparison: ${p.status}; ${p.selected} of ${p.total} extracted preferences selected${p.listing_truncated?', listing excerpt shortened':''}. Review every judgment against the full listing.`,'footnote'));}if(a.source_coverage){const c=a.source_coverage;if(c.description_present===false)output.append(element('p','The saved job has no description. Add or refresh the listing before relying on its requirement assessment.','review-label'));if(Number.isInteger(c.reviewed_facts_total) && Number.isInteger(c.reviewed_facts_bounded) && (c.reviewed_facts_oversized>0 || c.reviewed_facts_over_limit>0))output.append(element('p',`Qualification input limit: ${c.reviewed_facts_bounded} of ${c.reviewed_facts_total} reviewed facts were available for selection; ${c.reviewed_facts_oversized} exceeded the per-fact size limit and ${c.reviewed_facts_over_limit} exceeded the inventory limit. Omitted qualifications were not assessed. Split long facts or review them manually.`, 'review-label'));else if(!Number.isInteger(c.reviewed_facts_total) || !Number.isInteger(c.reviewed_facts_bounded) || !Number.isInteger(c.reviewed_facts_oversized) || !Number.isInteger(c.reviewed_facts_over_limit))output.append(element('p','Qualification input coverage is unavailable for this assessment; reassess to check omitted facts.','review-label'));const coverageNotice=fitInputCoverageNotice(c);if(coverageNotice)output.append(element('p',coverageNotice,'review-label'));}if(['criteria-v1','criteria-v2'].includes(a.scoring_version)&&Number.isInteger(a.score)&&Number.isInteger(a.score_range?.lower)&&Number.isInteger(a.score_range?.upper)&&a.score_range.lower>=0&&a.score_range.upper<=100&&a.score_range.lower<=a.score&&a.score<=a.score_range.upper){output.append(element('p',`Rubric range: ${a.score_range.lower}–${a.score_range.upper}%. Required criteria weigh 3, preferred criteria weigh 1; unknown criteria span the range and contribute half in the displayed midpoint. Preferences without cited job-listing evidence remain unknown. A citation shows where the text appears but does not prove the model interpreted it correctly; review it against the original listing. This range covers only extracted criteria and does not include omitted facts, omitted requirements, or model mistakes.`,'footnote'));if(a.scoring_basis){const b=a.scoring_basis;output.append(element('p',`Scoring weights: ${b.supported_weight} supported, ${b.unknown_weight} unknown, ${b.contradicted_weight} contradicted, out of ${b.total_weight}. The largest single criterion accounts for ${b.largest_criterion_share_percent}% of the rubric weight. Different extracted criteria can still change the estimate.`, 'footnote'));}if(a.sensitivity && Number.isInteger(a.sensitivity.minimum) && Number.isInteger(a.sensitivity.maximum) && Number.isInteger(a.sensitivity.largest_change))output.append(element('p',`Removing one extracted criterion at a time gives ${a.sensitivity.minimum}–${a.sensitivity.maximum}%; the largest change is ${a.sensitivity.largest_change} percentage points. This is a sensitivity check, not a confidence interval, and does not account for missing criteria or incorrect judgments.`, 'footnote'));if(a.criteria_limit_reached||a.rubric?.length===12)output.append(element('p','The assessment reached the 12-criterion limit; additional requirements may be missing.','review-label'));for(const item of a.rubric){output.append(element('p',`${item.importance} · ${item.status} · ${item.source}: ${item.excerpt} — ${item.explanation}`,'footnote'));showPreferenceEvidence(output,item);}const controls=fitReviewControls(a.rubric,{jobId:row.job.id,review:userReview,revision:reviewRevision,onSaved:review=>{reviewedOrderChanged();showFitBadge(fitBadge,fitBadgeWithReview(fitBadgeLabel(a.score,a.score_range,a.preference_coverage,a.requirement_coverage,a.requirement_audit_incomplete,a.qualification_coverage),review.score,review.score_range));}});if(controls)output.append(controls);showFitReviewHistory(output,reviewHistory,historyOmitted);}for(const e of a.evidence){output.append(element('p',`${e.source==='preference'?'Job evidence':'Qualification'}: ${e.qualification}`),element('p',`${e.source==='preference'?'Preference':'Listing'} excerpt: ${e.job_excerpt}`),element('p',e.explanation,'footnote'));}for(const concern of a.concerns)output.append(element('p',`Check: ${concern}`,'review-label'));}
  let loaded = false, assessmentViewVersion = 0;
  box.addEventListener('toggle',async()=>{
@@ -2091,6 +2125,10 @@ function reviewReasonManager(job, refreshJob = refresh, expanded = false) {
   box.append(summary, list);
   let loaded = false;
 
+  /**
+   * Loads review reasons once for the current open disclosure.
+   * @returns {Promise<void>} Displays scoped reasons or retry guidance.
+   */
   async function load() {
     if (!box.open || loaded || !box.isConnected) return;
     loaded = true;
@@ -2483,6 +2521,10 @@ function duplicatePairPicker(job, showPair) {
  picker.append(element('summary', 'Compare another saved job'), feedback);
  picker.addEventListener('toggle', setup);
 
+ /**
+  * Initializes the duplicate pair picker on first open.
+  * @returns {void} Adds the saved-job picker and review action.
+  */
  function setup() {
   if (!picker.open) return;
   picker.removeEventListener('toggle', setup);
@@ -2533,6 +2575,12 @@ function relatedGreenhouseReview(job, showPair) {
  let request = 0, page = 0, nextCursor = null, opening = false;
  const anchors = [null];
 
+ /**
+  * Reads the requested related-posting cursor page.
+  * @param {number} index - Page index.
+  * @param {boolean} moveFocus - Whether to restore navigation focus.
+  * @returns {Promise<void>} Updates the current related postings or failure.
+  */
  async function load(index, moveFocus = false) {
   const current = ++request;
   previous.disabled = next.disabled = true;
@@ -2617,6 +2665,10 @@ function duplicateComparison(job, other, revision) {
   const samePair = receipt => receipt?.first === job.id && receipt.second === other.id;
   compare.type = 'button';
 
+  /**
+   * Reads the retained duplicate-comparison receipt.
+   * @returns {object|null} Matching stable or legacy receipt, or null.
+   */
   function savedReceipt() {
     try {
       const receipt = JSON.parse(sessionStorage.getItem(key) || 'null');
@@ -2628,11 +2680,21 @@ function duplicateComparison(job, other, revision) {
     return null;
   }
   const sameReceipt = (saved,receipt) => saved?.task===receipt.task && saved.first===receipt.first && saved.second===receipt.second && saved.revision===receipt.revision;
+  /**
+   * Clears only a matching comparison receipt.
+   * @param {object} receipt - Exact original receipt.
+   * @returns {void} Removes the exact stored reference.
+   */
   function clearReceipt(receipt) {
     if(sameReceipt(savedReceipt(),receipt))sessionStorage.removeItem(key);
   }
   if (samePair(savedReceipt())) compare.textContent = 'Resume comparison';
 
+  /**
+   * Offers recovery of a different earlier comparison.
+   * @param {object} expected - Earlier retained receipt.
+   * @returns {void} Appends an explicit recovery action.
+   */
   function offerEarlierRecovery(expected) {
     const recover=element('button','Check earlier comparison status');
     recover.type='button';
@@ -2640,6 +2702,11 @@ function duplicateComparison(job, other, revision) {
     resultBox.append(recover);
   }
 
+  /**
+   * Collects a matching comparison or admits a new explicitly requested pair.
+   * @param {object|null} expectedEarlier - Explicit earlier recovery receipt.
+   * @returns {Promise<void>} Displays result or bounded recovery guidance.
+   */
   async function follow(expectedEarlier=null) {
     if (compare.disabled || duplicateComparisonFollowing) return;
     compare.disabled = true;
@@ -2855,6 +2922,11 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
  let loading = false;
  let loaded = false;
  let requestedPage = 0;
+ /**
+  * Displays a selected duplicate pair instead of the page inventory.
+  * @param {object} pair - Matching saved pair.
+  * @returns {void} Resets paging and focuses the pair.
+  */
  function showSelectedPair(pair) {
   related?.hide();
   requestedPage++;
@@ -2872,6 +2944,12 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
   list.replaceChildren(selected);
   selected.focus();
  }
+ /**
+  * Reads one bounded duplicate review page.
+  * @param {number} page - Requested page index.
+  * @param {string|null} after - Cursor.
+  * @returns {Promise<void>} Renders matching pairs or read failure.
+  */
  async function load(page, after) {
   if (loading || !panel.isConnected) return;
   const request = ++requestedPage;
@@ -2908,6 +2986,10 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
  }
  previous.addEventListener('click', () => load(index - 1, anchors[index - 1]));
  next.addEventListener('click', () => load(index + 1, nextCursor));
+ /**
+  * Loads the first duplicate page and related postings.
+  * @returns {void} Schedules both local reads.
+  */
  function loadFirst() {
   void load(0, null);
   void related?.load();
@@ -3779,6 +3861,13 @@ function attemptHistory(job, label = 'Application records') {
   let rebuilding = false;
   let completedOrder = null;
   const validRevision = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+  /**
+   * Reads one revision-bound application record page.
+   * @param {number} target - Page index.
+   * @param {string|null} order - Expected archive order.
+   * @param {HTMLElement|null} trigger - Optional focus source.
+   * @returns {Promise<void>} Renders current records or read failure.
+   */
   async function load(target, order, trigger) {
     const request = ++sequence;
     loading = true;
@@ -3837,6 +3926,10 @@ function attemptHistory(job, label = 'Application records') {
       }
     }
   }
+  /**
+   * Collects bounded archive order rebuilding or opens the completed order.
+   * @returns {Promise<void>} Updates progress and current order controls.
+   */
   async function rebuildOrder() {
     if (rebuilding) return;
     if (completedOrder) {
@@ -4075,12 +4168,23 @@ function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
   let recheckError;
   const isCurrentRecovery = () => openScopedSavedJob === selectSavedJob;
 
+  /**
+   * Reads the exact selected saved job.
+   * @param {string} id - Job ID.
+   * @returns {Promise<object>} Matching row; rejects an unavailable job.
+   */
   async function readSelected(id) {
     const result = await readWorkspace('/api/jobs/selected', {id});
     if (result.row?.job?.id !== id) throw new Error('The saved job is no longer available.');
     return result;
   }
 
+  /**
+   * Selects and displays the requested saved job in recovery mode.
+   * @param {object} selected - Matching scoped details.
+   * @param {string} id - Saved job ID.
+   * @returns {void} Updates current pane and focus.
+   */
   function displaySelected(selected, id) {
     setActiveJob(id);
     drawSelected(selected);
@@ -4090,6 +4194,11 @@ function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
     message.textContent = '';
   }
 
+  /**
+   * Renders the scoped selected job, guarded actions and fit badge.
+   * @param {object} selected - Scoped job and review details.
+   * @returns {void} Updates selected detail and application views.
+   */
   function drawSelected(selected) {
     selectedRevision++;
     selectedDetails = selected;
@@ -4189,6 +4298,12 @@ function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
     }
   }
 
+  /**
+   * Reads and displays a job if the selection request remains current.
+   * @param {string} id - Requested job ID.
+   * @param {Function} stillChosen - Current selection guard.
+   * @returns {Promise<void>} Displays matching current selection or propagates its read error.
+   */
   async function selectSavedJob(id, stillChosen = () => true) {
     const request = ++selectionRequest;
     const isLatest = () => isCurrentRecovery() && request === selectionRequest && stillChosen();
@@ -4323,6 +4438,10 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
   let sorted = null, sortedPage = 0, sortedFitRevision = 0, sortedCursor = null, assessmentRevision = null, visibleRows = [];
   const pageSize = 50;
   const limit = JOB_SELECTION_LIMIT;
+  /**
+   * Synchronizes visible ranked-page selections and capacity controls.
+   * @returns {void} Updates checkboxes and accessible counts.
+   */
   function syncSelection() {
     for (const {id, box} of choices) {
       box.checked = selectedJobs.has(id);
@@ -4334,6 +4453,10 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
     const count = `${selectedJobs.size} selected`;
     if (selectedCount.textContent !== count) selectedCount.textContent = count;
   }
+  /**
+   * Persists the ranked-page selection and updates its observers.
+   * @returns {void} Notifies if the selection may not survive reload.
+   */
   function saveSelection() {
     const saved = saveJobSelection(sessionStorage, selectedJobs);
     syncSelection();
@@ -4353,6 +4476,10 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
     selectedJobs.clear();
     saveSelection();
   });
+  /**
+   * Synchronizes ranked-page navigation, sort and selection controls.
+   * @returns {void} Updates accessibility disabled states.
+   */
   function updateNavigation() {
     previous.setAttribute('aria-disabled', String(pending || (sorted ? sortedPage === 0 : trail.length === 1)));
     next.setAttribute('aria-disabled', String(pending || (sorted ? (sortedPage + 1) * pageSize >= sorted.length : nextCursor === null)));
@@ -4365,6 +4492,13 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
   }
   const readPage = (wanted, cursor) => readWorkspace('/api/jobs/ranked-page', {...wanted, cursor});
 
+  /**
+   * Renders the ranked page using current request ownership.
+   * @param {object[]} rows - Matching saved rows.
+   * @param {object} wanted - Applied filter context.
+   * @param {Function} current - Current request guard.
+   * @returns {void} Rebuilds row actions and visible selection controls.
+   */
   function showRows(rows, wanted, current) {
     visibleRows = rows;
     choices = [];
@@ -4473,6 +4607,13 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
     }
   }
 
+  /**
+   * Displays one page from the retained reviewed-fit order.
+   * @param {number} index - Page index.
+   * @param {object} wanted - Applied filters.
+   * @param {Function} current - Current request guard.
+   * @returns {void} Renders sorted rows and page status.
+   */
   function displaySortedPage(index, wanted, current) {
     sortedPage = index;
     const rows = sorted.slice(index * pageSize, (index + 1) * pageSize);
@@ -4480,6 +4621,11 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
     status.textContent = `Page ${index + 1} · ${rows.length} shown · ${total} ${total === 1 ? 'job' : 'jobs'}`;
   }
 
+  /**
+   * Collects matching ranked pages and applies reviewed fit order if revision remains current.
+   * @param {boolean} attention - Whether to prioritize review attention.
+   * @returns {Promise<void>} Updates sorted view or explicit invalidation/failure.
+   */
   async function sortRankedFit(attention) {
     if (pending || !total) return;
     if (total > FIT_SORT_LIMIT) {
@@ -4546,12 +4692,22 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
     }
   }
 
+  /**
+   * Reloads the original ranked cursor after assessment revision changes.
+   * @param {object} wanted - Applied filter context.
+   * @returns {Promise<void>} Restores current view and change notice.
+   */
   async function restoreAfterAssessmentChange(wanted) {
     const reload = request + 1;
     await load([trail[0]], wanted);
     if (panel.isConnected && request === reload) sortStatus.textContent = 'Fit information changed. Sort again to check the current reviews.';
   }
 
+  /**
+   * Opens one sorted page only while the underlying rank and assessment revisions match.
+   * @param {number} index - Requested page index.
+   * @returns {Promise<void>} Displays current page or restores the changed order.
+   */
   async function loadSortedPage(index) {
     const sequence = ++request;
     const current = () => panel.isConnected && sequence === request;
@@ -4670,6 +4826,13 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
  side.append(element('span',literalOverlapLabel(row.score),'score'));
  const fitBadge=element('span','','score ai-score');fitBadge.hidden=true;side.append(fitBadge);fitEntries.push({id:job.id,badge:fitBadge,card});fitBadges.set(job.id,fitBadge);if(job.id!==activeJobId)details.append(matchDetails(row,fitBadge));
  const findDuplicates=element('button','Find related duplicates with AI'),scanMore=element('button','Scan next group with AI'),scanAll=element('button','Scan up to 3 groups of all jobs'),stopScan=element('button','Stop after current model batch');findDuplicates.type=scanMore.type=scanAll.type=stopScan.type='button';stopScan.hidden=!(duplicateBatch && duplicateBatch.job===job.id);if(duplicateBatch)findDuplicates.disabled=scanMore.disabled=scanAll.disabled=true;stopScan.addEventListener('click',()=>{if(duplicateBatch && duplicateBatch.job===job.id){stopScan.disabled=true;void stopDuplicateBatch(job.id);}});
+ /**
+  * Collects one bounded saved-job duplicate search request.
+  * @param {boolean} paged - Whether to recover a cursor.
+  * @param {boolean} allJobs - Whether to scan all saved jobs.
+  * @param {boolean} fromBatch - Whether the active batch owns this search.
+  * @returns {Promise<object|null>} Result or null after failure.
+  */
  async function runDuplicateSearch(paged,allJobs=false,fromBatch=false){
   if(duplicateBatch&&!fromBatch){notify('A duplicate scan is already running.');return null;}
   findDuplicates.disabled=scanMore.disabled=scanAll.disabled=true;
@@ -4703,6 +4866,10 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
    return null;
   }finally{if(!duplicateBatch)findDuplicates.disabled=scanMore.disabled=scanAll.disabled=false;}
  }
+ /**
+  * Runs the explicitly requested bounded duplicate scan batch.
+  * @returns {Promise<void>} Collects up to three groups or stops at the requested boundary.
+  */
  async function runDuplicateBatch(){
   if(duplicateBatch){notify('A duplicate scan is already running.');return;}
   const batch={job:job.id,stop:false};duplicateBatch=batch;stopScan.hidden=false;findDuplicates.disabled=scanMore.disabled=scanAll.disabled=true;
@@ -4829,6 +4996,11 @@ function linkedPdfReviews(owner, focusOwner, jobId, label) {
     }
     if (!findings.some(page => page.issues?.length)) detail.append(element('p', 'No issues reported; this is not proof of correctness.', 'review-label'));
   });
+  /**
+   * Loads candidate current visual reviews for one selected PDF.
+   * @param {string|null} documentId - Current document ID.
+   * @returns {Promise<void>} Updates matching review options or retry guidance.
+   */
   async function load(documentId) {
     const current = ++request;
     const isCurrent = () => current === request && owner.isConnected;
@@ -4926,10 +5098,18 @@ function emailAttachmentPicker(form, job, documents) {
   form.append(title, selectedRows, filterLabel, pages, options);
   let page = 0;
 
+  /**
+   * Returns selected attachments in saved document order.
+   * @returns {object[]} Selected attachment control records.
+   */
   function chosen() {
     return documents.map(doc => selected.get(doc.id)).filter(Boolean);
   }
 
+  /**
+   * Renders filtered available and previously chosen PDF attachments.
+   * @returns {Map} Available attachment controls keyed by document ID.
+   */
   function render() {
     const query = filter.value.trim().toLowerCase();
     const matching = documents.filter(doc => !selected.has(doc.id) && doc.name.toLowerCase().includes(query));
@@ -5008,6 +5188,14 @@ async function showEmailDraft(job, {recoveredTask = null, suggestedRecipient = '
     element('p', 'Create an unsent email file. Open it in your mail client, check the recipient and attachments, and send only when you decide.'));
   const documentNotice = unreadableDocumentMessage(context.unreadable_documents);
   const form = document.createElement('form');
+  /**
+   * Creates a required email-draft field in the composer.
+   * @param {string} label - Field label.
+   * @param {string} type - Input element type.
+   * @param {string} name - Form name.
+   * @param {string} value - Initial value.
+   * @returns {HTMLElement} Created editor.
+   */
   function field(label, type, name, value) {
     const wrapper = element('label', label), input = document.createElement(type);
     input.name = name;
@@ -5028,6 +5216,10 @@ async function showEmailDraft(job, {recoveredTask = null, suggestedRecipient = '
   const suggest = element('button', 'Suggest email with local AI'), draft = element('div', '', 'answer-draft');
   const listing = {title: job.title, employer: job.employer};
   suggest.type = 'button';
+  /**
+   * Admits or recovers the unsent local email-draft task for this listing.
+   * @returns {Promise<void>} Displays matching draft or recovery guidance.
+   */
   async function followEmailAnswer() {
     suggest.disabled = true;
     draft.replaceChildren(element('p', 'Drafting locally…'));
@@ -5210,6 +5402,13 @@ async function showStoredDrafts(job) {
   const pageStarts = [];
   let requestedPage = 0, requestedDraft = 0;
 
+  /**
+   * Opens one matching current or historical saved draft.
+   * @param {object} entry - Saved draft entry.
+   * @param {HTMLButtonElement} button - Opening control.
+   * @param {number} page - Origin page.
+   * @returns {Promise<void>} Displays scoped draft or error.
+   */
   async function openDraft(entry, button, page) {
     const request = ++requestedDraft;
     ++requestedPage;
@@ -5234,6 +5433,13 @@ async function showStoredDrafts(job) {
     }
   }
 
+  /**
+   * Reads one saved draft cursor page and optionally restores focus.
+   * @param {string|null} start - Page cursor.
+   * @param {number} page - Page index.
+   * @param {boolean} restoreFocus - Whether to restore navigation focus.
+   * @returns {Promise<void>} Displays current page or read failure.
+   */
   async function loadPage(start, page, restoreFocus) {
     const request = ++requestedPage;
     ++requestedDraft;
@@ -5256,6 +5462,13 @@ async function showStoredDrafts(job) {
         const position = element('span', `Page ${page + 1}`);
         position.tabIndex = -1;
         nav.append(position);
+        /**
+         * Adds a page navigation action to the draft archive.
+         * @param {string} label - Action label.
+         * @param {string|null} first - Page cursor.
+         * @param {number} index - Page index.
+         * @returns {void} Appends the navigation button.
+         */
         function pageButton(label, first, index) {
           const button = element('button', label);
           button.type = 'button';
@@ -5570,6 +5783,14 @@ function readReviewedTemplateText(editor) {
   return null;
 }
 
+/**
+ * Renders the current generated CV or cover-letter draft with evidence, editable text and explicit export controls.
+ * @param {object} job - Saved job bound to the draft.
+ * @param {object} draft - Generated document and retained evidence.
+ * @param {string} contextDigest - Draft generation context fingerprint.
+ * @param {string} draftId - Original saved draft ID.
+ * @returns {void} Displays draft review and export controls without submitting an application.
+ */
 function showLetter(job,draft,contextDigest,draftId){setWorkspaceView('applications');const label=draft.kind==='cv'?'CV':'Cover letter';const panel=document.querySelector('#packet');panel.replaceChildren(element('h3',`${label} draft: ${job.title} · ${job.employer}`),element('p',draft.notice),element('p',draft.template_used?'Uses the saved template text for style guidance; original formatting is not preserved.':'No template was selected.'));const templateCoverageNotice=pdfExtractionCoverageNotice(draft.template_pdf_coverage);if(templateCoverageNotice)panel.append(element('p',`Template: ${templateCoverageNotice} ${draft.template_vision?`${1+(Array.isArray(draft.template_vision.reviewed_pages)?draft.template_vision.reviewed_pages.length:0)} scanned page(s) were included as style guidance.`:'The model used selectable text only.'}`, 'review-label'));if(draft.template_vision)showTemplateVision(panel,draft.template_vision,job,draft,draftId);if(draft.framing?.opening)panel.append(element('p',draft.framing.opening),element('p','Opening based on the job details; review before use.','footnote'));for(const paragraph of draft.paragraphs){panel.append(element('p',paragraph.text,'draft-paragraph-text'),element('p',`Cited qualifications: ${paragraph.facts.map(index=>index).join(', ')}`,'footnote'));}showDocumentEvidence(panel,draft);showTemplateStyleSample(panel,draft.selection,job,draft,draftId);if(draft.framing?.closing)panel.append(element('p',draft.framing.closing));if(draft.kind==='cover_letter'){if(draft.signature?.status==='available'){panel.append(element('p',draft.signature.text),element('p','Signature uses your saved profile name. Check the spelling before use.','footnote'));}else{panel.append(element('p',draft.signature?.status==='invalid'?'Your profile name could not be used. Correct it in Profile or add a signature in the editor.':'Add your name in Profile or include a signature in the editor before using this letter.','review-label'));}}panel.append(element('h4','Qualifications supplied'));draft.facts.forEach((fact,index)=>panel.append(element('p',`${index+1}. ${draftFactText(fact)}`,'draft-source-text')));const editable=document.createElement('textarea');editable.rows=12;editable.setAttribute('aria-label',`Editable ${label} draft`);editable.value=typeof draft.text==='string'?draft.text:[draft.framing?.opening,...draft.paragraphs.map(p=>p.text),draft.framing?.closing].filter(Boolean).join('\n\n');panel.append(element('p',draftSelectionSummary(draft.selection),'footnote'),element('p','Review and edit this text before using it. Export uses a simple layout and does not preserve your template formatting.'),editable);{const selectedFacts=selectedFactsDetails(draft.selection);if(selectedFacts)panel.append(selectedFacts);}panel.append(...letterExportControls(job.id,draft.kind,contextDigest,draftId,editable,label));}
 
 /**
@@ -5845,6 +6066,12 @@ void recoverPendingLetterExport(letterExportRecovery).catch(error => {
   letterExportRecovery.replaceChildren(element('p', `Could not recover PDF export: ${error.message}`, 'review-label'));
 });
 
+/**
+ * Displays the saved deterministic application packet and any stale or unsupported evidence.
+ * @param {object} job - Saved job identity and title.
+ * @param {object} packet - Prepared packet, revision and support summary.
+ * @returns {void} Replaces the packet view with retained text and limitations.
+ */
 function showPacket(job, packet){setWorkspaceView('applications');const panel=document.querySelector('#packet');panel.replaceChildren(element('h3',`${job.title} · ${job.employer}`),element('p',`Draft from profile revision ${packet.profile_revision}. Supported passages: ${packet.supported_spans}.`));if(packet.invalidated_at)panel.append(element('p','This draft is stale because a supporting fact changed.'));for(const issue of packet.unsupported)panel.append(element('p',issue));const text=element('pre',packet.body);panel.append(text);}
 /** @typedef {{id: string, name: string, size: number}} SavedDocument */
 let conversionFollowing=false,conversionAdmission=false,conversionRuntime;
@@ -6584,6 +6811,14 @@ function documentJobPicker(label, preferredId, {disabledId, filterArchive = fals
   let request = 0, typingTimer, loading = false, verifiedSelection = !preferredId;
   let selectedId = preferredId || '', selected = null, visible = [];
 
+  /**
+   * Displays current saved job options and preserves the selected job across filtering.
+   * @param {object[]} roles - Current page records.
+   * @param {string} query - Applied query.
+   * @param {boolean} refreshed - Whether saved jobs changed.
+   * @param {string|null} archiveFilter - Visibility filter.
+   * @returns {void} Updates options and page status.
+   */
   function showRoles(roles, query, refreshed, archiveFilter) {
     visible = roles;
     const displayed = selected && !roles.some(role => role.id === selected.id) ? [selected, ...roles] : roles;
@@ -6614,6 +6849,12 @@ function documentJobPicker(label, preferredId, {disabledId, filterArchive = fals
     status.textContent = (refreshed ? 'Saved jobs changed. ' : '') + summary;
   }
 
+  /**
+   * Reads a cursor trail of saved jobs for the document selector.
+   * @param {Array} page - Cursor trail.
+   * @param {HTMLElement|null} trigger - Optional focus source.
+   * @returns {Promise<void>} Updates matching job options or read failure.
+   */
   async function load(page, trigger) {
     const current = ++request;
     const query = search.value;
@@ -6684,6 +6925,10 @@ function documentJobPicker(label, preferredId, {disabledId, filterArchive = fals
   next.addEventListener('click', () => { if (!loading && nextCursor) return load([...trail, nextCursor], next); });
   retry.addEventListener('click', () => { if (!loading && failedPage) return load(failedPage, retry); });
   void load(trail);
+  /**
+   * Cancels the typing delay and reloads current job picker trail.
+   * @returns {Promise<void>} Follows the scoped read.
+   */
   function reload() {
     clearTimeout(typingTimer);
     return load(trail);
@@ -7196,6 +7441,12 @@ function documentRow(doc, templates) {
   identity.append(icon, name);
   item.append(identity);
 
+  /**
+   * Adds an explicit action to the saved document row.
+   * @param {string} label - Action caption.
+   * @param {Function} execute - Callback receiving its button.
+   * @returns {void} Appends the action control.
+   */
   function addAction(label, execute) {
     const button = element('button', label);
     button.type = 'button';
@@ -7264,6 +7515,11 @@ function decodeWorkspaceSnapshot(snapshot) {
     if (!Array.isArray(list) || !list.every(text => typeof text === 'string')) throw invalid();
     Object.freeze(list);
   }
+  /**
+   * Resolves a validated shared workspace evidence index.
+   * @param {number} index - Evidence list index.
+   * @returns {string[]} Frozen evidence list; throws on invalid index.
+   */
   function evidence(index) {
     if (!Number.isSafeInteger(index) || index < 0 || index >= lists.length) throw invalid();
     return lists[index];
@@ -7594,6 +7850,12 @@ function rankedBatchPanel(statusSelector, buttonSelectors, logSelector, render) 
   const panel = element('section', '', 'ranked-batch-controls');
   const toolbar = element('div', '', 'multi-paging');
   const places = [];
+  /**
+   * Relocates an existing batch control and retains its original DOM position.
+   * @param {string} selector - Existing control selector.
+   * @param {HTMLElement} target - Temporary owner.
+   * @returns {void} Moves node and stores restoration marker.
+   */
   function move(selector, target) {
     const node = document.querySelector(selector);
     const place = document.createComment('Batch control');
@@ -7942,6 +8204,10 @@ async function runFitBatch({resumeRanked = false} = {}) {
  const resumeMessage = 'Use Resume assessments to continue this saved batch from ranked pages.';
  renderFitBatch();
  try {
+  /**
+   * Advances the retained assessment batch past an unavailable job.
+   * @returns {void} Records skipped count and updates persisted progress.
+   */
   function skipInactiveJob() {
    fitBatch.index++;
    fitBatch.skipped = (fitBatch.skipped || 0) + 1;
@@ -8124,6 +8390,10 @@ async function shortlistSavedJobs(ids, refreshAfter = refresh) {
   let selectionSaved = true;
   let attempted = null;
   let recovered = 0;
+  /**
+   * Persists remaining selected jobs after the shortlist operation.
+   * @returns {void} Updates the retained save outcome.
+   */
   function saveRemainingSelection() {
     selectionSaved = selectionReconciled && !rankedRecovery
       ? updateSelection() : saveJobSelection(sessionStorage, selectedJobs);
@@ -8186,6 +8456,12 @@ document.querySelector('#shortlist-selected').addEventListener('click', async ()
   await shortlistSavedJobs([...selectedJobs]);
 });
 
+/**
+ * Builds a bounded review of selected saved jobs in ranked recovery mode.
+ * @param {Function} refreshSelected - Refreshes the affected jobs after shortlisting.
+ * @param {Function} selectionChanged - Synchronizes selection controls.
+ * @returns {object} Disclosure panel and synchronization callback.
+ */
 function recoveredShortlistSelection(refreshSelected, selectionChanged) {
   const panel = element('details', '', 'workspace-disclosure');
   const summary = element('summary', 'Review saved shortlist selection');
@@ -8204,6 +8480,11 @@ function recoveredShortlistSelection(refreshSelected, selectionChanged) {
   const size = 50;
   let page = 0, request = 0, busy = false, writing = false, ready = [];
 
+  /**
+   * Synchronizes recovered selection paging and action readiness.
+   * @param {number} pages - Current page count.
+   * @returns {void} Updates controls for busy, page and ready state.
+   */
   function updateButtons(pages) {
     const disabled = busy || writing;
     previous.disabled = disabled || page === 0;
@@ -8212,6 +8493,11 @@ function recoveredShortlistSelection(refreshSelected, selectionChanged) {
     retry.disabled = disabled || selectedJobs.size === 0;
   }
 
+  /**
+   * Reads a bounded selected-job page and current shortlist readiness.
+   * @param {number} index - Requested page index.
+   * @returns {Promise<void>} Displays matching selection or read failure.
+   */
   async function load(index = page) {
     const current = ++request;
     const selected = [...selectedJobs];
@@ -8286,6 +8572,10 @@ function recoveredShortlistSelection(refreshSelected, selectionChanged) {
     }
   });
   panel.addEventListener('toggle', () => { if (panel.open && !writing) void load(); });
+  /**
+   * Updates recovered selection panel visibility and reloads when open.
+   * @returns {void} Schedules a scoped read when eligible.
+   */
   function sync() {
     panel.hidden = !selectedJobs.size && !panel.open;
     if (panel.open && !writing) void load();
@@ -8345,6 +8635,11 @@ let discoveryFollowing=false;
 let discoveryRequestPending = false;
 let shownDiscoveryId=null;
 let discoveryProgressVersion = 0;
+/**
+ * Summarizes board observations without claiming unverified availability or complete coverage.
+ * @param {object} result - Discovery task result with per-board coverage.
+ * @returns {string} Counts of processed, skipped, returned, empty, filtered and unverified boards.
+ */
 function boardCompletionText(result) {
  const counts={postings:0,empty:0,filtered:0,unverified:0};
  for(const board of Array.isArray(result.history) ? result.history : []) {
@@ -8366,7 +8661,17 @@ function boardCompletionText(result) {
  if(Number.isSafeInteger(result.skipped) && result.skipped>0)lines.push(`${result.skipped} skipped after a provider rate limit.`);
  return lines.join(' ');
 }
+/**
+ * Formats exact-listing board refresh evidence without interpreting absence as closure.
+ * @param {object|null} check - Listing check status.
+ * @returns {string} Bounded observation notice or empty text.
+ */
 function listingBoardCheckText(check){return {found:'At refresh time, the exact saved listing URL appeared in the board response. Availability and application access are unverified.',not_seen:'At refresh time, the exact saved listing URL was not in this board response. It may have moved or be absent from the response; this does not establish closure.',changed:'The saved listing changed or could not be checked; review it again.',unavailable:'The board response could not be checked for this listing.'}[check?.status]||'';}
+/**
+ * Renders the retained source discovery results and exact-listing check evidence.
+ * @param {object[]} history - Saved discovery reports.
+ * @returns {void} Replaces the discovery results region.
+ */
 function renderDiscoveryHistory(history){const box=document.querySelector('#discovery-results');box.replaceChildren();for(const item of history || []){box.append(element('p',`${item.source}:${item.board} — ${item.summary}${item.source==='jobicy'?(item.has_more===true?' · First 50 only; more matches may exist.':' · First page only; listings are from the last 7 days.'):''}`));const check=listingBoardCheckText(item.listing_check);if(check)box.append(element('p',check,'review-label'));}}
 /**
  * Collects board reports while refreshing saved jobs independently of the status loop.
@@ -8414,11 +8719,20 @@ async function followDiscovery(id) {
  }
 
  cancel.onclick = requestStop;
+ /**
+  * Updates current discovery progress with any refresh failure.
+  * @param {string} text - Current or retained progress text.
+  * @returns {void} Writes only to the current progress owner.
+  */
  function showProgress(text = progressText) {
   progressText = text;
   if (progressVersion === discoveryProgressVersion) progress.textContent = text + refreshError;
  }
 
+ /**
+  * Coalesces discovery-related saved-job refreshes.
+  * @returns {Promise<void>} Updates current progress and refresh status.
+  */
  async function refreshJobs() {
   refreshing = true;
   do {
@@ -8675,6 +8989,12 @@ async function appendSearchPlanToWebBatch(query, digest, box, button) {
   if (button.isConnected) notify(`Could not add search phrase: ${error.message}`);
  } finally { button.disabled = false; }
 }
+/**
+ * Builds an explicit stop request bound to the supplied active model task.
+ * @param {string} endpoint - Existing task-specific stop endpoint.
+ * @param {string} taskId - Active task identity.
+ * @returns {HTMLButtonElement} Stop control that restores itself after a rejected request.
+ */
 function modelTaskStopButton(endpoint,taskId){
  const button=element('button','Stop');
  button.type='button';
@@ -8821,6 +9141,11 @@ async function restoreSearchPlan() {
  } finally { button.disabled = false; }
 }
 void restoreSearchPlan();
+/**
+ * Returns the retained plan digest only while its corresponding search query remains unchanged.
+ * @param {HTMLInputElement} field - Search query input carrying the recorded plan binding.
+ * @returns {string|null} Matching plan digest, or null after removing a stale binding.
+ */
 function searchPlanBinding(field){if(!field.dataset.planDigest)return null;if(field.value!==field.dataset.planQuery){delete field.dataset.planDigest;delete field.dataset.planQuery;return null;}return field.dataset.planDigest;}
 for (const selector of ['#jobicy-search input[name=keyword]', '#web-search input[name=query]', '#web-search-batch textarea[name=queries]']) {
  const field = document.querySelector(selector);
@@ -8857,7 +9182,19 @@ document.querySelector('#fact-form').addEventListener('submit', async event => {
   }
 });
 document.querySelector('#edit-preferences').addEventListener('click',()=>{setWorkspaceView('profile');document.querySelector('#profile-editor').open=true;document.querySelector(profileLoaded?'#profile-form [name=instructions]':'#profile-editor summary').focus();});
+/**
+ * Compares baseline, edited and latest saved profile fields without discarding explicit local edits.
+ * @param {object} baseline - Editor baseline values.
+ * @param {object} draft - Current unsaved edits.
+ * @param {object} saved - Latest saved values.
+ * @returns {object} Merged values, conflicting field keys and adopted field keys; throws on malformed input.
+ */
 function planProfileRebase(baseline,draft,saved){if(!baseline||!draft||!saved||typeof baseline!=='object'||typeof draft!=='object'||typeof saved!=='object'||Array.isArray(baseline)||Array.isArray(draft)||Array.isArray(saved))throw new Error('Profile comparison is unavailable');const merged={},conflicts=[],adopted=[];for(const [key,value] of Object.entries(draft)){const base=baseline[key]??'',latest=saved[key]??'';if(typeof value!=='string'||typeof base!=='string'||typeof latest!=='string')throw new Error('Profile comparison is unavailable');if(value===base){merged[key]=latest;if(latest!==base)adopted.push(key);}else{merged[key]=value;if(latest!==base&&latest!==value)conflicts.push(key);}}return {merged,conflicts,adopted};}
+/**
+ * Offers an explicit compare-and-rebase action after a profile revision conflict.
+ * @param {HTMLFormElement} form - Current editor with unsaved local values.
+ * @returns {Promise<void>} Displays latest-context comparison and preserves edits on read or rebase failure.
+ */
 async function offerProfileRebase(form) {
   form.querySelector('[data-profile-rebase]')?.remove();
   const box = element('div', '', 'wide review-label');
@@ -8958,6 +9295,12 @@ document.querySelector('#profile-form').addEventListener('submit', async event =
 });
 const documentForm = document.querySelector('#document-form');
 const documentUploadStatus = document.querySelector('#document-upload-status');
+/**
+ * Displays document upload status and synchronizes invalid-file accessibility state.
+ * @param {string} message - Current status message.
+ * @param {boolean} invalid - Whether the file is invalid.
+ * @returns {void} Updates the status and file input.
+ */
 function showDocumentUploadStatus(message, invalid = false) {
   documentUploadStatus.textContent = message;
   documentUploadStatus.classList.toggle('review-label', invalid);
@@ -8994,6 +9337,10 @@ documentForm.addEventListener('submit', async event => {
     button.disabled = documentForm.elements.file.disabled = false;
   }
 });
+/**
+ * Opens the saved workspace or recovers its independently readable components after a full-read failure.
+ * @returns {Promise<void>} Restores eligible session work and reports unavailable components.
+ */
 async function openSavedWorkspace() {
   let resume = false;
   if (launchToken) rememberRankedPagesOnReload(false);
@@ -9025,8 +9372,21 @@ async function openSavedWorkspace() {
 void openSavedWorkspace();
 
 let draftBatch=null,draftBatchRunning=false;
+/**
+ * Persists or clears the retained document drafting batch in session storage.
+ * @returns {void} Stores current batch state or removes its receipt.
+ */
 function saveDraftBatch(){if(draftBatch)sessionStorage.setItem('waypoint-draft-batch',JSON.stringify(draftBatch));else sessionStorage.removeItem('waypoint-draft-batch');}
+/**
+ * Counts the planned documents in the retained drafting batch.
+ * @param {object} batch - Selected job IDs and requested document kind.
+ * @returns {number} One document per job, or two when both kinds were requested.
+ */
 function draftBatchTotal(batch){return batch.ids.length*(batch.kind==='both'?2:1);}
+/**
+ * Updates draft batch controls, processed count and retained event log.
+ * @returns {void} Synchronizes resume, stop, skip and review selection.
+ */
 function renderDraftBatch() {
  const button = document.querySelector('#batch-draft');
  const stop = document.querySelector('#batch-draft-stop');
@@ -9181,6 +9541,12 @@ async function runDraftBatch() {
  }
 }
 
+/**
+ * Formats one batch item from the current job and requested draft type.
+ * @param {object|null} job - Saved job when available.
+ * @param {string} kind - Draft kind.
+ * @returns {string} Role and document label.
+ */
 function draftBatchLabel(job, kind) {
  const role = job?.title === undefined ? 'Selected job' : `${job.title} · ${job.employer}`;
  return `${role} · ${kind === 'cv' ? 'CV' : 'Cover letter'}`;
@@ -9189,12 +9555,21 @@ document.querySelector('#batch-draft').addEventListener('click',()=>{if(draftBat
 document.querySelector('#batch-draft-skip').addEventListener('click',async()=>{if(!draftBatch?.starting||draftBatchRunning)return;draftBatchRunning=true;let failure='';renderDraftBatch();try{const batch=draftBatch,{id,kind}=draftBatchItem(batch),pending=await api('/api/draft/pending',{});if(pending.task_id)throw new Error('A draft is pending. Resume or finish it before skipping.');if(!batch.task)throw new Error('This older batch has no request identifier to check. Stop the batch and inspect saved drafts.');try{await api('/api/draft/read',{id,draft_id:batch.task});throw new Error('A matching saved draft exists. Resume the batch to collect it.');}catch(error){if(error.message!=='Saved draft not found')throw error;}const job=state.jobs.find(row=>row.job.id===id)?.job,label=job?`${job.title} · ${job.employer}`:'Selected job';batch.events.push(`${label} · ${kind==='cv'?'CV':'Cover letter'}: Skipped after the start could not be confirmed.`);batch.index++;batch.task=null;batch.starting=false;saveDraftBatch();}catch(error){failure=error.message;}finally{draftBatchRunning=false;renderDraftBatch();}if(failure){document.querySelector('#batch-draft-status').textContent=`Cannot skip: ${failure}`;return;}void runDraftBatch();});
 document.querySelector('#batch-draft-stop').addEventListener('click',()=>{if(!draftBatch)return;if(draftBatch.starting&&!draftBatchRunning){draftBatch=null;saveDraftBatch();renderDraftBatch();document.querySelector('#batch-draft-status').textContent='Batch stopped. Check pending and saved drafts before starting another.';return;}draftBatch.stop=true;saveDraftBatch();renderDraftBatch();if(!draftBatchRunning)void runDraftBatch();});
 try{const saved=JSON.parse(sessionStorage.getItem('waypoint-draft-batch')||'null');if(saved&&Array.isArray(saved.ids)&&saved.ids.length>0&&saved.ids.length<=10&&saved.ids.every(id=>typeof id==='string')&&['cv','cover_letter','both'].includes(saved.kind)&&Number.isInteger(saved.index)&&saved.index>=0&&saved.index<=draftBatchTotal(saved)&&Array.isArray(saved.events)){draftBatch=saved;renderDraftBatch();document.querySelector('#batch-draft-status').textContent='Draft batch paused. Resume when ready.';}else sessionStorage.removeItem('waypoint-draft-batch');}catch(_){sessionStorage.removeItem('waypoint-draft-batch');}
+/**
+ * Best-effort persists the current session form review queue.
+ * @returns {void} Updates stored IDs and the persistence success flag.
+ */
 function saveReviewQueue() {
   try {
     sessionStorage.setItem('waypoint-review-queue', JSON.stringify(reviewQueue));
     reviewQueueSaved = true;
   } catch (_) { reviewQueueSaved = false; }
 }
+/**
+ * Synchronizes a queue action with membership, capacity and current queue activity.
+ * @param {HTMLButtonElement} button - Control carrying the saved job ID.
+ * @returns {boolean} Whether the job is already queued.
+ */
 function syncReviewQueueJobAction(button) {
   const queued = reviewQueue.includes(button.dataset.queueJob);
   button.textContent = queued ? 'Remove from form review queue' : 'Add to form review queue';
@@ -9204,6 +9579,11 @@ function syncReviewQueueJobAction(button) {
   return queued;
 }
 
+/**
+ * Builds the explicit queue membership toggle for one saved job.
+ * @param {object} job - Saved job identity.
+ * @returns {HTMLButtonElement} Queue action respecting current capacity and activity.
+ */
 function reviewQueueJobAction(job) {
   const button = element('button', '', 'button-secondary');
   button.type = 'button';
@@ -9221,6 +9601,10 @@ function reviewQueueJobAction(job) {
   return button;
 }
 
+/**
+ * Synchronizes selected count and review/draft action eligibility.
+ * @returns {void} Updates queue and batch controls without starting work.
+ */
 function updateReviewSelection(){const browseOnly=['archived','availability'].includes(document.querySelector('#job-visibility-filter')?.value);document.querySelector('#review-selected-count').textContent=`${reviewSelectedJobs.size} selected for review`;document.querySelector('#queue-reviews').disabled=browseOnly||reviewQueueBusy||reviewSelectedJobs.size===0||reviewSelectedJobs.size>20||reviewQueue.length>0;document.querySelector('#batch-draft').disabled=draftBatchRunning||(!draftBatch&&(browseOnly||reviewSelectedJobs.size===0||reviewSelectedJobs.size>10));document.querySelector('#clear-review-selection').disabled=reviewSelectedJobs.size===0;document.querySelector('#select-visible-review').disabled=!document.querySelector('#jobs .job-review-select input');}
 const reviewQueueLabels = new Map([
   ['ready', ''],
@@ -9261,6 +9645,11 @@ async function checkReviewQueue(read, ids) {
   if (reviewQueueRead === read) renderReviewQueue();
 }
 
+/**
+ * Renders retained queued jobs, current readiness and queue actions.
+ * @param {boolean} recheck - Whether to refresh readiness even if queue IDs are unchanged.
+ * @returns {void} Updates the queue and restores focus around changes.
+ */
 function renderReviewQueue(recheck = false) {
   const panel = document.querySelector('#review-queue');
   const status = document.querySelector('#review-queue-status');
@@ -9358,6 +9747,10 @@ document.querySelector('#queue-reviews').addEventListener('click', () => {
   document.querySelector('#review-queue').scrollIntoView({behavior: 'smooth', block: 'start'});
 });
 let formInspectionFollowing=false;
+/**
+ * Reads a valid retained form inspection receipt for the original task and saved job.
+ * @returns {object|null} Task/job binding and optional queued flag, or null if absent or invalid.
+ */
 function pendingFormInspection() {
   try {
     const pending = JSON.parse(sessionStorage.getItem('waypoint-form-inspection') || 'null');
@@ -9474,6 +9867,12 @@ function checkedFormReviewStatus(result, work) {
   throw new Error(`The form ${work} status reply was incomplete. Resume the pending ${work} to check again.`);
 }
 
+/**
+ * Collects the retained form inspection and exposes its review result for the requested job.
+ * @param {string} task - Original inspection task ID.
+ * @param {string} jobId - Original saved job ID.
+ * @returns {Promise<void>} Displays progress and review or rejects a terminal failure.
+ */
 async function followFormInspection(task,jobId){
  if(formInspectionFollowing)throw new Error('Form inspection is already being checked');
  formInspectionFollowing=true;
@@ -9557,9 +9956,20 @@ async function startFormReview(route, body, jobId) {
   return task;
 }
 
+/**
+ * Compares bounded prior and current form field identities and summarizes added, changed and removed fields.
+ * @param {object} before - Earlier schema field inventory.
+ * @param {object} after - Current schema field inventory.
+ * @returns {string|null} Review summary or null for unavailable or oversized inputs.
+ */
 function formRescanDifference(before, after) {
   if (!Array.isArray(before?.fields) || !Array.isArray(after?.fields)
       || before.fields.length > 500 || after.fields.length > 500) return null;
+  /**
+   * Builds a stable comparable identity for a mapped field.
+   * @param {object} field - Mapped field.
+   * @returns {object} Bounded display label and serialized comparison key.
+   */
   function describe(field) {
     const text = typeof field?.label === 'string' ? field.label.trim() : '';
     const label = text && text.length <= 200 ? text : 'Unidentified field';
@@ -9611,6 +10021,11 @@ async function followFormNavigation(task, jobId, previous = null) {
     await renderCompletedFormReview(jobId, result, {task, navigation: true, previous});
   } finally { formNavigationFollowing = false; }
 }
+/**
+ * Formats the website-facing attachment filename or a refresh requirement when unavailable.
+ * @param {object|null} doc - Saved document and normalized attachment name.
+ * @returns {string} Exact filename guidance including Windows adjustments.
+ */
 function attachmentNameNotice(doc){if(!doc || typeof doc.attachment_name!=='string' || !doc.attachment_name)return 'Attachment filename unavailable; refresh before attaching.';return doc.name===doc.attachment_name?`Website filename: ${doc.attachment_name}`:`Website filename: ${doc.attachment_name} (adjusted for Windows; the saved document name is unchanged).`;}
 /**
  * Creates a saved document selector for one reviewed file field.
@@ -9644,6 +10059,10 @@ function formAttachmentDocumentPicker(label, pdfs) {
   const ordered = Array.from(pdfs.values());
   let page = 0;
 
+  /**
+   * Renders the filtered form attachment PDF page while keeping the selected document visible.
+   * @returns {void} Updates dropdown, paging and status.
+   */
   function render() {
     const selected = pdfs.get(select.value);
     const query = search.value.trim().toLowerCase();
@@ -9742,6 +10161,11 @@ function appendFormAttachment(panel, jobId, sessionId, field, pdfs) {
   panel.append(row);
 }
 
+/**
+ * Identifies the supported reviewed replacement control kind for a nonsensitive mapped field.
+ * @param {object} field - Mapped form field and its type.
+ * @returns {string|null} Replacement kind or null when unavailable or sensitive.
+ */
 function replacementReviewKind(field) {
   if (field.sensitive) return null;
   if (Array.isArray(field.field_type?.select?.options)) return 'select';
@@ -9752,6 +10176,13 @@ function replacementReviewKind(field) {
   return null;
 }
 
+/**
+ * Validates the observed value snapshot and formats the existing and requested values for comparison.
+ * @param {object} found - Observed snapshot with exact digest and control-specific evidence.
+ * @param {string} kind - Reviewed replacement kind.
+ * @param {string} desired - Requested value or serialized selections.
+ * @returns {string[]} Existing and requested display text; throws on invalid snapshots or selections.
+ */
 function readReplacementSnapshot(found, kind, desired) {
   if (typeof found?.digest !== 'string' || !/^[0-9a-f]{64}$/.test(found.digest)) throw new Error('Invalid answer snapshot');
   const labelValue = item => `${item.label} (value: ${item.value || '(empty)'})`;
@@ -9776,6 +10207,14 @@ function readReplacementSnapshot(found, kind, desired) {
     kind === 'multi' ? JSON.parse(desired).join('\n') : desired];
 }
 
+/**
+ * Adds explicit field-value replacement review, binding each approval to the current snapshot and requested answer.
+ * @param {HTMLElement} panel - Form review panel.
+ * @param {object} result - Current form session and mapped fields.
+ * @param {Function} desiredSelection - Reads the currently reviewed replacement for a selector.
+ * @param {Map} approvals - Current selector-bound replacement approvals.
+ * @returns {void} Installs scoped review controls and invalidates changed approvals.
+ */
 function appendReplacementReview(panel, result, desiredSelection, approvals) {
   const fields = new Map();
   for (const field of result.fields) {
@@ -9803,11 +10242,19 @@ function appendReplacementReview(panel, result, desiredSelection, approvals) {
   ackLabel.append(ack, document.createTextNode(' I reviewed the current value and approve replacing it with my reviewed answer.'));
   let generation = 0, snapshot = null, reading = null;
 
+  /**
+   * Displays current selector-bound replacement approvals.
+   * @returns {void} Updates approved field labels.
+   */
   function updateApprovalStatus() {
     const labels = Array.from(approvals.keys(), selector => fields.get(selector)?.label || selector);
     approvalStatus.textContent = labels.length ? `Approved replacements: ${labels.join(', ')}.` : 'No replacements approved.';
   }
 
+  /**
+   * Invalidates the current replacement inspection and acknowledgment.
+   * @returns {void} Clears snapshot and pending review UI.
+   */
   function resetReview() {
     generation++;
     snapshot = reading = null;
@@ -9817,6 +10264,10 @@ function appendReplacementReview(panel, result, desiredSelection, approvals) {
     values.textContent = '';
   }
 
+  /**
+   * Invalidates reviewed replacement snapshots and approvals whose answer changed.
+   * @returns {void} Updates only remaining matching approvals.
+   */
   function answerChanged() {
     const active = reading || snapshot;
     if (active && desiredSelection(active.selector) !== active.expected) {
@@ -9897,6 +10348,12 @@ function appendReplacementReview(panel, result, desiredSelection, approvals) {
   panel.append(details);
 }
 
+/**
+ * Builds the explicit reviewed saved-draft text selection for a form answer, preserving original draft attribution.
+ * @param {object} job - Saved job identity.
+ * @param {HTMLInputElement|HTMLTextAreaElement} input - Form answer editor and retained draft reference.
+ * @returns {HTMLDetailsElement} Draft read, preview, explicit use and unlink controls.
+ */
 function savedCoverLetterControl(job,input){
  const details=element('details','','answer-draft saved-letter-control'),select=document.createElement('select'),preview=document.createElement('textarea'),status=element('p','','footnote'),load=element('button','Load saved draft'),use=element('button','Use reviewed text'),unlink=element('button','Remove draft link');
  details.append(element('summary','Use a saved cover-letter draft'),element('p','Choose a draft for this job, then review and edit it before using it. This is the original generated text, not edits made when exporting a PDF. The application record links the answer to this draft and marks edits; its evidence applies to the original text.','footnote'),select,load,preview,status,use,unlink);
@@ -9910,6 +10367,14 @@ function savedCoverLetterControl(job,input){
  use.addEventListener('click',async()=>{if(!chosen || chosen!==select.value)return;use.disabled=true;const requested=chosen,existing=input.value,reviewed=preview.value,version=linkVersion;try{const read=await api('/api/draft/read',{id:job.id,draft_id:requested});if(chosen!==requested || select.value!==requested || input.value!==existing || preview.value!==reviewed || version!==linkVersion)throw new Error('The selection or text changed. Review it and try again.');if(read.current!==true)throw new Error('This draft is out of date. Create a new draft before using it.');if(!preview.value.trim() || preview.value.length>4000)throw new Error('Enter up to 4,000 UTF-16 units before using this text.');input.value=preview.value;delete input._draftId;input._updateLength?.();input.dispatchEvent(new Event('input',{bubbles:true}));input._letterDraftId=requested;input._updateLetterLink();input.focus();status.textContent='Text copied into the answer for review; no fields were filled.';}catch(error){status.textContent=error.message;}finally{use.disabled=false;}});
  return details;
 }
+/**
+ * Displays the scoped form review session, current mapped fields, advisory evidence and explicit reviewed actions.
+ * @param {object} job - Saved job bound to the session.
+ * @param {object} result - Current inspection and review session result.
+ * @param {object|null} previous - Optional earlier inspection for change comparison.
+ * @param {object} context - Saved profile, documents and review guidance.
+ * @returns {void} Rebuilds the review panel, session timer and guarded controls; does not itself submit an application.
+ */
 function showFormPreview(job,result,previous,context){setWorkspaceView('applications');
  const root=document.querySelector('#form-preview'),panel=element('fieldset','','form-session-content');root.replaceChildren(panel);
  activeReviewSession=result.session_id;reviewSessionChecked=true;document.querySelector('#session-recovery').replaceChildren();
@@ -9925,6 +10390,13 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
  }
  panel.append(element('p',`${result.visible ? 'Visible browser open. You can handle sign-in, CAPTCHA and other sections yourself.' : 'Headless browser open.'} Review actions do not intentionally submit an application. A website can still transmit or submit information as you type or interact; review mode cannot guarantee prevention.`));
  const choicesButton=element('button','Inspect custom comboboxes'),choicesPanel=element('div','','application-link');choicesButton.type='button';choicesPanel.setAttribute('aria-live','polite');
+ /**
+  * Adds an explicit selected-value visual review action.
+  * @param {string} selector - Exact mapped control.
+  * @param {object} option - Selected option evidence.
+  * @param {HTMLElement} target - Review result destination.
+  * @returns {void} Appends a session-bound action.
+  */
  function addSelectedReview(selector, option, target) {
    const label = 'Check selected value with local vision';
    const verify = element('button', label);
@@ -10194,6 +10666,11 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
   }catch(error){radioPanel.replaceChildren(element('p',`Radio group inspection failed: ${error.message}`,'review-label'));}finally{radioButton.disabled=false;}
  });
  const sessionEstimate=element('p','','session-estimate'),sessionAlert=element('p','','review-label');sessionAlert.setAttribute('role','status');panel.append(sessionEstimate,sessionAlert);let sessionTimer=null;
+ /**
+  * Updates the advisory session countdown using the reported remaining time.
+  * @param {number} seconds - Estimated server session lifetime.
+  * @returns {void} Replaces timer and expiry guidance; server remains authoritative.
+  */
  function updateSessionEstimate(seconds){clearInterval(sessionTimer);sessionAlert.textContent='';if(!Number.isFinite(seconds)||seconds<0||seconds>3600){sessionEstimate.textContent='Session time is unavailable. The browser session may expire.';return;}const deadline=Date.now()+seconds*1000;const tick=()=>{if(!panel.isConnected||panel.disabled){clearInterval(sessionTimer);return;}const remaining=Math.max(0,Math.ceil((deadline-Date.now())/1000));if(remaining===0){sessionEstimate.textContent='Estimated session time has elapsed.';sessionAlert.textContent='The review session may have expired. Inspect the application again before continuing.';clearInterval(sessionTimer);}else sessionEstimate.textContent=`Estimated session time remaining: ${remaining} seconds. The server determines whether the session is still active.`;};tick();if(Date.now()<deadline)sessionTimer=setInterval(tick,1000);}
  updateSessionEstimate(result.expires_in_seconds);
  for(const target of (result.links || [])){const row=element('div','','application-link');row.append(element('p',`Application link: ${target}`));const open=element('button','Open this application page');open.type='button';open.addEventListener('click',async()=>{open.disabled=true;try{const task=await startFormReview('/api/form/open-link-start',{session_id:result.session_id,target,reviewed:true},job.id);notify('Opening the selected application page');await followFormNavigation(task,job.id);}catch(e){notify(e.message);open.disabled=false;await recoverReviewSession();}});row.append(open);panel.append(row);}
@@ -10273,6 +10750,12 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
  const fieldVisionButton=element('button','Inspect selected field with local vision');fieldVisionButton.type='button';fieldFocus.append(fieldVisionButton);
  const captureFieldsButton=element('button','Save views of filled fields');captureFieldsButton.type='button';fieldFocus.append(captureFieldsButton,element('p','Starting with the selected field, saves up to 12 focused views per batch. Stops if the page or a filled value cannot be verified. Scrolling may change the site; screenshots may not show the entire field.','footnote'));
  captureFieldsButton.addEventListener('click',async()=>{if(fillInProgress||visualButton.disabled)return;const start=fieldFocusSelect.selectedIndex,selectors=Array.from(fieldFocusSelect.options,option=>option.value).slice(start);if(start<0||!selectors.length)return;captureFieldsButton.disabled=fieldFocusButton.disabled=fieldVisionButton.disabled=fieldFocusSelect.disabled=visualButton.disabled=true;visualPanel.replaceChildren(element('p','Saving focused views; earlier visual observations are no longer current.','review-label'));try{const outcome=await captureFilledFieldViews(api,result.session_id,selectors,(saved,total)=>{visualPanel.textContent=`Saving focused views: ${saved} of ${total} remaining fields saved…`;},()=>panel.isConnected);if(outcome.more===true&&panel.isConnected)fieldFocusSelect.selectedIndex=start+outcome.saved;visualPanel.replaceChildren(element('p',`${outcome.saved} of ${outcome.total} remaining focused views saved. ${outcome.reason||'Review each saved image and the live form.'}`,'review-label'),element('p','These historical captures do not prove that every field is visible, correct, or unchanged now.','footnote'));await refresh().catch(()=>{});}finally{captureFieldsButton.disabled=fieldFocusButton.disabled=fieldVisionButton.disabled=fieldFocusSelect.disabled=visualButton.disabled=false;}});
+ /**
+  * Requests field focus and verifies retained values before visual review.
+  * @param {string} selector - Mapped field selector.
+  * @param {HTMLElement} output - Target review region.
+  * @returns {Promise<object|undefined>} Targeted result or explicit failed/unavailable status.
+  */
  async function focusFieldVision(selector,output=visualPanel){
  if(fillInProgress||visualButton.disabled||!selector)return {status:'unavailable'};
  fieldVisionButton.disabled=true;visualButton.disabled=true;
@@ -10291,6 +10774,12 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
  fieldVisionButton.addEventListener('click',()=>focusFieldVision(fieldFocusSelect.value));
  fieldFocusButton.addEventListener('click',async()=>{if(fillInProgress||visualButton.disabled||!fieldFocusSelect.value)return;fieldFocusButton.disabled=true;visualButton.disabled=true;try{const focused=await api('/api/form/visual-focus',{session_id:result.session_id,selector:fieldFocusSelect.value});image.src=`data:image/png;base64,${focused.screenshot}`;if(!image.isConnected)panel.append(image);visualPanel.replaceChildren(element('p',focused.value_retained===true?'The browser scrolled toward the selected field, and its live value matches the reviewed answer. Inspect the screenshot and run visual review again; earlier visual results are no longer current.':'The field could not be verified after scrolling. Inspect it manually; earlier visual results are no longer current.','review-label'));if(focused.visual_freshness==='changed')visualPanel.append(element('p','The visible page changed during verification; animation can also cause this warning. Inspect it manually.','review-label'));const failed=Array.isArray(focused.failed_fields)?focused.failed_fields:[],verified=focused.verified_count,unverified=focused.unverified_count;if(Number.isSafeInteger(verified)&&Number.isSafeInteger(unverified)&&verified>=0&&unverified>=0){visualPanel.append(element('p',`${verified} filled fields verified, ${failed.length} need review, ${unverified} not checked after scrolling.`,'footnote'));for(const label of failed)visualPanel.append(element('p',`${label}: could not confirm the reviewed value.`,'review-label'));if(Array.isArray(focused.failed_details))for(const detail of focused.failed_details)visualPanel.append(element('p',detail,'review-label'));}else visualPanel.append(element('p','The remaining filled fields could not be accounted for; inspect them manually.','review-label'));if(focused.failed_attachments!==0||focused.unverified_attachments!==0)visualPanel.append(element('p','Attachments could not all be verified after scrolling. Inspect them manually.','review-label'));if(focused.value_retained!==true||failed.length||unverified>0||focused.failed_attachments!==0||focused.unverified_attachments!==0||!Number.isSafeInteger(verified)||!Number.isSafeInteger(unverified))await refresh().catch(()=>{});if(focused.record_saved===false)visualPanel.append(element('p','This screenshot could not be saved in the application record.','review-label'));}catch(e){visualPanel.replaceChildren(element('p',`Could not show this field: ${e.message}. Inspect the live form manually.`, 'review-label'));}finally{fieldFocusButton.disabled=false;visualButton.disabled=false;}});
  let fillButton=null,fillInProgress=false,fillCompleted=false,fillAttempted=formMayHavePriorFill(result);
+ /**
+  * Collects the bounded page or targeted visual review in the current session.
+  * @param {string|null} targetSelector - Optional target field.
+  * @param {HTMLElement|null} destination - Optional result region.
+  * @returns {Promise<object|undefined>} Advisory outcome, or undefined if unavailable or already pending.
+  */
  async function inspectVisual(targetSelector=null,destination=null){
   const reviewPanel=destination || visualPanel;let automaticRetry=null,outcome={status:'incomplete'};
   const targeted=typeof targetSelector==='string' && targetSelector.length>0;
@@ -10399,6 +10888,12 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
   }
   return outcome;
  }
+ /**
+  * Handles a failed reviewed fill with conservative manual or visual follow-up.
+  * @param {Error} error - Fill failure.
+  * @param {HTMLButtonElement} fill - Original action control.
+  * @returns {Promise<void>} Reports failure, preserves review limits and refreshes saved state.
+  */
  async function reviewAfterFillFailure(error,fill){
   notify(error.message);
   const noFieldsFilled=/^No fields were filled because (?:the attempt record could not be (?:created|written)|an existing value needs review|a replacement answer changed|network observation was unavailable):/.test(error.message) || error.message.startsWith('No fields were filled: the phone-country control needs manual review.');
@@ -10412,7 +10907,13 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
   await refresh().catch(()=>{});
  }
  visualButton.addEventListener('click',()=>inspectVisual());
- const selections=[],manualAnswers=[],replacementApprovals=new Map();function desiredSelection(selector){const suggested=selections.find(item=>item.box.value===selector && item.box.checked);if(suggested)return suggested.input.value;const manual=manualAnswers.find(item=>item.selector===selector);if(manual?.kind==='multi_select')return manual.input._selected.size?JSON.stringify(Array.from(manual.input._selected).sort()):'';return manual && typeof manual.input.value==='string' ? manual.input.value : ''; }for(const field of result.fields){const patternNotice=formPatternNotice(field);if(patternNotice)panel.append(element('p',patternNotice,'footnote'));const editorNotice=formEditorNotice(field);if(editorNotice)panel.append(element('p',editorNotice,'review-label'));if(Number.isInteger(field.min_length_utf16)||Number.isInteger(field.max_length_utf16))panel.append(element('p',`${field.label}: ${Number.isInteger(field.min_length_utf16)?`minimum ${field.min_length_utf16} for nonempty values`:''}${Number.isInteger(field.min_length_utf16)&&Number.isInteger(field.max_length_utf16)?'; ':''}${Number.isInteger(field.max_length_utf16)?`maximum ${field.max_length_utf16}`:''} UTF-16 code units. Emoji may use two units; review the full answer before filling.`,'footnote'));const mapping=result.suggestions.find(item=>item.field_selector===field.selector);if(mapping){const row=element('div','','field-selection'),label=element('label'),box=document.createElement('input'),choices=field.field_type && typeof field.field_type==='object'?(field.field_type.select?.options || field.field_type.radio?.options):null;box.type='checkbox';box.checked=preselectFormSuggestion(field.selector,result.repeated_label_selectors);box.value=field.selector;label.append(box,document.createTextNode(` Fill ${field.label}`));if(!box.checked)row.append(element('p','Repeated label: select or edit this answer only after checking which field it belongs to.','review-label'));let input;if(Array.isArray(choices)){input=document.createElement('select');for(const option of choices)input.append(new Option(option,option));}else{input=document.createElement(field.field_type==='text_area'?'textarea':'input');if(field.field_type==='email')input.type='email';if(isNumberField(field)){input.type='number';input.step='any';}if(['date','month','time'].includes(field.field_type))input.type=field.field_type;if(field.field_type==='date_time_local')input.type='datetime-local';input.maxLength=4000;}const originalValue=mapping.value.text ?? mapping.value.date ?? '';input.value=originalValue;input.setAttribute('aria-label',`Reviewed answer for ${field.label}`);input.addEventListener('input',()=>{box.checked=true;});selections.push({box,input,original:originalValue});row.append(label,input);attachFormLengthCounter(row,input,field);panel.append(row);const picker=profileValuePicker(context.profile,input,field,result.session_id);if(picker)panel.append(picker);}else {const multiOptions=field.field_type && typeof field.field_type==='object' ? field.field_type.multi_select?.options : null;const selectOptions=field.field_type && typeof field.field_type==='object' ? (field.field_type.select?.options || field.field_type.radio?.options) : null;const editable=!field.sensitive && ((isNumberField(field)||['text','email','text_area','date','month','time','date_time_local','checkbox'].includes(field.field_type)) || (Array.isArray(selectOptions) && selectOptions.length>0) || (Array.isArray(multiOptions) && multiOptions.length>0));if(editable){const isMulti=Array.isArray(multiOptions),label=isMulti?element('fieldset','','manual-answer multi-answer'):element('label',`${field.label}${field.required?' (required)':''}`,'manual-answer');if(isMulti)label.append(element('legend',`${field.label}${field.required?' (required)':''}`),element('p','Select all that apply. Filling replaces the current selection on the application page.','footnote'));let input;if(isMulti){input=element('div','','multi-options');input._selected=new Set();const list=element('div','','multi-choice-list'),count=element('p','','multi-choice-count'),summary=element('p','','multi-choice-count'),filter=document.createElement('input');const updateSummary=()=>{summary.textContent=input._selected.size?`Selected: ${Array.from(input._selected).join(', ')}`:'No choices selected';};filter.type='search';filter.placeholder='Filter choices';filter.setAttribute('aria-label',`Filter ${field.label} choices`);filter.hidden=multiOptions.length<=40;const paging=element('div','','multi-paging'),previous=element('button','Previous choices'),next=element('button','Next choices');previous.type=next.type='button';paging.append(previous,next);let offset=0;const renderChoices=()=>{const query=filter.value.trim().toLocaleLowerCase(),matching=multiOptions.filter(option=>option.toLocaleLowerCase().includes(query));if(offset>=matching.length)offset=Math.max(0,Math.floor((matching.length-1)/40)*40);previous.disabled=offset===0;next.disabled=offset+40>=matching.length;paging.hidden=matching.length<=40;const updateCount=()=>{count.textContent=`Showing ${matching.length?offset+1:0}–${Math.min(offset+40,matching.length)} of ${matching.length} choices · ${input._selected.size} selected`;};list.replaceChildren();for(const option of matching.slice(offset,offset+40)){const choice=element('label','','multi-choice'),box=document.createElement('input');box.type='checkbox';box.value=option;box.checked=input._selected.has(option);box.addEventListener('change',()=>{if(box.checked && input._selected.size>=100){box.checked=false;notify('Select at most 100 options for one field');}else if(box.checked)input._selected.add(option);else input._selected.delete(option);updateSummary();updateCount();});choice.append(box,document.createTextNode(` ${option}`));list.append(choice);}updateCount();};filter.addEventListener('input',()=>{offset=0;renderChoices();});previous.addEventListener('click',()=>{offset=Math.max(0,offset-40);renderChoices();});next.addEventListener('click',()=>{offset+=40;renderChoices();});input.append(filter,count,summary,list,paging);updateSummary();renderChoices();}else if(field.field_type==='checkbox'){input=document.createElement('select');input.append(new Option('Leave unchanged',''),new Option('Checked','true'),new Option('Unchecked','false'));}else if(Array.isArray(selectOptions)){input=document.createElement('select');input.append(new Option('Leave for manual review',''));for(const option of selectOptions)input.append(new Option(option,option));}else{input=document.createElement(field.field_type==='text_area'?'textarea':'input');if(field.field_type==='email')input.type='email';if(isNumberField(field)){input.type='number';input.step='any';}if(field.field_type==='date')input.type='date';if(field.field_type==='month')input.type='month';if(field.field_type==='time')input.type='time';if(field.field_type==='date_time_local')input.type='datetime-local';input.maxLength=4000;input.placeholder='Leave blank to handle manually';}input.setAttribute('aria-label',field.label);if((isNumberField(field)||['text','text_area'].includes(field.field_type)))input.addEventListener('input',()=>{delete input._draftId;});manualAnswers.push({selector:field.selector,input,kind:Array.isArray(multiOptions)?'multi_select':field.field_type});label.append(input);attachFormLengthCounter(label,input,field);attachNumberConstraints(label,field);panel.append(label);if(field.field_type==='checkbox' && !(result.model_review_selectors||[]).includes(field.selector))panel.append(checkboxEvidenceControl(result.session_id,field));const picker=profileValuePicker(context.profile,input,field,result.session_id);if(picker)panel.append(picker);if((isNumberField(field)||['text','text_area'].includes(field.field_type))){const suggest=element('button','Draft answer with local AI'),draft=element('div','','answer-draft');suggest.type='button';suggest.addEventListener('click',async()=>{suggest.disabled=true;draft.replaceChildren(element('p','Drafting locally…'));try{const collected=await collectFormAnswer(result.session_id,field,()=>draft.isConnected);if(!collected)return;const {receipt,outcome}=collected,answer=outcome.answer;draft.replaceChildren(element('p',answer.text),element('p','Review every claim; cited qualifications do not prove the answer is accurate.','footnote'));if(Number.isInteger(answer.length?.used_utf16)&&Number.isInteger(answer.length?.limit_utf16))draft.append(element('p',`Draft length: ${answer.length.used_utf16} of ${answer.length.limit_utf16} UTF-16 code units. Editing can change the length; review it before filling.`,'footnote'));for(const source of answer.sources)draft.append(element('p',`Source: ${source}`,'footnote'));showAnswerEvidence(draft,answer);const evidenceState=element('p','Evidence applies to the original generated text only.','footnote');evidenceState.setAttribute('aria-live','polite');draft.append(evidenceState);const use=element('button','Use this draft');use.type='button';use.addEventListener('click',()=>{useFormDraft(input,answer,receipt.task,outcome.provenance_available);bindDraftEvidence(input,evidenceState);});if(outcome.provenance_available!==true)draft.append(element('p','The draft can be used, but its sources cannot be linked to the application record in this session.','review-label'));draft.append(use);}catch(e){draft.replaceChildren(element('p',e.message,'review-label'));}finally{suggest.disabled=false;}});panel.append(suggest,draft);if(field.field_type==='text_area')panel.append(savedCoverLetterControl(job,input));}}else panel.append(element('p',formFieldManualNotice(field,result),field.sensitive?'review-label':''));}}
+ const selections=[],manualAnswers=[],replacementApprovals=new Map();
+ /**
+  * Reads the currently reviewed value for one mapped field.
+  * @param {string} selector - Exact mapped control selector.
+  * @returns {string} Selected or manually reviewed value, or empty text.
+  */
+ function desiredSelection(selector){const suggested=selections.find(item=>item.box.value===selector && item.box.checked);if(suggested)return suggested.input.value;const manual=manualAnswers.find(item=>item.selector===selector);if(manual?.kind==='multi_select')return manual.input._selected.size?JSON.stringify(Array.from(manual.input._selected).sort()):'';return manual && typeof manual.input.value==='string' ? manual.input.value : ''; }for(const field of result.fields){const patternNotice=formPatternNotice(field);if(patternNotice)panel.append(element('p',patternNotice,'footnote'));const editorNotice=formEditorNotice(field);if(editorNotice)panel.append(element('p',editorNotice,'review-label'));if(Number.isInteger(field.min_length_utf16)||Number.isInteger(field.max_length_utf16))panel.append(element('p',`${field.label}: ${Number.isInteger(field.min_length_utf16)?`minimum ${field.min_length_utf16} for nonempty values`:''}${Number.isInteger(field.min_length_utf16)&&Number.isInteger(field.max_length_utf16)?'; ':''}${Number.isInteger(field.max_length_utf16)?`maximum ${field.max_length_utf16}`:''} UTF-16 code units. Emoji may use two units; review the full answer before filling.`,'footnote'));const mapping=result.suggestions.find(item=>item.field_selector===field.selector);if(mapping){const row=element('div','','field-selection'),label=element('label'),box=document.createElement('input'),choices=field.field_type && typeof field.field_type==='object'?(field.field_type.select?.options || field.field_type.radio?.options):null;box.type='checkbox';box.checked=preselectFormSuggestion(field.selector,result.repeated_label_selectors);box.value=field.selector;label.append(box,document.createTextNode(` Fill ${field.label}`));if(!box.checked)row.append(element('p','Repeated label: select or edit this answer only after checking which field it belongs to.','review-label'));let input;if(Array.isArray(choices)){input=document.createElement('select');for(const option of choices)input.append(new Option(option,option));}else{input=document.createElement(field.field_type==='text_area'?'textarea':'input');if(field.field_type==='email')input.type='email';if(isNumberField(field)){input.type='number';input.step='any';}if(['date','month','time'].includes(field.field_type))input.type=field.field_type;if(field.field_type==='date_time_local')input.type='datetime-local';input.maxLength=4000;}const originalValue=mapping.value.text ?? mapping.value.date ?? '';input.value=originalValue;input.setAttribute('aria-label',`Reviewed answer for ${field.label}`);input.addEventListener('input',()=>{box.checked=true;});selections.push({box,input,original:originalValue});row.append(label,input);attachFormLengthCounter(row,input,field);panel.append(row);const picker=profileValuePicker(context.profile,input,field,result.session_id);if(picker)panel.append(picker);}else {const multiOptions=field.field_type && typeof field.field_type==='object' ? field.field_type.multi_select?.options : null;const selectOptions=field.field_type && typeof field.field_type==='object' ? (field.field_type.select?.options || field.field_type.radio?.options) : null;const editable=!field.sensitive && ((isNumberField(field)||['text','email','text_area','date','month','time','date_time_local','checkbox'].includes(field.field_type)) || (Array.isArray(selectOptions) && selectOptions.length>0) || (Array.isArray(multiOptions) && multiOptions.length>0));if(editable){const isMulti=Array.isArray(multiOptions),label=isMulti?element('fieldset','','manual-answer multi-answer'):element('label',`${field.label}${field.required?' (required)':''}`,'manual-answer');if(isMulti)label.append(element('legend',`${field.label}${field.required?' (required)':''}`),element('p','Select all that apply. Filling replaces the current selection on the application page.','footnote'));let input;if(isMulti){input=element('div','','multi-options');input._selected=new Set();const list=element('div','','multi-choice-list'),count=element('p','','multi-choice-count'),summary=element('p','','multi-choice-count'),filter=document.createElement('input');const updateSummary=()=>{summary.textContent=input._selected.size?`Selected: ${Array.from(input._selected).join(', ')}`:'No choices selected';};filter.type='search';filter.placeholder='Filter choices';filter.setAttribute('aria-label',`Filter ${field.label} choices`);filter.hidden=multiOptions.length<=40;const paging=element('div','','multi-paging'),previous=element('button','Previous choices'),next=element('button','Next choices');previous.type=next.type='button';paging.append(previous,next);let offset=0;const renderChoices=()=>{const query=filter.value.trim().toLocaleLowerCase(),matching=multiOptions.filter(option=>option.toLocaleLowerCase().includes(query));if(offset>=matching.length)offset=Math.max(0,Math.floor((matching.length-1)/40)*40);previous.disabled=offset===0;next.disabled=offset+40>=matching.length;paging.hidden=matching.length<=40;const updateCount=()=>{count.textContent=`Showing ${matching.length?offset+1:0}–${Math.min(offset+40,matching.length)} of ${matching.length} choices · ${input._selected.size} selected`;};list.replaceChildren();for(const option of matching.slice(offset,offset+40)){const choice=element('label','','multi-choice'),box=document.createElement('input');box.type='checkbox';box.value=option;box.checked=input._selected.has(option);box.addEventListener('change',()=>{if(box.checked && input._selected.size>=100){box.checked=false;notify('Select at most 100 options for one field');}else if(box.checked)input._selected.add(option);else input._selected.delete(option);updateSummary();updateCount();});choice.append(box,document.createTextNode(` ${option}`));list.append(choice);}updateCount();};filter.addEventListener('input',()=>{offset=0;renderChoices();});previous.addEventListener('click',()=>{offset=Math.max(0,offset-40);renderChoices();});next.addEventListener('click',()=>{offset+=40;renderChoices();});input.append(filter,count,summary,list,paging);updateSummary();renderChoices();}else if(field.field_type==='checkbox'){input=document.createElement('select');input.append(new Option('Leave unchanged',''),new Option('Checked','true'),new Option('Unchecked','false'));}else if(Array.isArray(selectOptions)){input=document.createElement('select');input.append(new Option('Leave for manual review',''));for(const option of selectOptions)input.append(new Option(option,option));}else{input=document.createElement(field.field_type==='text_area'?'textarea':'input');if(field.field_type==='email')input.type='email';if(isNumberField(field)){input.type='number';input.step='any';}if(field.field_type==='date')input.type='date';if(field.field_type==='month')input.type='month';if(field.field_type==='time')input.type='time';if(field.field_type==='date_time_local')input.type='datetime-local';input.maxLength=4000;input.placeholder='Leave blank to handle manually';}input.setAttribute('aria-label',field.label);if((isNumberField(field)||['text','text_area'].includes(field.field_type)))input.addEventListener('input',()=>{delete input._draftId;});manualAnswers.push({selector:field.selector,input,kind:Array.isArray(multiOptions)?'multi_select':field.field_type});label.append(input);attachFormLengthCounter(label,input,field);attachNumberConstraints(label,field);panel.append(label);if(field.field_type==='checkbox' && !(result.model_review_selectors||[]).includes(field.selector))panel.append(checkboxEvidenceControl(result.session_id,field));const picker=profileValuePicker(context.profile,input,field,result.session_id);if(picker)panel.append(picker);if((isNumberField(field)||['text','text_area'].includes(field.field_type))){const suggest=element('button','Draft answer with local AI'),draft=element('div','','answer-draft');suggest.type='button';suggest.addEventListener('click',async()=>{suggest.disabled=true;draft.replaceChildren(element('p','Drafting locally…'));try{const collected=await collectFormAnswer(result.session_id,field,()=>draft.isConnected);if(!collected)return;const {receipt,outcome}=collected,answer=outcome.answer;draft.replaceChildren(element('p',answer.text),element('p','Review every claim; cited qualifications do not prove the answer is accurate.','footnote'));if(Number.isInteger(answer.length?.used_utf16)&&Number.isInteger(answer.length?.limit_utf16))draft.append(element('p',`Draft length: ${answer.length.used_utf16} of ${answer.length.limit_utf16} UTF-16 code units. Editing can change the length; review it before filling.`,'footnote'));for(const source of answer.sources)draft.append(element('p',`Source: ${source}`,'footnote'));showAnswerEvidence(draft,answer);const evidenceState=element('p','Evidence applies to the original generated text only.','footnote');evidenceState.setAttribute('aria-live','polite');draft.append(evidenceState);const use=element('button','Use this draft');use.type='button';use.addEventListener('click',()=>{useFormDraft(input,answer,receipt.task,outcome.provenance_available);bindDraftEvidence(input,evidenceState);});if(outcome.provenance_available!==true)draft.append(element('p','The draft can be used, but its sources cannot be linked to the application record in this session.','review-label'));draft.append(use);}catch(e){draft.replaceChildren(element('p',e.message,'review-label'));}finally{suggest.disabled=false;}});panel.append(suggest,draft);if(field.field_type==='text_area')panel.append(savedCoverLetterControl(job,input));}}else panel.append(element('p',formFieldManualNotice(field,result),field.sensitive?'review-label':''));}}
 
  const attachmentFields = result.fields.filter(field => field.field_type === 'file' && !field.sensitive);
  if (attachmentFields.length) {
@@ -10489,17 +10990,36 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
 }
 let officePathRevision=0;
 document.querySelector('#office-path-form').elements.path.addEventListener('input',()=>{officePathRevision++;});
+/**
+ * Reads the saved Office tool setting without overwriting an editor changed since the request.
+ * @returns {Promise<void>} Updates the current tool-setting display when the response still owns it.
+ */
 async function loadOfficeSetting(){const revision=officePathRevision;try{const result=await api('/api/tool-status');if(revision!==officePathRevision)return;const setting=result.office_setting;if(!setting || typeof setting!=='object')return;const form=document.querySelector('#office-path-form'),info=document.querySelector('#office-path-info');if(typeof setting.path==='string')form.elements.path.value=setting.path;if(setting.error)info.textContent=`Could not read the saved LibreOffice location: ${setting.error}. Clear or replace it.`;else if(setting.available===false)info.textContent='The saved LibreOffice location is unavailable. Clear or replace it.';else if(typeof setting.path==='string')info.textContent='Saved location loaded. Run a conversion to verify it works.';}catch(_){}}
 void loadOfficeSetting();
 document.querySelector('#office-path-form').addEventListener('submit',async event=>{event.preventDefault();officePathRevision++;const form=event.currentTarget,button=form.querySelector('button'),info=document.querySelector('#office-path-info');button.disabled=true;try{const result=await api('/api/office-path',{path:form.elements.path.value.trim()});info.textContent=result.active?`Saved. Active LibreOffice candidate: ${result.active}. Run a conversion to verify it works.`:'Saved. No LibreOffice candidate was found.';}catch(error){info.textContent=error.message;}finally{button.disabled=false;}});
 document.querySelector('#tool-status').addEventListener('click',async()=>{try{const result=await api('/api/tool-status');document.querySelector('#tool-info').textContent=`Browser: ${result.browser || 'not found'} · LibreOffice: ${result.libreoffice || 'not found'} · PDF Python candidate: ${result.pdf_python || 'not found'} (automatic operations may use another PATH runtime if needed).`;}catch(e){notify(e.message);}});
 let runtimeStartFollowing=false;
 let runtimeStartRequesting=false;
+/**
+ * Synchronizes the runtime start controls and native model selection busy state.
+ * @param {boolean} disabled - Whether runtime admission or polling owns the controls.
+ * @returns {void} Updates start and selection controls.
+ */
 function setRuntimeStartDisabled(disabled){
   for(const button of document.querySelectorAll('[data-runtime-start]'))button.disabled=disabled;
   nativeSelectionPanel?.setBusy(disabled);
 }
+/**
+ * Displays the current native runtime startup notice.
+ * @param {string} message - Status or error message.
+ * @returns {void} Replaces the startup status text.
+ */
 function runtimeStartMessage(message){document.querySelector('#runtime-start-info').textContent=message;}
+/**
+ * Formats the retained verified native model status, context, timing and available memory observations.
+ * @param {object} status - Native model status and last verified check, if present.
+ * @returns {string} Status text that distinguishes requested from verified runtime configuration.
+ */
 function nativeRuntimeStatusText(status) {
   if (status.checking) return 'A native model check is in progress.';
   if (status.selection_required) return 'Choose a local GGUF pair or select reviewed Qwen to use native inference.';
@@ -10537,6 +11057,10 @@ function nativeRuntimeStatusText(status) {
   return summary;
 }
 let nativeStatusRequest = 0;
+/**
+ * Refreshes native model status while rejecting an older read response.
+ * @returns {Promise<void>} Displays the newest status or read error.
+ */
 async function refreshNativeRuntimeStatus() {
   const info = document.querySelector('#native-runtime-info');
   const request = ++nativeStatusRequest;
@@ -10545,6 +11069,11 @@ async function refreshNativeRuntimeStatus() {
   catch (error) { message = error.message; }
   if (request === nativeStatusRequest) info.textContent = message;
 }
+/**
+ * Collects the retained native runtime check and verifies its completion receipt.
+ * @param {string} task - Original runtime check task ID.
+ * @returns {Promise<void>} Updates progress, stop controls, selection, and final verified or unavailable status.
+ */
 async function followRuntimeStart(task){
   if(runtimeStartFollowing)return;
   runtimeStartFollowing=true;
@@ -10581,7 +11110,17 @@ async function followRuntimeStart(task){
     setRuntimeStartDisabled(runtimeStartRequesting);
   }
 }
+/**
+ * Recovers the known or server-retained runtime check after reopening the page.
+ * @returns {Promise<void>} Follows an existing task only; does not start a new check.
+ */
 async function recoverRuntimeStart(){let task=sessionStorage.getItem('waypoint-runtime-start');if(!task){try{const active=await api('/api/runtime-start/active');task=active.task_id;if(task)sessionStorage.setItem('waypoint-runtime-start',task);}catch(_){return;}}if(task)await followRuntimeStart(task);}
+/**
+ * Handles explicit native runtime check admission or resumes a retained task.
+ * @param {object} request - Reviewed runtime selection and request.
+ * @param {string} working - Initial progress notice.
+ * @returns {Promise<void>} Retains the task ID and follows its status; reports admission errors.
+ */
 async function startRuntimeTask(request, working){
   const info=document.querySelector('#runtime-start-info');
   if(runtimeStartFollowing || runtimeStartRequesting)return;
@@ -10603,6 +11142,10 @@ async function startRuntimeTask(request, working){
   }
   finally{runtimeStartRequesting=false;setRuntimeStartDisabled(runtimeStartFollowing);}
 }
+/**
+ * Requests the explicit check of the selected native llama.cpp model.
+ * @returns {Promise<void>} Admits or recovers the existing runtime check.
+ */
 function startRuntime(){
   return startRuntimeTask({engine:'llama.cpp'},'Checking the selected local model…');
 }
@@ -10618,11 +11161,20 @@ let followedModelInstall=null;
 const modelInstallKey='waypoint-model-install';
 const modelInstallChoice=document.querySelector('#model-install-choice');
 const modelInstallSource=document.querySelector('#model-install-source');
+/**
+ * Shows the local model import source control only for the corresponding installation selection.
+ * @returns {void} Updates source field visibility.
+ */
 function showModelInstallSource(){
   modelInstallSource.hidden=modelInstallChoice.value!=='native-qwen-import';
 }
 modelInstallChoice.addEventListener('change',showModelInstallSource);
 showModelInstallSource();
+/**
+ * Follows the retained local model installation and checks its verified completion result.
+ * @param {string} task - Original model installation task ID.
+ * @returns {Promise<void>} Displays progress and verified or failed status; restores controls.
+ */
 async function followModelInstall(task){
   if(modelInstallFollowing)return;
   modelInstallFollowing=true;
@@ -10659,6 +11211,10 @@ async function followModelInstall(task){
     pause.disabled=false;
   }
 }
+/**
+ * Recovers a retained or currently active model installation.
+ * @returns {Promise<void>} Follows the existing task without starting a new download.
+ */
 async function recoverModelInstall(){
   let task=sessionStorage.getItem(modelInstallKey);
   if(!task){
@@ -10707,6 +11263,11 @@ document.querySelector('#model-install-pause').addEventListener('click',async ev
   }
 });
 void recoverModelInstall();
+/**
+ * Formats sampled dedicated GPU memory or the explicit unavailable/unsupported status.
+ * @param {object} result - Current adapter sample results.
+ * @returns {string} Display notice with incomplete-sampling limitations.
+ */
 function gpuStatusText(result) {
   if (result.state === 'unsupported') return 'GPU memory sampling is unavailable on this operating system.';
   if (result.state === 'unavailable' || !Array.isArray(result.adapters) || !result.adapters.length) {
@@ -10735,6 +11296,11 @@ function templateEditReference(value){
   ||typeof value.document!=='string'||!value.document||value.job!==null&&(typeof value.job!=='string'||!value.job))return null;
  return {task:value.task,digest:value.digest,document:value.document,job:value.job};
 }
+/**
+ * Reads a validated retained template edit reference from memory or session storage.
+ * @param {string} key - Edit or archive receipt key.
+ * @returns {object|null} Compact matching stable or legacy reference.
+ */
 function storedTemplateEdit(key){
  if(templateEditRuntime.has(key))return templateEditRuntime.get(key);
  let value=null;
@@ -10752,10 +11318,34 @@ function storeTemplateEdit(key,receipt){
   else sessionStorage.setItem(key,receipt.digest===undefined?receipt.task:JSON.stringify(receipt));
  }catch(_){}
 }
+/**
+ * Returns the retained original template edit reference.
+ * @returns {object|null} Pending edit receipt or null.
+ */
 function pendingTemplateEdit(){return storedTemplateEdit(templateEditKey);}
+/**
+ * Returns the retained template archive retry reference.
+ * @returns {object|null} Pending archive receipt or null.
+ */
 function pendingTemplateArchive(){return storedTemplateEdit(templateArchiveKey);}
+/**
+ * Checks exact task, request digest, document and job identity of two retained template receipts.
+ * @param {object|null} a - First retained receipt.
+ * @param {object|null} b - Second retained receipt.
+ * @returns {boolean} Whether both references identify the same work.
+ */
 function sameTemplateEdit(a,b){return Boolean(a&&b&&a.task===b.task&&a.digest===b.digest&&a.document===b.document&&a.job===b.job);}
+/**
+ * Clears the pending template edit only if it matches the supplied original receipt.
+ * @param {object} receipt - Exact edit reference.
+ * @returns {void} Removes only the matching edit pointer.
+ */
 function clearTemplateEdit(receipt){if(sameTemplateEdit(receipt,pendingTemplateEdit()))storeTemplateEdit(templateEditKey,null);}
+/**
+ * Builds the existing status request scope from a retained template receipt.
+ * @param {object} receipt - Stable or legacy edit reference.
+ * @returns {object} Task ID and request digest when present.
+ */
 function templateEditScope(receipt){return {task_id:receipt.task,...(receipt.digest===undefined?{}:{request_digest:receipt.digest})};}
 /** @param {object} pending Current task discovery. @param {boolean} archive Choose the published archive task.
  * @returns {object|null} Exact scoped or legacy reference, without collection.
@@ -10822,6 +11412,11 @@ function validateTemplateEditResult(receipt,result){
   ||result.record_retryable!==undefined&&(result.record_retryable!==true||result.record_saved!==false)
   ||!['matches','differs','unavailable','not_checked'].includes(result.text_check?.status))throw new Error('Template edit saved-file receipt is incomplete');
 }
+/**
+ * Synchronizes template edit resume controls and current lifecycle notice.
+ * @param {string|null} message - Optional explicit status message.
+ * @returns {void} Updates visibility, busy state and status text.
+ */
 function updateTemplateEditControl(message){
  const pending=pendingTemplateEdit(),button=document.querySelector('#resume-template-edit');
  button.hidden=!pending;button.disabled=templateEditFollowing||templateEditRecovering||templateEditAdmission;
@@ -10854,6 +11449,11 @@ async function advanceTemplateArchive(receipt,message){
  if(sameTemplateEdit(next,receipt)){updateTemplateArchiveControl(`${message} Retry to confirm its saved status.`);return;}
  setTemplateArchiveReference(next,next?`${message} Another template job record still needs to be saved.`:message);
 }
+/**
+ * Formats the result of adding a completed edited template to the job archive.
+ * @param {object} result - Archive result and optional error.
+ * @returns {string} Saved or incomplete archive notice, preserving local output availability.
+ */
 function templateArchiveOutcome(result){
  return result.record_saved===true?'Job record saved for the edited template.':`Edited files are saved. ${result.record_error||'The job record could not be completed.'}`;
 }
@@ -10911,6 +11511,11 @@ async function retryTemplateArchive(){
   if(restoreFocus&&!button.hidden&&document.activeElement===document.body)button.focus({preventScroll:true});
  }
 }
+/**
+ * Formats selectable-text comparison and extraction coverage for an edited template export.
+ * @param {object} result - Saved edited document and PDF comparison result.
+ * @returns {string} Comparison and manual-review guidance or empty text for non-DOCX output.
+ */
 function templateTextCheck(result){if(!result.docx_name)return '';const status=result.text_check?.status,notice=result.text_check?.accepted_revision_view===true?' The PDF uses a temporary accepted view of removed revisions; the saved DOCX keeps its revision history.':'',coverage=pdfExtractionCoverageNotice(result.text_check?.pdf_coverage),setup=result.text_check?.reason_code==='missing_pdf_tools'?' Set up PDF tools in Settings > Local tools and setup, or check the configured Python override, then export again to check its text.':'';return (status==='matches'?'Selectable PDF text matches extracted DOCX text after whitespace normalization. This does not verify layout or all content.':status==='differs'?'Selectable PDF text differs from extracted DOCX text; inspect both documents carefully.':'Selectable PDF text could not be compared with the DOCX; inspect both documents carefully.')+(coverage?` ${coverage}`:'')+notice+setup;}
 /**
  * Collects an exact advisory template task with bounded foreground retries.
@@ -11030,7 +11635,21 @@ async function admitTemplateAdvice(kind,request,owner,owns){
  return followTemplateSuggestion(receipt,owns,request.before,request.plan_evidence!==undefined);
 }
 
+/**
+ * Appends wording, voice, source and claim-check observations for a proposed template passage.
+ * @param {HTMLElement} container - Suggestion review destination.
+ * @param {object} suggestion - Advisory replacement suggestion and checked evidence.
+ * @param {string} original - Original reviewed passage.
+ * @returns {void} Displays limitations without treating source claims as verified.
+ */
 function showTemplateSuggestionReview(container,suggestion,original){if(suggestion.cosmetic_retry==='revised')container.append(element('p','A second drafting attempt produced this alternative; review its wording and evidence.','review-label'));else if(['failed','needs_review','unchanged'].includes(suggestion.cosmetic_retry))container.append(element('p','A second drafting attempt did not produce an accepted alternative; the first suggestion is shown.','review-label'));if(suggestion.text===original)container.append(element('p','The model returned the original passage unchanged. You can edit it manually or try different writing instructions.','review-label'));else if(typeof suggestion.text==='string'&&typeof original==='string'&&suggestion.text.replaceAll('’',"'").replace(/\s+/gu,' ').trim()===original.replaceAll('’',"'").replace(/\s+/gu,' ').trim())container.append(element('p','Only spacing or apostrophe style changed. Review the passage or try different writing instructions.','review-label'));if(suggestion.first_person_opening_changed)container.append(element('p','The suggestion changed whether the passage begins with “I” or “we”. Check its voice and tense; this change may be intentional.','review-label'));if(suggestion.additional_sources_cited){container.append(element('p','The initial or final draft cites qualifications beyond the selected passage. Check whether the suggestion adds information you intended to include.','review-label'));if(Array.isArray(suggestion.initial_draft_sources))for(const source of suggestion.initial_draft_sources)container.append(element('p',`Initial draft source: ${source}`,'footnote'));}container.append(element('p','A supported claim may rely on the selected template passage, which has not been independently verified. Check the original evidence.','footnote'));showAnswerEvidence(container,suggestion);}
+/**
+ * Builds the suggestion source and evidence disclosure, opening it for unresolved critical findings.
+ * @param {HTMLElement} container - Parent review region.
+ * @param {object} suggestion - Advisory template suggestion.
+ * @param {string} original - Original passage.
+ * @returns {void} Appends the scoped source and check details.
+ */
 function templateSuggestionDetails(container,suggestion,original){const check=suggestion.evidence_check,critical=check?.status!=='completed'||check.claims?.some(claim=>claim.status==='unsupported'),uncertain=check?.claims?.some(claim=>claim.status!=='supported');const details=element('details','','template-review-details');details.open=Boolean(critical);details.append(element('summary',critical?'Sources and checks — unresolved issues':uncertain?'Sources and checks — source claims need review':'Sources and checks'));for(const source of suggestion.sources||[])details.append(element('p',`Source: ${source}`,'footnote'));showTemplateSuggestionReview(details,suggestion,original);container.append(details);}
 /**
  * Builds a single-passage advisory controller bound to its document review.
@@ -11043,6 +11662,10 @@ function templateReplacementControl({text,before,after,documentResult,jobSelect,
  const replacementVisible=()=>isVisible()&&suggestion.isConnected!==false;
  const matchingReplacement=receipt=>receipt?.owner==='single'&&receipt.document===documentResult.id;
  const refreshReplacement=()=>{resumeReplacement.hidden=!matchingReplacement(currentTemplateAdvice());};
+ /**
+  * Collects or recovers a template passage suggestion for the exact original context.
+  * @returns {Promise<void>} Displays advisory suggestion and explicit apply control.
+  */
  async function runReplacement(){
   const prior=currentTemplateAdvice(),selected=before.value,jobId=jobSelect.value,afterBaseline=after.value;
   if(prior&&(!matchingReplacement(prior)||prior.job!==jobId)){notify('Recover the original template advice in its document and job before starting another request');refreshReplacement();return;}
@@ -11088,7 +11711,16 @@ function batchTemplateSuggestions({text, documentResult, jobSelect, changes, ren
  const visible=()=>isVisible()&&section.isConnected!==false;
  const queueIdentity=()=>JSON.stringify(changes.map(change=>[change.before,change.after]));
  const matching=receipt=>receipt?.owner==='batch'&&receipt.document===documentResult.id;
+ /**
+  * Synchronizes the pending matching batch-template advice resume control.
+  * @returns {void} Updates resume visibility.
+  */
  function refreshResume(){resume.hidden=!matching(currentTemplateAdvice());}
+ /**
+  * Checks bounded exact nonoverlapping template passage selections.
+  * @param {string[]} lines - Requested passages.
+  * @returns {boolean} Whether the batch fits existing uniqueness and size rules.
+  */
  function validLines(lines){
   const bytes=new TextEncoder();
   return lines.length<=5&&lines.length+changes.length<=5&&!lines.some((line,index)=>bytes.encode(line).length>1000||/[\x00-\x1f\x7f]/.test(line)
@@ -11183,7 +11815,17 @@ function batchTemplateSuggestions({text, documentResult, jobSelect, changes, ren
  return section;
 }
 
+/**
+ * Formats DOCX note/header coverage or delegates PDF extraction coverage.
+ * @param {object|null} coverage - Recorded extraction coverage.
+ * @returns {string|null} Manual-review limitations or null when no relevant notice applies.
+ */
 function documentExtractionCoverageNotice(coverage){if(coverage?.kind==='docx'){const f=coverage.footnote_references,e=coverage.endnote_references,u=coverage.unresolved_note_references,h=coverage.header_footer_parts,messages=[];if(!Number.isSafeInteger(f)||f<0||!Number.isSafeInteger(e)||e<0||!Number.isSafeInteger(u)||u<0||u>f+e)messages.push('DOCX note coverage is unavailable. Review the original document.');else if(f+e>0)messages.push(`DOCX contains ${f} footnote and ${e} endnote reference(s). ${u?`${u} note reference(s) could not be resolved. `:''}Resolved note text is appended once after the main text; verify reading order and review the original document.`);if(!Number.isSafeInteger(h)||h<0||typeof coverage.header_footer_usage_verified!=='boolean')messages.push('DOCX header and footer extraction coverage is unavailable; review the original document.');else if(h>0&&!coverage.header_footer_usage_verified)messages.push(`Text was extracted from ${h} header or footer part(s), which may include unused template content. Check each excerpt against the visible document before accepting it.`);return messages.length?messages.join(' '):null;}return pdfExtractionCoverageNotice(coverage);}
+/**
+ * Formats available PDF blank, image, form, annotation and selectable-text coverage.
+ * @param {object|null} coverage - Recorded page extraction inventory.
+ * @returns {string|null} Coverage and inspection guidance, not a completeness proof.
+ */
 function pdfExtractionCoverageNotice(coverage) {
  if (!coverage || !Array.isArray(coverage.pages_without_selectable_text)) return null;
  const blank = Array.isArray(coverage.structurally_blank_pages) ? coverage.structurally_blank_pages : [];
@@ -11217,6 +11859,11 @@ function pdfExtractionCoverageNotice(coverage) {
  }
  return messages.length ? messages.join(' ') : null;
 }
+/**
+ * Rebinds document preview and review panels to the exact selected saved document.
+ * @param {string} id - Saved document ID.
+ * @returns {void} Clears stale panels and invalidates prior context checks only when identity changes.
+ */
 function bindDocumentReview(id) {
   let changed = false;
   for (const selector of ['#document-preview', '#pdf-preview', '#document-job-check', '#document-review-task']) {
@@ -11229,6 +11876,12 @@ function bindDocumentReview(id) {
   }
   if (changed) documentJobCheckGeneration++;
 }
+/**
+ * Displays extracted document text and scoped reviewed template editing and evidence controls.
+ * @param {object} documentResult - Saved document read result.
+ * @param {boolean} reveal - Whether to navigate to Documents.
+ * @returns {void} Binds the document generation and its text/edit controls.
+ */
 function showDocument(documentResult,reveal=true){const generation=beginDocumentReview();bindDocumentReview(documentResult.id);if(reveal)setWorkspaceView('documents');const panel=document.querySelector('#document-preview');panel.replaceChildren(element('h3',`Extracted text: ${documentResult.name}`),element('p','Review this text. Select a qualification, then copy it to the qualification editor; nothing is saved until you add it.'));const coverageNotice=documentExtractionCoverageNotice(documentResult.coverage);if(coverageNotice)panel.append(element('p',coverageNotice,'review-label'));if(documentResult.coverage?.text_mode==='layout')panel.append(element('p','Layout-preserving extraction: compare with the PDF and normal reading order. This alternative can omit or rearrange text.','review-label'));if(/\.pdf$/i.test(documentResult.name)){const compare=element('button','Compare with PDF','document-compare');compare.type='button';compare.addEventListener('click',()=>previewPdf(documentResult));panel.append(compare);}const text=document.createElement('textarea');text.value=documentResult.text;text.readOnly=true;text.rows=10;if(documentResult.coverage?.text_mode==='layout'){text.className='document-layout-text';text.wrap='off';}text.setAttribute('aria-label','Extracted document text');const use=element('button','Use selection as qualification');use.type='button';use.addEventListener('click',()=>{const selected=text.value.slice(text.selectionStart,text.selectionEnd).trim();if(!selected){notify('Select text from the document first');return;}if(selected.length>4000){notify('Selection exceeds the qualification limit');return;}document.querySelector('#fact-form input').value=selected;setWorkspaceView('profile');document.querySelector('#fact-form input').focus();notify('Review and add the qualification');});panel.append(text,use);if(/\.(docx|pdf)$/i.test(documentResult.name)){const isPdf=/\.pdf$/i.test(documentResult.name),editor=element('section','','template-edit'),heading=element('h4',isPdf?'Edit the PDF template':'Edit the DOCX template'),help=element('p',isPdf?'Select a unique single-line passage within one PDF text object and enter a replacement. The original remains unchanged. Some fonts, layouts, signed files and forms need manual editing. Preview every page of the saved PDF.':'Select a unique single-line passage from the body, header, or footer above, enter its replacement, and review both the saved DOCX and PDF. Stored header and footer variants may not appear on every page. Replacement uses the first affected run’s formatting. Layout may change.','footnote'),before=document.createElement('input'),after=document.createElement('textarea'),pick=element('button','Use selected passage'),save=element('button',isPdf?'Save queued PDF changes':'Save queued DOCX and PDF changes');before.setAttribute('aria-label','Original passage');before.maxLength=1000;after.setAttribute('aria-label','Replacement passage');after.maxLength=4000;after.rows=3;pick.type='button';pick.addEventListener('click',()=>{const selected=text.value.slice(text.selectionStart,text.selectionEnd);if(!selected || /[\r\n\t]/.test(selected)){notify('Select a single-line passage from the document');return;}before.value=selected;after.focus();});const jobs=documentJobPicker('Job for template suggestion',documentResult.job_id),jobSelect=jobs.select;
  const replacement=templateReplacementControl({text,before,after,documentResult,jobSelect,isVisible:()=>generation===documentReviewGeneration});
  const suggestReplacement=replacement.button,resumeReplacement=replacement.resume,suggestion=replacement.panel;
@@ -11410,7 +12063,16 @@ function documentReviewControl({document:doc,isVisible=()=>true,recoveryTask=nul
  let busy=false;
  const visible=()=>isVisible()&&box.isConnected!==false;
  const matches=receipt=>Boolean(receipt&&(recoveryTask?receipt.task===recoveryTask:receipt.doc===doc.id));
+ /**
+  * Synchronizes document-review admission and recovery controls.
+  * @returns {void} Updates disabled and matching-receipt visibility.
+  */
  function refreshControls(){retry.hidden=!matches(currentDocumentReview());start.disabled=retry.disabled=busy;}
+ /**
+  * Admits or recovers the exact document review.
+  * @param {boolean} recover - Whether only existing work should be recovered.
+  * @returns {Promise<void>} Displays current advisory result or recovery failure.
+  */
  async function collect(recover){
   if(busy)return;
   let receipt=currentDocumentReview();
@@ -11488,17 +12150,41 @@ function restoreDocumentReview(){
 restoreDocumentReview();
 
 
+/**
+ * Reads local Gmail connection and secure-storage status.
+ * @returns {Promise<void>} Displays connection availability without opening or sending mail.
+ */
 async function gmailStatus(){const state=await api('/api/gmail/status',{});document.querySelector('#gmail-info').textContent=state.connected?'Gmail credentials saved locally. In-app sending is not available yet.':state.secure_storage?'No Gmail account connected.':'Gmail connection requires Windows DPAPI storage.';}
+/**
+ * Follows the retained inbox-count task and displays its terminal observation.
+ * @param {string} id - Original inbox check task ID.
+ * @returns {Promise<void>} Shows count evidence or error without opening messages.
+ */
 async function followInboxStatus(id){const info=document.querySelector('#gmail-inbox-info');try{let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/gmail/inbox-status',{task_id:id});}while(result.status==='running');sessionStorage.removeItem('waypoint-gmail-inbox');if(result.status!=='complete')throw new Error(result.error || 'Inbox check failed');info.textContent=`Inbox: ${result.messages} messages · ${result.unseen} unread. No messages were opened.`;}catch(error){if(error.message==='Inbox status task not found')sessionStorage.removeItem('waypoint-gmail-inbox');info.textContent=error.message;}}
 document.querySelector('#gmail-inbox-check').addEventListener('click',async event=>{const button=event.currentTarget,info=document.querySelector('#gmail-inbox-info');button.disabled=true;try{const started=await api('/api/gmail/inbox-start',{});sessionStorage.setItem('waypoint-gmail-inbox',started.task_id);info.textContent='Checking inbox counts…';await followInboxStatus(started.task_id);}catch(error){info.textContent=error.message;}finally{button.disabled=false;}});
 const pendingInbox=sessionStorage.getItem('waypoint-gmail-inbox');if(pendingInbox)followInboxStatus(pendingInbox);
+/**
+ * Collects the retained self-addressed test result without asserting delivery.
+ * @param {string} id - Original self-test task ID.
+ * @returns {Promise<void>} Displays provider acceptance or uncertain/failure guidance; does not repeat the test.
+ */
 async function followGmailSelfTest(id){const info=document.querySelector('#gmail-self-test-info'),button=document.querySelector('#gmail-self-test');button.disabled=true;try{let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/gmail/self-test-status',{task_id:id});}while(result.status==='running');sessionStorage.removeItem('waypoint-gmail-self-test');info.textContent=result.status==='accepted'?'Gmail accepted the self-addressed test message. Check the inbox for delivery.':result.error || 'Test failed; check the mailbox before retrying.';}catch(error){if(error.message.startsWith('Gmail self-test not found'))sessionStorage.removeItem('waypoint-gmail-self-test');info.textContent=`${error.message} Check the mailbox before retrying.`;}finally{button.disabled=false;}}
 document.querySelector('#gmail-self-test').addEventListener('click',async event=>{const button=event.currentTarget,info=document.querySelector('#gmail-self-test-info');button.disabled=true;try{const started=await api('/api/gmail/self-test-start',{reviewed:true});sessionStorage.setItem('waypoint-gmail-self-test',started.task_id);info.textContent='Sending the self-addressed test message…';await followGmailSelfTest(started.task_id);}catch(error){info.textContent=`${error.message} Check the mailbox before retrying.`;button.disabled=false;}});
 const pendingSelfTest=sessionStorage.getItem('waypoint-gmail-self-test');if(pendingSelfTest)void followGmailSelfTest(pendingSelfTest);
+/**
+ * Follows the retained Gmail app-password authentication task and updates connection status.
+ * @param {string} id - Original authentication task ID.
+ * @returns {Promise<void>} Displays authentication success or failure; restores cancellation controls.
+ */
 async function followGmailPassword(id){const info=document.querySelector('#gmail-info'),cancel=document.querySelector('#gmail-password-cancel');cancel.hidden=false;try{let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/gmail/password-status',{task_id:id});if(result.cancel_requested)info.textContent='Cancellation requested; waiting for the current network operation to finish.';}while(result.status==='running');sessionStorage.removeItem('waypoint-gmail-password');if(result.status!=='complete')throw new Error(result.error || 'Gmail connection failed');await gmailStatus();notify('Gmail authentication succeeded; no email was sent.');}catch(error){if(error.message==='Gmail connection not found')sessionStorage.removeItem('waypoint-gmail-password');info.textContent=error.message;}finally{cancel.hidden=true;cancel.disabled=false;}}
 document.querySelector('#gmail-password-cancel').addEventListener('click',async event=>{const button=event.currentTarget,id=sessionStorage.getItem('waypoint-gmail-password');if(!id)return;button.disabled=true;try{await api('/api/gmail/password-cancel',{task_id:id});document.querySelector('#gmail-info').textContent='Cancellation requested; waiting for the current network operation to finish.';}catch(error){document.querySelector('#gmail-info').textContent=error.message;button.disabled=false;}});
 document.querySelector('#gmail-password-connect').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget,button=form.querySelector('button');button.disabled=true;try{const started=await api('/api/gmail/password-start',{email:form.elements.email.value.trim(),password:form.elements.password.value});form.elements.password.value='';sessionStorage.setItem('waypoint-gmail-password',started.task_id);document.querySelector('#gmail-info').textContent='Checking Gmail authentication; no message will be sent.';await followGmailPassword(started.task_id);}catch(error){document.querySelector('#gmail-info').textContent=error.message;}finally{form.elements.password.value='';button.disabled=false;}});
 const pendingGmailPassword=sessionStorage.getItem('waypoint-gmail-password');if(pendingGmailPassword)followGmailPassword(pendingGmailPassword);
+/**
+ * Follows the retained Gmail authorization task to its terminal result.
+ * @param {string} id - Original authorization task ID.
+ * @returns {Promise<void>} Refreshes connection status or displays the failure; does not repeat admission.
+ */
 async function followGmail(id){const info=document.querySelector('#gmail-info'),cancel=document.querySelector('#gmail-cancel');cancel.hidden=false;try{for(;;){const result=await api('/api/gmail/connect-status',{task_id:id});if(result.status==='complete'){sessionStorage.removeItem('waypoint-gmail-connect');await gmailStatus();break;}if(result.status==='failed'){sessionStorage.removeItem('waypoint-gmail-connect');throw new Error(result.error || 'Connection failed');}await new Promise(resolve=>setTimeout(resolve,1000));}}catch(e){info.textContent=e.message;if(e.message==='Gmail connection not found')sessionStorage.removeItem('waypoint-gmail-connect');}finally{cancel.hidden=true;}}
 document.querySelector('#gmail-connect').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget,button=form.querySelector('button'),file=form.elements.client.files[0];if(!file || file.size>32768){notify('Choose an OAuth JSON file no larger than 32 KiB');return;}button.disabled=true;try{const result=await api('/api/gmail/connect-start',{client_json:await file.text()});sessionStorage.setItem('waypoint-gmail-connect',result.task_id);document.querySelector('#gmail-info').textContent='Complete Google consent in your browser.';await followGmail(result.task_id);}catch(e){notify(e.message);}finally{button.disabled=false;form.reset();}});
 document.querySelector('#gmail-cancel').addEventListener('click',async()=>{try{await api('/api/gmail/connect-cancel',{task_id:sessionStorage.getItem('waypoint-gmail-connect')});}catch(e){notify(e.message);}});
@@ -11542,6 +12228,10 @@ function setupStorageFolder(form, info) {
   const initialPath = path.value;
   let status = null, savedFolder = null, editRevision = 0, saving = false;
 
+  /**
+   * Updates workspace folder controls for the current saved path or temporary override.
+   * @returns {void} Displays current settings and disables unavailable edits.
+   */
   function updateControls() {
     const temporary = status?.process_override === true;
     path.disabled = temporary;
@@ -11594,6 +12284,10 @@ setupStorageFolder(document.querySelector('#storage-form'), document.querySelect
 
 updateConversionControl();void recoverPendingConversion().catch(conversionError);
 
+/**
+ * Renders selected web-search listings, retained-save status and removal controls.
+ * @returns {void} Synchronizes selection controls and restores focus after rerendering.
+ */
 function updateCandidateSelection(){
  document.querySelector('#candidate-selected-count').textContent=`${selectedCandidates.size} ${selectedCandidates.size===1?'listing':'listings'} selected`;
  document.querySelector('#candidate-batch-start').disabled=!candidateSelectionReady || candidateBatchRunning || (!candidateBatch && (selectedCandidates.size===0 || selectedCandidates.size>100));
@@ -11626,8 +12320,30 @@ function updateCandidateSelection(){
   else document.querySelector('#selected-candidates-review > summary')?.focus();
  }
 }
-function sameCandidateSelection(left,right){function contextKey(value){if(value==null)return 'null';if(typeof value!=='object'||!Array.isArray(value.engines)||!Array.isArray(value.alternative_published_dates)||typeof value.published_date!=='string'||typeof value.engines_limited!=='boolean'||typeof value.dates_limited!=='boolean'||!value.engines.every(item=>typeof item==='string')||!value.alternative_published_dates.every(item=>typeof item==='string'))return undefined;if(value.coverage_limited!==undefined&&typeof value.coverage_limited!=='boolean')return undefined;if(value.provider_sponsored_marker!==undefined&&typeof value.provider_sponsored_marker!=='boolean')return undefined;if(value.indexed_date!==undefined&&typeof value.indexed_date!=='string')return undefined;if(value.alternative_indexed_dates!==undefined&&(!Array.isArray(value.alternative_indexed_dates)||!value.alternative_indexed_dates.every(item=>typeof item==='string')))return undefined;if(!value.engines.length&&!value.published_date&&!value.indexed_date&&!(value.alternative_indexed_dates||[]).length&&!value.alternative_published_dates.length&&!value.engines_limited&&!value.dates_limited&&!value.coverage_limited&&!value.provider_sponsored_marker)return 'null';return JSON.stringify([value.engines,value.published_date,value.indexed_date||'',value.alternative_indexed_dates||[],value.alternative_published_dates,value.engines_limited,value.dates_limited,value.coverage_limited===true,value.provider_sponsored_marker===true]);}return Array.isArray(left) && Array.isArray(right) && left.length===right.length && left.every((item,index)=>{const a=contextKey(item?.search_context),b=contextKey(right[index]?.search_context);return a!==undefined && b!==undefined && item?.url===right[index]?.url && item?.title===right[index]?.title && a===b;});}
+/**
+ * Compares ordered selected listings and normalized retained search discovery evidence.
+ * @param {object[]} left - Expected selected listing records.
+ * @param {object[]} right - Observed selected listing records.
+ * @returns {boolean} Whether all listing identities and supported search context match.
+ */
+function sameCandidateSelection(left,right){
+/**
+ * Normalizes supported search-context evidence for exact selection comparison.
+ * @param {object|null} value - Retained provider context.
+ * @returns {string|undefined} Canonical comparison key or undefined on invalid evidence.
+ */
+function contextKey(value){if(value==null)return 'null';if(typeof value!=='object'||!Array.isArray(value.engines)||!Array.isArray(value.alternative_published_dates)||typeof value.published_date!=='string'||typeof value.engines_limited!=='boolean'||typeof value.dates_limited!=='boolean'||!value.engines.every(item=>typeof item==='string')||!value.alternative_published_dates.every(item=>typeof item==='string'))return undefined;if(value.coverage_limited!==undefined&&typeof value.coverage_limited!=='boolean')return undefined;if(value.provider_sponsored_marker!==undefined&&typeof value.provider_sponsored_marker!=='boolean')return undefined;if(value.indexed_date!==undefined&&typeof value.indexed_date!=='string')return undefined;if(value.alternative_indexed_dates!==undefined&&(!Array.isArray(value.alternative_indexed_dates)||!value.alternative_indexed_dates.every(item=>typeof item==='string')))return undefined;if(!value.engines.length&&!value.published_date&&!value.indexed_date&&!(value.alternative_indexed_dates||[]).length&&!value.alternative_published_dates.length&&!value.engines_limited&&!value.dates_limited&&!value.coverage_limited&&!value.provider_sponsored_marker)return 'null';return JSON.stringify([value.engines,value.published_date,value.indexed_date||'',value.alternative_indexed_dates||[],value.alternative_published_dates,value.engines_limited,value.dates_limited,value.coverage_limited===true,value.provider_sponsored_marker===true]);}return Array.isArray(left) && Array.isArray(right) && left.length===right.length && left.every((item,index)=>{const a=contextKey(item?.search_context),b=contextKey(right[index]?.search_context);return a!==undefined && b!==undefined && item?.url===right[index]?.url && item?.title===right[index]?.title && a===b;});}
+/**
+ * Writes a revision-bound selected listing snapshot and verifies a lost acknowledgment by reading it back.
+ * @param {number} expected - Previously observed server revision.
+ * @param {object[]} items - Exact requested selected listing records.
+ * @returns {Promise<number>} Acknowledged next revision; rejects a conflicting or unconfirmed save.
+ */
 async function persistCandidateSnapshot(expected,items){for(let attempt=0;attempt<2;attempt++){try{const result=await api('/api/web-search/selection',{action:'save',revision:expected,items});if(!Number.isSafeInteger(result.revision) || result.revision!==expected+1)throw Error('Invalid saved selection revision');return result.revision;}catch(error){let current;try{current=await api('/api/web-search/selection',{action:'load'});}catch(_){throw error;}if(current.revision===expected+1 && sameCandidateSelection(current.items,items))return current.revision;if(current.revision!==expected)throw Error('Selection changed in another window; reload before saving');if(attempt===1)throw error;}}throw Error('Selected listings could not be saved');}
+/**
+ * Drains pending local selected-listing revisions while preserving unsaved state on failure.
+ * @returns {Promise<void>} Updates saved revision and selection status.
+ */
 async function saveCandidateSelection(){if(!candidateSelectionReady || !candidateSelectionCanSave || candidateSelectionSaving)return;candidateSelectionSaving=true;updateCandidateSelection();try{while(candidateSelectionSaved<candidateSelectionRevision){const revision=candidateSelectionRevision;candidateSelectionVersion=await persistCandidateSnapshot(candidateSelectionVersion,[...selectedCandidates.values()]);candidateSelectionSaved=revision;}}catch(error){notify(`Selected listings could not be saved: ${error.message}`);}finally{candidateSelectionSaving=false;updateCandidateSelection();}}
 /** Mirrors a selection edit to every rendered copy of each exact result URL. */
 function syncCandidateCheckboxes(){
@@ -11642,12 +12358,39 @@ function queueCandidateSelectionSave(){
  if(candidateSelectionCanSave)void saveCandidateSelection();
  else notify('Selected listings are not saved; reload the page to retry recovery.');
 }
+/**
+ * Restores a valid saved selection and server revision before allowing further edits.
+ * @returns {Promise<void>} Synchronizes selected listings and storage availability or reports a read failure.
+ */
 async function restoreCandidateSelection(){try{const response=await api('/api/web-search/selection',{action:'load'});if(!Array.isArray(response.items) || response.items.length>100 || !Number.isSafeInteger(response.revision) || response.revision<0)throw Error('Invalid saved selection');for(const item of response.items)selectedCandidates.set(item.url,item);candidateSelectionVersion=response.revision;candidateSelectionCanSave=true;}catch(error){notify(`Saved listings could not be restored: ${error.message}`);}finally{candidateSelectionReady=true;for(const checkbox of document.querySelectorAll('[data-waypoint-candidate]')){checkbox.disabled=false;checkbox.checked=selectedCandidates.has(checkbox.getAttribute('data-waypoint-candidate'));}if(lastRenderedWebBatch)renderWebBatch(lastRenderedWebBatch);updateCandidateSelection();}}
 void restoreCandidateSelection();
 document.querySelector('#candidate-save-retry').addEventListener('click',()=>{void saveCandidateSelection();});
+/**
+ * Formats the retained bounded provider search coverage and omission counts.
+ * @param {object} data - Provider observation, result counts and coverage limits.
+ * @returns {string} Coverage text without claiming complete vacancy retrieval.
+ */
 function searchCoverage(data){const reported=Number.isSafeInteger(data.results_reported)&&data.results_reported>=0?` of ${data.results_reported} ${data.provider==='local_openserp'?'organic ':''}provider results`:'';const unavailable=Number.isSafeInteger(data.unresponsive_engines)&&data.unresponsive_engines>=0?`${data.unresponsive_engines} ${data.unresponsive_engines===1?'engine':'engines'} reported unavailable`:'Provider did not report engine availability';const names=Array.isArray(data.unresponsive_engine_names)?data.unresponsive_engine_names.filter(name=>typeof name==='string'&&name.trim()).slice(0,8):[];const named=names.length?` (${names.join(', ')}${Number.isSafeInteger(data.unresponsive_engines)&&data.unresponsive_engines>names.length?'; some entries not shown':''})`:'';const omitted=Number.isSafeInteger(data.batch_limit_omitted)&&data.batch_limit_omitted>0?`${data.batch_limit_omitted} omitted by the search history limit`:'';const pageOmitted=Number.isSafeInteger(data.result_limit_omitted)&&data.result_limit_omitted>0?`${data.result_limit_omitted} omitted by the page limit`:'';const unexamined=Number.isSafeInteger(data.results_reported)&&Number.isSafeInteger(data.results_examined)&&data.results_examined<data.results_reported?'not all provider results examined':'';const rejected=Number.isSafeInteger(data.results_rejected)&&data.results_rejected>0?`${data.results_rejected} invalid or unsupported results omitted`:'';const duplicates=Number.isSafeInteger(data.within_page_duplicates)&&data.within_page_duplicates>0?`${data.within_page_duplicates} repeated on this page`:'';const variants=Number.isSafeInteger(data.possible_tracking_variants)&&data.possible_tracking_variants>0?`${data.possible_tracking_variants} potentially related links kept for review`:'';const exactRepeated=Number.isSafeInteger(data.exact_repeated_omitted)&&data.exact_repeated_omitted>0?`${data.exact_repeated_omitted} exact repeated links omitted`:'';const legacy=Number.isSafeInteger(data.tracking_equivalent_omitted)&&data.tracking_equivalent_omitted>0?`${data.tracking_equivalent_omitted} links were omitted by an earlier tracking comparison`:'';const nonOrganic=Number.isSafeInteger(data.non_organic_omitted)&&data.non_organic_omitted>0?`${data.non_organic_omitted} non-organic or untyped results omitted`:'';const ads=Number.isSafeInteger(data.advertisements_omitted)&&data.advertisements_omitted>0?String(data.advertisements_omitted)+' explicitly labelled ads omitted':'';const details=[unexamined,pageOmitted,omitted,rejected,nonOrganic,ads,duplicates,variants,exactRepeated,legacy].filter(Boolean).join('; ');return `${data.results_examined} examined${reported}${details?` (${details})`:data.limited?' (results limited)':''} · ${unavailable}${named}${data.provider==='freeserp'?(data.freshness_preferred===true?' · Provider ranked for recency; listing status is unverified':data.freshness_preferred===false?' · Provider default ranking; listing status is unverified':' · Ranking preference not recorded'):''}`;}
+/**
+ * Accepts a same-origin HTTPS role target under the existing URL validation constraints.
+ * @param {string} raw - Observed role target URL.
+ * @param {string} base - Original listing URL.
+ * @returns {string|null} Validated target when eligible, otherwise null.
+ */
 function observedRoleTarget(raw,base){try{const source=new URL(base),target=new URL(raw);return source.protocol==='https:' && target.protocol==='https:' && !target.username && !target.password && source.origin===target.origin && source.pathname===target.pathname && source.search===target.search && !!target.hash?target.href:null;}catch(_){return null;}}
+/**
+ * Prepares the manual job editor for review of an observed role without overwriting a different unsaved job.
+ * @param {string} title - Observed title.
+ * @param {string} target - Role URL.
+ * @param {string} employer - Observed employer.
+ * @returns {void} Populates compatible fields and focuses the editor; does not save a job.
+ */
 function prepareObservedRole(title,target,employer){const form=document.querySelector('#manual-job-form'),fields=form.elements,occupied=['url','title','employer','location','requisition_id','description'].some(name=>fields[name].value.trim());if(occupied && (fields.url.value.trim()!==target || (fields.title.value.trim() && fields.title.value.trim()!==title) || (fields.employer.value.trim() && fields.employer.value.trim()!==employer))){notify('Finish or clear the current manual job before choosing another role.');return;}fields.url.value=target;if(!fields.title.value.trim())fields.title.value=title;if(!fields.employer.value.trim())fields.employer.value=employer;for(let section=form.closest('details');section;section=section.parentElement?.closest('details'))section.open=true;fields.title.focus();form.scrollIntoView();notify('Review the role, employer and current availability before adding this job.');}
+/**
+ * Builds the explicit reinspection action for a saved listing, retaining only a matching comparison.
+ * @param {object} job - Saved job and canonical listing URL.
+ * @returns {HTMLButtonElement} Reinspection control with stale identity checks.
+ */
 function savedListingReinspection(job) {
   const button = element('button', 'Reinspect listing');
   button.type = 'button';
@@ -11682,10 +12425,40 @@ function savedListingReinspection(job) {
   });
   return button;
 }
+/**
+ * Displays a temporary saved/new listing description comparison and explicit reviewed replacement options.
+ * @param {HTMLElement} container - Current listing details region.
+ * @param {object} result - Matched reinspection and saved-description comparison.
+ * @returns {void} Appends review evidence and eligible replacement controls without changing the saved description automatically.
+ */
 function showReinspectionPreview(container,result){const previous=result?.previous_description,proposed=typeof result?.job?.description==='string'?result.job.description:'',sectionText=typeof result?.job?.observed_section?.text==='string'?result.job.observed_section.text:'';if(result?.saved?.existing!==true || typeof previous?.text!=='string' || (!proposed.trim() && !sectionText.trim()) || (previous.text===proposed && previous.truncated!==true && (!sectionText.trim() || previous.text.trim()===sectionText.trim())))return;const details=element('details','','answer-draft'),summary=element('summary',`Compare inspected description: ${result.job.title||'listing'}`);details.append(summary,element('p','The saved description was not changed. The new text may be partial or belong to a different role; verify both against the original listing. This comparison is temporary and disappears when this view refreshes.','review-label'),element('strong',previous.truncated?'Saved description (first 30,000 bytes)':'Saved description'),element('p',previous.text||'No saved description.','reinspection-text'),element('strong','Newly inspected description'),element('p',proposed,'reinspection-text'));const oldLength=Array.from(previous.text).length,newLength=Array.from(proposed).length,muchShorter=previous.truncated!==true && oldLength>0 && newLength*2<oldLength;if(muchShorter)details.append(element('p',`The newly inspected text is less than half the length of the saved description (${newLength} versus ${oldLength} characters). Replacing it removes the saved text, including any missing duties or requirements.`,'review-label'));for(const warning of Array.isArray(result.job?.extraction_warnings)?result.job.extraction_warnings.slice(0,12):[]){if(typeof warning==='string' && warning.trim())details.append(element('p',warning,'review-label'));}const observed=result.job?.observed_section;if(typeof observed?.text==='string' && observed.text.trim()){const section=element('details','','answer-draft');section.append(element('summary',observed.truncated?'Observed page section (incomplete)':'Observed page section'),element('p','This is source text from the selected page section, not a verified job description. It can include hidden, repeated or unrelated content; compare it with the original page.','review-label'),element('p',observed.text,'reinspection-text'));if(observed.truncated===true)section.append(element('p','The page section was truncated and cannot be used as a replacement.','review-label'));else if(previous.truncated!==true && typeof result.inspection_task_id==='string' && observed.text.trim()!==previous.text.trim()){const useSection=element('button','Replace with observed section');useSection.type='button';useSection.addEventListener('click',async()=>{if(!window.confirm('Have you checked the entire observed section against the original listing? It may include unrelated or hidden text. Replacing the saved description invalidates the prepared packet and its approvals.'))return;useSection.disabled=true;try{await api('/api/listing-inspect/apply-description',{task_id:result.inspection_task_id,reviewed:true,source:'observed_section'});}catch(error){notify(error.message);useSection.disabled=false;return;}details.remove();try{await refresh();notify('Observed section saved. Reprepare affected materials and review duplicate matches.');}catch(error){notify('Observed section was saved, but the view could not refresh. Reload to see the updated listing.');}});section.append(useSection);}details.append(section);}if(previous.truncated===true){details.append(element('p','The saved description is too long to review here; replacement is unavailable.','review-label'));}else if(proposed.trim() && typeof result.inspection_task_id==='string' && previous.text!==proposed){const apply=element('button','Replace saved description');apply.type='button';apply.addEventListener('click',async()=>{if(!window.confirm(`Have you reviewed both descriptions against the original listing? ${muchShorter?'The new text is much shorter and may omit important details. ':''}Replacing the saved description invalidates the prepared packet and its approvals.`))return;apply.disabled=true;try{await api('/api/listing-inspect/apply-description',{task_id:result.inspection_task_id,reviewed:true});}catch(error){notify(error.message);apply.disabled=false;return;}details.remove();try{await refresh();notify('Description replaced. Reprepare affected materials and review duplicate matches.');}catch(error){notify('Description was replaced, but the view could not refresh. Reload to see the updated listing.');}});details.append(apply);}container.append(details);}
+/**
+ * Displays bounded advisory other-role observations and optional explicit research or manual review controls.
+ * @param {HTMLElement} card - Listing result region.
+ * @param {object} result - Local model listing inspection result.
+ * @returns {void} Shows role context and verification limitations when eligible.
+ */
 function showOtherRoles(card,result){if(result?.review_only===true||result?.job?.extraction!=='local_model')return;const roles=result?.job?.other_open_roles;if(result?.job?.other_roles_status!=='review'){card.append(element('p','Other roles could not be checked; review the original page.','review-label'));return;}if(!Array.isArray(roles)||!roles.length){card.append(element('p','No other roles were suggested; the model can miss vacancies.','footnote'));return;}const panel=element('div','','answer-draft');panel.append(element('p','Other role titles mentioned on this page may be closed, historical, or unrelated. Verify each on the original page; the model can also miss roles.','review-label'));for(const role of roles.slice(0,12)){if(typeof role!=='string'||!role.trim())continue;const button=element('button',`Search for ${role}`);button.type='button';button.addEventListener('click',()=>{const field=document.querySelector('#web-search input[name=query]');field.value=role;delete field.dataset.planDigest;delete field.dataset.planQuery;for(let section=field.closest?.('details');section;section=section.parentElement?.closest('details'))section.open=true;field.focus();notify('Review the search phrase and provider before searching');});panel.append(button);const assessment=Array.isArray(result.job.other_role_assessments)?result.job.other_role_assessments.find(item=>item?.title===role):null;const target=observedRoleTarget(assessment?.target_url,result.job.url);if(target){const inspect=element('button',`Inspect ${role}`);inspect.type='button';inspect.addEventListener('click',async()=>{inspect.disabled=true;try{notify('Inspecting selected role in the background');const inspected=await runStandaloneListingInspection(target);showReinspectionPreview(document.querySelector('#selected-job'),inspected);}catch(error){notify(error.message);void offerListingRecovery(error.message);}finally{inspect.disabled=false;}});panel.append(inspect);const review=element('button',`Review ${role} details`);review.type='button';review.addEventListener('click',()=>prepareObservedRole(role,target,result.job.employer||''));panel.append(review);}if(assessment && ['current','historical'].includes(assessment.status) && typeof assessment.evidence==='string' && assessment.evidence)panel.append(element('p',`Model suggests ${assessment.status}; cited page text: ${assessment.evidence} Verify that it applies to this role.`,'footnote'));}card.append(panel);}
+/**
+ * Formats a notice when the inspected listing title differs from the search result title.
+ * @param {string} searchTitle - Original observed search title.
+ * @param {object} result - Listing inspection result.
+ * @returns {string} Bounded mismatch notice or empty text.
+ */
 function searchTitleNotice(searchTitle,result){const title=typeof result?.job?.title==='string'?result.job.title.trim():'';if(typeof searchTitle!=='string'||!title||searchTitle.trim().toLocaleLowerCase()===title.toLocaleLowerCase())return '';return ` Inspected page title: ${title.slice(0,200)}. Compare it with the search result; titles may differ or describe different roles.`;}
+/**
+ * Displays review-only listing observations, redirect limits and explicit manual-entry recovery.
+ * @param {HTMLElement} card - Listing result region.
+ * @param {object} item - Original selected search listing.
+ * @param {object} result - Review-only inspection result.
+ * @returns {void} Adds evidence and manual review controls without silently importing a role.
+ */
 function showReviewOnlyRecovery(card,item,result){if(result?.review_only!==true)return;if(typeof result.job?.possible_closure_evidence==='string'&&result.job.possible_closure_evidence)card.append(element('p',`Possible closure wording: ${result.job.possible_closure_evidence}. Verify the role and current status on the original page.`,'review-label'));if(result.review_reason==='redirect'){card.append(element('p','The destination may describe a different role. Review both pages before entering the original job details.','review-label'));try{const original=new URL(item.url),destination=new URL(result.review_destination);if(original.protocol==='https:'&&destination.protocol==='https:'&&!original.username&&!original.password&&!destination.username&&!destination.password&&original.origin===destination.origin&&original.pathname!==destination.pathname){const link=element('a','Review redirected page');link.href=destination.href;link.target='_blank';link.rel='noopener noreferrer';card.append(link);}}catch{}const manual=element('button','Enter original job manually');manual.type='button';manual.addEventListener('click',()=>prepareObservedRole('',item.url,''));card.append(manual);return;}for(const warning of (Array.isArray(result.job?.extraction_warnings)?result.job.extraction_warnings:[]).slice(0,10))if(typeof warning==='string')card.append(element('p',warning,'review-label'));const title=result.job?.title,employer=result.job?.employer;if(typeof title!=='string'||!title.trim()||typeof employer!=='string'||!employer.trim())return;const button=element('button','Review extracted title and employer');button.type='button';button.addEventListener('click',()=>prepareObservedRole(title,item.url,employer));card.append(element('p','These extracted details are unverified and may not describe a vacancy. Check the original page before adding them.','review-label'),button);}
+/**
+ * Formats the provider-reported sponsorship marker without deciding its meaning.
+ * @param {boolean} value - Provider sponsorship marker.
+ * @returns {string} Verify-listing notice or empty text.
+ */
 function sponsoredMarkerMessage(value){return value===true?'The provider marked this result as sponsored; this may refer to advertising or job sponsorship. Verify the listing.':'';}
 /**
  * Renders one unverified search result and its review and selection controls.
@@ -11937,6 +12710,11 @@ function validQuickSearchPause(pause){
  return [429,503].includes(pause?.http_status)&&Number.isSafeInteger(pause.retry_at)&&typeof pause.from_retry_after==='boolean';
 }
 
+/**
+ * Formats a provider rate-limit or temporary-unavailability observation.
+ * @param {object|null} pause - Provider pause with optional retry time and status.
+ * @returns {string} Retry timing and alternate-provider guidance.
+ */
 function formatWebProviderPause(pause) {
  const reason = pause?.http_status === 503 ? 'The search provider is temporarily unavailable.' : 'The search provider is rate limiting requests.';
  const retry = new Date(Number(pause?.retry_at) * 1000);
@@ -11995,6 +12773,11 @@ async function followWebSearch(value) {
   }
 
   const data = result.data, total = data.results.length, pageSize = 40;
+  /**
+   * Displays one bounded page of candidate search results.
+   * @param {number} page - Zero-based display page.
+   * @returns {void} Updates navigation and candidate cards.
+   */
   function renderPage(page) {
    const start = page * pageSize, end = Math.min(start + pageSize, total);
    panel.replaceChildren(element('p', `${total} candidate links · ${searchCoverage(data)}.`));
@@ -12120,7 +12903,17 @@ void restoreWebSearch();
 
 let webBatchRunning=false,webBatchReceipt=null,webBatchRetryGeneration=0;
 let webBatchPage=0;
+/**
+ * Builds a bounded disclosure of exact URLs reported again by later search pages.
+ * @param {object} data - Search page with repeated references and counts.
+ * @returns {HTMLDetailsElement|null} Provider-reported repeated-result evidence or null when absent.
+ */
 function repeatedCandidateDetails(data){const items=Array.isArray(data?.repeated_references)?data.repeated_references.slice(0,10):[];if(!items.length)return null;const total=Number.isSafeInteger(data.previously_seen)?data.previously_seen:items.length,box=element('details','','repeated-search-results');box.append(element('summary',`Repeated results: showing ${items.length} of ${total}`),element('p','These are exact URLs already found in an earlier search page. Search-engine labels are provider-reported; the listings remain unverified.','footnote'));for(const item of items){const engines=Array.isArray(item.engines)?item.engines.filter(x=>typeof x==='string').join(', '):'';box.append(element('p',`${item.title || 'Untitled'} · ${item.url || 'URL unavailable'}${engines?` · ${engines}`:''}${item.engines_limited?' · engine list limited':''}${item.published_date?` · ${item.published_date}`:''}${Array.isArray(item.alternative_published_dates)&&item.alternative_published_dates.length?` · other dates: ${item.alternative_published_dates.join(', ')}`:''}${item.dates_limited?' · date list limited':''}`,'footnote'));}return box;}
+/**
+ * Renders accumulated search page groups, deduplicating exact URLs across an explicitly recovered retry.
+ * @param {object} batch - Current and optional prior search groups.
+ * @returns {void} Updates results, coverage and selected-listing controls.
+ */
 function renderWebBatch(batch){lastRenderedWebBatch=batch;const displayGroups=[...(Array.isArray(batch.priorGroups)?batch.priorGroups:[]),...batch.groups];if(Array.isArray(batch.priorGroups)&&batch.priorGroups.length){const seen=new Set();for(let i=0;i<displayGroups.length;i++){const group=displayGroups[i],data=group?.data;if(!data||!Array.isArray(data.results))continue;const unique=[],duplicates=[];for(const item of data.results){if(typeof item?.url==='string'&&seen.has(item.url))duplicates.push(item);else{unique.push(item);if(typeof item?.url==='string')seen.add(item.url);}}if(duplicates.length){const references=[...(Array.isArray(data.repeated_references)?data.repeated_references:[]),...duplicates],omitted=Math.max(0,references.length-100);displayGroups[i]={...group,data:{...data,results:unique,previously_seen:(Number.isSafeInteger(data.previously_seen)?data.previously_seen:0)+duplicates.length,repeated_references:references.slice(0,100),repeated_references_omitted:(Number.isSafeInteger(data.repeated_references_omitted)?data.repeated_references_omitted:0)+omitted}};}}}
  const {reportsByUrl,coverageLimited}=indexWebBatchReports(displayGroups,batch);
 
@@ -12165,12 +12958,24 @@ function renderWebBatch(batch){lastRenderedWebBatch=batch;const displayGroups=[.
  previous.addEventListener('click',()=>{webBatchPage--;renderWebBatch(batch);});next.addEventListener('click',()=>{webBatchPage++;renderWebBatch(batch);});controls.append(previous,element('span',`Candidates ${total?start+1:0}–${Math.min(end,total)} of ${total}`),next);panel.append(controls);if(batch.recovery)offerInterruptedSearchRetry(batch.recovery,batch.priorGroups,batch.task);if(Array.isArray(batch.priorGroups)&&batch.priorGroups.length)panel.append(element('p','Earlier results are retained with the search when secure history saving succeeds. Exact repeated links are grouped; similar links can still represent the same or different jobs.','footnote'));
  const pageCandidates=[];let offset=0;for(const group of displayGroups){const items=Array.isArray(group.data?.results)?group.data.results:[],visible=items.slice(Math.max(0,start-offset),Math.max(0,end-offset)).map(withReports);offset+=items.length;pageCandidates.push(...visible);if(!group.error && !visible.length && items.length)continue;panel.append(element('h4',`Search: ${group.query} · page ${group.page || 1}`));if(group.error){panel.append(element('p',group.error,'review-label'));continue;}const data=group.data;panel.append(element('p',`${data.results.length} new candidates · ${searchCoverage(data)}${data.previously_seen?` · ${data.previously_seen} already seen`:''}`,'footnote'));for(const item of visible)panel.append(webCandidate(item));const repeated=repeatedCandidateDetails(data);if(repeated)panel.append(repeated);}const selectPage=element('button','Select this page'),clear=element('button','Clear selected listings');selectPage.type=clear.type='button';selectPage.disabled=!candidateSelectionReady || pageCandidates.length===0;clear.disabled=!candidateSelectionReady || selectedCandidates.size===0;selectPage.addEventListener('click',()=>{let omitted=0;for(const item of pageCandidates){if(selectedCandidates.has(item.url))continue;if(selectedCandidates.size>=100){omitted++;continue;}selectedCandidates.set(item.url,selectedWebCandidate(item));}queueCandidateSelectionSave();renderWebBatch(batch);updateCandidateSelection();if(omitted)notify(`${omitted} listings were not selected; the inspection limit is 100.`);});clear.addEventListener('click',()=>{selectedCandidates.clear();queueCandidateSelectionSave();renderWebBatch(batch);updateCandidateSelection();});controls.append(selectPage,clear);if(selectedCandidates.size)panel.append(element('p','Reports arriving after selection are not added automatically. Clear and reselect a listing to include them.','footnote'));
 }
+/**
+ * Derives distinct unfinished query phrases from a validated bounded original plan.
+ * @param {object} result - Retained search plan and successful history.
+ * @returns {string[]} Unfinished phrases or an empty list if none or invalid.
+ */
 function unfinishedWebSearchQueries(result){
  if(!(result?.recovered_partial || result?.status==='complete' || result?.status==='failed') || !Array.isArray(result.plan) || result.plan.length>50)return [];
  const history=Array.isArray(result.history)?result.history:[],done=new Set(history.filter(item=>item && item.data && !item.error && typeof item.query==='string' && Number.isInteger(item.page)).map(item=>JSON.stringify([item.query,item.page]))),queries=[];
  for(const item of result.plan){if(!item || typeof item.query!=='string' || !item.query.trim() || item.query.length>500 || !Number.isInteger(item.page) || item.page<1 || item.page>5)return [];if(!done.has(JSON.stringify([item.query,item.page])) && !queries.includes(item.query))queries.push(item.query);}
  return queries.length<=10?queries:[];
 }
+/**
+ * Offers explicit preparation of the unfinished search pages while retaining earlier results.
+ * @param {object} result - Interrupted search result and original plan.
+ * @param {object[]} priorGroups - Earlier retained page groups.
+ * @param {string|null} sourceTask - Original task identity when available.
+ * @returns {void} Adds a review-before-retry control without starting a provider request.
+ */
 function offerInterruptedSearchRetry(result, priorGroups = [], sourceTask = null) {
  const queries = unfinishedWebSearchQueries(result);
  if (!queries.length) return;
@@ -12258,6 +13063,12 @@ function mergeCandidateDates(candidate,report,primary,alternatives){
  }
 }
 
+/**
+ * Formats retained search completion, interruption and coverage limitations.
+ * @param {object} result - Search task outcome and coverage evidence.
+ * @param {string} prefix - Optional leading context.
+ * @returns {string} Summary that retains failed, limited and unattempted pages.
+ */
 function webBatchSummary(result,prefix=''){if(result.recovered_partial)return `${prefix}Search was interrupted: ${result.processed} of ${result.total} requested pages were saved. Another request may have been in progress. Links remain unverified.`;const c=result.coverage;const outcome=result.status==='failed'?'stopped unexpectedly':result.cancelled?'stopped':c?.unattempted_pages>0?'stopped early':'finished';const pages=n=>n===1?'page':'pages';let text=`${prefix}Search ${outcome}: ${Number.isSafeInteger(c?.attempted_pages)?c.attempted_pages:result.processed} of ${result.total} pages attempted.`;if(c){text+=` ${c.succeeded_pages} succeeded, ${c.failed_pages} failed, ${c.unattempted_pages} not attempted.`;if(c.fetched_unreported_pages)text+=` ${c.fetched_unreported_pages} fetched ${pages(c.fetched_unreported_pages)} could not be delivered.`;if(c.limited_pages)text+=` ${c.limited_pages} ${pages(c.limited_pages)} had limited results.`;if(c.pages_with_unresponsive_engines)text+=` ${c.pages_with_unresponsive_engines} ${pages(c.pages_with_unresponsive_engines)} reported unavailable engines.`;if(c.pages_with_unknown_engine_availability)text+=` ${c.pages_with_unknown_engine_availability} ${pages(c.pages_with_unknown_engine_availability)} did not report engine availability.`;}if(result.limit_reached)text+=' Reached the search history limit.';if(result.history_saved===false)text+=' Search history could not be saved for restart recovery.';if(result.error)text+=` ${result.error}.`;if(result.provider_stop?.pause)text+=' '+formatWebProviderPause(result.provider_stop.pause);return text+' Links remain unverified.';}
 let webBatchStorageWarning=false;
 const webBatchKey='waypoint-web-search-batch';
@@ -12491,7 +13302,15 @@ async function recoverWebBatch(retry=true){
 }
 void recoverWebBatch();
 
+/**
+ * Persists or clears the candidate inspection batch receipt in session storage.
+ * @returns {void} Stores the current batch or removes its receipt.
+ */
 function saveCandidateBatch(){if(candidateBatch)sessionStorage.setItem('waypoint-candidate-batch',JSON.stringify(candidateBatch));else sessionStorage.removeItem('waypoint-candidate-batch');}
+/**
+ * Synchronizes candidate inspection batch controls, progress and retained outcomes.
+ * @returns {void} Updates stop status, event history and selection eligibility.
+ */
 function renderCandidateBatch() {
   const stop = document.querySelector('#candidate-batch-stop');
   const status = document.querySelector('#candidate-batch-status');
@@ -12877,6 +13696,12 @@ async function offerListingRecovery(message = '') {
   if(message)panel.append(element('p',message,'review-label'));
   if(pendingError)panel.append(element('p',`Could not check pending listing inspection: ${pendingError}`,'review-label'));
 
+  /**
+   * Adds scoped listing-inspection recovery controls for a retained receipt.
+   * @param {object} receipt - Original inspection reference.
+   * @param {boolean} live - Whether an active server owner remains.
+   * @returns {void} Appends explicit recovery and eligible discard controls.
+   */
   function appendRecovery(receipt,live){
     const controls=element('div');
     const queued=receipt.purpose==='queue';
@@ -12884,6 +13709,11 @@ async function offerListingRecovery(message = '') {
     const discard=live&&!queued?element('button','Discard finished inspection'):null;
     retry.type='button';controls.append(retry);
     if(discard){discard.type='button';controls.append(discard);}
+    /**
+     * Synchronizes recovery and discard controls while the original task is being collected.
+     * @param {boolean} busy - Whether collection owns the controls.
+     * @returns {void} Updates disabled state.
+     */
     function setBusy(busy){retry.disabled=busy;if(discard)discard.disabled=busy;}
     retry.addEventListener('click',async()=>{
       if(!isCurrent()||retry.disabled||listingInspectionFollowing)return;
@@ -14229,19 +15059,37 @@ const relatedExperienceList=document.querySelector('#experience-related-list');
 const relatedExperienceStatus=document.querySelector('#experience-related-status');
 let relatedExperienceRequest=0;
 let experienceListRequest=0;
+/**
+ * Formats a local calendar date without shifting its day through UTC.
+ * @param {Date} date - Existing local date.
+ * @returns {string} Year-month-day form suitable for a date input.
+ */
 function lessonCalendarDate(date){
  const year=String(date.getFullYear()).padStart(4,'0');
  const month=String(date.getMonth()+1).padStart(2,'0');
  const day=String(date.getDate()).padStart(2,'0');
  return `${year}-${month}-${day}`;
 }
+/**
+ * Validates a local calendar expiry and converts its local midnight to Unix seconds.
+ * @param {string} value - Date input value or empty string.
+ * @returns {number|null} Expiry timestamp or null; throws for invalid calendar dates.
+ */
 function lessonExpiryTimestamp(value){
  if(!value)return null;
  const date=new Date(`${value}T00:00:00`);
  if(!Number.isFinite(date.getTime()) || lessonCalendarDate(date)!==value)throw new Error('Choose a valid expiry date');
  return date.getTime()/1000;
 }
+/**
+ * Invalidates outstanding related-lesson searches and clears their display.
+ * @returns {void} Advances the request generation and resets result/status regions.
+ */
 function clearRelatedExperiences(){relatedExperienceRequest++;relatedExperienceList.replaceChildren();relatedExperienceStatus.textContent='';}
+/**
+ * Prepares an unsaved changed-form lesson for explicit human review.
+ * @returns {void} Sets review defaults, clears prior context and opens the lesson editor without saving.
+ */
 function prepareChangedFormLesson(){experienceForm.elements.stage.value='enter_information';experienceForm.elements.platform.value='';experienceForm.elements.observation.value='form_changed';experienceForm.elements.response.value='inspect_manually';experienceForm.elements.outcome.value='unknown';experienceForm.elements.confirmed.checked=false;experienceForm.elements.use_note_in_model.checked=false;clearRelatedExperiences();experienceStatus.textContent='Review the control type and any existing note. No lesson has been saved.';experiencePanel.open=true;location.hash='#applications-section';syncWorkspaceNavigation();experiencePanel.scrollIntoView();}
 experienceForm.addEventListener('change',clearRelatedExperiences);
 document.querySelector('#experience-related').addEventListener('click',async()=>{
@@ -14258,6 +15106,11 @@ document.querySelector('#experience-related').addEventListener('click',async()=>
   relatedExperienceStatus.textContent=data.experiences.length?'Related observations are hints; check the current form. Search again after changing or removing a lesson.':'No related lessons found.';
  }catch(error){if(request===relatedExperienceRequest)relatedExperienceStatus.textContent=`Could not find related lessons: ${error.message}`;}
 });
+/**
+ * Reads and renders retained reviewed form lessons and revision-bound correction controls.
+ * @param {object|null} restore - Optional previous action identity for focus restoration.
+ * @returns {Promise<void>} Displays the latest lesson inventory or its read failure.
+ */
 async function loadExperiences(restore=null){
  const request=++experienceListRequest;
  experienceStatus.textContent='Loading lessons…';
