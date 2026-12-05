@@ -367,7 +367,7 @@ mod tests {
                 let value = if expected_capture {
                     // The server's background collector uses this same path
                     // even when the web page is closed.
-                    crate::settle_form_recapture(&ws, &mut session, task).unwrap()
+                    crate::form_recapture_routes::settle(&ws, &mut session, task).unwrap()
                 } else {
                     request(
                         &mut ws,

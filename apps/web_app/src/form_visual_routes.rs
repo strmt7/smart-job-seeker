@@ -1,16 +1,21 @@
-//! HTTP admission and collection of page segments and targeted field visual reviews.
+//! Page-segment, targeted visual review and completed-field focus routes.
 
 use crate::{
-    capture_field_label, form_admission_id, json_reply, model_preferences, now, random_id,
-    request_error::RequestError, visual_review, ReviewSession,
+    capture_field_label, current_attachment_groups, form_admission_id, form_preview, json_reply,
+    model_preferences, now, random_id, request_error::RequestError, staged_attachments_unchanged,
+    visual_review, ReviewSession,
 };
 use serde_json::{json, Value};
-use std::{io::Write, time::Instant};
+use std::{
+    io::Write,
+    time::{Duration, Instant},
+};
+use waypoint_applications::driver::BrowserDriver;
 use waypoint_domain::{JobIdentityId, Sha256Digest};
 use waypoint_workspace::Workspace;
 
-/// Routes page and targeted visual reviews using `body`, the current `session`
-/// and workspace `ws`. Returns `None` for unrelated paths.
+/// Routes page/targeted visual reviews and completed-field focus using `body`,
+/// the current `session` and workspace `ws`. Returns `None` for unrelated paths.
 /// # Errors
 /// Rejects invalid captures, mismatched receipts and unavailable evidence.
 pub(crate) fn reply(
@@ -23,6 +28,7 @@ pub(crate) fn reply(
     let response = match path {
         "/api/form/visual-review-start" => start(ws, session, body),
         "/api/form/visual-review-status" => status(ws, session, body),
+        "/api/form/visual-focus" => focus(ws, session, body),
         _ => return None,
     };
     Some(response.map(|value| json_reply(stream, "200 OK", value)))
@@ -491,4 +497,147 @@ fn status(
         current.created = Instant::now();
     }
     Ok(result)
+}
+
+/// Brings the requested completed field in `body` into view in its exact live
+/// `session`, returns its current screenshot and retained value/file checks,
+/// and records incomplete observations in `ws` without changing field values.
+/// # Errors
+/// Rejects mismatched/expired review, uncompleted fields or changed controls,
+/// and reports failed focus, capture or required review recording.
+fn focus(
+    ws: &Workspace,
+    session: &mut Option<ReviewSession>,
+    body: &Value,
+) -> Result<Value, RequestError> {
+    let id = body["session_id"].as_str().ok_or("missing session")?;
+    let selector = body["selector"]
+        .as_str()
+        .filter(|value| !value.is_empty() && value.len() <= 8192)
+        .ok_or("Invalid field selector")?;
+    let current = session
+        .as_mut()
+        .filter(|s| s.id == id && s.created.elapsed() <= s.ttl)
+        .ok_or("Form session expired")?;
+    if !current
+        .completed_selectors
+        .iter()
+        .any(|item| item == selector)
+    {
+        return Err("Only fields filled in this review session can be brought into view".into());
+    }
+    let fresh = current
+        .driver
+        .inspect_current()
+        .map_err(|e| e.to_string())?;
+    if fresh.schema != current.preview.schema
+        || fresh.origin != current.preview.schema.origin
+        || !form_preview::same_reviewable_walls(&current.preview, &fresh.walls)
+    {
+        return Err("Form changed or requires manual attention; inspect again".into());
+    }
+    current
+        .driver
+        .scroll_field_into_view(selector)
+        .map_err(|e| e.to_string())?;
+    let before = match current
+        .driver
+        .with_review_timeout(|driver| driver.screenshot_base64())
+    {
+        Ok(image) => image,
+        Err(error) => {
+            ws.mark_manual_review(
+                &current.job_id,
+                "Visual focus screenshot unavailable",
+                now(),
+            )
+            .map_err(|e| {
+                format!("Screenshot failed and the review flag could not be saved: {e}")
+            })?;
+            return Err(format!(
+                "Could not capture the focused form; inspect it manually: {error}"
+            )
+            .into());
+        }
+    };
+    let check = current.driver.with_review_timeout(|driver| {
+        form_preview::verify_completed_fields(
+            driver,
+            &current.preview,
+            &current.completed_selectors,
+            selector,
+        )
+    });
+    let relevant = current_attachment_groups(&current.attachments, &current.id);
+    let total_attachments: usize = relevant.iter().map(|(_, paths)| paths.len()).sum();
+    let (mut checked_attachments, mut failed_attachments) = (0usize, 0usize);
+    let started = Instant::now();
+    for (selector, paths) in relevant.iter().take(8) {
+        if started.elapsed() >= Duration::from_secs(4) {
+            break;
+        }
+        checked_attachments += paths.len();
+        if !staged_attachments_unchanged(&current.attachments, &current.id, selector)
+            || current
+                .driver
+                .with_review_timeout(|driver| driver.verify_local_files(selector, paths))
+                .is_err()
+        {
+            failed_attachments += paths.len();
+        }
+    }
+    let unverified_attachments = total_attachments.saturating_sub(checked_attachments);
+    let screenshot = match current
+        .driver
+        .with_review_timeout(|driver| driver.screenshot_base64())
+    {
+        Ok(image) => image,
+        Err(error) => {
+            ws.mark_manual_review(
+                &current.job_id,
+                "Visual focus screenshot unavailable",
+                now(),
+            )
+            .map_err(|e| {
+                format!("Screenshot failed and the review flag could not be saved: {e}")
+            })?;
+            return Err(format!(
+                "Could not recapture the focused form; inspect it manually: {error}"
+            )
+            .into());
+        }
+    };
+    let before_hash = Sha256Digest::of(&before);
+    let freshness = visual_review::image_freshness(Some(before_hash.as_str()), Some(&screenshot));
+    if !check.failed_labels.is_empty()
+        || check.unverified > 0
+        || failed_attachments > 0
+        || unverified_attachments > 0
+        || freshness != "same"
+    {
+        let reason =
+            "Filled fields, attachments or the visible form changed, or could not all be verified after visual navigation";
+        ws.mark_manual_review(&current.job_id, reason, now())
+            .map_err(|e| {
+                format!(
+                    "Field verification was incomplete and the review flag could not be saved: {e}"
+                )
+            })?;
+        if !current
+            .preview
+            .manual_review
+            .iter()
+            .any(|item| item == reason)
+        {
+            current.preview.manual_review.push(reason.into());
+        }
+    }
+    let field_label = capture_field_label(&current.preview.schema, selector);
+    let saved = current.record.as_mut().is_some_and(|record| {
+        let original = if freshness != "same" { record.screenshot_with_name(&before).map(Some) } else { Ok(None) };
+        original.and_then(|original| record.screenshot_with_name(&screenshot).and_then(|name| record.event(json!({"type":"visual_focus_capture","time":now(),"selector":selector,"field_label":field_label,"value_retained":check.selected_retained && freshness == "same","visual_freshness":freshness,"before_screenshot":original.map(|name| format!("screenshots/{name}")),"verified_count":check.verified,"unverified_count":check.unverified,"failed_fields":check.failed_labels,"failed_details":check.failed_details,"failed_attachments":failed_attachments,"unverified_attachments":unverified_attachments,"screenshot":format!("screenshots/{name}")})))).is_ok()
+    });
+    Ok(
+        json!({"screenshot":screenshot,"record_saved":saved,"value_retained":check.selected_retained && freshness == "same","visual_freshness":freshness,"verified_count":check.verified,"unverified_count":check.unverified,"failed_fields":check.failed_labels,"failed_details":check.failed_details,"failed_attachments":failed_attachments,"unverified_attachments":unverified_attachments}),
+    )
 }

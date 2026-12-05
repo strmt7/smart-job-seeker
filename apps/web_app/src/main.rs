@@ -73,9 +73,11 @@ mod form_capture_task;
 mod form_experience_routes;
 mod form_fill_routes;
 mod form_inspection_routes;
+mod form_link_rank_routes;
 mod form_links;
 mod form_navigation_routes;
 mod form_preview;
+mod form_recapture_routes;
 #[cfg(windows)]
 mod form_research;
 mod form_review_context;
@@ -230,7 +232,9 @@ use form_answer_routes::letter_answer_provenance;
 use form_answer_routes::{answer_inputs, check_answer_page};
 use serde_json::{json, Value};
 use waypoint_applications::driver::BrowserDriver;
-use waypoint_domain::{ApplicationState, JobIdentityId, Sha256Digest};
+#[cfg(test)]
+use waypoint_domain::ApplicationState;
+use waypoint_domain::{JobIdentityId, Sha256Digest};
 use waypoint_search::CampaignConstraints;
 #[cfg(test)]
 use waypoint_workspace::DiscoveryTarget;
@@ -1466,78 +1470,6 @@ fn email_document_reply(stream: &mut impl Write, body: &[u8], evidence_status: &
     let _ = stream.write_all(body);
 }
 
-fn settle_form_recapture(
-    ws: &Workspace,
-    session: &mut Option<ReviewSession>,
-    id: &str,
-) -> Result<Value, String> {
-    let pending = form_capture_task::pending()?;
-    let session_id = pending["session_id"].as_str().unwrap_or("").to_owned();
-    let value = match form_capture_task::poll(id)? {
-        form_capture_task::Poll::Running => json!({"status":"running"}),
-        form_capture_task::Poll::Cached(value) => value,
-        form_capture_task::Poll::Lost(job, revision) => {
-            let saved = ws
-                .mark_manual_review(&job, "Application recapture outcome is uncertain", now())
-                .is_ok()
-                && form_capture_task::finish_pending(ws, &job, id, revision).is_ok();
-            let error = if saved {
-                "The review session ended; inspect the application manually"
-            } else {
-                "The review session ended and the review status could not be fully saved; inspect the application manually"
-            };
-            let value = json!({"status":"uncertain","session_id":session_id,"job_id":job.as_str(),"error":error});
-            form_capture_task::remember(id, value.clone())?;
-            value
-        }
-        form_capture_task::Poll::Complete(mut returned, mut value, revision) => {
-            let job = returned.job_id.clone();
-            let context_current = ws.job(&job).ok().flatten().is_some_and(|current_job| {
-                matches!(
-                    current_job.state,
-                    ApplicationState::Shortlisted | ApplicationState::Prepared
-                ) && form_destination_current(
-                    ws,
-                    &current_job,
-                    &returned.url,
-                    returned.listing_binding.as_ref(),
-                )
-                .unwrap_or(false)
-            }) && ws
-                .candidate_profile()
-                .ok()
-                .and_then(|value| match value {
-                    Some(profile) => serde_json::from_str::<Value>(&profile).ok(),
-                    None => Some(json!({})),
-                })
-                .is_some_and(|profile| {
-                    Sha256Digest::of(&profile.to_string()) == returned.profile_digest
-                });
-            let context_record_saved = returned.record.as_mut().is_some_and(|record| record.event(json!({"type":"user_recapture_context_checked","time":now(),"context_current":context_current,"note":"Context matching does not prove page correctness or submission."})).is_ok());
-            value["context_current"] = json!(context_current);
-            value["event_saved"] = json!(value["event_saved"] == true && context_record_saved);
-            if !context_current {
-                returned.preview.manual_review.push("Job, destination or profile changed during recapture; inspect the application again".into());
-            }
-            if session.is_some() {
-                value = json!({"status":"uncertain","session_id":session_id,"job_id":job.as_str(),"error":"The review session changed; inspect the application manually"});
-            } else {
-                *session = Some(*returned);
-            }
-            if ws
-                .mark_manual_review(&job, "Application needs manual review", now())
-                .is_err()
-                || form_capture_task::finish_pending(ws, &job, id, revision).is_err()
-            {
-                value = json!({"status":"uncertain","session_id":session_id,"job_id":job.as_str(),"error":"The capture finished but its review status could not be fully saved; inspect the application manually"});
-            }
-            form_capture_task::remember(id, value.clone())?;
-            value
-        }
-    };
-    Ok(value)
-}
-
 #[derive(Debug, PartialEq, Eq)]
 enum FillNetworkObservation {
     Observed,
@@ -1852,6 +1784,12 @@ fn serve_request(
     if let Some(result) = form_attachment_routes::reply(stream, ws, session, &path, &body) {
         return result;
     }
+    if let Some(result) = form_recapture_routes::reply(stream, ws, session, &path, &body) {
+        return result;
+    }
+    if let Some(result) = form_link_rank_routes::reply(stream, ws, session, &path, &body) {
+        return result;
+    }
     match path.as_str() {
         "/api/gmail/connect-start" => {
             let client = body["client_json"]
@@ -2096,287 +2034,6 @@ fn serve_request(
                 "200 OK",
                 json!({"groups":inventory.groups,"incomplete":inventory.incomplete,"snapshot_digest":digest}),
             );
-        }
-        "/api/form/link-rank-start" => {
-            let id = body["session_id"].as_str().ok_or("missing session")?;
-            let task_id = form_admission_id(
-                &body,
-                link_rank::ADMISSION_PREFIX,
-                "Invalid link ranking request ID",
-            )?;
-            let current = session
-                .as_mut()
-                .filter(|s| s.id == id && s.created.elapsed() <= s.ttl)
-                .ok_or("Form session expired")?;
-            let (context, links, snapshot_digest) = link_rank::snapshot(&mut current.driver)?;
-            link_rank::start(
-                task_id.clone(),
-                current.id.clone(),
-                links,
-                context,
-                snapshot_digest,
-                || model_preferences::ModelSelection::configured(ws),
-            )?;
-            current.created = Instant::now();
-            json_reply(stream, "200 OK", json!({"task_id":task_id}));
-        }
-        "/api/form/link-rank-status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            let review = body["session_id"]
-                .as_str()
-                .filter(|id| !id.trim().is_empty());
-            if id.starts_with(link_rank::ADMISSION_PREFIX) && review.is_none() {
-                return Err("The link ranking task needs its review session".into());
-            }
-            let mut result = link_rank::poll(id, review)?;
-            if matches!(result["status"].as_str(), Some("running" | "complete")) {
-                let current = session.as_mut().filter(|s| {
-                    Some(s.id.as_str()) == result["session_id"].as_str()
-                        && s.created.elapsed() <= s.ttl
-                });
-                if let Some(current) = current {
-                    current.created = Instant::now();
-                    if result["status"] == "complete" {
-                        let fresh = link_rank::snapshot(&mut current.driver);
-                        if fresh.as_ref().ok().map(|(_, _, digest)| digest.as_str())
-                            != result["snapshot_digest"].as_str()
-                        {
-                            ws.mark_manual_review(
-                                &current.job_id,
-                                "Application page changed during link ranking",
-                                now(),
-                            )
-                            .map_err(|e| e.to_string())?;
-                            let note = "The application page changed or could not be rechecked; inspect it again.";
-                            current.preview.manual_review.push(note.into());
-                            if let Some(record) = &mut current.record {
-                                let _ = record.event(
-                                    json!({"type":"link_ranking_stale","time":now(),"note":note}),
-                                );
-                            }
-                            result =
-                                json!({"status":"failed","session_id":current.id,"error":note});
-                        }
-                    }
-                } else if result["status"] == "complete" {
-                    result = json!({"status":"failed","session_id":result["session_id"],"error":"The review session ended or changed; inspect the page again"});
-                } else {
-                    // Keep the task recoverable until its worker finishes. The
-                    // final result is discarded because this session is gone.
-                    result["session_unavailable"] = json!(true);
-                }
-            }
-            if result["status"] != "running" {
-                link_rank::complete(id, result.clone())?;
-            }
-            if let Some(object) = result.as_object_mut() {
-                object.remove("snapshot_digest");
-            }
-            json_reply(stream, "200 OK", result);
-        }
-        "/api/form/visual-focus" => {
-            let id = body["session_id"].as_str().ok_or("missing session")?;
-            let selector = body["selector"]
-                .as_str()
-                .filter(|value| !value.is_empty() && value.len() <= 8192)
-                .ok_or("Invalid field selector")?;
-            let current = session
-                .as_mut()
-                .filter(|s| s.id == id && s.created.elapsed() <= s.ttl)
-                .ok_or("Form session expired")?;
-            if !current
-                .completed_selectors
-                .iter()
-                .any(|item| item == selector)
-            {
-                return Err(
-                    "Only fields filled in this review session can be brought into view".into(),
-                );
-            }
-            let fresh = current
-                .driver
-                .inspect_current()
-                .map_err(|e| e.to_string())?;
-            if fresh.schema != current.preview.schema
-                || fresh.origin != current.preview.schema.origin
-                || !form_preview::same_reviewable_walls(&current.preview, &fresh.walls)
-            {
-                return Err("Form changed or requires manual attention; inspect again".into());
-            }
-            current
-                .driver
-                .scroll_field_into_view(selector)
-                .map_err(|e| e.to_string())?;
-            let before = match current
-                .driver
-                .with_review_timeout(|driver| driver.screenshot_base64())
-            {
-                Ok(image) => image,
-                Err(error) => {
-                    ws.mark_manual_review(
-                        &current.job_id,
-                        "Visual focus screenshot unavailable",
-                        now(),
-                    )
-                    .map_err(|e| {
-                        format!("Screenshot failed and the review flag could not be saved: {e}")
-                    })?;
-                    return Err(format!(
-                        "Could not capture the focused form; inspect it manually: {error}"
-                    )
-                    .into());
-                }
-            };
-            let check = current.driver.with_review_timeout(|driver| {
-                form_preview::verify_completed_fields(
-                    driver,
-                    &current.preview,
-                    &current.completed_selectors,
-                    selector,
-                )
-            });
-            let relevant = current_attachment_groups(&current.attachments, &current.id);
-            let total_attachments: usize = relevant.iter().map(|(_, paths)| paths.len()).sum();
-            let (mut checked_attachments, mut failed_attachments) = (0usize, 0usize);
-            let started = Instant::now();
-            for (selector, paths) in relevant.iter().take(8) {
-                if started.elapsed() >= Duration::from_secs(4) {
-                    break;
-                }
-                checked_attachments += paths.len();
-                if !staged_attachments_unchanged(&current.attachments, &current.id, selector)
-                    || current
-                        .driver
-                        .with_review_timeout(|driver| driver.verify_local_files(selector, paths))
-                        .is_err()
-                {
-                    failed_attachments += paths.len();
-                }
-            }
-            let unverified_attachments = total_attachments.saturating_sub(checked_attachments);
-            let screenshot = match current
-                .driver
-                .with_review_timeout(|driver| driver.screenshot_base64())
-            {
-                Ok(image) => image,
-                Err(error) => {
-                    ws.mark_manual_review(
-                        &current.job_id,
-                        "Visual focus screenshot unavailable",
-                        now(),
-                    )
-                    .map_err(|e| {
-                        format!("Screenshot failed and the review flag could not be saved: {e}")
-                    })?;
-                    return Err(format!(
-                        "Could not recapture the focused form; inspect it manually: {error}"
-                    )
-                    .into());
-                }
-            };
-            let before_hash = Sha256Digest::of(&before);
-            let freshness =
-                visual_review::image_freshness(Some(before_hash.as_str()), Some(&screenshot));
-            if !check.failed_labels.is_empty()
-                || check.unverified > 0
-                || failed_attachments > 0
-                || unverified_attachments > 0
-                || freshness != "same"
-            {
-                let reason =
-                    "Filled fields, attachments or the visible form changed, or could not all be verified after visual navigation";
-                ws.mark_manual_review(&current.job_id, reason, now()).map_err(|e| format!("Field verification was incomplete and the review flag could not be saved: {e}"))?;
-                if !current
-                    .preview
-                    .manual_review
-                    .iter()
-                    .any(|item| item == reason)
-                {
-                    current.preview.manual_review.push(reason.into());
-                }
-            }
-            let field_label = capture_field_label(&current.preview.schema, selector);
-            let saved = current.record.as_mut().is_some_and(|record| {
-                let original = if freshness != "same" { record.screenshot_with_name(&before).map(Some) } else { Ok(None) };
-                original.and_then(|original| record.screenshot_with_name(&screenshot).and_then(|name| record.event(json!({"type":"visual_focus_capture","time":now(),"selector":selector,"field_label":field_label,"value_retained":check.selected_retained && freshness == "same","visual_freshness":freshness,"before_screenshot":original.map(|name| format!("screenshots/{name}")),"verified_count":check.verified,"unverified_count":check.unverified,"failed_fields":check.failed_labels,"failed_details":check.failed_details,"failed_attachments":failed_attachments,"unverified_attachments":unverified_attachments,"screenshot":format!("screenshots/{name}")})))).is_ok()
-            });
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"screenshot":screenshot,"record_saved":saved,"value_retained":check.selected_retained && freshness == "same","visual_freshness":freshness,"verified_count":check.verified,"unverified_count":check.unverified,"failed_fields":check.failed_labels,"failed_details":check.failed_details,"failed_attachments":failed_attachments,"unverified_attachments":unverified_attachments}),
-            );
-        }
-        "/api/form/recapture-pending" => {
-            json_reply(stream, "200 OK", form_capture_task::pending()?);
-        }
-        "/api/form/recapture-start" => {
-            if application_check::busy()
-                || form_task::busy()
-                || candidate_task::busy()
-                || form_links::busy()
-                || custom_choice_action::busy()
-                || form_capture_task::busy()
-                || job_capture::busy()
-            {
-                return Err("Finish the active browser operation before recapturing".into());
-            }
-            let requested = body["session_id"].as_str().ok_or("missing session")?;
-            let current = session
-                .as_ref()
-                .filter(|current| {
-                    current.id == requested && current.created.elapsed() <= current.ttl
-                })
-                .ok_or("Form session expired")?;
-            if current.record.is_none() {
-                return Err("There is no application record to capture yet".into());
-            }
-            let saved_job = ws
-                .job(&current.job_id)
-                .map_err(|e| e.to_string())?
-                .ok_or("Job not found")?;
-            if !matches!(
-                saved_job.state,
-                ApplicationState::Shortlisted | ApplicationState::Prepared
-            ) || !form_destination_current(
-                ws,
-                &saved_job,
-                &current.url,
-                current.listing_binding.as_ref(),
-            )? {
-                return Err("Job or destination changed; inspect the application again".into());
-            }
-            if answer_task::pending_for_session(&current.id)
-                || visual_review::pending_for_session(&current.id)
-                || link_rank::pending_for_session(&current.id)?
-                || current.pending_choice_visual.is_some()
-                || [
-                    control_rank::pending()?,
-                    control_vision::pending()?,
-                    choice_advice::pending()?,
-                ]
-                .iter()
-                .any(|pending| {
-                    pending["active"] == true
-                        && pending["session_id"].as_str() == Some(current.id.as_str())
-                })
-            {
-                return Err("Finish or recover the pending form review before recapturing".into());
-            }
-            let job = current.job_id.clone();
-            let id = random_id()?;
-            let revision = form_capture_task::begin_pending(ws, &job, &id)?;
-            let current = session.take().ok_or("Form session expired")?;
-            if let Err((returned, error)) = form_capture_task::start(id.clone(), current, revision)
-            {
-                *session = Some(*returned);
-                form_capture_task::finish_pending(ws, &job, &id, revision)?;
-                return Err(error.into());
-            }
-            json_reply(stream, "200 OK", json!({"task_id":id}));
-        }
-        "/api/form/recapture-status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", settle_form_recapture(ws, session, id)?);
         }
         _ => return Err("unknown endpoint".into()),
     }
@@ -2726,7 +2383,7 @@ fn serve_open_workspace(
             match form_capture_task::pending() {
                 Ok(pending) if pending["active"] == true => {
                     if let Some(id) = pending["task_id"].as_str() {
-                        if let Err(error) = settle_form_recapture(&ws, &mut session, id) {
+                        if let Err(error) = form_recapture_routes::settle(&ws, &mut session, id) {
                             eprintln!("Background form recapture collection failed: {error}");
                         }
                     }
