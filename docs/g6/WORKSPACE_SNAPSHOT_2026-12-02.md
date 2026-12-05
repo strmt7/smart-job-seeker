@@ -5427,3 +5427,53 @@ nine verified packet files. The separate coverage job passed
 report archive is 965,551 bytes. The aggregate coverage percentage
 remains unverified.
 [Hosted Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47455150918) · [Hosted Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47455150906/job/145466611205)
+
+## Recovering a radio question or option check
+
+5 December 2026 · R04
+
+Radio questions and displayed options reuse the visual check collector.
+Status matches the review and group, and an option check also matches the
+visible option. A completed response still goes through the live inventory
+and crop comparison. If the observed state changed, the app requires
+manual review. The visual check leaves selection to the job seeker.
+[Source checkpoint](https://github.com/strmt7/smart-job-seeker/commit/e6d25bdea25331181326779189e342c735edba94) · [W3C radio group pattern](https://www.w3.org/WAI/ARIA/apg/patterns/radio/) · [Playwright locators](https://playwright.dev/docs/locators)
+
+Four desktop baseline trials covered same-label options in separate
+groups, incomplete status, interrupted start and empty start. The old
+panel displayed a result from the wrong group, sent a second start after
+incomplete status and failed to collect the two admitted starts. Eighteen
+updated trials at 1,280 and 412 pixels covered those cases plus the wrong
+check kind, stale evidence, a restored receipt, an existing task and a
+question check. They sent eight starts and 18 scoped status checks. They
+used no model or real field actions.
+
+The same executable passed 16 choice-advice regression trials, 10 real
+HTTP checks and 358 layout and zoom checks. Linux passed 302 JavaScript
+tests, 38 CRLF-source checks and 1,599 Rust workspace tests with 332
+ignored, including 993 passing app tests. One native Chromium fixture
+checked the live question crop, active and retained option scope, and
+stale status after changing the fictional page. It used preloaded
+transcriptions.
+
+The separate mixed radio inventory fixture still fails on both the earlier
+and updated builds. A native radio group without custom option roles causes
+the custom inventory to report incomplete, which blocks advice on the
+separate custom group. The full workspace suite skips this opt-in fixture.
+[Mixed native and custom fixture](../../crates/waypoint_browser/tests/fixtures/form_custom_radio_required.html)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `6b5634531c5c97f1c7a512feeb5966807faf18419884cef376601fda57f20973` |
+| Baseline browser trials | `61587f630dfe56959298fc931ea4262908345568a8bc0341a6064d24b9e4f9d4` |
+| Candidate browser trials | `85ab40782eb07a86d9d2d3584a027f924953a6eaad92d3229f0947f37237db7c` |
+| Choice advice regression | `449f2221e5ad3be898fce227094bae3aef9f8a7cf4692f2db4505a4da0991536` |
+| Real HTTP checks | `4ca06eb3295aad4e9bd32857d1aa392e108697a0d10fef4b3fc087870b512561` |
+| JavaScript suite | `e9ae0e7f26fd134c6a6e247f83a6f75761fb030b636c760b7c442522acd1318b` |
+| CRLF-source checks | `d9e9287cd38d275b7653db87b944042e6023ddc84a7b3c286f7d8e9c06304e1f` |
+| Rust test executable | `8e81f9e64f645f19ef00fd6e62e3ee0bdb3defa39871ff6e10add4aad3b1f622` |
+| Rust workspace suite | `579a7734e0b17dc9f6b5a64242ec04e5cd522916be5eaedd4647efb7332c602c` |
+| Native Chromium fixture | `c5f3f037e8b4ec6931ff53b2239303a8da6ddacd6ecd3efd6954905665599218` |
+| Layout and zoom | `e831ee73858163b17346d31f87f906c519fe59e75a8ce87b88022b0c17d180b6` |
+| W3C radio group pattern | `8a201da4af377f31e0141a23f3964fbee3c93bb04838795e41e3f0bcecb100d9` |
+| Playwright locator guide | `2e32c318cd394c7c67c025e823b5d304fdac0abb1dbba9691291c10c81e72d09` |

@@ -120,6 +120,11 @@ on the same field when a reply is interrupted. For a scroll, use
 the original direction.
 [Choice opening and scrolling recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-choice-opening-and-scrolling)
 
+If a radio visual check is interrupted, use **Check question with local
+vision** or **Check option with local vision** again on the same group.
+Review and change radio selections in the visible browser.
+[Radio visual recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-radio-question-or-option-check)
+
 If option advice is interrupted, use **Suggest a visible option** for a
 dropdown or **Suggest an option with local AI** for a radio group. The app
 checks the matching request for the same field and answer. If you edit the

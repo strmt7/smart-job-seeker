@@ -40,10 +40,10 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `2322163c` covers 295,183 physical lines across
-938 first-party source, test and configuration files. It maps 13,841
+The December source map for `e6d25bde` covers 295,429 physical lines across
+938 first-party source, test and configuration files. It maps 13,844
 function and callback spans. The route inventory includes 245 server
-addresses and 267 explicit browser calls. Eight inspection and navigation
+addresses and 265 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
 one request function. The current contextual pass traced 46 indirect
 requests and three fixed snapshot POST variants. Together they map
@@ -53,6 +53,12 @@ installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+
+At `e6d25bde`, the radio review matches the exact group and option.
+Eighteen compiled browser trials passed. The native Chromium fixture
+verified the captured question, rejected another option scope and
+treated a changed page as stale.
+[Radio visual recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-radio-question-or-option-check)
 
 At `2322163c`, dropdown and radio advice can recover the exact answer
 without another start. Sixteen compiled browser trials passed. The paired
@@ -2000,11 +2006,29 @@ child's exit before completing shutdown.
    counts separately from model token use.
    [Choice advice trials](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-choice-advice-for-the-exact-answer)
 
-   Trace the radio group and radio option review from capture to
-   confirmed selection. Reproduce same-label options in different groups,
-   capture changes and interrupted status. Check the exact group, option
-   and capture on recovery. Retain explicit approval and live readback
-   for any later selection.
+   Radio questions and options now share the visual status collector.
+   Repeat on the installed Windows package with two groups that display
+   the same option. Interrupt both admission and status, reload the same
+   tab, and check the originally reviewed group. Confirm that the other
+   group never displays recovered proof, and a capture change requires
+   manual review. Verify that all visual checks leave selection to the user.
+   [Radio visual trials](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-radio-question-or-option-check)
+
+   Fix mixed native and custom radio groups before moving the dispatcher.
+   The existing mixed fixture fails on both matched builds because a
+   native-only group makes the custom inventory incomplete. Check that
+   native-only groups reach the standard form inspection while mixed or
+   ambiguous custom groups keep manual review. Repeat the live endpoint
+   fixture and verify that the unrelated custom group can return exact
+   advice and still rejects a stale snapshot.
+   [Mixed radio fixture](../crates/waypoint_browser/tests/fixtures/form_custom_radio_required.html)
+
+   Move the related choice and radio status parsing and capture
+   qualification out of the main HTTP dispatcher. Keep live session,
+   pending review and evidence recording in the same transaction order.
+   Compare ordinary, missing and mismatched requests before and after the
+   move. Repeat the native stale-capture fixture and both-width recovery
+   trials on the extracted owner.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

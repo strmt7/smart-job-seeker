@@ -188,31 +188,32 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `2322163c` covers 938 first-party files, 295,183
-physical lines and 13,841 function and callback ranges. The parser
+The structural map at `e6d25bde` covers 938 first-party files, 295,429
+physical lines and 13,844 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
-267 explicit calls. Two advice start literals now share one collector.
-They join 41 unchanged indirect sources. The contextual review resolved
-46 indirect requests, classified one literal and checked three fixed
-snapshot POST variants. Together the traced requests reach 41 distinct
-route and method pairs.
+265 explicit calls. Two radio starts now use the existing visual review
+collector. The contextual review resolved 46 indirect requests, classified
+one literal and checked three fixed snapshot POST variants. Together the
+traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `6ecb98088b7320ab32459712d4b3aae41df218652b926fec8fc9112199a33a7b` |
-| HTTP method ledger | `4ec3a58b1a3233857352ee3bea90d25a8a49ac553eeea514c82ccea85baed10c` |
-| Contextual request trace | `5135b52d5ca56a104e59eaf79fa62f7e02369b3b0a6b7edf122ac88453725ff8` |
+| Structural map | `de9e2964350ae9f6cbf2198e47b07b009f408bd1cb8b6c78a19bbee47786df0c` |
+| HTTP method ledger | `7da0a3962d2bfd3acd5163f2334ce3d77dff6d344d5f1420e49f5d66e46100f1` |
+| Contextual request trace | `6ca91ff2a8b42fc552838aea0305a3d5352db44c706a166db83804a292313db6` |
 
-Choice-label checks use the same browser collector as selected-value
-and rendered-option checks. Choice opening, scrolling and selection
-share the action collector. The action scope includes the field and
-matches the option or scroll direction when applicable. Dropdown and
-radio advice share a separate collector. Its server binding holds the
-answer digest alongside the field, review and mode. This lets status
-match the original answer while requiring the full answer only on start.
-The legacy task-only status route still accepts earlier clients.
-[Choice opening and scrolling](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-choice-opening-and-scrolling) · [Choice advice recovery](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-choice-advice-for-the-exact-answer)
+Choice labels, selected values, displayed options and radio reviews
+use the same browser collector. The radio scope distinguishes the
+question and option, and the server checks the scope before consuming an
+active or retained task. Completion compares the live radio inventory
+and crop with the captured evidence. Choice opening, scrolling and
+selection share the action collector. Its scope includes the exact field
+and matches the option or scroll direction when applicable. Dropdown and
+radio advice have a separate shared collector. Its task binding includes
+the answer digest, so the full answer is required only when starting advice.
+Older task-only status requests keep their existing contract.
+[Choice opening and scrolling](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-choice-opening-and-scrolling) · [Choice advice](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-choice-advice-for-the-exact-answer) · [Radio visual reviews](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-radio-question-or-option-check)
 
 ### Native form geometry, readback and frame contracts
 
