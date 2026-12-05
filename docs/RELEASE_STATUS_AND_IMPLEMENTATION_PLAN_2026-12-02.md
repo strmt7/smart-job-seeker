@@ -40,7 +40,7 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `63c557e4` covers 309,728 physical lines across
+The December source map for `eddc9e22` covers 309,934 physical lines across
 978 first-party source, test and configuration files. It maps 15,115
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
@@ -76,6 +76,11 @@ including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 This does not qualify the subsequently changed code or the final bundle.
+
+At `eddc9e22`, the scoped domain, materials, inference and captured-frame visible function
+contracts are documented under the inventory measure. Non-comment source
+lines match exactly; strict Rustdoc and the CPU suite passed.
+[Function contract qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#domain-materials-and-inference-function-contracts)
 
 At `63c557e4`, packet evidence validation uses an adaptive first-match
 claim index. Sparse inputs avoid eager indexing, and exact packet body,
@@ -2630,14 +2635,17 @@ child's exit before completing shutdown.
    sparse/small/large cases, duplicate order and paired packet evidence
    are retained. [Claim lookup qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#adaptive-first-match-claim-validation)
 
-   Next, complete visible domain, materials and inference API contracts
-   with reviewed inputs, outputs, error conditions and limitations.
-   Distinguish syntactic validation from real evidence, scheduler admission
-   from actual resource reservation, and stub success from native model
-   qualification. Keep non-comment source exact; verify strict Rustdoc,
-   structural coverage and all CPU tests. Then review remaining direct
-   Gmail/job-source/email/custom-control reads as separately scoped route
-   owners without connecting providers or expanding execution authorities.
+   Domain, materials, inference and captured-frame visible function contracts now have
+   reviewed descriptions under the structural coverage measure. Non-comment
+   code is identical, strict Rustdoc and the CPU suite passed.
+   [Function contract qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#domain-materials-and-inference-function-contracts)
+
+   Next, prioritize the native static DOM inspection boundary below, whose
+   matched read-only local baseline has already been established. Then
+   review remaining direct Gmail/job-source/email/custom-control reads as
+   separate route owners without connecting providers or expanding execution
+   authorities. Continue boundary-first function contract coverage for the
+   browser, workspace/store and web app, rather than boilerplate comments.
 
    The largest native inspection function remains `read_form_document`
    (1,808 lines). A grammar review identifies the initial 595-line

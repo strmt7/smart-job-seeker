@@ -8996,3 +8996,48 @@ Clippy retained the existing platform warnings.
 | Compiled http after | `3cbfb2281a8a9671cced7974c81071d313d81a10fefe222c7b8182387970e12f` |
 | Compiled browser before | `307516478dcd7065e26582fa70e823a5f72ae4a299b2106e5f969c5c2bf7399a` |
 | Compiled browser after | `8f3b406c48ebb9df86adde686be0a3772ef5a907f205850dcc53dc98a135a001` |
+
+## Domain, materials and inference function contracts
+
+5 December 2026 · R06, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/eddc9e2299496bbf73f6a92927ac30ca607ff056)
+
+Ninety-seven targeted documentation edits across eleven source files describe the
+actual input, return or mutation contract and relevant errors. Domain
+contracts distinguish syntax and structural checks from verified evidence;
+materials contracts describe character units, claim citation identity,
+answer reuse and validation-only limitations. Inference contracts distinguish
+counted admission from actual host reservations, retained exact advice from
+fresh inference, stub success from native qualification, and parsed tool
+proposals from authorization or execution. Captured-frame contracts
+distinguish observed image/identity from current verification and describe
+existing recorded scope ownership and errors without enabling new actions. Existing code and comments not
+in scope were preserved; the exact non-comment lines of all eleven files match.
+The standard [Rust API documentation guidelines](https://rust-lang.github.io/api-guidelines/documentation.html)
+provide the convention for failures and caller contracts.
+
+The structural inventory now counts 1,035 documented of
+1,925 visible Rust function items, from 956. All
+visible items in the three scoped crates and the captured-frame module have documentation under this
+presence-only measure; 890 remain across other
+crates and the app. Result-returning documented items increased from
+748 to 771; explicit
+Errors headings increased from 316 to
+348. Presence does not prove semantic
+completeness. Macro-generated public contracts were reviewed in source.
+
+Strict Rustdoc (broken intra-doc links denied) generated the four crates;
+Clippy for all four crates and their test targets was clean.
+Windows-only recorded function bodies were not newly exercised by this comment-only change. All 1,635
+Linux workspace tests (333 ignored) passed. No native model, external
+provider, UI or runtime behavior was changed or qualified by comments.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Exact non-comment source equivalence | `10f968070915a9045bedf0f025da2296577f078ebd1b4deaecebb5ee66241014` |
+| Visible function inventory before | `bbb4578557ad0681669ebcf9d02e0c470c3f41cebbcfbd0e96a29fdf52c229ec` |
+| Visible function inventory after | `8fc31a34fa2db53c15cfde20a058719e2d1ae9596f706a426001783451d4abb5` |
+| Linux workspace suite | `664a0a8a57b5f4ee324eecd584caf6e43be834282367847b2bbebb2bd5e4f9fe` |
+| Strict Rustdoc | `3daf61b965e646e7863f75e49b83d49c70ecd79237317ad38a0b8a76821db16a` |
+| Clippy for all three crates/tests | `c44ffff45de1f6897c379a2ff0dd024490b43fd6cb356d3b55c33dc420e794d5` |
+| Browser crate Clippy and test targets | `41d91d62de814c6b4153af371e49b90dcc18a9902115ee6982e87ba656afe52d` |
+| Rust API guidelines reference | `e252f90b3e48a0fc001c71ca9fb080b1a7df3c4813c3724234d17c71a7d4d322` |

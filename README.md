@@ -28,18 +28,23 @@ runs in the Windows notification area. Use the tray menu to reopen it or exit.
 
 1. Save a role from a public listing or import from a supported job board.
    Review the source and compare possible duplicate listings when necessary.
-2. Shortlist the role and upload the PDFs you plan to use. Prepare a local
+2. Shortlist the role and upload the PDFs you plan to use. **Prepare draft**
+   creates a deterministic first draft from the reviewed facts without a model.
+   **View draft** reopens its saved body with current evidence readiness; fact
+   corrections do not silently replace the original. Prepare a local unsent
    email draft and use application history to check its recipient and reopen
-   the saved files.
+   the saved files. [Draft readback evidence](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reading-the-deterministic-packet-and-readiness-together)
 3. Archive roles to clear the active view while keeping their stage and files.
    Open **Settings → Storage** to download a JSON tracker with the active and
    archived roles. Use the closed-workspace backup tool to preserve the wider
    workspace, including application records and documents.
 
-In **Find jobs**, use **Recover search results** if a web search result
-couldn't load. For one listing, use **Resume listing inspection** or
-**Recover previous inspection result**, then **Open saved job**. Use
-**Resume inspections** for the selected-listings queue.
+In **Find jobs**, use **Recover search results** after an interrupted web
+search. The app checks the original provider and query instead of issuing
+another request; a refused or deferred search retains the earlier saved
+result. For one listing, use **Resume listing inspection** or **Recover
+previous inspection result**, then **Open saved job**. Use **Resume
+inspections** for the selected-listings queue.
 
 For an interrupted employer-board search, use **Resume progress**
 to follow the original run. A new search first recovers an earlier saved
@@ -72,10 +77,6 @@ collects only that earlier result without advancing another tab's queue.
 Interrupted listing inspections recover the original URL and caller.
 Use the recovery panel to collect an earlier result without replacing a
 different saved inspection or advancing another tab's queue.
-
-Use **Recover search results** after an interrupted web search. The
-app checks the original provider and query instead of issuing another
-request. A refused or deferred search retains the earlier saved result.
 
 For paged search, **Resume search progress** reconnects to the original
 ordered request and keeps already collected pages. It does not issue a

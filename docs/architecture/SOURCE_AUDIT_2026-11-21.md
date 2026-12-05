@@ -193,7 +193,7 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `63c557e4` covers 978 first-party files, 309,728
+The structural map at `eddc9e22` covers 978 first-party files, 309,934
 physical lines and 15,115 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `ab7b11eb278cbb52e88cbb76469a5031cb70082ae327f7f68df409693ea67533` |
-| HTTP method ledger | `afd8a1a90d819901284c7721aa700b33742e425d3ff67ee1d73b07fd8c5321ad` |
-| Contextual request trace | `d9365247dbc87542e82a2bb92a87854e366542f66d3bcf88883656956d54416b` |
+| Structural map | `d3b8c86d8be20ab5751a327b7feb6ca76c5a4aedbf39d211a9e0e4bc24f742a8` |
+| HTTP method ledger | `53d164ffe1d78778f6959322d59eec0a08e1739e1a5ffd0aba054b1061f97bfa` |
+| Contextual request trace | `e6d40c6901d83991d3596a5d0fa3fb3e21575cd5e18cbfd75d842b1ca0977b33` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -3783,7 +3783,15 @@ unchanged. This is a source-reference check, not additional runtime coverage.
 ### Workspace and store contract progress
 
 At `a7084a32`, 69 previously undocumented visible functions gained reviewed
-contracts and eight existing contracts were strengthened. The current
-structural inventory counts 943 of 1,913 visible items documented, up
-from 874; 970 remain. All four changed source files preserve exact
+contracts and eight existing contracts were strengthened. That
+structural inventory counted 943 of 1,913 visible items documented, up
+from 874; 970 remained. All four changed source files preserve exact
 non-documentation lines. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#workspace-and-store-function-contracts)
+
+### Domain, materials and inference contract progress
+
+At `eddc9e22`, all visible items in these three scoped crates and captured-frame module have
+documentation under the structural inventory measure. 1,035
+of 1,925 visible items overall are documented; 890
+remain. The eleven files have exact non-comment source equivalence.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#domain-materials-and-inference-function-contracts)
