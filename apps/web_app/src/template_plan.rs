@@ -261,7 +261,16 @@ pub fn poll(id: &str, scope: Option<&str>) -> Result<Value, String> {
 }
 
 pub(crate) fn input_digest(document: &str, source: &[u8], job_context: &str) -> String {
-    sha256_hex(json!({"kind":"template_plan_v2","document":document,"source":sha256_hex(source),"context":job_context}).to_string().as_bytes())
+    input_digest_from_sha(document, &sha256_hex(source), job_context)
+}
+
+/// Returns the unchanged plan binding from the already captured source digest.
+pub(crate) fn input_digest_from_sha(
+    document: &str,
+    source_sha256: &str,
+    job_context: &str,
+) -> String {
+    sha256_hex(json!({"kind":"template_plan_v2","document":document,"source":source_sha256,"context":job_context}).to_string().as_bytes())
 }
 
 fn pool(text: &str) -> (Vec<&str>, Value) {

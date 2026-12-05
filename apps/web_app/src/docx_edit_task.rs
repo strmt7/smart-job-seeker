@@ -1,6 +1,6 @@
 //! Save a reviewed DOCX replacement only after its PDF is generated.
 use crate::{
-    document_context::job_context_digest,
+    document_context::{job_context_digest, CapturedTemplateJobBinding},
     template_edit_admission::{self, Scope},
 };
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,7 @@ pub(crate) struct PreparedBatch {
     document_id: String,
     name: String,
     source: Vec<u8>,
+    source_digest: String,
     job_id: Option<String>,
     context_digest: Option<String>,
     edits: Vec<Edit>,
@@ -302,8 +303,26 @@ pub(crate) fn replay_admission(
     Ok(None)
 }
 
+/// Resolves the job digest from the exact captured binding, or reads the
+/// selected job through `load` when no suggestion supplied that binding.
+fn prepare_job_context(
+    document_id: &str,
+    source_digest: &str,
+    job_id: Option<&str>,
+    captured: Option<CapturedTemplateJobBinding>,
+    load: impl FnOnce(&str) -> Result<String, String>,
+) -> Result<Option<String>, String> {
+    if let Some(binding) = captured {
+        return binding
+            .into_digest_for(document_id, source_digest, job_id)
+            .map(Some);
+    }
+    job_id.map(load).transpose()
+}
+
 /// Validates the reviewed edits and binds the selected job before processing.
-/// The caller may supply a workspace read snapshot to bind the inputs together.
+/// The caller supplies the existing snapshot and may pass the exact job binding
+/// captured during linked suggestion validation in that same snapshot.
 ///
 /// # Errors
 /// Returns an error for unsupported formats, invalid passages or unavailable job context.
@@ -314,6 +333,7 @@ pub(crate) fn prepare_batch(
     source: Vec<u8>,
     job_id: Option<String>,
     edits: Vec<Edit>,
+    captured: Option<CapturedTemplateJobBinding>,
 ) -> Result<PreparedBatch, String> {
     if edits.is_empty() || edits.len() > 5 {
         return Err("Queue between one and five changes".into());
@@ -331,14 +351,19 @@ pub(crate) fn prepare_batch(
     if !is_pdf && !name.to_ascii_lowercase().ends_with(".docx") {
         return Err("Choose a PDF or DOCX template".into());
     }
-    let context_digest = job_id
-        .as_deref()
-        .map(|job| job_context_digest(ws, job))
-        .transpose()?;
+    let source_digest = sha256_hex(&source);
+    let context_digest = prepare_job_context(
+        &document_id,
+        &source_digest,
+        job_id.as_deref(),
+        captured,
+        |job| job_context_digest(ws, job),
+    )?;
     Ok(PreparedBatch {
         document_id,
         name,
         source,
+        source_digest,
         job_id,
         context_digest,
         edits,
@@ -359,6 +384,7 @@ pub(crate) fn start_scoped_batch(
         document_id,
         name,
         source,
+        source_digest,
         job_id,
         context_digest,
         edits,
@@ -379,7 +405,7 @@ pub(crate) fn start_scoped_batch(
         id: id.clone(),
         scope,
         document_id,
-        digest: sha256_hex(&source),
+        digest: source_digest,
         name,
         job_id,
         context_digest,
@@ -441,7 +467,7 @@ pub(crate) fn start_batch(
     job_id: Option<String>,
     edits: Vec<Edit>,
 ) -> Result<(), String> {
-    let batch = prepare_batch(ws, document_id, name, source, job_id, edits)?;
+    let batch = prepare_batch(ws, document_id, name, source, job_id, edits, None)?;
     start_prepared_batch(id, batch)
 }
 
@@ -675,6 +701,109 @@ mod tests {
             job_evidence: None,
         }
     }
+    #[test]
+    fn preparation_reuses_exact_captured_binding_and_reads_only_unbound_jobs() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let saved = crate::manual_job::add(
+            &mut ws,
+            &json!({"url":"https://example.invalid/prepared-binding","title":"Fictional role","employer":"Fictional employer"}),
+            1,
+        ).unwrap();
+        let job = JobIdentityId::new(saved["id"].as_str().unwrap()).unwrap();
+        let source = b"fictional template source";
+        let source_digest = sha256_hex(source);
+        ws.add_document("template", "fixture.docx", source, 1)
+            .unwrap();
+        let suggested = crate::document_context::template_suggestion_inputs(
+            &ws,
+            "template",
+            &job,
+            "Original passage",
+        )
+        .unwrap();
+        let edits = [
+            json!({"before":suggested.before,"after":"Reviewed replacement",
+            "suggestion_digest":suggested.digest,"suggestion_job_id":job.as_str()}),
+        ];
+        let capture = || {
+            ws.read_snapshot(|ws| {
+                crate::document_context::validate_template_edit_bindings_in_snapshot(
+                    ws,
+                    "template",
+                    source,
+                    Some(job.as_str()),
+                    &edits,
+                )
+                .map_err(crate::request_error::RequestError::from)
+            })
+            .unwrap()
+        };
+        let expected = job_context_digest(&ws, job.as_str()).unwrap();
+        assert_eq!(
+            prepare_job_context(
+                "template",
+                &source_digest,
+                Some(job.as_str()),
+                capture().job_binding,
+                |_| panic!("Captured binding must not read the job")
+            )
+            .unwrap(),
+            Some(expected.clone()),
+        );
+        for (document, digest, selected_job) in [
+            ("other", source_digest.as_str(), Some(job.as_str())),
+            ("template", "different", Some(job.as_str())),
+            ("template", source_digest.as_str(), Some("other-job")),
+            ("template", source_digest.as_str(), None),
+        ] {
+            assert!(prepare_job_context(
+                document,
+                digest,
+                selected_job,
+                capture().job_binding,
+                |_| panic!("Mismatched binding must not read a different job")
+            )
+            .is_err());
+        }
+        let mut reads = 0;
+        assert_eq!(
+            prepare_job_context(
+                "template",
+                &source_digest,
+                Some(job.as_str()),
+                None,
+                |selected| {
+                    reads += 1;
+                    assert_eq!(selected, job.as_str());
+                    Ok(expected.clone())
+                }
+            )
+            .unwrap(),
+            Some(expected.clone())
+        );
+        assert_eq!(reads, 1);
+        assert_eq!(
+            prepare_job_context("template", &source_digest, None, None, |_| panic!(
+                "Unlinked manual edit must not read a job"
+            ))
+            .unwrap(),
+            None
+        );
+        let reviewed = capture();
+        let prepared = prepare_batch(
+            &ws,
+            "template".into(),
+            "fixture.docx".into(),
+            source.to_vec(),
+            Some(job.as_str().to_owned()),
+            reviewed.edits,
+            reviewed.job_binding,
+        )
+        .unwrap();
+        assert_eq!(prepared.source_digest, source_digest);
+        assert_eq!(prepared.context_digest, Some(expected));
+    }
+
     #[test]
     fn stable_reviewed_edit_checks_queue_before_save_and_archived_retry() {
         let _guard = TASK_TEST_LOCK.lock().unwrap();

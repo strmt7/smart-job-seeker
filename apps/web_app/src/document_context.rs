@@ -313,12 +313,11 @@ fn validate_suggestion_passage(before: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Immutable common evidence used for one or several passages from the same
-/// saved template and job. Captured without starting a nested transaction.
-struct TemplateSuggestionContext {
+/// Immutable common evidence for one or several passages from the same
+/// source and saved role. Contains only the source digest, not another copy
+/// of the document bytes.
+struct TemplateSuggestionBasis {
     document_id: String,
-    name: String,
-    source: Vec<u8>,
     source_sha256: String,
     job_id: String,
     listing: String,
@@ -328,9 +327,65 @@ struct TemplateSuggestionContext {
     plan_digest: String,
 }
 
+impl TemplateSuggestionBasis {
+    /// Projects suggestion evidence from the caller's already validated source
+    /// and current saved role within the existing workspace snapshot.
+    /// # Errors
+    /// Rejects unreadable job or candidate evidence.
+    fn from_source(
+        ws: &Workspace,
+        document_id: &str,
+        source: &[u8],
+        job_id: &JobIdentityId,
+    ) -> Result<Self, String> {
+        let TemplateJobContext {
+            listing,
+            facts,
+            bounded_document_instructions: instructions,
+            digest: job_context,
+            ..
+        } = TemplateJobContext::for_advice(ws, job_id)?;
+        let source_sha256 = waypoint_domain::sha256_hex(source);
+        let plan_digest =
+            template_plan::input_digest_from_sha(document_id, &source_sha256, &job_context);
+        Ok(Self {
+            document_id: document_id.to_owned(),
+            source_sha256,
+            job_id: job_id.as_str().to_owned(),
+            listing,
+            facts,
+            instructions,
+            job_context,
+            plan_digest,
+        })
+    }
+
+    /// Returns the existing v2 suggestion digest for the exact `before` passage.
+    fn digest_for(&self, before: &str) -> String {
+        Sha256Digest::of(&json!({"kind":"template_suggestion_v2","document":self.document_id,"source":self.source_sha256,"before":before,"job":self.job_id,"listing":self.listing,"facts":self.facts,"instructions":self.instructions,"job_context":self.job_context}).to_string()).as_str().to_owned()
+    }
+
+    /// Transfers the precise saved job binding for reviewed-edit preparation.
+    fn into_job_binding(self) -> CapturedTemplateJobBinding {
+        CapturedTemplateJobBinding {
+            document_id: self.document_id,
+            source_sha256: self.source_sha256,
+            job_id: self.job_id,
+            digest: self.job_context,
+        }
+    }
+}
+
+/// The owned source and common evidence needed to start one passage advice task.
+struct TemplateSuggestionContext {
+    name: String,
+    source: Vec<u8>,
+    basis: TemplateSuggestionBasis,
+}
+
 impl TemplateSuggestionContext {
-    /// Projects the selected document and role from the caller's snapshot.
-    /// Returns their common evidence and the unchanged planning digest.
+    /// Reads the selected document and role from the caller's snapshot.
+    /// Returns owned source bytes and common suggestion evidence.
     /// # Errors
     /// Rejects missing or unsupported templates and unreadable saved context.
     fn read(ws: &Workspace, document_id: &str, job_id: &JobIdentityId) -> Result<Self, String> {
@@ -347,52 +402,67 @@ impl TemplateSuggestionContext {
                 }
             },
         )?;
-        let context = TemplateJobContext::for_advice(ws, job_id)?;
-        let TemplateJobContext {
-            listing,
-            facts,
-            bounded_document_instructions: instructions,
-            digest: job_context,
-            ..
-        } = context;
-        let source_sha256 = waypoint_domain::sha256_hex(&source);
-        let plan_digest = template_plan::input_digest(document_id, &source, &job_context);
+        let basis = TemplateSuggestionBasis::from_source(ws, document_id, &source, job_id)?;
         Ok(Self {
-            document_id: document_id.to_owned(),
             name,
             source,
-            source_sha256,
-            job_id: job_id.as_str().to_owned(),
-            listing,
-            facts,
-            instructions,
-            job_context,
-            plan_digest,
+            basis,
         })
     }
 
-    /// Returns the existing v2 suggestion digest for the exact `before` passage.
-    fn digest_for(&self, before: &str) -> String {
-        Sha256Digest::of(&json!({"kind":"template_suggestion_v2","document":self.document_id,"source":self.source_sha256,"before":before,"job":self.job_id,"listing":self.listing,"facts":self.facts,"instructions":self.instructions,"job_context":self.job_context}).to_string()).as_str().to_owned()
-    }
-
-    /// Consumes the common context and returns model inputs for `before`.
+    /// Consumes the captured source and evidence for the exact `before` passage.
     fn into_inputs(self, before: &str) -> template_suggest::Inputs {
-        let digest = self.digest_for(before);
+        let digest = self.basis.digest_for(before);
         template_suggest::Inputs {
-            document_id: self.document_id,
+            document_id: self.basis.document_id,
             document_name: self.name,
-            job_id: self.job_id,
+            job_id: self.basis.job_id,
             digest,
-            plan_digest: self.plan_digest,
+            plan_digest: self.basis.plan_digest,
             source: self.source,
             before: before.to_owned(),
-            listing: self.listing,
+            listing: self.basis.listing,
             job_excerpt: None,
-            facts: self.facts,
-            instructions: self.instructions,
+            facts: self.basis.facts,
+            instructions: self.basis.instructions,
         }
     }
+}
+
+/// Internal job binding captured while validating linked reviewed changes.
+/// It is usable only for the same document, source bytes and saved role.
+pub(crate) struct CapturedTemplateJobBinding {
+    document_id: String,
+    source_sha256: String,
+    job_id: String,
+    digest: String,
+}
+
+impl CapturedTemplateJobBinding {
+    /// Returns the original job digest for the same document, source and job.
+    /// Rejects a binding from a different reviewed source or role.
+    pub(crate) fn into_digest_for(
+        self,
+        document_id: &str,
+        source_sha256: &str,
+        job_id: Option<&str>,
+    ) -> Result<String, String> {
+        if self.document_id != document_id
+            || self.source_sha256 != source_sha256
+            || Some(self.job_id.as_str()) != job_id
+        {
+            return Err(
+                "The captured template and job context do not match the reviewed edit".into(),
+            );
+        }
+        Ok(self.digest)
+    }
+}
+
+/// Validated ordered changes and optional job binding captured in one snapshot.
+pub(crate) struct ReviewedTemplateEdits {
+    pub(crate) edits: Vec<docx_edit_task::Edit>,
+    pub(crate) job_binding: Option<CapturedTemplateJobBinding>,
 }
 
 /// Captures the saved template, job context and exact original `before` passage
@@ -416,18 +486,20 @@ pub(crate) fn template_suggestion_inputs(
 
 /// Validates ordered reviewed `edits` for `document_id` and optional `job_id`
 /// against the current stored suggestion context in the caller's workspace
-/// snapshot. Reuses one common projection for all suggestion-linked changes.
-/// Returns changes for the CPU edit worker in the original order.
+/// snapshot. Uses the already validated source bytes and one common projection
+/// for all suggestion-linked changes. Returns the ordered edits and, when
+/// captured, the exact job binding for the same preparation snapshot.
 /// # Errors
 /// Rejects invalid queue size, malformed evidence and changed bindings.
 pub(crate) fn validate_template_edit_bindings_in_snapshot(
     ws: &Workspace,
     document_id: &str,
+    source: &[u8],
     job_id: Option<&str>,
     edits: &[Value],
-) -> Result<Vec<docx_edit_task::Edit>, String> {
+) -> Result<ReviewedTemplateEdits, String> {
     validate_template_edit_bindings_using(job_id, edits, |job| {
-        TemplateSuggestionContext::read(ws, document_id, job)
+        TemplateSuggestionBasis::from_source(ws, document_id, source, job)
     })
 }
 
@@ -436,13 +508,13 @@ pub(crate) fn validate_template_edit_bindings_in_snapshot(
 fn validate_template_edit_bindings_using(
     job_id: Option<&str>,
     edits: &[Value],
-    mut read_context: impl FnMut(&JobIdentityId) -> Result<TemplateSuggestionContext, String>,
-) -> Result<Vec<docx_edit_task::Edit>, String> {
+    mut read_context: impl FnMut(&JobIdentityId) -> Result<TemplateSuggestionBasis, String>,
+) -> Result<ReviewedTemplateEdits, String> {
     if edits.is_empty() || edits.len() > 5 {
         return Err("Queue between one and five changes".into());
     }
     let mut common = None;
-    edits
+    let edits = edits
         .iter()
         .map(|edit| {
             let before = edit["before"].as_str().ok_or("Missing original text")?;
@@ -488,7 +560,11 @@ fn validate_template_edit_bindings_using(
                 job_evidence,
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, String>>()?;
+    let job_binding = common
+        .and_then(Result::ok)
+        .map(TemplateSuggestionBasis::into_job_binding);
+    Ok(ReviewedTemplateEdits { edits, job_binding })
 }
 
 /// Opens a snapshot for independent fixture callers; production edit admission
@@ -501,8 +577,11 @@ pub(crate) fn validate_template_edit_bindings(
     edits: &[Value],
 ) -> Result<Vec<docx_edit_task::Edit>, String> {
     Ok(ws.read_snapshot(|ws| {
-        validate_template_edit_bindings_in_snapshot(ws, document_id, job_id, edits)
-            .map_err(request_error::RequestError::from)
+        validate_template_edit_bindings_using(job_id, edits, |job| {
+            Ok(TemplateSuggestionContext::read(ws, document_id, job)?.basis)
+        })
+        .map(|reviewed| reviewed.edits)
+        .map_err(request_error::RequestError::from)
     })?)
 }
 
@@ -692,6 +771,7 @@ mod tests {
                 validate_template_edit_bindings_using(Some(job.as_str()), &edits, |job| {
                     reads += 1;
                     TemplateSuggestionContext::read(ws, "template", job)
+                        .map(|context| context.basis)
                 })
                 .map_err(request_error::RequestError::from)
             })
@@ -699,6 +779,7 @@ mod tests {
         assert_eq!(reads, 1);
         assert_eq!(
             output
+                .edits
                 .iter()
                 .map(|edit| edit.after.as_str())
                 .collect::<Vec<_>>(),
@@ -709,13 +790,23 @@ mod tests {
             ]
         );
         assert_eq!(
-            validate_template_edit_bindings_using(None, &edits[..1], |_| {
-                panic!("Manual-only changes must not load suggestion context")
-            })
-            .unwrap()
-            .len(),
-            1
+            output
+                .job_binding
+                .unwrap()
+                .into_digest_for(
+                    "template",
+                    &waypoint_domain::sha256_hex(b"fictional template source"),
+                    Some(job.as_str()),
+                )
+                .unwrap(),
+            job_context_digest(&ws, job.as_str()).unwrap(),
         );
+        let manual = validate_template_edit_bindings_using(None, &edits[..1], |_| {
+            panic!("Manual-only changes must not load suggestion context")
+        })
+        .unwrap();
+        assert_eq!(manual.edits.len(), 1);
+        assert!(manual.job_binding.is_none());
         let mut changed = edits.clone();
         changed[2]["before"] = json!("Changed passage");
         assert!(
@@ -733,7 +824,7 @@ mod tests {
         writer.pragma_update(None, "journal_mode", "WAL").unwrap();
         let (original_digest, original_listing) = ws
             .read_snapshot(|ws| {
-                let old = TemplateSuggestionContext::read(ws, "template", &job)?;
+                let old = TemplateSuggestionContext::read(ws, "template", &job)?.basis;
                 let digest = old.digest_for("Built π tools");
                 writer
                     .execute(
@@ -741,7 +832,7 @@ mod tests {
                         ["Changed fictional title", job.as_str()],
                     )
                     .unwrap();
-                let same = TemplateSuggestionContext::read(ws, "template", &job)?;
+                let same = TemplateSuggestionContext::read(ws, "template", &job)?.basis;
                 assert_eq!(same.digest_for("Built π tools"), digest);
                 assert_eq!(same.listing, old.listing);
                 Ok::<_, request_error::RequestError>((digest, old.listing))

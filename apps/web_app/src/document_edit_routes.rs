@@ -117,8 +117,8 @@ fn read_batch(
             return Err("Selected job not found".into());
         }
     }
-    let edits = crate::document_context::validate_template_edit_bindings_in_snapshot(
-        ws, id, job_id, edits,
+    let reviewed = crate::document_context::validate_template_edit_bindings_in_snapshot(
+        ws, id, &source, job_id, edits,
     )?;
     Ok(docx_edit_task::prepare_batch(
         ws,
@@ -126,6 +126,7 @@ fn read_batch(
         info.name,
         source,
         job_id.map(str::to_owned),
-        edits,
+        reviewed.edits,
+        reviewed.job_binding,
     )?)
 }
