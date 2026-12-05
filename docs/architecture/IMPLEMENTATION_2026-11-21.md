@@ -453,7 +453,7 @@ and restart cases. [Current durable path](CURRENT_ARCHITECTURE_2026-11-21.md#dur
    distinctly. Collect and commit the terminal result even when the local
    browser tab closes. Make the status route report that durable state. Use
    the same app-owned interfaces on the normal entry point and in tests.
-   [Current owner loop](../../apps/web_app/src/main.rs#L9294) · [Host ownership checks](../../tools/audit_development_host.ps1)
+   [Current owner loop](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/apps/web_app/src/main.rs#L9294) · [Host ownership checks](../../tools/audit_development_host.ps1)
 5. Qualify the first cutover with repeated commands, double starts, changed
    inputs, a blocked worker, cancellation before and after entry, closing the
    workspace tab before completion, simulated process loss during each

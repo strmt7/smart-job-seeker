@@ -1,5 +1,8 @@
 # Smart Jobseeker architecture at the November 21 checkpoint
 
+Historical line-specific references in this evolving document point to
+the reviewed commit; current owner links use file paths.
+
 This map was drawn from `bc9609025153ca41999b9c8eaad47e1e4b82c68d`.
 The native runtime and durable saved-form paths below were revised on
 November 26 after checking their normal entry points.
@@ -258,7 +261,7 @@ references and aliases. The measurement locates a change boundary and does
 not count product capabilities. The UI assembles shared state through local
 JSON requests and follows separate task IDs. Several workers implement their
 own polling, cancellation, persistence and restart rules. The documented
-wide-search checkpoint recovers incomplete state after a restart. [Dispatcher](../../apps/web_app/src/main.rs#L2785) · [Web client](../../apps/web_app/web/app.js) · [Search batch](../../apps/web_app/src/web_search_batch.rs)
+wide-search checkpoint recovers incomplete state after a restart. [Dispatcher](https://github.com/strmt7/smart-job-seeker/blob/c51531e8debf5affb5a21d95b446bab0c1b3f203/apps/web_app/src/main.rs#L2785) · [Web client](../../apps/web_app/web/app.js) · [Search batch](../../apps/web_app/src/web_search_batch.rs)
 
 ## Data and custody
 
@@ -459,7 +462,7 @@ before publication. It records a failed outcome and pending cleanup when it
 cannot verify native exit. Reopen uses the exclusive workspace owner to
 reconcile interrupted runs. The DB source-run state describes local work
 and may carry a manual-review outcome in its report. The delivery model
-below tracks a different operation. [Start and worker](../../apps/web_app/src/job_capture.rs#L429) · [Bound terminal update](../../crates/waypoint_store/src/source_runs.rs#L244) · [Collection](../../apps/web_app/src/job_capture.rs#L1233)
+below tracks a different operation. [Start and worker](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/apps/web_app/src/job_capture.rs#L429) · [Bound terminal update](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/crates/waypoint_store/src/source_runs.rs#L244) · [Collection](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/apps/web_app/src/job_capture.rs#L1233)
 
 ## Approval and delivery states in the library
 

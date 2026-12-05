@@ -2,7 +2,7 @@
 
 22 November 2026 · [Saved-form cutover](../architecture/SAVED_REHEARSAL_CUTOVER_2026-11-21.md)
 
-Each native capture now has an attempt-owned scratch folder and an ID on its Windows browser ownership records. After the capture process tree drains, the supervisor recovers profiles for that ID. The terminal outcome is committed after the profile, scratch files and private model namespace clear. The native recovery regression also exercised three legacy interruption points and a scoped forced exit. A request for a different scope left its receipt in place. [Capture supervisor](../../apps/web_app/src/job_capture.rs#L1304) · [Scoped recovery](../../crates/waypoint_browser/src/rehearsal.rs#L325)
+Each native capture now has an attempt-owned scratch folder and an ID on its Windows browser ownership records. After the capture process tree drains, the supervisor recovers profiles for that ID. The terminal outcome is committed after the profile, scratch files and private model namespace clear. The native recovery regression also exercised three legacy interruption points and a scoped forced exit. A request for a different scope left its receipt in place. [Capture supervisor](https://github.com/strmt7/smart-job-seeker/blob/bb7b433dc8f29ade5f450ed0a5dfc681a2c83e04/apps/web_app/src/job_capture.rs#L1304) · [Scoped recovery](https://github.com/strmt7/smart-job-seeker/blob/bb7b433dc8f29ade5f450ed0a5dfc681a2c83e04/crates/waypoint_browser/src/rehearsal.rs#L325)
 
 ## Compiled Windows qualification
 

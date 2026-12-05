@@ -29,13 +29,13 @@ for the next full-journey tests. [Native comparison](../g1/ORDERED_IMAGE_TRANSPO
 1. The owned llama.cpp client now accepts an ordered pair of PNGs through
    the same serializer as a single image. The encoded request is still
    limited to 8 MiB. Native receipts bind the model, projector, effective
-   context, reasoning level and observed image order. [Transport](../../crates/waypoint_inference/src/llama_cpp.rs#L359)
+   context, reasoning level and observed image order. [Transport](https://github.com/strmt7/smart-job-seeker/blob/4da332fd4cf157e33a009c06608a09c4418595ce/crates/waypoint_inference/src/llama_cpp.rs#L359)
 2. Start with pre-entry controls whose native capture binds the control,
    visible label and all required captions in one current state. Retain
    the full overview and the existing separated regions with their
    individual hashes. Preserve the native frame, control, scope and
    selected-option identity. Use the current flow wherever those
-   prerequisites or transport capacity are unavailable. [Capture and retention](../../apps/web_app/src/recorded_preview.rs#L1000)
+   prerequisites or transport capacity are unavailable. [Capture and retention](https://github.com/strmt7/smart-job-seeker/blob/8bd329fcec19ae510aa32edd6833a7ab99195f63/apps/web_app/src/recorded_preview.rs#L1000)
 3. Require separate structured observations for each image, including
    the overview's coverage signal and the detail's literal labels and
    control type. Images enter in the declared order. The expected labels,
@@ -43,7 +43,7 @@ for the next full-journey tests. [Native comparison](../g1/ORDERED_IMAGE_TRANSPO
    with the native record under the existing coverage, duplicate and
    conflict checks. A matching detail cannot authorize a control whose
    overview is ambiguous or contradictory. Revalidate the native target
-   before acting. [Current comparison](../../apps/web_app/src/visual_review.rs#L1440)
+   before acting. [Current comparison](https://github.com/strmt7/smart-job-seeker/blob/8bd329fcec19ae510aa32edd6833a7ab99195f63/apps/web_app/src/visual_review.rs#L1440)
 4. Keep opening, entry and readback as distinct actions with fresh
    evidence. Preserve existing post-entry and final-review verification
    in the first experiment. Subsequent work can qualify paired value

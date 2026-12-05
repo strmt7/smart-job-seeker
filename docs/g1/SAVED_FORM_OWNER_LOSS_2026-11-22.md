@@ -2,7 +2,7 @@
 
 22 November 2026 · [Saved-form architecture](../architecture/SAVED_REHEARSAL_CUTOVER_2026-11-21.md)
 
-Schema 53 keeps the cleanup reservation for a bound request across app exit. The contained worker receives its request after the workspace records its process creation identity. Reopening records an unfinished attempt as interrupted and checks its capture and model identities and scoped browser profile on a worker. Cleanup releases the reservation only for the matching request digest. Earlier schema versions retain their outcome and report read path. [Migration](../../crates/waypoint_store/src/lib.rs#L466) · [Windows recovery](../../apps/web_app/src/capture_recovery.rs)
+Schema 53 keeps the cleanup reservation for a bound request across app exit. The contained worker receives its request after the workspace records its process creation identity. Reopening records an unfinished attempt as interrupted and checks its capture and model identities and scoped browser profile on a worker. Cleanup releases the reservation only for the matching request digest. Earlier schema versions retain their outcome and report read path. [Migration](https://github.com/strmt7/smart-job-seeker/blob/6df1c4e24746ae28e3a1fdf1f5ed41f78223db1d/crates/waypoint_store/src/lib.rs#L466) · [Windows recovery](../../apps/web_app/src/capture_recovery.rs)
 
 ## Compiled headless qualification
 

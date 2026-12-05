@@ -2,7 +2,7 @@
 
 22 November 2026 · [Cutover plan](../architecture/SAVED_REHEARSAL_CUTOVER_2026-11-21.md)
 
-The encrypted workspace ledger now records source copies, previews and isolated rehearsals. The owner collects the worker result without a tab and commits a receipt for the finalized report. The worker receipt binds the exact request and result. Status, attempt details and new-format replay admission verify the committed report. A reopened workspace exposes completed records and marks a lost active run interrupted. Repeating a start with the same operation key recovers the original run. [Migration](../../crates/waypoint_store/src/lib.rs#L441) · [Owner collection](../../apps/web_app/src/job_capture.rs#L721) · [Attempt projection](../../apps/web_app/src/attempt_record.rs#L1114)
+The encrypted workspace ledger now records source copies, previews and isolated rehearsals. The owner collects the worker result without a tab and commits a receipt for the finalized report. The worker receipt binds the exact request and result. Status, attempt details and new-format replay admission verify the committed report. A reopened workspace exposes completed records and marks a lost active run interrupted. Repeating a start with the same operation key recovers the original run. [Migration](https://github.com/strmt7/smart-job-seeker/blob/2f3945d565a6f2963dedd24f0be1fc7e47182c42/crates/waypoint_store/src/lib.rs#L441) · [Owner collection](https://github.com/strmt7/smart-job-seeker/blob/2f3945d565a6f2963dedd24f0be1fc7e47182c42/apps/web_app/src/job_capture.rs#L721) · [Attempt projection](https://github.com/strmt7/smart-job-seeker/blob/2f3945d565a6f2963dedd24f0be1fc7e47182c42/apps/web_app/src/attempt_record.rs#L1114)
 
 ## Normal-entry-point comparison
 

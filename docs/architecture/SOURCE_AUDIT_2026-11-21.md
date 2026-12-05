@@ -2,6 +2,10 @@
 
 ## Source inventory and review scope
 
+Line-specific historical source references below use immutable reviewed
+Git commits. Current ownership and subsequent checkpoints use the
+current file paths and source-bound qualification records.
+
 The audit started from `bc9609025153ca41999b9c8eaad47e1e4b82c68d`. The private
 inventory binds tracked paths, content hashes, physical line counts and Cargo
 dependencies to that source. Its SHA-256 is
@@ -625,15 +629,15 @@ The seven-file search, fit and identity scope used digest prefix
 
 | Checked assumption | Finding and disposition |
 | --- | --- |
-| Saved-copy completion still depends on a browser tab polling. | The worker now reserves a durable source run before launch, publishes its result and is collected by the owner loop. The request digest and terminal state guard publication. Start from this implementation and qualify the remaining operation modes and crash gaps. [Worker admission](../../apps/web_app/src/job_capture.rs#L429) · [State transitions](../../crates/waypoint_store/src/source_runs.rs#L154) · [Background collection](../../apps/web_app/src/main.rs#L9294) |
-| The submission library spends a grant and records its effect intent atomically. | The library reads and spends the grant, appends journal entries and updates job state in separate writes. The spend caller ignores a false conditional update, and preflight obtains both packet digests from the grant. The supported web surface has no submit endpoint. Keep it disabled and replace the library boundary with one verified transaction before admitting an executor. [Spend](../../crates/waypoint_workspace/src/work.rs#L469) · [Conditional update](../../crates/waypoint_store/src/work.rs#L502) · [Attempt path](../../crates/waypoint_workspace/src/submit.rs#L125) · [Route assertion](../../apps/web_app/src/main.rs#L13118) |
-| A failed fill proves the employer received nothing. | The library labels a fill error as uncertain but also tells the applicant nothing was sent. A native interaction can trigger page scripts. Make any statement about external effects depend on an independently observed boundary or receipt. [Failure path](../../crates/waypoint_workspace/src/submit.rs#L201) |
-| Every native model task can use the older single-request timeout. | The first document content check stopped at the ten-minute request ceiling. At the measured decode rate, 8,192 generated tokens can take longer. Production PDF review and its qualification now use an absolute document deadline and task cancellation guard. The rerun produced the DOCX and verified PDF, then a late diagnostic hit the plan status TTL. The corrected check exercises stale evidence at use time. [Native review](../../apps/web_app/src/document_visual.rs#L280) · [Shared deadline](../../apps/web_app/src/llama_cpp_runtime.rs#L1021) · [Runtime and artifact results](../g1/LLAMA_CPP_DOCUMENT_DEADLINE_2026-11-26.md) |
-| Runtime latency is dominated by the request wrapper. | The prior same-build benchmark reproduced slow native decode without the application. The wrapper still stages a Python worker for model verification and scans partial chunked replies repeatedly. Measure cold preparation, prefill and decode separately. Change those wrappers only where measured or correctness-relevant. [Native measurements](../g1/QWEN_DECODE_THROUGHPUT_2026-11-26.md#same-build-public-reference-recheck) · [Session staging](../../apps/web_app/src/llama_cpp_runtime.rs#L1185) · [HTTP framing](../../crates/waypoint_inference/src/runtime_http.rs) |
-| An inference-layer default describes production resource admission. | The workspace uses the public-fetch budget. The counted scheduler and its 14 GiB GPU field are exercised by tests. The owned native admission, process limits and Windows observations determine actual model capacity. Keep the fetch limits when simplifying the unused inference policy. [Library budgets](../../crates/waypoint_inference/src/lib.rs#L191) · [Actual admission](../../apps/web_app/src/llama_cpp_runtime.rs#L1157) |
-| Encryption migration qualifies backup and storage portability. | The Windows migration holds an exclusive workspace lock, stages SQLCipher export, checks integrity, then publishes via a hard link. The original plaintext remains available and the exported DB uses the sealed key. Test actual backup/restore, staged-file recovery, key loss, and custom workspace paths on supported filesystems. [Migration](../../crates/waypoint_workspace/src/encrypted.rs#L92) · [Export](../../crates/waypoint_store/src/sqlcipher.rs#L102) |
-| A deterministic match score is already repeatable across model judgements. | The `criteria-v2` score, range and sensitivity are deterministic for one accepted rubric. Extraction and judgement can change the rubric, and overlapping evidence can generate a warning without affecting weights. Grade extraction, evidence judgement and arithmetic separately, including repeated scoring and paraphrases. [Fit calculation](../../apps/web_app/src/fit_task.rs#L4131) |
-| The first duplicate-neighbor page covers the complete population. | Employer-token neighbors and requisition indexes perform bounded retrieval. The returned truncation status matters to any decision that depends on complete retrieval. The store already has independent pair hold and revision checks. Preserve these and test candidate recall and canonical reservation on deliberately similar roles. [Neighbor retrieval](../../crates/waypoint_store/src/duplicates.rs#L903) · [Hold and review](../../crates/waypoint_store/src/duplicates.rs#L1213) |
+| Saved-copy completion still depends on a browser tab polling. | The worker now reserves a durable source run before launch, publishes its result and is collected by the owner loop. The request digest and terminal state guard publication. Start from this implementation and qualify the remaining operation modes and crash gaps. [Worker admission](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/apps/web_app/src/job_capture.rs#L429) · [State transitions](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/crates/waypoint_store/src/source_runs.rs#L154) · [Background collection](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/apps/web_app/src/main.rs#L9294) |
+| The submission library spends a grant and records its effect intent atomically. | The library reads and spends the grant, appends journal entries and updates job state in separate writes. The spend caller ignores a false conditional update, and preflight obtains both packet digests from the grant. The supported web surface has no submit endpoint. Keep it disabled and replace the library boundary with one verified transaction before admitting an executor. [Spend](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/crates/waypoint_workspace/src/work.rs#L469) · [Conditional update](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/crates/waypoint_store/src/work.rs#L502) · [Attempt path](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/crates/waypoint_workspace/src/submit.rs#L125) · [Route assertion](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/apps/web_app/src/main.rs#L13118) |
+| A failed fill proves the employer received nothing. | The library labels a fill error as uncertain but also tells the applicant nothing was sent. A native interaction can trigger page scripts. Make any statement about external effects depend on an independently observed boundary or receipt. [Failure path](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/crates/waypoint_workspace/src/submit.rs#L201) |
+| Every native model task can use the older single-request timeout. | The first document content check stopped at the ten-minute request ceiling. At the measured decode rate, 8,192 generated tokens can take longer. Production PDF review and its qualification now use an absolute document deadline and task cancellation guard. The rerun produced the DOCX and verified PDF, then a late diagnostic hit the plan status TTL. The corrected check exercises stale evidence at use time. [Native review](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/apps/web_app/src/document_visual.rs#L280) · [Shared deadline](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/apps/web_app/src/llama_cpp_runtime.rs#L1021) · [Runtime and artifact results](../g1/LLAMA_CPP_DOCUMENT_DEADLINE_2026-11-26.md) |
+| Runtime latency is dominated by the request wrapper. | The prior same-build benchmark reproduced slow native decode without the application. The wrapper still stages a Python worker for model verification and scans partial chunked replies repeatedly. Measure cold preparation, prefill and decode separately. Change those wrappers only where measured or correctness-relevant. [Native measurements](../g1/QWEN_DECODE_THROUGHPUT_2026-11-26.md#same-build-public-reference-recheck) · [Session staging](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/apps/web_app/src/llama_cpp_runtime.rs#L1185) · [HTTP framing](../../crates/waypoint_inference/src/runtime_http.rs) |
+| An inference-layer default describes production resource admission. | The workspace uses the public-fetch budget. The counted scheduler and its 14 GiB GPU field are exercised by tests. The owned native admission, process limits and Windows observations determine actual model capacity. Keep the fetch limits when simplifying the unused inference policy. [Library budgets](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/crates/waypoint_inference/src/lib.rs#L191) · [Actual admission](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/apps/web_app/src/llama_cpp_runtime.rs#L1157) |
+| Encryption migration qualifies backup and storage portability. | The Windows migration holds an exclusive workspace lock, stages SQLCipher export, checks integrity, then publishes via a hard link. The original plaintext remains available and the exported DB uses the sealed key. Test actual backup/restore, staged-file recovery, key loss, and custom workspace paths on supported filesystems. [Migration](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/crates/waypoint_workspace/src/encrypted.rs#L92) · [Export](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/crates/waypoint_store/src/sqlcipher.rs#L102) |
+| A deterministic match score is already repeatable across model judgements. | The `criteria-v2` score, range and sensitivity are deterministic for one accepted rubric. Extraction and judgement can change the rubric, and overlapping evidence can generate a warning without affecting weights. Grade extraction, evidence judgement and arithmetic separately, including repeated scoring and paraphrases. [Fit calculation](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/apps/web_app/src/fit_task.rs#L4131) |
+| The first duplicate-neighbor page covers the complete population. | Employer-token neighbors and requisition indexes perform bounded retrieval. The returned truncation status matters to any decision that depends on complete retrieval. The store already has independent pair hold and revision checks. Preserve these and test candidate recall and canonical reservation on deliberately similar roles. [Neighbor retrieval](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/crates/waypoint_store/src/duplicates.rs#L903) · [Hold and review](https://github.com/strmt7/smart-job-seeker/blob/4606c1ebfe4f7f4bce54182488ed91ce96e89880/crates/waypoint_store/src/duplicates.rs#L1213) |
 
 The [current implementation order](IMPLEMENTATION_2026-11-21.md#impact-ranked-execution)
 keeps the full line audit as an active deliverable and ties the first changes
@@ -660,26 +664,26 @@ The remaining source stays in the full-repository queue.
   and option names. The independent-entry observation keeps page barriers
   when changing selector scope. A live driver must still verify its native
   document, current control and authority immediately before action.
-  [Schema](../../crates/waypoint_applications/src/form_mapping.rs#L71) ·
-  [Driver contract](../../crates/waypoint_applications/src/driver.rs#L79)
+  [Schema](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_applications/src/form_mapping.rs#L71) ·
+  [Driver contract](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_applications/src/driver.rs#L79)
 - The library's receipt checks recognize an identifier or an apparent
   acknowledgement. Destination, original application and delivery attempt
   identity remain requirements for the future production adapter.
-  [Receipt parser](../../crates/waypoint_applications/src/receipt.rs#L28)
+  [Receipt parser](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_applications/src/receipt.rs#L28)
 - The email store already reserves a reviewed message and consumes its
   approval in one immediate transaction. It checks both forms of history
   across resolved duplicate aliases, including indirect aliases. This is the
   existing basis for consistent browser and mail exclusion. Prefill is its
   own one-use record. It leaves submission state alone and does not establish
   the absence of a server-side effect.
-  [Email reservation](../../crates/waypoint_store/src/email_handoff.rs#L237) ·
-  [Prefill record](../../crates/waypoint_store/src/prefill_grants.rs#L17)
+  [Email reservation](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_store/src/email_handoff.rs#L237) ·
+  [Prefill record](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_store/src/prefill_grants.rs#L17)
 - Fact correction already uses the immediate SQLite write transaction and
   leaves submitting and uncertain packets immutable. Reuse that transaction
   for grant consumption, the intent and job state. Treat a failed first
   candidate-bearing browser action as an uncertain outcome.
-  [Fact correction](../../crates/waypoint_workspace/src/work.rs#L158) ·
-  [Transaction helper](../../crates/waypoint_store/src/work.rs#L229)
+  [Fact correction](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_workspace/src/work.rs#L158) ·
+  [Transaction helper](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_store/src/work.rs#L229)
 
 The retained review ledger records full or traced line ranges and current
 file digests for the initial 12 files. It is available at
@@ -700,26 +704,26 @@ is `0342852f8f22b81e67c36c5406dadb92b7ccea32a02425504f5d7230e106ed22`.
   match searches a requisition ID across employers. Bind account, purpose,
   effective expiry and employer or source namespace before proposing an inbox
   update for a specific attempt.
-  [Inbox](../../crates/waypoint_lifecycle/src/inbox.rs#L9) ·
-  [Timeline](../../crates/waypoint_lifecycle/src/timeline.rs#L30)
+  [Inbox](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_lifecycle/src/inbox.rs#L9) ·
+  [Timeline](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_lifecycle/src/timeline.rs#L30)
 - Calendar checks an equal start string and ignores interval lengths. It
   checks the timezone's shape and receives authorization as a Boolean. A
   future calendar route needs parsed instants and interval overlap, verified
   attendees and one-use authority for the exact event.
-  [Calendar](../../crates/waypoint_lifecycle/src/calendar.rs#L33)
+  [Calendar](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_lifecycle/src/calendar.rs#L33)
 - Offer comparison ranks raw minor units even after flagging a nonannual or
   net base. It also ranks across currencies and substitutes zero for an
   unknown floor. Preserve comparability explicitly, and leave incomparable
   or missing bases unranked unless a reviewed normalization provides evidence.
-  [Offers](../../crates/waypoint_lifecycle/src/offers.rs#L30)
+  [Offers](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_lifecycle/src/offers.rs#L30)
 - Review sharing returns selected IDs and redaction labels. Enforce expiry
   and verify the actual redacted bytes before connecting this proposal to any
   export. Build projected analytics from attempt history, with a defined
   cohort for each rate. The learning helper's source field is still a
   placeholder. Interview and contact helpers produce text proposals.
-  [Sharing](../../crates/waypoint_lifecycle/src/sharing.rs#L25) ·
-  [Analytics](../../crates/waypoint_lifecycle/src/analytics.rs#L6) ·
-  [Learning](../../crates/waypoint_lifecycle/src/learning.rs#L15)
+  [Sharing](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_lifecycle/src/sharing.rs#L25) ·
+  [Analytics](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_lifecycle/src/analytics.rs#L6) ·
+  [Learning](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_lifecycle/src/learning.rs#L15)
 
 ### Original scoring and storage line review
 
@@ -733,14 +737,14 @@ The crate has no path from the shipped app's normal dependencies.
   tests establish relative ordering for fixtures. The active discovery and
   fit paths must continue to use the workspace constraint states and reviewed
   evidence rubric. Keep this library's tests out of product fit coverage.
-  [Original score](../../crates/smart_job_core/src/scoring.rs#L15) ·
+  [Original score](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/smart_job_core/src/scoring.rs#L15) ·
   [Workspace search](CURRENT_ARCHITECTURE_2026-11-21.md#finding-and-ranking-jobs)
 - Its independent SQLite open path supplies no encryption key. Replacement
   deletes all job rows and inserts the new set in one transaction; its
   reader turns out-of-range salary values into missing values. If an original
   database needs import support, identify it read-only, report invalid
   fields and preserve it through verification of the encrypted destination.
-  [Original SQLite store](../../crates/smart_job_core/src/sqlite_repository.rs#L9)
+  [Original SQLite store](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/smart_job_core/src/sqlite_repository.rs#L9)
 
 ### Search constraints and ranking line review
 
@@ -753,22 +757,22 @@ the structured-location tests. The range ledger SHA-256 is
   interval and category. The current contract uses a minimum salary. A range
   spanning the minimum without a sufficient floor stays unknown. Remote
   status alone supplies no evidence of geographic eligibility.
-  [Constraints](../../crates/waypoint_search/src/lib.rs#L68)
+  [Constraints](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_search/src/lib.rs#L68)
 - Workspace ranking supplies no unverified language, salary or sponsorship
   facts. It retains unknown outcomes on ranked rows and keeps known failures
   in the excluded list. The lexical score measures profile skill mentions in
   the title and description. Coverage of stated requirements and eligibility
   come from separate evidence. A later fit comparison must hold all three
   measures to their own ground truth.
-  [Workspace ranking](../../crates/waypoint_workspace/src/lib.rs#L1477)
+  [Workspace ranking](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_workspace/src/lib.rs#L1477)
 - The fallback identity takes a namespace and a requisition or canonical URL.
   Compare namespaces, URL aliases and changed listing observations in the
   duplicate panel. A source status of `Empty` represents a successful check.
   The aggregate predicate also returns true on a zero-source vector, and its
   current callers are tests. Keep attempted source counts in any future
   readiness use of that predicate.
-  [Identity](../../crates/waypoint_search/src/lib.rs#L262) ·
-  [Coverage](../../crates/waypoint_search/src/coverage.rs#L48)
+  [Identity](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_search/src/lib.rs#L262) ·
+  [Coverage](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_search/src/coverage.rs#L48)
 
 ### Submission reservation follow-up
 
@@ -789,8 +793,8 @@ The final source-bound receipt SHA-256 is
 The prototype journal still keys on the job identity. Canonical reservation
 for newly discovered aliases, binding to exact accepted PDF bytes and
 destination, and startup reconciliation after interruption remain open.
-[Reservation](../../crates/waypoint_workspace/src/submit.rs#L203) ·
-[Cross-channel check](../../crates/waypoint_store/src/email_handoff.rs#L15)
+[Reservation](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_workspace/src/submit.rs#L203) ·
+[Cross-channel check](https://github.com/strmt7/smart-job-seeker/blob/e4bf7ff7a30be2a020f2f8bed84310b693a476f6/crates/waypoint_store/src/email_handoff.rs#L15)
 
 ## Findings tied to current source
 
@@ -819,7 +823,7 @@ inventory remains a coverage map for the unfinished component review.
 Evidence for the permission, transport and owner findings comes from the
 registry, API authorization parser and main loop. The source audit records
 design debt and observed properties. It does not dismiss or change any
-detector finding. [Policy source](../../crates/waypoint_policy/src/lib.rs) · [Protocol parser](../../apps/web_app/src/http_server.rs) · [Owner loop](../../apps/web_app/src/main.rs#L9841) · [Gmail transport](../../apps/web_app/src/gmail_net.rs) · [Native loopback inference](../../crates/waypoint_inference/src/llama_cpp.rs)
+detector finding. [Policy source](../../crates/waypoint_policy/src/lib.rs) · [Protocol parser](../../apps/web_app/src/http_server.rs) · [Owner loop](https://github.com/strmt7/smart-job-seeker/blob/df25a566b8d4512cf206c80e04e50da4ce8fae37/apps/web_app/src/main.rs#L9841) · [Gmail transport](../../apps/web_app/src/gmail_net.rs) · [Native loopback inference](../../crates/waypoint_inference/src/llama_cpp.rs)
 
 ## Review ledger
 
@@ -853,7 +857,7 @@ The current caller of `job_capture::poll` is the status route. `poll` collects
 the result and calls `finalize`. This makes unattended terminal collection and
 lost-client recovery specific cutover tests. An acknowledgement of the stop
 signal remains distinct from a worker exit and durable terminal commit.
-[Start and status routes](../../apps/web_app/src/main.rs#L3444) · [Worker launch and collection](../../apps/web_app/src/job_capture.rs)
+[Start and status routes](https://github.com/strmt7/smart-job-seeker/blob/c51531e8debf5affb5a21d95b446bab0c1b3f203/apps/web_app/src/main.rs#L3444) · [Worker launch and collection](../../apps/web_app/src/job_capture.rs)
 
 The follow-up review traced the original attempt snapshot, create-only summary publication, history and details readers, replay admission, workspace lock and migration boundary. These paths share the requirements in the [saved-form cutover](SAVED_REHEARSAL_CUTOVER_2026-11-21.md). That plan is pending implementation and qualification.
 
@@ -3729,3 +3733,16 @@ Prioritize subsequent contract reviews by boundary and observable risk:
 Use the language-specific [function contract conventions](../agent-tools.md#function-contracts-and-documentation-ownership).
 The structural map and these counts supplement, rather than replace, the
 file-level semantic review and tested workflow evidence.
+
+### Stable historical source links
+
+5 December 2026. Sixty line-specific source links in eight dated documents
+were reviewed against their introducing Git commits and converted to
+immutable source permalinks. The original source for the historical owner
+loop was verified at the earlier revision that still contained that
+function. One prior line exceeded the current file length; other line
+references had moved as ownership changed. All 60 target commits are
+ancestors of the pushed main branch and the referenced lines exist at
+those revisions. The private source/link inventory SHA-256 is
+`43c5e15308cec56ad69247163d7f2e73f5599ea74f345067c41d5668a7eaef4f`. Current file-path links remain
+unchanged. This is a source-reference check, not additional runtime coverage.
