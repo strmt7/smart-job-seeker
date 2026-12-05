@@ -7308,3 +7308,79 @@ establish model correctness or certification.
 | Document-review browser regression | `c5d5123426930ac9422b651fd3bf3abfc201ccb14515fc22ba020f8aed97a6d9` |
 | W3C PDF reading-order capture | `7bec7ec768c982effbe3f2b59205059d17d879ac1896d27df19aa74a79ece73a` |
 | NIST GenAI publication record capture | `ede9379da386996f46c85e96f9a6e165d6579632f0ac8757e5313233c874ac97` |
+
+## Binding visual document review to the original archived attempt
+
+5 December 2026 · R06, R12 · [Source](https://github.com/strmt7/smart-job-seeker/commit/5b47a2ff4af1ab108ad72c4ad41bf42fd1c3f27b)
+
+Visual inspection reserves an exact saved document and job before
+local-model admission. The browser task nonce's 32-character suffix
+remains the archive identity used by existing saved-report readers.
+The server matches the original task, document and job before
+collecting a result or requesting cancellation, and returns the source
+PDF and context SHA-256 digests. Exact replay precedes reading the PDF,
+constructing model context, or creating an application record. If an
+archive already exists after process restart, the same request does
+not create another. The manual-review flag, original PDF, page images,
+model observations, partial/failure report and saved receipt remain
+distinct from approval or submission.
+
+The browser keeps a small task/document/job receipt before starting
+work and learns the immutable source and context digests from matching
+replies. It checks the attempt, scope, document hash and page accounting
+before displaying or retiring a report. Stop uses the selected original
+document and job. Storage failure retains a runtime receipt; changing
+the document view preserves the older request. The foreground returns
+control after 240 reads or four monotonic minutes. Resume is explicit.
+If the original task is no longer available, inspect the job’s
+application records; the app does not automatically start again.
+
+Fifteen direct HTTP checks passed per executable. Thirty-eight paired
+compiled trials at 1,280 and 412 pixels recovered all six uncertain
+start acknowledgements (none before) and prevented twelve unrelated
+observations shown by the earlier build. Twelve wrong-source, wrong-job,
+wrong-context, wrong-attempt, mismatched-report and malformed-result
+trials retained their exact receipt. Both long-running trials returned
+control at 240 reads and settled after six more. Two detached trials
+kept their receipt (none before); four saved stable/legacy receipts
+recovered without starting again. Four cancellation trials were scoped,
+including two rejected mismatched responses; two wrong-job selections
+started no work. Two missing task trials directed review to saved
+application records without automatic re-admission. No native model ran.
+
+The prepared native test exercises legacy and stable progress, partial
+completion, exact replay and stop, wrong document/job before mutation,
+wrong inner PDF hash, and a prior archive whose report remains readable
+through the unchanged 32-character saved-report contract after a
+simulated process restart. All 1,614 Linux workspace tests (332 ignored),
+414 JavaScript tests, twelve CRLF checks, 358 compiled layout cases,
+and 36 earlier PDF transcription browser trials passed.
+
+The earlier document-review checkpoint passed hosted Windows
+coverage (1,739 tests, 468 ignored) and all five CI jobs, including
+zero-warning Windows Clippy. [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47523717043)
+· [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47523717130).
+The previous template-advice CI also completed all five jobs.
+
+The [Rust Book: Separating Modules into Different Files](https://doc.rust-lang.org/book/ch07-05-separating-modules-into-different-files.html)
+(read 5 December 2026) describes moving large module definitions into
+separate files to improve navigation, including binary crates. The next
+CPU slice extracts the 13 document-model HTTP routes into an owner
+using the same dispatch pattern as document reads and reviewed edits.
+This is a behavior-neutral refactor with frozen receipt comparisons.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `2e6aca484baa6a0d7fbf97ab5ff29ac49333bf5fc7f90a44fc40099c227d6382` |
+| Earlier HTTP checks | `dd2d594daea411043f4f361fbbd6340c4ba92455cf1c489cabceab5e6ff70ec9` |
+| Exact HTTP checks | `7dfd03d628762262d143dacca5aa52f8b5155bed0e88c57cb255d33c3170a869` |
+| Earlier browser trials | `ca3b3bbc9f5dfd1a5bbbcbfbd9df61b29e5a03c72fd773457fc4e8b15f60721b` |
+| Exact browser trials | `8cc1c443bc1fe88f2504dae738227454b39c8cc3ab9eb3137bc8df7122e6ec72` |
+| JavaScript suite | `8e07408e8d290748a026fc737398710bab2996558c9a88cf9641fa7678af2592` |
+| CRLF checks | `bffdd50c848690a254d6de0d03ce0eefa0513f5a8652fb738d14daf02fe33fea` |
+| Linux workspace suite | `838f04d19462b13c3197738d2ac980de383faf532987ef538e0ad5d5ce599c73` |
+| Linux Clippy analysis | `ca7e5ce0e5ce96e556fdd3ca4630ebbf0c7dbb55f324283187a2badbf6838094` |
+| Compiled layout and zoom | `aa4b13caa14129800d4cffa5b9dfe92d5ea612821d5bb60d33ce163eb3f8ddaf` |
+| PDF transcription browser regression | `29cdb4d64648a1e2b9890098aea55be439e0dc9cbbace5fd3301e5b6d7d4751d` |
+| NIST GenAI publication record capture | `ede9379da386996f46c85e96f9a6e165d6579632f0ac8757e5313233c874ac97` |
+| Rust Book module organization capture | `2dcb00d294771f4fb5fffc0ce7eb92eea2620da1c9e2c4d220eaf21910c39500` |

@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `4e9e85aa` covers 959 first-party files, 304,620
-physical lines and 14,735 function and callback ranges. The parser
+The structural map at `5b47a2ff` covers 959 first-party files, 305,181
+physical lines and 14,786 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 208 explicit browser route and method pairs and
 257 explicit calls. Two radio starts now use the existing visual review
@@ -203,9 +203,9 @@ requests reach 36 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `3e38959457f900d3e5e52391684bb976d6eb1ef568a7fe1d31ba6b13c5e3d357` |
-| HTTP method ledger | `1fc4f972df838559774545101003989624dc228d47e7f0f63f1fbdf886923e8e` |
-| Contextual request trace | `3568770a5dcfde34431b0cb1c898ea17591c47dbd4b56b4e1d16180691f2d7a8` |
+| Structural map | `2fb601364f993343e1c37ba6c2ff7117ba7d833cb35841d6cb19a8ca4d971847` |
+| HTTP method ledger | `198e677e18db1308bbcafcda4e839893dc0789dfba2395e61ad714d97c0a2b6e` |
+| Contextual request trace | `68a05462897bcc9c45dfeb20a5efee1694205e9ee55d677f091341418dba1315` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -389,6 +389,12 @@ The PDF transcription owner matches the admitted document, page and
 region before consuming results. The browser retains exact recovery,
 checks inner source evidence and keeps text transfer explicit.
 [PDF transcription qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-pdf-transcription-to-the-original-page-and-region)
+
+The visual document-review owner preserves exact document, job,
+source/context digests and compatible archive identity in a stable
+receipt. Active and retained status/cancel share one state owner.
+The browser binds stop and recovery to the original job.
+[Visual document-review qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-visual-document-review-to-the-original-archived-attempt)
 
 ### Native form geometry, readback and frame contracts
 

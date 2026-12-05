@@ -216,6 +216,13 @@ area locally** again. Review the image and unverified text before
 transferring any selected text to the qualification editor.
 [PDF transcription recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-pdf-transcription-to-the-original-page-and-region)
 
+If visual PDF review is interrupted, reopen the original document and
+job, then choose **Resume visual review**. A finished or partial report
+remains advisory; inspect the archived PDF and page observations.
+If the original task is no longer available, check that job’s saved
+application records before starting another review.
+[Visual PDF review recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-visual-document-review-to-the-original-archived-attempt)
+
 When a reviewed template edit saves its files but the job record still
 needs to be saved, open **Documents** and choose **Retry saving template
 job record**. The app uses the edited files already in the library. You
