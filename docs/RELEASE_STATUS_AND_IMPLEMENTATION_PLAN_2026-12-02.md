@@ -40,7 +40,7 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `76bee766` covers 295,546 physical lines across
+The December source map for `b8ad861a` covers 295,554 physical lines across
 939 first-party source, test and configuration files. It maps 13,848
 function and callback spans. The route inventory includes 245 server
 addresses and 265 explicit browser calls. Eight inspection and navigation
@@ -53,6 +53,12 @@ installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+
+At `b8ad861a`, the discovery fixture uses a progress watchdog with the
+existing 30-second delivery bound. Ten repeated cancellation fixtures
+passed on Linux. The delayed-progress and stalled-worker harnesses checked
+both outcomes.
+[Discovery progress qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#watching-discovery-fixture-progress-under-load)
 
 At `76bee766`, visual checking returns control after 126 running
 polling intervals while retaining the same task. Two compiled browser
@@ -2043,11 +2049,11 @@ child's exit before completing shutdown.
    On the installed Windows package verify that a running task can be
    followed again without another admission.
    [Long-running visual recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#returning-control-during-a-long-visual-review)
-   Stabilize the discovery stopping fixture before the next hosted run.
-   The Windows test exceeded its three-second completion deadline while
-   waiting for the in-flight report. Keep the exact cancellation and
-   persisted-report assertions, and use a bounded progress watchdog.
-   [Hosted test failure](https://github.com/strmt7/smart-job-seeker/actions/runs/47461662798/job/145488457502)
+   The discovery stopping fixture now follows report progress and preserves
+   cancellation, receipt ordering and the unattempted later board.
+   Repeat the complete Windows suite at this checkpoint to check the
+   earlier timing failure under hosted load.
+   [Discovery progress qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#watching-discovery-fixture-progress-under-load)
    Compare visual admissions after that check. Trace the generic control, choice and radio
    start routes through eligibility, capture, pending review and worker
    startup. Preserve each scope and error response. Compare expired reviews,

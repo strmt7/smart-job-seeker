@@ -5619,3 +5619,40 @@ fixture exceeded its three-second completion deadline. The later
 complete run passed. The earlier failure remains a reproducible
 test condition to investigate.
 [Earlier failed job](https://github.com/strmt7/smart-job-seeker/actions/runs/47461662798/job/145488457502)
+
+## Watching discovery fixture progress under load
+
+5 December 2026 · R13
+
+The hosted Windows build for `0214b540` failed in the discovery
+cancellation fixture at its three-second completion assertion.
+The subsequent hosted run passed. The old fixture also passed ten
+consecutive Linux repetitions.
+[Failed hosted job](https://github.com/strmt7/smart-job-seeker/actions/runs/47461662798/job/145488457502)
+
+A separate harness extracted both versions of the test helper.
+When the first poll returned a committed report after 3,250 milliseconds,
+the baseline rejected the result and the candidate finished on the
+second poll. A 31-second poll that reported no progress triggered the
+candidate watchdog. The updated fixture resets the watchdog after a
+new report and uses the existing 30-second production delivery
+limit. It now requires a timeout while the queued response is blocked
+and disconnection after the task completes. Both saved reports and
+the absence of a later fetch remain required.
+[Source checkpoint](https://github.com/strmt7/smart-job-seeker/commit/b8ad861aceaeca2554e99445b23275e1182e8545) · [Rust receive timeout](https://doc.rust-lang.org/std/sync/mpsc/struct.Receiver.html#method.recv_timeout) · [Rust Instant](https://doc.rust-lang.org/std/time/struct.Instant.html)
+
+Linux passed 8 focused discovery fixtures, ten repetitions of
+the cancellation fixture and 1,599 Rust workspace tests. The full suite
+had 332 ignored. Production report delivery retains its original
+30-second bound. Hosted verification of this exact change is due.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Earlier Linux repeats | `6ce70e9ff70c314c759d49210330e473b003b312345aec10f2bef9cb44c2fe22` |
+| Focused Rust fixtures | `e94cf114fee09b013121dd8864b7070f5e1767bf177a9d111aa1d0952ac8c1e3` |
+| Updated cancellation repeats | `9530a73c501794e78ee233b47ab6058a55c98e18dba8a33fb3d1c82a86d17d36` |
+| Delayed progress harness | `6392b9da89a711a91b70a18d605cf30042726dfab3e4e8815bec081a6cf8bbbc` |
+| Stalled task harness | `57acbb5503cdccac29ff0eb99a7b51889342307b9ef9cc82029fa8dd46c41de1` |
+| Rust workspace suite | `1ff3de9e4b54234087ba1fbb5c20027f0add1d6d879b3daaa15932a6fadf8290` |
+| Rust receiver reference | `b1322e5bff350ea24590bd1dc17459e0ea79e119c3f1abc3b0cb93d6ad494835` |
+| Rust monotonic clock reference | `cab2d8de2a77af9e68da1072c9c20a4484e1a0e771736bcc787aa9cfb44a70f2` |

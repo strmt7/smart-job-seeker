@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-05",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "76bee76662e2cf8b60d15ee7cce761571c35b229",
+    "code_checkpoint": "b8ad861aceaeca2554e99445b23275e1182e8545",
     "contract_documentation_checkpoint": "56852c78f022f3766de26ca1d15dca918169ff84",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
@@ -21,6 +21,44 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "discovery_worker_progress_watchdog": {
+      "source": "b8ad861aceaeca2554e99445b23275e1182e8545",
+      "baseline": "a0c783e0",
+      "hosted_failure_run_id": 47461662798,
+      "hosted_failure_job_id": 145488457502,
+      "previous_local_repeats": 10,
+      "candidate_local_repeats": 10,
+      "focused_tests": 8,
+      "rust_workspace_tests": 1599,
+      "rust_workspace_ignored": 332,
+      "delayed_progress_ms": 3250,
+      "stall_ms": 31000,
+      "delivery_timeout_seconds": 30,
+      "production_delivery_timeout_changed": false,
+      "source_structure": {
+        "first_party_files": 939,
+        "lines": 295554,
+        "functions": 13848,
+        "server_addresses": 245,
+        "explicit_client_pairs": 209,
+        "explicit_client_calls": 265,
+        "indirect_sites": 41,
+        "expanded_indirect_requests": 46,
+        "computed_routes": 3,
+        "distinct_traced_route_method_pairs": 41,
+        "inventory_sha256": "78fb6556364b1daf23f8978f394e32f62a65d7fc2a3626cfe46d9989c12ebee7",
+        "http_methods_sha256": "3d1b6baa7b52e4365f0c126a7e5fa633ecf7f13e7f5c37794aeda8f320dd80c6",
+        "indirect_review_sha256": "309167f6fda1f74b18789aa951b55e6cea9ed030890b84165b449a2856d1be19"
+      },
+      "previous_local_repeats_sha256": "6ce70e9ff70c314c759d49210330e473b003b312345aec10f2bef9cb44c2fe22",
+      "focused_sha256": "e94cf114fee09b013121dd8864b7070f5e1767bf177a9d111aa1d0952ac8c1e3",
+      "repeated_sha256": "9530a73c501794e78ee233b47ab6058a55c98e18dba8a33fb3d1c82a86d17d36",
+      "delayed_progress_sha256": "6392b9da89a711a91b70a18d605cf30042726dfab3e4e8815bec081a6cf8bbbc",
+      "stall_control_sha256": "57acbb5503cdccac29ff0eb99a7b51889342307b9ef9cc82029fa8dd46c41de1",
+      "rust_workspace_sha256": "1ff3de9e4b54234087ba1fbb5c20027f0add1d6d879b3daaa15932a6fadf8290",
+      "receiver_reference_sha256": "b1322e5bff350ea24590bd1dc17459e0ea79e119c3f1abc3b0cb93d6ad494835",
+      "clock_reference_sha256": "cab2d8de2a77af9e68da1072c9c20a4484e1a0e771736bcc787aa9cfb44a70f2"
+    },
     "form_visual_foreground_recovery": {
       "source": "76bee76662e2cf8b60d15ee7cce761571c35b229",
       "poll_limit": 126,
