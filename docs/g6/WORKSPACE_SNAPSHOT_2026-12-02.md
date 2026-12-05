@@ -9119,3 +9119,62 @@ passed hosted Windows coverage (1,760 tests, 469 ignored) and all five
 CI jobs, including zero-warning Clippy and the build/layout job.
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47557716104) ·
 [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47557716124).
+
+## Remaining direct HTTP route owners
+
+5 December 2026 · R06, R09, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/76068e4e91a8c6c1356f320df2c0ca5c6ef1e262)
+
+The remaining 28 direct operations in the central request match now have
+four owners: Gmail connection/mailbox/test status (12), page-copy and
+saved source question/detail operations (9), reviewed unsent email and
+handoff reconciliation (5), and read-only custom-choice/radio inventory
+(2). The entire original gateway and preceding Windows worker dispatch,
+as well as the rest of the root module, are byte-identical apart from
+module declarations. The original 248-line tail becomes 13 lines; the
+central dispatcher spans 222 lines and 51 branches,
+down from 457 lines and 83 branches at the previous checkpoint.
+The original request method/admission, existing operation owners and
+response formats remain in place. Source-copy admission consumes the
+decoded JSON once, without cloning. The initial type check caught an
+owned-versus-borrowed JSON mismatch; moving the source owner to the
+last dispatch position corrected it without cloning or changing the parser.
+The current [Rust Book ownership chapter](https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html#variables-and-data-interacting-with-move)
+distinguishes moving an allocated value from cloning its data. This
+supports the existing consuming deserialization contract, not a
+measured route latency claim. The first research invocation and marker
+check failed; the corrected capture passed and all records remain private.
+
+All 83 actual loopback method, refusal and disconnected-state cases
+matched the original executable exactly, with 28 distinct addresses.
+A new local native test passes before and after on the same two
+fictional pages: a paged custom choice list (45 observed options,
+incomplete) and a required custom radio inventory. Each API projection
+matches the native inventory and exact snapshot digest, rejects a stale
+session, and records no typing, clicks or submission. Existing positive
+saved-question and unsent historical email draft regressions also pass.
+No live provider, credential, external employer or inference test was
+run, and no email was sent. The Windows-specific worker paths are not
+qualified by the Linux comparison.
+
+All 1,636 workspace tests (334 ignored), 427 JavaScript tests and
+358 compiled layout/zoom checks passed. App Clippy completed with the
+existing platform-dependent warnings and no Clippy diagnostic.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `6fbce7048fa762e202b729122acc42ca23196ebfdc11588ca1079d2fb770e3be` |
+| Prior optimized baseline | `2eac9b16209fbce507d3b582b08c42889bc44d3392c4453e490da2bb4d2d987f` |
+| Direct owner/unchanged gateway source review | `bc2017cf53b00682f87057e477d19f7937b9ff74b3f254df2180fc9329f071b2` |
+| Actual loopback baseline | `ddd6fde71688434aa8907bc75fcf5b4f3be489c2af1d47633a35fd3298efdc58` |
+| Actual loopback candidate | `f0339962ddfc4af9e757c3f15ddc03556a340d52a200faf6c2ed915565f914dd` |
+| Exact loopback case driver | `17fa3ee2437588321e87609ddd23e965937240cd3a16698b622f585810e917aa` |
+| Actual native local baseline | `f5bd42dc024962260b3270ed34e242f6decc20b56e80956a7d67910dec7890e0` |
+| Actual native local candidate | `eac390ce4163af7673ee031191810ce5dca1bcd504f0839851ae6a2651e092e8` |
+| Linux workspace suite | `fc46ff1aa18312a4fde7c7400ee0ba8b2781aba196f6db80f3a2e3564d78c952` |
+| Initial ownership mismatch, corrected | `74d3ba60e48b43e5e22d3e2c61672b9153df093662eb72d0bf3f571271039433` |
+| App Clippy, including tests | `78591f6fafb66644b5df4d264263b9b1d39799efdcf2555960043097931a8c61` |
+| JavaScript suite | `d5c0a963d097df85f0615865a1313b933f0d6824dc0888aa0ba96dee5a0aeb04` |
+| Compiled layout and zoom | `187befc3840ad2f8dec6ca1e3ab914caffeb95a9e79a2487f6c2a454edf721f7` |
+| Rust Book ownership/move reference | `791ca420f800b3ba8d93af28c9f337fc79aa14f0c35cac60244c1d1ecab009e6` |
+| Initial marker-mismatch capture | `40449c91e3d45b13769ad7641d507b74855b51ec3902b80b311e4e82f63c28df` |
+| Initial research CLI invocation failure | `f9936f458dd79efb27be5a34a32818d2cd0b6cd1d98c1433186ae30645b07e95` |

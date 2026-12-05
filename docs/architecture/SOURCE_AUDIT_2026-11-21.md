@@ -193,8 +193,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `4e5513cc` covers 979 first-party files, 310,075
-physical lines and 15,118 function and callback ranges. The parser
+The structural map at `76068e4e` covers 984 first-party files, 310,356
+physical lines and 15,139 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `f5ea2956dfc7dbf33a2df783bc588b778527c2dee438a86a4593d5a2cd8047aa` |
-| HTTP method ledger | `2d8c3b244feb05f4c511968d13cd9adb1b41cd2c4721c9166106c88a41c89faf` |
-| Contextual request trace | `8331b1fa78242a84f44c0d2ff929e453f3f914db1733cd09142bc3b9d74cd589` |
+| Structural map | `0546585e6d75cdbe61483d9cbd67f32a0c02ff3d0690832ad139d3666c24496f` |
+| HTTP method ledger | `7fe27fc204ad3dc74d4653537a3e28d2c13ac1b4e64b4b0a8721ab344670d67e` |
+| Contextual request trace | `66663f0ef7d11839a075b6e726dde4ecc4c824cdd7985f1f83ae799bbc689142` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -511,6 +511,12 @@ sparse inputs. [Qualification and microbenchmark](../g6/WORKSPACE_SNAPSHOT_2026-
 The native static tree scan now returns a typed inventory before live
 form checks; the 17-form complete schema/walls oracle and 18 read-only
 native fixtures matched. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#typed-static-form-tree-inventory)
+
+The remaining 28 direct matching routes have four focused owners. The
+central dispatcher now spans 222 lines; all 245 server addresses
+and 204 explicit browser method pairs remain present. 83 actual loopback
+cases and two native local inventory pages matched.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#remaining-direct-http-route-owners)
 
 ### Native form geometry, readback and frame contracts
 
