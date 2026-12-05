@@ -190,18 +190,22 @@ const focusedOwner = {active: true, task_id: focusedReceipt.task, session_id: se
   rank_task_id: focusedBinding.rank, control_index: 0, choice: false};
 const focusedComplete = {status: 'complete', session_id: session, rank_task_id: focusedBinding.rank,
   control_index: 0, choice: false, comparison: 'label_observed', buttons: ['Next'], screenshot: 'fixture-png'};
-const focusedStart = ['control-vision-start', {task_id: focusedBinding.rank, index: 0}];
+const focusedStartReceipt = {task: `form-control-vision-${requestId}`, ...focusedBinding};
+const focusedStart = ['control-vision-start', {task_id: focusedBinding.rank, index: 0, request_id: requestId}];
+const focusedStartedStatus = ['control-vision-status', {task_id: focusedStartReceipt.task,
+  session_id: session, rank_task_id: focusedBinding.rank, control_index: focusedBinding.index}];
 const focusedStatus = ['control-vision-status', {task_id: focusedReceipt.task,
   session_id: session, rank_task_id: focusedBinding.rank, control_index: focusedBinding.index}];
 
 test('a focused check recovers uncertain admission with the same rank and control', async () => {
-  for (const ack of [null, Error('Interrupted transport')]) {
-    const f = fixture([idle, ack, focusedOwner, saved => {
-      assert.deepEqual(JSON.parse(saved.get(focusedKey)), focusedReceipt);
-      return focusedComplete;
-    }]);
+  for (const ack of [null, {task_id:'foreign-task'}, Error('Interrupted transport'), {task_id:focusedStartReceipt.task}]) {
+    const f = fixture([idle, saved => {
+      assert.deepEqual(JSON.parse(saved.get(focusedKey)), focusedStartReceipt);
+      if (ack instanceof Error) throw ack;
+      return ack;
+    }, focusedComplete]);
     assert.equal(await f.focus(), focusedComplete);
-    assert.deepEqual(f.calls, [visionCall, focusedStart, visionCall, focusedStatus]);
+    assert.deepEqual(f.calls, [visionCall, focusedStart, focusedStartedStatus]);
     assert.equal(f.saved.has(focusedKey), false);
   }
 });
@@ -236,13 +240,13 @@ test('form choice ownership cannot become a focused control or its rank', async 
 
 test('leaving during collection keeps the exact focused receipt for the same control', async () => {
   let visible = true;
-  const f = fixture([idle, {task_id: focusedReceipt.task},
+  const f = fixture([idle, {task_id: focusedStartReceipt.task},
     () => { visible = false; return focusedComplete; }, focusedComplete]);
   assert.equal(await f.focus(focusedBinding, () => visible), null);
-  assert.deepEqual(JSON.parse(f.saved.get(focusedKey)), focusedReceipt);
+  assert.deepEqual(JSON.parse(f.saved.get(focusedKey)), focusedStartReceipt);
   await assert.rejects(f.focus({...focusedBinding, index: 2}), /Another control/);
   assert.equal(await f.focus(), focusedComplete);
-  assert.deepEqual(f.calls, [visionCall, focusedStart, focusedStatus, focusedStatus]);
+  assert.deepEqual(f.calls, [visionCall, focusedStart, focusedStartedStatus, focusedStartedStatus]);
 });
 
 test('a bound terminal failure retires only its focused receipt', async () => {

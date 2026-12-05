@@ -28,7 +28,10 @@ class Node {
 }
 
 const element = (tag, text) => new Node(tag, text);
-const requestId='b-0123456789abcdef0123456789abcdef';
+let requestId='',requestSequence=0;
+const newRequestId=()=>requestId='b-'+(++requestSequence).toString(16).padStart(32,'0');
+const visualIds=new Map();
+function visualStart(name,body){assert.equal(body.request_id,requestId);const task=`form-control-vision-${body.request_id}`;visualIds.set(name,task);return {task_id:task};}
 const stored = new Map();
 const sessionStorage = {
   getItem: key => stored.get(key),
@@ -42,7 +45,7 @@ const run = vm.runInNewContext(
     ${source.slice(start, end)}
     return {radioButton, radioPanel};
   })`,
-  {sessionStorage, setTimeout: callback => callback(), crypto: webcrypto, TextEncoder, newDraftRequestId:()=>requestId}
+  {sessionStorage, setTimeout: callback => callback(), crypto: webcrypto, TextEncoder, newDraftRequestId:newRequestId}
 );
 
 (async () => {
@@ -80,15 +83,15 @@ const run = vm.runInNewContext(
       case '/api/form/custom-radio-group-vision-start':
         assert.equal(body.selector, group.selector);
         assert.equal(body.option, undefined);
-        return {task_id: 'group-task'};
+        return visualStart('group-task',body);
       case '/api/form/custom-radio-option-vision-start':
         assert.equal(body.session_id, 'test');
         assert.equal(body.selector, group.selector);
         assert.equal(body.option, 'Remote');
         assert.equal(body.snapshot_digest, snapshot);
-        return {task_id: 'option-task'};
+        return visualStart('option-task',body);
       case '/api/form/control-vision-status': {
-        const question = body.task_id === 'group-task';
+        const question = body.task_id === visualIds.get('group-task');
         assert.equal(body.session_id, 'test');
         assert.equal(body.radio_selector, group.selector);
         assert.equal(body.radio_option, question ? undefined : 'Remote');
@@ -181,7 +184,7 @@ const run = vm.runInNewContext(
   const recovered = run(new Node('panel'), {session_id: 'test'}, element, async (path, body) => {
     if (path === '/api/form/custom-radio-option-vision-start') {
       starts += 1;
-      return {task_id: starts === 1 ? 'interrupted-option' : 'running-option'};
+      return visualStart(starts === 1 ? 'interrupted-option' : 'running-option',body);
     }
     if (path === '/api/form/control-vision-status') {
       statusReads.push(body.task_id);
@@ -196,23 +199,23 @@ const run = vm.runInNewContext(
   await retry.click();
   assert.match(feedback.textContent, /status reply was incomplete/);
   const receipt = JSON.parse(stored.get('waypoint-radio-option-vision'));
-  assert.equal(receipt.task, 'interrupted-option');
+  assert.equal(receipt.task, visualIds.get('interrupted-option'));
   await retry.click();
   assert.match(feedback.textContent, /Local vision observed/);
   assert.equal(starts, 1);
-  assert.deepEqual(statusReads, ['interrupted-option', 'interrupted-option']);
+  assert.deepEqual(statusReads, [visualIds.get('interrupted-option'), visualIds.get('interrupted-option')]);
   assert.equal(stored.size, 0);
 
   keepRunning = true;
   await retry.click();
   assert.match(feedback.textContent, /still running.*Retry/);
   assert.equal(retry.disabled, false);
-  assert.deepEqual(statusReads.slice(2), Array(126).fill('running-option'));
-  assert.equal(JSON.parse(stored.get('waypoint-radio-option-vision')).task, 'running-option');
+  assert.deepEqual(statusReads.slice(2), Array(126).fill(visualIds.get('running-option')));
+  assert.equal(JSON.parse(stored.get('waypoint-radio-option-vision')).task, visualIds.get('running-option'));
   keepRunning = false;
   await retry.click();
   assert.match(feedback.textContent, /Local vision observed/);
-  assert.equal(statusReads.at(-1), 'running-option');
+  assert.equal(statusReads.at(-1), visualIds.get('running-option'));
   assert.equal(starts, 2);
   assert.equal(stored.size, 0);
 

@@ -10524,6 +10524,7 @@ async function choiceReviewStatus(key, receipt) {
 
 /**
  * Starts or recovers a choice review where the review, field and value have the same scope.
+ * Saves its task identity before the first request.
  * @param {string} key Storage key for the applicable kind of review.
  * @param {{session: string, selector: string, option?: string}} binding Expected field and optional rendered option.
  * @param {string|null} snapshot Review snapshot, or null to obtain the current selected-value snapshot.
@@ -10536,6 +10537,7 @@ async function collectChoiceReview(key, binding, snapshot, stillVisible) {
   const {session, selector, option} = binding;
   const kind = choiceReviewKinds[key];
   choiceReviewFollowing = true;
+  let startError;
   try {
     let receipt = savedChoiceReview(key);
     if (receipt && receipt.session !== session) {
@@ -10570,25 +10572,37 @@ async function collectChoiceReview(key, binding, snapshot, stillVisible) {
         if (!stillVisible()) return null;
       }
       if (typeof snapshot !== 'string' || !snapshot.trim()) throw new Error('The current choice snapshot was unavailable.');
+      const requestId = newDraftRequestId();
+      receipt = {task: `form-control-vision-${requestId}`, ...binding};
+      sessionStorage.setItem(key, JSON.stringify(receipt));
       try {
         const route = `/api/form/${kind}-vision-start`;
         const started = await api(route, {
-          session_id: session, selector, ...(option === undefined ? {} : {option}), snapshot_digest: snapshot
+          session_id: session, selector, ...(option === undefined ? {} : {option}), snapshot_digest: snapshot,
+          request_id: requestId
         });
-        if (typeof started?.task_id !== 'string' || !started.task_id.trim()) throw new Error('The choice review start reply was incomplete.');
-        receipt = {task: started.task_id, ...binding};
+        if (started?.task_id !== receipt.task) throw new Error('The choice review start reply did not match its request.');
       } catch (error) {
-        if (error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408) throw error;
-        receipt = await existingTask();
-        if (!receipt) throw error;
+        if (error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408) {
+          clearChoiceReview(key, receipt);
+          throw error;
+        }
+        startError = error;
       }
+    } else {
+      sessionStorage.setItem(key, JSON.stringify(receipt));
     }
-    sessionStorage.setItem(key, JSON.stringify(receipt));
 
     for (let attempt = 0; attempt < formReviewPollLimit && stillVisible(); attempt++) {
       await new Promise(resolve => setTimeout(resolve, 1000));
       if (!stillVisible()) return null;
-      const outcome = await choiceReviewStatus(key, receipt);
+      let outcome;
+      try {
+        outcome = await choiceReviewStatus(key, receipt);
+      } catch (error) {
+        if (error.httpStatus === 400 && error.message === 'Control visual review not found') throw startError || error;
+        throw error;
+      }
       if (!stillVisible()) return null;
       if (outcome.status === 'running') continue;
       clearChoiceReview(key, receipt);
@@ -10918,6 +10932,7 @@ async function pendingFocusedControlReview() {
 
 /**
  * Collects visual advice for the selected control without repeating uncertain admission.
+ * Persists the exact task ID before sending the capture request.
  * @param {{session: string, rank: string, index: number}} binding Selected review, ranking and control.
  * @param {() => boolean} stillVisible Whether the result still has a live destination.
  * @param {() => void} onEnded Reports a review that ended while its worker stops.
@@ -10927,21 +10942,26 @@ async function pendingFocusedControlReview() {
 async function collectFocusedControlReview(binding, stillVisible, onEnded) {
   if (focusedControlFollowing) throw new Error('A control check is already being followed.');
   focusedControlFollowing = true;
+  let startError;
   try {
     let receipt = savedFocusedControlReview();
     if (!receipt) receipt = await pendingFocusedControlReview();
     if (!stillVisible()) return null;
     if (!receipt) {
+      const requestId = newDraftRequestId();
+      receipt = {task: `form-control-vision-${requestId}`, ...binding};
+      sessionStorage.setItem(focusedControlReviewKey, JSON.stringify(receipt));
       try {
-        const started = await api('/api/form/control-vision-start', {task_id: binding.rank, index: binding.index});
-        if (typeof started?.task_id !== 'string' || !started.task_id.trim()) {
-          throw new Error('The control check start reply was incomplete.');
+        const started = await api('/api/form/control-vision-start', {task_id: binding.rank, index: binding.index, request_id: requestId});
+        if (started?.task_id !== receipt.task) {
+          throw new Error('The control check start reply did not match its request.');
         }
-        receipt = {task: started.task_id, ...binding};
       } catch (error) {
-        if (error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408) throw error;
-        receipt = await pendingFocusedControlReview();
-        if (!receipt) throw error;
+        if (error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408) {
+          clearFocusedControlReview(receipt);
+          throw error;
+        }
+        startError = error;
       }
     }
     if (!sameFocusedControl(receipt, binding)) {
@@ -10963,6 +10983,7 @@ async function collectFocusedControlReview(binding, stillVisible, onEnded) {
           'The control check belongs to a different control or review'].includes(error.message)) {
           clearFocusedControlReview(receipt);
         }
+        if (error.httpStatus === 400 && error.message === 'Control visual review not found') throw startError || error;
         throw error;
       }
       if (!stillVisible()) return null;

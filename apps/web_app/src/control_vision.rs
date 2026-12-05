@@ -4,6 +4,8 @@ use crate::review_inference::{Lifetime, ENDED};
 use serde_json::{json, Value};
 use std::sync::Mutex;
 
+pub(crate) const ADMISSION_PREFIX: &str = "form-control-vision-";
+
 struct Transcription {
     items: Vec<String>,
     inference: Option<Value>,
@@ -11,6 +13,7 @@ struct Transcription {
 
 struct Task {
     id: String,
+    admission_digest: Option<String>,
     session: String,
     rank_task: String,
     control_index: usize,
@@ -31,6 +34,9 @@ struct Task {
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 struct Completed {
     id: String,
+    admission_digest: Option<String>,
+    start_image: Option<String>,
+    capture_saved: bool,
     session: String,
     rank_task: String,
     control_index: usize,
@@ -45,6 +51,11 @@ impl Completed {
     fn from_task(task: &Task, result: Value) -> Self {
         Self {
             id: task.id.clone(),
+            admission_digest: task.admission_digest.clone(),
+            // Preserve the bounded original crop for exact admission replay
+            // even when a terminal failure intentionally omits its image.
+            start_image: task.admission_digest.as_ref().map(|_| task.image.clone()),
+            capture_saved: task.capture_saved,
             session: task.session.clone(),
             rank_task: task.rank_task.clone(),
             control_index: task.control_index,
@@ -75,6 +86,7 @@ pub(crate) fn set_choice_fixture(
     let (selector, digest, image, label) = capture;
     *TASK.lock().unwrap() = Some(Task {
         id: id.into(),
+        admission_digest: None,
         session: session.into(),
         rank_task: "custom-choice".into(),
         control_index: 0,
@@ -276,8 +288,55 @@ pub fn pending() -> Result<Value, String> {
         |t| json!({"active":true,"task_id":t.id,"session_id":t.session,"rank_task_id":t.rank_task,"control_index":t.control_index,"choice":t.choice}),
     ))
 }
+/// Returns the original admission receipt for an exact request binding.
+/// A different binding cannot reuse `id`. New work cannot reuse the active slot.
+/// The original crop remains immutable; status qualification rechecks the live
+/// snapshot and crop separately, without repeating admission side effects.
+/// # Errors
+/// Reports mismatched inputs, an occupied slot or unavailable review state.
+pub(crate) fn replay_admission(id: &str, digest: &str) -> Result<Option<Value>, String> {
+    let mut task = TASK.lock().map_err(|_| "Control vision unavailable")?;
+    if task
+        .as_ref()
+        .and_then(|entry| entry.finished)
+        .is_some_and(|at| at.elapsed() > std::time::Duration::from_secs(600))
+    {
+        *task = None;
+    }
+    let matches = |binding: Option<&str>| {
+        if binding == Some(digest) {
+            Ok(())
+        } else {
+            Err("Visual review request belongs to different inputs".to_owned())
+        }
+    };
+    if let Some(active) = task.as_ref().filter(|entry| entry.id == id) {
+        matches(active.admission_digest.as_deref())?;
+        return Ok(Some(
+            json!({"task_id":id,"screenshot":active.image,"capture_saved":active.capture_saved}),
+        ));
+    }
+    let completed = COMPLETED.lock().map_err(|_| "Control vision unavailable")?;
+    if let Some(entry) = completed.as_ref().filter(|entry| entry.is_current(id)) {
+        matches(entry.admission_digest.as_deref())?;
+        let image = entry
+            .start_image
+            .as_deref()
+            .ok_or("The original visual capture is unavailable")?;
+        return Ok(Some(
+            json!({"task_id":id,"screenshot":image,"capture_saved":entry.capture_saved}),
+        ));
+    }
+    if task.is_some() {
+        return Err("A control visual review is running or awaiting its result".into());
+    }
+    Ok(None)
+}
+
+/// Captured review, original task identity and optional stable admission binding.
 pub struct Request {
     pub id: String,
+    pub admission_digest: Option<String>,
     pub session: String,
     pub rank_task: String,
     pub control_index: usize,
@@ -323,6 +382,10 @@ fn transcribe(
     }
 }
 
+/// Admits a captured `request` to the single advisory visual worker.
+/// The original crop and pending revision remain bound to its task receipt.
+/// # Errors
+/// Rejects an oversized image, an occupied slot or unavailable worker.
 pub fn start(request: Request) -> Result<(), String> {
     if request.image.is_empty() || request.image.len() > 4 * 1024 * 1024 {
         return Err("Control image exceeds the vision limit".into());
@@ -341,6 +404,7 @@ pub fn start(request: Request) -> Result<(), String> {
     }
     let Request {
         id,
+        admission_digest,
         session,
         rank_task,
         control_index,
@@ -360,6 +424,7 @@ pub fn start(request: Request) -> Result<(), String> {
     let lifetime = Lifetime::default();
     *task = Some(Task {
         id: id.clone(),
+        admission_digest,
         session,
         rank_task,
         control_index,
@@ -860,6 +925,7 @@ mod tests {
     fn orphaned_result_preserves_identity_and_revision_for_recovery() {
         *TASK.lock().unwrap() = Some(Task {
             id: "orphan-task".into(),
+            admission_digest: None,
             session: "old-session".into(),
             rank_task: "custom-choice-selected".into(),
             control_index: 2,

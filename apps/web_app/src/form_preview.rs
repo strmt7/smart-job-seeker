@@ -3882,6 +3882,11 @@ origin: "https://example.invalid".into(),
         let mut driver = waypoint_browser::CdpDriver::launch(vec![]).unwrap();
         let live = driver.open(url.as_str()).unwrap();
         let preview = suggest_without_model(live, &json!({}), "fixture").unwrap();
+        #[cfg(not(windows))]
+        let directory = tempfile::tempdir().unwrap();
+        #[cfg(not(windows))]
+        let mut ws = Workspace::open(directory.path()).unwrap();
+        #[cfg(windows)]
         let mut ws = Workspace::in_memory().unwrap();
         let job = crate::manual_job::add(
             &mut ws,
@@ -3957,21 +3962,79 @@ origin: "https://example.invalid".into(),
         #[cfg(not(windows))]
         {
             let job_id = session.as_ref().unwrap().job_id.clone();
+            session.as_mut().unwrap().record = crate::attempt_record::AttemptRecord::start(
+                &ws,
+                &job_id,
+                "fixture-radio-admission",
+                1,
+            )
+            .unwrap();
+            let record_dir = std::fs::read_dir(directory.path().join("application-records"))
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path();
             for (route, option) in [
                 ("/api/form/custom-radio-group-vision-start", None),
                 ("/api/form/custom-radio-option-vision-start", Some("Remote")),
             ] {
-                let mut body = json!({"session_id":"fixture-session","selector":selector,"snapshot_digest":digest});
+                let nonce = waypoint_domain::Sha256Digest::of(route);
+                let request_id = format!("b-{}", &nonce.as_str()[..32]);
+                let expected_id = format!("form-control-vision-{request_id}");
+                let mut body = json!({"session_id":"fixture-session","selector":selector,"snapshot_digest":digest,"request_id":request_id});
                 if let Some(option) = option {
                     body["option"] = json!(option);
                 }
-                let started = request(&mut ws, &mut session, route, body).unwrap();
+                let started = request(&mut ws, &mut session, route, body.clone()).unwrap();
                 let task = started["task_id"].as_str().unwrap();
+                assert_eq!(task, expected_id);
                 assert!(started["screenshot"]
                     .as_str()
                     .is_some_and(|image| !image.is_empty()));
-                assert_eq!(started["capture_saved"], false);
+                assert_eq!(started["capture_saved"], true);
                 let pending_reason = format!("Control visual review pending: {task}");
+                let pending_revision = ws
+                    .manual_review_reasons(&job_id)
+                    .unwrap()
+                    .into_iter()
+                    .find(|reason| reason.reason == pending_reason)
+                    .unwrap()
+                    .revision;
+                let count_captures = || {
+                    std::fs::read_to_string(record_dir.join("events.jsonl"))
+                        .unwrap()
+                        .lines()
+                        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                        .filter(|event| {
+                            event["type"] == "custom_radio_visual_capture"
+                                && event["task_id"] == task
+                        })
+                        .count()
+                };
+                assert_eq!(count_captures(), 1);
+                assert_eq!(
+                    request(&mut ws, &mut session, route, body.clone()).unwrap(),
+                    started
+                );
+                assert_eq!(count_captures(), 1);
+                assert_eq!(
+                    ws.manual_review_reasons(&job_id)
+                        .unwrap()
+                        .into_iter()
+                        .find(|reason| reason.reason == pending_reason)
+                        .unwrap()
+                        .revision,
+                    pending_revision
+                );
+                let mut changed = body.clone();
+                changed["snapshot_digest"] = json!("0".repeat(64));
+                assert!(request(&mut ws, &mut session, route, changed)
+                    .unwrap_err()
+                    .contains("belongs to different inputs"));
+                assert!(status(&mut ws, &mut session, json!({"task_id":task}))
+                    .unwrap_err()
+                    .contains("requires its original scope"));
                 assert!(ws
                     .manual_review_reasons(&job_id)
                     .unwrap()
@@ -4003,7 +4066,19 @@ origin: "https://example.invalid".into(),
                     .iter()
                     .any(|reason| reason.reason == pending_reason));
                 assert_eq!(status(&mut ws, &mut session, scope).unwrap(), collected);
+                assert_eq!(
+                    request(&mut ws, &mut session, route, body).unwrap(),
+                    started
+                );
+                assert_eq!(count_captures(), 1);
+                assert!(!ws
+                    .manual_review_reasons(&job_id)
+                    .unwrap()
+                    .iter()
+                    .any(|reason| reason.reason == pending_reason));
+                assert_eq!(crate::control_vision::pending().unwrap()["active"], false);
             }
+            session.as_mut().unwrap().record = None;
         }
         let image = session
             .as_mut()

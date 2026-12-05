@@ -2,8 +2,8 @@
 
 use crate::{
     choice_field_scope, choice_option_scope, control_rank, control_vision, custom_choice_action,
-    custom_choice_snapshot, custom_radio_snapshot, form_preview, json_reply, model_preferences,
-    now, random_id, request_error::RequestError, scroll_closed_choice_for_visual,
+    custom_choice_snapshot, custom_radio_snapshot, form_admission_id, form_preview, json_reply,
+    model_preferences, now, request_error::RequestError, scroll_closed_choice_for_visual,
     verify_selected_choices_except, ReviewSession,
 };
 use serde_json::{json, Value};
@@ -312,6 +312,9 @@ fn poll(id: &str, body: &Value) -> Result<Value, String> {
             let (review, selector) = choice_field_scope(body, "field_selector")?;
             control_vision::poll_field(id, review, selector)
         }
+        (None, None, false, false, false) if id.starts_with(control_vision::ADMISSION_PREFIX) => {
+            Err("The visual check requires its original scope".into())
+        }
         (None, None, false, false, false) => control_vision::poll(id),
         _ => Err("Choose a single visual check scope".into()),
     }
@@ -349,6 +352,14 @@ fn start_radio(
         .as_str()
         .filter(|s| s.len() == 64)
         .ok_or("Missing radio snapshot")?;
+    let admission = VisualAdmission::new(
+        path,
+        body,
+        json!({"session_id":id,"selector":selector,"option":option,"snapshot_digest":expected}),
+    )?;
+    if let Some(receipt) = admission.replay()? {
+        return Ok(receipt);
+    }
     let current = session
         .as_mut()
         .filter(|s| s.id == id && s.created.elapsed() <= s.ttl)
@@ -413,6 +424,7 @@ fn start_radio(
     admit_capture(
         ws,
         current,
+        admission,
         CapturedReview {
             rank_task: if option_review {
                 "custom-radio-option"
@@ -454,6 +466,19 @@ fn start_choice(
         .as_str()
         .filter(|value| value.len() == 64)
         .ok_or("Missing choice snapshot")?;
+    let option = if option_review {
+        body["option"].as_str()
+    } else {
+        None
+    };
+    let admission = VisualAdmission::new(
+        path,
+        body,
+        json!({"session_id":id,"selector":selector,"option":option,"snapshot_digest":expected}),
+    )?;
+    if let Some(receipt) = admission.replay()? {
+        return Ok(receipt);
+    }
     let current = session
         .as_mut()
         .filter(|s| s.id == id && s.created.elapsed() <= s.ttl)
@@ -549,6 +574,7 @@ fn start_choice(
     admit_capture(
         ws,
         current,
+        admission,
         CapturedReview {
             rank_task: if selected_review {
                 "custom-choice-selected"
@@ -586,6 +612,14 @@ fn start_control(
         .and_then(|value| usize::try_from(value).ok())
         .filter(|value| *value < 30)
         .ok_or("Invalid control index")?;
+    let admission = VisualAdmission::new(
+        "/api/form/control-vision-start",
+        body,
+        json!({"rank_task_id":source,"control_index":index}),
+    )?;
+    if let Some(receipt) = admission.replay()? {
+        return Ok(receipt);
+    }
     let advice = control_rank::poll(source)?;
     if advice["status"] != "complete" {
         return Err("Control advice is unavailable; inspect again".into());
@@ -654,6 +688,7 @@ fn start_control(
     admit_capture(
         ws,
         current,
+        admission,
         CapturedReview {
             rank_task: source.to_owned(),
             control_index: index,
@@ -665,6 +700,44 @@ fn start_control(
             kind: CaptureKind::Control,
         },
     )
+}
+
+/// The request identity used for new visual work or an exact admission replay.
+struct VisualAdmission {
+    task_id: String,
+    digest: Option<String>,
+}
+
+impl VisualAdmission {
+    /// Derives a stable ID from the optional nonce and binds the route's actual input
+    /// scope. Legacy callers keep randomly issued IDs and their existing contract.
+    /// # Errors
+    /// Rejects an invalid nonce or unavailable task identity.
+    fn new(path: &str, body: &Value, scope: Value) -> Result<Self, RequestError> {
+        let task_id = form_admission_id(
+            body,
+            control_vision::ADMISSION_PREFIX,
+            "Invalid visual review request ID",
+        )?;
+        let digest = task_id
+            .starts_with(control_vision::ADMISSION_PREFIX)
+            .then(|| {
+                waypoint_domain::Sha256Digest::of(&json!({"path":path,"scope":scope}).to_string())
+                    .as_str()
+                    .to_owned()
+            });
+        Ok(Self { task_id, digest })
+    }
+
+    /// Returns a retained original crop before taking another screenshot or
+    /// publishing a second capture. New and legacy requests continue admission.
+    fn replay(&self) -> Result<Option<Value>, RequestError> {
+        if let Some(digest) = self.digest.as_deref() {
+            Ok(control_vision::replay_admission(&self.task_id, digest)?)
+        } else {
+            Ok(None)
+        }
+    }
 }
 
 /// Identifies the capture event and whether it is advisory choice evidence.
@@ -686,8 +759,9 @@ struct CapturedReview {
     kind: CaptureKind,
 }
 
-/// Saves `capture` for `current` in `ws`, admits its visual worker and
-/// returns the task ID, screenshot and capture recording status.
+/// Saves `capture` for `current` in `ws`, admits the preallocated
+/// `admission` to its visual worker and returns the task ID, screenshot
+/// and capture recording status. Exact duplicate admissions return before here.
 ///
 /// # Errors
 /// Reports unavailable model settings or failed admission. If worker startup
@@ -695,6 +769,7 @@ struct CapturedReview {
 fn admit_capture(
     ws: &Workspace,
     current: &mut ReviewSession,
+    admission: VisualAdmission,
     capture: CapturedReview,
 ) -> Result<Value, RequestError> {
     let CapturedReview {
@@ -725,7 +800,10 @@ fn admit_capture(
         ),
     };
     let model = model_preferences::for_native(ws)?;
-    let task_id = random_id()?;
+    let VisualAdmission {
+        task_id,
+        digest: admission_digest,
+    } = admission;
     let capture_saved = current.record.as_mut().is_some_and(|record| {
         record
             .screenshot_with_name(&image)
@@ -743,6 +821,7 @@ fn admit_capture(
     let pending_revision = control_vision::begin_pending(ws, &current.job_id, &task_id, now())?;
     if let Err(error) = control_vision::start(control_vision::Request {
         id: task_id.clone(),
+        admission_digest,
         session: current.id.clone(),
         rank_task,
         control_index,
