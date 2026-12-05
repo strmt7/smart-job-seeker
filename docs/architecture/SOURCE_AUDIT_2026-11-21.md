@@ -193,8 +193,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `eddc9e22` covers 978 first-party files, 309,934
-physical lines and 15,115 function and callback ranges. The parser
+The structural map at `4e5513cc` covers 979 first-party files, 310,075
+physical lines and 15,118 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `d3b8c86d8be20ab5751a327b7feb6ca76c5a4aedbf39d211a9e0e4bc24f742a8` |
-| HTTP method ledger | `53d164ffe1d78778f6959322d59eec0a08e1739e1a5ffd0aba054b1061f97bfa` |
-| Contextual request trace | `e6d40c6901d83991d3596a5d0fa3fb3e21575cd5e18cbfd75d842b1ca0977b33` |
+| Structural map | `f5ea2956dfc7dbf33a2df783bc588b778527c2dee438a86a4593d5a2cd8047aa` |
+| HTTP method ledger | `2d8c3b244feb05f4c511968d13cd9adb1b41cd2c4721c9166106c88a41c89faf` |
+| Contextual request trace | `8331b1fa78242a84f44c0d2ff929e453f3f914db1733cd09142bc3b9d74cd589` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -507,6 +507,10 @@ settlement function. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#visu
 Packet citation validation keeps its original traversal order and first
 match; it now amortizes repeated lookups without allocating an index for
 sparse inputs. [Qualification and microbenchmark](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#adaptive-first-match-claim-validation)
+
+The native static tree scan now returns a typed inventory before live
+form checks; the 17-form complete schema/walls oracle and 18 read-only
+native fixtures matched. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#typed-static-form-tree-inventory)
 
 ### Native form geometry, readback and frame contracts
 

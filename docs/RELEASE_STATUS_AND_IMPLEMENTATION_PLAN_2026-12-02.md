@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `eddc9e22` covers 309,934 physical lines across
-978 first-party source, test and configuration files. It maps 15,115
+The December source map for `4e5513cc` covers 310,075 physical lines across
+979 first-party source, test and configuration files. It maps 15,118
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -76,6 +76,11 @@ including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 This does not qualify the subsequently changed code or the final bundle.
+
+At `4e5513cc`, native inspection now separates the read-only static DOM
+inventory from live paint/identity checks. Eighteen actual native tests
+and a 17-form full observable oracle matched the original.
+[Static inventory qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#typed-static-form-tree-inventory)
 
 At `eddc9e22`, the scoped domain, materials, inference and captured-frame visible function
 contracts are documented under the inventory measure. Non-comment source
@@ -2647,13 +2652,25 @@ child's exit before completing shutdown.
    authorities. Continue boundary-first function contract coverage for the
    browser, workspace/store and web app, rather than boilerplate comments.
 
-   The largest native inspection function remains `read_form_document`
-   (1,808 lines). A grammar review identifies the initial 595-line
-   static DOM walk as a separate read-only phase with no CDP calls.
-   Move that phase behind an explicit typed inventory before considering
-   further decomposition. Preserve native visibility/identity checks,
-   all manual-review and barrier semantics and traversal order; compare
-   the same local fictional form fixtures and explicit source oracles.
+   The 595-line static DOM walk now has an explicit read-only owner and
+   typed inventory. `read_form_document` decreased from 1,808 to
+   1,208 lines; native visibility/identity/readback checks stay with
+   the original caller. The 18 local tests and 17-form full observation
+   oracle matched. [Static inventory qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#typed-static-form-tree-inventory)
+
+   Next, finish the remaining direct HTTP ownership boundaries: read-only
+   custom-control inventory, Gmail connection/status (disconnected local
+   qualification only), source-page admission/collection and unsent email
+   review. Preserve existing Windows worker-owned paths and exact method,
+   binary response and receipt semantics. A baseline of 83 actual safe
+   loopback method/refusal/disconnected-state cases has been established.
+   Add matching local positive/read-only evidence where it is available;
+   no live provider, credential or external employer tests. Continue
+   further native inspection decomposition by separating the 227-line
+   rendered-control check from the roughly 682-line final field mapping
+   loop, preserving their existing timing and refusal contracts. Continue
+   the browser/search/source API
+   contract inventory with primary-source checks.
 
    In parallel with subsequent single-worker local development,
    run the existing hosted Windows CPU installation qualification

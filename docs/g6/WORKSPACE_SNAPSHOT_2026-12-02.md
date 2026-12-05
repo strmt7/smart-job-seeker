@@ -9047,3 +9047,69 @@ hosted Windows coverage (1,758 tests, 469 ignored) and all five CI jobs,
 including zero-warning Clippy and the build/layout job.
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47555774583) ·
 [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47555774566).
+
+## Typed static form-tree inventory
+
+5 December 2026 · R06, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/4e5513cc60f96c2cd616dbc8d8855c7458a3f9e1)
+
+The largest native inspection method (`read_form_document`, 1,808 lines)
+previously interleaved initial structural collection and subsequent native
+checks in one function. Its 595-line read-only static DOM walk now returns
+one typed inventory of controls, label/reference candidates, frames,
+section context and unresolved observations. The caller retains the
+original live visibility/identity checks and final form mapping: the
+remaining 1,167-line live phase is byte-identical. The original static walk has no CDP call; its token comparison changes only
+formatting punctuation or single-expression blocks. The inspection method
+is now 1,208 lines with 160 branches, versus 234 before.
+No control admission or manual-review rule was removed.
+
+The current [Chrome DevTools DOM protocol reference](https://chromedevtools.github.io/devtools-protocol/tot/DOM/)
+describes document-tree retrieval separately from later native geometry
+and identity operations. The [W3C Accessible Name and Description
+Computation 1.2 working draft, 4 November 2026](https://www.w3.org/TR/2026/WD-accname-1.2-20261104/)
+also distinguishes reference-associated naming and hidden content; this
+supports keeping a static label candidate distinct from a verified live
+field observation. Neither reference is a conformance claim for the
+existing browser or proof of complete native accessibility mapping. The
+first captures lacked the expected markers; the pinned and settled
+retries passed and all original captures remain retained privately.
+
+Eighteen explicit actual local read-only native fixture tests passed
+before and after (required controls, labels, sections, repeated/radio
+questions, hidden label parts, bounded large inventories and custom
+widget review). A separate native oracle compared the complete ordered
+schema, walls, independent-entry barriers, reinspection schema/walls and
+scope-equality observation across 17 fictional forms, 67 fields and nine
+walls; all matched exactly without normalizing any field. No field or
+external site was modified. The new pure scanner test exercises static
+order, required hidden field, label, step and custom observation without
+starting a browser.
+
+All 1,636 Linux workspace tests (333 ignored), 427 JavaScript tests and
+358 compiled layout/zoom checks passed; browser Clippy including tests
+was clean, and app analysis retained existing platform warnings. This
+is not native model or installed Windows qualification.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `2eac9b16209fbce507d3b582b08c42889bc44d3392c4453e490da2bb4d2d987f` |
+| Prior function-equivalent optimized build | `818457a3f5fbfe0518311a3089b9a69f683a08798976e1c57a6fb2446838fa8a` |
+| Linux workspace suite | `2cdf63f9fb407e4450b2d81da66c495428d803f793c519b551147061739ca280` |
+| Browser crate Clippy/test targets | `bdf75a10d5db2d8fcd01323bce686e76e3492ca8df0a902a1aab559e1a4435ef` |
+| App Clippy/test targets | `f35d184db3540442459d71b3ff29ee7dff9ab810611379b07590e8061f8abc72` |
+| JavaScript suite | `ae35c3822315f77fa6e4cadea84947a9c0f81b0cf075574dd8a0edbf0c248156` |
+| Compiled layout and zoom | `94a81502634d8c88075b3251b8b53045418242c4cf525ef9a2e0d498a7b3d7fb` |
+| Token-level static walk and exact remaining live phase comparison | `95486aa774983f85442eb712ac28bfc1371491dd1b726f143dc072a1b5f46133` |
+| Actual local read-only fixtures before | `8a6e5c41068ddfb7ec74e59902600a64e5dc6469da162a3e5869031d502726bd` |
+| Actual local read-only fixtures after | `88080f43386b0f7db9736cbde2a93ec514b0596d215be7bdbb4f3737d6ccf316` |
+| Explicit fixture test names | `63494ad9b4ae8288038cae4e31b8fec24810ea8935cd0b42b0dc4bfb2f5df33c` |
+| Actual ordered schema/walls oracle before | `9a2b68e8570b223e9cd37bce7018496ca15ead28183a58f6830143354338ad4b` |
+| Actual ordered schema/walls oracle after | `9a2b68e8570b223e9cd37bce7018496ca15ead28183a58f6830143354338ad4b` |
+| Matched-source read-only native oracle | `6b0a08b8803da5e0a981af981b6c9aa46211b6168cf64d42bd56d61e56e28d2f` |
+| Baseline native oracle executable | `12e06f755e817a1b1956198124191632876b848135bd9396e33c008fc36700f6` |
+| Candidate native oracle executable | `05912067a6dc1970d0056a04b1253e651ca8647fd9f38862dc6daa03dae051e1` |
+| Exact oracle fixture names | `4ce6dddbfb7cca8516ee3260e40746f5ee1bf9c158947cd35f804ca79387ca3c` |
+| W3C November 2026 pinned draft capture | `fb2e54df0873f6f92411bf655f7ffdb5e590b7f50e1d82c0ebacda71dea7c866` |
+| Chrome DOM protocol settled capture | `7931d72e80046cefaa73e1d9d6c1353bb2a83b55de114c7bcb8b2184e0e51b03` |
+| Initial rejected marker capture | `918f16fb966e7227eb21bb256d161c5cfff68f59507af993a979677cd41dd4f3` |
+| Initial rejected unsettled capture | `74540fcae08b1e669faa30abf2d56c918d2119c16f1c7b33e1a70d4b96e26b66` |
