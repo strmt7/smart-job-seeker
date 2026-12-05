@@ -3899,3 +3899,15 @@ production PowerShell 28. Python executable ASTs and PowerShell
 non-help source bytes match; private helpers, arrow callbacks and
 semantic correctness are outside these presence counts.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#complete-measured-named-function-contracts)
+
+### Bounded native radio requirement observation
+
+At `57deaad3`, the former repeated unbounded radio requirement
+walk uses the same ordered node visitor as static group metadata,
+but with an independent 50,000-node aggregate budget. A sticky
+incomplete-requirement flag prevents the rendered inventory owner
+from returning a partial form schema. Existing section metadata
+limits and nearest-group precedence remain unchanged. The measured
+source map is 992 files / 321,439 lines / 15,189 function and callback
+spans; the visible Rust and named JS/Python counts remain complete.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#bounded-native-radio-requirement-scan)

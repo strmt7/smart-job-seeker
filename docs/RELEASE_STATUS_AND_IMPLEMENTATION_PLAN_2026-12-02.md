@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `3f724093` covers 321,396 physical lines across
-992 first-party source, test and configuration files. It maps 15,188
+The December source map for `57deaad3` covers 321,439 physical lines across
+992 first-party source, test and configuration files. It maps 15,189
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -76,6 +76,23 @@ including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 This does not qualify the subsequently changed code or the final bundle.
+
+At `57deaad3`, repeated native radio-requirement observation has an
+independent 50,000-node budget. Exhaustion rejects incomplete requirement
+evidence before schema creation; the existing section budget remains
+independent. Linux workspace tests, 18 actual fictional browser fixtures,
+17 matching native schemas, 427 JavaScript checks and 358 compiled layout
+cases passed.
+[Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#bounded-native-radio-requirement-scan)
+
+The hosted Windows checkpoint `b2734933` passed all five CI jobs
+(1,785 passed / 470 ignored across 45 result rows), zero-warning Clippy,
+formatting, CodeQL and coverage (1,782 passed / 470 ignored).
+This confirms the Windows-only formatting correction; the later
+Python/PowerShell and bounded radio source checkpoints need their own
+hosted results.
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47576276469) ·
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47576276405)
 
 At `3f724093`, the measured named function presence inventories are
 complete across Rust, production JS, public Python and production
@@ -2757,15 +2774,15 @@ child's exit before completing shutdown.
    The remaining app-level worker admissions and Linux PDF
    writer passed local tests; retain the failure evidence and
    ownership rules. The Windows-only discovery reader now handles
-   thread refusal; its hosted qualification is pending.
+   thread refusal; hosted CI at `b2734933` passed.
    The measured named function contract inventories are complete:
    Rust 1,948; web JS 581 top-level and 181 nested; Python 443 public
    top-level and 99 direct class methods; PowerShell 28 production
    functions. Continue semantic/private and callback review where
    meaningful rather than rewriting accurate comments for count alone.
-   [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#complete-measured-named-function-contracts) The static group scan is a narrow owner; consider
-   bounding repeated radio-requirement observation only with a
-   conservative incomplete-context result and matching native fixtures.
+   [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#complete-measured-named-function-contracts) The static group scan now bounds repeated radio-requirement observation,
+   rejects incomplete requirements, and retains the matching native fixtures.
+   [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#bounded-native-radio-requirement-scan)
    [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#static-group-scan-and-complete-named-web-contracts)
    [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#remaining-app-worker-launch-and-web-contracts)
    Refactor UI preview phases only where there is a distinct

@@ -9991,3 +9991,63 @@ employer action, release or external package publication occurred.
 | Private mocked Office sink-fixure capacity wrapper | `ee6795b415a996993f8893e3c9429436757107c5bb2bfa29a7e2e9241ffe614a` |
 | Compiled layout and zoom | `9e0305939d17b0ad75d40d8c51984b3d720a6a68748bc899f42a0ccbb6a7bde9` |
 | Optimized candidate | `194dd3e105f172e32996f075f533ecc6968f8743412e5af497a58dfa0de6e551` |
+
+## Bounded native radio requirement scan
+
+5 December 2026 · R06, R09, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/57deaad33b91365935887a94854b6f5fb3cd8bf8)
+
+The independent radio requirement budget limits cumulative traversal
+to 50,000 nodes across all groups in one inspection. The existing
+50,000-node section context budget is not consumed by this pass.
+The new visitor preserves the original depth-first order (including
+nested nearest-group precedence); its callback does not need the
+old in-control state. The separate incompleteness flag is sticky,
+and the rendered inventory returns an explicit manual-review error
+before interpreting or publishing a partial required-choice map.
+The three focused pure tests cover nearest-group precedence,
+section exhaustion, and sticky radio exhaustion with independent
+section capacity.
+
+At this source, Linux workspace: 1,659 passed / 334 ignored in
+43 result rows, strict format and Rustdoc passed, Clippy succeeded
+with unchanged existing Linux platform warnings. All 18 selected
+actual fictional native browser fixtures passed. The 17 full native
+schema oracle rows (67 fields, 9 walls, repeated inspection identical)
+match the preceding revision byte for byte. The optimized Linux
+executable passed 358 local compiled layout/zoom cases and all
+427 JavaScript scripts. Exact selected inventories remain Rust
+1,948/1,948, JavaScript 762/762 and Python 542/542; PowerShell has
+28/28 at the preceding documentation-only checkpoint.
+
+The earlier Windows source `b2734933` completed all five jobs in
+[CI 47576276469](https://github.com/strmt7/smart-job-seeker/actions/runs/47576276469),
+including formatting and zero-warning Clippy. The build job contains
+1,785 passes / 470 ignored in 45 result rows. [Coverage
+47576276405](https://github.com/strmt7/smart-job-seeker/actions/runs/47576276405)
+has 1,782 passed / 470 ignored in 28 rows and artifact 15957315781
+(999,868 bytes); [CodeQL](https://github.com/strmt7/smart-job-seeker/actions/runs/47576275454)
+also completed successfully. This validates the earlier correction
+without erasing the original failed CI record.
+
+No native model, live employer/provider interaction, installation
+or release occurred in the local candidate checks. The new source
+still requires hosted Windows and final native-model gates.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| fmt | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| focused | `9fd24f51cfa83e2b3515b22ca68ae70cc676f889bf384e0afbd73d84efd81b49` |
+| workspace | `40bb1ac1ca33e6a37b44028c524d66bd1d359cc1dc20991ce06ae3882ffd8e33` |
+| clippy | `99b8d9a500515abeee651e89f40d5aca11f92abe25927814c9e1f0d67c0ac5fd` |
+| rustdoc | `c6850fec5aa7365702d79aa9f905430e8134783fe3ffeeb41f4c2c664717d3ba` |
+| production | `f2946597ae1f118a6982531d9786a1ab9acd5a64b0ab338e3923bb572425b14b` |
+| layout | `eccb04268ab94edcd61f929f6632e9e8c52d3f4733509cea6c52743aba571ce9` |
+| js | `4a68267d63d3dbd1a23d539e7be30dedab179cbbf8e8f5039c35f22496a0ad19` |
+| native fixtures | `27f5d281af4cede4ae5231f7adda9e21362905cdd10748b7ef4456b997cfe2af` |
+| schema oracle | `9a2b68e8570b223e9cd37bce7018496ca15ead28183a58f6830143354338ad4b` |
+| optimized binary | `4a9a90add8adfcc7d1a348a54b1d76c7fe7efed21c443f5683a1bd411caee0af` |
+| inventory sha256 | `5429521a82727179fcc61b06bb9564176b5276341dcdc7d2d35e0f0fbe377190` |
+| http methods sha256 | `ae5631db455f8ba45ce607b1805e4f08e205ecd96b983f0abdbf3e7d8d835cd1` |
+| indirect review sha256 | `f4193eb0f052af260e89579e2d54416e7f479b31c19ff3de2f335f08cec067b9` |
+| Earlier Windows CI log | `76fa371c1a851b4d72e7d759d1ee98482badc57cc4d05c03ff7a2f92bb3a83eb` |
+| Earlier Windows coverage log | `2e9fb09b6471d0ab26a75f32e736cf42368e00772e198669c6f20311c602ad56` |
