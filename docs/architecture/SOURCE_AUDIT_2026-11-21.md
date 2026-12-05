@@ -193,7 +193,7 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `507d824c` covers 986 first-party files, 311,019
+The structural map at `c51e621a` covers 986 first-party files, 312,493
 physical lines and 15,146 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `c54a3d84f8926bc99be463b0e9083a314a32b8c98ca4fb0cc9723766cc345bdd` |
-| HTTP method ledger | `9ed2b5364c78024fa7da9b47c69141b7515aebd55228e7b2dc28a4881ce0fb51` |
-| Contextual request trace | `82d54f581251a42de3f9b858961073be24b4bf37b3811f37fbe18cec31b1d656` |
+| Structural map | `18feec550e8f0af5df3d7732c1b835b4ebcb8952e3c0c1999f402c500fa2403d` |
+| HTTP method ledger | `269622b0c70c588174a7b4a5bafe55de009e02c1ac2cbdf8e540fbf721752161` |
+| Contextual request trace | `d786de43b095d80b7dd243a4a64a0d8f658fcd75607ccee381dcde9f962d58bf` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -3824,3 +3824,11 @@ contracts distinguish persisted observations and receipts from live
 verification. 1,172 of 1,931 visible items overall
 are documented; 759 remain. All 42 changed
 files preserve exact non-comment source. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#small-libraries-and-persisted-evidence-function-contracts)
+
+### Remaining library and core app contract progress
+
+At `c51e621a`, all library crate groups have documented visible functions
+under the structural inventory measure. 1,608 of
+1,935 visible items overall are documented; 327 app items remain.
+All 47 source files preserve exact non-comment lines.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#remaining-library-and-core-app-function-contracts)

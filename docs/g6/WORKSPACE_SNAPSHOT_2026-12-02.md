@@ -9371,3 +9371,56 @@ page, native model or installed Windows action was tested.
 | Initial mismatched feature-artifact link error | `754c4ee738e927885aea53122210769e8b3e1c4c38eaabe8219e2f6f8c6f4dc1` |
 | Corrected matched workspace artifact link | `bcffc445f108d5cb71338f571593a5e7e96a7c8a8bc92e02640e1b42c95a1f87` |
 | Retained W3C November 2026 draft capture | `fb2e54df0873f6f92411bf655f7ffdb5e590b7f50e1d82c0ebacda71dea7c866` |
+
+## Remaining library and core app function contracts
+
+5 December 2026 · R06, R09, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/c51e621aef493b0463fc1c951cbfef1c3827e503)
+
+The combined documentation pass adds or strengthens 433 contracts
+across 47 source files, completing the visible library inventory and
+reviewing 222 additional app function contracts. Browser contracts describe retained
+native observations versus live checks, input/output and review
+boundaries, timeout/cleanup behavior and recorded evidence. The previous
+scroll-availability description incorrectly described a scroll action;
+the corrected comment states that it is a read-only availability query.
+Workspace and store contracts describe exact saved identity, nullable
+evidence, pagination and revisions, receipt persistence and protected
+storage. They distinguish historical observations and user declarations
+from live verification or delivery. The exact non-comment source lines
+of all 47 files match the preceding source. Core app contracts cover
+attempt records, candidate/source evidence, visual and form review,
+reviewed navigation, provider status, native model settings, runtime
+startup/setup, PDF extraction and recorded preview. These distinguish
+retained and current evidence, admission and execution, task collection,
+review and externally verified outcomes.
+
+The structural inventory now counts 1,608 documented of
+1,935 visible Rust function items, versus 1,176.
+All 15 library crate groups have visible documentation under the
+inventory definition; the remaining 327 items are in the web app. This
+is documentation presence, not a proof of semantic completeness, private
+helper coverage, native qualification or all trait implementations.
+Documented Result items increased from 847 to
+1164; explicit Errors headings from
+429 to 747.
+The retained [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/documentation.html)
+remain the reference for caller and error contracts.
+
+Strict Rustdoc with broken intra-doc links denied generated all three
+affected libraries and the app (including private-item documentation).
+Library Clippy including test targets was clean; app Clippy retains the
+existing platform-dependent warnings. All 1,638
+Linux CPU tests (334 ignored) passed. No product behavior or native
+model/installed Windows qualification is inferred from this comment-only
+change.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Exact non-comment source equivalence | `4525704a7014d535381386dff6469cba76bb13eb9e28dcfadbbadc90d2133b8e` |
+| Visible function inventory before | `2cb95ca145f50478d77a7048828e072f74c0b75529e6ef35800ec90ce2461e9f` |
+| Visible function inventory after | `548d5b216b966d0649b39513cbd7d9577ad1f8f5694b044af0046f2eb74d02dd` |
+| Linux workspace suite | `f83c9b2437fc7b08192e34571e41dd77cc76d6bdec9289feaedbab33d791482d` |
+| Strict Rustdoc | `8312141e0ed52f496d79f0b76a68ccaab31936585b7d9fbfbee0b0db7e551bb1` |
+| Clippy for affected libraries/tests | `f88f6eee87dc2382263bc3ddd96b9e580bda70d27a2660a33e0658e3c0732982` |
+| App Clippy and test targets | `4d24a05001482ad9e778b440ab1e08acb765a28268476ea3c3b6b1d111fad77f` |
+| Rust API guidelines reference | `e252f90b3e48a0fc001c71ca9fb080b1a7df3c4813c3724234d17c71a7d4d322` |

@@ -40,7 +40,7 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `507d824c` covers 311,019 physical lines across
+The December source map for `c51e621a` covers 312,493 physical lines across
 986 first-party source, test and configuration files. It maps 15,146
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
@@ -76,6 +76,12 @@ including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 This does not qualify the subsequently changed code or the final bundle.
+
+At `c51e621a`, all remaining visible library functions and 222 core app
+functions have contracts. All library crate groups are documented under
+the presence inventory; 327 app items remain. Exact non-comment lines,
+strict Rustdoc, Clippy and the CPU suite passed.
+[Contract qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#remaining-library-and-core-app-function-contracts)
 
 At `507d824c`, three pure field context helpers own bounded reference
 selection and radio/selector indexing. Two pure regressions and the
@@ -2697,8 +2703,12 @@ child's exit before completing shutdown.
    original timing boundaries are retained.
    [Field context qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#native-field-reference-and-selector-context)
 
-   Next, finish the remaining browser, workspace and store visible
-   function contracts, then continue app evidence/task owner contracts.
+   The remaining visible library contracts and 222 core app contracts are
+   complete under the presence inventory. Continue with the 327
+   outstanding app items, prioritizing worker admission/collection,
+   document custody, saved context/draft evidence and runtime recovery. Document actual input,
+   return/mutation meaning and error paths, with no boilerplate.
+   [Library contract qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#remaining-library-and-core-app-function-contracts)
    Separate the final section-context resolver with its shared native
    heading cache, preserving the 32-heading bound and refusal of a
    selectable partial section path. Qualify on pure cache/budget cases
