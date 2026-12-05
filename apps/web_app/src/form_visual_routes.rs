@@ -1,0 +1,494 @@
+//! HTTP admission and collection of page segments and targeted field visual reviews.
+
+use crate::{
+    capture_field_label, form_admission_id, json_reply, model_preferences, now, random_id,
+    request_error::RequestError, visual_review, ReviewSession,
+};
+use serde_json::{json, Value};
+use std::{io::Write, time::Instant};
+use waypoint_domain::{JobIdentityId, Sha256Digest};
+use waypoint_workspace::Workspace;
+
+/// Routes page and targeted visual reviews using `body`, the current `session`
+/// and workspace `ws`. Returns `None` for unrelated paths.
+/// # Errors
+/// Rejects invalid captures, mismatched receipts and unavailable evidence.
+pub(crate) fn reply(
+    stream: &mut impl Write,
+    ws: &Workspace,
+    session: &mut Option<ReviewSession>,
+    path: &str,
+    body: &Value,
+) -> Option<Result<(), RequestError>> {
+    let response = match path {
+        "/api/form/visual-review-start" => start(ws, session, body),
+        "/api/form/visual-review-status" => status(ws, session, body),
+        _ => return None,
+    };
+    Some(response.map(|value| json_reply(stream, "200 OK", value)))
+}
+
+/// Captures the page segment or filled field identified by `body` in the
+/// live `session`, records its pending review in `ws`, and returns the
+/// original capture receipt after worker admission.
+/// # Errors
+/// Rejects expired reviews, invalid geometry or unavailable capture and worker state.
+fn start(
+    ws: &Workspace,
+    session: &mut Option<ReviewSession>,
+    body: &Value,
+) -> Result<Value, RequestError> {
+    let id = body["session_id"].as_str().ok_or("missing session")?;
+    let admission = if body.get("request_id").is_some() {
+        let task_id = form_admission_id(
+            body,
+            visual_review::ADMISSION_PREFIX,
+            "Invalid form visual request ID",
+        )?;
+        let segment = match body.get("segment") {
+            None => 0,
+            Some(value) => value
+                .as_u64()
+                .filter(|n| *n <= 5)
+                .ok_or("Visual segment is outside the capture limit")?,
+        };
+        let half = capture_half(body)?;
+        let target = match body.get("target_selector") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(selector))
+                if segment == 0 && half.is_none() && !selector.is_empty() =>
+            {
+                Some(selector.as_str())
+            }
+            _ => return Err("Invalid targeted visual review".into()),
+        };
+        let digest = Sha256Digest::of(
+            &json!({"session":id,"segment":segment,"half":half,"target_selector":target})
+                .to_string(),
+        )
+        .as_str()
+        .to_owned();
+        if let Some(receipt) = visual_review::replay_admission(&task_id, &digest)? {
+            return Ok(receipt);
+        }
+        Some((task_id, digest))
+    } else {
+        None
+    };
+    let current = session
+        .as_mut()
+        .filter(|s| s.id == id && s.created.elapsed() <= s.ttl)
+        .ok_or("Form session expired")?;
+    let model = model_preferences::for_native(ws)?;
+    let segment = body["segment"].as_u64().unwrap_or(0);
+    if segment > 5 {
+        return Err("Visual segment is outside the capture limit".into());
+    }
+    let half = capture_half(body)?;
+    let target = match body.get("target_selector") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(selector)) if segment == 0 && half.is_none() => {
+            if !current.completed_selectors.contains(selector) {
+                return Err("Select a field filled in this session".into());
+            }
+            let field = current
+                .preview
+                .schema
+                .fields
+                .iter()
+                .find(|field| &field.selector == selector)
+                .ok_or("Field is no longer present")?;
+            visual_review::validate_target_field(field)?;
+            Some((selector.clone(), field.label.clone()))
+        }
+        _ => return Err("Invalid targeted visual review".into()),
+    };
+    let (width, height) = current
+        .driver
+        .page_dimensions()
+        .map_err(|e| e.to_string())?;
+    let (x, clip_width, y, clip_height, total, page_coverage_complete) =
+        visual_review::segment_half_geometry(width, height, segment as usize, half)?;
+    let coverage_complete = target.is_none()
+        && page_coverage_complete
+        && !current.preview.manual_review.iter().any(|reason| {
+            reason == waypoint_browser::UNINSPECTED_FRAME_REVIEW
+                || reason == waypoint_browser::SHADOW_FORM_REVIEW
+        });
+    let url = current.driver.current_url().map_err(|e| e.to_string())?;
+    let signature = visual_review::page_signature(&url, width, height);
+    let screenshot = if let Some((selector, _)) = &target {
+        current.driver.screenshot_field_context(selector)
+    } else {
+        current
+            .driver
+            .screenshot_tile(x, y, clip_width, clip_height)
+    }
+    .map_err(|e| e.to_string())?;
+    let task_id = match admission.as_ref() {
+        Some((id, _)) => id.clone(),
+        None => random_id()?,
+    };
+    let target_selectors = target.as_ref().map(|(selector, _)| vec![selector.clone()]);
+    let (expected, comparisons_truncated) = visual_review::expected_from_preview(
+        &current.preview,
+        target_selectors
+            .as_ref()
+            .unwrap_or(&current.completed_selectors),
+    );
+    let omitted_labels = expected.omitted_labels.clone();
+    let result_path = current
+        .record
+        .as_ref()
+        .and_then(|record| record.visual_result_path(&task_id).ok());
+    let pending_revision =
+        visual_review::begin_pending_review(ws, &current.job_id, &task_id, now())?;
+    if let Err(error) = visual_review::start(
+        task_id.clone(),
+        current.id.clone(),
+        (
+            signature.as_str().to_owned(),
+            segment as usize,
+            half,
+            current.job_id.as_str().to_owned(),
+            pending_revision,
+        ),
+        model,
+        screenshot.clone(),
+        (expected, target.clone()),
+        result_path,
+    ) {
+        visual_review::finish_pending_review(ws, &current.job_id, &task_id, pending_revision)?;
+        return Err(error.into());
+    }
+    let field_label = target
+        .as_ref()
+        .and_then(|(selector, _)| capture_field_label(&current.preview.schema, selector));
+    let record_saved = current.record.as_mut().is_some_and(|record| {
+        record.screenshot_with_name(&screenshot).and_then(|name| {
+            record.event(json!({"type":"visual_capture","time":now(),"task_id":task_id,"target_selector":target.as_ref().map(|(selector, _)| selector),"field_label":field_label,"segment":segment,"half":half,"clip":if target.is_none() { json!({"x":x,"y":y,"width":clip_width,"height":clip_height}) } else { Value::Null },"segments":if target.is_some() { 1 } else { total },"coverage_complete":coverage_complete,"comparisons_truncated":comparisons_truncated,"omitted_labels":omitted_labels,"page_signature":signature.as_str(),"screenshot":format!("screenshots/{name}"),"result_file":format!("visual-result-{task_id}.json")}))
+        }).is_ok()
+    });
+    let response = json!({"task_id":task_id,"screenshot":screenshot,"target_selector":target.as_ref().map(|(selector, _)| selector),"segment":segment,"half":half,"segments":if target.is_some() { 1 } else { total },"coverage_complete":coverage_complete,"comparisons_truncated":comparisons_truncated,"omitted_labels":omitted_labels,"page_signature":signature.as_str(),"record_saved":record_saved});
+    if let Some((_, digest)) = admission {
+        visual_review::remember_admission(&task_id, digest, response.clone())?;
+    }
+    Ok(response)
+}
+
+/// Decodes the optional half-segment from `body`.
+/// # Errors
+/// Rejects values other than null, zero or one.
+fn capture_half(body: &Value) -> Result<Option<usize>, RequestError> {
+    match body.get("half") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(value)) if value.as_u64().is_some_and(|n| n <= 1) => {
+            Ok(value.as_u64().map(|n| n as usize))
+        }
+        _ => Err("Invalid visual segment subdivision".into()),
+    }
+}
+
+/// Collects the visual task in `body` for its original review and capture.
+/// Returns its status after rechecking the current page and recording freshness
+/// and live field verification in `ws` and `session`.
+/// # Errors
+/// Rejects stale or mismatched captures and reports failures to record review evidence.
+fn status(
+    ws: &Workspace,
+    session: &mut Option<ReviewSession>,
+    body: &Value,
+) -> Result<Value, RequestError> {
+    let id = body["task_id"].as_str().ok_or("missing task id")?;
+    let scope = if ["session_id", "segment", "half", "target_selector"]
+        .iter()
+        .any(|key| body.get(*key).is_some())
+    {
+        let session = body["session_id"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or("Visual review status requires its original review")?;
+        let segment = body["segment"]
+            .as_u64()
+            .filter(|n| *n <= 5)
+            .ok_or("Invalid visual segment")? as usize;
+        let half = capture_half(body)?;
+        let target_selector = match body.get("target_selector") {
+            None => None,
+            Some(Value::Null) => Some(None),
+            Some(Value::String(selector))
+                if segment == 0 && half.is_none() && !selector.is_empty() =>
+            {
+                Some(Some(selector.as_str()))
+            }
+            _ => return Err("Invalid targeted visual review".into()),
+        };
+        Some(visual_review::Scope {
+            session,
+            segment,
+            half,
+            target_selector,
+        })
+    } else {
+        None
+    };
+    if id.starts_with(visual_review::ADMISSION_PREFIX)
+        && scope
+            .as_ref()
+            .is_none_or(|scope| scope.target_selector.is_none())
+    {
+        return Err("Visual review status requires its original capture scope".into());
+    }
+    let mut result = visual_review::poll_scoped(id, scope)?;
+    if result["status"] == "failed" {
+        let job = JobIdentityId::new(
+            result["job_id"]
+                .as_str()
+                .ok_or("Visual review has no job")?,
+        )
+        .map_err(|e| e.to_string())?;
+        visual_review::flag_visual_failure(ws, &job, "failed", now())?;
+        if let Some(revision) = result["pending_revision"].as_i64() {
+            visual_review::finish_pending_review(ws, &job, id, revision)?;
+        }
+        if let Some(current) = session.as_mut().filter(|s| {
+            Some(s.id.as_str()) == result["session_id"].as_str()
+                && s.created.elapsed() <= s.ttl
+                && s.job_id == job
+        }) {
+            let reason = visual_review::VISUAL_FAILURE_REASON;
+            if !current
+                .preview
+                .manual_review
+                .iter()
+                .any(|item| item == reason)
+            {
+                current.preview.manual_review.push(reason.into());
+            }
+        }
+    }
+    if matches!(result["status"].as_str(), Some("running" | "complete")) {
+        let current = session
+            .as_mut()
+            .filter(|s| {
+                Some(s.id.as_str()) == result["session_id"].as_str() && s.created.elapsed() <= s.ttl
+            })
+            .ok_or("The form session expired; this visual observation is no longer current")?;
+        if result["status"] == "complete" {
+            let (url, (width, height)) = current
+                .driver
+                .with_review_timeout(|driver| {
+                    Ok::<_, waypoint_applications::driver::DriverError>((
+                        driver.current_url()?,
+                        driver.page_dimensions()?,
+                    ))
+                })
+                .map_err(|e| e.to_string())?;
+            if result["page_signature"].as_str()
+                != Some(visual_review::page_signature(&url, width, height).as_str())
+            {
+                ws.mark_manual_review(&current.job_id, "Form changed during visual review", now())
+                    .map_err(|e| {
+                        format!(
+                            "The page changed, and its manual-review flag could not be saved: {e}"
+                        )
+                    })?;
+                let saved = current.record.as_mut().is_some_and(|record| record.event(json!({"type":"visual_page_changed","time":now(),"task_id":id,"note":"The page URL or dimensions changed after the reviewed capture; inspect the live page."})).is_ok());
+                let record_note = if saved {
+                    ""
+                } else {
+                    " The stale-review event could not be saved to the application record."
+                };
+                return Err(format!("The page URL or dimensions changed; this visual observation is no longer current.{record_note}").into());
+            }
+            if result["visual_review"]["observation_limit_reached"] == true {
+                let reason = "Visual segment reached the observation limit; inspect remaining fields manually";
+                ws.mark_manual_review(&current.job_id, reason, now())
+                    .map_err(|e| format!("Visual coverage may be incomplete, but its manual-review flag could not be saved: {e}"))?;
+                if !current
+                    .preview
+                    .manual_review
+                    .iter()
+                    .any(|item| item == reason)
+                {
+                    current.preview.manual_review.push(reason.into());
+                }
+            }
+            let capture_target = result["target_selector"].as_str().map(str::to_owned);
+            let capture_segment = result["segment"].as_u64();
+            let capture_half = result["half"]
+                .as_u64()
+                .and_then(|h| usize::try_from(h).ok());
+            let capture = |driver: &mut waypoint_browser::CdpDriver| {
+                if let Some(selector) = capture_target.as_deref() {
+                    driver.screenshot_field_context(selector).ok()
+                } else {
+                    let segment = capture_segment?;
+                    let (x, clip_width, y, clip_height, _, _) =
+                        visual_review::segment_half_geometry(
+                            width,
+                            height,
+                            segment as usize,
+                            capture_half,
+                        )
+                        .ok()?;
+                    driver.screenshot_tile(x, y, clip_width, clip_height).ok()
+                }
+            };
+            let fresh_screenshot = current.driver.with_review_timeout(capture);
+            let (verified, unconfirmed) = current.driver.with_review_timeout(|driver| {
+                visual_review::crosscheck_live_values(
+                    driver,
+                    &current.preview,
+                    &current.completed_selectors,
+                    &mut result["visual_review"],
+                )
+            });
+            let final_screenshot = if verified + unconfirmed == 0 {
+                fresh_screenshot.clone()
+            } else {
+                current.driver.with_review_timeout(capture)
+            };
+            let mut freshness = visual_review::interval_freshness(
+                result["screenshot_hash"].as_str(),
+                fresh_screenshot.as_deref(),
+                final_screenshot.as_deref(),
+            );
+            let mut final_signature_status = "not_rechecked";
+            if verified + unconfirmed > 0 && freshness != "changed" {
+                let final_signature = current.driver.with_review_timeout(|driver| {
+                    driver.current_url().ok().and_then(|url| {
+                        driver.page_dimensions().ok().map(|(width, height)| {
+                            visual_review::page_signature(&url, width, height)
+                        })
+                    })
+                });
+                final_signature_status = match final_signature {
+                    Some(signature)
+                        if Some(signature.as_str()) == result["page_signature"].as_str() =>
+                    {
+                        "same"
+                    }
+                    Some(_) => "changed",
+                    None => "unavailable",
+                };
+                if final_signature_status == "changed" {
+                    freshness = "changed";
+                }
+                if final_signature_status == "unavailable" {
+                    freshness = "unavailable";
+                }
+            }
+            let changed_image = if visual_review::image_freshness(
+                result["screenshot_hash"].as_str(),
+                final_screenshot.as_deref(),
+            ) == "changed"
+            {
+                final_screenshot.as_deref()
+            } else {
+                fresh_screenshot.as_deref()
+            };
+            result["visual_freshness"] = json!(freshness);
+            result["final_signature_status"] = json!(final_signature_status);
+            if visual_review::flag_transcription_mismatch(
+                ws,
+                &current.job_id,
+                &result["visual_review"],
+                now(),
+            )? {
+                let reason = visual_review::TRANSCRIPTION_MISMATCH_REASON;
+                if !current
+                    .preview
+                    .manual_review
+                    .iter()
+                    .any(|item| item == reason)
+                {
+                    current.preview.manual_review.push(reason.into());
+                }
+            }
+            let target_unobserved = visual_review::flag_unobserved_target(
+                ws,
+                &current.job_id,
+                capture_target.is_some(),
+                &result["visual_review"],
+                now(),
+            )?;
+            result["target_unobserved"] = json!(target_unobserved);
+            if target_unobserved {
+                let reason = visual_review::TARGET_UNOBSERVED_REASON;
+                if !current
+                    .preview
+                    .manual_review
+                    .iter()
+                    .any(|item| item == reason)
+                {
+                    current.preview.manual_review.push(reason.into());
+                }
+            }
+            if unconfirmed > 0 {
+                let reason =
+                    "A visually transcribed field could not be verified against its live value";
+                ws.mark_manual_review(&current.job_id, reason, now())
+                    .map_err(|e| format!("Live field verification needs review, but its flag could not be saved: {e}"))?;
+                if !current
+                    .preview
+                    .manual_review
+                    .iter()
+                    .any(|item| item == reason)
+                {
+                    current.preview.manual_review.push(reason.into());
+                }
+            }
+            if freshness != "same" {
+                let reason = if freshness == "changed" {
+                    "Form changed during visual review"
+                } else {
+                    "Form could not be recaptured after visual review"
+                };
+                ws.mark_manual_review(&current.job_id, reason, now())
+                    .map_err(|e| format!("The visual check needs manual review, but its flag could not be saved: {e}"))?;
+                if !current
+                    .preview
+                    .manual_review
+                    .iter()
+                    .any(|item| item == reason)
+                {
+                    current.preview.manual_review.push(reason.into());
+                }
+            }
+            let image_key = visual_review::freshness_record_key(
+                id,
+                freshness,
+                if freshness == "changed" {
+                    changed_image
+                } else {
+                    final_screenshot.as_deref()
+                },
+            );
+            let freshness_key = Sha256Digest::of(&json!({"image_key":image_key,"final_signature_status":final_signature_status,"comparisons":result["visual_review"]["comparisons"]}).to_string()).as_str().to_owned();
+            if current.last_visual_freshness_key.as_deref() != Some(freshness_key.as_str()) {
+                let saved = current.record.as_mut().is_some_and(|record| {
+                    let captured = if freshness == "changed" {
+                        changed_image.and_then(|image| record.screenshot_with_name(image).ok())
+                    } else { None };
+                    if freshness == "changed" && captured.is_none() { return false; }
+                    record.event(json!({"type":"visual_freshness_checked","time":now(),"task_id":id,"status":freshness,"final_signature_status":final_signature_status,"screenshot":captured.map(|name| format!("screenshots/{name}")),"live_values_verified":verified,"live_values_unconfirmed":unconfirmed,"comparisons":result["visual_review"]["comparisons"],"note":"Image and live-value checks do not prove correctness; values can change."})).is_ok()
+                });
+                if saved {
+                    current.last_visual_freshness_key = Some(freshness_key);
+                }
+                result["freshness_record_saved"] = json!(saved);
+                result["freshness_record_status"] = json!(if saved { "saved" } else { "failed" });
+            } else {
+                // The same task, status and image were already recorded.
+                result["freshness_record_saved"] = json!(false);
+                result["freshness_record_status"] = json!("already_saved");
+            }
+            if let Some(revision) = result["pending_revision"].as_i64() {
+                visual_review::finish_pending_review(ws, &current.job_id, id, revision)?;
+            }
+        }
+        current.created = Instant::now();
+    }
+    Ok(result)
+}

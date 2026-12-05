@@ -4078,6 +4078,102 @@ origin: "https://example.invalid".into(),
                     .any(|reason| reason.reason == pending_reason));
                 assert_eq!(crate::control_vision::pending().unwrap()["active"], false);
             }
+            // Whole-form visual admission uses the real capture path on Linux,
+            // then collects the explicit unsupported-platform result without inference.
+            let _visual_guard = crate::visual_review::TEST_TASK_LOCK.lock().unwrap();
+            let start_route = "/api/form/visual-review-start";
+            let status_route = "/api/form/visual-review-status";
+            let mut earlier = None;
+            for half in [0, 1] {
+                let nonce = waypoint_domain::Sha256Digest::of(&format!("fixture-page-half-{half}"));
+                let request_id = format!("b-{}", &nonce.as_str()[..32]);
+                let body = json!({"session_id":"fixture-session","segment":0,"half":half,"target_selector":null,"request_id":request_id});
+                let started = request(&mut ws, &mut session, start_route, body.clone()).unwrap();
+                let task = started["task_id"].as_str().unwrap();
+                assert_eq!(task, format!("form-visual-review-{request_id}"));
+                assert_eq!(started["record_saved"], true);
+                let pending = crate::visual_review::pending_reason(task);
+                let revision = ws
+                    .manual_review_reasons(&job_id)
+                    .unwrap()
+                    .into_iter()
+                    .find(|reason| reason.reason == pending)
+                    .unwrap()
+                    .revision;
+                let count_captures = || {
+                    std::fs::read_to_string(record_dir.join("events.jsonl"))
+                        .unwrap()
+                        .lines()
+                        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                        .filter(|event| {
+                            event["type"] == "visual_capture" && event["task_id"] == task
+                        })
+                        .count()
+                };
+                assert_eq!(
+                    request(&mut ws, &mut session, start_route, body.clone()).unwrap(),
+                    started
+                );
+                assert_eq!(count_captures(), 1);
+                let mut changed = body.clone();
+                changed["half"] = json!(1 - half);
+                assert!(request(&mut ws, &mut session, start_route, changed)
+                    .unwrap_err()
+                    .contains("different capture"));
+                assert!(
+                    request(&mut ws, &mut session, status_route, json!({"task_id":task}))
+                        .unwrap_err()
+                        .contains("original capture scope")
+                );
+                assert!(ws
+                    .manual_review_reasons(&job_id)
+                    .unwrap()
+                    .iter()
+                    .any(|reason| reason.reason == pending && reason.revision == revision));
+                let scope = json!({"task_id":task,"session_id":"fixture-session","segment":0,"half":half,"target_selector":null});
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+                let outcome = loop {
+                    let result =
+                        request(&mut ws, &mut session, status_route, scope.clone()).unwrap();
+                    if result["status"] != "running" {
+                        break result;
+                    }
+                    assert!(std::time::Instant::now() < deadline);
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                };
+                assert_eq!(outcome["status"], "failed");
+                assert_eq!(
+                    outcome["error"],
+                    "Native form visual review is available on Windows"
+                );
+                assert_eq!(outcome["record_saved"], true);
+                let saved: Value = serde_json::from_slice(
+                    &std::fs::read(record_dir.join(format!("visual-result-{task}.json"))).unwrap(),
+                )
+                .unwrap();
+                assert_eq!(saved["task_id"], task);
+                assert_eq!(saved["status"], "failed");
+                assert_eq!(
+                    request(&mut ws, &mut session, start_route, body.clone()).unwrap(),
+                    started
+                );
+                assert_eq!(count_captures(), 1);
+                assert!(!ws
+                    .manual_review_reasons(&job_id)
+                    .unwrap()
+                    .iter()
+                    .any(|reason| reason.reason == pending));
+                if let Some((old_body, old_scope, old_outcome)) = earlier.take() {
+                    assert!(request(&mut ws, &mut session, start_route, old_body)
+                        .unwrap_err()
+                        .contains("no longer retained"));
+                    assert_eq!(
+                        request(&mut ws, &mut session, status_route, old_scope).unwrap(),
+                        old_outcome
+                    );
+                }
+                earlier = Some((body, scope, outcome));
+            }
             session.as_mut().unwrap().record = None;
         }
         let image = session

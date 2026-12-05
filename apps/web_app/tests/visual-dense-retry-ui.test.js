@@ -6,9 +6,10 @@ const receiptHelpers=source.slice(source.indexOf('const formVisualReceiptKey =')
 const start = source.indexOf(' async function inspectVisual(targetSelector=null,destination=null){');
 const end = source.indexOf('\n visualButton.addEventListener', start);
 assert.ok(start >= 0 && end > start);
-const calls = [], store = new Map(), messages = []; let refreshes=0;
+const calls = [], store = new Map(), messages = []; let refreshes=0,nonce=0;const starts=new Map();
 const panel = {isConnected:true, replaceChildren(){}, append(item){if(item?.text)messages.push(item.text);}};
 const context = {
+  performance:{now:()=>0},newDraftRequestId:()=>'b-'+(++nonce).toString(16).padStart(32,'0'),
   result:{session_id:'fictional'}, fillInProgress:false, fillCompleted:false,
   visualButton:{disabled:false}, fillButton:null, visualPanel:panel,
   sessionStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},
@@ -17,9 +18,10 @@ const context = {
   api:async(path, body)=>{
     if(path === '/api/form/visual-review-start'){
       calls.push(body);
-      return {task_id:String(calls.length), segment:body.segment, half:body.half, segments:1, target_selector:body.target_selector, page_signature:'page', coverage_complete:true, screenshot:'fixture', record_saved:true};
+      const task=`form-visual-review-${body.request_id}`;starts.set(task,calls.length);
+      return {task_id:task, segment:body.segment, half:body.half, segments:1, target_selector:body.target_selector, page_signature:'page', coverage_complete:true, screenshot:'fixture', record_saved:true};
     }
-    const full = body.task_id === '1';
+    const full = starts.get(body.task_id) === 1;
     return {status:'complete', session_id:'fictional',segment:body.segment,half:body.half,target_selector:body.target_selector, visual_freshness:'same', record_saved:true, target_unobserved:calls[0]?.target_selector!=null,
       visual_review:{observations:full ? Array(20).fill({label:'x',visible_value:'y'}) : [], comparisons:[], observation_limit_reached:full}};
   }

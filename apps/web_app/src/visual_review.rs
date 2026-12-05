@@ -27,6 +27,82 @@ const COMPLETED_TTL: std::time::Duration = std::time::Duration::from_secs(600);
 static COMPLETED: Mutex<std::collections::VecDeque<(String, Value, std::time::Instant)>> =
     Mutex::new(std::collections::VecDeque::new());
 
+pub(crate) const ADMISSION_PREFIX: &str = "form-visual-review-";
+
+/// Recognizes a legacy 32-digit task ID or the browser's stable admission ID.
+/// Archive paths and screenshot metadata use this same identity contract.
+pub(crate) fn valid_task_id(id: &str) -> bool {
+    if id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return true;
+    }
+    id.strip_prefix(ADMISSION_PREFIX)
+        .and_then(|nonce| nonce.strip_prefix("b-"))
+        .is_some_and(|suffix| {
+            suffix.len() == 32
+                && suffix
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        })
+}
+
+/// Only the latest stable admission keeps the original image. The observation
+/// cache continues to retain its bounded history without copying those images.
+struct AdmissionReceipt {
+    id: String,
+    digest: String,
+    response: Value,
+}
+static ADMISSION: Mutex<Option<AdmissionReceipt>> = Mutex::new(None);
+
+/// Replays the original receipt for `id` and immutable request `digest`
+/// before capture, recording or model setup. A prior result whose start image
+/// is no longer retained can still be collected through scoped status.
+/// # Errors
+/// Rejects changed requests, expired receipts or an occupied worker slot.
+pub(crate) fn replay_admission(id: &str, digest: &str) -> Result<Option<Value>, String> {
+    let task = TASK.lock().map_err(|_| "Visual review unavailable")?;
+    let completed = COMPLETED.lock().map_err(|_| "Visual review unavailable")?;
+    let admission = ADMISSION.lock().map_err(|_| "Visual review unavailable")?;
+    let active = task.as_ref().is_some_and(|task| task.id == id);
+    let retained = completed
+        .iter()
+        .any(|(key, _, time)| key == id && time.elapsed() <= COMPLETED_TTL);
+    if let Some(receipt) = admission.as_ref().filter(|receipt| receipt.id == id) {
+        if receipt.digest != digest {
+            return Err("Visual review request ID belongs to a different capture".into());
+        }
+        if active || retained {
+            return Ok(Some(receipt.response.clone()));
+        }
+        return Err("The original visual capture receipt expired; inspect again".into());
+    }
+    if active || retained {
+        return Err(
+            "The original visual capture receipt is no longer retained; recover its status".into(),
+        );
+    }
+    if task.as_ref().is_some_and(|task| {
+        task.completed
+            .is_none_or(|time| time.elapsed() <= COMPLETED_TTL)
+    }) {
+        return Err("A visual review is running or awaiting its result".into());
+    }
+    Ok(None)
+}
+
+/// Keeps the original start `response` and request `digest` for the admitted
+/// task `id`. Replaces only the previous image receipt, not its observation.
+/// # Errors
+/// Reports unavailable admission state.
+pub(crate) fn remember_admission(id: &str, digest: String, response: Value) -> Result<(), String> {
+    *ADMISSION.lock().map_err(|_| "Visual review unavailable")? = Some(AdmissionReceipt {
+        id: id.into(),
+        digest,
+        response,
+    });
+    Ok(())
+}
+
 pub fn pending_for_session(session: &str) -> bool {
     TASK.lock()
         .map(|task| task.as_ref().is_some_and(|task| task.session == session))

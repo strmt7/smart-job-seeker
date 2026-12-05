@@ -19,8 +19,8 @@ function node(tag,text='') {
     remove(){this.isConnected=false}};
 }
 function fixture(receipt=capture,replies=[]) {
-  const saved=new Map([[key,JSON.stringify(receipt)]]),calls=[],panels=[];
-  const context=vm.createContext({element:node,setTimeout:fn=>fn(),setWorkspaceView(){},
+  const saved=new Map([[key,JSON.stringify(receipt)]]),calls=[],panels=[];let clock=0;
+  const context=vm.createContext({element:node,performance:{now:()=>clock},setTimeout:fn=>fn(),setWorkspaceView(){},
     document:{querySelector:()=>({before:panel=>panels.push(panel)})},
     sessionStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)},refresh:async()=>{},
     async api(path,body){
@@ -29,7 +29,7 @@ function fixture(receipt=capture,replies=[]) {
       assert.ok(replies.length);
       const next=replies.shift();
       if(next instanceof Error)throw next;
-      return typeof next==='function'?next(saved,panels):next;
+      return typeof next==='function'?next(saved,panels,value=>clock=value):next;
     }});
   const run=vm.runInContext(helpers+'\n'+recovery+'\nrecoverFormVision',context);
   return {run,saved,calls,panels,replies};
@@ -97,4 +97,18 @@ test('legacy receipts recover a targeted close-up without claiming page-wide cov
   assert.deepEqual(f.calls,[{task_id:'legacy',session_id:'original',segment:0,half:null}]);
   assert.match(text(f.panels[0]),/Recovered visual review · field close-up/);
   assert.match(text(f.panels[0]),/not a complete review of the current form/);
+});
+
+test('monotonic elapsed budget prevents another read after a suspended or slow wait',async()=>{
+  const f=fixture(capture,[(saved,panels,setClock)=>{setClock(360001);return {...complete,status:'running'};}]);
+  await f.run();
+  assert.equal(f.calls.length,1);
+  assert.deepEqual(JSON.parse(f.saved.get(key)),capture);
+  assert.match(text(f.panels[0]),/still running/);
+});
+test('unknown start metadata does not imply capture coverage',async()=>{
+  const first={...capture,capture_metadata_known:false};
+  const f=fixture(first,[complete]);
+  await f.run();
+  assert.match(text(f.panels[0]),/Coverage and omitted fields are unknown/);
 });

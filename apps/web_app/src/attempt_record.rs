@@ -1880,7 +1880,7 @@ fn screenshot_context(
         if kind == "visual_capture" {
             if let Some(task_id) = value["task_id"]
                 .as_str()
-                .filter(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+                .filter(|id| crate::visual_review::valid_task_id(id))
             {
                 context["visual_task_id"] = json!(task_id);
             }
@@ -2078,7 +2078,7 @@ pub fn saved_visual_result(
     task_id: &str,
 ) -> Result<Value, String> {
     use std::io::Read;
-    if task_id.len() != 32 || !task_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    if !crate::visual_review::valid_task_id(task_id) {
         return Err("Invalid visual review identity".into());
     }
     let path =
@@ -2791,7 +2791,7 @@ impl AttemptRecord {
         Ok(())
     }
     pub fn visual_result_path(&self, task_id: &str) -> Result<PathBuf, String> {
-        if task_id.len() != 32 || !task_id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if !crate::visual_review::valid_task_id(task_id) {
             return Err("Invalid visual task identity".into());
         }
         Ok(self.dir.join(format!("visual-result-{task_id}.json")))
@@ -3715,7 +3715,7 @@ mod tests {
         record.event(json!({"type":"page_capture_segment","capture_id":partial_capture,"screenshot":"screenshots/0007.png"})).unwrap();
         record.event(json!({"type":"page_capture","capture_id":partial_capture,"full_dimensions_captured":false})).unwrap();
         record.event(json!({"type":"page_capture","capture_id":failed_capture,"full_dimensions_captured":true})).unwrap();
-        let visual_id = "0123456789abcdef0123456789abcdef";
+        let visual_id = "form-visual-review-b-0123456789abcdef0123456789abcdef";
         let omitted_labels: Vec<_> = (0..22).map(|n| format!("Field {n}")).collect();
         record.event(json!({"type":"visual_capture","time":127,"task_id":visual_id,"screenshot":"screenshots/0003.png","coverage_complete":false,"comparisons_truncated":true,"omitted_labels":omitted_labels})).unwrap();
         record.event(json!({"type":"visual_freshness_checked","task_id":visual_id,"status":"same","live_values_verified":1,"live_values_unconfirmed":0,"screenshot":null})).unwrap();
@@ -4641,6 +4641,17 @@ mod tests {
         assert_eq!(saved["visual_review"]["observations"], json!([]));
         assert!(write_visual_result(&path, id, &Err("failure".into()), 43).is_err());
         assert!(record.visual_result_path("../escape").is_err());
+        let stable = "form-visual-review-b-0123456789abcdef0123456789abcdef";
+        let stable_path = record.visual_result_path(stable).unwrap();
+        write_visual_result(&stable_path, stable, &Err("fixture failed".into()), 44).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&std::fs::read(stable_path).unwrap()).unwrap()
+                ["task_id"],
+            stable
+        );
+        assert!(record
+            .visual_result_path("form-visual-review-b-0123456789ABCDEF0123456789abcdef")
+            .is_err());
     }
     #[test]
     fn visual_capture_filename_identifies_saved_bytes_and_event() {
