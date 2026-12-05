@@ -8917,3 +8917,9 @@ platform warnings without new lint findings.
 | Initial conservative recapture image drift | `cce082dbaf63aaa88130f9cda256e469ee56e37752e7a48eac50400dc544d1d2` |
 | Idle recapture retry 1 | `3dbbeb7e3d02173d20afafbb9401699f13aae412f265a07d38ae7987bec0a4ad` |
 | Idle recapture retry 2 | `f4076a238099e617feaf51a840fa7eaff30e2b7768756a0fb4ecf35cf7e634f6` |
+
+The preceding existing-value snapshot checkpoint `d176b7f1` passed
+hosted Windows coverage (1,758 tests, 469 ignored) and all five CI
+jobs, including zero-warning Clippy and the build/layout job.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47554023384) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47554023335).
