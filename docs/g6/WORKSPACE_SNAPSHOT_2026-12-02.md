@@ -9494,3 +9494,11 @@ employer page, provider connection or Windows installation was tested.
 | Compiled layout/zoom | `dc2c06da0569780a4f0e55a4a38833c4f16eb78fd5463bf5f2c909ce2808a952` |
 | Optimized candidate | `ec5870e9c858186d616633735748f87efe9c99c5f9808806fa4b882877d67e1a` |
 | Visible function inventory | `96eee1c99cd42872ef36a155d82170939cbb10b6574bec3c0014b0bd8d7584e1` |
+
+The preceding native field reference and selector context checkpoint `256a4247`
+passed hosted Windows coverage (1,763 tests, 470 ignored, 28 result rows)
+and all five CI jobs. The separate CI build job passed 1,766 tests,
+470 ignored across 45 result rows, with zero-warning Clippy.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47566924377) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47566924392).
+This records that earlier exact source, not the subsequent native owners.
