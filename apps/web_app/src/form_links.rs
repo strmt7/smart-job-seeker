@@ -645,7 +645,7 @@ fn require_checked_previous_answers(
 }
 
 fn verify_navigation_state(session: &mut ReviewSession) -> Result<(), String> {
-    crate::check_answer_page(session)?;
+    crate::form_answer_routes::check_answer_page(session)?;
     if let Some(first) = session.completed_selectors.first() {
         let check = session.driver.with_review_timeout(|driver| {
             form_preview::verify_completed_fields(
@@ -1631,12 +1631,14 @@ mod tests {
         assert_eq!(returned.as_ref().unwrap().id, next_session);
         ws.set_job_visibility(&job_id, false, 1).unwrap();
         let mut returned = returned.unwrap();
-        let original = crate::answer_inputs(&ws, &returned, "#experience").unwrap();
+        let original =
+            crate::form_answer_routes::answer_inputs(&ws, &returned, "#experience").unwrap();
         assert!(original.listing.contains("Fictional wizard role"));
         assert_eq!(original.facts, ["Built a fictional engineering tool."]);
         ws.correct_fact(&qualification, "Reviewed a fictional engineering tool.", 4)
             .unwrap();
-        let corrected = crate::answer_inputs(&ws, &returned, "#experience").unwrap();
+        let corrected =
+            crate::form_answer_routes::answer_inputs(&ws, &returned, "#experience").unwrap();
         assert_eq!(corrected.question, original.question);
         assert_ne!(corrected.digest, original.digest);
         assert_eq!(corrected.facts, ["Reviewed a fictional engineering tool."]);

@@ -952,6 +952,75 @@ mod tests {
     }
 
     #[test]
+    fn live_answer_route_rejects_foreign_scope_and_replays_stale_terminal_result() {
+        use super::*;
+        let _guard = TEST_LOCK.lock().unwrap();
+        let id = "form-answer-b-11111111111111111111111111111111";
+        let input = Inputs {
+            numeric_only: false,
+            session_id: "fictional-closed-review".into(),
+            selector: "#exact-field".into(),
+            digest: "fictional-evidence-binding".into(),
+            question: "Fictional question?".into(),
+            listing: "Fictional role".into(),
+            facts: vec![],
+            available_facts: 0,
+            instructions: String::new(),
+            max_length_utf16: None,
+            min_length_utf16: None,
+        };
+        set_completed_fixture(
+            Purpose::LiveForm,
+            id,
+            input.clone(),
+            json!({"text":"Fictional answer","sources":[]}),
+        );
+        let ws = waypoint_workspace::Workspace::in_memory().unwrap();
+        let mut session = None;
+        let wrong = json!({"task_id":id,"session_id":input.session_id,"selector":"#other-field"});
+        let mut response = Vec::new();
+        assert_eq!(
+            crate::form_answer_routes::reply(
+                &mut response,
+                &ws,
+                &mut session,
+                "/api/form/answer-status",
+                &wrong
+            )
+            .unwrap()
+            .unwrap_err()
+            .to_string(),
+            "Answer draft not found"
+        );
+        assert!(response.is_empty());
+        assert!(pending_for_session(&input.session_id));
+        let scope = json!({"task_id":id,"session_id":input.session_id,"selector":input.selector});
+        let mut read = || {
+            let mut response = Vec::new();
+            crate::form_answer_routes::reply(
+                &mut response,
+                &ws,
+                &mut session,
+                "/api/form/answer-status",
+                &scope,
+            )
+            .unwrap()
+            .unwrap();
+            let response = String::from_utf8(response).unwrap();
+            assert!(response.starts_with("HTTP/1.1 200 OK"));
+            serde_json::from_str::<Value>(response.split_once("\r\n\r\n").unwrap().1).unwrap()
+        };
+        let first = read();
+        assert_eq!(
+            first,
+            json!({"status":"failed","error":"The form or supporting information changed; inspect and draft again"})
+        );
+        assert!(!pending_for_session(&input.session_id));
+        assert_eq!(read(), first);
+        *COMPLETED.lock().unwrap() = None;
+    }
+
+    #[test]
     fn unsupported_style_claims_require_repair_and_cannot_escape_through_valid_citations() {
         use super::*;
         struct Model {

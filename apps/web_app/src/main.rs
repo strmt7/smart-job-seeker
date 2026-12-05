@@ -67,6 +67,7 @@ mod fit_control_tests;
 mod fit_input;
 mod fit_routes;
 mod fit_task;
+mod form_answer_routes;
 mod form_capture_task;
 mod form_experience_routes;
 mod form_inspection_routes;
@@ -200,6 +201,8 @@ use document_context::{
     template_plan_inputs, template_suggestion_inputs, validate_template_edit_bindings,
 };
 use draft_review::{draft_context_digest, draft_context_with_revision, load_draft_result};
+#[cfg(test)]
+use fit_input::fit_listing_excerpt;
 #[cfg(all(test, windows))]
 use fit_input::FitAssessmentInputs;
 #[cfg(test)]
@@ -208,9 +211,16 @@ use fit_input::{
     fit_remote_status_text, read_fit_assessment_inputs, select_fit_facts, FIT_LISTING_GAP,
 };
 use fit_input::{
-    fit_listing_excerpt, fit_listing_text, fit_reviewed_facts, fit_semantic_pool,
-    load_fit_instructions, load_fit_profile, profile_fit_instructions, FitListingRead,
+    fit_reviewed_facts, fit_semantic_pool, load_fit_instructions, profile_fit_instructions,
+    FitListingRead,
 };
+#[cfg(test)]
+use form_answer_routes::answer_field_eligible;
+#[cfg(all(test, windows, feature = "sqlcipher"))]
+use form_answer_routes::answer_inputs;
+#[cfg(all(test, windows))]
+use form_answer_routes::letter_answer_provenance;
+use form_answer_routes::{attach_answer_provenance, check_answer_page};
 use serde_json::{json, Value};
 use waypoint_applications::driver::BrowserDriver;
 use waypoint_domain::{
@@ -1180,203 +1190,6 @@ fn prepare_reviewed_fill(
     Ok((prepared, omitted))
 }
 
-fn answer_field_eligible(
-    field: &waypoint_applications::form_mapping::FormField,
-    model_review: bool,
-) -> bool {
-    use waypoint_applications::form_mapping::FormFieldType;
-    !field.sensitive
-        && !model_review
-        && field.label.len() <= 1000
-        && matches!(
-            field.field_type,
-            FormFieldType::Text
-                | FormFieldType::Number { .. }
-                | FormFieldType::TextArea
-                | FormFieldType::Checkbox
-        )
-}
-
-/// Reads the admissible field at `selector` in `session` and returns its
-/// bounded advisory prompt inputs. Reads the destination, listing and
-/// candidate profile and facts from one `ws` snapshot.
-///
-/// # Errors
-/// Returns an error when the form, field, role or supporting inputs changed.
-fn answer_inputs(
-    ws: &Workspace,
-    session: &ReviewSession,
-    selector: &str,
-) -> Result<answer_task::Inputs, String> {
-    use waypoint_applications::form_mapping::FormFieldType;
-    if session.created.elapsed() > session.ttl || session.filled {
-        return Err("Inspect the current form again".into());
-    }
-    let field = session
-        .preview
-        .schema
-        .fields
-        .iter()
-        .find(|f| f.selector == selector)
-        .ok_or("Field is no longer available")?;
-    if !answer_field_eligible(
-        field,
-        session.preview.model_review_selectors.contains(selector),
-    ) {
-        return Err("This question requires manual handling".into());
-    }
-    let (job, description, remote, all_facts, profile) = ws.read_snapshot(|ws| {
-        let job = ws.job(&session.job_id)?.ok_or("Job not found")?;
-        if !matches!(
-            job.state,
-            ApplicationState::Shortlisted | ApplicationState::Prepared
-        ) || !form_destination_current(ws, &job, &session.url, session.listing_binding.as_ref())?
-        {
-            return Err("Job changed; inspect the form again".into());
-        }
-        let all_facts = fit_reviewed_facts(ws)?;
-        let profile = load_fit_profile(ws)?;
-        campaign_constraints(&profile)?;
-        if all_facts.is_empty() {
-            return Err("Add reviewed qualifications before drafting an answer".into());
-        }
-        let description = ws.job_description(&session.job_id)?.unwrap_or_default();
-        let remote = ws.job_remote_status(&session.job_id)?;
-        Ok::<_, request_error::RequestError>((job, description, remote, all_facts, profile))
-    })?;
-    if Sha256Digest::of(&profile.to_string()) != session.profile_digest {
-        return Err("Profile changed; inspect the form again".into());
-    }
-    let full_listing = fit_listing_text(&job, &description, remote);
-    let (listing, _) = fit_listing_excerpt(&full_listing);
-    let instructions: String = profile["document_instructions"]
-        .as_str()
-        .unwrap_or("")
-        .chars()
-        .take(2000)
-        .collect();
-    let question = if matches!(field.field_type, FormFieldType::Checkbox) {
-        format!("Explain whether the candidate's reviewed qualifications support selecting this checkbox. Do not infer experience or recommend an answer without support. Checkbox question and option: {}", field.label)
-    } else {
-        field.label.clone()
-    };
-    let facts = fit_semantic_pool(&all_facts, &format!("{question}\n{listing}"));
-    let available_facts = all_facts.len();
-    let digest = Sha256Digest::of(&json!({"version":"answer-semantic-v1","session":session.id,"schema":session.preview.schema.schema_hash_input(),"selector":selector,"question":question,"listing":listing,"all_facts":all_facts,"facts":facts,"instructions":instructions}).to_string()).as_str().to_owned();
-    Ok(answer_task::Inputs {
-        numeric_only: matches!(field.field_type, FormFieldType::Number { .. }),
-        max_length_utf16: field.max_length_utf16,
-        min_length_utf16: field.min_length_utf16,
-        session_id: session.id.clone(),
-        selector: selector.to_owned(),
-        digest,
-        question,
-        listing,
-        facts,
-        available_facts,
-        instructions,
-    })
-}
-
-/// Link only exact, current session drafts to the requested answer. Edited
-/// text remains fillable but must not inherit the original draft's citations.
-fn attach_answer_provenance(
-    ws: &Workspace,
-    session: &ReviewSession,
-    body: &Value,
-    fields: &mut [Value],
-) -> Result<(), String> {
-    let Some(answers) = body.get("answers").and_then(Value::as_array) else {
-        return Ok(());
-    };
-    if answers
-        .iter()
-        .any(|answer| answer.get("history_source").is_some())
-    {
-        let profile: Value = ws
-            .candidate_profile()
-            .map_err(|error| error.to_string())?
-            .map(|raw| serde_json::from_str(&raw))
-            .transpose()
-            .map_err(|_| "Stored profile is invalid")?
-            .unwrap_or(json!({}));
-        if Sha256Digest::of(&profile.to_string()) != session.profile_digest {
-            return Err("Profile changed; inspect the form again".into());
-        }
-        history_answer_source::attach(&profile, &session.preview, answers, fields)?;
-    }
-    let mut used = std::collections::HashSet::new();
-    for answer in answers {
-        if let Some(value) = answer.get("letter_draft_id") {
-            let id = value
-                .as_str()
-                .filter(|id| !id.is_empty() && id.len() <= 128)
-                .ok_or("Invalid cover-letter draft identifier")?;
-            if answer.get("draft_id").is_some() || !used.insert(id) {
-                return Err(
-                    "A draft cannot be linked to multiple answers or combined with another draft"
-                        .into(),
-                );
-            }
-            let selector = answer["selector"].as_str().ok_or("Missing answer field")?;
-            let text = answer["value"]
-                .as_str()
-                .ok_or("Invalid cover-letter answer")?;
-            let provenance = letter_answer_provenance(ws, &session.job_id, id, text)?;
-            let field = fields
-                .iter_mut()
-                .find(|field| field["selector"].as_str() == Some(selector))
-                .ok_or("Linked answer field is missing")?;
-            field["source_cover_letter_draft"] = provenance;
-            continue;
-        }
-        let id = match answer.get("draft_id") {
-            None => continue,
-            Some(Value::String(id)) if !id.is_empty() => id.as_str(),
-            _ => return Err("Invalid linked draft identifier".into()),
-        };
-        if !used.insert(id) {
-            return Err("A draft cannot be linked to multiple answers".into());
-        }
-        let selector = answer["selector"].as_str().ok_or("Missing answer field")?;
-        let draft = session
-            .answer_drafts
-            .get(id)
-            .ok_or("The linked answer draft is no longer available; review the answer again")?;
-        let fresh = answer_inputs(ws, session, selector)?;
-        if draft.selector != selector
-            || draft.digest != fresh.digest
-            || draft.answer["text"].as_str() != answer["value"].as_str()
-        {
-            return Err(
-                "The linked draft or its supporting information changed; review the answer again"
-                    .into(),
-            );
-        }
-        let field = fields
-            .iter_mut()
-            .find(|field| field["selector"].as_str() == Some(selector))
-            .ok_or("Linked answer field is missing")?;
-        field["source_draft"] = json!({"task_id":id,"sources":draft.answer["sources"],"selection":draft.answer["selection"],"evidence_check":draft.answer["evidence_check"],"note":"The reviewed answer exactly matched this local draft. Model citations and checks are advisory."});
-    }
-    Ok(())
-}
-
-fn letter_answer_provenance(
-    ws: &Workspace,
-    job: &JobIdentityId,
-    id: &str,
-    text: &str,
-) -> Result<Value, String> {
-    let bytes = ws
-        .generated_draft(id, job)
-        .map_err(|e| e.to_string())?
-        .ok_or("The saved cover-letter draft is no longer available")?;
-    let cached: Value = serde_json::from_slice(&bytes).map_err(|_| "Saved draft is invalid")?;
-    let digest = draft_context_digest(ws, job, "cover_letter")?;
-    draft_task::export_provenance(&cached, id, job.as_str(), "cover_letter", &digest, text)
-}
-
 struct GeneratedEvidenceLink<'a> {
     document_id: &'a str,
     document_name: &'a str,
@@ -1421,21 +1234,6 @@ fn require_duplicate_index_ready(ws: &Workspace) -> Result<(), String> {
     if ws.duplicate_index_pending().map_err(|e| e.to_string())? {
         return Err("Duplicate checks are still running; wait for indexing before interacting with an application".into());
     }
-    Ok(())
-}
-
-fn check_answer_page(session: &mut ReviewSession) -> Result<(), String> {
-    let live = session
-        .driver
-        .inspect_current()
-        .map_err(|e| e.to_string())?;
-    if !form_preview::same_reviewable_walls(&session.preview, &live.walls)
-        || live.schema != session.preview.schema
-        || live.origin != session.preview.schema.origin
-    {
-        return Err("The page changed or needs manual attention; inspect again".into());
-    }
-    verify_selected_choices(session)?;
     Ok(())
 }
 
@@ -2037,6 +1835,9 @@ fn serve_request(
     if let Some(result) = history_advice_routes::reply(stream, ws, session, &path, &body) {
         return result;
     }
+    if let Some(result) = form_answer_routes::reply(stream, ws, session, &path, &body) {
+        return result;
+    }
     match path.as_str() {
         "/api/gmail/connect-start" => {
             let client = body["client_json"]
@@ -2490,103 +2291,6 @@ fn serve_request(
                 "200 OK",
                 json!({"screenshot":screenshot,"record_saved":saved,"value_retained":check.selected_retained && freshness == "same","visual_freshness":freshness,"verified_count":check.verified,"unverified_count":check.unverified,"failed_fields":check.failed_labels,"failed_details":check.failed_details,"failed_attachments":failed_attachments,"unverified_attachments":unverified_attachments}),
             );
-        }
-        "/api/form/answer-start" => {
-            let id = body["session_id"].as_str().ok_or("missing session")?;
-            let selector = body["selector"].as_str().ok_or("missing field")?;
-            let task_id = form_admission_id(
-                &body,
-                answer_task::LIVE_ADMISSION_PREFIX,
-                "Invalid answer request ID",
-            )?;
-            let current = session
-                .as_mut()
-                .filter(|s| s.id == id)
-                .ok_or("Form session expired")?;
-            check_answer_page(current)?;
-            let input = answer_inputs(ws, current, selector)?;
-            let model = model_preferences::for_native(ws)?;
-            answer_task::start(
-                answer_task::Purpose::LiveForm,
-                task_id.clone(),
-                model,
-                input,
-            )?;
-            json_reply(stream, "200 OK", json!({"task_id":task_id}));
-        }
-        "/api/form/answer-status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            let review = body["session_id"]
-                .as_str()
-                .filter(|id| !id.trim().is_empty());
-            let field = body["selector"].as_str().filter(|id| !id.trim().is_empty());
-            if id.starts_with(answer_task::LIVE_ADMISSION_PREFIX)
-                && (review.is_none() || field.is_none())
-            {
-                return Err("The answer task needs its review and field".into());
-            }
-            let mut result = answer_task::poll(id, answer_task::Purpose::LiveForm, review, field)?;
-            if result["status"] == "complete" {
-                let current = session
-                    .as_mut()
-                    .filter(|s| Some(s.id.as_str()) == result["session_id"].as_str());
-                let fresh = current.and_then(|s| {
-                    if check_answer_page(s).is_err() {
-                        return None;
-                    }
-                    result["selector"]
-                        .as_str()
-                        .and_then(|selector| answer_inputs(ws, s, selector).ok())
-                });
-                if fresh.as_ref().map(|input| input.digest.as_str()) != result["digest"].as_str() {
-                    result = json!({"status":"failed","error":"The form or supporting information changed; inspect and draft again"});
-                }
-            }
-            if result["status"] != "running" {
-                result = answer_task::complete(id, result)?;
-            }
-            if result["status"] == "complete" {
-                let current = session
-                    .as_mut()
-                    .filter(|s| Some(s.id.as_str()) == result["session_id"].as_str())
-                    .ok_or("Form session expired")?;
-                // Checkbox evidence is advisory and cannot be attached as the
-                // provenance of a boolean answer. Do not consume a text-draft
-                // slot for it, particularly on forms with many checkboxes.
-                let checkbox_advice = result["selector"].as_str().is_some_and(|selector| {
-                    current.preview.schema.fields.iter().any(|field| {
-                        field.selector == selector
-                            && matches!(
-                                field.field_type,
-                                waypoint_applications::form_mapping::FormFieldType::Checkbox
-                            )
-                    })
-                });
-                let available = !checkbox_advice
-                    && (current.answer_drafts.contains_key(id) || current.answer_drafts.len() < 20);
-                if available {
-                    current.answer_drafts.insert(
-                        id.to_owned(),
-                        SavedFormAnswer {
-                            selector: result["selector"]
-                                .as_str()
-                                .ok_or("Missing answer field")?
-                                .to_owned(),
-                            digest: result["digest"]
-                                .as_str()
-                                .ok_or("Missing answer digest")?
-                                .to_owned(),
-                            answer: result["answer"].clone(),
-                        },
-                    );
-                }
-                result["provenance_available"] = json!(available);
-            } else if result["status"] == "failed" {
-                if let Some(current) = session.as_mut() {
-                    current.answer_drafts.remove(id);
-                }
-            }
-            json_reply(stream, "200 OK", result);
         }
         "/api/form/selection-snapshot" => {
             let id = body["session_id"].as_str().ok_or("missing session")?;
