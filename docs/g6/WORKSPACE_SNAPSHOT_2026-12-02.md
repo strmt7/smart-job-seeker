@@ -8697,3 +8697,9 @@ platform-specific warnings.
 | Compiled form-answer-owner-admission after | `479dc8c57c707f2cee0d4b722cfa5c78cb17c3e2465569bb3e20e0bd02db6a8d` |
 | Compiled form-answer-owner-cross-status before | `58fe8374d2873e09f50a8f902d7e94859168fd8aead84d5b842932cc5d64d8b0` |
 | Compiled form-answer-owner-cross-status after | `50a184e77788787d8e43ffb629e93a625b97a9b13dbc6b279f2bee53e301b9b8` |
+
+The preceding packet projection and function-contract checkpoint
+`eef78768` passed hosted Windows coverage (1,756 tests, 468 ignored) and
+all five CI jobs, including zero-warning Clippy and the build/layout job.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47550271832) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47550271860).
