@@ -8754,3 +8754,48 @@ checks passed. Linux Clippy retained the existing platform warnings.
 | Compiled http after | `7492fb6d160cb4a4d7fcf8ed32152d190d1c70d505900409aa78b05725b5d5cc` |
 | Compiled browser before | `db73a6cec34635a4cad10eed29af2ee0adfad6908512615ec3f85164eb9e6b3f` |
 | Compiled browser after | `e3285ca01068af05426093ce46e08ce1bb082f40b436a18cde9755745456c9a6` |
+
+## One owner for the reviewed-fill request
+
+5 December 2026 · R06, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/e1728739c26387e5235aa79c8c12e0f6327bec6e)
+
+The existing explicitly reviewed fill request now belongs to its own HTTP
+owner. Its confirmation requirements, field scope, partial outcomes,
+attempt evidence and session restoration remain in their original order.
+The token comparison found two redundant reference borrows removed, an
+explicit final success return and formatting-only punctuation/block
+changes. No action admission or outcome policy changed. The dispatcher
+fell from 1,643 to 1,135 lines and from 233 to
+164 branches. All 245 addresses remain registered.
+
+Eleven paired actual HTTP method/refusal cases matched exactly. Four
+controlled browser cases per executable at desktop and narrow widths
+also matched: the reviewed request body was identical, a successful
+reply with non-read network observation paused visual review, and a
+known-no-fields refusal required an explicit retry. Controlled replies
+made no field writes or model requests. Two separate real local fictional
+native fixtures per build passed: historical answer provenance through
+reviewed fill and archive, and phone-country hold preserving other fields
+for retry. No external employer interaction or submission occurred.
+
+All 1,633 Linux workspace tests (333 ignored), 427 JavaScript tests and
+358 compiled layout/zoom checks passed. Linux Clippy retained existing
+platform warnings without new lint findings.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `00f59dbf128be4e8f00beed190fa1a9cb58e9f2196b262a3d5740291d2422be8` |
+| Previous optimized candidate | `b7f7ccb5333dbbb462a3320f0006522979f9602bfdee6a02538f56e1cac38ce9` |
+| JavaScript suite | `6b939ff604426d3b20a7aad5d2df2cc6adc1502111105be8f92e122c36c4ddc2` |
+| Linux workspace suite | `d62e23e7e1becdaa696e7978f5ae2965fdb9360eae5420ff618f52763449e4ee` |
+| Linux Clippy analysis | `2b811c699533ede5053a67bc3e93884a427f08f34440bb4f3e8b0aca4dcabfaa` |
+| Compiled layout and zoom | `b6697f77136e32290fb4ff6a5f3eb8fb6f0f90d8d59c39d1cbc9a3ac5dab46b9` |
+| Token-level moved body review | `184cacdf3ea84272dfbbb98bb2afd15968a1b6ae110af6f93b0992fbb6afc6cf` |
+| Compiled http before | `62c709d24d6bc37bc9e0605024737a1c75f3c58194fc7bdfd6c092ee4d3614b8` |
+| Compiled http after | `a2e9f6a6fb986e1a3578b79e8f0109b24ca6a135f940281727693f064d4751ed` |
+| Compiled browser before | `72a1c0e38a75cae0006efbd422160afb54998657fcbb62b1113c86029202860a` |
+| Compiled browser after | `44a6d681d5b630fec9c0a8af606d5e64ef8bd648bebc9964cd4f7de4f142b6c8` |
+| Actual fictional history before | `5157759a93cfd1b3f3e9ca66580506cb6a892fe63191f8d14b92db5b03bcdf55` |
+| Actual fictional history after | `35f472d7752a16cc8230102cce7c74acf0d467d6bbe509b8be014428393fa6db` |
+| Actual fictional phone before | `ccb6f1a5d760dbc364dddd456ad67e0a147b3dec1d338dd5193e247a9c974c11` |
+| Actual fictional phone after | `341c10b063152416eb97dec2e991c966473a5ffa723eb9bf64b3c62a960b5d19` |

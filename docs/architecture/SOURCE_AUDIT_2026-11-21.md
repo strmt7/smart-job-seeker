@@ -193,8 +193,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `7ce9beaf` covers 974 first-party files, 309,410
-physical lines and 15,100 function and callback ranges. The parser
+The structural map at `e1728739` covers 975 first-party files, 309,445
+physical lines and 15,102 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `6de4b7d73813b2f3423fba98379543fee3b1bf489b7844aece36073fa1c7197f` |
-| HTTP method ledger | `5093e63fa8dcc0fc16dec7af7de69f5472c08f6ace44cdf06aa9fdf2a94bd1eb` |
-| Contextual request trace | `476974bfd974b6b0b319353301602a17ffe8ba6eabeec3bbcd1620642070ad21` |
+| Structural map | `60cd7aca9caadb7925f4d117507f6098afea0d49f3e8f3fbd3a3186bc26fa90a` |
+| HTTP method ledger | `2a5df85b701cead37f99511d62da0c9a848d99d2e35b33ccb6bda4b42a6d3f16` |
+| Contextual request trace | `d9b17189499e867cd27f0d717c19fb9b82027ff84371e826d6839682ae08f499` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -490,6 +490,11 @@ The three existing-value snapshots share one original session/field/page
 check and retain their compatible native reader and exact digest.
 The actual local read-only form fixture passed without production sealing
 or a field write. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-existing-value-snapshots)
+
+Reviewed fill has a dedicated request owner without a new admission or
+execution path. Two real local fictional fixture checks passed per build,
+including archive provenance and the phone-country hold.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-the-reviewed-fill-request)
 
 ### Native form geometry, readback and frame contracts
 

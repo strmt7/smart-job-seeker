@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `7ce9beaf` covers 309,410 physical lines across
-974 first-party source, test and configuration files. It maps 15,100
+The December source map for `e1728739` covers 309,445 physical lines across
+975 first-party source, test and configuration files. It maps 15,102
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -76,6 +76,11 @@ including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 This does not qualify the subsequently changed code or the final bundle.
+
+At `e1728739`, the reviewed-fill request has a separate HTTP owner.
+The original admission and restoration order, exact local fictional
+history and phone-hold fixtures, and controlled browser replies passed.
+[Reviewed-fill qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-the-reviewed-fill-request)
 
 At `7ce9beaf`, three existing-value snapshot routes share the original
 field/session/page guard and compatible reader dispatch. The real
@@ -2591,16 +2596,21 @@ child's exit before completing shutdown.
    method refusals and controlled replacement-review races passed.
    [Snapshot qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-existing-value-snapshots)
 
-   Next, extract the original reviewed-fill HTTP operation (R06, R13)
-   into its own owner without changing confirmation, action admission,
-   explicit scope, partial outcomes, staged evidence or session restoration.
-   The preceding dispatcher inventory found the fill and attachment arms
-   at 511 and 406 lines respectively (917 combined). They are the largest
-   remaining ownership boundaries. Qualify fill first, then attachment
-   separately with exact native fictional fixtures and actual refusal
-   cases; preserve historical and current artifact evidence, and do not
-   add a new execution path or external employer interaction. Then review
-   visual-focus, recapture and link-ranking ownership in that order.
+   The original reviewed-fill route now lives in its own HTTP owner.
+   Its ordered confirmation, attempt evidence and session restoration
+   passed actual native fictional and paired HTTP/controller checks.
+   [Reviewed-fill qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-the-reviewed-fill-request)
+
+   Next, separately extract the attachment route (406 lines in the
+   preceding dispatcher inventory). Preserve exact reviewed document
+   identity, context, old attachment groups, positive/uncertain outcomes
+   and original session restoration. Qualify with actual refusal cases,
+   controlled browser review and existing local file-readback fixtures;
+   retain the Windows sealed reviewed-document prerequisite where needed.
+   Then review visual-focus, recapture and link-ranking ownership. The
+   remaining per-citation claim validation scan is an independent CPU
+   optimization: preserve first duplicate identity and ordered outcomes,
+   quantify small and large workloads and rerun paired packet evidence.
 
    In parallel with subsequent single-worker local development,
    run the existing hosted Windows CPU installation qualification
