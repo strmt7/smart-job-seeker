@@ -140,6 +140,9 @@ If a visual check, suggestion or reviewed choice action is still running
 when the panel returns control, use its retry button to retrieve the
 original result. Focused and choice visual checks recover the original
 capture rather than taking another screenshot after a lost start reply.
+Whole-form visual status recovery checks the original segment or field
+and returns control during a long wait. Recovered observations are
+historical; inspect the live form again before drawing conclusions.
 [Long-running visual recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#returning-control-during-a-long-visual-review)
 
 If option advice is interrupted, use **Suggest a visible option** for a

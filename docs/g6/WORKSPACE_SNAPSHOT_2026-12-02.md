@@ -6328,3 +6328,75 @@ Windows coverage passed 1,726 tests with 468 ignored.
 | Linux workspace suite | `7232c66129c40f850481319d0deeb5cf7f0d6d6a55e133e90cb81e294fa5ea2a` |
 | Layout and zoom | `3c40f9832f25598fa3beb96c33af6275d0d52ccb412bc42b6244354098b2db4b` |
 | Primary API guidance, native capture | `1e1bd1ef0ad5ea1a9861cc6855153b2a2a52e06259330a5300b60d125c0e65ac` |
+
+## Scoping and bounding whole-form visual recovery
+
+5 December 2026 · R01, R04 · [Source](https://github.com/strmt7/smart-job-seeker/commit/ab12b54553155766e4a59d831ab5258500bb3694)
+
+The foreground segment and close-up collector, final segment recheck
+and recovered receipt share the same status function. The HTTP
+owner checks the original review, segment, half and targeted field
+before consuming an active or retained result. Older task-only
+requests remain supported; older browser receipts may omit the
+target field and identify it from the returned observation. Running
+and failed responses include the capture scope. The browser
+validates the returned scope and result arrays before retiring the
+receipt. An interrupted or malformed response leaves it available.
+
+Thirteen direct HTTP cases passed on each executable. Fourteen
+paired browser trials at 1,280 and 412 pixels exercised full and half
+capture labels, legacy field receipts, missing or unrelated results,
+interrupted transport, stale pages and a long-running observation.
+The old build rendered two unrelated-review results and discarded
+two malformed receipts. The updated build rendered neither unrelated
+result and retained both malformed receipts. Both long-running
+candidate trials returned control after 240 status reads and recovered
+the exact result after the user retried. The earlier browser remained
+in the collector until its 246th response. The test accelerates only
+the 1,500 ms timer, so it measures reads rather than real elapsed
+latency. None of the 28 browser cases started a new review.
+
+Two native Rust fixtures passed: one binds active, retained and
+failed captures; the other drives the actual HTTP entry point and
+checks that a foreign segment leaves the pending manual review
+revision untouched. Three prior visual UI fixtures were updated to
+return the actual capture metadata, then the complete 340-test suite
+passed, with 32 CRLF checks. The compiled candidate passed 358 layout
+cases and the 70-case visual follow-up qualification including 19
+viewport captures, with no model calls or external forms. The full
+Linux workspace passed 1,601 tests (332 ignored). The Windows-only
+sealed prefill fixture does not run on Linux and is not counted here.
+
+[MDN's timer documentation](https://developer.mozilla.org/en-US/docs/Web/API/Window/setTimeout),
+updated 26 October 2026, explains that actual delays can exceed the
+requested delay and inactive tabs are throttled. The first native
+capture returned HTTP 200 but failed an incorrect expected-content
+marker; a second capture verified the actual heading.
+[MDN's monotonic clock documentation](https://developer.mozilla.org/en-US/docs/Web/API/Performance/now)
+was also read. The current bound is 240 reads and six nominal minutes
+of scheduled waits, not a guaranteed elapsed deadline. A later
+control-plane change should add elapsed-time checking without
+replacing the bounded read count.
+
+The preceding choice advice checkpoint's hosted Windows CI passed
+all five jobs: 145 browser tests, 358 compiled layout cases, 14
+restored files, five PDFs and nine verified packet files.
+[Hosted CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47501778835)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized executable | `8f31d1a0282a276c9756a9248f2ea47b8ff614571ec31a34a8e74be4eae0da15` |
+| Earlier HTTP contract | `9e0877f438fe7eba322f5bd6d165dde6ec8b2b29f96cf3be196ba87cdad1ffc3` |
+| Scoped status HTTP contract | `ff4189450946cd58e79192b43ee3dfa98bb65e7ea2f5717c212e23ec3199acfc` |
+| Earlier recovery browser trials | `091843bd9e43a367fe838ee8148c87e6d904432042d07b6980b38f4355b6a100` |
+| Scoped recovery browser trials | `676e2d3143c200ece3837fd993d443d13c2a750db57d4db5ef3eff5ab0438524` |
+| JavaScript suite | `9163502853637793aabf6c7c90040ced062383be2e11b5355a60c70769611074` |
+| CRLF source checks | `d7665b70f61863d99c60d25bcd33fca8b8370f16003c825ff8bae8728049a069` |
+| Native scope and HTTP pending fixtures | `b47104c73b123161810a6d2bd9379569d8321aa2967592d51902dff06b210096` |
+| Linux workspace suite | `10980c67be9afcac3d8c88cde307c02d69c9e64f3eee721e5d254ade85dedc0e` |
+| Layout and zoom | `ef6b365dbb7f3253bb02aaa15c9947c0fc521a0f55c7ee046f3d64a6e5911195` |
+| Compiled visual follow-up qualification | `6879a16bd52cf55de2d6287124c3cdca737d1d00b9d04306eb701912126960f5` |
+| Source-asset preflight | `310868b1029df4157cfe2486d7e7b1018e3a81c34092b91fd0f09fac038f0c9c` |
+| MDN timer behavior, verified native capture | `0029597b5e45193066137c858f812eb16b263a8db8183638d54b37690bdcc773` |
+| Initial capture with unmatched marker | `a8e865cc9a56e956a5500705dfb7bb9d27d1d90d27c36b913375037288988283` |
+| MDN monotonic clock, native capture | `b8472d6d8c648e543cd96574adc44326b3011142096e64dd8700e85577a145c8` |

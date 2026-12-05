@@ -189,20 +189,20 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `dac321b7` covers 945 first-party files, 297,783
-physical lines and 13,950 function and callback ranges. The parser
+The structural map at `ab12b545` covers 946 first-party files, 298,257
+physical lines and 13,991 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
-265 explicit calls. Two radio starts now use the existing visual review
+263 explicit calls. Two radio starts now use the existing visual review
 collector. The contextual review resolved 46 indirect requests, classified
 one literal and checked three fixed snapshot POST variants. Together the
 traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `6d9d031614a5b1113383d9c730c477d0aa5ea8480b6be2676c1f586b0f177b88` |
-| HTTP method ledger | `967da977c2238e949f61c65cf5bec07d613db5775d56263d5e0cc47cca26ceed` |
-| Contextual request trace | `7eab6020fb5815705d345056108660bea50bd5efaa3087b3b16cfd373bd3b136` |
+| Structural map | `ee7f94dbb4ad03479a0331b8361e277d71b9edf7cb0d48c5ee2ec8cc3d81175a` |
+| HTTP method ledger | `e937c9acdabc591b5566e92150967f2b0cd3ad701efe183410cb45037e17498f` |
+| Contextual request trace | `598551c75da26eb8f0b5c00a7b6e9b024a72fb3015111f18e9e19128cdab6dae` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -304,6 +304,13 @@ state under one lock. Exact admission is bound to the original
 operation and one-use visual task. Replay returns only a receipt;
 status checks the review and action scope before collecting.
 [Choice action admission qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-reviewed-choice-actions)
+
+Whole-form visual polling checks the original review, segment,
+half and target before consuming the active or retained result.
+The same browser helper covers foreground collection, final segment
+rechecks and stored receipt recovery; it removes two duplicate
+status call sites and retains malformed receipts.
+[Whole-form recovery qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#scoping-and-bounding-whole-form-visual-recovery)
 
 ### Native form geometry, readback and frame contracts
 

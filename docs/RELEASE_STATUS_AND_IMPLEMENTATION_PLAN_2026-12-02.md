@@ -40,10 +40,10 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `dac321b7` covers 297,783 physical lines across
-945 first-party source, test and configuration files. It maps 13,950
+The December source map for `ab12b545` covers 298,257 physical lines across
+946 first-party source, test and configuration files. It maps 13,991
 function and callback spans. The route inventory includes 245 server
-addresses and 265 explicit browser calls. Eight inspection and navigation
+addresses and 263 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
 one request function. The current contextual pass traced 46 indirect
 requests and three fixed snapshot POST variants. Together they map
@@ -59,6 +59,13 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `ab12b545`, whole-form visual status validates the original
+capture scope before collection. Fourteen paired browser trials
+retained malformed receipts, refused unrelated reviews and returned
+control after 240 status reads. The 70-case compiled follow-up
+qualification and full Linux suite passed.
+[Whole-form recovery qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#scoping-and-bounding-whole-form-visual-recovery)
 
 At `dac321b7`, reviewed open, select and scroll actions preallocate
 their exact request before admission. Twenty-four paired compiled
@@ -2204,15 +2211,24 @@ child's exit before completing shutdown.
    Repeat the same local fictional cases with the final installed app.
    [Choice action admission qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-reviewed-choice-actions)
 
-   Next, consolidate foreground and recovered whole-page visual
-   status. Scope each result to the original review, segment, half
-   and targeted field; check that scope before consumption and final
-   rechecks. Return after the same bounded status window, preserve
-   the exact receipt on malformed or interrupted replies, and render
-   recovered segments and field close-ups as historical observations,
-   not a combined form verdict. Test with prepared observations and
-   actual local browser route contracts; no native inference is
-   needed for this control-plane work.
+   Whole-page and targeted visual status now share scope validation,
+   collection and the bounded 240-read window. Recovery preserves a
+   malformed or interrupted capture receipt and renders history rather
+   than a form-wide verdict. Repeat the same installed Windows cases.
+   [Whole-form recovery qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#scoping-and-bounding-whole-form-visual-recovery)
+
+   Next, separate the whole-form visual route admission and collection
+   owner from the dispatcher. Preallocate the page or targeted capture
+   receipt before transmission. Bind the exact review, segment, half
+   and target to the admission; retain at most one original start image
+   in addition to the existing bounded observation history. Preserve
+   pending manual reasons and live freshness checks. A lost admission
+   should recover only the original status, not claim full page
+   coverage. Add a monotonic elapsed check alongside the read count
+   and prevent retry while the preceding UI refresh is still active.
+   Qualify identical admission replay, stale or unrelated inputs,
+   elapsed and count bounds, and the existing 70-case follow-up
+   contract without native inference.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered
