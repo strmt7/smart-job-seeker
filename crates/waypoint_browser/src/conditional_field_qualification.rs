@@ -1,6 +1,6 @@
 use super::*;
-use waypoint_applications::form_mapping::FormFieldType;
 use waypoint_applications::driver::BrowserDriver;
+use waypoint_applications::form_mapping::FormFieldType;
 
 #[test]
 #[ignore = "explicit contained engine; native associated-label image geometry"]
