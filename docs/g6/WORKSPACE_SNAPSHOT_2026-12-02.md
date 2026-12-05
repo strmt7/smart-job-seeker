@@ -7155,3 +7155,85 @@ closed for this corrected source.
 | Career history interaction and zoom regression | `ebb615c51a913f59958c065c164ccf0807cd1288b750c8e212c28556bab0528f` |
 | AWS idempotent API reference | `8acd84326c452329c9cc5e0917fb0a591f68524f56cdaab96f6821e0c774406b` |
 | MDN advisory status role reference | `be4a3db7a4a88409ca0fe4da3f7abb8ba85287b37cb54e2e2a25364376a6c761` |
+
+## Binding document qualification review to its original source
+
+5 December 2026 · R06, R12 · [Source](https://github.com/strmt7/smart-job-seeker/commit/68e2671a0dec92f06c9c28ffd78b043c694f292c)
+
+Document qualification review uses one active and one last actual
+result under one state owner. A preallocated task binds its exact stored
+document before model admission. The source bytes are hashed once
+on admission; completed excerpts retain that same source digest.
+Exact replay precedes reading document bytes or model configuration.
+Status and cancellation check the original document before consuming
+an outcome or updating cancellation. Complete stable replies also
+check that the saved document still exists, using metadata rather
+than rereading the complete source. Existing coverage, model limits
+and legacy task-only receipts remain unchanged.
+
+The browser retains only the task, document, display name and source
+hash learned from a verified reply, with runtime recovery when session
+storage is unavailable. It validates exact identity, source digest,
+accounted byte/section counts and excerpt shape before rendering or
+retiring a stable receipt. Foreground collection returns control after
+240 reads or four monotonic minutes. The original exact stop action
+does not affect other work. Replacing a document view keeps the receipt
+for explicit retry. Startup recovery offers a separate pending control
+instead of replacing a current document's preview; legacy task-only
+receipts are still recoverable. No qualification is saved unless the
+user explicitly checks and adds it.
+
+Fourteen direct HTTP checks passed per executable. Twenty-six paired
+compiled trials at 1,280 and 412 pixels recovered six lost, empty or
+foreign start acknowledgements (none before). Six unrelated excerpts
+appeared before and none after. Six wrong-document, changed-source or
+malformed progress replies retained the exact original receipt. Two
+running trials returned control at 240 reads and settled after six
+more. Two replaced-view trials previously retired the pointer without
+showing the result; the new controllers preserved it. Four stable or
+legacy startup trials recovered only after an explicit gesture, without
+another model admission. Both stop trials used exact document scope;
+the two explicit synthetic fact selections sent one fictional add each,
+and no other case added a qualification. No native model ran.
+
+A prepared native test exercised wrong-document replay, status and
+cancellation before mutation, exact replay before workspace lookup,
+partial stopped coverage, and refusal of a mismatched source digest.
+All 1,613 Linux workspace tests (332 ignored), 404 JavaScript tests,
+eight CRLF checks and 358 compiled layout cases passed. The
+26 earlier template-advice compiled trials also passed unchanged. Linux Clippy
+reported existing platform-specific unused-code warnings only, with
+no Clippy diagnostics.
+
+[MDN status role](https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Roles/status_role)
+(updated 23 June 2025; read 5 December 2026) describes advisory
+polite/atomic announcements without automatic focus changes. The
+review now reports bounded progress and explicit retry in such a
+status region. [W3C WCAG 2.2 PDF3](https://www.w3.org/WAI/WCAG22/Techniques/pdf/PDF3)
+(updated 15 July 2025; read 5 December 2026) distinguishes visual
+column order and document reading order, especially in complex
+layouts. Keep the exact page and region image beside unverified
+transcription text in the next CPU slice.
+
+The previous template-advice checkpoint passed hosted Windows
+coverage (1,738 tests, 468 ignored) and four completed CI jobs.
+The Windows zero-warning Clippy step passed; build-and-test was
+still running at this checkpoint.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47522064528) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47522064607)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `78dddb3012bddb59b8e69218dc12cde39e7fe3bfea9c7c630a44a55b6eab3982` |
+| Earlier HTTP contract | `711fdf7d3bc7ecc88cb3249f1846de2e6c0b62646bb25984158c185013a553fb` |
+| Exact HTTP contract | `18beb274fcd31d5204c2cc476efe530ef773135f1f01487ccd850868f7cbcd70` |
+| Earlier compiled browser trials | `4bb595d37640b5f7cd1493199f80f1cbf1e9c26769f9a223c5664df2f623b420` |
+| Exact compiled browser trials | `80b71bb9a36980d3dc7df424ed3de844b52a36531f71ae9d6643f56a8c1f22b6` |
+| JavaScript suite | `fa885acb281093480d45b348bb14f9c876c4c1113e952203e34dbc0caebfcddf` |
+| CRLF checks | `47acf89b91d389983371ec6dfb038de2283a2d309a6d593d0fda36b526c14911` |
+| Final Linux workspace suite | `b213d0936037601576696dd897238110731c5dcfacbed1d8b43cc2d37b1871c2` |
+| Linux Clippy analysis | `508a90aafe9b436703cf4f5b3639fdb676c7e907605dd5f3fec4c780bfd3215a` |
+| Compiled layout and zoom | `bfb628a187663ef44a2a282bb3b6793bf3a3f9abe6a9c83a58385d3c5b439978` |
+| Template advice compiled regression | `e2cd33901f2b0b92116884fbfa894ba7184b7da16e1ff595a9df7c8d0231cf12` |
+| MDN advisory status role reference | `be4a3db7a4a88409ca0fe4da3f7abb8ba85287b37cb54e2e2a25364376a6c761` |
+| W3C PDF reading order reference | `7bec7ec768c982effbe3f2b59205059d17d879ac1896d27df19aa74a79ece73a` |

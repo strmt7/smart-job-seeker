@@ -40,14 +40,14 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `6ed1a574` covers 303,663 physical lines across
-957 first-party source, test and configuration files. It maps 14,593
+The December source map for `68e2671a` covers 304,209 physical lines across
+958 first-party source, test and configuration files. It maps 14,679
 function and callback spans. The route inventory includes 245 server
-addresses and 256 explicit browser calls. Eight inspection and navigation
+addresses and 257 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
-one request function. The current contextual pass traced 42 indirect
+one request function. The current contextual pass traced 41 indirect
 requests and three fixed snapshot POST variants. Together they map
-to 37 distinct route and method pairs. The recorded manual
+to 36 distinct route and method pairs. The recorded manual
 reviews cover 45 whole files at an earlier revision and eight archive,
 installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
@@ -59,6 +59,12 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `68e2671a`, document qualification review preserves the exact
+saved document and source digest across uncertain admission, status
+and cancellation. Twenty-six paired compiled trials recovered
+uncertain work, retained changed-view receipts and made startup
+recovery explicit. [Document-review qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-document-qualification-review-to-its-original-source)
 
 At `6ed1a574`, template planning and passage suggestions preserve
 the original document, job and verified excerpt receipts. Twenty-six
@@ -2340,21 +2346,30 @@ child's exit before completing shutdown.
    next. Changed replacements and queues remain untouched.
    [Template-advice qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-template-advice-to-its-original-document-and-passage)
 
-   Next, scope document qualification extraction (R06, R12).
-   Preallocate the original document-review identity and bind the
-   exact stored document before local-model admission. Preserve the
-   source SHA-256 and full coverage accounting without repeating
-   document bytes in every status request. Match the original document
-   before collection or cancellation; preserve partial and stopped
-   outcomes. Keep only a small browser receipt and a bounded foreground
-   collector with explicit retry and polite advisory status. Reject
-   old callbacks after a different document opens. Preserve user
-   qualification edits and source links; no automatic claim saving.
-   Test prepared active/retained/cancelled scope, source digest,
-   lost/empty/foreign start, malformed status, replacement view and
-   storage-unavailable recovery through fictional compiled routes.
-   Then scope PDF page transcription and visual document review
-   individually; keep native model qualification separate.
+   Document qualification review now binds the exact saved document
+   and source digest before model admission, status or cancellation.
+   Explicit startup recovery and checked excerpts preserve user
+   review. [Document-review qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-document-qualification-review-to-its-original-source)
+
+   Next, scope PDF page transcription (R06, R12). Bind the exact
+   saved document, zero-based page and normalized region to a
+   preallocated request ID. Match scope before model admission or
+   collecting an active or retained result, retaining legacy readers.
+   Keep the existing source SHA-256, rendering and uncertainty
+   checks; validate the outer receipt and inner page/region/image
+   before clearing or presenting advice. Retain a small browser
+   pointer before POST and use bounded foreground recovery with
+   explicit retry in the matching document, page and region. Never
+   substitute a different pending page or automatically add a fact.
+   Test exact prepared replay, changed page/region/doc, malformed
+   image or text, lost acknowledgement, replacement view and
+   storage-unavailable recovery in fictional compiled routes.
+   Then scope visual document review independently; native model
+   and complete document quality gates remain separate.
+   After those contracts qualify, extract the local-model document
+   route owner from the main dispatcher; preserve the separate CPU
+   conversion/read and reviewed-edit owners, and compare the frozen
+   HTTP and compiled workflow receipts before and after extraction.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

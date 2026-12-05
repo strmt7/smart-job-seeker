@@ -189,23 +189,23 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `6ed1a574` covers 957 first-party files, 303,663
-physical lines and 14,593 function and callback ranges. The parser
+The structural map at `68e2671a` covers 958 first-party files, 304,209
+physical lines and 14,679 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
-245 server addresses, 207 explicit browser route and method pairs and
-256 explicit calls. Two radio starts now use the existing visual review
-collector. The contextual review resolved 42 indirect requests, classified
+245 server addresses, 208 explicit browser route and method pairs and
+257 explicit calls. Two radio starts now use the existing visual review
+collector. The contextual review resolved 41 indirect requests, classified
 one non-request literal and checked three fixed snapshot POST variants.
 Both listing queue branches now use explicit admission and collection
 helpers. Template advice now shares two bounded start/status route
 selectors across planning and passage suggestions. Together the traced
-requests reach 37 distinct route and method pairs.
+requests reach 36 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `73759120b6dd9861bf07ffbee848e4a0cb78ac4ad917f06b38d215f9ed92f880` |
-| HTTP method ledger | `0373adfde29570401a6d5439d59ac2d252fa5d4de44fcedc49a182e2c2a85291` |
-| Contextual request trace | `d4169a60d2ee9262bbd9c754b9303b6a25c676e1d5f5b59e77a83a2321f41b35` |
+| Structural map | `b65ab69f4fcae164ce316cb54ee8324718e8821b4dc220a873a7b04d5dd4a4a0` |
+| HTTP method ledger | `adfe736267f6e331d284b78495d1781e103f271418f0ee3b4f09afde66d5f1d8` |
+| Contextual request trace | `6d55be860505a1c95e6202141122b3b89ec79cfe5e015771c26b95b5c41d9124` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -378,6 +378,12 @@ controller checks its view and editor. The sequential batch owns its
 current passage and reviewed queue, recovering advice without
 restarting earlier tasks. Completion age bounds retained passage
 results. [Template-advice qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-template-advice-to-its-original-document-and-passage)
+
+The document qualification-review owner keeps exact active and
+retained document identity and the original source hash. Status and
+cancellation check scope before mutation; startup recovery and current
+preview ownership remain separate. Excerpts still need explicit
+user review. [Document-review qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-document-qualification-review-to-its-original-source)
 
 ### Native form geometry, readback and frame contracts
 

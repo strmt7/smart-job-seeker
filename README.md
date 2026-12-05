@@ -96,6 +96,9 @@ reopens the saved plan while its task receipt is available.
 For career-history guidance, **Check pending suggestions** reconnects
 to the original inspected form and fields while the advice is retained.
 Only explicit, freshly checked suggestions are copied into answer editors.
+In **Documents**, use **Retry document review** to reconnect to the
+original qualification extraction. The app keeps the source receipt without
+starting another model request; you choose which excerpts to add.
 [Model setup](docs/RUNTIME_SETUP.md#native-model-installation) · [Public page outlines](docs/PUBLIC_FORM_OUTLINES.md) · [Saved question drafts](docs/SAVED_QUESTION_DRAFTS.md)
 
 In **Applications**, use **Retry session check** if the workspace cannot
