@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `e6d25bde` covers 295,429 physical lines across
-938 first-party source, test and configuration files. It maps 13,844
+The December source map for `58617a33` covers 295,480 physical lines across
+938 first-party source, test and configuration files. It maps 13,845
 function and callback spans. The route inventory includes 245 server
 addresses and 265 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -53,6 +53,11 @@ installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+
+At `58617a33`, a separate native radio group no longer blocks advice
+for a visible custom group. Twelve paired Chromium probes and eight
+compiled radio fixtures passed.
+[Mixed radio qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#inspecting-native-and-custom-radio-groups-on-one-page)
 
 At `e6d25bde`, the radio review matches the exact group and option.
 Eighteen compiled browser trials passed. The native Chromium fixture
@@ -2014,14 +2019,13 @@ child's exit before completing shutdown.
    manual review. Verify that all visual checks leave selection to the user.
    [Radio visual trials](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-radio-question-or-option-check)
 
-   Fix mixed native and custom radio groups before moving the dispatcher.
-   The existing mixed fixture fails on both matched builds because a
-   native-only group makes the custom inventory incomplete. Check that
-   native-only groups reach the standard form inspection while mixed or
-   ambiguous custom groups keep manual review. Repeat the live endpoint
-   fixture and verify that the unrelated custom group can return exact
-   advice and still rejects a stale snapshot.
-   [Mixed radio fixture](../crates/waypoint_browser/tests/fixtures/form_custom_radio_required.html)
+   Native-only and custom radio groups now coexist in the browser
+   inspection. On the installed Windows app, inspect one form with both
+   types and one group that mixes the inputs. Verify that the ordinary
+   field list includes the native group, the standalone custom group
+   gets exact advice, and the group with mixed inputs requires manual
+   review. Repeat with a stale snapshot and an already selected option.
+   [Mixed radio qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#inspecting-native-and-custom-radio-groups-on-one-page)
 
    Move the related choice and radio status parsing and capture
    qualification out of the main HTTP dispatcher. Keep live session,

@@ -5456,11 +5456,11 @@ checked the live question crop, active and retained option scope, and
 stale status after changing the fictional page. It used preloaded
 transcriptions.
 
-The separate mixed radio inventory fixture still fails on both the earlier
-and updated builds. A native radio group without custom option roles causes
-the custom inventory to report incomplete, which blocks advice on the
-separate custom group. The full workspace suite skips this opt-in fixture.
-[Mixed native and custom fixture](../../crates/waypoint_browser/tests/fixtures/form_custom_radio_required.html)
+The separate mixed radio inventory fixture failed on both matched builds.
+A native radio group without custom option roles made the custom inventory
+incomplete and blocked advice on the separate custom group. A subsequent
+checkpoint corrected that inventory.
+[Mixed radio qualification](#inspecting-native-and-custom-radio-groups-on-one-page)
 
 | Evidence | SHA-256 |
 | --- | --- |
@@ -5477,3 +5477,47 @@ separate custom group. The full workspace suite skips this opt-in fixture.
 | Layout and zoom | `e831ee73858163b17346d31f87f906c519fe59e75a8ce87b88022b0c17d180b6` |
 | W3C radio group pattern | `8a201da4af377f31e0141a23f3964fbee3c93bb04838795e41e3f0bcecb100d9` |
 | Playwright locator guide | `2e32c318cd394c7c67c025e823b5d304fdac0abb1dbba9691291c10c81e72d09` |
+
+## Inspecting native and custom radio groups on one page
+
+5 December 2026 · R04
+
+A visible group of native radio inputs is handled by ordinary form
+inspection. It no longer marks the separate custom radio catalog
+incomplete. The custom inspector still requires manual review when an
+individual group combines visible native inputs and custom radio options.
+It also preserves the incomplete result for unresolved groups and
+groups whose external ownership could not be established. The browser
+does not expose a native input as a custom option.
+[Source checkpoint](https://github.com/strmt7/smart-job-seeker/commit/58617a33f16fdd2f24d4a6b7c3663a2043d4783c) · [W3C ARIA in HTML, August 2026](https://www.w3.org/TR/2026/REC-html-aria-20260811/) · [Mixed native and custom fixture](../../crates/waypoint_browser/tests/fixtures/form_custom_radio_required.html)
+
+Twelve paired Chromium probes exercised native-only groups, redundant
+radio roles, custom-only groups, same-group mixtures, hidden inputs and
+external ownership. Eight compiled fixtures passed. The endpoint fixture
+that failed on the two earlier builds now reports the separate custom
+group, returns deterministic exact advice, and preserves manual review
+for a stale snapshot or an already selected group. The paired app
+fixtures use preloaded observations or deterministic advice on fictional
+pages. The full Linux workspace passed 1,599 Rust tests, including 993
+app tests, with 332 ignored.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Earlier compiled fixture | `5d833759a51365a02b69f8860fc95b84b14a24faff018677722d0a62e6d2ec57` |
+| Scoped visual build fixture | `8e2166b37de91215a76ea165737beef5ec9596876b857922646d1d50a3102bfd` |
+| Paired Chromium DOM probes | `ac71d25fcfec4b83f0c36936e3cee54a557aacc9e5c7e85dd94a77a61ac36d19` |
+| Rust app test executable | `4fd3aa9dbed0ac40391623282e02b52b34df80c9994774d321510c4e460e9e1b` |
+| Chromium integration test executable | `7d652304d9743af96bfa4e13c857ed2b0c745043f959fa4ee05e093edcfaa8e0` |
+| Compiled native and HTTP fixtures | `71c90abe4f3ddcfc7ecbc5bdc9452538535eedce78d149deafc89efbee207b7b` |
+| Rust workspace suite | `c2368d2e9bb2e596afe47ea8a0e8242dfa9994168785fa01eb23491eac37f66e` |
+| ARIA in HTML recommendation | `262700e86fb2bfeaf116244996886a2361cf9540ead345d2d89e27b5d160143f` |
+
+## Hosted Windows checks for choice advice recovery
+
+5 December 2026 · `48181fa1`
+
+All five CI jobs passed. The browser job passed 145 tests with
+four filtered out. The build passed 358 layout and zoom cases.
+A closed-workspace restore recovered 14 files, five PDFs and nine
+verified packet files.
+[Hosted Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47458070396)

@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-05",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "e6d25bdea25331181326779189e342c735edba94",
+    "code_checkpoint": "58617a33f16fdd2f24d4a6b7c3663a2043d4783c",
     "contract_documentation_checkpoint": "56852c78f022f3766de26ca1d15dca918169ff84",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
@@ -21,6 +21,40 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "mixed_native_and_custom_radio_groups": {
+      "source": "58617a33f16fdd2f24d4a6b7c3663a2043d4783c",
+      "baseline": "57e0b64413b4c0370e595b18eaf62352df151505",
+      "paired_dom_probes": 12,
+      "native_fixtures": 8,
+      "native_failures": 0,
+      "rust_workspace_tests": 1599,
+      "rust_workspace_ignored": 332,
+      "rust_app_tests": 993,
+      "rust_app_ignored": 166,
+      "baseline_log_sha256": "5d833759a51365a02b69f8860fc95b84b14a24faff018677722d0a62e6d2ec57",
+      "scoped_visual_baseline_log_sha256": "8e2166b37de91215a76ea165737beef5ec9596876b857922646d1d50a3102bfd",
+      "dom_probe_sha256": "ac71d25fcfec4b83f0c36936e3cee54a557aacc9e5c7e85dd94a77a61ac36d19",
+      "app_test_executable_sha256": "4fd3aa9dbed0ac40391623282e02b52b34df80c9994774d321510c4e460e9e1b",
+      "cdp_test_executable_sha256": "7d652304d9743af96bfa4e13c857ed2b0c745043f959fa4ee05e093edcfaa8e0",
+      "native_log_sha256": "71c90abe4f3ddcfc7ecbc5bdc9452538535eedce78d149deafc89efbee207b7b",
+      "rust_workspace_log_sha256": "c2368d2e9bb2e596afe47ea8a0e8242dfa9994168785fa01eb23491eac37f66e",
+      "w3c_sha256": "262700e86fb2bfeaf116244996886a2361cf9540ead345d2d89e27b5d160143f",
+      "source_structure": {
+        "first_party_files": 938,
+        "lines": 295480,
+        "functions": 13845,
+        "server_addresses": 245,
+        "explicit_client_pairs": 209,
+        "explicit_client_calls": 265,
+        "indirect_sites": 41,
+        "expanded_indirect_requests": 46,
+        "computed_routes": 3,
+        "distinct_traced_route_method_pairs": 41,
+        "inventory_sha256": "68a85618d4ebcd8326b5ca8eee9c5b0f9b70cfcb96f0d6fa08fe0a065d53f917",
+        "http_methods_sha256": "4246039c717f0906ec5427ad1d8d9a22a8812bfd02a72da2083bc7e1d37dd847",
+        "indirect_review_sha256": "4fc04869d1cd34b0313f1e31ea9712437ea466ba5d3a9fe0de7114f8b52c2c61"
+      }
+    },
     "form_exact_radio_visual_recovery": {
       "source": "e6d25bdea25331181326779189e342c735edba94",
       "baseline_trials": 4,
@@ -71,6 +105,21 @@
         "http_methods_sha256": "7da0a3962d2bfd3acd5163f2334ce3d77dff6d344d5f1420e49f5d66e46100f1",
         "indirect_review_sha256": "6ca91ff2a8b42fc552838aea0305a3d5352db44c706a166db83804a292313db6"
       }
+    },
+    "form_exact_choice_advice_windows_ci": {
+      "source": "48181fa15ecf36e302d911bf32693dd6e38eea8a",
+      "run_id": 47458070396,
+      "successful_ci_jobs": 5,
+      "browser_tests": 145,
+      "browser_filtered": 4,
+      "browser_artifact_id": 15906732128,
+      "layout_artifact_id": 15905608965,
+      "compiled_layout_cases": 358,
+      "restored_files": 14,
+      "restored_pdfs": 5,
+      "verified_packet_files": 9,
+      "executable_sha256": "abd735996046f8914009ea01658bb9a6424ab1696ecd759f608db2e22c056e61",
+      "layout_sha256": "d132e401ce59856ae91a1256880393c7a824d4328c0b7cddbb5227a2f75323ac"
     },
     "form_exact_choice_advice_recovery": {
       "source": "2322163c9fbca72b1472d640c964644e78d41dc0",

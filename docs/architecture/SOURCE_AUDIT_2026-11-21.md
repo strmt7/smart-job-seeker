@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `e6d25bde` covers 938 first-party files, 295,429
-physical lines and 13,844 function and callback ranges. The parser
+The structural map at `58617a33` covers 938 first-party files, 295,480
+physical lines and 13,845 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 265 explicit calls. Two radio starts now use the existing visual review
@@ -199,9 +199,9 @@ traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `de9e2964350ae9f6cbf2198e47b07b009f408bd1cb8b6c78a19bbee47786df0c` |
-| HTTP method ledger | `7da0a3962d2bfd3acd5163f2334ce3d77dff6d344d5f1420e49f5d66e46100f1` |
-| Contextual request trace | `6ca91ff2a8b42fc552838aea0305a3d5352db44c706a166db83804a292313db6` |
+| Structural map | `68a85618d4ebcd8326b5ca8eee9c5b0f9b70cfcb96f0d6fa08fe0a065d53f917` |
+| HTTP method ledger | `4246039c717f0906ec5427ad1d8d9a22a8812bfd02a72da2083bc7e1d37dd847` |
+| Contextual request trace | `4fc04869d1cd34b0313f1e31ea9712437ea466ba5d3a9fe0de7114f8b52c2c61` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -214,6 +214,13 @@ radio advice have a separate shared collector. Its task binding includes
 the answer digest, so the full answer is required only when starting advice.
 Older task-only status requests keep their existing contract.
 [Choice opening and scrolling](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-choice-opening-and-scrolling) · [Choice advice](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-choice-advice-for-the-exact-answer) · [Radio visual reviews](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-radio-question-or-option-check)
+
+The custom radio inventory distinguishes a recognized native-only group
+from an unavailable observation. The native group stays in ordinary form
+inspection. The result for a group with a mixture of visible native inputs
+and custom options stays incomplete for that group. Recorded form
+projection and captured-frame mapping use complete custom observations.
+[Mixed radio qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#inspecting-native-and-custom-radio-groups-on-one-page)
 
 ### Native form geometry, readback and frame contracts
 
