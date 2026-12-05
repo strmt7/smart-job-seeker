@@ -43,6 +43,17 @@ class RecoveryBusy(WorkerError):
 
 
 def relative_path(value):
+    """Validate a worker inventory member path.
+
+    Args:
+        value: Recorded relative path text.
+
+    Returns:
+        Validated relative PurePosixPath.
+
+    Raises:
+        WorkerError: Invalid inventory path.
+    """
     if not isinstance(value, str) or not value or len(value) > 240:
         raise WorkerError('invalid_relative_path')
     parts = value.split('/')
@@ -55,6 +66,18 @@ def relative_path(value):
 
 
 def parse_json(raw, limit):
+    """Read one bounded and unambiguous JSON protocol value.
+
+    Args:
+        raw: Input frame bytes or text.
+        limit: Maximum frame length.
+
+    Returns:
+        Parsed JSON value.
+
+    Raises:
+        WorkerError: Invalid, ambiguous or oversized protocol JSON.
+    """
     if not raw or len(raw) > limit:
         raise WorkerError('protocol_size_limit')
     try:
@@ -81,6 +104,17 @@ def parse_json(raw, limit):
 
 
 def validate_command(value):
+    """Check the existing worker command envelope.
+
+    Args:
+        value: Parsed caller command.
+
+    Returns:
+        False for the close command; True for an admitted command envelope.
+
+    Raises:
+        WorkerError: Invalid command shape or session identity.
+    """
     if value == {'op': 'close'}:
         return False
     if (not isinstance(value, dict) or not {'id', 'method', 'params'} <= value.keys()
@@ -99,6 +133,17 @@ def validate_command(value):
 
 
 def manifest(value):
+    """Validate a bounded file manifest and its inventory identities.
+
+    Args:
+        value: Recorded relative path-to-digest mapping.
+
+    Returns:
+        Original admitted mapping.
+
+    Raises:
+        WorkerError: Invalid manifest or duplicate identity.
+    """
     if not isinstance(value, dict) or not value or len(value) > 4096:
         raise WorkerError('invalid_file_manifest')
     seen = set()
@@ -112,6 +157,17 @@ def manifest(value):
 
 
 def source_root(value):
+    """Resolve the existing supplied ordinary source directory.
+
+    Args:
+        value: Absolute local source directory text.
+
+    Returns:
+        Resolved source Path.
+
+    Raises:
+        WorkerError: Root fails the source policy.
+    """
     if not isinstance(value, str) or not Path(value).is_absolute():
         raise WorkerError('source_root_must_be_absolute')
     root = Path(value)
@@ -121,6 +177,23 @@ def source_root(value):
 
 
 def copy_verified(root, files, destination, budget, content=False, replay=False):
+    """Copy the exact bounded verified inventory into a new owned directory.
+
+    Args:
+        root: Admitted source root.
+        files: Expected relative paths and content digests.
+        destination: New destination directory.
+        budget: Maximum cumulative copied bytes.
+        content: Whether content-specific file policy applies.
+        replay: Whether replay-specific content policy applies.
+
+    Returns:
+        Total copied bytes after matching content identity.
+
+    Raises:
+        WorkerError: Inventory, file identity or budget failed.
+        OSError: Source read or destination write failed.
+    """
     files = manifest(files)
     actual = set()
     total = 0
@@ -430,16 +503,50 @@ class Windows:
 
 
 def profile_id(name):
+    """Extract the admitted rehearsal profile identity from its owned name.
+
+    Args:
+        name: Recorded profile name.
+
+    Returns:
+        Stable profile identity string.
+
+    Raises:
+        WorkerError: Profile name is invalid.
+    """
     if not isinstance(name, str) or not re.fullmatch(re.escape(PREFIX) + '[a-f0-9]{32}', name):
         raise WorkerError('invalid_recovery_profile')
     return name[len(PREFIX):]
 
 
 def job_name(user_sid, name):
+    """Return the scoped identity of the owned Windows rehearsal job.
+
+    Args:
+        user_sid: Original account identity.
+        name: Owned profile name.
+
+    Returns:
+        Scoped job identity text.
+
+    Raises:
+        WorkerError: Invalid profile identity.
+    """
     return 'Global\\SmartJobseeker.RehearsalJob.' + user_sid + '.' + profile_id(name)
 
 
 def validate_identity(value):
+    """Validate the recorded process identity for ownership comparison.
+
+    Args:
+        value: Recorded process identity data.
+
+    Returns:
+        Original admitted identity dictionary.
+
+    Raises:
+        WorkerError: Invalid process identity.
+    """
     if (not isinstance(value, dict) or set(value) != {'pid', 'created'} or
             type(value['pid']) is not int or not 0 < value['pid'] <= 0xffffffff or
             not isinstance(value['created'], str) or not re.fullmatch('[1-9][0-9]{0,19}', value['created']) or
@@ -449,12 +556,35 @@ def validate_identity(value):
 
 
 def capture_scope(value):
+    """Validate an optional original capture recovery reference.
+
+    Args:
+        value: Retained capture scope or None.
+
+    Returns:
+        Original admitted scope or None.
+
+    Raises:
+        WorkerError: Invalid recovery scope.
+    """
     if value is not None and (not isinstance(value, str) or not re.fullmatch('[a-f0-9]{32}', value)):
         raise WorkerError('invalid_capture_recovery_scope')
     return value
 
 
 def validate_receipt(value, user_sid):
+    """Validate the recorded recovery receipt against its expected account and owned identities.
+
+    Args:
+        value: Recorded recovery receipt.
+        user_sid: Expected account identity.
+
+    Returns:
+        Original admitted receipt.
+
+    Raises:
+        WorkerError: Receipt, scope or ownership identity is invalid.
+    """
     keys = {'schema', 'mechanism', 'profile', 'user_sid', 'worker', 'browser', 'job'}
     if (not isinstance(value, dict) or set(value) not in (keys, keys | {'capture_scope'}) or type(value['schema']) is not int or
             value['schema'] != 1 or value['mechanism'] != 'windows-job-list-v1' or
@@ -472,11 +602,33 @@ def validate_receipt(value, user_sid):
 
 
 def reject_reparse(path):
+    """Reject a path that is not eligible for ordinary recovery traversal.
+
+    Args:
+        path: Existing path under review.
+
+    Returns:
+        None for an ordinary entry.
+
+    Raises:
+        WorkerError: Recovery reparse point detected.
+    """
     if path.is_symlink() or getattr(path.lstat(), 'st_file_attributes', 0) & 0x400:
         raise WorkerError('recovery_reparse_point')
 
 
 def bounded_entries(root):
+    """List the bounded immediate recovery inventory.
+
+    Args:
+        root: Existing owned inventory directory.
+
+    Returns:
+        List of immediate entries.
+
+    Raises:
+        WorkerError: Inventory exceeds its bound.
+    """
     result = []
     for entry in root.iterdir():
         if len(result) >= 256:
@@ -939,6 +1091,19 @@ class Container:
 
 
 def read_pipe(owner, fd, pending):
+    """Read available bytes into the bounded pending protocol buffer.
+
+    Args:
+        owner: Owned worker pipe controller.
+        fd: Read descriptor.
+        pending: Mutable pending frame buffer.
+
+    Returns:
+        False if the pipe is unavailable, otherwise True.
+
+    Raises:
+        WorkerError: Pending frame exceeds its bound.
+    """
     available = owner.available(fd)
     if available is None:
         return False
@@ -950,6 +1115,18 @@ def read_pipe(owner, fd, pending):
 
 
 def frames(pending, separator):
+    """Yield complete parsed frames and retain an incomplete tail.
+
+    Args:
+        pending: Mutable pending byte buffer.
+        separator: Existing frame delimiter.
+
+    Returns:
+        Iterator of parsed complete protocol values.
+
+    Raises:
+        WorkerError: Malformed or oversized frame.
+    """
     while separator in pending:
         end = pending.index(separator)
         raw = bytes(pending[:end])
@@ -958,6 +1135,18 @@ def frames(pending, separator):
 
 
 def send_cdp(owner, value):
+    """Write one bounded protocol message to the owned browser pipe.
+
+    Args:
+        owner: Owned browser pipe controller.
+        value: Existing protocol message.
+
+    Returns:
+        None after the complete write.
+
+    Raises:
+        WorkerError: Protocol frame or write failed.
+    """
     wire = json.dumps(value, ensure_ascii=True, separators=(',', ':')).encode('ascii') + b'\0'
     if len(wire) > MAX_FRAME or os.write(owner.write_fd, wire) != len(wire):
         raise WorkerError('protocol_write_failed')
@@ -1056,6 +1245,17 @@ def attest_browser_loopback(owner, browser):
 
 
 def emit(value):
+    """Emit one bounded worker receipt to the caller.
+
+    Args:
+        value: Worker result or progress receipt.
+
+    Returns:
+        None after writing and flushing the record.
+
+    Raises:
+        WorkerError: Receipt exceeds its frame budget.
+    """
     raw = json.dumps(value, ensure_ascii=True, separators=(',', ':')).encode('ascii')
     if len(raw) > MAX_FRAME:
         raise WorkerError('protocol_size_limit')
@@ -1064,6 +1264,17 @@ def emit(value):
 
 
 def validate_config(config):
+    """Validate the supplied rehearsal configuration envelope and bounded session inputs.
+
+    Args:
+        config: Parsed worker configuration.
+
+    Returns:
+        Original admitted configuration.
+
+    Raises:
+        WorkerError: Configuration or inventory scope is invalid.
+    """
     required = {'schema', 'engine_root', 'engine_files', 'content_root', 'content_files', 'entry', 'seconds'}
     if (not isinstance(config, dict) or type(config.get('schema')) is not int
             or config['schema'] not in (1,2,3)
@@ -1089,6 +1300,14 @@ def validate_config(config):
 
 
 def run():
+    """Run the owned isolated rehearsal and report its terminal cleanup outcome.
+
+    Returns:
+        None; emits progress, completion and cleanup evidence to the caller.
+
+    Raises:
+        WorkerError: Rehearsal or cleanup could not complete.
+    """
     config = validate_config(parse_json(sys.stdin.buffer.readline(MAX_CONFIG + 1), MAX_CONFIG))
     api = Windows()
     owner = Container(api)

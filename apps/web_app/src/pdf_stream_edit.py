@@ -60,6 +60,20 @@ def verify_standard_replacement_glyphs(font, replacement, text):
 # Rewrite one PDF text-show operation while retaining surrounding operators.
 # Returns None if the font encoding or structure cannot be mapped unambiguously.
 def edit_pdf_stream(reader, page_index, before, after):
+    """Attempt the bounded exact passage edit on a cloned PDF page.
+
+    Args:
+        reader: Existing PDF reader; original input remains unchanged.
+        page_index: Zero-based page index.
+        before: Exact reviewed original passage.
+        after: Reviewed replacement text.
+
+    Returns:
+        Edited PDF bytes, or None when the stream or glyph mapping cannot support the edit; caller must still verify the rendered result.
+
+    Raises:
+        Errors from initial parsing or serialization may propagate to the worker owner.
+    """
     from io import BytesIO
     from pypdf import PdfWriter
     from pypdf._cmap import get_encoding

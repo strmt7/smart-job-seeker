@@ -17,6 +17,16 @@ import sys
 class DirectoryArchive:
     """Stream the packager's validated archive members directly into a fresh tree."""
     def __init__(self, root, check_path, relative_prefix=''):
+        """Initialize a new staged archive sink with a validated path policy.
+
+        Args:
+            root: Fresh staged output directory.
+            check_path: Package member path validation callable.
+            relative_prefix: Optional component path prefix removed during staging.
+
+        Returns:
+            None; initializes the new inventory and ownership state.
+        """
         self.root = root
         self.check_path = check_path
         self.relative_prefix = relative_prefix
@@ -24,9 +34,25 @@ class DirectoryArchive:
         self.seen = set()
 
     def namelist(self):
+        """List the original package member names admitted by this sink.
+
+        Returns:
+            List of names in insertion order.
+        """
         return list(self.NameToInfo)
 
     def destination(self, name):
+        """Admit a new app member and resolve its staged destination.
+
+        Args:
+            name: Original package member name.
+
+        Returns:
+            Staged destination Path after recording the member.
+
+        Raises:
+            ValueError: Invalid path, repeated member or inventory limit.
+        """
         if not name.startswith('app/'):
             raise ValueError('Runtime output must stay inside its app directory')
         path = 'app/' + name.removeprefix('app/').removeprefix(self.relative_prefix)
@@ -39,25 +65,87 @@ class DirectoryArchive:
         return destination
 
     def open(self, name, mode='w', **_options):
+        """Open a newly admitted staged member for exclusive binary write.
+
+        Args:
+            name: Original package member name.
+            mode: Only the archive write mode is supported.
+            _options: Unused archive-compatible options.
+
+        Returns:
+            Owned binary stream; caller closes it.
+
+        Raises:
+            ValueError: Unsupported mode or path.
+            OSError: Exclusive creation failed.
+        """
         if mode != 'w':
             raise ValueError('Runtime sink only supports new writes')
         return self.destination(name).open('xb')
 
     def write(self, source, name):
+        """Stream a local file into a newly admitted staged member.
+
+        Args:
+            source: Existing source file.
+            name: Intended package member name.
+
+        Returns:
+            None; writes the new member.
+
+        Raises:
+            OSError: Source read or destination write failed.
+        """
         with Path(source).open('rb') as src, self.open(name) as dest:
             shutil.copyfileobj(src, dest, length=1024 * 1024)
 
     def writestr(self, name, data):
+        """Write supplied bytes into a newly admitted staged member.
+
+        Args:
+            name: Intended package member name.
+            data: Member content bytes.
+
+        Returns:
+            None; writes the new member.
+
+        Raises:
+            OSError: Destination write failed.
+        """
         with self.open(name) as dest:
             dest.write(data)
 
 
 def digest(path):
+    """Return the SHA-256 hex digest of one ordinary runtime file.
+
+    Args:
+        path: Path to the existing file.
+
+    Returns:
+        Lowercase SHA-256 text.
+
+    Raises:
+        OSError: The file could not be read.
+    """
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def verify_inventory(output, hashes):
+    """Verify the complete staged app inventory and read back every file.
+
+    Args:
+        output: Fresh output directory containing app/.
+        hashes: Mapping of relative app paths to expected SHA-256 digests.
+
+    Returns:
+        None; no inventory is published here.
+
+    Raises:
+        ValueError: Inventory is missing, oversized, unmatched or changed.
+        OSError: Readback could not finish.
+    """
     if not hashes or len(hashes) > 50000:
         raise ValueError('Runtime inventory is empty or too large')
     actual = {p.relative_to(output / 'app').as_posix()
@@ -71,6 +159,20 @@ def verify_inventory(output, hashes):
 
 
 def probe(binary, tool, stage):
+    """Run the staged Windows runtime version check with a separate profile.
+
+    Args:
+        binary: Staged executable path.
+        tool: Browser, office or llama-cpp component name.
+        stage: Private staging directory for probe profiles.
+
+    Returns:
+        Bounded version text from a successful process exit.
+
+    Raises:
+        ValueError: The process or its bounded version receipt is invalid.
+        subprocess.TimeoutExpired: Version check exceeded 30 seconds.
+    """
     environment = os.environ.copy()
     profile = stage / 'probe-profile'
     for name, relative in {'USERPROFILE':'user', 'APPDATA':'roaming', 'LOCALAPPDATA':'local',
@@ -97,6 +199,20 @@ def probe(binary, tool, stage):
 
 
 def install(package, tool, stage):
+    """Stage and verify a pinned runtime component without overwriting an installation.
+
+    Args:
+        package: Loaded packaging module with pinned component providers.
+        tool: Component to prepare (browser, office or llama-cpp).
+        stage: Fresh private staging directory.
+
+    Returns:
+        Tool, relative executable path, version and verified inventory count.
+
+    Raises:
+        ValueError: Unknown component, insufficient space, invalid inventory or check failure.
+        OSError: Staging or readback failed.
+    """
     required_sizes = {'browser': 2, 'office': 4, 'llama-cpp': 1}
     if tool not in required_sizes:
         raise ValueError('Unknown runtime component')
@@ -141,6 +257,14 @@ def install(package, tool, stage):
 
 
 def main():
+    """Parse the runtime component and write its bounded staged-result receipt.
+
+    Returns:
+        None on success.
+
+    Raises:
+        SystemExit: Invalid arguments, unsupported host or repair failure.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('tool', choices=['browser', 'office', 'llama-cpp'])
     args = parser.parse_args()

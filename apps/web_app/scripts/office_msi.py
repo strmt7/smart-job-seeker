@@ -27,6 +27,17 @@ class Database:
     """A read-only MSI database. Handles belong to the calling process."""
 
     def __init__(self, path):
+        """Initialize read-only Windows MSI API bindings for one verified archive.
+
+        Args:
+            path: Existing verified MSI file path.
+
+        Returns:
+            None; the database is opened only on context entry.
+
+        Raises:
+            OSError: Required Windows library could not be loaded.
+        """
         self.api = ctypes.WinDLL('msi.dll', winmode=LOAD_LIBRARY_SEARCH_SYSTEM32)
         handle = wintypes.UINT
         string = wintypes.LPCWSTR
@@ -51,20 +62,59 @@ class Database:
 
     @staticmethod
     def check(code, operation):
+        """Convert a nonzero Windows MSI status into an operation failure.
+
+        Args:
+            code: Native status code.
+            operation: Operation label.
+
+        Returns:
+            None for success.
+
+        Raises:
+            ValueError: Native operation failed.
+        """
         if code:
             raise ValueError(f'LibreOffice archive {operation} failed ({code})')
 
     def __enter__(self):
         # MSIDBOPEN_READONLY is NULL. Opening a database does not open an
         # installation session or execute any actions from the MSI tables.
+        """Open the archive database in read-only mode.
+
+        Returns:
+            The opened database wrapper.
+
+        Raises:
+            ValueError: Native database open failed.
+        """
         self.check(self.api.MsiOpenDatabaseW(str(self.path), None, ctypes.byref(self.handle)), 'open')
         return self
 
     def __exit__(self, *_):
+        """Close the owned MSI database handle.
+
+        Args:
+            _: Context exit details, not used.
+
+        Returns:
+            None.
+        """
         self.api.MsiCloseHandle(self.handle)
 
     @contextmanager
     def records(self, statement):
+        """Open and execute a read-only MSI query with owned view and record handles.
+
+        Args:
+            statement: Existing bounded MSI query.
+
+        Returns:
+            Context manager yielding the bounded record iterator.
+
+        Raises:
+            ValueError: Native query or record read failed.
+        """
         view = wintypes.UINT()
         self.check(self.api.MsiDatabaseOpenViewW(self.handle, statement, ctypes.byref(view)), 'view')
         try:
@@ -89,17 +139,54 @@ class Database:
                 self.api.MsiCloseHandle(record)
 
     def string(self, record, field):
+        """Read one bounded MSI record string field.
+
+        Args:
+            record: Owned MSI record handle.
+            field: One-based field number.
+
+        Returns:
+            Text from the reusable native buffer.
+
+        Raises:
+            ValueError: Native field read failed.
+        """
         size = wintypes.UINT(len(self.buffer))
         self.check(self.api.MsiRecordGetStringW(record, field, self.buffer, ctypes.byref(size)), 'text read')
         return self.buffer.value
 
     def rows(self, statement, layout):
+        """Collect bounded typed MSI query rows.
+
+        Args:
+            statement: Existing MSI query.
+            layout: Field type sequence, s for text and i for integer.
+
+        Returns:
+            List of row tuples in query order.
+
+        Raises:
+            ValueError: Native query or row limit failed.
+        """
         readers = {'s': self.string, 'i': self.api.MsiRecordGetInteger}
         with self.records(statement) as records:
             return [tuple(readers[kind](record, field)
                           for field, kind in enumerate(layout, 1)) for record in records]
 
     def copy_stream(self, name, destination):
+        """Copy the named embedded cabinet stream to a newly created local file.
+
+        Args:
+            name: Cabinet stream name.
+            destination: New output file path.
+
+        Returns:
+            None; writes only the selected matching stream.
+
+        Raises:
+            ValueError: Stream missing or read invalid.
+            OSError: Output creation or write failed.
+        """
         with self.records('SELECT `Name`, `Data` FROM `_Streams`') as records:
             for record in records:
                 if self.string(record, 1) == name:
@@ -126,6 +213,17 @@ class Database:
 
 
 def long_name(value):
+    """Select the long name from a pinned MSI short/long name field.
+
+    Args:
+        value: MSI file or directory name.
+
+    Returns:
+        Validated final name component.
+
+    Raises:
+        ValueError: The field is malformed or contains path separators.
+    """
     names = value.split('|')
     if len(names) > 2 or not all(names) or '/' in value or '\\' in value:
         raise ValueError('The LibreOffice archive contains an invalid file or directory name')
@@ -133,6 +231,19 @@ def long_name(value):
 
 
 def source_directory(identifier, directories, cached):
+    """Resolve the MSI source directory chain and cache each resolved prefix.
+
+    Args:
+        identifier: Directory row ID.
+        directories: Mapping of IDs to parent and MSI name fields.
+        cached: Mutable mapping of already resolved directory tuples.
+
+    Returns:
+        Resolved relative path-component tuple.
+
+    Raises:
+        ValueError: Missing, cyclic or excessively deep directory hierarchy.
+    """
     chain = {}
     while identifier not in cached:
         if identifier not in directories or identifier in chain or len(chain) >= 64:

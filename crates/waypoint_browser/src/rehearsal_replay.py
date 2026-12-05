@@ -132,6 +132,17 @@ def public_form_outline(result):
 
 
 def relative(value):
+    """Validate a replay inventory member path.
+
+    Args:
+        value: Recorded relative path string.
+
+    Returns:
+        Validated relative PurePosixPath.
+
+    Raises:
+        ReplayError: Path fails the existing inventory policy.
+    """
     if (not isinstance(value, str) or not value or len(value) > 512
             or re.search(r'[\\:*?"<>|\x00-\x1f]', value)):
         raise ReplayError('invalid_replay_path')
@@ -144,6 +155,17 @@ def relative(value):
 
 
 def request_url(value):
+    """Normalize a recorded public request URL for replay identity.
+
+    Args:
+        value: Captured request URL.
+
+    Returns:
+        Admitted canonical request URL without a fragment.
+
+    Raises:
+        ReplayError: URL fails the existing replay policy.
+    """
     if not isinstance(value, str) or len(value) > 8192 or any(ord(c) < 33 for c in value):
         raise ReplayError('invalid_replay_url')
     try:
@@ -159,15 +181,39 @@ def request_url(value):
 
 
 def sha(value):
+    """Check that a supplied digest has the expected SHA-256 representation.
+
+    Args:
+        value: Potential recorded digest.
+
+    Returns:
+        True for the expected lowercase digest form.
+    """
     return isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value) is not None
 
 
 def protocol_id(value):
+    """Check a bounded recorded protocol identity.
+
+    Args:
+        value: Potential protocol identifier.
+
+    Returns:
+        True for a valid bounded identifier.
+    """
     return (isinstance(value, str) and 0 < len(value) <= 512
             and all(ord(c) >= 32 and ord(c) != 127 for c in value))
 
 
 def identity_digest(value):
+    """Return a digest for an admitted protocol identity rather than retaining its raw text.
+
+    Args:
+        value: Protocol identifier.
+
+    Returns:
+        SHA-256 text or None if not representable.
+    """
     if not protocol_id(value):
         return None
     try:
@@ -177,6 +223,21 @@ def identity_digest(value):
 
 
 def document_response_receipt(session, params, request, status, body_sha256):
+    """Construct scoped response evidence for a recorded document request.
+
+    Args:
+        session: Recorded browser session identity.
+        params: Related protocol event fields.
+        request: Captured request metadata.
+        status: Recorded response status.
+        body_sha256: Recorded response-body fingerprint.
+
+    Returns:
+        Receipt of matching scoped identities and recorded response evidence, or None when required identities are unavailable.
+
+    Raises:
+        ReplayError: Request URL cannot be identified under policy.
+    """
     frame, network = params.get('frameId'), params.get('networkId')
     fetch, previous = params['requestId'], params.get('redirectedRequestId')
     if (not protocol_id(frame) or not protocol_id(session) or not protocol_id(fetch)
@@ -202,6 +263,17 @@ def document_response_receipt(session, params, request, status, body_sha256):
 
 
 def public_origin(value):
+    """Validate the recorded public origin representation.
+
+    Args:
+        value: Recorded origin text.
+
+    Returns:
+        Original admitted origin string.
+
+    Raises:
+        ReplayError: Origin does not match the required representation.
+    """
     if not isinstance(value, str) or len(value) > 1024:
         raise ReplayError('invalid_public_request_origin')
     url = request_url(value + '/')
@@ -286,17 +358,44 @@ def anonymous_asset_get(request):
 
 
 def origin_absent_stylesheet(request, resource_type):
+    """Classify an eligible anonymous captured stylesheet request.
+
+    Args:
+        request: Captured request metadata.
+        resource_type: Reported resource kind.
+
+    Returns:
+        True only when the existing stylesheet and anonymous-request policy matches.
+    """
     return resource_type == 'Stylesheet' and anonymous_asset_get(request)
 
 
 def has_raster_image_signature(prefix):
     # WHATWG MIME Sniffing image patterns, shared with rehearsal_capture.rs.
+    """Check the bounded prefix for a supported raster format signature.
+
+    Args:
+        prefix: Recorded body prefix bytes.
+
+    Returns:
+        True when a recognized raster signature is present.
+    """
     return prefix.startswith((b'\0\0\x01\0', b'\0\0\x02\0', b'BM', b'GIF87a', b'GIF89a',
                               b'\x89PNG\r\n\x1a\n', b'\xff\xd8\xff')) or (
         prefix.startswith(b'RIFF') and prefix[8:14] == b'WEBPVP')
 
 
 def asset_mime_allowed(kind, mime, body_prefix):
+    """Check captured asset media type against its expected resource kind.
+
+    Args:
+        kind: Recorded resource kind.
+        mime: Captured media type.
+        body_prefix: Bounded recorded body prefix.
+
+    Returns:
+        True for a matching admitted media type.
+    """
     token=r"[!#$%&'*+.^_`|~0-9A-Za-z-]+"
     if len(mime)>256 or not re.fullmatch(token+'/'+token,mime) or '*' in mime.split('/'):
         return False
@@ -310,6 +409,14 @@ def asset_mime_allowed(kind, mime, body_prefix):
 
 
 def public_document_accept(value):
+    """Check the recorded public document Accept value against its bounded representation policy.
+
+    Args:
+        value: Captured Accept header string.
+
+    Returns:
+        True when the accepted representation is valid.
+    """
     token = lambda text: bool(re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}", text))
     if (not isinstance(value, str) or not 1 <= len(value) <= 1024 or value.strip() != value
             or not value.isascii() or any(ord(c) < 32 or ord(c) == 127 for c in value)):
@@ -330,6 +437,15 @@ def public_document_accept(value):
 
 
 def variants_disjoint(left, right):
+    """Check whether two recorded variants are distinguishable by their retained request evidence.
+
+    Args:
+        left: First recorded response variant.
+        right: Second recorded response variant.
+
+    Returns:
+        True when a recorded discriminator separates the variants.
+    """
     def origin(item):
         return item.get('request_origin', '' if item.get('request_origin_absent') else None)
     def kind(item):

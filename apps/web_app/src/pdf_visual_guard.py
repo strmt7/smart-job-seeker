@@ -22,6 +22,16 @@ def changed_outside(before, after, allowed):
 
 
 def changed_passage_spans(before, after, offset):
+    """Find old and new changed ranges after removing their common prefix and suffix.
+
+    Args:
+        before: Original passage text.
+        after: Replacement passage text.
+        offset: Passage start in the page text.
+
+    Returns:
+        Pair of half-open old and new page-text spans.
+    """
     start = 0
     while start < min(len(before), len(after)) and before[start] == after[start]:
         start += 1
@@ -124,6 +134,15 @@ def blank_right_extension(image, start, end, top, bottom):
 
 
 def visible_word_gap(previous, following):
+    """Test whether adjacent glyph boxes have a sufficiently visible word gap.
+
+    Args:
+        previous: Earlier glyph box in page coordinates.
+        following: Following glyph box in the same coordinates.
+
+    Returns:
+        True only for finite positive glyph height and an adequate gap.
+    """
     import math
     height = min(previous[3] - previous[1], following[3] - following[1])
     gap = following[0] - previous[2]
@@ -132,6 +151,14 @@ def visible_word_gap(previous, following):
 
 
 def visible_glyph_box(box):
+    """Check that a glyph box has finite coordinates and nontrivial dimensions.
+
+    Args:
+        box: Left, bottom, right, top in page coordinates.
+
+    Returns:
+        True for width and height at least 0.2 page units.
+    """
     import math
     left, bottom, right, top = box
     return (all(math.isfinite(value) for value in box)

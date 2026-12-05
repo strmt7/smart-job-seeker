@@ -12,6 +12,18 @@ DESTINATION = REPO / 'docs' / 'dependency-license-inventory.txt'
 
 
 def inventory(metadata, lock_bytes):
+    """Render the locked complete Rust package license inventory in deterministic order.
+
+    Args:
+        metadata: Cargo metadata with the resolved graph.
+        lock_bytes: Exact Cargo.lock bytes.
+
+    Returns:
+        Inventory text with lock identity and grouped license expressions.
+
+    Raises:
+        ValueError: Resolution identity or license data is incomplete or invalid.
+    """
     packages = metadata['packages']
     resolved = {node['id'] for node in metadata['resolve']['nodes']}
     by_id = {package['id']: package for package in packages}
@@ -46,6 +58,15 @@ def inventory(metadata, lock_bytes):
 
 
 def main():
+    """Check or regenerate the saved license inventory against locked Cargo metadata.
+
+    Returns:
+        None; check mode leaves the existing inventory unchanged.
+
+    Raises:
+        ValueError: Metadata or inventory is stale or invalid.
+        subprocess.SubprocessError: Cargo metadata collection failed.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='Fail if the saved inventory is stale')
     args = parser.parse_args()

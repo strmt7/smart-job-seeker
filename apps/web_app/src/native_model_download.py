@@ -24,6 +24,17 @@ RECORD = 'catalogue.json'
 
 
 def approved_url(url):
+    """Check whether a model artifact URL belongs to the approved HTTPS sources.
+
+    Args:
+        url: Requested or redirected model URL.
+
+    Returns:
+        True for an admitted source under the existing policy.
+
+    Raises:
+        ValueError: URL authority or port is malformed.
+    """
     parsed = urllib.parse.urlsplit(url)
     host = parsed.hostname or ''
     return (parsed.scheme == 'https' and parsed.port in (None, 443)
@@ -34,6 +45,22 @@ def approved_url(url):
 
 class ArtifactRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, request, fp, code, message, headers, url):
+        """Allow the standard redirect handler only after validating the new artifact destination.
+
+        Args:
+            request: Original artifact request.
+            fp: Original response stream.
+            code: Redirect response status.
+            message: Response message.
+            headers: Response headers.
+            url: Redirect destination URL.
+
+        Returns:
+            Standard handler redirect request or None.
+
+        Raises:
+            ValueError: Redirect destination is outside the approved source policy.
+        """
         if not approved_url(url):
             raise ValueError('The model source redirected outside the approved download hosts')
         return super().redirect_request(request, fp, code, message, headers, url)
@@ -44,6 +71,17 @@ class TransferInterrupted(Exception):
 
 
 def catalogue_parts(catalogue):
+    """Validate the pinned model catalogue and its ordered paired descriptors.
+
+    Args:
+        catalogue: Reviewed model catalogue dictionary.
+
+    Returns:
+        The weights and projector descriptors in that order.
+
+    Raises:
+        ValueError: Catalogue identity, entries or total size are invalid.
+    """
     if (not isinstance(catalogue, dict)
             or set(catalogue) != {'schema', 'repository', 'revision', 'license', 'weights', 'projector'}
             or catalogue['schema'] != 1 or catalogue['repository'] != 'unsloth/Qwen3.8-27B-GGUF'
@@ -65,11 +103,36 @@ def catalogue_parts(catalogue):
 
 
 def check_space(directory, remaining=0):
+    """Require enough disk space for remaining model bytes and the existing reserve.
+
+    Args:
+        directory: Local staging filesystem path.
+        remaining: Remaining artifact bytes.
+
+    Returns:
+        None when the space requirement is met.
+
+    Raises:
+        ValueError: Available space is below the required reserve.
+    """
     if shutil.disk_usage(directory).free < remaining + DISK_RESERVE:
         raise ValueError('The model folder needs enough free space for the remaining files and a 2 GiB reserve')
 
 
 def response_length(response, offset, full_size):
+    """Validate the response metadata against the exact remaining pinned artifact range.
+
+    Args:
+        response: Open artifact response.
+        offset: Existing partial-file byte count.
+        full_size: Pinned total artifact size in bytes.
+
+    Returns:
+        Number of remaining bytes expected in the response.
+
+    Raises:
+        ValueError: Response range, length or encoding differs from the request.
+    """
     headers = response.headers
     encodings = headers.get_all('Content-Encoding', [])
     lengths = headers.get_all('Content-Length', [])
@@ -87,6 +150,25 @@ def response_length(response, offset, full_size):
 
 
 def stream_part(opener, url, stream, part, deadline, progress, directory):
+    """Transfer one bounded requested artifact range into an existing private partial file.
+
+    Args:
+        opener: Approved download opener.
+        url: Pinned artifact URL.
+        stream: Owned partial-file stream.
+        part: Expected artifact descriptor.
+        deadline: Monotonic transfer deadline.
+        progress: Callback receiving total bytes for this part.
+        directory: Staging directory for space checks.
+
+    Returns:
+        None when all remaining bytes were transferred; content verification remains separate.
+
+    Raises:
+        TransferInterrupted: Temporarily interrupted transfer.
+        ValueError: Invalid response, unexpected size or deadline.
+        OSError: Partial file write failed.
+    """
     offset = stream.seek(0, os.SEEK_END)
     headers = {'Accept-Encoding': 'identity', 'User-Agent': 'Smart-Jobseeker-verified-model-setup'}
     if offset:
@@ -127,6 +209,24 @@ def stream_part(opener, url, stream, part, deadline, progress, directory):
 
 
 def copy_part(path, stream, part, deadline, report, directory):
+    """Resume copying a selected existing local artifact into the private partial file.
+
+    Args:
+        path: Admitted local source path.
+        stream: Owned partial output stream.
+        part: Pinned artifact descriptor.
+        deadline: Monotonic copy deadline.
+        report: Callback receiving phase and byte count.
+        directory: Private staging directory.
+
+    Returns:
+        None when the exact expected size is copied.
+
+    Raises:
+        ValueError: Source size or storage budget differs.
+        TimeoutError: Deadline reached.
+        OSError: Incomplete read or write.
+    """
     offset = stream.seek(0, os.SEEK_END)
     next_space_check = offset
     report('copying', offset)
@@ -149,12 +249,37 @@ def copy_part(path, stream, part, deadline, report, directory):
 
 
 def read_catalogue(directory, catalogue):
+    """Check the retained catalogue record against the expected exact catalogue.
+
+    Args:
+        directory: Private model or staging directory.
+        catalogue: Expected catalogue dictionary.
+
+    Returns:
+        None when records match.
+
+    Raises:
+        ValueError: The stored record is invalid or differs.
+    """
     path = FILES['under'](directory, RECORD)
     if json.loads(FILES['bounded'](path, 4096)) != catalogue:
         raise ValueError('An unrecognized native model folder was preserved')
 
 
 def check_inventory(directory, parts, staging):
+    """Check staged or completed model directory membership.
+
+    Args:
+        directory: Private model directory.
+        parts: Pinned artifact descriptors.
+        staging: Whether partial artifacts are still permitted.
+
+    Returns:
+        None when inventory membership satisfies the expected state.
+
+    Raises:
+        ValueError: Unexpected or missing completed files.
+    """
     expected = {RECORD, *(part['name'] for part in parts)}
     if staging:
         expected.update(part['name'] + '.partial' for part in parts)
@@ -164,6 +289,18 @@ def check_inventory(directory, parts, staging):
 
 
 def prepare_stage(root, catalogue):
+    """Prepare or reopen only the matching private model staging transaction.
+
+    Args:
+        root: Admitted model cache root.
+        catalogue: Expected pinned catalogue.
+
+    Returns:
+        Validated staging directory Path.
+
+    Raises:
+        ValueError: Directory identity or saved catalogue is not recognized.
+    """
     stage = root / ('.stage-' + catalogue['revision'])
     stage.mkdir(exist_ok=True)
     FILES['plain'](stage, True)
@@ -182,6 +319,18 @@ def prepare_stage(root, catalogue):
 
 
 def staged_size(stage, part):
+    """Return the retained byte count for one staged model artifact.
+
+    Args:
+        stage: Matching staging directory.
+        part: Pinned artifact descriptor.
+
+    Returns:
+        Completed or partial byte count, or zero when absent.
+
+    Raises:
+        ValueError: Conflicting or oversized retained files.
+    """
     complete = stage / part['name']
     partial = stage / (part['name'] + '.partial')
     if os.path.lexists(complete):
@@ -197,6 +346,19 @@ def staged_size(stage, part):
 
 
 def verify(path, part, deadline):
+    """Verify a staged artifact against its pinned descriptor.
+
+    Args:
+        path: Admitted artifact path.
+        part: Expected artifact size and digest.
+        deadline: Monotonic verification deadline.
+
+    Returns:
+        True for a matching digest; False for content mismatch. Other failures propagate.
+
+    Raises:
+        TimeoutError: Verification deadline reached.
+    """
     try:
         FILES['transfer'](path, part, deadline)
     except FILES['ModelIntegrityError']:
@@ -205,6 +367,24 @@ def verify(path, part, deadline):
 
 
 def stage_part(opener, catalogue, part, stage, deadline, report, source):
+    """Prepare and verify one model part using the matching private transaction.
+
+    Args:
+        opener: Approved download opener for remote source, if used.
+        catalogue: Expected catalogue.
+        part: Pinned artifact descriptor.
+        stage: Admitted staging directory.
+        deadline: Shared monotonic setup deadline.
+        report: Progress callback.
+        source: Optional admitted local artifact path.
+
+    Returns:
+        None when the verified staged part is complete.
+
+    Raises:
+        ValueError: Source, staging or content verification failed.
+        OSError: File operation failed.
+    """
     complete = stage / part['name']
     if os.path.lexists(complete):
         if not verify(complete, part, deadline):
@@ -253,6 +433,22 @@ def stage_part(opener, catalogue, part, stage, deadline, report, source):
 
 
 def install(catalogue, directory, progress, opener=None, *, source=None):
+    """Verify an existing model pair or publish a newly verified private pair.
+
+    Args:
+        catalogue: Pinned model catalogue.
+        directory: Selected local cache root.
+        progress: Callback receiving phase, completed bytes and total bytes.
+        opener: Optional approved model download opener.
+        source: Optional reviewed local weights/projector paths.
+
+    Returns:
+        True when the already-installed pair was verified; False after publishing a new pair.
+
+    Raises:
+        ValueError: Catalogue, source, staging or content checks failed.
+        OSError: Local file or cache operation failed.
+    """
     parts = catalogue_parts(catalogue)
     roles = ('weights', 'projector')
     if source is not None and (
@@ -312,6 +508,14 @@ def install(catalogue, directory, progress, opener=None, *, source=None):
 
 
 def main():
+    """Read the bounded installer request and emit progress and terminal receipts.
+
+    Returns:
+        None on successful completion.
+
+    Raises:
+        SystemExit: Installer request or operation failed.
+    """
     try:
         raw = sys.stdin.buffer.read(16385)
         if not raw or len(raw) > 16384:

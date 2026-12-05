@@ -2,6 +2,14 @@
 
 
 def configure_pypdf_stream_limits():
+    """Set the supported pypdf stream-output and declared-length limits to 8 MiB.
+
+    Returns:
+        None; updates the local worker process configuration.
+
+    Raises:
+        ImportError: No compatible pypdf module is available.
+    """
     maximum = 8 * 1024 * 1024
     try:
         from pypdf import overwrite_configuration

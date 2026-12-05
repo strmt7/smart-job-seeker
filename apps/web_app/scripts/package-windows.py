@@ -321,6 +321,19 @@ def add_llama_cpp(archive, stage, local_archive=None):
     return hashes
 
 def add_pdf_wheels(archive, wheel_dir=None):
+    """Stream the pinned PDF wheels into the new package after verifying their identity.
+
+    Args:
+        archive: Validated destination package sink.
+        wheel_dir: Optional directory of the pinned local wheel copies.
+
+    Returns:
+        None; adds wheel members to the app-private Python tree.
+
+    Raises:
+        ValueError: Size, checksum, path or duplicate-member check failed.
+        OSError: Wheel read or archive write failed.
+    """
     for name, url, expected_hash in PDF_WHEELS:
         with tempfile.TemporaryFile() as temporary:
             source = open(Path(wheel_dir) / name, 'rb') if wheel_dir else urllib.request.urlopen(url, timeout=60)
@@ -353,6 +366,19 @@ def add_pdf_wheels(archive, wheel_dir=None):
 def add_python_runtime(archive, package_path=None):
     # Stream a pinned, official x64 distribution into the package; do not
     # extract it into or modify the developer's Python installation.
+    """Stream the pinned x64 Python runtime into the package without altering the host interpreter.
+
+    Args:
+        archive: Destination package sink.
+        package_path: Optional local copy of the pinned runtime package.
+
+    Returns:
+        None; adds the validated private Python tree.
+
+    Raises:
+        ValueError: Runtime identity, required files or bounded archive paths are invalid.
+        OSError: Runtime source or package write failed.
+    """
     with tempfile.TemporaryFile() as temporary:
         if package_path:
             source = open(package_path, 'rb')
@@ -405,11 +431,37 @@ def dependency_license_files(root, package):
 
 
 def file_sha256(path):
+    """Return a file digest for build and archive identity checks.
+
+    Args:
+        path: Existing file Path.
+
+    Returns:
+        Lowercase SHA-256 text.
+
+    Raises:
+        OSError: File read failed.
+    """
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def add_verified_build_file(archive, source, destination, expected_sha256):
+    """Write a build file to the package and verify the bytes consumed during the copy.
+
+    Args:
+        archive: Destination package sink.
+        source: Existing build file path.
+        destination: Intended archive member name.
+        expected_sha256: Build-receipt digest.
+
+    Returns:
+        None; writes the exact verified member or raises.
+
+    Raises:
+        ValueError: The streamed file differs from the build receipt.
+        OSError: File or sink write failed.
+    """
     digest = hashlib.sha256()
     with source.open('rb') as stream, archive.open(destination, 'w') as member:
         while chunk := stream.read(1024 * 1024):
@@ -439,6 +491,15 @@ def publish_package(output):
 
 
 def main():
+    """Validate build and runtime inputs and publish one new local Windows package archive.
+
+    Returns:
+        None on success; creates the requested new local ZIP.
+
+    Raises:
+        ValueError: Build identity, package paths or dependency checks did not pass.
+        SystemExit: Invalid arguments.
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument('--output', required=True, help='New ZIP path inside this repository')
     parser.add_argument('--release', action='store_true')

@@ -6,6 +6,17 @@ import zipfile
 
 
 def prepare(folder):
+    """Create the fictional one-document runtime qualification input.
+
+    Args:
+        folder: Private qualification output directory.
+
+    Returns:
+        Receipt confirming the fictional DOCX was written.
+
+    Raises:
+        OSError: The fixture could not be written.
+    """
     body = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
     for text in ['Fictional Candidate', 'Systems Engineer', 'Professional profile',
                  'Engineering systems, reliable software and clear documentation.']:
@@ -19,6 +30,18 @@ def prepare(folder):
 
 
 def pdf(folder):
+    """Verify selectable fictional text and render its single converted PDF page.
+
+    Args:
+        folder: Private qualification directory with fictional.pdf.
+
+    Returns:
+        Page count, expected-text presence and rendering receipt.
+
+    Raises:
+        ValueError: The expected fictional text or page count is absent.
+        OSError: Fixture read or render output failed.
+    """
     import pypdf
     import pypdfium2
     path = folder / 'fictional.pdf'

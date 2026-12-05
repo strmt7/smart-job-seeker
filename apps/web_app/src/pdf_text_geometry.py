@@ -3,6 +3,18 @@ import math
 
 
 def inspect_text_geometry(textpage, page_bounds):
+    """Compare bounded selectable-text glyph geometry against the page bounds.
+
+    Args:
+        textpage: PDFium text page with character counts and boxes.
+        page_bounds: Left, bottom, right, top in PDF page coordinates.
+
+    Returns:
+        Status and counts for checked, blank or unavailable geometry; advisory, never proof of visual quality.
+
+    Raises:
+        Errors from the supplied text-page reader can propagate to the render worker.
+    """
     count = textpage.count_chars()
     result = {'status': 'unavailable', 'characters': count, 'overlapping_pairs': 0}
     if count == 0:

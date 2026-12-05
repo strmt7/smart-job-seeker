@@ -21,6 +21,19 @@ GIB = 1024**3
 
 
 def plain(path: Path, directory=False):
+    """Check the expected ordinary local file or directory type.
+
+    Args:
+        path: Existing model path.
+        directory: Whether the path must be a directory.
+
+    Returns:
+        File stat result for a matching ordinary entry.
+
+    Raises:
+        ValueError: Path type or reparse-point check failed.
+        OSError: Path cannot be read.
+    """
     info = path.lstat()
     if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & 0x400:
         raise ValueError('Model paths must not use reparse points')
@@ -30,6 +43,18 @@ def plain(path: Path, directory=False):
 
 
 def root(path):
+    """Resolve the selected absolute local model root.
+
+    Args:
+        path: Selected local directory.
+
+    Returns:
+        Resolved directory Path.
+
+    Raises:
+        ValueError: The path is not an admitted local root.
+        OSError: It cannot be resolved.
+    """
     path = Path(path)
     drive = path.drive[4:] if path.drive.startswith('\\\\?\\') else path.drive
     if not path.is_absolute() or '..' in path.parts or (os.name == 'nt' and not re.fullmatch(r'[A-Za-z]:', drive)):
@@ -44,6 +69,18 @@ def root(path):
 
 
 def under(base: Path, relative: str):
+    """Resolve an existing model inventory member beneath its admitted root.
+
+    Args:
+        base: Resolved local model folder.
+        relative: Inventory member name with slash-separated components.
+
+    Returns:
+        Validated existing Path within the root.
+
+    Raises:
+        ValueError: Relative path, type or containment is invalid.
+    """
     parts = relative.split('/')
     if not parts or any(not p or p in ('.', '..') or any(c in p for c in '\\:*?"<>|') for p in parts):
         raise ValueError('Invalid model inventory path')
@@ -96,10 +133,33 @@ def open_model_file(path, *, writable=False, create=False):
 
 
 def reader(path):
+    """Open an existing local model file for read-only access.
+
+    Args:
+        path: Admitted existing artifact path.
+
+    Returns:
+        Owned binary file handle; caller closes it.
+
+    Raises:
+        OSError: File cannot be opened.
+    """
     return open_model_file(path)
 
 
 def bounded(path, limit):
+    """Read bounded nonempty model metadata.
+
+    Args:
+        path: Admitted metadata file.
+        limit: Maximum permitted bytes.
+
+    Returns:
+        Metadata bytes within the supplied limit.
+
+    Raises:
+        ValueError: Data is absent or exceeds its budget.
+    """
     with reader(path) as stream:
         data = stream.read(limit + 1)
     if not data or len(data) > limit:
@@ -112,6 +172,23 @@ class ModelIntegrityError(ValueError):
 
 
 def transfer(source, descriptor, deadline, destination=None, *, fingerprint=False):
+    """Hash one exact-sized local artifact and optionally write a new copy.
+
+    Args:
+        source: Admitted source path.
+        descriptor: Expected size and, unless fingerprinting, SHA-256.
+        deadline: Monotonic verification deadline.
+        destination: Optional new destination path.
+        fingerprint: Require GGUF header and compute its identity instead of a pinned comparison.
+
+    Returns:
+        SHA-256 hex digest of the bytes read.
+
+    Raises:
+        ValueError: File size or GGUF identity is invalid.
+        ModelIntegrityError: Content differs from the descriptor.
+        TimeoutError: Byte or time budget reached.
+    """
     digest = hashlib.sha256()
     count = 0
     with reader(source) as stream:
@@ -139,6 +216,18 @@ def transfer(source, descriptor, deadline, destination=None, *, fingerprint=Fals
 
 
 def model_files(request, pinned):
+    """Validate the exact pair of model artifact descriptors and their local paths.
+
+    Args:
+        request: Worker request with two file descriptors.
+        pinned: Whether each descriptor must contain the expected digest.
+
+    Returns:
+        Ordered pairs of validated file paths and descriptors.
+
+    Raises:
+        ValueError: Inventory, paths or total size are invalid.
+    """
     files = request['files']
     if not isinstance(files, list) or len(files) != 2:
         raise ValueError('Expected a native model and projector')
@@ -167,6 +256,18 @@ def verify_model_files(request):
 
 
 def fingerprint_model_files(request):
+    """Fingerprint the ordered read-locked local weights and vision projector.
+
+    Args:
+        request: Worker request with the two selected artifact descriptors.
+
+    Returns:
+        Receipt with the two SHA-256 digests in input order.
+
+    Raises:
+        ValueError: Invalid descriptor or GGUF content.
+        TimeoutError: Shared verification deadline reached.
+    """
     selected = model_files(request, pinned=False)
     deadline = time.monotonic() + 600
     return {'sha256': [transfer(path, item, deadline, fingerprint=True) for path, item in selected]}
@@ -174,6 +275,17 @@ def fingerprint_model_files(request):
 
 @contextlib.contextmanager
 def cache_lock(path):
+    """Acquire an exclusive local model cache lock for the duration of its caller.
+
+    Args:
+        path: Lock file within the admitted directory.
+
+    Returns:
+        Context manager yielding while the lock is held.
+
+    Raises:
+        OSError: Lock cannot be acquired or opened.
+    """
     if os.path.lexists(path):
         plain(path)
     with path.open('a+b') as lock:
@@ -239,6 +351,17 @@ def process_state(request):
 
 
 def dispatch(request):
+    """Dispatch one validated local-model worker request to its owning action.
+
+    Args:
+        request: Worker request dictionary.
+
+    Returns:
+        Action-specific result receipt.
+
+    Raises:
+        ValueError: Unsupported action or request shape.
+    """
     action = request.get('action')
     if action == 'verify-model-files' and set(request) == {'action', 'files'}:
         return verify_model_files(request)
@@ -250,6 +373,17 @@ def dispatch(request):
 
 
 def serve(handle_request):
+    """Read one bounded JSON worker request and emit its result or sanitized error.
+
+    Args:
+        handle_request: Callable handling the parsed request.
+
+    Returns:
+        None on success; writes a JSON response to stdout.
+
+    Raises:
+        SystemExit: Worker request or operation failed.
+    """
     try:
         raw = sys.stdin.buffer.read(16 * 1024 + 1)
         if not raw or len(raw) > 16 * 1024:
