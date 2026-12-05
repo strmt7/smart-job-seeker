@@ -52,6 +52,10 @@ reviews cover 45 whole files at an earlier revision and eight archive,
 installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
+The active plan's verification history is keyed and archived on demand.
+[Historical CPU verification records](g6/CPU_VERIFICATION_ARCHIVE_2026-12-05.json) ·
+[Plan context qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-historical-verification-out-of-the-active-context)
+
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
 The hosted Windows qualification for `269c15cd` passed all five jobs.
@@ -2445,16 +2449,21 @@ child's exit before completing shutdown.
    snapshot and actual CPU document checks passed.
    [Snapshot qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#capturing-template-evidence-once-in-the-original-snapshot)
 
-   Next, separate historical verification records from the active
-   plan without changing the task queue or dropping evidence. Keep
-   recent records in the active plan and move older records under
-   the measured-evidence directory, with an exact key index and
-   archive hash. Verify old/new key and value equality, preserve
-   all tasks and boundaries, and document on-demand lookup.
-   Then measure and consider reducing duplicate saved job-context
+   The active development plan now keeps its twelve most recent CPU
+   verification records, with 322 older records preserved by original
+   key and value in the [historical archive](g6/CPU_VERIFICATION_ARCHIVE_2026-12-05.json).
+   The task queue, acceptance and dependency fields are unchanged.
+   [Plan context qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-historical-verification-out-of-the-active-context)
+
+   Next, measure and consider reducing duplicate saved job-context
    reads inside one template projection. Preserve the legacy fit
    digest, full listing, source and profile evidence before changing
-   that path. No native model or release action.
+   that path. A shared immutable saved-role projection should leave
+   the planning and suggestion instructions in their original order
+   and bounds. Compare the frozen digests, changed context and
+   actual CPU edit/preview/convert outputs; retain the single-snapshot
+   contract and no context reads for manual-only changes.
+   No native model or release action.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

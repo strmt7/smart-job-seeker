@@ -53,6 +53,11 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
 - Use [Crawl4AI](.agents/skills/crawl4ai-research/SKILL.md) to read web pages. Retain native
   results and disclose failures. Use snippets to find pages and retain API/archive bytes through
   their native transports. Follow site terms, robots and source permissions for each fetch.
+- Read the active plan by exact task ID and the needed acceptance or dependency fields. The
+  [historical CPU verification archive](docs/g6/CPU_VERIFICATION_ARCHIVE_2026-12-05.json)
+  retains older measured records under their original keys; load a record only when relevant.
+  Keep the most recent twelve verification records in the active plan. When rotating older
+  entries, preserve their keys and values in the archive and update its record count and hash.
 - Batch independent reads and checks, inspect every result, and sequence dependent work and
   resource-heavy operations. Reuse running handles after an observation timeout. Choose bounded
   lines and fields before reading. Parse large native JSON for relevant fields. Keep full

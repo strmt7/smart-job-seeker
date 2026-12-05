@@ -7914,3 +7914,39 @@ apply that contract without changing persisted content.
 | edit compiled browser regression | `14ae0b6418f28c2fda8a8cf5ea2442e3d7c7c4ded124b7d5a95c271a010319b4` |
 | edit-real compiled browser regression | `eb91207e11d04bc46bf5f642a0cb83a45f0aeb4196d442ece4a3c54b5ce6f254` |
 | read-real compiled browser regression | `28cdca7b5b55ff7d5447cf434664a26b63b11627367f1e5197bfdce02e839cd1` |
+
+## Keeping historical verification out of the active context
+
+5 December 2026 · R12 · [Source before the archive](https://github.com/strmt7/smart-job-seeker/commit/b14f7188b64d0fc6f2d507a27e502c125f1690b6)
+
+The active task record was 554,965 UTF-8 bytes and 7,638 physical
+lines, largely because completed CPU checkpoints accumulated in
+`latest_cpu_verification`. Move only the older measured records to
+the [historical CPU verification archive](CPU_VERIFICATION_ARCHIVE_2026-12-05.json).
+The active plan retains twelve recent records; 322 older records
+retain their exact original keys and values. The active plan is now
+181,150 bytes and 2,175 lines, a 67.4% byte reduction.
+This is a measured context-size reduction, not an estimate of a
+specific model's tokenization.
+
+The move was checked by reconstructing all 334 records in their
+original order and comparing every JSON value. All other top-level
+fields, including the next task, dependency semantics, acceptance
+criteria and the fourteen task records, are identical. The active
+plan's `cpu_verification_archive` identifies the file, count and
+SHA-256. To look up an older record, read the archive's `records`
+object by its exact key. Keep measured history intact when rotating
+recent records, and keep instruction and task lookups scoped.
+
+[Codex project guidance: AGENTS.md](https://developers.openai.com/codex/guides/agents-md)
+(read 5 December 2026) documents instruction discovery and its
+combined instruction-file size budget. The plan is not itself an
+auto-loaded instruction file; the relevant design principle is to
+keep frequently read guidance concise and load detailed evidence
+only when needed.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Historical verification archive | `a908f39d834b698b0e0d1c2abbe3b701681f7aa198bb9a59cc5c6a56c2bc2b22` |
+| Lossless archive comparison | `0c96cec6a9b2e74a92d3cd5619c24d8c19a3732c1784b3c96d679b7d2b5f8ca4` |
+| Codex project guidance reference | `81488c9af80478d9660091b2ad76f9ba135948a09d20a002805089b631135011` |
