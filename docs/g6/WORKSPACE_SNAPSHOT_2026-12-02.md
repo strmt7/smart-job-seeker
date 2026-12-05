@@ -8799,3 +8799,9 @@ platform warnings without new lint findings.
 | Actual fictional history after | `35f472d7752a16cc8230102cce7c74acf0d467d6bbe509b8be014428393fa6db` |
 | Actual fictional phone before | `ccb6f1a5d760dbc364dddd456ad67e0a147b3dec1d338dd5193e247a9c974c11` |
 | Actual fictional phone after | `341c10b063152416eb97dec2e991c966473a5ffa723eb9bf64b3c62a960b5d19` |
+
+The preceding live-answer owner checkpoint `e75c15b6` passed hosted
+Windows coverage (1,757 tests, 468 ignored) and all five CI jobs,
+including zero-warning Clippy and the build/layout job.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47552134536) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47552134517).
