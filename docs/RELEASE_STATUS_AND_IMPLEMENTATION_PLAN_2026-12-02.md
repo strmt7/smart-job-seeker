@@ -40,14 +40,14 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `f776f391` covers 305,878 physical lines across
-962 first-party source, test and configuration files. It maps 14,850
+The December source map for `2c31af57` covers 306,557 physical lines across
+963 first-party source, test and configuration files. It maps 14,950
 function and callback spans. The route inventory includes 245 server
-addresses and 256 explicit browser calls. Eight inspection and navigation
+addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
-one request function. The current contextual pass traced 41 indirect
+one request function. The current contextual pass traced 45 indirect
 requests and three fixed snapshot POST variants. Together they map
-to 36 distinct route and method pairs. The recorded manual
+to 40 distinct route and method pairs. The recorded manual
 reviews cover 45 whole files at an earlier revision and eight archive,
 installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
@@ -59,6 +59,12 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `2c31af57`, CPU extraction and preview reserve exact document and
+mode/page receipts. Seven actual CPU cases matched previous output,
+and eight real browser trials recovered an interrupted start
+that the earlier UI did not display.
+[CPU read qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-original-text-extraction-and-pdf-preview)
 
 At `f776f391`, stable PDF conversions publish the saved PDF and its
 source-bound receipt atomically. A real previous schema workspace
@@ -2396,27 +2402,30 @@ child's exit before completing shutdown.
    keeps bounded, explicit recovery and original source precedence.
    [Durable conversion qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-and-recovering-the-exact-converted-pdf)
 
-   Next, scope the CPU text extraction and PDF preview workers
-   independently (R06, R12). Bind the exact saved document and
-   normalized extraction mode, or document and zero-based page,
-   to a preallocated request. Replay before reading source bytes,
-   check scope before terminal collection, and preserve existing
-   worker limits, uncollected expiry and legacy status shapes.
-   Verify inner page/image bounds or extracted text/coverage
-   before presenting data. Keep a small browser pointer before
-   starting, bounded shared collection, and current-view ownership;
-   a second unavailable extraction must not replace the accepted
-   original view. Test lost/empty/foreign admission, changed
-   document/mode/page, malformed result, storage fallback,
-   detached preview, explicit retry and actual fictional CPU
-   extraction/rendering. Keep synchronous legacy extraction.
+   CPU text extraction and preview now bind the original source and
+   mode/page before admission or collection. They retain bounded
+   explicit retry and accepted view ownership, and the actual
+   rendered PNGs, text coverage and OCR failure matched.
+   [CPU read qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-original-text-extraction-and-pdf-preview)
 
-   Then scope reviewed template editing (saved files plus archive)
-   to the exact original, ordered reviewed queue, job and suggestion
-   binding. Preserve the user's explicit review, durable file/record
-   recovery and immutable source. Do not repeat a save simply
-   because its acknowledgement was interrupted. Use prepared
-   fixtures and actual fictional CPU tools, not native inference.
+   Next, scope reviewed template edits (R06, R12). Bind a preallocated
+   nonce and a canonical versioned digest of the exact document,
+   normalized optional job, explicit review and ordered one-to-five
+   changes, including suggestion and job-excerpt evidence. Validate
+   the digest before source/context preparation. Carry the scope
+   through active, failed and durable receipts, check it before
+   collecting rendered files, saving or attempting archive recovery,
+   and preserve legacy task-only readers and the existing archive
+   identity format. Keep the original template immutable and existing
+   current-source/context revalidation authoritative. Browser retry
+   keeps only a small scope pointer, not the private edit text; it
+   matches result and queue identity before clearing either and
+   retains separately retryable job-record evidence. Bound foreground
+   collection and make recovery explicit, including after restart.
+   Test canonical Unicode/order parity, wrong scope before save,
+   actual fictional PDF/DOCX edits, lost start/save response,
+   changed editor choices, durable archive retry, and prior receipt
+   migration/recovery. No native model or final release action.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

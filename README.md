@@ -218,6 +218,13 @@ before starting another conversion. Review the source comparison and
 every page of the new PDF.
 [Conversion recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-and-recovering-the-exact-converted-pdf)
 
+If text extraction or PDF preview is interrupted, retry the original
+document and extraction mode or page. The app checks the original
+read when it is still available; if it expired, open that source
+again. Compare extracted text with the page image, especially for
+scanned documents or complex layouts.
+[CPU document read recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-original-text-extraction-and-pdf-preview)
+
 If PDF transcription is interrupted, reopen the original PDF page,
 choose the same **Transcription area**, and use **Transcribe selected
 area locally** again. Review the image and unverified text before

@@ -189,23 +189,24 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `f776f391` covers 962 first-party files, 305,878
-physical lines and 14,850 function and callback ranges. The parser
+The structural map at `2c31af57` covers 963 first-party files, 306,557
+physical lines and 14,950 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
-245 server addresses, 208 explicit browser route and method pairs and
-256 explicit calls. Two radio starts now use the existing visual review
-collector. The contextual review resolved 41 indirect requests, classified
+245 server addresses, 204 explicit browser route and method pairs and
+252 explicit calls. Two radio starts now use the existing visual review
+collector. The contextual review resolved 45 indirect requests, classified
 one non-request literal and checked three fixed snapshot POST variants.
 Both listing queue branches now use explicit admission and collection
 helpers. Template advice now shares two bounded start/status route
-selectors across planning and passage suggestions. Together the traced
-requests reach 36 distinct route and method pairs.
+selectors across planning and passage suggestions. CPU extraction and
+preview share four start/status route literals. Together the traced
+requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `47a92a079b01bb8cc08052ac59be6531817e5fd7b69d9727972c19e1c62ec436` |
-| HTTP method ledger | `02f511f13915b570f0f6cfc2042ca58a5cefe1cf0c9aacb5b66e052c7778be53` |
-| Contextual request trace | `8c614e869abe61664e701b0e08d50cb42129855c270d796c958e282dc465798b` |
+| Structural map | `3e7ed496624f8a35073299740a6d684ad1759c30dafb6889277ef624cc127a8f` |
+| HTTP method ledger | `85c4512702c800d4608a14479349587db00ee3dc33cead168a5dab3ab6921523` |
+| Contextual request trace | `ef8e2816fe73f134624ce190727dffa2ad100bcd45f01daf5e847d7de55565e4` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -408,6 +409,12 @@ a durable receipt in one workspace transaction. Stable replay checks
 scope before source lookup or publication; the saved result is verified
 after reopen. Legacy and failed receipts remain bounded in memory.
 [Durable conversion qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-and-recovering-the-exact-converted-pdf)
+
+CPU document extraction and preview use separate typed task scopes
+and the same bounded browser read collector. Scope is checked before
+collection; current view ownership and OCR/coverage limitations
+remain distinct from model advice.
+[CPU read qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-original-text-extraction-and-pdf-preview)
 
 ### Native form geometry, readback and frame contracts
 

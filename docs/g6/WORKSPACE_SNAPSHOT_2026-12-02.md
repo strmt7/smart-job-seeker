@@ -7563,3 +7563,95 @@ The earlier visual-review checkpoint passed hosted Windows coverage
 | SQLite atomic commit reference | `c5dabacd5cbdb9d6d5bd055e906501e2787c7cfca4ce0512a67dfd39be018c0a` |
 | MDN tab storage reference | `22e5459ebc9bbfc0c7bb68837e93b583dfa4b4f5511e304a3ace3c426fc500ea` |
 | Azure operation monitor reference | `10083c22956c54bb9eda11b95142bbcbda3354f68ee02e4bfb3e380f6d9999e1` |
+
+## Recovering the original text extraction and PDF preview
+
+5 December 2026 · R06, R12 · [Source](https://github.com/strmt7/smart-job-seeker/commit/2c31af57ec6715c88ab19c22227df944f20dd169)
+
+CPU extraction and preview reserve their exact stored document and
+normalized extraction mode or zero-based PDF page before background
+admission. Stable replay occurs before reading document bytes;
+status checks scope before marking extraction collected or returning
+a preview. Both carry the source digest. Preview checks the inner
+page and page count before returning the result. Legacy task-only
+readers and synchronous extraction remain supported. Extraction
+keeps the existing 60-second completed-result lifetime, and the
+latest preview remains replayable until replaced. Neither read
+creates a new document or qualification.
+
+The browser uses a shared small, bounded read-receipt map (up to four
+per operation kind), with runtime fallback when tab storage is
+unavailable. It validates exact document, selection, source digest,
+text/coverage shape or PNG shape before rendering. It retains the
+original pointer when a start response is interrupted or mismatched,
+the view changes, or the foreground returns control. Collection
+retains the existing two consecutive transport retries and adds
+a 240-read/four-monotonic-minute foreground bound. A failed newer
+extraction does not replace an accepted prior view; an accepted
+newer view still wins over late earlier replies. A matching user
+retry reads the original task. If a replaced or expired task is no
+longer available, a new user read is required.
+
+Seven actual CPU cases per executable returned identical evidence:
+three rendered PNG hashes, three selectable text/coverage results
+(normal, layout and legacy normal) and one explicit no-selectable-text
+OCR failure from the scanned/blank PDF. Five stable cases checked
+wrong document and page/mode before collection and exact replay
+before rereading their source. The two legacy cases retained their
+existing output. No new file or qualification was saved.
+
+Fifty-six paired controlled-reply trials at 1,280 and 412 pixels
+recovered all twelve uncertain admissions (none before), withheld
+eighteen unrelated text/image references previously presented, and
+retained twenty malformed or mismatched read receipts. Four running
+trials returned control at 240 reads and settled after six additional
+reads; four detached views retained their pointers (none before).
+Four saved matching receipts recovered without another admission.
+All eight real CPU/browser trials (two kinds, lost or foreign start
+reply, two widths) displayed the original text or matching PNG in
+the new executable versus none in the earlier UI. The original
+CPU result existed in both builds and was verified separately in
+the baseline. No native model ran.
+
+Two prepared native tests cover replay before source lookup,
+wrong scope before consumption and mismatched inner preview page.
+All 1,619 Linux workspace tests (332 ignored), 424 JavaScript
+tests, eleven CRLF checks and 358 compiled layout/zoom cases
+passed. The initial layout run stopped at the PDF frame because its
+mock still returned a legacy task-only preview. Updating that fixture
+to assert and return stable scope yielded all 358 cases on the same
+compiled app. The 36 PDF transcription trials also passed with the
+updated scoped preview route fixture. Linux Clippy reported
+existing platform-specific unused warnings only.
+
+[pypdf: Extract Text from a PDF](https://pypdf.readthedocs.io/en/latest/user/extract-text.html)
+(read 5 December 2026) distinguishes positioned text and image-only
+scanned pages, notes that text extraction is not OCR, and explains
+why columns/tables can be difficult to reconstruct. The app
+continues to show layout/coverage warnings and an original-page
+preview instead of claiming that extraction verifies every visible
+word.
+
+The preceding route-owner checkpoint passed hosted Windows
+coverage (1,740 tests, 468 ignored), all five CI jobs and zero-warning
+Clippy. [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47528931390)
+· [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47528931366).
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `f4bce208d4980f6ef0c517207eeb081c04928324a78c286dce2791ca90ab1d14` |
+| Previous optimized candidate | `6673918a5db56d5d8a737641258846e0fa36aaf9d3f0cbdfe2482b49abf5e880` |
+| Earlier actual CPU reads | `647b947813d06af412ceba420372392dbd55012d879f41fcac606b7e1d635398` |
+| Exact actual CPU reads | `40999f1712b4d5a5f4148262648ad59e8e139d67c5f3c4e8bf6a8ffdf4c93be1` |
+| Earlier compiled controlled-reply trials | `c03af7910b16d5b1fe1999eb9ff24430b719e3b5c23143f8e8f467d168da247b` |
+| Exact compiled controlled-reply trials | `e60a058ee41a2a57560996307c6a5d8789ca94f913c8e1c9017d3c4246f05c45` |
+| Earlier actual CPU browser trials | `2f5b0488f4f8d2602049bd48e85a29a3cd116e014e8e744626a8a84cbb0700b7` |
+| Exact actual CPU browser trials | `3265eb96b4d2aa359b2ef037ad296a7f2f75143972205b9a96924a3e0676683c` |
+| JavaScript suite | `7745831f26846f871abb25f2d51b5d15c9b1bd2c55b715764a532d5f00edc296` |
+| CRLF checks | `050fda22011ad857367e18cd7d3dd77206594de835359aff775cc2d4c94516c1` |
+| Linux workspace suite | `5323288577525bd4271254a889276e8ab869fd270aec1dbfe09ed1a0dda8f1ea` |
+| Linux Clippy analysis | `e03995dad66b13a70cb15ccd95bb36a44b82504e3a0cfe33703f0fe8bd23a9fd` |
+| Compiled layout and zoom | `27e2023b30af63188d6c9ed2c0683ed6219840a9447f2dd275bab714906fc8f7` |
+| Initial obsolete layout fixture failure | `826dc124d1dfa0841c714b3f5a22efef42e0b213b9d8079045030d269e3b8649` |
+| PDF transcription with scoped preview | `085e090c60c13b7cc57fad131a727358fe046ea9552a88349f3756b7db9b2466` |
+| pypdf extraction reference | `63418757e59bd74cce6f79861b3a672b37fd7f54d2376327b7db2338683341d9` |
