@@ -94,7 +94,7 @@ const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,a
       return {status:'complete',rank_task_id:'custom-choice-selected',session_id:'session',label:'Berlin',comparison:'label_observed',post_choice_review_finished:true};
     }
     if(path==='/api/form/control-vision-status')return {status:'complete',rank_task_id:'custom-choice-option',session_id:'session',label:'Berlin',comparison:'label_observed',capture_saved:true,result_saved:true,pending_finished:true};
-    if(path==='/api/form/custom-choice-select'){assert.equal(body.visual_task_id,'option');return {task_id:'select-action'};}
+    if(path==='/api/form/custom-choice-select'){assert.equal(body.visual_task_id,'option');assert.equal(body.selector,'#location');assert.equal(body.option,'Berlin');return {task_id:'select-action'};}
     if(path==='/api/form/custom-choice-action-status')return {status:'complete',selected:true,option:'Berlin',record_saved:true,previous_fields_verified:true};
     throw new Error(`Unexpected request ${path}`);
   };
@@ -135,6 +135,33 @@ const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,a
   assert.ok(sameValue.children.some(item=>/belongs to a different field/.test(item.text)));
   assert.ok(!sameValue.children.some(item=>/was visually checked/.test(item.text)));
   assert.deepEqual(fieldCalls,['/api/form/custom-choices','/api/form/control-vision-pending','/api/form/control-vision-status','/api/form/control-vision-status']);
+  assert.equal(stored.size,0);
+  const optionStatusCalls=[];
+  let optionReads=0;
+  const optionRecoveryApi=async(path,body)=>{
+    optionStatusCalls.push(path);
+    if(path==='/api/form/custom-choices')return inventory;
+    if(path==='/api/form/control-vision-pending')return {active:true,task_id:'recovered-option',session_id:'session',rank_task_id:'custom-choice-option'};
+    if(path==='/api/form/control-vision-status'){
+      assert.equal(body.task_id,'recovered-option');assert.equal(body.session_id,'session');
+      assert.equal(body.option_selector,'#location');assert.equal(body.option_label,'Berlin');
+      if(optionReads++===0)return {};
+      return {status:'complete',rank_task_id:'custom-choice-option',session_id:'session',label:'Berlin',
+        comparison:'label_observed',capture_saved:true,result_saved:true,pending_finished:true};
+    }
+    throw new Error(`Unexpected request ${path}`);
+  };
+  const optionRecovery=run(new Node('panel'),{session_id:'session'},element,optionRecoveryApi);
+  await optionRecovery.choicesButton.listeners.click();
+  const recoveredOption=optionRecovery.choicesPanel.children[0].children[1].children[0];
+  await recoveredOption.children[0].listeners.click();
+  assert.match(recoveredOption.children[1].textContent,/incomplete/);
+  assert.equal(recoveredOption.children[0].textContent,'Retry option check status');
+  assert.equal(JSON.parse(stored.get('waypoint-choice-option-vision')).task,'recovered-option');
+  assert.equal(recoveredOption.children[2].children.length,0);
+  await recoveredOption.children[0].listeners.click();
+  assert.match(recoveredOption.children[1].textContent,/observed this option/);
+  assert.deepEqual(optionStatusCalls,['/api/form/custom-choices','/api/form/control-vision-pending','/api/form/control-vision-status','/api/form/control-vision-status']);
   assert.equal(stored.size,0);
   const scrollCalls=[];
   const scrollApi=async(path,body)=>{

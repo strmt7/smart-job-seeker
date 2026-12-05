@@ -3576,7 +3576,22 @@ fn serve_request(
             let task_id = body["visual_task_id"]
                 .as_str()
                 .ok_or("missing visual review")?;
-            let evidence = control_vision::poll(task_id)?;
+            let evidence =
+                if selecting && (body.get("selector").is_some() || body.get("option").is_some()) {
+                    let selector = body["selector"]
+                        .as_str()
+                        .filter(|value| !value.trim().is_empty() && value.len() <= 4096)
+                        .ok_or("Invalid option field selector")?;
+                    let option = body["option"]
+                        .as_str()
+                        .filter(|value| {
+                            !value.is_empty() && value.len() <= 200 && *value == value.trim()
+                        })
+                        .ok_or("Invalid choice option")?;
+                    control_vision::poll_option(task_id, id, selector, option)?
+                } else {
+                    control_vision::poll(task_id)?
+                };
             if evidence["status"] != "complete"
                 || evidence["choice"] != true
                 || evidence["rank_task_id"]
@@ -4164,7 +4179,29 @@ fn serve_request(
         }
         "/api/form/control-vision-status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
-            let mut result = if let Some(selector) = body.get("selected_selector") {
+            let selected = body.get("selected_selector");
+            let option =
+                body.get("option_selector").is_some() || body.get("option_label").is_some();
+            let mut result = if option {
+                if selected.is_some() {
+                    return Err("Choose a single visual check scope".into());
+                }
+                let review = body["session_id"]
+                    .as_str()
+                    .filter(|value| !value.trim().is_empty())
+                    .ok_or("The option check needs its review session")?;
+                let selector = body["option_selector"]
+                    .as_str()
+                    .filter(|value| !value.trim().is_empty() && value.len() <= 4096)
+                    .ok_or("Invalid option field selector")?;
+                let label = body["option_label"]
+                    .as_str()
+                    .filter(|value| {
+                        !value.is_empty() && value.len() <= 200 && *value == value.trim()
+                    })
+                    .ok_or("Invalid choice option")?;
+                control_vision::poll_option(id, review, selector, label)?
+            } else if let Some(selector) = selected {
                 let selector = selector
                     .as_str()
                     .filter(|value| !value.trim().is_empty() && value.len() <= 4096)

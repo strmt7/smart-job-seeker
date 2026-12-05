@@ -760,15 +760,25 @@ mod tests {
             );
             "option-select".to_owned()
         };
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
-        let option_result = loop {
-            let value = request(
+        let option_route = "/api/form/control-vision-status";
+        for (review, field, option) in [
+            ("another-review", selector.as_str(), "Berlin"),
+            ("choice-session", "#unrelated-choice", "Berlin"),
+            ("choice-session", selector.as_str(), "Lisbon"),
+        ] {
+            let error = request(
                 &mut ws,
                 &mut session,
-                "/api/form/control-vision-status",
-                json!({"task_id":option_task}),
+                option_route,
+                json!({"task_id":option_task,"session_id":review,"option_selector":field,"option_label":option}),
             )
-            .unwrap();
+            .unwrap_err();
+            assert!(error.contains("belongs to a different option"), "{error}");
+        }
+        let scope = json!({"task_id":option_task,"session_id":"choice-session","option_selector":selector,"option_label":"Berlin"});
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        let option_result = loop {
+            let value = request(&mut ws, &mut session, option_route, scope.clone()).unwrap();
             if value["status"] != "running" {
                 break value;
             }
@@ -776,7 +786,20 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(100));
         };
         assert_eq!(option_result["comparison"], "label_observed");
-        let approved = json!({"session_id":"choice-session","visual_task_id":option_task,"reviewed":true,"source_reviewed":true});
+        assert!(option_result.get("selector").is_none());
+        let replayed = request(&mut ws, &mut session, option_route, scope).unwrap();
+        assert_eq!(replayed["comparison"], "label_observed");
+        let rejected = request(
+            &mut ws,
+            &mut session,
+            "/api/form/custom-choice-select",
+            json!({"session_id":"choice-session","visual_task_id":option_task,"selector":selector,"option":"Lisbon","reviewed":true,"source_reviewed":true}),
+        ).unwrap_err();
+        assert!(
+            rejected.contains("belongs to a different option"),
+            "{rejected}"
+        );
+        let approved = json!({"session_id":"choice-session","visual_task_id":option_task,"selector":selector,"option":"Berlin","reviewed":true,"source_reviewed":true});
         let started = request(
             &mut ws,
             &mut session,

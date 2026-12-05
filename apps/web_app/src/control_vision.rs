@@ -34,6 +34,7 @@ struct Completed {
     session: String,
     rank_task: String,
     selector: String,
+    label: String,
     result: Value,
     at: std::time::Instant,
 }
@@ -45,6 +46,7 @@ impl Completed {
             session: task.session.clone(),
             rank_task: task.rank_task.clone(),
             selector: task.selector.clone(),
+            label: task.label.clone(),
             result,
             at: std::time::Instant::now(),
         }
@@ -376,7 +378,7 @@ pub fn start(request: Request) -> Result<(), String> {
 }
 /// Reads an active or retained visual check by its task ID.
 pub fn poll(id: &str) -> Result<Value, String> {
-    poll_with_selected_scope(id, None)
+    poll_with_choice_scope(id, None)
 }
 
 /// Reads a selected-value check bound to the supplied review and field.
@@ -384,22 +386,61 @@ pub fn poll(id: &str) -> Result<Value, String> {
 /// # Errors
 /// Refuses another review, field or check kind even if the displayed value is identical.
 pub(crate) fn poll_selected(id: &str, session: &str, selector: &str) -> Result<Value, String> {
-    poll_with_selected_scope(id, Some((session, selector)))
+    poll_with_choice_scope(
+        id,
+        Some(ChoiceScope {
+            session,
+            selector,
+            option: None,
+        }),
+    )
 }
 
-fn poll_with_selected_scope(id: &str, selected: Option<(&str, &str)>) -> Result<Value, String> {
-    let check_binding = |session: &str, rank: &str, selector: &str| {
-        if selected.is_some_and(|(expected_session, expected_selector)| {
-            session != expected_session
-                || rank != "custom-choice-selected"
-                || selector != expected_selector
-        }) {
-            return Err(
-                "The selected value check belongs to a different field or review".to_owned(),
-            );
+/// Reads a rendered option check bound to its review, field and exact option.
+///
+/// # Errors
+/// Refuses a different review, field, option or check kind.
+pub(crate) fn poll_option(
+    id: &str,
+    session: &str,
+    selector: &str,
+    option: &str,
+) -> Result<Value, String> {
+    poll_with_choice_scope(
+        id,
+        Some(ChoiceScope {
+            session,
+            selector,
+            option: Some(option),
+        }),
+    )
+}
+
+struct ChoiceScope<'a> {
+    session: &'a str,
+    selector: &'a str,
+    option: Option<&'a str>,
+}
+
+impl ChoiceScope<'_> {
+    fn check(&self, session: &str, rank: &str, selector: &str, label: &str) -> Result<(), String> {
+        let matches_kind = match self.option {
+            Some(option) => rank == "custom-choice-option" && label == option,
+            None => rank == "custom-choice-selected",
+        };
+        if session == self.session && selector == self.selector && matches_kind {
+            return Ok(());
         }
-        Ok(())
-    };
+        Err(if self.option.is_some() {
+            "The option check belongs to a different option, field or review"
+        } else {
+            "The selected value check belongs to a different field or review"
+        }
+        .into())
+    }
+}
+
+fn poll_with_choice_scope(id: &str, scope: Option<ChoiceScope<'_>>) -> Result<Value, String> {
     let mut task = TASK.lock().map_err(|_| "Control vision unavailable")?;
     if task
         .as_ref()
@@ -414,14 +455,19 @@ fn poll_with_selected_scope(id: &str, selected: Option<(&str, &str)>) -> Result<
             .as_ref()
             .filter(|entry| entry.is_current(id))
             .ok_or("Control visual review not found")?;
-        check_binding(
-            &completed.session,
-            &completed.rank_task,
-            &completed.selector,
-        )?;
+        if let Some(scope) = scope {
+            scope.check(
+                &completed.session,
+                &completed.rank_task,
+                &completed.selector,
+                &completed.label,
+            )?;
+        }
         return Ok(completed.result.clone());
     };
-    check_binding(&task.session, &task.rank_task, &task.selector)?;
+    if let Some(scope) = scope {
+        scope.check(&task.session, &task.rank_task, &task.selector, &task.label)?;
+    }
     Ok(match &task.result {
         None => json!({"status":"running","session_id":task.session}),
         Some(_) if task.lifetime.ended() => {
