@@ -21,7 +21,7 @@ pub enum AnswerCategory {
 }
 
 impl AnswerCategory {
-    /// Answers whose reuse across employers is forbidden outright.
+    /// Returns whether this category requires a fresh explicit answer, even for the same employer.
     pub fn requires_fresh_answer(self) -> bool {
         matches!(
             self,
@@ -58,15 +58,16 @@ pub enum SuggestionDecision {
     RequireFresh { category: AnswerCategory },
 }
 
+/// Returns a fresh-answer requirement or an explicitly labelled suggestion
+/// for `answer` at `new_employer`. Does not fill or send the answer.
 pub fn reuse_decision(answer: &LibraryAnswer, new_employer: &str) -> SuggestionDecision {
     if answer.category.requires_fresh_answer() {
         return SuggestionDecision::RequireFresh {
             category: answer.category,
         };
     }
-    // Never suggest an answer written *for the same employer* as a "reuse"
-    // provenance string would be misleading; also never cross-employer for
-    // sensitive categories (already handled above).
+    // The same-employer suggestion names its original employer explicitly.
+    // Sensitive categories already returned the fresh-answer requirement.
     if answer.created_for_employer.as_deref() == Some(new_employer) {
         return SuggestionDecision::Suggest {
             answer_id: answer.id.clone(),

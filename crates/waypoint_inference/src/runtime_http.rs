@@ -36,6 +36,12 @@ fn write_guarded(
     Ok(())
 }
 
+/// Sends one bounded request to the already owned local inference runtime,
+/// checking the workflow `guard` and `timeout_ms` through completion. Returns
+/// the HTTP status and decoded response bytes, including non-success statuses.
+/// # Errors
+/// Reports invalid local admission, deadline/guard failures, transport errors
+/// and incomplete, malformed or oversized responses.
 pub(crate) fn authenticated_request(
     addr: SocketAddr,
     method: &str,

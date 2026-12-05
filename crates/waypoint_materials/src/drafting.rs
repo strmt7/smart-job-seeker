@@ -14,6 +14,8 @@ pub enum CharCountRule {
     Bytes,
 }
 
+/// Counts `text` using the requested `rule`: Unicode scalar values, UTF-16
+/// code units or UTF-8 bytes. No normalization or grapheme segmentation.
 pub fn count_chars(text: &str, rule: CharCountRule) -> usize {
     match rule {
         CharCountRule::UnicodeCodePoints => text.chars().count(),
@@ -48,7 +50,10 @@ pub struct ProposedEdit {
     pub claim_ids: Vec<String>,
 }
 
-/// Deterministic post-generation validation of a single edit.
+/// Validates `edit` for nonblank text and an optional maximum under `limit`.
+/// Does not establish evidence support or verify the target node.
+/// # Errors
+/// Rejects empty or whitespace-only text and text exceeding the given limit.
 pub fn validate_edit(
     edit: &ProposedEdit,
     limit: Option<(usize, CharCountRule)>,
@@ -65,8 +70,12 @@ pub fn validate_edit(
     Ok(())
 }
 
-/// Run the draft loop: generate -> validate -> (repair <= 2) -> resolve or
-/// surface the issue. The model sees only the bounded prompt we build.
+/// Calls `generate` using `inference` for one draft and at most two repairs,
+/// forwarding the latest validation issue on each repair. Returns the first
+/// edit meeting the optional length limit and nonblank-text requirements.
+/// The callback controls model context; this loop does not verify evidence.
+/// # Errors
+/// Propagates inference failures or reports the final unresolved validation issue.
 pub fn draft_with_repairs<I, F>(
     inference: &mut I,
     mut generate: F,

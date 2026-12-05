@@ -36,6 +36,9 @@ pub fn canonical_international(value: &str) -> Option<String> {
     Some(format!("+{digits}"))
 }
 
+/// Compares explicitly international `expected` and `observed` after the
+/// bounded canonical display rule. Invalid inputs never compare equal.
+/// It does not infer country, national prefix, extension or dialability.
 pub fn same_international(expected: &str, observed: &str) -> bool {
     canonical_international(expected)
         .is_some_and(|key| canonical_international(observed).as_ref() == Some(&key))

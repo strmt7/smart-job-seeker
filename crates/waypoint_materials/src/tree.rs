@@ -33,6 +33,8 @@ pub struct DocNode {
 }
 
 impl DocNode {
+    /// Creates one unlocked text-span node with optional exact `claim` identity.
+    /// Returns a new node with no children.
     pub fn text_span(text: impl Into<String>, claim: Option<ClaimId>) -> Self {
         Self {
             id: format!("n{}", next_id()),
@@ -44,6 +46,7 @@ impl DocNode {
         }
     }
 
+    /// Creates an unlocked heading with `text`, no citations or children.
     pub fn heading(text: impl Into<String>) -> Self {
         Self {
             id: format!("n{}", next_id()),
@@ -55,7 +58,8 @@ impl DocNode {
         }
     }
 
-    /// Collect (node_id, text) of every unlocked text span citing `claim`.
+    /// Returns `(node_id, text)` for every unlocked node citing `claim`,
+    /// in tree traversal order. No matching node returns an empty vector.
     pub fn spans_citing(&self, claim: &ClaimId) -> Vec<(String, String)> {
         let mut out = vec![];
         if self.claim_ids.contains(claim) && !self.locked {
@@ -100,6 +104,8 @@ pub struct SemanticDocument {
 }
 
 impl SemanticDocument {
+    /// Returns all unlocked nodes citing `claim` as `(node_id, text)` pairs
+    /// in the root tree's traversal order. Does not change the artifact.
     pub fn spans_citing(&self, claim: &ClaimId) -> Vec<(String, String)> {
         self.root.spans_citing(claim)
     }

@@ -46,12 +46,15 @@ pub struct CapturedFrame {
     url: String,
 }
 impl CapturedFrame {
+    /// Returns the opaque identity of this captured frame, not its URL or permission to enter it.
     pub fn id(&self) -> &str {
         &self.id
     }
+    /// Returns the recorded frame origin as observed during its census.
     pub fn origin(&self) -> &str {
         &self.origin
     }
+    /// Returns the observed human-readable frame label; it is not an identity key.
     pub fn label(&self) -> &str {
         &self.label
     }
@@ -358,6 +361,7 @@ pub struct RecordedControlIdentity {
 }
 
 impl RecordedControlIdentity {
+    /// Returns the captured control's ordered section labels, outermost first.
     pub fn sections(&self) -> &[String] {
         &self.sections
     }
@@ -401,12 +405,15 @@ pub struct RecordedFieldObservation {
     control: RecordedControlIdentity,
 }
 impl RecordedFieldObservation {
+    /// Returns the recorded observation image as base64 PNG text.
     pub fn image(&self) -> &str {
         &self.image
     }
+    /// Returns the observed scalar readback when available; None is not proof of an empty input.
     pub fn value(&self) -> Option<&str> {
         self.value.as_deref()
     }
+    /// Returns the control identity bound to this observation.
     pub fn control(&self) -> &RecordedControlIdentity {
         &self.control
     }
@@ -499,21 +506,27 @@ fn unique_file_group_label(form: &LiveForm, field: &FormField) -> Option<String>
 }
 
 impl RecordedTargetCapture {
+    /// Returns whether this capture includes stable native-associated detail focus.
     pub fn associated_label_detail(&self) -> bool {
         self.detail.focus.is_some()
     }
+    /// Returns a cloned read-only field witness if the capture established one.
     pub fn witness(&self) -> Option<RecordedFieldWitness> {
         self.witness.clone()
     }
+    /// Returns the witness-bound control identity, or None without a valid witness.
     pub fn control(&self) -> Option<&RecordedControlIdentity> {
         self.witness.as_ref().map(|witness| &witness.control)
     }
+    /// Returns the primary target capture image as base64 PNG text.
     pub fn image(&self) -> &str {
         &self.image
     }
+    /// Returns the optional native-associated detail image as base64 PNG text.
     pub fn detail_image(&self) -> Option<&str> {
         self.detail.image.as_deref()
     }
+    /// Returns the retained explanation when native detail capture was unavailable.
     pub fn detail_error(&self) -> Option<&str> {
         self.detail.error.as_deref()
     }
@@ -530,9 +543,11 @@ impl RecordedTargetCapture {
     pub fn detail_section_focus(&self) -> &[[f64; 4]] {
         &self.detail.section_focus
     }
+    /// Returns the inspected target label as retained for review.
     pub fn label(&self) -> &str {
         &self.label
     }
+    /// Returns the recorded target kind label, not a permission to interact.
     pub fn kind(&self) -> &str {
         self.kind
     }
@@ -568,6 +583,7 @@ pub struct RecordedViewDocument {
 
 #[cfg(windows)]
 impl RecordedViewDocument {
+    /// Returns the saved inline document URL when bound, otherwise the containing document URL.
     pub fn url(&self) -> &str {
         self.inline
             .as_ref()
@@ -608,6 +624,7 @@ impl RecordedFieldCapture {
         self.input_panes = None;
     }
 
+    /// Returns whether this field capture includes stable native-associated detail focus.
     pub fn associated_label_detail(&self) -> bool {
         self.detail.focus.is_some()
     }
@@ -649,9 +666,11 @@ impl RecordedFieldCapture {
         }
     }
 
+    /// Returns the optional native-associated detail image as base64 PNG text.
     pub fn detail_image(&self) -> Option<&str> {
         self.detail.image.as_deref()
     }
+    /// Returns the retained explanation when native detail capture was unavailable.
     pub fn detail_error(&self) -> Option<&str> {
         self.detail.error.as_deref()
     }
@@ -662,6 +681,7 @@ impl RecordedFieldCapture {
             .as_ref()
             .map(|panes| panes.as_ref().map_err(String::as_str))
     }
+    /// Returns the uniquely resolved file-group label when available.
     pub fn file_group_label(&self) -> Option<&str> {
         self.file_group_label.as_deref()
     }
@@ -681,24 +701,34 @@ impl RecordedFieldCapture {
     pub fn observed_value(&self) -> &str {
         &self.observed_value
     }
+    /// Returns the retained native selection snapshot, if this capture has one.
     pub fn selected_option(&self) -> Option<&SelectSnapshot> {
         self.selection.as_ref().map(RecordedSelection::option)
     }
+    /// Returns the retained comparison label describing the scalar readback check.
     pub fn value_comparison(&self) -> &'static str {
         self.value_comparison
     }
+    /// Returns the recorded identity of the captured control and its section context.
     pub fn control(&self) -> &RecordedControlIdentity {
         &self.control
     }
+    /// Returns whether the recorded required marker was unambiguous for this field.
     pub fn required_marker(&self) -> bool {
         self.required_marker
     }
+    /// Returns the primary field capture image as base64 PNG text.
     pub fn image(&self) -> &str {
         &self.image
     }
+    /// Returns the captured field label used for review.
     pub fn label(&self) -> &str {
         &self.label
     }
+    /// Returns the requested scalar text, date, choice label or filename of the retained command.
+    /// The observed readback is available separately.
+    /// # Panics
+    /// An invalid internal capture with a nonscalar command violates the construction invariant.
     pub fn value(&self) -> &str {
         match &self.command {
             BrowserCommand::Fill {
@@ -713,6 +743,7 @@ impl RecordedFieldCapture {
             _ => unreachable!("recorded field capture always has a scalar answer"),
         }
     }
+    /// Returns the recorded native field kind; it does not establish editability on a fresh page.
     pub fn kind(&self) -> RecordedFieldKind {
         self.kind
     }
@@ -812,6 +843,11 @@ impl CdpDriver {
     }
 
     #[cfg(windows)]
+    /// Continues the existing isolated recorded section workflow with the inspected `before` form,
+    /// visited forms, verified fields and available budget. The callback reviews captured targets.
+    /// Returns the existing advanced, review-required or stopped outcome.
+    /// # Errors
+    /// Reports invalid or changed recorded scope, callback refusal and native observation failures.
     pub fn advance_recorded_section_reviewed(
         &mut self,
         before: &LiveForm,
@@ -830,6 +866,11 @@ impl CdpDriver {
     }
 
     #[cfg(windows)]
+    /// Continues the existing isolated recorded section workflow with the inspected `before` form,
+    /// visited forms, verified fields and available budget, using the supplied section reviewer.
+    /// Returns the existing advanced, review-required or stopped outcome.
+    /// # Errors
+    /// Reports invalid or changed recorded scope, reviewer refusal and native observation failures.
     pub fn advance_recorded_section_planned(
         &mut self,
         before: &LiveForm,
@@ -1514,6 +1555,10 @@ impl CdpDriver {
     }
 
     #[cfg(windows)]
+    /// Returns the recorded inline document scope referenced by `selector`, or None for a
+    /// selector without inline addressing.
+    /// # Errors
+    /// Rejects stale captured scope, malformed addressing or unavailable native document binding.
     pub(super) fn recorded_inline_control_scope(
         &mut self,
         selector: &str,
@@ -1538,6 +1583,10 @@ impl CdpDriver {
         self.rehearse_recorded_field_reviewed(form, selector, value, &[], |_| Ok(()))
     }
 
+    /// Exercises the existing local recorded scalar field, binding `form`, `selector`, requested
+    /// `value`, previously verified fields and the review callback. Returns the recorded capture.
+    /// # Errors
+    /// Reports changed or unsupported controls, callback refusal, native readback or capture failure.
     pub fn rehearse_recorded_field_reviewed(
         &mut self,
         form: &LiveForm,
@@ -2534,6 +2583,10 @@ impl CdpDriver {
     }
 
     #[cfg(windows)]
+    /// Returns the recorded native view document bound to `form`, including an inline scope
+    /// when present.
+    /// # Errors
+    /// Rejects unavailable recorded framing or unresolved document identity.
     pub fn recorded_view_document(
         &mut self,
         form: &LiveForm,
@@ -2553,6 +2606,9 @@ impl CdpDriver {
     }
 
     #[cfg(windows)]
+    /// Checks that `document` still matches the current recorded containing and inline scope.
+    /// # Errors
+    /// Reports changed or unavailable native document identity.
     pub fn verify_recorded_view_document(
         &mut self,
         document: &RecordedViewDocument,
@@ -2567,6 +2623,9 @@ impl CdpDriver {
     }
 
     #[cfg(windows)]
+    /// Checks the current recorded `form` against the expected destination of `transition`.
+    /// # Errors
+    /// Reports changed or unavailable native destination binding.
     pub fn verify_recorded_transition_destination(
         &mut self,
         form: &LiveForm,
@@ -2673,6 +2732,9 @@ impl CdpDriver {
         std::collections::HashSet::new()
     }
 
+    /// Rechecks the current recorded field state against `capture` without entering a new value.
+    /// # Errors
+    /// Reports stale identity or failed value/readback verification.
     pub fn verify_recorded_field(
         &mut self,
         capture: &RecordedFieldCapture,
@@ -2981,6 +3043,9 @@ impl CdpDriver {
             self.screenshot_radio_node(node)
         }
     }
+    /// Checks that the recorded-frame prerequisite is available for the current browser owner.
+    /// # Errors
+    /// Refuses unsupported platforms, unavailable replay ownership or incompatible replay state.
     pub(super) fn require_recorded_frames(&mut self) -> Result<(), DriverError> {
         #[cfg(windows)]
         {
@@ -3270,6 +3335,10 @@ impl CdpDriver {
         }
         Ok(result)
     }
+    /// Enters the existing locally recorded `frame` scope and returns its current inspected form.
+    /// A failed child inspection attempts to restore the parent scope.
+    /// # Errors
+    /// Refuses stale/mismatched frame ownership, unresolved parent review or native setup failure.
     pub fn enter_captured_frame(&mut self, frame: &CapturedFrame) -> Result<LiveForm, DriverError> {
         self.require_recorded_frames()?;
         if self.captured_scope.is_some() || self.cdp.session != frame.parent_session {
@@ -3344,6 +3413,9 @@ impl CdpDriver {
             }
         }
     }
+    /// Leaves the active recorded child scope, restores its parent and returns the parent inspection.
+    /// # Errors
+    /// Reports absent scope, detach failure or failed parent inspection.
     pub fn leave_captured_frame(&mut self) -> Result<LiveForm, DriverError> {
         let scope = self.captured_scope.take().ok_or_else(review)?;
         self.cdp.session = scope.frame.parent_session.clone();
@@ -3379,6 +3451,8 @@ impl CdpDriver {
         }
         Ok(())
     }
+    /// Returns `form` with its control selectors bound to the active captured scope when present.
+    /// This binding does not perform a fresh native inspection.
     pub(super) fn bind_captured_form(&mut self, form: LiveForm) -> LiveForm {
         if let Some(scope) = &self.captured_scope {
             form.with_control_scope(&format!("{PREFIX}{}:", scope.key))
@@ -3386,6 +3460,7 @@ impl CdpDriver {
             form
         }
     }
+    /// Returns `raw` with the active captured scope prefix, or an owned unchanged string without a scope.
     pub(super) fn captured_selector(&self, raw: &str) -> String {
         match &self.captured_scope {
             Some(scope) => format!("{PREFIX}{}:{raw}", scope.key),
@@ -3393,6 +3468,9 @@ impl CdpDriver {
         }
     }
 
+    /// Returns the native locator for `node`; a captured scope uses the stable backend identity.
+    /// # Errors
+    /// Reports unavailable native node identity.
     pub(super) fn control_dom_locator(&mut self, node: u64) -> Result<Value, DriverError> {
         // Binding an inline document refreshes its DOM tree and frontend IDs.
         // Keep the original native node across that observation.
@@ -3401,6 +3479,10 @@ impl CdpDriver {
         }
         Ok(json!({"nodeId":node}))
     }
+    /// Returns the inner selector text when `selector` matches the active captured scope,
+    /// or the unchanged unscoped text when no captured scope exists.
+    /// # Errors
+    /// Rejects stale, mismatched or malformed scope references and failed live scope validation.
     pub(super) fn decode_captured_selector<'a>(
         &mut self,
         selector: &'a str,
@@ -3421,6 +3503,9 @@ impl CdpDriver {
             None => Ok(Cow::Borrowed(selector)),
         }
     }
+    /// Refreshes and validates the current captured form scope.
+    /// # Errors
+    /// Reports changed, absent or unverifiable recorded scope.
     pub(super) fn refresh_captured_form(&mut self) -> Result<(), DriverError> {
         self.validate_captured_frame(true)
     }
@@ -3522,6 +3607,7 @@ impl CdpDriver {
         })
     }
 
+    /// Returns whether `point` can be projected from `viewport` through the current captured scope.
     pub(super) fn verify_captured_viewport_point(
         &mut self,
         viewport: [f64; 2],
@@ -3642,6 +3728,10 @@ impl CdpDriver {
     }
 
     #[cfg(windows)]
+    /// Returns a base64 PNG of the supplied inline `quad` projected through its `viewport`
+    /// and any captured parent scope.
+    /// # Errors
+    /// Reports unavailable or changed native geometry, scope or image capture.
     pub(super) fn screenshot_inline_viewport_bounds(
         &mut self,
         inline: &InlineRecordedScope,
@@ -3723,6 +3813,10 @@ impl CdpDriver {
         })
     }
 
+    /// Scrolls `selector` into view and returns its base64 PNG capture with the requested
+    /// context and feedback options. No field value is changed by this observation.
+    /// # Errors
+    /// Reports missing or changed controls, unavailable geometry or capture failure.
     pub(super) fn screenshot_captured_field(
         &mut self,
         selector: &str,

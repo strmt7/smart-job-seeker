@@ -215,8 +215,9 @@ impl Default for ResourceBudgets {
     }
 }
 
-/// Simple counted scheduler: acquire returns false instead of exceeding the
-/// bound so callers queue rather than oversubscribe.
+/// Counted admission for global fetch, browser and reasoning slots. Acquire
+/// returns false rather than oversubscribing; callers own queueing and paired
+/// release. Per-origin and GPU-memory budgets are not enforced by this type.
 #[derive(Debug, Default)]
 pub struct ResourceScheduler {
     budgets: ResourceBudgets,
@@ -226,6 +227,7 @@ pub struct ResourceScheduler {
 }
 
 impl ResourceScheduler {
+    /// Creates an empty scheduler using the supplied `budgets`.
     pub fn new(budgets: ResourceBudgets) -> Self {
         Self {
             budgets,
@@ -233,6 +235,8 @@ impl ResourceScheduler {
         }
     }
 
+    /// Reserves one global fetch slot and returns true if available. False
+    /// leaves the count unchanged; this does not reserve a per-origin slot.
     pub fn acquire_fetch(&mut self) -> bool {
         if self.active_fetch < self.budgets.global_fetch {
             self.active_fetch += 1;
@@ -242,10 +246,13 @@ impl ResourceScheduler {
         }
     }
 
+    /// Releases one previously acquired global fetch slot, saturating at zero.
     pub fn release_fetch(&mut self) {
         self.active_fetch = self.active_fetch.saturating_sub(1);
     }
 
+    /// Reserves one browser session slot and returns true if available.
+    /// False leaves the count unchanged and does not start a browser.
     pub fn acquire_browser(&mut self) -> bool {
         if self.active_browser < self.budgets.browser_sessions {
             self.active_browser += 1;
@@ -255,10 +262,13 @@ impl ResourceScheduler {
         }
     }
 
+    /// Releases one previously acquired browser slot, saturating at zero.
     pub fn release_browser(&mut self) {
         self.active_browser = self.active_browser.saturating_sub(1);
     }
 
+    /// Reserves one reasoning slot and returns true if available. False
+    /// leaves the count unchanged; this does not reserve GPU memory.
     pub fn acquire_reasoning(&mut self) -> bool {
         if self.active_reasoning < self.budgets.reasoning_slots {
             self.active_reasoning += 1;
@@ -268,6 +278,7 @@ impl ResourceScheduler {
         }
     }
 
+    /// Releases one previously acquired reasoning slot, saturating at zero.
     pub fn release_reasoning(&mut self) {
         self.active_reasoning = self.active_reasoning.saturating_sub(1);
     }
@@ -279,6 +290,8 @@ pub struct StubInference {
 }
 
 impl StubInference {
+    /// Creates the deterministic success-path stub; this is not evidence that
+    /// a native model or its hardware passed qualification.
     pub fn qualified() -> Self {
         Self { reasoning_ok: true }
     }

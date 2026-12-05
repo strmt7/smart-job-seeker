@@ -38,11 +38,15 @@ pub enum PostingNamespace {
 }
 
 impl PostingNamespace {
+    /// Reports whether this namespace belongs to either Lever region.
     pub fn is_lever(&self) -> bool {
         matches!(self, Self::Lever(_) | Self::LeverEu(_))
     }
 }
 
+/// Parses `raw` as HTTPS without user information or a nondefault port.
+/// Returns None when invalid; retains query and fragment. This is a shape
+/// check only, not a publisher identity or source-permission decision.
 pub fn public_listing_url(raw: &str) -> Option<Url> {
     let url = Url::parse(raw).ok()?;
     (url.scheme() == "https"
@@ -52,6 +56,8 @@ pub fn public_listing_url(raw: &str) -> Option<Url> {
     .then_some(url)
 }
 
+/// Reports whether `board` is 1–100 ASCII bytes of letters, digits, hyphens
+/// or underscores. Does not check that a publisher board exists.
 pub fn is_board_name(board: &str) -> bool {
     (1..=100).contains(&board.len())
         && board
@@ -68,6 +74,9 @@ fn board_listing(url: &Url) -> Option<(&str, &str)> {
     (!board.is_empty() && !posting.is_empty() && !posting.contains('/')).then_some((board, posting))
 }
 
+/// Returns the board and UUID-shaped posting segments of an Ashby jobs URL,
+/// or None for a different host/path shape. Does not independently check
+/// URL scheme or board-name validity.
 pub fn ashby_board_posting(url: &Url) -> Option<(&str, &str)> {
     if url.host_str() != Some("jobs.ashbyhq.com") {
         return None;
@@ -103,10 +112,14 @@ fn jobicy_posting_number(url: &Url) -> Option<u64> {
     positive_posting_number(id)
 }
 
+/// Returns the positive numeric Jobicy listing ID from a matching public
+/// HTTPS `/jobs/<id>-<slug>` address, or None for a different shape.
 pub fn jobicy_listing_id(raw: &str) -> Option<u64> {
     jobicy_posting_number(&public_listing_url(raw)?)
 }
 
+/// Returns the Jobicy ID only when `reported` is a positive decimal number
+/// equal to the ID parsed from `raw`; otherwise returns None.
 pub fn matching_jobicy_listing_id(raw: &str, reported: &str) -> Option<u64> {
     let listing = jobicy_listing_id(raw)?;
     (positive_posting_number(reported) == Some(listing)).then_some(listing)

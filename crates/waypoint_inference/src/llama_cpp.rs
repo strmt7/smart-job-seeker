@@ -102,6 +102,11 @@ pub struct LlamaCppInference {
 }
 
 impl LlamaCppInference {
+    /// Configures a client for the already owned runtime using its `address`,
+    /// `key`, model alias, context, completion limits and ownership `guard`.
+    /// Does not start a runtime, read its capabilities or send a model request.
+    /// # Errors
+    /// Refuses a nonlocal listener, invalid context/completion limits or model alias.
     pub fn new(
         address: SocketAddr,
         key: String,
@@ -140,7 +145,9 @@ impl LlamaCppInference {
         })
     }
 
-    /// Verify ownership and the current workflow deadline without a model request.
+    /// Checks ownership and the current workflow deadline without a model request.
+    /// # Errors
+    /// Reports cancellation or either failed ownership/workflow guard.
     pub fn verify_session(&self) -> Result<(), InferenceError> {
         if self.cancelled {
             return Err(InferenceError::Cancelled);
@@ -155,6 +162,7 @@ impl LlamaCppInference {
     /// Scope diagnostics and optional reuse to one plan on an owned session.
     /// Observers receive the native reply before validation and never participate
     /// in accepting it. The caller bounds and protects retained evidence.
+    /// Returns the result of `operation`, restoring prior tracking on normal return.
     pub fn with_generation_tracking<T>(
         &mut self,
         observe: impl FnMut(&str, &Value, &Value, u32) + Send + 'static,
@@ -230,7 +238,9 @@ impl LlamaCppInference {
             .ok_or(InferenceError::ReasoningUnavailable)
     }
 
-    /// Native readiness after the owner has verified the listener identity.
+    /// Checks native readiness after the owner has verified the listener identity.
+    /// # Errors
+    /// Reports not-ready status, cancellation, guard or runtime failure.
     pub fn check_ready(&self) -> Result<(), InferenceError> {
         if self.request("/health", None, 1000)?["status"] == "ok" {
             Ok(())
@@ -241,12 +251,16 @@ impl LlamaCppInference {
 
     /// Report the highest verified named effort, the verified thinking toggle,
     /// or the template's automatic behavior when neither control applies.
+    /// # Errors
+    /// Reports unavailable or mismatched native capability evidence.
     pub fn reasoning_effort(&mut self) -> Result<&str, InferenceError> {
         Ok(self.capabilities()?.reasoning.label())
     }
 
     /// Keep established named-effort profiles strict if a runtime or template
-    /// changes its reported capabilities.
+    /// changes its reported capabilities. Returns the verified named effort.
+    /// # Errors
+    /// Reports unavailable native capabilities or absence of a named effort.
     pub fn required_reasoning_effort(&mut self) -> Result<&str, InferenceError> {
         match &self.capabilities()?.reasoning {
             ReasoningControl::Effort(effort) => Ok(effort),
@@ -354,18 +368,22 @@ impl LlamaCppInference {
         Ok(completion)
     }
 
-    /// Native responses with a verified stop, applicable reasoning evidence
+    /// Returns the count of native responses with a verified stop, applicable reasoning evidence
     /// and token accounting.
     /// Task-specific parsing and correctness checks remain the caller's work.
     pub fn verified_completions(&self) -> u64 {
         self.verified_completions
     }
 
+    /// Returns accumulated native decode timing if a completion supplied it.
+    /// None means timing is unavailable, not a zero-latency model.
     pub fn decode_timing(&self) -> Option<DecodeTiming> {
         (self.decode_timing.completions > 0).then_some(self.decode_timing)
     }
 
-    /// Context allocation verified against the owned server's properties.
+    /// Returns the context allocation verified against the owned server's properties.
+    /// # Errors
+    /// Reports unavailable or mismatched native capability evidence.
     pub fn context_window_tokens(&mut self) -> Result<u32, InferenceError> {
         self.capabilities()?;
         Ok(self.context)
@@ -392,6 +410,12 @@ impl LlamaCppInference {
         Ok((output, reply.usage, reply.reasoning_present))
     }
 
+    /// Sends `prompt` with one base64 PNG to the owned visual model, requesting
+    /// `schema` under `max_output_tokens`. Returns parsed JSON and usage; the
+    /// caller still verifies observation meaning and evidence.
+    /// # Errors
+    /// Reports invalid image input, unavailable vision, budget/guard/runtime
+    /// failures or invalid JSON output.
     pub fn generate_png_structured(
         &mut self,
         prompt: &str,
@@ -403,7 +427,11 @@ impl LlamaCppInference {
     }
 
     /// Deliver two local images in the caller's specified order to one
-    /// structured observation. The caller assigns and verifies their roles.
+    /// structured observation. Returns parsed JSON and usage under the supplied
+    /// schema and token budget. The caller assigns and verifies image roles.
+    /// # Errors
+    /// Reports invalid images, unavailable vision, budget/guard/runtime failures
+    /// or invalid JSON output.
     pub fn generate_png_pair_structured(
         &mut self,
         prompt: &str,
@@ -434,6 +462,12 @@ impl LlamaCppInference {
         .map(|(value, usage, _)| (value, usage))
     }
 
+    /// Requests advisory tool proposals for `prompt` using only the supplied
+    /// `tools` and output token budget. Returns parsed proposals and usage;
+    /// does not execute them or establish authorization.
+    /// # Errors
+    /// Rejects invalid or duplicate tool definitions, unavailable tool support,
+    /// invalid/unoffered proposals and budget, guard or runtime failures.
     pub fn propose_tools(
         &mut self,
         prompt: &str,

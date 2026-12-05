@@ -19,6 +19,9 @@ macro_rules! id_type {
         pub struct $name(pub String);
 
         impl $name {
+            /// Creates this typed identity from `s`, preserving the original text.
+            /// # Errors
+            /// Rejects an empty or whitespace-only identity.
             pub fn new(s: impl Into<String>) -> Result<Self, DomainError> {
                 let s = s.into();
                 if s.trim().is_empty() {
@@ -26,6 +29,7 @@ macro_rules! id_type {
                 }
                 Ok(Self(s))
             }
+            /// Returns the exact stored identity text without allocation.
             pub fn as_str(&self) -> &str {
                 &self.0
             }
@@ -94,6 +98,9 @@ pub fn sha256_hex(data: &[u8]) -> String {
 
 /// Hash a caller-bounded stream without retaining its bytes. Return the digest
 /// and the number of bytes read so persisted lengths can be checked as well.
+/// The caller supplies the bound; this function reads until EOF.
+/// # Errors
+/// Returns the first non-interrupted reader error.
 pub fn sha256_stream(mut input: impl Read) -> io::Result<(String, u64)> {
     let mut hash = Sha256::new();
     let mut total = 0;
@@ -121,12 +128,15 @@ fn digest_hex(digest: &[u8]) -> String {
 }
 
 impl Sha256Digest {
-    /// Real content addressing: SHA-256 of the given bytes, lowercase hex.
-    /// This is the only way a digest should be produced in product code.
+    /// Hashes the exact UTF-8 bytes of `content` and returns a lowercase
+    /// hexadecimal SHA-256 digest; performs no text normalization.
     pub fn of(content: &str) -> Self {
         Self(sha256_hex(content.as_bytes()))
     }
 
+    /// Parses an already-computed digest `s` without hashing it again.
+    /// # Errors
+    /// Rejects anything other than 64 lowercase ASCII hexadecimal characters.
     pub fn new(s: impl Into<String>) -> Result<Self, DomainError> {
         let s = s.into();
         if s.len() == 64
@@ -138,6 +148,7 @@ impl Sha256Digest {
             Err(DomainError::InvalidSha256(s))
         }
     }
+    /// Returns the exact lowercase hexadecimal digest without allocation.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -216,6 +227,10 @@ pub struct Claim {
 }
 
 impl Claim {
+    /// Checks structural claim requirements without reading or verifying evidence.
+    /// # Errors
+    /// Rejects revision zero, blank text or externally supported status without
+    /// the required external-confirmation source and evidence IDs.
     pub fn validate(&self) -> Result<(), DomainError> {
         if self.profile_revision < 1 {
             return Err(DomainError::InvalidState(
@@ -288,6 +303,11 @@ pub struct Amount {
 }
 
 impl Amount {
+    /// Checks the structural currency/source fields. Does not normalize or
+    /// compare amounts, validate ranges, or look up ISO currency membership.
+    /// # Errors
+    /// Rejects currency text other than three uppercase ASCII letters after
+    /// trimming, or a blank source.
     pub fn validate(&self) -> Result<(), DomainError> {
         let cur = self.currency.trim();
         if cur.len() != 3 || !cur.chars().all(|c| c.is_ascii_uppercase()) {

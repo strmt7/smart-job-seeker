@@ -21,10 +21,15 @@ struct CompletedAdvice {
 }
 
 impl AdviceReuse {
+    /// Returns the saturating count of exact advice reuses. Returns zero if
+    /// the workflow state cannot be read.
     pub fn hit_count(&self) -> u64 {
         self.0.lock().map(|state| state.hits).unwrap_or(0)
     }
 
+    /// Returns a cloned completed response only when `address`, `purpose`
+    /// and the full structured `request` match the retained entry. Counts a
+    /// successful reuse; a missing, different or unavailable entry returns None.
     pub(crate) fn get(
         &self,
         address: SocketAddr,
@@ -41,6 +46,8 @@ impl AdviceReuse {
         Some(text)
     }
 
+    /// Replaces the workflow's single retained response with the completed
+    /// request and text. Unavailable shared state silently leaves reuse disabled.
     pub(crate) fn remember(&self, address: SocketAddr, purpose: &str, request: Value, text: &str) {
         if let Ok(mut state) = self.0.lock() {
             state.entry = Some(CompletedAdvice {
