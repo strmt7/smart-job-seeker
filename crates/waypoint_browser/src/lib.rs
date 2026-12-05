@@ -23,6 +23,7 @@
 mod captured_frame;
 mod document_field;
 mod file_readback;
+mod form_field_context;
 mod form_tree_scan;
 mod recorded_combobox;
 mod rendered_form_inventory;
@@ -4345,70 +4346,14 @@ impl CdpDriver {
             pending_frames,
         } = self.read_rendered_form_inventory(root, owned_rehearsal)?;
 
-        // Resolve ID references after collecting the controls because labels can
-        // occur anywhere in the document, including after the input itself.
-        let mut wanted = std::collections::HashSet::new();
-        for control in &controls {
-            if let Some(ids) = control
-                .attrs
-                .get("aria-labelledby")
-                .filter(|s| s.len() <= 512)
-            {
-                for id in ids.split_whitespace().take(16) {
-                    if wanted.len() < 160 {
-                        wanted.insert(id.to_owned());
-                    }
-                }
-            }
-        }
-        // After direct field labels, spend the remaining budget in visible
-        // document order. Hash-map order can change the verified groups on a rescan.
-        let group_references = controls.iter().flat_map(|control| {
-            let radio = radio_containers
-                .get(&control.node_id)
-                .and_then(|(_, _, reference)| reference.as_deref());
-            let sections = field_containers
-                .get(&control.node_id)
-                .into_iter()
-                .flatten()
-                .filter_map(|(_, _, reference, _, _, _)| reference.as_deref());
-            radio.into_iter().chain(sections)
-        });
-        for id in group_references
-            .filter(|ids| ids.len() <= 512)
-            .flat_map(|ids| ids.split_whitespace().take(16))
-        {
-            if wanted.len() >= 160 {
-                break;
-            }
-            wanted.insert(id.to_owned());
-        }
+        let wanted =
+            form_field_context::name_references(&controls, &radio_containers, &field_containers);
         let mut fields = vec![];
         if group_scan_incomplete {
             wall_flags.push("Form section context exceeded the inspection budget; review the complete form manually".into());
         }
         let mut walls = wall_flags;
-        // Only visible fields can request error details. The current native
-        // node references stay separate from the captured accessible names.
-        let mut wanted_errors = std::collections::HashSet::new();
-        for control in &controls {
-            if control.attrs.get("aria-invalid").is_some_and(|value| {
-                let value = value.trim();
-                !value.is_empty() && !value.eq_ignore_ascii_case("false")
-            }) {
-                if let Some(ids) = control
-                    .attrs
-                    .get("aria-errormessage")
-                    .filter(|ids| ids.len() <= 512 && ids.split_whitespace().count() <= 4)
-                {
-                    for id in ids.split_whitespace() {
-                        if wanted_errors.len() < 32 {
-                            wanted_errors.insert(id.to_owned());
-                        }
-                    }
-                }
-            }
-        }
+        let wanted_errors = form_field_context::error_references(&controls);
         let DocumentReferences {
             names: referenced,
             error_nodes,
@@ -4433,14 +4378,6 @@ impl CdpDriver {
         let mut unassociated_question_count = 0usize;
         let mut required_marker_checks = 0usize;
         let marker_started = Instant::now();
-        let mut selector_counts: HashMap<String, usize> = HashMap::new();
-        // A fieldset can name an entire section containing several unrelated
-        // radio questions. Its legend alone does not identify those questions.
-        // Use the final (nearest) container mapping so nested groups keep their
-        // own accessible names; nearby text remains advisory, never authority.
-        let mut radio_container_names: HashMap<u64, HashSet<(Option<NativeRadioScope>, String)>> =
-            HashMap::new();
-        let mut native_radio_containers: HashMap<RadioGroup, HashSet<Option<u64>>> = HashMap::new();
         let radio_group = |control: &Control, name: &str| {
             let scope = radio_scopes.get(&control.node_id).copied();
             RadioGroup {
@@ -4453,37 +4390,17 @@ impl CdpDriver {
                 name: name.to_owned(),
             }
         };
-        let mut radio_selector_scopes: HashMap<String, HashSet<Option<NativeRadioScope>>> =
-            HashMap::new();
-        for control in &controls {
-            *selector_counts.entry(selector_for(control)).or_default() += 1;
-            if control
-                .attrs
-                .get("type")
-                .is_some_and(|kind| kind.eq_ignore_ascii_case("radio"))
-            {
-                let scope = radio_scopes.get(&control.node_id).copied();
-                radio_selector_scopes
-                    .entry(selector_for(control))
-                    .or_default()
-                    .insert(scope);
-                if let Some(name) = control.attrs.get("name").filter(|name| !name.is_empty()) {
-                    let container = radio_containers.get(&control.node_id).map(|(id, _, _)| *id);
-                    if let Some(container) = container {
-                        radio_container_names
-                            .entry(container)
-                            .or_default()
-                            .insert((scope, name.clone()));
-                    }
-                    if scope.is_some() {
-                        native_radio_containers
-                            .entry(radio_group(control, name))
-                            .or_default()
-                            .insert(container);
-                    }
-                }
-            }
-        }
+        let form_field_context::SelectorContext {
+            selector_counts,
+            radio_container_names,
+            native_radio_containers,
+            radio_selector_scopes,
+        } = form_field_context::selector_context(
+            &controls,
+            &radio_scopes,
+            &radio_containers,
+            &radio_group,
+        );
         for control in controls {
             let selector = selector_for(&control);
             let shared_radio_selector = radio_selector_scopes
