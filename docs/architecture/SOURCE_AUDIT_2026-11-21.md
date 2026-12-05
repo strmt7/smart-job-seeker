@@ -193,7 +193,7 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `23a41c24` covers 991 first-party files, 316,130
+The structural map at `5fb21890` covers 991 first-party files, 316,410
 physical lines and 15,183 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `0dc2e666fb2d73592195e5b57449597dc167b8b3116dd651ff08b057d3572df5` |
-| HTTP method ledger | `a2af95a9290b58a224a235f51d0faf7b19c19db5372c46a562457ddf0099ff79` |
-| Contextual request trace | `a3ddfcef48c826be96b3bb8a1856a5edc88ab507c3ebec7ed2e75d3c5755a7f9` |
+| Structural map | `5f324a1a0a8a19dc1393557cd2006d0223e610618fd0da6c93f4405ae350d3c9` |
+| HTTP method ledger | `b77d138c74966561b534efd1565924fe29e3f781f29bd1c3f3842ddf17e3f70d` |
+| Contextual request trace | `77faf9cc03daabc4b0d406138bf73e9a41eb19731e53efcfb2fb115e03395277` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -3879,3 +3879,8 @@ JavaScript declarations and 107/181 nested documented; 1,946
 visible Rust declarations remain documented. The remaining app
 worker admission owners share fallible/recoverable startup.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#remaining-app-worker-launch-and-web-contracts)
+
+At `5fb21890`, 491/581 top-level and 107/181 nested named
+web declarations are documented. The Windows registry reader
+uses a fallible launch; hosted Windows qualification remains pending.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#windows-registry-reader-and-workspace-contracts)

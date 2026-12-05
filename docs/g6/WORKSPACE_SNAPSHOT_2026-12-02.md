@@ -9745,3 +9745,52 @@ installation publication or release occurred.
 | Exact ten local fixtures | `32a5b25ca58037ed016e99e855bb8035bb9781d9d09fc12862a687fc72c4cda9` |
 | Compiled layout and zoom | `1aae130b8f71c9a415c281ab552d5e6cbeff6bbe30a7bcf3915c6eb5ad217359` |
 | Optimized candidate | `41c9a7a2d67208f13bb88719e03c52fa6bd05c8c0ee25e190aca83a434928eac` |
+
+## Windows registry reader and workspace contracts
+
+5 December 2026 · R06, R09, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/5fb21890dc1c9f0992b6a625855feaf287c055cc)
+
+The Windows-only fixed browser App Paths query now creates its bounded
+reader fallibly; on refusal it attempts to stop the child and skips
+that entry. Normal discovery parsing, 800 ms query deadline, 100 ms
+receipt wait and candidate policy are unchanged. Its Windows
+qualification is pending; Linux does not execute that branch.
+
+The app gains 53 named function contracts for saved archive/draft
+disclosures, evidence, document library, workspace/scoped reads,
+reviewed profile updates and assessment batch state. Noncomment parse
+tokens are identical. The current presence inventory is 491/581
+top-level and 107/181 nested documented; all 1,946 visible Rust
+functions remain documented.
+
+The earlier Windows build log confirms all 13 missing-type errors
+in the three qualification modules. The correction run on
+`50173f18` reached its format check and rejected two import ordering
+differences; its coverage run is separate. The local whole-workspace
+format check reproduced the exact import order differences; fixed
+at `0adfb6dd`, with the corrected local format check passing.
+[Prior CI format run](https://github.com/strmt7/smart-job-seeker/actions/runs/47573284036).
+Do not claim a hosted pass for the correction until CI and coverage
+have actually completed. The additional import ordering change is
+Windows-test-only; the Linux qualification below used unchanged
+production source.
+
+All 1,656 Linux workspace tests (334 ignored), 427 JavaScript tests
+and 358 compiled UI layout/zoom cases passed. Strict Rustdoc and
+Clippy passed with existing platform warnings. No native model,
+real provider or employer operation, or release occurred.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Linux workspace suite | `6f993ac91b383049b4ff76ea748876a73ec48bc1ea7c07ef0c0b730ca29f2bf5` |
+| Browser and app Clippy | `19af548f81c568b9087dc1b2a0f2fae4313bff65212660c5f2746ce4c0c7e8c3` |
+| Strict Rustdoc | `46ab85fc7a7e873943e155c751b536c536a36732728f87b694be4f8d7241c249` |
+| Exact JavaScript noncomment tokens and registry source | `b17f8851115a1860ab72db25037e562ee8cc16c50f1443b5c90a7ca788061271` |
+| JavaScript suite | `39086765400934fb6c56ff965a7f7ed54cec8fd11c2bb019aec53e8da8c883db` |
+| Visible Rust declarations | `e1ccd51b81b123d893191b48faded2151e1dc3e50bf4df7b00219eb9a2be11e5` |
+| Named JS declarations | `d2fc74774c1ada22a8611bb8f7bbbe4387d15b661e647a99bd4ddbccb9831bd4` |
+| Earlier Windows missing-import CI log | `efd3a5fc86a2364bbb79db2b3aea5e2fcb76f43972152883a6d6eacbc429eb69` |
+| Retained local import-order diagnostic | `b6b016a592ffbb664c67eb2c620d73ffbd438c06674a722fea6efe2c25fd9357` |
+| Local full-workspace format check after correction | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| Compiled layout and zoom | `957578853a1ba3d437168be5c803b34716789909ae083bd2bda670426c7e8de2` |
+| Optimized candidate | `b66e6f843cd7acfb1d18db84c248c493243f8be38518e95fbc070e1ebaa5a1a5` |

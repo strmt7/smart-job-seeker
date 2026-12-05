@@ -40,7 +40,7 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `23a41c24` covers 316,130 physical lines across
+The December source map for `5fb21890` covers 316,410 physical lines across
 991 first-party source, test and configuration files. It maps 15,183
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
@@ -76,6 +76,11 @@ including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 This does not qualify the subsequently changed code or the final bundle.
+
+At `5fb21890`, the registry reader has fallible admission and 53 more
+web contracts preserve exact parsed tokens. Windows qualification is
+pending; the local full-workspace import formatting check passed.
+[Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#windows-registry-reader-and-workspace-contracts)
 
 At `23a41c24`, the remaining app task starts use fallible admission;
 local PDF input transfer and archived review failure are explicit,
@@ -2736,12 +2741,13 @@ child's exit before completing shutdown.
    context and six detached-task owners now have focused regressions.
    [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#visible-function-contracts-validation-and-worker-launch)
 
-   The remaining app-level worker admission group and Linux PDF
-   writer passed local tests; retain the new failure evidence and
-   ownership rules. Review the Windows-only browser discovery reader
-   as a distinct platform owner. Continue the remaining app.js named
-   contracts (143 top-level, 74 nested), then semantic/private
-   contract review and callback documentation where meaningful.
+   The remaining app-level worker admissions and Linux PDF
+   writer passed local tests; retain the failure evidence and
+   ownership rules. The Windows-only discovery reader now handles
+   thread refusal; its hosted qualification is pending.
+   Continue the remaining app.js named contracts (90 top-level,
+   74 nested), then semantic/private contract review and
+   callback documentation where meaningful.
    [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#remaining-app-worker-launch-and-web-contracts)
    Refactor UI preview phases only where there is a distinct
    lifecycle or test benefit; preserve the existing compiled UI and
