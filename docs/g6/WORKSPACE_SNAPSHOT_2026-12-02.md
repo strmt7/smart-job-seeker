@@ -5895,3 +5895,68 @@ was published.
 | Installed viewport results SHA-256 | `24967cf323e94626336de9d4146857beb40e3ff918a14a7f5f42b6a95afff08b` |
 | Hosted layout artifact | 15922506302 |
 | Hosted browser artifact | 15921881379 |
+
+## Control ranking and location ownership
+
+5 December 2026 · R04 · [Source](https://github.com/strmt7/smart-job-seeker/commit/d0bb00bca9155558f4bfaea221b6ccba6350e153)
+
+The four control-rank and focus POST routes now belong to
+[one HTTP owner](../../apps/web_app/src/control_rank_routes.rs). The
+start and location bodies match the earlier normalized Rust tokens.
+The status body also matches outside the intentional session-scope check.
+Control status includes the immutable review binding before collecting a
+task; the retained result keeps its original session even after replay.
+Legacy task-only reads remain compatible. The scope uses the saved
+review, not the currently visible review, so an earlier result can be
+collected without rendering its controls in a different review.
+
+Sixteen baseline and sixteen candidate direct HTTP cases exercised
+the four endpoints, including malformed scope. Fourteen compiled
+browser recovery trials included mismatched saved rankings at 1,280
+and 412 pixels. Both retired the bad receipt and recovered the matching
+pending owner without starting a new ranking. Two accelerated trials
+returned after the existing 126 one-second polling intervals and
+collected the same task. Sixteen focused visual regression trials and
+358 layout cases also passed.
+
+The native rank fixture checked an exact running task, rejected
+different sessions, passed the existing scroll-only capture, refused
+the changed page and retained its failure. Mismatched active and
+retained reads could not consume the matching task; exact and legacy
+replays matched. Three additional native form fixtures, 307 JavaScript
+tests and 43 CRLF checks passed. The Linux workspace run stopped at the
+discovery cancellation fixture after 1,516 passed tests: both reports
+were processed, but only one job appeared in the expected workspace.
+This is a separate fixture-isolation investigation, not a complete
+workspace qualification for this checkpoint.
+
+The source dispatcher now spans 2,890 lines and 388 branch nodes,
+compared with 3,099 lines and 410 branch nodes in the preceding map.
+All 245 server addresses remain. This measures ownership extraction,
+not a reduction in the whole repository's physical lines.
+
+[Microsoft's Azure REST API guidelines](https://github.com/microsoft/api-guidelines/blob/vNext/azure/Guidelines.md#long-running-operations)
+describe correlating a long-running operation monitor with its identity
+and distinguishing identical retries from conflicting requests. The
+5 December capture includes the 22 October 2026 change-history entry.
+The next admission change should use the same preallocated request
+identity already used for link ranking, without changing public legacy
+response shapes or reusing it for a different snapshot. The current
+checkpoint only binds status and extracts ownership.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `e44b59c5102fafd2b9bd9d2018c374520af9a4e7a302bde5fccc5cb5133f788e` |
+| Earlier HTTP contract | `2a43ea2264c19c2e5aa89cf03d860ea518536d455c8c70d390fa4b1bb9c0ba3b` |
+| Scoped HTTP contract | `e123ae4857e271854906951c2206fff89f6186e1910d9f56dc1c5c72b36d758c` |
+| Normalized owner body comparison | `774c7720d25ec902f36a78161a908e75ab3fe0d3cf24125a2429a6d3192c13bd` |
+| Control ranking browser trials | `0b116bcc407842bd47f01402dcb2465ccb13ce29562458d9b2096bb1f50a3780` |
+| Long-running ranking trials | `0f5d762fc8ba9083f3fde5dc4d082aafccb23c0e636d1d886bb65a3537c76fca` |
+| Focused visual recovery | `8f0228e3da97de2543748ec6b0e2693ed91d4b38384bb9d7212a5a7baab4d512` |
+| JavaScript suite | `0cd9e5fada6ea4f8eb47980d2471869071ed5ec87f830f24a0fd961c47ee3d34` |
+| CRLF source checks | `9608ed87a3c73dbee69c2038343ded3326ce9061a65cffbbd220eb854f15b0bf` |
+| Native rank and location fixture | `a63de7591535cd87fc38cb7b89c98d11d0dbb9d6c35dcf45f5b25eab9cf47ea4` |
+| Native form fixtures | `f06e4315d0b3d315a13cc14a615895f26c8942ea395a1b52dc8d1462a92c4789` |
+| Linux workspace suite | `863e1d518ccb78c0c82b38e82e3fab3680e6e33f0f44deed62872fe89292369b` |
+| Layout and zoom | `41a6e476fe07c07c948f8366d01508791d5486bfe71f79cfbcb15cfd400bb680` |
+| Microsoft Azure operation monitor guidance | `10083c22956c54bb9eda11b95142bbcbda3354f68ee02e4bfb3e380f6d9999e1` |

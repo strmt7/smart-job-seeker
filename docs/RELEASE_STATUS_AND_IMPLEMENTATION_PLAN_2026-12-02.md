@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `57457ae3` covers 296,015 physical lines across
-941 first-party source, test and configuration files. It maps 13,867
+The December source map for `d0bb00bc` covers 296,160 physical lines across
+942 first-party source, test and configuration files. It maps 13,876
 function and callback spans. The route inventory includes 245 server
 addresses and 265 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -59,6 +59,13 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `d0bb00bc`, control ranking and location have a dedicated owner.
+The status request binds the original review before collecting the ranking.
+Sixteen direct HTTP cases, 16 ranking browser trials and four native
+fixtures passed. The dispatcher spans 2,890 lines, with all 245 server
+addresses retained.
+[Control ranking qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#control-ranking-and-location-ownership)
 
 At `57457ae3`, focused visual status binds the exact review, rank and
 control index before collection. Twelve direct HTTP cases, 18 focused
@@ -671,6 +678,7 @@ competing export and the committed WAL row fixture.
 
 | Research question | Consequence for the product | Primary source |
 | --- | --- | --- |
+| How should a long-running ranking distinguish a retry from a new request? | Associate the monitor with the original operation and require a matching binding on an identical retry. Use the existing link-ranking admission identity pattern before the first control-ranking send. | [Microsoft Azure REST API guidelines](https://github.com/microsoft/api-guidelines/blob/vNext/azure/Guidelines.md#long-running-operations) · [Control ranking qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#control-ranking-and-location-ownership) |
 | How can an answer start survive a missing acknowledgement? | Assign the identity before sending the request. Read status under that identity and reuse a retained admission only for the original review, field and inputs. | [Google AIP-155 request identification](https://google.aip.dev/155) |
 | How should the browser handle a missing form close acknowledgement? | Read the review owner again. Preserve the exact job and session until the owner confirms the state. Require an acknowledgement before starting a visible handoff. | [HTTP idempotent methods and retries](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) |
 | What confirms that the next form review can start? | Validate the review state and the identifiers it requires before enabling the queue. Replay an empty reply and an active reply missing the session, then verify that a retry returns the exact existing review. | [OpenAPI 3.2 discriminator](https://spec.openapis.org/oas/v3.2.0.html#discriminator-object) · [JSON Schema conditional validation](https://json-schema.org/understanding-json-schema/reference/conditionals) |
@@ -2112,10 +2120,16 @@ child's exit before completing shutdown.
    mismatched and retained cases on the installed app.
    [Focused scope qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-focused-visual-status-to-the-reviewed-control)
 
-   Next, carry the saved review identity into control-ranking status.
-   Preserve task-only compatibility and exact cross-session retirement,
-   reject mismatched receipts before collecting the ranking, and verify
-   recovery against active and retained results.
+   Control-ranking status now checks the saved review identity before
+   collection, with exact cross-session retirement and legacy
+   compatibility. Four endpoints use a dedicated owner.
+   [Control ranking qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#control-ranking-and-location-ownership)
+
+   Next, preallocate the control-ranking admission identity before sending
+   the first request. Compare the existing link-ranking request model.
+   Reuse an admitted identity only for the original session and page
+   snapshot, retain status-only retry and test lost acknowledgement
+   without requiring a pending lookup to rediscover the task.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

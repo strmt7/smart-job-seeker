@@ -91,7 +91,8 @@ page and review each destination before opening it.
 In **Navigation and overlays**, use **Retry control advice status** when
 an incomplete reply leaves the existing check pending. Resume the same
 review after a reload and reopen the panel to collect it. The app only
-shows control suggestions for the current review.
+shows control suggestions for the current review. The status receipt
+identifies the original review even when you resume the panel.
 [Control advice recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-control-advice-without-a-second-ranking)
 
 If **Inspect control visually** stops loading, choose **Retry control

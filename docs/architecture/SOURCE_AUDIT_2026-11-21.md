@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `57457ae3` covers 941 first-party files, 296,015
-physical lines and 13,867 function and callback ranges. The parser
+The structural map at `d0bb00bc` covers 942 first-party files, 296,160
+physical lines and 13,876 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 265 explicit calls. Two radio starts now use the existing visual review
@@ -199,9 +199,9 @@ traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `aff890db887880165be022448cc83bbe6e9ea8b06c1545d3fb8eba811396077a` |
-| HTTP method ledger | `db00706dafe1b45f9f828193a792e2b87367d508188705ac1a655a2d000ea480` |
-| Contextual request trace | `3c556c4089824702d5a444743d510b2684c12c1f774b3c923bf828a2d8ae187d` |
+| Structural map | `81d16cc2e5c388c3fd2fb92a9cc221c3cab886d929d26f0ceaa4d6f5172c6fae` |
+| HTTP method ledger | `18429fa2cf37cfc0f05392ee09d047818830e38c26521d6e669ac0efaf7b29c3` |
+| Contextual request trace | `3b4f0f9a4248d0e407e97f429f9a2b17a4947fb4b7acf1b39fa40cedb59c625e` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -262,6 +262,13 @@ ranking task and control index against active and retained results before
 processing the status. A non-focused visual task cannot satisfy that
 scope. A positive or negative terminal result retains its binding.
 [Focused scope qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-focused-visual-status-to-the-reviewed-control)
+
+The control-ranking start, pending, status and scroll-only location
+routes use a dedicated owner. The active and retained ranking own the
+review identity, and scoped status checks it before result qualification.
+The comparison preserved the start and location bodies and the
+status body outside the intentional scope change.
+[Source owner](../../apps/web_app/src/control_rank_routes.rs) · [Control ranking qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#control-ranking-and-location-ownership)
 
 ### Native form geometry, readback and frame contracts
 
