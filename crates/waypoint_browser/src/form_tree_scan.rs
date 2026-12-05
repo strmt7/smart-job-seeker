@@ -10,7 +10,7 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use waypoint_applications::driver::CompletionReview;
 
-type RadioContainer = (u64, String, Option<String>);
+pub(super) type RadioContainer = (u64, String, Option<String>);
 type CustomControl = (u64, Option<String>, Option<String>, bool);
 pub(super) type GroupContext = (u64, String, Option<String>, Option<u64>, bool, bool);
 
