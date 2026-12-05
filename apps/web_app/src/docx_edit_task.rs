@@ -1,5 +1,8 @@
 //! Save a reviewed DOCX replacement only after its PDF is generated.
-use crate::template_edit_admission::{self, Scope};
+use crate::{
+    document_context::job_context_digest,
+    template_edit_admission::{self, Scope},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{path::Path, sync::Mutex};
@@ -299,35 +302,6 @@ pub(crate) fn replay_admission(
     Ok(None)
 }
 
-/// Computes the current saved job context used for reviewed template edits.
-pub(crate) fn job_context_digest(
-    ws: &waypoint_workspace::Workspace,
-    job: &str,
-) -> Result<String, String> {
-    let job = waypoint_domain::JobIdentityId::new(job).map_err(|e| e.to_string())?;
-    let (_, _, _, fit_digest) = crate::fit_input::fit_inputs(ws, &job)?;
-    let revision = ws.profile_revision().map_err(|e| e.to_string())?;
-    let listing = ws
-        .job(&job)
-        .map_err(|e| e.to_string())?
-        .ok_or("Job not found")?;
-    let description = ws.job_description(&job).map_err(|e| e.to_string())?;
-    let profile: Value = match ws.candidate_profile().map_err(|e| e.to_string())? {
-        Some(profile) => serde_json::from_str(&profile).map_err(|_| "Stored profile is invalid")?,
-        None => json!({}),
-    };
-    let instructions: String = profile["document_instructions"]
-        .as_str()
-        .unwrap_or("")
-        .chars()
-        .take(2000)
-        .collect();
-    Ok(sha256_hex(
-        json!({"job":listing, "description":description, "fit":fit_digest, "profile_revision":revision, "document_instructions":instructions})
-            .to_string()
-            .as_bytes(),
-    ))
-}
 /// Validates the reviewed edits and binds the selected job before processing.
 /// The caller may supply a workspace read snapshot to bind the inputs together.
 ///

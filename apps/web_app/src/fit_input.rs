@@ -30,6 +30,7 @@ pub(crate) fn profile_fit_instructions(profile: &Value) -> Result<String, String
 
 /// Returns selected facts, bounded instructions, the listing excerpt and its
 /// legacy digest for `job_id`. A missing job or unreadable source returns an error.
+#[cfg(test)]
 pub(crate) fn fit_inputs(
     ws: &Workspace,
     job_id: &JobIdentityId,
@@ -487,6 +488,7 @@ fn fit_listing_excerpt_counted(full: &str, total: usize) -> (String, usize) {
 
 /// Loads the complete saved listing and structured remote evidence for `job_id`.
 /// Returns an error for an absent role or unreadable listing.
+#[cfg(test)]
 pub(crate) fn full_job_listing(ws: &Workspace, job_id: &JobIdentityId) -> Result<String, String> {
     let job = ws
         .job(job_id)
@@ -523,6 +525,7 @@ pub(crate) fn fit_listing_text(
     )
 }
 
+#[cfg(test)]
 fn fit_listing_digest(
     ws: &Workspace,
     job_id: &JobIdentityId,
@@ -530,8 +533,19 @@ fn fit_listing_digest(
     instructions: &str,
 ) -> Result<(Vec<String>, String, String), String> {
     let full_listing = full_job_listing(ws, job_id)?;
-    let (listing, _) = fit_listing_excerpt(&full_listing);
-    Ok(fit_listing_projection(listing, facts, instructions, None))
+    Ok(legacy_fit_for_listing(&full_listing, facts, instructions))
+}
+
+/// Projects selected facts, the sampled listing and the original criteria-v1
+/// digest from an already captured full listing and bounded candidate inputs.
+/// This legacy binding remains distinct from current assessment scoring.
+pub(crate) fn legacy_fit_for_listing(
+    full_listing: &str,
+    facts: &[String],
+    instructions: &str,
+) -> (Vec<String>, String, String) {
+    let (listing, _) = fit_listing_excerpt(full_listing);
+    fit_listing_projection(listing, facts, instructions, None)
 }
 
 /// Returns the saved question's excerpt and freshness digest for `job`,

@@ -3,8 +3,8 @@ use crate::{
     answer_task, attempt_record, campaign_constraints, document_read_routes, docx_edit_task,
     draft_history,
     fit_input::{
-        fit_inputs, fit_listing_excerpt, fit_listing_text, fit_reviewed_facts, full_job_listing,
-        load_fit_profile,
+        fit_listing_excerpt, fit_listing_text, fit_reviewed_facts, legacy_fit_for_listing,
+        load_fit_profile, profile_fit_instructions,
     },
     history_record_choice, request_error, template_plan, template_suggest,
 };
@@ -135,6 +135,128 @@ pub(crate) fn verified_visual_review(
     Ok(review)
 }
 
+/// Saved role fields shared by the full listing and the original job binding.
+/// An absent description is distinct from an empty saved description in the
+/// persisted binding, though both render as empty listing text.
+struct TemplateRoleFields {
+    job: waypoint_store::StoredJob,
+    description: Option<String>,
+    remote: Option<bool>,
+}
+
+impl TemplateRoleFields {
+    /// Reads each saved role field once from the caller's existing snapshot.
+    fn read(ws: &Workspace, job_id: &JobIdentityId) -> Result<Self, String> {
+        Ok(Self {
+            job: ws
+                .job(job_id)
+                .map_err(|error| error.to_string())?
+                .ok_or("Job not found")?,
+            description: ws
+                .job_description(job_id)
+                .map_err(|error| error.to_string())?,
+            remote: ws
+                .job_remote_status(job_id)
+                .map_err(|error| error.to_string())?,
+        })
+    }
+
+    /// Formats the full saved listing without repeating any workspace reads.
+    fn listing(&self) -> String {
+        fit_listing_text(
+            &self.job,
+            self.description.as_deref().unwrap_or_default(),
+            self.remote,
+        )
+    }
+}
+
+/// Common saved role and candidate projection for template planning, advice
+/// and edit/archive binding. Keeps the original legacy fit and job digests.
+struct TemplateJobContext {
+    listing: String,
+    facts: Vec<String>,
+    document_instructions: String,
+    bounded_document_instructions: String,
+    digest: String,
+}
+
+impl TemplateJobContext {
+    /// Captures planning inputs in their original validation order: selected
+    /// role, profile, reviewed facts and fit constraints, then profile revision.
+    fn for_plan(ws: &Workspace, job_id: &JobIdentityId) -> Result<Self, String> {
+        let role = TemplateRoleFields::read(ws, job_id)?;
+        let profile: Value = ws
+            .candidate_profile()
+            .map_err(|error| error.to_string())?
+            .map(|value| serde_json::from_str(&value).map_err(|_| "Stored profile is invalid"))
+            .transpose()?
+            .unwrap_or_else(|| json!({}));
+        let facts = fit_reviewed_facts(ws).map_err(|error| error.to_string())?;
+        let fit_instructions = profile_fit_instructions(&profile)?
+            .chars()
+            .take(2000)
+            .collect::<String>();
+        Self::project(ws, role, profile, &facts, &fit_instructions)
+    }
+
+    /// Captures passage advice and edit binding inputs in their original
+    /// validation order: reviewed facts, profile and fit constraints, then role.
+    fn for_advice(ws: &Workspace, job_id: &JobIdentityId) -> Result<Self, String> {
+        let facts = fit_reviewed_facts(ws).map_err(|error| error.to_string())?;
+        let profile = load_fit_profile(ws)?;
+        let fit_instructions = profile_fit_instructions(&profile)?
+            .chars()
+            .take(2000)
+            .collect::<String>();
+        let role = TemplateRoleFields::read(ws, job_id)?;
+        Self::project(ws, role, profile, &facts, &fit_instructions)
+    }
+
+    /// Returns the full listing, selected facts, document instructions and
+    /// persisted job binding from the captured evidence. Reads the revision
+    /// once; all subsequent projections are local.
+    fn project(
+        ws: &Workspace,
+        role: TemplateRoleFields,
+        profile: Value,
+        facts: &[String],
+        fit_instructions: &str,
+    ) -> Result<Self, String> {
+        let listing = role.listing();
+        let (facts, _, fit_digest) = legacy_fit_for_listing(&listing, facts, fit_instructions);
+        let revision = ws.profile_revision().map_err(|error| error.to_string())?;
+        let document_instructions = profile["document_instructions"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned();
+        let bounded_document_instructions: String =
+            document_instructions.chars().take(2000).collect();
+        let digest = waypoint_domain::sha256_hex(
+            json!({"job":role.job,"description":role.description,"fit":fit_digest,
+                "profile_revision":revision,"document_instructions":bounded_document_instructions})
+            .to_string()
+            .as_bytes(),
+        );
+        Ok(Self {
+            listing,
+            facts,
+            document_instructions,
+            bounded_document_instructions,
+            digest,
+        })
+    }
+}
+
+/// Computes the existing saved job binding for reviewed template publication
+/// or archive recovery. Production callers own the current read/write snapshot.
+/// # Errors
+/// Rejects invalid or unavailable job and candidate evidence.
+pub(crate) fn job_context_digest(ws: &Workspace, job: &str) -> Result<String, String> {
+    let job = JobIdentityId::new(job).map_err(|error| error.to_string())?;
+    Ok(TemplateJobContext::for_advice(ws, &job)?.digest)
+}
+
 /// Captures the selected `document_id` and the saved role identified by `job_id`.
 /// Returns the source bytes, planning context and digest used to recheck a plan.
 /// # Errors
@@ -162,19 +284,14 @@ pub(crate) fn template_plan_inputs(
                 }
             },
         )?;
-        let listing = full_job_listing(ws, job_id)?;
-        let profile: Value = ws
-            .candidate_profile()
-            .map_err(|e| e.to_string())?
-            .map(|value| serde_json::from_str(&value).map_err(|_| "Stored profile is invalid"))
-            .transpose()?
-            .unwrap_or_else(|| json!({}));
-        let instructions = profile["document_instructions"]
-            .as_str()
-            .unwrap_or("")
-            .to_owned();
-        let context = docx_edit_task::job_context_digest(ws, job_id.as_str())?;
-        Ok::<_, request_error::RequestError>((name, source, listing, instructions, context))
+        let context = TemplateJobContext::for_plan(ws, job_id)?;
+        Ok::<_, request_error::RequestError>((
+            name,
+            source,
+            context.listing,
+            context.document_instructions,
+            context.digest,
+        ))
     })?;
     let digest = template_plan::input_digest(document_id, &source, &context);
     Ok(template_plan::Inputs {
@@ -230,19 +347,14 @@ impl TemplateSuggestionContext {
                 }
             },
         )?;
-        let (facts, _, _, _) = fit_inputs(ws, job_id)?;
-        let listing = full_job_listing(ws, job_id)?;
-        let profile: Value = match ws.candidate_profile().map_err(|e| e.to_string())? {
-            Some(value) => serde_json::from_str(&value).map_err(|_| "stored profile is invalid")?,
-            None => json!({}),
-        };
-        let instructions: String = profile["document_instructions"]
-            .as_str()
-            .unwrap_or("")
-            .chars()
-            .take(2000)
-            .collect();
-        let job_context = docx_edit_task::job_context_digest(ws, job_id.as_str())?;
+        let context = TemplateJobContext::for_advice(ws, job_id)?;
+        let TemplateJobContext {
+            listing,
+            facts,
+            bounded_document_instructions: instructions,
+            digest: job_context,
+            ..
+        } = context;
         let source_sha256 = waypoint_domain::sha256_hex(&source);
         let plan_digest = template_plan::input_digest(document_id, &source, &job_context);
         Ok(Self {
@@ -460,6 +572,106 @@ mod tests {
         assert_eq!(
             other.digest,
             "e938b013c80f085dd6f9cef86bf8534fa39b4c3890f27a2d2fb08277426bb132"
+        );
+    }
+
+    /// Independently reconstructs the previous persisted edit binding from
+    /// the original fit helper and individual saved fields.
+    fn legacy_job_digest(ws: &Workspace, job: &JobIdentityId) -> String {
+        let (_, _, _, fit_digest) = crate::fit_input::fit_inputs(ws, job).unwrap();
+        let revision = ws.profile_revision().unwrap();
+        let listing = ws.job(job).unwrap().unwrap();
+        let description = ws.job_description(job).unwrap();
+        let profile: Value = ws
+            .candidate_profile()
+            .unwrap()
+            .map(|value| serde_json::from_str(&value).unwrap())
+            .unwrap_or_else(|| json!({}));
+        let instructions: String = profile["document_instructions"]
+            .as_str()
+            .unwrap_or("")
+            .chars()
+            .take(2000)
+            .collect();
+        waypoint_domain::sha256_hex(
+            json!({"job":listing,"description":description,"fit":fit_digest,
+                "profile_revision":revision,"document_instructions":instructions})
+            .to_string()
+            .as_bytes(),
+        )
+    }
+
+    #[test]
+    fn shared_job_context_preserves_absent_description_and_instruction_bounds() {
+        let (mut ws, existing) = template_context_fixture();
+        let added = crate::manual_job::add(
+            &mut ws,
+            &json!({"url":"https://example.invalid/no-description","title":"Fictional analyst",
+                "employer":"Fictional employer","remote":false}),
+            2,
+        )
+        .unwrap();
+        let job = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        let instructions = "π".repeat(2100);
+        ws.save_candidate_profile(&json!({"document_instructions":instructions,
+            "search_remote_only":"on","search_locations":"Athens\nBerlin","instructions":"Use measured facts."}).to_string()).unwrap();
+        assert_eq!(ws.job_description(&job).unwrap(), None);
+        let absent = job_context_digest(&ws, job.as_str()).unwrap();
+        assert_eq!(absent, legacy_job_digest(&ws, &job));
+        assert_eq!(
+            job_context_digest(&ws, existing.as_str()).unwrap(),
+            legacy_job_digest(&ws, &existing)
+        );
+        let plan = template_plan_inputs(&ws, "template", &job).unwrap();
+        let advice = template_suggestion_inputs(&ws, "template", &job, "Original passage").unwrap();
+        assert_eq!(plan.instructions, instructions);
+        assert_eq!(advice.instructions.chars().count(), 2000);
+        assert_eq!(advice.plan_digest, plan.digest);
+        assert_eq!(advice.listing, plan.listing);
+        ws.replace_reviewed_description(&job, None, "", "2026-12-05T00:00:00Z")
+            .unwrap();
+        assert_eq!(ws.job_description(&job).unwrap(), Some(String::new()));
+        let empty = job_context_digest(&ws, job.as_str()).unwrap();
+        assert_eq!(empty, legacy_job_digest(&ws, &job));
+        assert_ne!(empty, absent);
+        assert_eq!(
+            template_plan_inputs(&ws, "template", &job).unwrap().listing,
+            plan.listing
+        );
+    }
+
+    #[test]
+    fn shared_job_context_keeps_plan_and_advice_error_precedence() {
+        let (ws, job) = template_context_fixture();
+        let missing = JobIdentityId::new("missing").unwrap();
+        ws.save_candidate_profile("invalid fictional JSON").unwrap();
+        assert_eq!(
+            template_plan_inputs(&ws, "template", &missing)
+                .err()
+                .unwrap(),
+            "Job not found"
+        );
+        assert_eq!(
+            template_plan_inputs(&ws, "template", &job).err().unwrap(),
+            "Stored profile is invalid"
+        );
+        assert_eq!(
+            template_suggestion_inputs(&ws, "template", &missing, "Original")
+                .err()
+                .unwrap(),
+            "stored profile is invalid"
+        );
+        assert_eq!(
+            template_suggestion_inputs(&ws, "missing", &job, "Original")
+                .err()
+                .unwrap(),
+            "Document not found"
+        );
+        assert_eq!(
+            template_suggestion_inputs(&ws, "missing", &job, "")
+                .err()
+                .unwrap(),
+            "Choose a single-line passage up to 1000 bytes"
         );
     }
 
