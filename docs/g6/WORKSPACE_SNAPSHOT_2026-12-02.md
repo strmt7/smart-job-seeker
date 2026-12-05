@@ -8332,3 +8332,43 @@ The earlier prepared-binding and form-experience checkpoint `7479e208`
 passed hosted Windows coverage with 1,753 tests and 468 ignored. All
 five CI jobs, including the build/layout job and zero-warning Clippy,
 completed successfully. [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47542857055) · [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47542857103).
+
+## Hosted previous-schema upgrade and fresh install
+
+5 December 2026 · R11, R12 · [Run 47539867795](https://github.com/strmt7/smart-job-seeker/actions/runs/47539867795)
+
+The explicit CPU-only Windows qualification of `1118e5bf` completed
+all five jobs, including zero-warning Clippy and the fictional reviewed
+form journey. The previous source was `42302dc67db961e62cd080c86040907f7aa8ffff`.
+The hosted run restored an actual previous-schema fictional workspace,
+then upgraded the installed package as a standard user. It separately
+exercised a new standard-user installation, default shortcut,
+repair and interrupted repair, and uninstalled both packages. The
+disposable accounts and profiles were removed.
+
+Both installed workflows verified 14 restored files, 5 PDFs,
+9 packet files, the unchanged tracker export and reopened profile.
+Bundled Chromium, LibreOffice conversion, PDF extraction/preview
+and reviewed PDF/DOCX template edits passed; the original documents
+were unchanged and terminal receipts replayed. Both installed
+viewport matrices passed 90 cases (180 total, no browser zoom).
+Key-unavailable recovery was exercised by the existing fixture;
+no real workspace was used. Offline PDF setup was not requested,
+and no native model, live provider or external employer page ran.
+The separate qualification step named “with bundled CPU tools”
+was skipped because the combined standard-user installed workflows
+performed those checks. This is evidence for the exact older source,
+not a release or a qualification of later changes.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Previous executable | `56d032c731864ec937122821d77d799f8ba74ddc62622ebd7bd25a904b896027` |
+| Candidate executable | `477106cff688bbb94c7441fa88158ea53909a8ea9a586b9ba2a6316e26000320` |
+| Previous bundle | `474a3d4fd6c3870f27d51d4dd55f2ea902a2583c2e46a0855a1b243c7ca3b239` |
+| Upgrade bundle | `20c75fb4a58cb73bc15d12ba41ed242a8510c7549eed5e3a7f9979bed53bd913` |
+| Fresh bundle | `8fb5ce39278764343b74736af06ad8b3e8faf7d2692287d337ecdfadb5e36318` |
+| Upgrade installed viewport result | `888b68dd7f948b5cf41eb04f8643e8b78ee23aec330584962ec11e85dc46c908` |
+| Fresh installed viewport result | `645fcbe009eb4a403c5b2835cfd93eda6405aa3c10e7670f0502f33b1e31640d` |
+| Hosted job log | `b288387c0e11cb991874c559e91574868bdd876f0698e3c0192bf6b999d9e792` |
+
+[Layout artifact 15943258105](https://github.com/strmt7/smart-job-seeker/actions/runs/47539867795/artifacts/15943258105) · [Browser artifact 15940399774](https://github.com/strmt7/smart-job-seeker/actions/runs/47539867795/artifacts/15940399774).

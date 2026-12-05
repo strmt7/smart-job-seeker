@@ -64,6 +64,12 @@ reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
 
+The later CPU qualification on `1118e5bf` also passed all five jobs,
+including standard-user upgrade from `42302dc`, fresh installation,
+repair, reviewed document edits and 180 installed viewport checks.
+[Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
+This does not qualify the subsequently changed code or the final bundle.
+
 At `ab2f5061`, deterministic packet preparation/readback shares
 the draft owner and reads one original packet/evidence snapshot.
 Actual CPU creation, interrupted reply recovery and correction
@@ -2529,8 +2535,11 @@ child's exit before completing shutdown.
    started on main checkpoint `1118e5bf` at 16:04 UTC on 5 December.
    It includes the previous-schema workspace and installation upgrade,
    bundled CPU tools, standard-user installation and fictional reviewed
-   form journey. Its result is pending; no provider or model check was
-   requested.
+   form journey. All five jobs passed, including previous-schema restore,
+   standard-account upgrade, fresh install, repair, installed reviewed
+   PDF/DOCX edits and both 90-case installed viewport matrices.
+   Offline PDF setup, live provider and native-model checks were not
+   requested. [Hosted install qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install)
    [Microsoft: installation context](https://learn.microsoft.com/en-us/windows/win32/msi/installation-context)
    distinguishes per-user and per-machine installation scope; the
    app uses its existing custom package and should retain its
