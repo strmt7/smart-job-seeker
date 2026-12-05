@@ -60,6 +60,13 @@ pub(crate) struct BatchBinding {
 }
 pub(crate) const ADMISSION_PREFIX: &str = "web-batch-";
 
+/// Earlier successful pages and their originating task for a selected-page retry.
+#[derive(Default)]
+pub(crate) struct BatchPrior<'a> {
+    pub(crate) groups: Vec<Value>,
+    pub(crate) source_task: Option<&'a str>,
+}
+
 /// Computes the small original request binding from the ordered normalized
 /// query/page pairs and caller choices. No provider request occurs.
 /// # Errors
@@ -675,9 +682,8 @@ pub fn start_with_freshness(
         id,
         provider,
         requests,
-        Vec::new(),
+        BatchPrior::default(),
         prefer_fresh,
-        None,
         binding,
     )
 }
@@ -699,18 +705,32 @@ pub fn start_selected_with_history(
     pairs: Vec<(String, u8)>,
     prior_history: Vec<Value>,
 ) -> Result<(), String> {
-    start_selected_with_freshness(None, id, provider, pairs, prior_history, false, None, None)?;
+    start_selected_with_freshness(
+        None,
+        id,
+        provider,
+        pairs,
+        BatchPrior {
+            groups: prior_history,
+            source_task: None,
+        },
+        false,
+        None,
+    )?;
     Ok(())
 }
 
+/// Starts the reviewed ordered query/page pairs with their optional earlier
+/// successful history and original request binding.
+/// # Errors
+/// Refuses duplicate or invalid pages, unavailable workers or invalid checkpoints.
 pub fn start_selected_with_freshness(
     ws: Option<&Workspace>,
     id: String,
     provider: String,
     pairs: Vec<(String, u8)>,
-    prior_history: Vec<Value>,
+    prior: BatchPrior<'_>,
     prefer_fresh: bool,
-    retry_source_task: Option<&str>,
     binding: Option<BatchBinding>,
 ) -> Result<SearchStart, RequestError> {
     if crate::web_search::busy() {
@@ -734,16 +754,7 @@ pub fn start_selected_with_freshness(
         let url = crate::web_search::request_url_with_freshness(&provider, &query, prefer_fresh)?;
         requests.push((query, page, crate::web_search::page_url(&url, page)));
     }
-    start_requests(
-        ws,
-        id,
-        provider,
-        requests,
-        prior_history,
-        prefer_fresh,
-        retry_source_task,
-        binding,
-    )
+    start_requests(ws, id, provider, requests, prior, prefer_fresh, binding)
 }
 
 fn start_requests(
@@ -751,11 +762,14 @@ fn start_requests(
     id: String,
     provider: String,
     requests: Vec<(String, u8, url::Url)>,
-    prior_history: Vec<Value>,
+    prior: BatchPrior<'_>,
     prefer_fresh: bool,
-    retry_source_task: Option<&str>,
     binding: Option<BatchBinding>,
 ) -> Result<SearchStart, RequestError> {
+    let BatchPrior {
+        groups: prior_history,
+        source_task: retry_source_task,
+    } = prior;
     let mut state = STATE.lock().map_err(|_| "Web search unavailable")?;
     if state.active.is_some() {
         return Err("A batch search is running or awaiting its result".into());
@@ -1716,9 +1730,11 @@ mod tests {
                 retry_id.into(),
                 retry_provider,
                 vec![("other".into(), 3)],
-                prior,
+                BatchPrior {
+                    groups: prior,
+                    source_task: Some(fixture_id)
+                },
                 false,
-                Some(fixture_id),
                 Some(retry_binding.clone()),
             )
             .unwrap(),

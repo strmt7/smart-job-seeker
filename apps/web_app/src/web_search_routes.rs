@@ -158,9 +158,11 @@ fn start_batch(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
             id.clone(),
             provider.to_owned(),
             pairs,
-            prior,
+            web_search_batch::BatchPrior {
+                groups: prior,
+                source_task: retry_source,
+            },
             prefer_fresh,
-            retry_source,
             binding.clone(),
         )?
     } else {
