@@ -140,7 +140,8 @@ const focusedOwner = {active: true, task_id: focusedReceipt.task, session_id: se
 const focusedComplete = {status: 'complete', session_id: session, rank_task_id: focusedBinding.rank,
   control_index: 0, choice: false, comparison: 'label_observed', buttons: ['Next'], screenshot: 'fixture-png'};
 const focusedStart = ['control-vision-start', {task_id: focusedBinding.rank, index: 0}];
-const focusedStatus = ['control-vision-status', {task_id: focusedReceipt.task}];
+const focusedStatus = ['control-vision-status', {task_id: focusedReceipt.task,
+  session_id: session, rank_task_id: focusedBinding.rank, control_index: focusedBinding.index}];
 
 test('a focused check recovers uncertain admission with the same rank and control', async () => {
   for (const ack of [null, Error('Interrupted transport')]) {
@@ -224,5 +225,17 @@ test('a long-running focused check resumes without starting another crop', async
   assert.deepEqual(JSON.parse(f.saved.get(focusedKey)), focusedReceipt);
   assert.equal(await f.focus(), focusedComplete);
   assert.deepEqual(f.calls, Array(127).fill(focusedStatus));
+  assert.equal(f.saved.has(focusedKey), false);
+});
+
+test('a mismatched focused task retires only that receipt and recovers its correct owner', async () => {
+  const wrong = {...focusedReceipt, task: 'different-visual-task'};
+  const mismatch = Object.assign(Error('The control check belongs to a different control or review'), {httpStatus: 400});
+  const f = fixture([mismatch, focusedOwner, focusedComplete]);
+  f.saved.set(focusedKey, JSON.stringify(wrong));
+  await assert.rejects(f.focus(), /belongs to a different control/);
+  assert.equal(f.saved.has(focusedKey), false);
+  assert.equal(await f.focus(), focusedComplete);
+  assert.deepEqual(f.calls, [[focusedStatus[0], {...focusedStatus[1], task_id: wrong.task}], visionCall, focusedStatus]);
   assert.equal(f.saved.has(focusedKey), false);
 });

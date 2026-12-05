@@ -33,8 +33,10 @@ struct Completed {
     id: String,
     session: String,
     rank_task: String,
+    control_index: usize,
     selector: String,
     label: String,
+    choice: bool,
     result: Value,
     at: std::time::Instant,
 }
@@ -45,8 +47,10 @@ impl Completed {
             id: task.id.clone(),
             session: task.session.clone(),
             rank_task: task.rank_task.clone(),
+            control_index: task.control_index,
             selector: task.selector.clone(),
             label: task.label.clone(),
+            choice: task.choice,
             result,
             at: std::time::Instant::now(),
         }
@@ -91,6 +95,24 @@ pub(crate) fn set_choice_fixture(
         finished: Some(std::time::Instant::now()),
         lifetime: Lifetime::default(),
     });
+}
+
+#[cfg(test)]
+pub(crate) fn set_focused_fixture(
+    id: &str,
+    session: &str,
+    rank: &str,
+    index: usize,
+    job: &str,
+    revision: i64,
+    capture: (&str, &str, &str, &str),
+) {
+    set_choice_fixture(id, session, job, revision, capture, true);
+    let mut task = TASK.lock().unwrap();
+    let active = task.as_mut().unwrap();
+    active.rank_task = rank.into();
+    active.control_index = index;
+    active.choice = false;
 }
 
 #[cfg(test)]
@@ -378,7 +400,7 @@ pub fn start(request: Request) -> Result<(), String> {
 }
 /// Reads an active or retained visual check by its task ID.
 pub fn poll(id: &str) -> Result<Value, String> {
-    poll_with_choice_scope(id, None)
+    poll_with_scope(id, None)
 }
 
 /// Reads a choice-field observation scoped to the original review and selector.
@@ -386,13 +408,13 @@ pub fn poll(id: &str) -> Result<Value, String> {
 /// # Errors
 /// Rejects a different review, field or review kind.
 pub(crate) fn poll_field(id: &str, session: &str, selector: &str) -> Result<Value, String> {
-    poll_with_choice_scope(
+    poll_with_scope(
         id,
-        Some(ChoiceScope {
+        Some(ReviewScope::Choice(ChoiceScope {
             session,
             selector,
             kind: ChoiceReview::Field,
-        }),
+        })),
     )
 }
 
@@ -401,13 +423,13 @@ pub(crate) fn poll_field(id: &str, session: &str, selector: &str) -> Result<Valu
 /// # Errors
 /// Refuses another review, field or check kind even if the displayed value is identical.
 pub(crate) fn poll_selected(id: &str, session: &str, selector: &str) -> Result<Value, String> {
-    poll_with_choice_scope(
+    poll_with_scope(
         id,
-        Some(ChoiceScope {
+        Some(ReviewScope::Choice(ChoiceScope {
             session,
             selector,
             kind: ChoiceReview::Selected,
-        }),
+        })),
     )
 }
 
@@ -421,13 +443,13 @@ pub(crate) fn poll_option(
     selector: &str,
     option: &str,
 ) -> Result<Value, String> {
-    poll_with_choice_scope(
+    poll_with_scope(
         id,
-        Some(ChoiceScope {
+        Some(ReviewScope::Choice(ChoiceScope {
             session,
             selector,
             kind: ChoiceReview::Option(option),
-        }),
+        })),
     )
 }
 
@@ -441,14 +463,74 @@ pub(crate) fn poll_radio(
     selector: &str,
     option: Option<&str>,
 ) -> Result<Value, String> {
-    poll_with_choice_scope(
+    poll_with_scope(
         id,
-        Some(ChoiceScope {
+        Some(ReviewScope::Choice(ChoiceScope {
             session,
             selector,
             kind: ChoiceReview::Radio(option),
+        })),
+    )
+}
+
+/// Reads a focused visual task for the exact review, ranking and control index.
+///
+/// # Errors
+/// Rejects a mismatched review, ranked control or choice-specific visual task.
+pub(crate) fn poll_focused(
+    id: &str,
+    session: &str,
+    rank: &str,
+    index: usize,
+) -> Result<Value, String> {
+    poll_with_scope(
+        id,
+        Some(ReviewScope::Focused {
+            session,
+            rank,
+            index,
         }),
     )
+}
+
+enum ReviewScope<'a> {
+    Choice(ChoiceScope<'a>),
+    Focused {
+        session: &'a str,
+        rank: &'a str,
+        index: usize,
+    },
+}
+
+impl ReviewScope<'_> {
+    fn check(
+        &self,
+        session: &str,
+        rank: &str,
+        selector: &str,
+        label: &str,
+        index: usize,
+        choice: bool,
+    ) -> Result<(), String> {
+        match self {
+            Self::Choice(scope) => scope.check(session, rank, selector, label),
+            Self::Focused {
+                session: expected_session,
+                rank: expected_rank,
+                index: expected_index,
+            } => {
+                if !choice
+                    && session == *expected_session
+                    && rank == *expected_rank
+                    && index == *expected_index
+                {
+                    Ok(())
+                } else {
+                    Err("The control check belongs to a different control or review".into())
+                }
+            }
+        }
+    }
 }
 
 enum ChoiceReview<'a> {
@@ -495,7 +577,7 @@ impl ChoiceScope<'_> {
     }
 }
 
-fn poll_with_choice_scope(id: &str, scope: Option<ChoiceScope<'_>>) -> Result<Value, String> {
+fn poll_with_scope(id: &str, scope: Option<ReviewScope<'_>>) -> Result<Value, String> {
     let mut task = TASK.lock().map_err(|_| "Control vision unavailable")?;
     if task
         .as_ref()
@@ -516,12 +598,21 @@ fn poll_with_choice_scope(id: &str, scope: Option<ChoiceScope<'_>>) -> Result<Va
                 &completed.rank_task,
                 &completed.selector,
                 &completed.label,
+                completed.control_index,
+                completed.choice,
             )?;
         }
         return Ok(completed.result.clone());
     };
     if let Some(scope) = scope {
-        scope.check(&task.session, &task.rank_task, &task.selector, &task.label)?;
+        scope.check(
+            &task.session,
+            &task.rank_task,
+            &task.selector,
+            &task.label,
+            task.control_index,
+            task.choice,
+        )?;
     }
     Ok(match &task.result {
         None => json!({"status":"running","session_id":task.session}),

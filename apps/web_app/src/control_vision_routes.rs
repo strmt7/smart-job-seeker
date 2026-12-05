@@ -263,8 +263,25 @@ fn poll(id: &str, body: &Value) -> Result<Value, String> {
     let field = body.get("field_selector");
     let option = body.get("option_selector").is_some() || body.get("option_label").is_some();
     let radio = body.get("radio_selector").is_some() || body.get("radio_option").is_some();
-    match (selected, field, option, radio) {
-        (None, None, false, true) => {
+    let focused = body.get("rank_task_id").is_some() || body.get("control_index").is_some();
+    match (selected, field, option, radio, focused) {
+        (None, None, false, false, true) => {
+            let review = body["session_id"]
+                .as_str()
+                .filter(|value| !value.trim().is_empty())
+                .ok_or("The control check needs its review session")?;
+            let rank = body["rank_task_id"]
+                .as_str()
+                .filter(|value| !value.trim().is_empty())
+                .ok_or("Missing control ranking")?;
+            let index = body["control_index"]
+                .as_u64()
+                .and_then(|value| usize::try_from(value).ok())
+                .filter(|value| *value < 30)
+                .ok_or("Invalid control index")?;
+            control_vision::poll_focused(id, review, rank, index)
+        }
+        (None, None, false, true, false) => {
             let (review, selector, label) = if body.get("radio_option").is_some() {
                 let (review, selector, label) =
                     choice_option_scope(body, "radio_selector", "radio_option")?;
@@ -275,12 +292,12 @@ fn poll(id: &str, body: &Value) -> Result<Value, String> {
             };
             control_vision::poll_radio(id, review, selector, label)
         }
-        (None, None, true, false) => {
+        (None, None, true, false, false) => {
             let (review, selector, label) =
                 choice_option_scope(body, "option_selector", "option_label")?;
             control_vision::poll_option(id, review, selector, label)
         }
-        (Some(selector), None, false, false) => {
+        (Some(selector), None, false, false, false) => {
             let selector = selector
                 .as_str()
                 .filter(|value| !value.trim().is_empty() && value.len() <= 4096)
@@ -291,11 +308,11 @@ fn poll(id: &str, body: &Value) -> Result<Value, String> {
                 .ok_or("The selected value check needs its review session")?;
             control_vision::poll_selected(id, review, selector)
         }
-        (None, Some(_), false, false) => {
+        (None, Some(_), false, false, false) => {
             let (review, selector) = choice_field_scope(body, "field_selector")?;
             control_vision::poll_field(id, review, selector)
         }
-        (None, None, false, false) => control_vision::poll(id),
+        (None, None, false, false, false) => control_vision::poll(id),
         _ => Err("Choose a single visual check scope".into()),
     }
 }

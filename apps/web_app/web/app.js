@@ -10919,9 +10919,13 @@ async function collectFocusedControlReview(binding, stillVisible, onEnded) {
       if (!stillVisible()) return null;
       let result;
       try {
-        result = await api('/api/form/control-vision-status', {task_id: receipt.task});
+        result = await api('/api/form/control-vision-status', {
+          task_id: receipt.task, session_id: receipt.session,
+          rank_task_id: receipt.rank, control_index: receipt.index
+        });
       } catch (error) {
-        if (error.httpStatus === 400 && error.message === 'Control visual review not found') {
+        if (error.httpStatus === 400 && ['Control visual review not found',
+          'The control check belongs to a different control or review'].includes(error.message)) {
           clearFocusedControlReview(receipt);
         }
         throw error;

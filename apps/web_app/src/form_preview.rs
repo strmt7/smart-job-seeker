@@ -4085,6 +4085,64 @@ origin: "https://example.invalid".into(),
         )
         .unwrap();
         assert_eq!(result["comparison"], "stale");
+        assert!(status(
+            &mut ws,
+            &mut session,
+            json!({"task_id":"radio-stale","session_id":"fixture-session","rank_task_id":"custom-radio-option","control_index":0}),
+        )
+        .unwrap_err()
+        .contains("belongs to a different control or review"));
+
+        let driver = &mut session.as_mut().unwrap().driver;
+        let (_, focus_digest) = crate::control_rank::snapshot(driver).unwrap();
+        let focus_image = driver.screenshot_control(&selector).unwrap();
+        let focus_id = "focused-visual";
+        let rank = "fictional-ranked-controls";
+        let revision = crate::control_vision::begin_pending(&ws, &job_id, focus_id, 1).unwrap();
+        crate::control_vision::set_focused_fixture(
+            focus_id,
+            "fixture-session",
+            rank,
+            3,
+            job_id.as_str(),
+            revision,
+            (
+                &selector,
+                &focus_digest,
+                &focus_image,
+                "Working arrangement",
+            ),
+        );
+        let exact = json!({"task_id":focus_id,"session_id":"fixture-session","rank_task_id":rank,"control_index":3});
+        let mut wrong_rank = exact.clone();
+        wrong_rank["rank_task_id"] = json!("another-ranking");
+        let mut wrong_index = exact.clone();
+        wrong_index["control_index"] = json!(4);
+        let mut wrong_session = exact.clone();
+        wrong_session["session_id"] = json!("another-review");
+        for mismatched in [&wrong_rank, &wrong_index, &wrong_session] {
+            assert!(status(&mut ws, &mut session, mismatched.clone())
+                .unwrap_err()
+                .contains("belongs to a different control or review"));
+        }
+        assert_eq!(crate::control_vision::pending().unwrap()["active"], true);
+        let focus = status(&mut ws, &mut session, exact.clone()).unwrap();
+        assert_eq!(focus["status"], "complete");
+        assert_eq!(focus["rank_task_id"], rank);
+        assert_eq!(focus["control_index"], 3);
+        assert_eq!(focus["choice"], false);
+        assert_eq!(focus["pending_finished"], true);
+        assert_eq!(crate::control_vision::pending().unwrap()["active"], false);
+        for mismatched in [wrong_rank, wrong_index, wrong_session] {
+            assert!(status(&mut ws, &mut session, mismatched)
+                .unwrap_err()
+                .contains("belongs to a different control or review"));
+        }
+        assert_eq!(status(&mut ws, &mut session, exact).unwrap(), focus);
+        assert_eq!(
+            status(&mut ws, &mut session, json!({"task_id":focus_id})).unwrap(),
+            focus
+        );
         assert!(session
             .as_ref()
             .unwrap()
