@@ -6209,3 +6209,59 @@ PDFs and nine verified packet files. Coverage passed 1,725 tests with
 | Native form fixtures | `c067a9ebf388c66e9c2937180c71afa1d97ed601c399ead648d61555dbe015bc` |
 | Linux workspace suite | `0ed6344b1818f4c423ec65ba2835f7afeacd3cfc927bf08294c7a02e5db8e272` |
 | Layout and zoom | `af55c82259d10bfa3038b271c8c6fdf13d9ba8106cc3f64bd434ce4e6ab1b27a` |
+
+## Preallocating focused and choice visual reviews
+
+5 December 2026 · R04 · [Source](https://github.com/strmt7/smart-job-seeker/commit/416e27e557541ab90480f33e80233309c9c1ffe5)
+
+Focused ranked controls, custom choice fields, rendered options,
+selected values, radio groups and radio options reserve the receipt
+before admission. The server binds the optional request nonce to
+the route and actual request scope. An exact active or retained
+admission replay returns the original screenshot and capture-save
+result without taking a second screenshot or starting another worker.
+The latest completed task retains its original image for these
+stable admissions (bounded at 4 MiB); the status route requires
+the original scope and continues to recheck the live crop hash and
+snapshot. An exact admission receipt is not proof of current evidence.
+
+Seventeen direct HTTP cases passed on each executable. Thirty-six
+paired browser trials exercised the six paths at 1,280 and 412 pixels
+with lost, empty and unrelated start acknowledgements. The earlier
+build made 24 post-start pending lookups and collected 24 results;
+the updated build made none and collected all 36 by their preallocated
+IDs. Each trial started exactly once, collected exactly once, and
+made no model calls or field interactions. Forty-four choice advice
+recovery regression trials also passed.
+
+Six native browser fixtures passed. The Linux radio fixture used two
+real admission endpoints with a disk-backed record; both active and
+retained identical start replays returned the original capture, kept
+one capture event, did not change the pending revision, and rejected
+a different request or unscoped status. The fixture collected a
+non-model failure and verified that replay did not recreate pending
+work. The other native fixtures use prepared observations to verify
+live scope and unchanged evidence. All 326 JavaScript tests, 65 CRLF
+checks, 358 compiled layout cases and 1,600 Rust workspace tests passed
+(332 ignored). No native inference or external application interaction
+was performed.
+
+The earlier board discovery checkpoint's Windows coverage run passed
+1,726 tests (468 ignored), including the exact active, retained and
+interrupted board checkpoint fixture.
+[Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47500367362)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized executable | `b0e2908ff72fa7850c4744cb154624d7b7df95b68faf82e20beeceea4cf5d7e8` |
+| Earlier HTTP contract | `7c8e3546bce2e5915b599a9b13750e1aa0f7bde5af6531185ac2adc0c8145cb6` |
+| Exact visual admission HTTP contract | `4c2e1cc58fd439eeb1a36d39e129c423f45dcf5b64eb39e257c63b491d6f5f0e` |
+| Earlier visual admission browser trials | `cc1134e7c8fe8a9d143f42b24d719dc297fbebebd6b304f8836536fc3e954725` |
+| Exact visual admission browser trials | `5855c05c07c15f64a1b8b3d380a5fed6ecd8ac92a64d0e48af89bba558674593` |
+| Choice advice admission regression | `b2300a1f9455f32a8e658eb3a646b646ad7a7a9601bf48c35ba98d86a1ff040d` |
+| JavaScript suite | `dbf3ce7d93376febc7060de49fd24b88142454dc14c98ebe3cf66cce4a6d77f6` |
+| CRLF source checks | `64166dd1a63c8133c90cd8a18d100337d557cb5f21eb152650eb5898bca53da9` |
+| Native choice action fixtures | `db78f30ec1551993b7120f7cb57388cd0a99be95a4635f1264c0851b35bf5c5b` |
+| Native form fixtures | `85acee5f687ea44c1203bb6d93820c6ef8434799b8de4c0865c7db6308fbc643` |
+| Linux workspace suite | `14d552db85ab8495eac79e5973a4aece755cf90084a9cf3cba880cd416875b0f` |
+| Layout and zoom | `6ee283f3e064ff41e10d3978952b0822c5df707383c0278ebbb617041555531d` |

@@ -136,7 +136,8 @@ Review and change radio selections in the visible browser.
 
 If a visual check, suggestion or reviewed choice action is still running
 when the panel returns control, use its retry button to retrieve the
-original result.
+original result. Focused and choice visual checks recover the original
+capture rather than taking another screenshot after a lost start reply.
 [Long-running visual recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#returning-control-during-a-long-visual-review)
 
 If option advice is interrupted, use **Suggest a visible option** for a

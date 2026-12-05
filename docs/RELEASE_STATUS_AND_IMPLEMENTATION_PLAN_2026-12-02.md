@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `a98c74fd` covers 297,105 physical lines across
-943 first-party source, test and configuration files. It maps 13,915
+The December source map for `416e27e5` covers 297,433 physical lines across
+944 first-party source, test and configuration files. It maps 13,935
 function and callback spans. The route inventory includes 245 server
 addresses and 265 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -59,6 +59,13 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `416e27e5`, six visual review starts save their receipt before
+admission. Thirty-six paired compiled browser trials replaced 24
+post-start pending lookups with exact status and recovered all 12
+unrelated acknowledgements. Native fixtures passed exact capture
+replay, unchanged pending revision and mismatched request checks.
+[Visual admission qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-focused-and-choice-visual-reviews)
 
 At `a98c74fd`, dropdown and radio advice preallocate their exact
 admission, including direct exact responses that require no model.
@@ -2175,15 +2182,22 @@ child's exit before completing shutdown.
    on the installed Windows app.
    [Choice admission qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-choice-advice-including-exact-answers)
 
-   Next, preallocate the six focused and choice visual admission IDs.
-   Bind the exact original review, ranked control or field and snapshot
-   request to its receipt. An identical admission replay must return
-   the original capture without taking or recording another image,
-   reserving another pending review or configuring another model.
-   Status retains the original image hash and rechecks the live crop;
-   changed requests cannot reuse the ID. Preserve scoped and legacy
-   status, and qualify stale or altered crops before changing reviewed
-   action admission.
+   Six focused and choice visual admission IDs are now preallocated.
+   Exact admission replay returns the original crop and capture-save
+   result, not a new screenshot or new pending work. Scoped status
+   still verifies the current crop and snapshot. Repeat on the final
+   installed Windows app, including successful native visual inference
+   only when qualified hardware is available.
+   [Visual admission qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-focused-and-choice-visual-reviews)
+
+   Next, preallocate the reviewed open, select and scroll action
+   receipts. Bind the review, field, direction or exact option and
+   one-use visual task to the request. Replay the original active or
+   last completed admission before consuming visual evidence or
+   granting another action. Recover uncertain acknowledgements by
+   polling the exact ID only; never repeat the interaction. Test
+   actual local browser clicks, one-use evidence, retained results,
+   pending revisions, changed scopes and lost or unrelated responses.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

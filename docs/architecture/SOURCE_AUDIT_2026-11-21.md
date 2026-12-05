@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `a98c74fd` covers 943 first-party files, 297,105
-physical lines and 13,915 function and callback ranges. The parser
+The structural map at `416e27e5` covers 944 first-party files, 297,433
+physical lines and 13,935 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 265 explicit calls. Two radio starts now use the existing visual review
@@ -200,9 +200,9 @@ traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `3ec5ac9103c729a01f3d9f2214a40082adccf79b6025604649ab4f4951d2ecb0` |
-| HTTP method ledger | `3699b2762a1792d70f58b125132a78190b6127f96e9d96089fbb5961b6abc2f7` |
-| Contextual request trace | `1ecba041c14e9cfc93791f8557478eca87d77d5fcb2e0e3dd467be5d8a4b4f2c` |
+| Structural map | `e0b7ef7fef8fcf47396de21ebaabc8b7b5548a3dd6ff4e2daa5855ee00ea0200` |
+| HTTP method ledger | `df50d03e0090ec9ae5ab7f53e9026a770b10051dce258f1cec23a3fcd0ba32a9` |
+| Contextual request trace | `d253fcf139596f9ed3960feabfda59cb0d2f9f6158e2a5f9c42c1ed3a3b83499` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -291,6 +291,13 @@ snapshot binding under one state lock. Direct exact results have a
 separate retained slot from model-backed results. Both use the
 preallocated request ID for uncertain admission and live qualification.
 [Choice admission qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-choice-advice-including-exact-answers)
+
+Focused and choice visual admissions bind one request to an immutable
+capture receipt. The active or latest retained admission returns its
+original crop instead of acquiring new evidence. Scoped status still
+requires live requalification against the capture hash and snapshot.
+The receipt does not authorize a subsequent interaction.
+[Visual admission qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-focused-and-choice-visual-reviews)
 
 ### Native form geometry, readback and frame contracts
 
