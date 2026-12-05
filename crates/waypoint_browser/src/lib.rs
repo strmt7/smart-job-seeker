@@ -25,6 +25,7 @@ mod document_field;
 mod file_readback;
 mod form_field_context;
 mod form_label_context;
+mod form_radio_projection;
 mod form_section_context;
 mod form_tree_scan;
 mod form_validation_context;
@@ -80,7 +81,7 @@ use serde_json::{json, Value};
 use waypoint_applications::driver::{
     extract_application_ref, is_sensitive_label, BrowserDriver, DriverError, LiveForm, SiteAck,
 };
-use waypoint_applications::form_mapping::{BrowserCommand, FormField, FormFieldType, PacketValue};
+use waypoint_applications::form_mapping::{BrowserCommand, FormField, PacketValue};
 use waypoint_applications::receipt::ReceiptKind;
 
 use cdp::{BrowserProcess, Cdp, CdpError};
@@ -4398,7 +4399,6 @@ impl CdpDriver {
             walls.push("captcha present".to_string());
         }
 
-        let mut radio_groups: HashMap<RadioGroup, usize> = HashMap::new();
         let mut section_context = form_section_context::SectionContextResolver::new(
             &field_containers,
             &referenced,
@@ -4440,6 +4440,14 @@ impl CdpDriver {
             &radio_containers,
             &radio_group,
         );
+        let mut radio_projection = form_radio_projection::RadioProjection {
+            radio_containers: &radio_containers,
+            native_radio_containers: &native_radio_containers,
+            radio_container_names: &radio_container_names,
+            referenced: &referenced,
+            radio_group: &radio_group,
+            radio_groups: HashMap::new(),
+        };
         for control in controls {
             let selector = selector_for(&control);
             let shared_radio_selector = radio_selector_scopes
@@ -4628,166 +4636,34 @@ impl CdpDriver {
                 || checkbox_context_limit_hit
                 || is_sensitive_label(&label)
                 || input_type == "password";
-            if input_type == "radio" {
-                let name = control.attrs.get("name").filter(|name| !name.is_empty());
-                let container = radio_containers.get(&control.node_id);
-                let key = name.map(|name| radio_group(&control, name));
-                // A form-owned radio group can span different fieldsets or
-                // include an option outside the visual container.
-                let crosses_containers = key
-                    .as_ref()
-                    .and_then(|key| native_radio_containers.get(key))
-                    .is_some_and(|containers| containers.len() > 1);
-                if let (Some((fieldset_id, legend, group_ref)), Some(key), false) =
-                    (container, key.as_ref(), crosses_containers)
-                {
-                    let mut group_label = if let Some(ids) = group_ref {
-                        let ids: Vec<_> = ids.split_whitespace().collect();
-                        let resolved: Option<Vec<_>> = if ids.is_empty()
-                            || ids.len() > 16
-                            || group_ref.as_ref().is_some_and(|s| s.len() > 512)
-                        {
-                            None
-                        } else {
-                            ids.iter()
-                                .map(|id| referenced.get(*id).and_then(Option::as_ref))
-                                .collect()
-                        };
-                        match resolved {
-                            Some(parts) => parts
-                                .into_iter()
-                                .map(String::as_str)
-                                .collect::<Vec<_>>()
-                                .join(" "),
-                            None => {
-                                walls.push(
-                                    "a radio group has an unresolved or ambiguous accessible label"
-                                        .into(),
-                                );
-                                legend.clone()
-                            }
-                        }
-                    } else {
-                        legend.clone()
-                    };
-                    let shared_container = radio_container_names
-                        .get(fieldset_id)
-                        .is_some_and(|names| names.len() > 1);
-                    if let Some(index) = radio_groups.get(key).copied() {
-                        let field: &mut waypoint_applications::form_mapping::FormField =
-                            &mut fields[index];
-                        if let FormFieldType::Radio { options } = &mut field.field_type {
-                            options.push(label.clone());
-                        }
-                        if field.context.sections != section_path {
-                            field.context.sections.clear();
-                            field.sensitive = true;
-                            walls.push("a radio group spans multiple section identities; review it manually".into());
-                        }
-                        field.sensitive |= sensitive || shared_container;
-                        field.required |= required;
-                    } else {
-                        if shared_container {
-                            let context = if unassociated_question_count < 16 {
-                                unassociated_question_count += 1;
-                                self.with_review_timeout(|driver| {
-                                    driver.rendered_unassociated_choice_question(
-                                        control.node_id,
-                                        "radio",
-                                    )
-                                })
-                                .ok()
-                                .flatten()
-                                .filter(|text| !text.is_empty())
-                            } else {
-                                None
-                            };
-                            group_label = match context {
-                                Some(text) => {
-                                    format!("{group_label} — Possible question (review): {text}")
-                                }
-                                None => {
-                                    format!("{group_label} — Question context unavailable (review)")
-                                }
-                            };
-                        }
-                        let index = fields.len();
-                        radio_groups.insert(key.clone(), index);
-                        fields.push(FormField {
-                            context: waypoint_applications::form_mapping::FormFieldContext {
-                                sections: section_path,
-                                select_prompt: None,
-                            },
-                            selector: selector.clone(),
-                            label: group_label.clone(),
-                            field_type: FormFieldType::Radio {
-                                options: vec![label],
-                            },
-                            required,
-                            sensitive: sensitive
-                                || shared_container
-                                || is_sensitive_label(&group_label),
-                            editing_mode: None,
-                            max_length_utf16: None,
-                            min_length_utf16: None,
-                            pattern: None,
-                            autocomplete: None,
-                        });
-                    }
-                    continue;
-                }
-                if let (Some(key), Some(name)) = (
-                    key.filter(|key| key.scope.is_some()),
-                    name.filter(|name| crosses_containers || name.len() <= 512),
+            let identity = FieldIdentity {
+                selector,
+                label,
+                required,
+                sensitive,
+                sections: section_path,
+            };
+            let identity = if input_type == "radio" {
+                match radio_projection.project(
+                    &control,
+                    identity,
+                    &mut fields,
+                    &mut walls,
+                    &mut unassociated_question_count,
+                    |node| {
+                        self.with_review_timeout(|driver| {
+                            driver.rendered_unassociated_choice_question(node, "radio")
+                        })
+                        .ok()
+                        .flatten()
+                    },
                 ) {
-                    if let Some(index) = radio_groups.get(&key).copied() {
-                        let field: &mut waypoint_applications::form_mapping::FormField =
-                            &mut fields[index];
-                        if let FormFieldType::Radio { options } = &mut field.field_type {
-                            options.push(label);
-                        }
-                        field.required |= required;
-                    } else {
-                        radio_groups.insert(key, fields.len());
-                        let context = if !crosses_containers && unassociated_question_count < 16 {
-                            unassociated_question_count += 1;
-                            self.with_review_timeout(|driver| {
-                                driver
-                                    .rendered_unassociated_choice_question(control.node_id, "radio")
-                            })
-                            .ok()
-                            .flatten()
-                        } else {
-                            None
-                        };
-                        let question = if crosses_containers {
-                            walls.push("a radio question spans multiple visible groups; review it manually".into());
-                            "Radio question spans multiple visible groups".into()
-                        } else {
-                            context.filter(|text| !text.is_empty()).map_or_else(
-                                || format!("Unlabelled radio group: {name}"),
-                                |text| format!("Possible question (review): {text}"),
-                            )
-                        };
-                        fields.push(FormField {
-                            context: Default::default(),
-                            selector,
-                            label: question,
-                            field_type: FormFieldType::Radio {
-                                options: vec![label],
-                            },
-                            required,
-                            sensitive: true,
-                            editing_mode: None,
-                            max_length_utf16: None,
-                            min_length_utf16: None,
-                            pattern: None,
-                            autocomplete: None,
-                        });
-                    }
-                    continue;
+                    Some(identity) => identity,
+                    None => continue,
                 }
-            }
+            } else {
+                identity
+            };
             let native_datalist = control.tag == "input"
                 && native_datalist_options(&control.attrs, &datalists).is_some();
             if native_datalist && !walls.iter().any(|wall| wall == NATIVE_DATALIST_REVIEW) {
@@ -4806,13 +4682,7 @@ impl CdpDriver {
                 control,
                 &input_type,
                 choice_source,
-                FieldIdentity {
-                    selector,
-                    label,
-                    required,
-                    sensitive,
-                    sections: section_path,
-                },
+                identity,
                 &mut walls,
             ));
         }
