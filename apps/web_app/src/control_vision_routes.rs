@@ -1,16 +1,17 @@
-//! HTTP status collection for a control visual review.
+//! HTTP admission and status collection for a control visual review.
 
 use crate::{
     choice_field_scope, choice_option_scope, control_rank, control_vision, custom_choice_action,
-    custom_choice_snapshot, custom_radio_snapshot, form_preview, json_reply, now,
-    request_error::RequestError, verify_selected_choices_except, ReviewSession,
+    custom_choice_snapshot, custom_radio_snapshot, form_preview, json_reply, model_preferences,
+    now, random_id, request_error::RequestError, scroll_closed_choice_for_visual,
+    verify_selected_choices_except, ReviewSession,
 };
 use serde_json::{json, Value};
 use std::{io::Write, time::Instant};
 use waypoint_domain::JobIdentityId;
 use waypoint_workspace::Workspace;
 
-/// Routes a visual status POST by `path` and writes its result for the live `session`.
+/// Routes a visual admission or status POST by `path` and writes its result for the live `session`.
 /// Returns `None` for unrelated paths. Review completion can update evidence in `ws`.
 ///
 /// # Errors
@@ -23,6 +24,12 @@ pub(crate) fn reply(
     body: &Value,
 ) -> Option<Result<(), RequestError>> {
     let result = match path {
+        "/api/form/custom-radio-option-vision-start"
+        | "/api/form/custom-radio-group-vision-start" => start_radio(ws, session, path, body),
+        "/api/form/custom-choice-vision-start"
+        | "/api/form/custom-choice-option-vision-start"
+        | "/api/form/custom-choice-selected-vision-start" => start_choice(ws, session, path, body),
+        "/api/form/control-vision-start" => start_control(ws, session, body),
         "/api/form/control-vision-pending" => control_vision::pending().map_err(RequestError::from),
         "/api/form/control-vision-status" => status(ws, session, body),
         _ => return None,
@@ -291,4 +298,451 @@ fn poll(id: &str, body: &Value) -> Result<Value, String> {
         (None, None, false, false) => control_vision::poll(id),
         _ => Err("Choose a single visual check scope".into()),
     }
+}
+
+/// Captures the requested radio question or option after checking the exact group and inventory.
+/// Uses the live `session` to read and capture the field specified in `body`.
+/// Saves the capture and pending review in `ws`, then returns the task receipt.
+///
+/// # Errors
+/// Rejects incomplete or stale evidence and reports capture or admission failures.
+fn start_radio(
+    ws: &Workspace,
+    session: &mut Option<ReviewSession>,
+    path: &str,
+    body: &Value,
+) -> Result<Value, RequestError> {
+    let option_review = path == "/api/form/custom-radio-option-vision-start";
+    let id = body["session_id"].as_str().ok_or("missing session")?;
+    let selector = body["selector"]
+        .as_str()
+        .filter(|s| !s.is_empty() && s.len() <= 4096)
+        .ok_or("Invalid radio selector")?;
+    let option = if option_review {
+        Some(
+            body["option"]
+                .as_str()
+                .filter(|s| !s.is_empty() && s.len() <= 200 && *s == s.trim())
+                .ok_or("Invalid radio option")?,
+        )
+    } else {
+        None
+    };
+    let expected = body["snapshot_digest"]
+        .as_str()
+        .filter(|s| s.len() == 64)
+        .ok_or("Missing radio snapshot")?;
+    let current = session
+        .as_mut()
+        .filter(|s| s.id == id && s.created.elapsed() <= s.ttl)
+        .ok_or("Form session expired")?;
+    let (inventory, digest) = custom_radio_snapshot(&mut current.driver)?;
+    if digest != expected {
+        return Err("The page changed; inspect radio groups again".into());
+    }
+    let groups: Vec<_> = inventory
+        .groups
+        .iter()
+        .filter(|group| group.selector == selector)
+        .collect();
+    if inventory.incomplete || groups.len() != 1 || groups[0].incomplete {
+        return Err("Radio group is unavailable or incomplete".into());
+    }
+    let label = if let Some(option) = option {
+        if groups[0]
+            .options
+            .iter()
+            .any(|item| item.checked != Some(false))
+            || groups[0]
+                .options
+                .iter()
+                .filter(|item| item.label == option && !item.disabled)
+                .count()
+                != 1
+        {
+            return Err("Radio option is unavailable, ambiguous, or already selected".into());
+        }
+        option.to_owned()
+    } else {
+        let label = &groups[0].label;
+        if label == "Unlabelled radio group"
+            || inventory
+                .groups
+                .iter()
+                .filter(|group| {
+                    control_vision::normalize_choice_label(&group.label)
+                        == control_vision::normalize_choice_label(label)
+                })
+                .count()
+                != 1
+        {
+            return Err("Radio question is unlabelled or ambiguous".into());
+        }
+        label.clone()
+    };
+    let image = current
+        .driver
+        .with_review_timeout(|driver| {
+            if option_review {
+                driver.screenshot_custom_radio_option(selector, &label)
+            } else {
+                driver.screenshot_custom_radio_question(selector)
+            }
+        })
+        .map_err(|error| format!("Could not capture the radio control: {error}"))?;
+    if custom_radio_snapshot(&mut current.driver)?.1 != digest {
+        return Err("The page changed during capture; inspect radio groups again".into());
+    }
+    admit_capture(
+        ws,
+        current,
+        CapturedReview {
+            rank_task: if option_review {
+                "custom-radio-option"
+            } else {
+                "custom-radio-group"
+            }
+            .into(),
+            control_index: 0,
+            selector: selector.into(),
+            digest,
+            image,
+            label,
+            ambiguous: false,
+            kind: CaptureKind::Radio,
+        },
+    )
+}
+
+/// Captures the reviewed field, displayed option or selected value after checking the current inventory.
+/// Uses the live `session` to read and capture the field specified in `body`.
+/// Saves the capture and pending review in `ws`, then returns the task receipt.
+///
+/// # Errors
+/// Rejects incomplete or stale evidence and reports capture or admission failures.
+fn start_choice(
+    ws: &Workspace,
+    session: &mut Option<ReviewSession>,
+    path: &str,
+    body: &Value,
+) -> Result<Value, RequestError> {
+    let option_review = path == "/api/form/custom-choice-option-vision-start";
+    let selected_review = path == "/api/form/custom-choice-selected-vision-start";
+    let id = body["session_id"].as_str().ok_or("missing session")?;
+    let selector = body["selector"]
+        .as_str()
+        .filter(|value| !value.is_empty() && value.len() <= 4096)
+        .ok_or("Invalid choice selector")?;
+    let expected = body["snapshot_digest"]
+        .as_str()
+        .filter(|value| value.len() == 64)
+        .ok_or("Missing choice snapshot")?;
+    let current = session
+        .as_mut()
+        .filter(|s| s.id == id && s.created.elapsed() <= s.ttl)
+        .ok_or("Form session expired")?;
+    let (inventory, digest) = custom_choice_snapshot(&mut current.driver)?;
+    if digest != expected {
+        return Err("The page changed; inspect choices again".into());
+    }
+    let matches: Vec<_> = inventory
+        .choices
+        .iter()
+        .filter(|choice| choice.selector == selector)
+        .collect();
+    if matches.len() != 1 {
+        return Err("The choice is unavailable or ambiguous".into());
+    }
+    let label = if selected_review {
+        current
+            .pending_choice_visual
+            .as_ref()
+            .filter(|pending| pending.0 == selector)
+            .and_then(|pending| pending.3.clone())
+            .ok_or("No selected value is awaiting visual review")?
+    } else if option_review {
+        let option = body["option"]
+            .as_str()
+            .filter(|value| !value.is_empty() && value.len() <= 200 && *value == value.trim())
+            .ok_or("Invalid choice option")?;
+        if !matches[0].expanded
+            || matches[0]
+                .options
+                .iter()
+                .filter(|value| value.as_str() == option)
+                .count()
+                != 1
+        {
+            return Err("Choice option is unavailable or ambiguous; inspect again".into());
+        }
+        option.to_owned()
+    } else {
+        matches[0].label.clone()
+    };
+    // A closed choice can be offscreen even though it appears in the
+    // inventory. Locate it for the visual check, then reject any page
+    // or inventory change caused by scroll handlers. Never scroll an
+    // open list here: that can close it or change the reviewed option.
+    if !selected_review && !option_review && !matches[0].expanded {
+        scroll_closed_choice_for_visual(current, selector, &digest)?;
+    }
+    let normalized = |value: &str| {
+        value
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let ambiguous = if selected_review {
+        false
+    } else if option_review {
+        matches[0]
+            .options
+            .iter()
+            .filter(|option| normalized(option) == normalized(&label))
+            .count()
+            != 1
+    } else {
+        label == "Unlabelled choice"
+            || inventory
+                .choices
+                .iter()
+                .filter(|choice| {
+                    control_vision::normalize_choice_label(&choice.label)
+                        == control_vision::normalize_choice_label(&label)
+                })
+                .count()
+                != 1
+    };
+    let image = current
+        .driver
+        .with_review_timeout(|driver| {
+            if selected_review {
+                driver.screenshot_control(selector)
+            } else if option_review {
+                driver.screenshot_custom_choice_option(selector, &label)
+            } else {
+                driver.screenshot_field_context(selector)
+            }
+        })
+        .map_err(|error| format!("Could not capture the choice: {error}"))?;
+    if custom_choice_snapshot(&mut current.driver)?.1 != digest {
+        return Err("The page changed during capture; inspect choices again".into());
+    }
+    admit_capture(
+        ws,
+        current,
+        CapturedReview {
+            rank_task: if selected_review {
+                "custom-choice-selected"
+            } else if option_review {
+                "custom-choice-option"
+            } else {
+                "custom-choice"
+            }
+            .into(),
+            control_index: 0,
+            selector: selector.into(),
+            digest,
+            image,
+            label,
+            ambiguous,
+            kind: CaptureKind::Choice,
+        },
+    )
+}
+
+/// Captures the control identified by the completed ranked advice and current snapshot.
+/// Uses the live `session` to read and capture the field specified in `body`.
+/// Saves the capture and pending review in `ws`, then returns the task receipt.
+///
+/// # Errors
+/// Rejects incomplete or stale evidence and reports capture or admission failures.
+fn start_control(
+    ws: &Workspace,
+    session: &mut Option<ReviewSession>,
+    body: &Value,
+) -> Result<Value, RequestError> {
+    let source = body["task_id"].as_str().ok_or("missing advice task")?;
+    let index = body["index"]
+        .as_u64()
+        .and_then(|value| usize::try_from(value).ok())
+        .filter(|value| *value < 30)
+        .ok_or("Invalid control index")?;
+    let advice = control_rank::poll(source)?;
+    if advice["status"] != "complete" {
+        return Err("Control advice is unavailable; inspect again".into());
+    }
+    let current = session
+        .as_mut()
+        .filter(|s| {
+            Some(s.id.as_str()) == advice["session_id"].as_str() && s.created.elapsed() <= s.ttl
+        })
+        .ok_or("Form session expired")?;
+    let controls = advice["controls"]["controls"]
+        .as_array()
+        .ok_or("Control inventory unavailable")?;
+    let control = controls.get(index).ok_or("Control is unavailable")?;
+    let label = control["label"]
+        .as_str()
+        .filter(|label| !label.is_empty())
+        .ok_or("Control label unavailable")?
+        .to_owned();
+    let selector = control["selector"]
+        .as_str()
+        .filter(|selector| !selector.is_empty() && selector.len() <= 4096)
+        .ok_or("Control selector unavailable")?
+        .to_owned();
+    let digest = advice["snapshot_digest"]
+        .as_str()
+        .ok_or("Control snapshot unavailable")?
+        .to_owned();
+    let normalized = |value: &str| {
+        value
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let ambiguous = label == "Unlabelled control"
+        || controls
+            .iter()
+            .filter(|item| {
+                item["label"]
+                    .as_str()
+                    .is_some_and(|value| normalized(value) == normalized(&label))
+            })
+            .count()
+            != 1;
+    if control_rank::snapshot(&mut current.driver)
+        .ok()
+        .map(|(_, value)| value)
+        .as_deref()
+        != Some(digest.as_str())
+    {
+        return Err("The page changed; inspect it again".into());
+    }
+    let image = current
+        .driver
+        .with_review_timeout(|driver| driver.screenshot_control(&selector))
+        .map_err(|e| format!("Could not capture the control: {e}"))?;
+    if control_rank::snapshot(&mut current.driver)
+        .ok()
+        .map(|(_, value)| value)
+        .as_deref()
+        != Some(digest.as_str())
+    {
+        return Err("The page changed during capture; inspect it again".into());
+    }
+    admit_capture(
+        ws,
+        current,
+        CapturedReview {
+            rank_task: source.to_owned(),
+            control_index: index,
+            selector,
+            digest,
+            image,
+            label,
+            ambiguous,
+            kind: CaptureKind::Control,
+        },
+    )
+}
+
+/// Identifies the capture event and whether it is advisory choice evidence.
+enum CaptureKind {
+    Radio,
+    Choice,
+    Control,
+}
+
+/// The captured image and identity established by the admission eligibility checks.
+struct CapturedReview {
+    rank_task: String,
+    control_index: usize,
+    selector: String,
+    digest: String,
+    image: String,
+    label: String,
+    ambiguous: bool,
+    kind: CaptureKind,
+}
+
+/// Saves `capture` for `current` in `ws`, admits its visual worker and
+/// returns the task ID, screenshot and capture recording status.
+///
+/// # Errors
+/// Reports unavailable model settings or failed admission. If worker startup
+/// fails after creating the pending review, clears that pending reason.
+fn admit_capture(
+    ws: &Workspace,
+    current: &mut ReviewSession,
+    capture: CapturedReview,
+) -> Result<Value, RequestError> {
+    let CapturedReview {
+        rank_task,
+        control_index,
+        selector,
+        digest,
+        image,
+        label,
+        ambiguous,
+        kind,
+    } = capture;
+    let (event_type, note, choice) = match kind {
+        CaptureKind::Radio => (
+            "custom_radio_visual_capture",
+            "Advisory radio option crop; no control was clicked.",
+            true,
+        ),
+        CaptureKind::Choice => (
+            "custom_choice_visual_capture",
+            "Advisory choice crop; no control was clicked.",
+            true,
+        ),
+        CaptureKind::Control => (
+            "control_visual_capture",
+            "Advisory crop; no control was clicked.",
+            false,
+        ),
+    };
+    let model = model_preferences::for_native(ws)?;
+    let task_id = random_id()?;
+    let capture_saved = current.record.as_mut().is_some_and(|record| {
+        record
+            .screenshot_with_name(&image)
+            .and_then(|name| {
+                record.event(json!({
+                    "type": event_type,
+                    "time": now(),
+                    "task_id": task_id,
+                    "screenshot": format!("screenshots/{name}"),
+                    "note": note
+                }))
+            })
+            .is_ok()
+    });
+    let pending_revision = control_vision::begin_pending(ws, &current.job_id, &task_id, now())?;
+    if let Err(error) = control_vision::start(control_vision::Request {
+        id: task_id.clone(),
+        session: current.id.clone(),
+        rank_task,
+        control_index,
+        job_id: current.job_id.as_str().to_owned(),
+        pending_revision,
+        model,
+        selector,
+        digest,
+        image: image.clone(),
+        label,
+        ambiguous,
+        capture_saved,
+        choice,
+    }) {
+        control_vision::finish_pending(ws, &current.job_id, &task_id, pending_revision)?;
+        return Err(error.into());
+    }
+    current.created = Instant::now();
+    Ok(json!({"task_id":task_id,"screenshot":image,"capture_saved":capture_saved}))
 }

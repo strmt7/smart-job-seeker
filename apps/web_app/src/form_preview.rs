@@ -3933,13 +3933,14 @@ origin: "https://example.invalid".into(),
             .selector;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let status = |ws: &mut Workspace,
-                      session: &mut Option<crate::ReviewSession>,
-                      body: Value|
+        let request = |ws: &mut Workspace,
+                       session: &mut Option<crate::ReviewSession>,
+                       path: &str,
+                       body: Value|
          -> Result<Value, String> {
             let body = body.to_string();
             let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
-            write!(client,"POST /api/form/control-vision-status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+            write!(client,"POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
             let (mut server, _) = listener.accept().unwrap();
             let served = crate::serve(&mut server, ws, session, "fixture-token", port);
             drop(server);
@@ -3949,6 +3950,61 @@ origin: "https://example.invalid".into(),
             serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1)
                 .map_err(|error| error.to_string())
         };
+        let status =
+            |ws: &mut Workspace, session: &mut Option<crate::ReviewSession>, body: Value| {
+                request(ws, session, "/api/form/control-vision-status", body)
+            };
+        #[cfg(not(windows))]
+        {
+            let job_id = session.as_ref().unwrap().job_id.clone();
+            for (route, option) in [
+                ("/api/form/custom-radio-group-vision-start", None),
+                ("/api/form/custom-radio-option-vision-start", Some("Remote")),
+            ] {
+                let mut body = json!({"session_id":"fixture-session","selector":selector,"snapshot_digest":digest});
+                if let Some(option) = option {
+                    body["option"] = json!(option);
+                }
+                let started = request(&mut ws, &mut session, route, body).unwrap();
+                let task = started["task_id"].as_str().unwrap();
+                assert!(started["screenshot"]
+                    .as_str()
+                    .is_some_and(|image| !image.is_empty()));
+                assert_eq!(started["capture_saved"], false);
+                let pending_reason = format!("Control visual review pending: {task}");
+                assert!(ws
+                    .manual_review_reasons(&job_id)
+                    .unwrap()
+                    .iter()
+                    .any(|reason| reason.reason == pending_reason));
+                let mut scope = json!({"task_id":task,"session_id":"fixture-session","radio_selector":selector});
+                if let Some(option) = option {
+                    scope["radio_option"] = json!(option);
+                }
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+                let collected = loop {
+                    let result = status(&mut ws, &mut session, scope.clone()).unwrap();
+                    if result["status"] != "running" {
+                        break result;
+                    }
+                    assert!(std::time::Instant::now() < deadline);
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                };
+                assert_eq!(collected["status"], "failed");
+                assert_eq!(
+                    collected["error"],
+                    "Native control vision is available on Windows"
+                );
+                assert_eq!(collected["pending_finished"], true);
+                assert_eq!(collected["failure_recorded"], true);
+                assert!(!ws
+                    .manual_review_reasons(&job_id)
+                    .unwrap()
+                    .iter()
+                    .any(|reason| reason.reason == pending_reason));
+                assert_eq!(status(&mut ws, &mut session, scope).unwrap(), collected);
+            }
+        }
         let image = session
             .as_mut()
             .unwrap()
