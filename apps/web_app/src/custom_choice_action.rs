@@ -5,6 +5,8 @@ use std::sync::{mpsc, Mutex};
 use waypoint_domain::JobIdentityId;
 use waypoint_workspace::Workspace;
 
+pub(crate) const ADMISSION_PREFIX: &str = "form-choice-action-";
+
 pub(crate) struct Scope<'a> {
     pub(crate) session: &'a str,
     pub(crate) selector: &'a str,
@@ -17,6 +19,7 @@ pub(crate) struct Binding {
     selector: String,
     option: Option<String>,
     scroll: Option<bool>,
+    admission_digest: Option<String>,
 }
 
 impl Binding {
@@ -46,11 +49,49 @@ struct Task {
     revision: i64,
     rx: mpsc::Receiver<(ReviewSession, Value)>,
 }
-static TASK: Mutex<Option<Task>> = Mutex::new(None);
-static COMPLETED: Mutex<Option<(String, Binding, Value)>> = Mutex::new(None);
+#[derive(Default)]
+struct ActionState {
+    active: Option<Task>,
+    completed: Option<(String, Binding, Value)>,
+}
+static STATE: Mutex<ActionState> = Mutex::new(ActionState {
+    active: None,
+    completed: None,
+});
+
+/// Returns the original admission for an identical active or last completed action.
+/// A conflicting ID or occupied slot fails before any new interaction.
+pub(crate) fn replay_admission(id: &str, digest: &str) -> Result<Option<Value>, String> {
+    let state = STATE.lock().map_err(|_| "Choice action unavailable")?;
+    let binding = state
+        .active
+        .as_ref()
+        .filter(|task| task.id == id)
+        .map(|task| &task.binding)
+        .or_else(|| {
+            state
+                .completed
+                .as_ref()
+                .filter(|(key, _, _)| key == id)
+                .map(|(_, binding, _)| binding)
+        });
+    if let Some(binding) = binding {
+        if binding.admission_digest.as_deref() != Some(digest) {
+            return Err("Choice action request ID belongs to a different approval".into());
+        }
+        return Ok(Some(json!({"task_id":id})));
+    }
+    if state.active.is_some() {
+        return Err("A choice action is already running".into());
+    }
+    Ok(None)
+}
 
 pub fn busy() -> bool {
-    TASK.lock().map(|task| task.is_some()).unwrap_or(true)
+    STATE
+        .lock()
+        .map(|state| state.active.is_some())
+        .unwrap_or(true)
 }
 
 fn reason(id: &str) -> String {
@@ -81,8 +122,9 @@ pub fn finish_pending(
 }
 
 pub fn protected_reasons(job: &JobIdentityId) -> Result<Vec<String>, String> {
-    let task = TASK.lock().map_err(|_| "Choice action unavailable")?;
-    Ok(task
+    let state = STATE.lock().map_err(|_| "Choice action unavailable")?;
+    Ok(state
+        .active
         .as_ref()
         .filter(|task| &task.job_id == job)
         .map_or_else(Vec::new, |task| {
@@ -94,8 +136,8 @@ pub fn protected_reasons(job: &JobIdentityId) -> Result<Vec<String>, String> {
 }
 
 pub fn pending() -> Result<Value, String> {
-    let task = TASK.lock().map_err(|_| "Choice action unavailable")?;
-    Ok(task.as_ref().map_or_else(
+    let state = STATE.lock().map_err(|_| "Choice action unavailable")?;
+    Ok(state.active.as_ref().map_or_else(
         || json!({"active":false}),
         |task| json!({"active":true,"task_id":task.id,"session_id":task.binding.session}),
     ))
@@ -108,32 +150,34 @@ pub fn start(
     option: Option<String>,
     scroll: Option<bool>,
     revision: i64,
+    admission_digest: Option<String>,
 ) -> Result<(), (Box<ReviewSession>, String)> {
-    let mut task = match TASK.lock() {
+    let mut state = match STATE.lock() {
         Ok(task) => task,
         Err(_) => return Err((Box::new(session), "Choice action unavailable".into())),
     };
-    if task.is_some() {
+    if state.active.is_some() {
         return Err((
             Box::new(session),
             "A choice action is already running".into(),
         ));
     }
     let (tx, rx) = mpsc::channel();
-    *task = Some(Task {
+    state.active = Some(Task {
         id: id.clone(),
         binding: Binding {
             session: session.id.clone(),
             selector: selector.clone(),
             option: option.clone(),
             scroll,
+            admission_digest,
         },
         job_id: session.job_id.clone(),
         inspection_id: session.inspection_task_id.clone(),
         revision,
         rx,
     });
-    drop(task);
+    drop(state);
     std::thread::spawn(move || {
         let action = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if let Some(down) = scroll {
@@ -213,10 +257,10 @@ pub(crate) enum Poll {
 /// # Errors
 /// Refuses unknown tasks, mismatched scopes and unavailable worker state.
 pub(crate) fn poll(id: &str, scope: Option<Scope<'_>>) -> Result<Poll, String> {
-    let mut task = TASK.lock().map_err(|_| "Choice action unavailable")?;
-    let Some(active) = task.as_mut().filter(|task| task.id == id) else {
-        let completed = COMPLETED.lock().map_err(|_| "Choice action unavailable")?;
-        let (_, binding, value) = completed
+    let mut state = STATE.lock().map_err(|_| "Choice action unavailable")?;
+    let Some(active) = state.active.as_mut().filter(|task| task.id == id) else {
+        let (_, binding, value) = state
+            .completed
             .as_ref()
             .filter(|(key, _, _)| key == id)
             .ok_or("Choice action not found")?;
@@ -226,7 +270,7 @@ pub(crate) fn poll(id: &str, scope: Option<Scope<'_>>) -> Result<Poll, String> {
     active.binding.check(scope)?;
     match active.rx.try_recv() {
         Ok((session, result)) => {
-            let active = task.take().expect("matched choice action");
+            let active = state.active.take().expect("matched choice action");
             Ok(Poll::Complete(
                 Box::new(session),
                 result,
@@ -236,14 +280,17 @@ pub(crate) fn poll(id: &str, scope: Option<Scope<'_>>) -> Result<Poll, String> {
         }
         Err(mpsc::TryRecvError::Empty) => Ok(Poll::Running),
         Err(mpsc::TryRecvError::Disconnected) => {
-            let active = task.take().expect("matched choice action");
+            let active = state.active.take().expect("matched choice action");
             Ok(Poll::Lost(active.job_id, active.revision, active.binding))
         }
     }
 }
 
 pub(crate) fn remember(id: &str, binding: Binding, value: Value) -> Result<(), String> {
-    *COMPLETED.lock().map_err(|_| "Choice action unavailable")? = Some((id.into(), binding, value));
+    STATE
+        .lock()
+        .map_err(|_| "Choice action unavailable")?
+        .completed = Some((id.into(), binding, value));
     Ok(())
 }
 
@@ -331,9 +378,17 @@ mod tests {
             .unwrap()
             .selector
             .clone();
-        start("upload-choice".into(), session, selector, None, None, 1)
-            .map_err(|(_, error)| error)
-            .unwrap();
+        start(
+            "upload-choice".into(),
+            session,
+            selector,
+            None,
+            None,
+            1,
+            None,
+        )
+        .map_err(|(_, error)| error)
+        .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let mut returned_session = None;
@@ -405,6 +460,14 @@ mod tests {
     }
 
     fn exercise_reviewed_choice(fixture: &std::path::Path) {
+        let open_nonce = format!(
+            "b-{}",
+            &Sha256Digest::of(&format!("open:{}", fixture.display())).as_str()[..32]
+        );
+        let select_nonce = format!(
+            "b-{}",
+            &Sha256Digest::of(&format!("select:{}", fixture.display())).as_str()[..32]
+        );
         let url = url::Url::from_file_path(fixture.canonicalize().unwrap()).unwrap();
         let mut driver = waypoint_browser::CdpDriver::launch(vec![]).unwrap();
         let live = driver.open(url.as_str()).unwrap();
@@ -597,7 +660,7 @@ mod tests {
             unreviewed
         )
         .is_err());
-        let approved = json!({"session_id":"choice-session","visual_task_id":visual_id,"selector":selector,"reviewed":true,"source_reviewed":true});
+        let approved = json!({"session_id":"choice-session","visual_task_id":visual_id,"selector":selector,"reviewed":true,"source_reviewed":true,"request_id":open_nonce});
         let started = request(
             &mut ws,
             &mut session,
@@ -606,6 +669,55 @@ mod tests {
         )
         .unwrap();
         let task_id = started["task_id"].as_str().unwrap();
+        assert_eq!(
+            task_id,
+            format!(
+                "form-choice-action-{}",
+                approved["request_id"].as_str().unwrap()
+            )
+        );
+        let pending_before = ws.manual_review_reasons(&job).unwrap();
+        assert_eq!(
+            request(
+                &mut ws,
+                &mut session,
+                "/api/form/custom-choice-open",
+                approved.clone()
+            )
+            .unwrap(),
+            started
+        );
+        let mut changed = approved.clone();
+        changed["visual_task_id"] = json!("unrelated-visual");
+        assert!(request(
+            &mut ws,
+            &mut session,
+            "/api/form/custom-choice-open",
+            changed
+        )
+        .unwrap_err()
+        .contains("different approval"));
+        assert!(request(
+            &mut ws,
+            &mut session,
+            "/api/form/custom-choice-action-status",
+            json!({"task_id":task_id})
+        )
+        .unwrap_err()
+        .contains("original review and field scope"));
+        assert_eq!(
+            ws.manual_review_reasons(&job)
+                .unwrap()
+                .iter()
+                .map(|r| (&r.reason, r.revision))
+                .collect::<Vec<_>>(),
+            pending_before
+                .iter()
+                .map(|r| (&r.reason, r.revision))
+                .collect::<Vec<_>>()
+        );
+        assert!(session.is_none());
+
         let rejected_action = request(
             &mut ws,
             &mut session,
@@ -650,17 +762,23 @@ mod tests {
             &mut ws,
             &mut session,
             "/api/form/custom-choice-action-status",
-            json!({"task_id":task_id}),
+            json!({"task_id":task_id,"session_id":"choice-session","selector":selector}),
         )
         .unwrap();
         assert_eq!(replay["opened"], true);
-        assert!(request(
-            &mut ws,
-            &mut session,
-            "/api/form/custom-choice-open",
-            approved
-        )
-        .is_err());
+        assert_eq!(
+            request(
+                &mut ws,
+                &mut session,
+                "/api/form/custom-choice-open",
+                approved.clone()
+            )
+            .unwrap(),
+            started
+        );
+        let mut fresh = approved;
+        fresh.as_object_mut().unwrap().remove("request_id");
+        assert!(request(&mut ws, &mut session, "/api/form/custom-choice-open", fresh).is_err());
         let (inventory, digest) =
             crate::custom_choice_snapshot(&mut session.as_mut().unwrap().driver).unwrap();
         assert!(inventory
@@ -978,7 +1096,7 @@ mod tests {
             rejected.contains("belongs to a different option"),
             "{rejected}"
         );
-        let approved = json!({"session_id":"choice-session","visual_task_id":option_task,"selector":selector,"option":"Berlin","reviewed":true,"source_reviewed":true});
+        let approved = json!({"session_id":"choice-session","visual_task_id":option_task,"selector":selector,"option":"Berlin","reviewed":true,"source_reviewed":true,"request_id":select_nonce});
         let started = request(
             &mut ws,
             &mut session,
@@ -987,6 +1105,55 @@ mod tests {
         )
         .unwrap();
         let action_id = started["task_id"].as_str().unwrap();
+        assert_eq!(
+            action_id,
+            format!(
+                "form-choice-action-{}",
+                approved["request_id"].as_str().unwrap()
+            )
+        );
+        let pending_before = ws.manual_review_reasons(&job).unwrap();
+        assert_eq!(
+            request(
+                &mut ws,
+                &mut session,
+                "/api/form/custom-choice-select",
+                approved.clone()
+            )
+            .unwrap(),
+            started
+        );
+        let mut changed = approved.clone();
+        changed["visual_task_id"] = json!("unrelated-visual");
+        assert!(request(
+            &mut ws,
+            &mut session,
+            "/api/form/custom-choice-select",
+            changed
+        )
+        .unwrap_err()
+        .contains("different approval"));
+        assert!(request(
+            &mut ws,
+            &mut session,
+            "/api/form/custom-choice-action-status",
+            json!({"task_id":action_id})
+        )
+        .unwrap_err()
+        .contains("original review and field scope"));
+        assert_eq!(
+            ws.manual_review_reasons(&job)
+                .unwrap()
+                .iter()
+                .map(|r| (&r.reason, r.revision))
+                .collect::<Vec<_>>(),
+            pending_before
+                .iter()
+                .map(|r| (&r.reason, r.revision))
+                .collect::<Vec<_>>()
+        );
+        assert!(session.is_none());
+
         let action_route = "/api/form/custom-choice-action-status";
         for (review, field, option) in [
             ("another-review", selector.as_str(), "Berlin"),
@@ -1027,11 +1194,23 @@ mod tests {
             request(&mut ws, &mut session, action_route, action_scope).unwrap(),
             selected
         );
+        assert_eq!(
+            request(
+                &mut ws,
+                &mut session,
+                "/api/form/custom-choice-select",
+                approved.clone()
+            )
+            .unwrap(),
+            started
+        );
+        let mut fresh = approved;
+        fresh.as_object_mut().unwrap().remove("request_id");
         assert!(request(
             &mut ws,
             &mut session,
             "/api/form/custom-choice-select",
-            approved
+            fresh
         )
         .is_err());
         assert!(session.as_ref().unwrap().pending_choice_visual.is_some());
@@ -1361,7 +1540,7 @@ mod tests {
         )
         .unwrap_err()
         .contains("boundary"));
-        let approval = json!({"session_id":"scroll-session","visual_task_id":"scroll-visual","direction":"down","selector":selector,"reviewed":true,"source_reviewed":true});
+        let approval = json!({"session_id":"scroll-session","visual_task_id":"scroll-visual","direction":"down","selector":selector,"reviewed":true,"source_reviewed":true,"request_id":format!("b-{}", &Sha256Digest::of(&format!("scroll:{}",fixture.display())).as_str()[..32])});
         let started = request(
             &mut ws,
             &mut session,
@@ -1370,6 +1549,55 @@ mod tests {
         )
         .unwrap();
         let task = started["task_id"].as_str().unwrap();
+        assert_eq!(
+            task,
+            format!(
+                "form-choice-action-{}",
+                approval["request_id"].as_str().unwrap()
+            )
+        );
+        let pending_before = ws.manual_review_reasons(&scroll_job).unwrap();
+        assert_eq!(
+            request(
+                &mut ws,
+                &mut session,
+                "/api/form/custom-choice-scroll",
+                approval.clone()
+            )
+            .unwrap(),
+            started
+        );
+        let mut changed = approval.clone();
+        changed["visual_task_id"] = json!("unrelated-visual");
+        assert!(request(
+            &mut ws,
+            &mut session,
+            "/api/form/custom-choice-scroll",
+            changed
+        )
+        .unwrap_err()
+        .contains("different approval"));
+        assert!(request(
+            &mut ws,
+            &mut session,
+            "/api/form/custom-choice-action-status",
+            json!({"task_id":task})
+        )
+        .unwrap_err()
+        .contains("original review and field scope"));
+        assert_eq!(
+            ws.manual_review_reasons(&scroll_job)
+                .unwrap()
+                .iter()
+                .map(|r| (&r.reason, r.revision))
+                .collect::<Vec<_>>(),
+            pending_before
+                .iter()
+                .map(|r| (&r.reason, r.revision))
+                .collect::<Vec<_>>()
+        );
+        assert!(session.is_none());
+
         let wrong_scroll = json!({"task_id":task,"session_id":"scroll-session","selector":selector,"direction":"up"});
         let correct_scroll = json!({"task_id":task,"session_id":"scroll-session","selector":selector,"direction":"down"});
         let error = request(
@@ -1417,11 +1645,23 @@ mod tests {
         assert_eq!(scrolled["scrolled"], true, "{:?}", scrolled["error"]);
         assert_eq!(scrolled["record_saved"], true);
         assert!(session.as_ref().unwrap().pending_choice_visual.is_some());
+        assert_eq!(
+            request(
+                &mut ws,
+                &mut session,
+                "/api/form/custom-choice-scroll",
+                approval.clone()
+            )
+            .unwrap(),
+            started
+        );
+        let mut fresh = approval;
+        fresh.as_object_mut().unwrap().remove("request_id");
         assert!(request(
             &mut ws,
             &mut session,
             "/api/form/custom-choice-scroll",
-            approval
+            fresh
         )
         .is_err());
         let (_, digest) =

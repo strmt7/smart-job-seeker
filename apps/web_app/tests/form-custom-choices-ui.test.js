@@ -104,7 +104,7 @@ const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,a
     if(path==='/api/form/control-vision-pending'||path==='/api/form/custom-choice-action-pending')return {active:false};
     if(path==='/api/form/custom-choice-vision-start')return visualStart('vision2',body);
     if(path==='/api/form/control-vision-status')return {status:'complete',choice:true,rank_task_id:'custom-choice',session_id:'session',label:'Job location',comparison:'label_observed',capture_saved:true,result_saved:true,pending_finished:true};
-    if(path==='/api/form/custom-choice-open'){assert.equal(body.reviewed,true);assert.equal(body.source_reviewed,true);assert.equal(body.visual_task_id,visualIds.get('vision2'));return {task_id:'action'};}
+    if(path==='/api/form/custom-choice-open'){assert.equal(body.reviewed,true);assert.equal(body.source_reviewed,true);assert.equal(body.visual_task_id,visualIds.get('vision2'));return {task_id:`form-choice-action-${body.request_id}`};}
     if(path==='/api/form/custom-choice-action-status')return {status:'complete',opened:true,record_saved:true,previous_fields_verified:true};
     throw new Error(`Unexpected request ${path}`);
   };
@@ -131,9 +131,9 @@ const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,a
       return {status:'complete',rank_task_id:'custom-choice-selected',session_id:'session',label:'Berlin',comparison:'label_observed',post_choice_review_finished:true};
     }
     if(path==='/api/form/control-vision-status')return {status:'complete',rank_task_id:'custom-choice-option',session_id:'session',label:'Berlin',comparison:'label_observed',capture_saved:true,result_saved:true,pending_finished:true};
-    if(path==='/api/form/custom-choice-select'){assert.equal(body.visual_task_id,visualIds.get('option'));assert.equal(body.selector,'#location');assert.equal(body.option,'Berlin');return {task_id:'select-action'};}
+    if(path==='/api/form/custom-choice-select'){assert.equal(body.visual_task_id,visualIds.get('option'));assert.equal(body.selector,'#location');assert.equal(body.option,'Berlin');return {task_id:`form-choice-action-${body.request_id}`};}
     if(path==='/api/form/custom-choice-action-status'){
-      assert.equal(body.task_id,'select-action');assert.equal(body.session_id,'session');
+      assert.equal(body.task_id,`form-choice-action-${requestId}`);assert.equal(body.session_id,'session');
       assert.equal(body.selector,'#location');assert.equal(body.option,'Berlin');
       if(selectReads++===0)return {};
       return {status:'complete',selected:true,option:'Berlin',record_saved:true,previous_fields_verified:true};
@@ -146,7 +146,7 @@ const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,a
   await select.listeners.click();assert.ok(!selectCalls.includes('/api/form/custom-choice-select'));
   confirm.checked=true;await select.listeners.click();assert.ok(selectCalls.includes('/api/form/custom-choice-select'));
   assert.equal(select.textContent,'Retry selection status');
-  assert.equal(JSON.parse(stored.get('waypoint-choice-select-action')).task,'select-action');
+  assert.equal(JSON.parse(stored.get('waypoint-choice-select-action')).task,`form-choice-action-${requestId}`);
   assert.ok(!actions.children.some(item=>item.text.startsWith('Option selected.')));
   await select.listeners.click();
   assert.equal(selectCalls.filter(path=>path==='/api/form/custom-choice-select').length,1);
@@ -220,7 +220,7 @@ const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,a
     if(path==='/api/form/control-vision-pending'||path==='/api/form/custom-choice-action-pending')return {active:false};
     if(path==='/api/form/custom-choice-vision-start')return visualStart('scroll-vision',body);
     if(path==='/api/form/control-vision-status')return {status:'complete',choice:true,rank_task_id:'custom-choice',session_id:'session',label:'Job location',comparison:'label_observed',capture_saved:true,result_saved:true,pending_finished:true};
-    if(path==='/api/form/custom-choice-scroll'){assert.equal(body.direction,'down');assert.equal(body.selector,'#location');assert.equal(body.reviewed,true);return {task_id:'scroll-action'};}
+    if(path==='/api/form/custom-choice-scroll'){assert.equal(body.direction,'down');assert.equal(body.selector,'#location');assert.equal(body.reviewed,true);return {task_id:`form-choice-action-${body.request_id}`};}
     if(path==='/api/form/custom-choice-action-status'){
       assert.equal(body.session_id,'session');assert.equal(body.selector,'#location');assert.equal(body.direction,'down');
       if(scrollReads++===0)return {};
@@ -240,7 +240,7 @@ const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,a
   assert.ok(scrollResult.children.some(item=>/Return to the original action/.test(item.text)));
   await down.listeners.click();
   assert.equal(down.textContent,'Retry choice action status');
-  assert.equal(JSON.parse(stored.get('waypoint-choice-field-action')).task,'scroll-action');
+  assert.equal(JSON.parse(stored.get('waypoint-choice-field-action')).task,`form-choice-action-${requestId}`);
   assert.equal(scrollReads,181);
   await down.listeners.click();
   assert.equal(scrollCalls.filter(path=>path==='/api/form/custom-choice-scroll').length,1);

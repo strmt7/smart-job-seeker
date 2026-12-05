@@ -10679,24 +10679,28 @@ async function collectReviewedChoiceAction(binding, visualTask, stillVisible) {
     };
     if (!receipt) receipt = await existingTask();
     if (!stillVisible()) return null;
+    let startError;
     if (!receipt) {
       const route = selecting ? '/api/form/custom-choice-select'
         : direction ? '/api/form/custom-choice-scroll' : '/api/form/custom-choice-open';
+      const requestId = newDraftRequestId();
+      receipt = {task: `form-choice-action-${requestId}`, ...binding};
+      sessionStorage.setItem(key, JSON.stringify(receipt));
       try {
         const started = await api(route, {
-          ...scope, visual_task_id: visualTask, reviewed: true, source_reviewed: true
+          ...scope, visual_task_id: visualTask, reviewed: true, source_reviewed: true, request_id: requestId
         });
-        if (typeof started?.task_id !== 'string' || !started.task_id.trim()) {
-          throw new Error('The choice action start reply was incomplete.');
-        }
-        receipt = {task: started.task_id, ...binding};
+        if (started?.task_id !== receipt.task) throw new Error('The choice action start reply did not match its request.');
       } catch (error) {
-        if (error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408) throw error;
-        receipt = await existingTask();
-        if (!receipt) throw error;
+        if (error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408) {
+          clearChoiceReview(key, receipt);
+          throw error;
+        }
+        startError = error;
       }
+    } else {
+      sessionStorage.setItem(key, JSON.stringify(receipt));
     }
-    sessionStorage.setItem(key, JSON.stringify(receipt));
     for (let attempt = 0; attempt < formReviewFastPollLimit && stillVisible(); attempt++) {
       await new Promise(resolve => setTimeout(resolve, 700));
       if (!stillVisible()) return null;
@@ -10708,6 +10712,9 @@ async function collectReviewedChoiceAction(binding, visualTask, stillVisible) {
           'The choice action belongs to a different option, field or review',
           'The choice action belongs to a different field, review or direction'].includes(error.message)) {
           clearChoiceReview(key, receipt);
+          if (error.message === 'Choice action not found') {
+            throw new Error('The original action could not be recovered. Inspect the live form and review new visual evidence before any further interaction.', {cause: startError || error});
+          }
         }
         throw error;
       }

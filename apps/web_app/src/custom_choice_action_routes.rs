@@ -3,8 +3,8 @@
 use crate::{
     check_choice_page, choice_attachments_verified, choice_field_scope, choice_option_scope,
     choice_scroll_down, control_vision, custom_choice_action, custom_choice_snapshot,
-    form_destination_current, form_links, form_preview, json_reply, now, random_id,
-    request_error::RequestError, require_duplicate_index_ready, ReviewSession,
+    form_admission_id, form_destination_current, form_links, form_preview, json_reply, now,
+    random_id, request_error::RequestError, require_duplicate_index_ready, ReviewSession,
 };
 use serde_json::{json, Value};
 use std::io::Write;
@@ -59,13 +59,40 @@ fn start(
     if body["reviewed"] != true || body["source_reviewed"] != true {
         return Err("Review the destination and choice before interacting".into());
     }
-    if custom_choice_action::busy() {
-        return Err("A choice action is already running".into());
-    }
     let id = body["session_id"].as_str().ok_or("missing session")?;
     let task_id = body["visual_task_id"]
         .as_str()
         .ok_or("missing visual review")?;
+    let action_id = form_admission_id(
+        body,
+        custom_choice_action::ADMISSION_PREFIX,
+        "Invalid choice action request ID",
+    )?;
+    // A stable admission requires the precise field/option, even if a legacy
+    // consumer could infer it from the supplied visual review.
+    let admission_digest = if action_id.starts_with(custom_choice_action::ADMISSION_PREFIX) {
+        let scope = if selecting {
+            let (_, selector, option) = choice_option_scope(body, "selector", "option")?;
+            json!({"selector":selector,"option":option})
+        } else {
+            let (_, selector) = choice_field_scope(body, "selector")?;
+            json!({"selector":selector,"scroll":scroll})
+        };
+        let digest = Sha256Digest::of(
+            &json!({"path":path,"session":id,"visual_task":task_id,"scope":scope}).to_string(),
+        )
+        .as_str()
+        .to_owned();
+        if let Some(receipt) = custom_choice_action::replay_admission(&action_id, &digest)? {
+            return Ok(receipt);
+        }
+        Some(digest)
+    } else {
+        if custom_choice_action::busy() {
+            return Err("A choice action is already running".into());
+        }
+        None
+    };
     let evidence = if selecting && (body.get("selector").is_some() || body.get("option").is_some())
     {
         let (_, selector, option) = choice_option_scope(body, "selector", "option")?;
@@ -258,7 +285,6 @@ fn start(
         created_at: now(),
     })
     .map_err(|error| error.to_string())?;
-    let action_id = random_id()?;
     let revision = custom_choice_action::begin_pending(ws, &current.job_id, &action_id)?;
     let current = session.take().ok_or("Form session expired")?;
     if let Err((current, error)) = custom_choice_action::start(
@@ -268,6 +294,7 @@ fn start(
         option,
         scroll,
         revision,
+        admission_digest,
     ) {
         let cleanup =
             custom_choice_action::finish_pending(ws, &current.job_id, &action_id, revision);
@@ -315,6 +342,9 @@ fn status(
     } else {
         None
     };
+    if id.starts_with(custom_choice_action::ADMISSION_PREFIX) && scope.is_none() {
+        return Err("Choice action status requires the original review and field scope".into());
+    }
     let result = match custom_choice_action::poll(id, scope)? {
         custom_choice_action::Poll::Running => json!({"status":"running"}),
         custom_choice_action::Poll::Cached(value) => value,
