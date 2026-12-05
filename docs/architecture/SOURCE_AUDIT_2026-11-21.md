@@ -193,8 +193,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `1ee7af2c` covers 978 first-party files, 309,598
-physical lines and 15,111 function and callback ranges. The parser
+The structural map at `63c557e4` covers 978 first-party files, 309,728
+physical lines and 15,115 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `66796dce31486ba3e55159510c6fb5c5c641b900a7d9ad0f6ae01608acb583bb` |
-| HTTP method ledger | `3ea0b818902256dd8ee8da061945a8bcf8e0f64796b67cce94c6c40260dd270c` |
-| Contextual request trace | `b7126bb8b9bfd78d56cbc4cfcd7aaf27a99b640107f3cf772700602ae6c6be3d` |
+| Structural map | `ab7b11eb278cbb52e88cbb76469a5031cb70082ae327f7f68df409693ea67533` |
+| HTTP method ledger | `afd8a1a90d819901284c7721aa700b33742e425d3ff67ee1d73b07fd8c5321ad` |
+| Contextual request trace | `d9365247dbc87542e82a2bb92a87854e366542f66d3bcf88883656956d54416b` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -503,6 +503,10 @@ readback and failed-attachment observation. [Qualification](../g6/WORKSPACE_SNAP
 Visual focus, recapture and link ranking now have dedicated owners.
 The existing background and HTTP recapture paths use the same unchanged
 settlement function. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#visual-focus-recapture-and-link-ranking-owners)
+
+Packet citation validation keeps its original traversal order and first
+match; it now amortizes repeated lookups without allocating an index for
+sparse inputs. [Qualification and microbenchmark](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#adaptive-first-match-claim-validation)
 
 ### Native form geometry, readback and frame contracts
 

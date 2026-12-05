@@ -8923,3 +8923,76 @@ hosted Windows coverage (1,758 tests, 469 ignored) and all five CI
 jobs, including zero-warning Clippy and the build/layout job.
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47554023384) ·
 [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47554023335).
+
+## Adaptive first-match claim validation
+
+5 December 2026 · R06, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/63c557e4e375de7c03e2187563bd86d1b8e005eb)
+
+The packet readiness validator previously scanned the active claims for each
+citation, including on later packet readback. It now performs the exact
+first-match scans until their cumulative comparisons cover one claim slice's
+worth of work. A subsequent citation then builds one borrowed index. The
+index preserves the first supplied duplicate identity, using the documented
+non-replacing insertion semantics of [Rust Entry::or_insert](https://doc.rust-lang.org/std/collections/hash_map/enum.Entry.html#method.or_insert)
+and the standard [HashMap](https://doc.rust-lang.org/std/collections/struct.HashMap.html).
+Neither the map nor its iteration order determines output order: the existing
+span traversal and citation order still do. No citation means no index;
+no additional claim text is copied into it. The scan/index transition and
+first duplicate ordering are covered by two new native tests.
+
+**CPU microbenchmark, not workflow latency.** A private optimized Rust
+harness called the original and proposed functions on the same synthetic
+immutable claim/document inputs and checked their complete ordered debug
+outcomes for equality. Five alternating-order batches per case used the
+listed repeats and median elapsed time per validation call. Both functions
+used the same toolchain and underlying domain/tree types. On an otherwise
+idle cloud host, the adaptive candidate measured:
+
+| Claims | Spans | Citations/span | Repeats/batch | Original ns | Adaptive ns | Original/adaptive |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 10 | 1 | 20,000 | 1,003 | 1,241 | 0.809 |
+| 100 | 100 | 2 | 2,000 | 50,953 | 18,129 | 2.811 |
+| 1,000 | 500 | 3 | 100 | 2,833,543 | 106,431 | 26.623 |
+| 5,000 | 2,000 | 3 | 10 | 55,024,683 | 659,582 | 83.424 |
+| 5,000 | 2,000 | 0 | 100 | 405,090 | 345,275 | 1.173 |
+| 5,000 | 1 | 1 | 1,000 | 75 | 78 | 0.951 |
+
+The small 10-claim case added about 0.24 microseconds; larger repeated
+scans benefited substantially, while sparse single-first-match input stayed
+close to baseline. The initial eager alternative was rejected: the same
+5,000-claim single-first-match case took about 107 microseconds instead of
+72 nanoseconds, and no-citation input also regressed. The adaptive result
+is not a full-packet performance claim; real readiness also reads storage,
+converts claims and traverses the document. No native model was used.
+
+Twenty-one paired actual packet HTTP creation/read/correction and refusal
+cases matched after only the established generated-identity and clock
+normalization. Four actual compiled browser trials per build preserved
+first creation, lost-reply recovery and the exact original packet body
+following a fact correction. No native model started. All 1,635 Linux
+workspace tests (333 ignored), 427 JavaScript tests and 358 compiled layout
+and zoom checks passed. Materials Clippy including tests was clean; app
+Clippy retained the existing platform warnings.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `818457a3f5fbfe0518311a3089b9a69f683a08798976e1c57a6fb2446838fa8a` |
+| Previous optimized candidate | `9a595c581aa863814da32e79e6427baf46350cc783f0604fb67ffac3163d6616` |
+| JavaScript suite | `26d20a55ce161639f91774f580211071b8ae031f237673de40862d1fdec70b21` |
+| Linux workspace suite | `0c276a18ccbf98491385beb26f67b776d5a6b0bf32be25804463251d0a239a0f` |
+| Linux Clippy analysis | `17383e2c84d45bbd53e6ea94eb3619d154cf61db4ce4e8c605466b98bcd7b860` |
+| Compiled layout and zoom | `e60ea053524af03a5aba4e429bb266d45ad6192e36a27460df70f372eaf3a7ef` |
+| Materials crate Clippy including tests | `cecf423935f455f868f382d46c04a40515523585b8bf4e0b29fbf010cba55744` |
+| Rejected eager-index idle microbenchmark | `fa64a2318bf22845881165651c47ee6d818fe97846385c7456b63c6124c1a527` |
+| Adaptive-index idle microbenchmark | `c39a2c6fb366454edf63726e3dbd232c2e1b310b3e9582ef33f57c8d195cf7dc` |
+| Private matched-source microbenchmark harness | `406629d63ac3e914c7d5dd14f92bb9a56aa5151bccef7a5a81a53c57692b8d3d` |
+| Exact original validation source | `0b8b1f8142758f778c08e868436f19765d95324935545d06f9dec4333312a31e` |
+| Adaptive validation source measured before comment additions | `bfee39fddd3c2be874055902c419e3957d22dceae7ef8ec4ea69384425507a53` |
+| Private optimized microbenchmark executable | `57e98a85d0e93fe241309a1c3839a77b2bff0b01a44473cf5db92d53f434795f` |
+| Direct source fixture tests | `0111e23cbd570ef7d1079445526f5fec2163fcf35b2a47433b04e6f9d5010563` |
+| Rust Entry API capture | `8f03348806e1580bf327022df5388c6b0b635603d1a9ef4898f42e2eac171839` |
+| Rust HashMap API capture | `c7d9e420cd5d7c29cb80bb70dc9f2698548f76aa8da565d154988b2d6c3dc503` |
+| Compiled http before | `936f7cc3850df90b7eb74c6685c77c4f8a89f4e7a5a1383c46cf8c3efaf97a88` |
+| Compiled http after | `3cbfb2281a8a9671cced7974c81071d313d81a10fefe222c7b8182387970e12f` |
+| Compiled browser before | `307516478dcd7065e26582fa70e823a5f72ae4a299b2106e5f969c5c2bf7399a` |
+| Compiled browser after | `8f3b406c48ebb9df86adde686be0a3772ef5a907f205850dcc53dc98a135a001` |
