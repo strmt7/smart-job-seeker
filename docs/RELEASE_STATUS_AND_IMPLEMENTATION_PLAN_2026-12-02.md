@@ -54,8 +54,8 @@ semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 A structural Rust documentation inventory on `2b0c2711` found 1,910
 visible non-test function items (871 with documentation). All 32 visible
-HTTP-owner functions had documentation; each of the 31 direct `Result`
-returns had an errors section. This measures presence, not semantic
+HTTP-owner functions had documentation; each of the 31 items with `Result` in its
+return type had an errors section. This measures presence, not semantic
 completeness, and does not cover every private helper or trait method.
 [Function contract inventory and prioritized review](architecture/SOURCE_AUDIT_2026-11-21.md#december-5-function-contract-inventory)
 

@@ -3675,9 +3675,9 @@ app passed all 358 layout and zoom checks with clean exit.
 The syntax-tree inventory at `2b0c2711` counted visible Rust function items
 (`pub` and restricted `pub(...)`) in 309 files under the web app and
 crates. It excludes test paths and simple `cfg(test)` modules. It counts
-attached documentation comments/attributes, not their meaning. A direct
-`Result<...>` return is a structural heuristic; aliases, nested return
-shapes and trait declarations without bodies are not covered by that count.
+attached documentation comments/attributes, not their meaning. The presence of `Result<...>` in a return type is a structural heuristic
+(including a nested `Option<Result<...>>`); aliases and trait declarations
+without bodies are not covered by that count.
 The inventory includes alternate platform implementations. It is not proof
 that every parameter, return, invariant or error is correctly documented.
 
@@ -3686,11 +3686,11 @@ that every parameter, return, invariant or error is correctly documented.
 | All visible | 1,910 | 871 | 1,039 |
 | `pub` | 1,214 | 594 | 620 |
 | Restricted visibility | 696 | 277 | 419 |
-| Direct `Result` return | 1,365 | 670 | 695 |
+| `Result` in return type | 1,365 | 670 | 695 |
 | HTTP route owners (subset) | 32 | 32 | 0 |
 
-230 direct `Result` items have an attached `# Errors` heading; all 31 of
-the HTTP-owner items with direct `Result` returns do. The private
+230 items with `Result` in the return type have an attached `# Errors` heading; all 31 of
+the HTTP-owner items with `Result` in the return type do. The private
 inventory SHA-256 is `1cc07b61d0e39e4a52ea27e2089a5831c1515795901fd598e1c8cace4b7becfb`.
 Do not use a percentage target as a reason to generate boilerplate or
 assert behavior without reading the function and its callers.
