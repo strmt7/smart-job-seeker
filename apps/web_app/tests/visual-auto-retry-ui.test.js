@@ -17,8 +17,8 @@ async function run(options={}){
    const full=body.task_id==='full',i=full?0:Number(focusedSelector.slice(2)),items=full?expected:[{...expected[i],status:'matches_transcription',dom_status:'matches'}];
    if(expire&&!full)clock=120001;
    if(cancel&&!full)walk(root).find(node=>node.text==='Stop remaining close-ups').listeners.click();
-   if(detach&&!full)root.isConnected=false;
-   return {status:running?'running':'complete',visual_freshness:full?fresh:focusFresh,record_saved:statusSaved,freshness_record_saved:!alreadySaved,freshness_record_status:alreadySaved?'already_saved':'saved',visual_review:{comparisons:items,observations:items.filter((_,index)=>!(unobserved||missing)||!full||index!==0).map((item,index)=>({label:item.label,visible_value:full&&expected.indexOf(item)>0||!full&&badFocused?'misread':item.expected}))}};
+   if(detach&&!full)for(const node of walk(root))node.isConnected=false;
+   return {status:running?'running':'complete',session_id:'fixture',segment:0,half:null,target_selector:full?null:focusedSelector,visual_freshness:full?fresh:focusFresh,record_saved:statusSaved,freshness_record_saved:!alreadySaved,freshness_record_status:alreadySaved?'already_saved':'saved',visual_review:{comparisons:items,observations:items.filter((_,index)=>!(unobserved||missing)||!full||index!==0).map((item,index)=>({label:item.label,visible_value:full&&expected.indexOf(item)>0||!full&&badFocused?'misread':item.expected}))}};
   }
   throw Error('Unexpected endpoint');
  }};
@@ -37,7 +37,7 @@ async function run(options={}){
  for(const options of [{retained:false},{focusSaved:false}]){x=await run(options);assert.equal(x.calls.length,3);assert.equal(x.outcome.followup.stopped,true);assert.equal(x.outcome.followup.remaining,2);}
  x=await run({focusFresh:'changed'});assert.equal(x.calls.length,5);assert.equal(x.outcome.followup.checked,0);assert.equal(x.outcome.followup.attempted,1);assert.equal(x.outcome.followup.stopped,true);
  x=await run({cancel:true});assert.equal(x.calls.length,5);assert.equal(x.outcome.followup.checked,1);assert.equal(x.outcome.followup.remaining,2);assert.equal(x.outcome.followup.stopped,true);
- x=await run({detach:true});assert.equal(x.calls.length,5);assert.equal(x.outcome.followup.checked,1);
+ x=await run({detach:true});assert.equal(x.calls.length,5);assert.equal(x.outcome.followup.checked,0);assert.equal(x.storage.size,1);
  x=await run({alreadySaved:true});assert.equal(x.outcome.followup.resolved,3);assert.ok(!walk(x.root).some(n=>n.text.includes('capture check was not saved')));
  x=await run({expire:true});assert.equal(x.outcome.followup.checked,1);assert.equal(x.outcome.followup.remaining,2);
  x=await run({running:true});assert.equal(x.calls.length,241);assert.equal(x.outcome.status,'incomplete');assert.equal(x.storage.size,1);assert.equal(x.context.visualButton.disabled,false);

@@ -3514,7 +3514,45 @@ fn serve_request(
         }
         "/api/form/visual-review-status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
-            let mut result = visual_review::poll(id)?;
+            let scope = if ["session_id", "segment", "half", "target_selector"]
+                .iter()
+                .any(|key| body.get(*key).is_some())
+            {
+                let session = body["session_id"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .ok_or("Visual review status requires its original review")?;
+                let segment = body["segment"]
+                    .as_u64()
+                    .filter(|n| *n <= 5)
+                    .ok_or("Invalid visual segment")? as usize;
+                let half = match body.get("half") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::Number(n)) if n.as_u64().is_some_and(|n| n <= 1) => {
+                        n.as_u64().map(|n| n as usize)
+                    }
+                    _ => return Err("Invalid visual segment subdivision".into()),
+                };
+                let target_selector = match body.get("target_selector") {
+                    None => None,
+                    Some(Value::Null) => Some(None),
+                    Some(Value::String(selector))
+                        if segment == 0 && half.is_none() && !selector.is_empty() =>
+                    {
+                        Some(Some(selector.as_str()))
+                    }
+                    _ => return Err("Invalid targeted visual review".into()),
+                };
+                Some(visual_review::Scope {
+                    session,
+                    segment,
+                    half,
+                    target_selector,
+                })
+            } else {
+                None
+            };
+            let mut result = visual_review::poll_scoped(id, scope)?;
             if result["status"] == "failed" {
                 let job = JobIdentityId::new(
                     result["job_id"]
@@ -10814,6 +10852,19 @@ mod tests {
                 job.as_str(),
                 revision,
             );
+            let (mut wrong, _) = listener.accept().unwrap();
+            let error = serve(&mut wrong, &mut ws, &mut None, "test-token", port).unwrap_err();
+            assert!(error.contains("different capture or review"));
+            json_reply(&mut wrong, "400 Bad Request", json!({"error":error}));
+            drop(wrong);
+            assert!(ws
+                .manual_review_reasons(&job)
+                .unwrap()
+                .iter()
+                .any(
+                    |r| r.reason == visual_review::pending_reason("fixture-failed-visual")
+                        && r.revision == revision
+                ));
             let (mut stream, _) = listener.accept().unwrap();
             serve(&mut stream, &mut ws, &mut None, "test-token", port).unwrap();
             let reasons = ws.manual_review_reasons(&job).unwrap();
@@ -10824,7 +10875,14 @@ mod tests {
                 .iter()
                 .any(|r| r.reason == visual_review::pending_reason("fixture-failed-visual")));
         });
-        let body = r#"{"task_id":"fixture-failed-visual"}"#;
+        let wrong = r#"{"task_id":"fixture-failed-visual","session_id":"expired-session","segment":1,"half":null,"target_selector":null}"#;
+        let mut rejected = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(rejected, "POST /api/form/visual-review-status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: test-token\r\nContent-Length: {}\r\n\r\n{wrong}", wrong.len()).unwrap();
+        let mut wrong_response = String::new();
+        rejected.read_to_string(&mut wrong_response).unwrap();
+        assert!(wrong_response.contains("400 Bad Request"));
+        assert!(wrong_response.contains("different capture or review"));
+        let body = r#"{"task_id":"fixture-failed-visual","session_id":"expired-session","segment":0,"half":null,"target_selector":null}"#;
         let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
         write!(stream, "POST /api/form/visual-review-status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: test-token\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
         let mut response = String::new();

@@ -2469,23 +2469,85 @@ pub(crate) fn compare_saved_observations(
     Ok(compare(&validate(observed)?, expected))
 }
 
-pub fn poll(id: &str) -> Result<Value, String> {
+/// The original capture scope; old browser receipts may omit the target field.
+pub(crate) struct Scope<'a> {
+    pub(crate) session: &'a str,
+    pub(crate) segment: usize,
+    pub(crate) half: Option<usize>,
+    pub(crate) target_selector: Option<Option<&'a str>>,
+}
+
+impl Scope<'_> {
+    fn matches(
+        &self,
+        session: &str,
+        segment: usize,
+        half: Option<usize>,
+        target: Option<&str>,
+    ) -> bool {
+        self.session == session
+            && self.segment == segment
+            && self.half == half
+            && self
+                .target_selector
+                .is_none_or(|expected| expected == target)
+    }
+}
+
+/// Collects the task identified by `id` and optional original capture `scope`.
+/// A mismatch leaves the pending or retained observation untouched.
+/// # Errors
+/// Reports unavailable, unknown or mismatched task state.
+pub(crate) fn poll_scoped(id: &str, scope: Option<Scope<'_>>) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Visual review unavailable")?;
     let Some(task) = tasks.as_ref().filter(|t| t.id == id) else {
         let mut completed = COMPLETED.lock().map_err(|_| "Visual review unavailable")?;
         completed.retain(|(_, _, time)| time.elapsed() <= COMPLETED_TTL);
-        return completed
+        let (_, result, _) = completed
             .iter()
             .find(|(task_id, _, _)| task_id == id)
-            .map(|(_, result, _)| result.clone())
-            .ok_or_else(|| "Visual review not found".into());
+            .ok_or("Visual review not found")?;
+        if scope.as_ref().is_some_and(|scope| {
+            !scope.matches(
+                result["session_id"].as_str().unwrap_or_default(),
+                result["segment"]
+                    .as_u64()
+                    .and_then(|v| usize::try_from(v).ok())
+                    .unwrap_or(usize::MAX),
+                result["half"]
+                    .as_u64()
+                    .and_then(|v| usize::try_from(v).ok()),
+                result["target_selector"].as_str(),
+            )
+        }) {
+            return Err("The visual review belongs to a different capture or review".into());
+        }
+        return Ok(result.clone());
     };
+    if scope.as_ref().is_some_and(|scope| {
+        !scope.matches(
+            &task.session,
+            task.segment,
+            task.half,
+            task.target_selector.as_deref(),
+        )
+    }) {
+        return Err("The visual review belongs to a different capture or review".into());
+    }
     let Some(result) = task.result.as_ref() else {
-        return Ok(json!({"status":"running","session_id":task.session}));
+        return Ok(
+            json!({"status":"running","session_id":task.session,"segment":task.segment,"half":task.half,"target_selector":task.target_selector}),
+        );
     };
     let output = cache_completion(task, result)?;
     *tasks = None;
     Ok(output)
+}
+
+/// Collects `id` without an explicit scope for legacy native callers.
+#[cfg(test)]
+pub fn poll(id: &str) -> Result<Value, String> {
+    poll_scoped(id, None)
 }
 
 pub fn collect_orphaned(
@@ -2520,7 +2582,7 @@ fn cache_completion(task: &Task, result: &Result<Value, String>) -> Result<Value
         }
         _ => {
             let error = result.as_ref().err().map_or(ENDED, String::as_str);
-            json!({"status":"failed","session_id":task.session,"job_id":task.job_id,"pending_revision":task.pending_revision,"error":error,"record_saved":task.record_saved})
+            json!({"status":"failed","session_id":task.session,"job_id":task.job_id,"pending_revision":task.pending_revision,"segment":task.segment,"half":task.half,"target_selector":task.target_selector,"error":error,"record_saved":task.record_saved})
         }
     };
     let mut completed = COMPLETED.lock().map_err(|_| "Visual review unavailable")?;
@@ -3844,6 +3906,115 @@ mod tests {
         assert_eq!(failed["job_id"], "fictional-job");
         assert_eq!(failed, poll("fixture-failure").unwrap());
         assert_eq!(first, poll("fixture-review").unwrap());
+    }
+
+    #[test]
+    fn scoped_visual_status_preserves_active_and_retained_capture() {
+        let _guard = TEST_TASK_LOCK.lock().unwrap();
+        let id = "scoped-capture";
+        set_completed_fixture(id, "original", "job", Some(7), "signature", "image");
+        let result = {
+            let mut tasks = TASK.lock().unwrap();
+            let task = tasks.as_mut().unwrap();
+            task.segment = 2;
+            task.half = Some(1);
+            task.result.take()
+        };
+        let scope = || Scope {
+            session: "original",
+            segment: 2,
+            half: Some(1),
+            target_selector: Some(None),
+        };
+        for wrong in [
+            Scope {
+                session: "replacement",
+                ..scope()
+            },
+            Scope {
+                segment: 1,
+                ..scope()
+            },
+            Scope {
+                half: Some(0),
+                ..scope()
+            },
+            Scope {
+                target_selector: Some(Some("#other")),
+                ..scope()
+            },
+        ] {
+            assert!(poll_scoped(id, Some(wrong))
+                .unwrap_err()
+                .contains("different capture"));
+        }
+        let running = poll_scoped(id, Some(scope())).unwrap();
+        assert_eq!(
+            running,
+            json!({"status":"running","session_id":"original","segment":2,"half":1,"target_selector":null})
+        );
+        TASK.lock().unwrap().as_mut().unwrap().result = result;
+        assert!(poll_scoped(
+            id,
+            Some(Scope {
+                half: None,
+                ..scope()
+            })
+        )
+        .is_err());
+        assert!(pending_for_session("original"));
+        let complete = poll_scoped(id, Some(scope())).unwrap();
+        assert_eq!(complete["status"], "complete");
+        assert!(!pending_for_session("original"));
+        assert!(poll_scoped(
+            id,
+            Some(Scope {
+                segment: 3,
+                ..scope()
+            })
+        )
+        .is_err());
+        assert_eq!(poll_scoped(id, Some(scope())).unwrap(), complete);
+
+        set_failed_fixture("scoped-failed-capture", "original", "job", 8);
+        TASK.lock().unwrap().as_mut().unwrap().target_selector = Some("#field".into());
+        let field = || Scope {
+            session: "original",
+            segment: 0,
+            half: None,
+            target_selector: Some(Some("#field")),
+        };
+        assert!(poll_scoped(
+            "scoped-failed-capture",
+            Some(Scope {
+                target_selector: Some(None),
+                ..field()
+            })
+        )
+        .is_err());
+        assert!(pending_for_session("original"));
+        let failed = poll_scoped("scoped-failed-capture", Some(field())).unwrap();
+        assert_eq!(failed["status"], "failed");
+        assert_eq!(failed["target_selector"], "#field");
+        assert!(poll_scoped(
+            "scoped-failed-capture",
+            Some(Scope {
+                target_selector: Some(Some("#other")),
+                ..field()
+            })
+        )
+        .is_err());
+        assert_eq!(
+            poll_scoped(
+                "scoped-failed-capture",
+                Some(Scope {
+                    target_selector: None,
+                    ..field()
+                })
+            )
+            .unwrap(),
+            failed
+        );
     }
 
     #[test]

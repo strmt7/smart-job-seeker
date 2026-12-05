@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
+const receiptHelpers=source.slice(source.indexOf('const formVisualReceiptKey ='),source.indexOf('async function captureFilledFieldViews('));
 const start = source.indexOf(' async function inspectVisual(targetSelector=null,destination=null){');
 const end = source.indexOf('\n visualButton.addEventListener', start);
 assert.ok(start >= 0 && end > start);
@@ -19,12 +20,13 @@ const context = {
       return {task_id:String(calls.length), segment:body.segment, half:body.half, segments:1, target_selector:body.target_selector, page_signature:'page', coverage_complete:true, screenshot:'fixture', record_saved:true};
     }
     const full = body.task_id === '1';
-    return {status:'complete', visual_freshness:'same', record_saved:true, target_unobserved:calls[0]?.target_selector!=null,
+    return {status:'complete', session_id:'fictional',segment:body.segment,half:body.half,target_selector:body.target_selector, visual_freshness:'same', record_saved:true, target_unobserved:calls[0]?.target_selector!=null,
       visual_review:{observations:full ? Array(20).fill({label:'x',visible_value:'y'}) : [], comparisons:[], observation_limit_reached:full}};
   }
 };
 (async()=>{
-  const run = vm.runInNewContext(`${source.slice(start,end)}; inspectVisual`,context);
+  const run = vm.runInNewContext(`${receiptHelpers}
+${source.slice(start,end)}; inspectVisual`,context);
   await run();
   assert.deepEqual(calls.map(x=>x.half),[null,0,1]);
   assert.equal(store.size,0);
