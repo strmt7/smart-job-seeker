@@ -9,6 +9,14 @@ from owned_process import _MemoryStatus
 class RamSamples:
     """Whole-host minimum across the run, with a bounded recent sample history."""
     def __init__(self):
+        """Initialize the bounded whole-host RAM sampling owner without starting it.
+
+        Returns:
+            None; prepares native observation and worker state.
+
+        Raises:
+            OSError: Native Windows memory API unavailable.
+        """
         self.stop = threading.Event()
         self.samples = deque(maxlen=900)
         self.observed_count = 0
@@ -21,6 +29,11 @@ class RamSamples:
         self.thread = threading.Thread(target=self.observe, name="history-ui-ram", daemon=True)
 
     def observe(self):
+        """Collect timed whole-host physical RAM observations until the stop signal.
+
+        Returns:
+            None; retains minimum, bounded recent samples and errors.
+        """
         while not self.stop.is_set():
             status = _MemoryStatus(length=ctypes.sizeof(_MemoryStatus))
             if self.kernel.GlobalMemoryStatusEx(ctypes.byref(status)):
@@ -39,6 +52,14 @@ class RamSamples:
                 break
 
     def finish(self):
+        """Stop and collect the owned host RAM sampling thread.
+
+        Returns:
+            Observation scope, total count, minimum, bounded samples and errors.
+
+        Raises:
+            RuntimeError: Sampler did not stop within the collection limit.
+        """
         self.stop.set()
         self.thread.join(timeout=2)
         if self.thread.is_alive():

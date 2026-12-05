@@ -19,6 +19,11 @@ INPUT_TYPES = {"text", "email", "tel", "url", "number", "date", "checkbox", "rad
 
 class FormReader(HTMLParser):
     def __init__(self) -> None:
+        """Initialize the inert form structure reader.
+
+        Returns:
+            None; initializes captured form inventory.
+        """
         super().__init__(convert_charrefs=True)
         self.controls: list[dict] = []
         self.labels: dict[str, str] = {}
@@ -29,6 +34,15 @@ class FormReader(HTMLParser):
         self._ignored = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Observe eligible inert form structural tags and attributes.
+
+        Args:
+            tag: Parsed HTML tag.
+            attrs: Parsed attribute pairs.
+
+        Returns:
+            None; updates the structural inventory.
+        """
         if tag in {"script", "style", "template", "noscript"}:
             self._ignored += 1
             return
@@ -53,6 +67,14 @@ class FormReader(HTMLParser):
             self._option = []
 
     def handle_endtag(self, tag: str) -> None:
+        """Close the matching inert form parser context.
+
+        Args:
+            tag: Parsed closing tag.
+
+        Returns:
+            None; updates parser context.
+        """
         if tag in {"script", "style", "template", "noscript"} and self._ignored:
             self._ignored -= 1
             return
@@ -75,6 +97,14 @@ class FormReader(HTMLParser):
             self._textarea = False
 
     def handle_data(self, data: str) -> None:
+        """Retain text only within the currently observed inert form context.
+
+        Args:
+            data: Parsed text fragment.
+
+        Returns:
+            None; appends applicable structural text.
+        """
         if self._ignored:
             return
         if self._label is not None and self._select is None and not self._textarea:

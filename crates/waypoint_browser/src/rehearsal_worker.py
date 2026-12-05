@@ -296,6 +296,14 @@ class MemoryStatus(ct.Structure):
 
 class Windows:
     def __init__(self):
+        """Initialize the Windows APIs and current account identity used by the isolated rehearsal owner.
+
+        Returns:
+            None; owns native API bindings and associated configuration.
+
+        Raises:
+            OSError: Required Windows APIs cannot be loaded.
+        """
         if sys.platform != 'win32' or ct.sizeof(P) != 8:
             raise WorkerError('requires_64bit_windows')
         import msvcrt
@@ -372,6 +380,14 @@ class Windows:
     def local_appdata(self):
         # Recovery must agree with Windows' AppContainer storage location even
         # when the parent redirects its application environment.
+        """Resolve the current account local application data directory.
+
+        Returns:
+            Validated existing local directory Path.
+
+        Raises:
+            WorkerError: Account directory cannot be resolved.
+        """
         local_id = ct.create_string_buffer(
             uuid.UUID('F1B32785-6FBA-4FCF-9D55-7B8E7F157091').bytes_le, 16)
         location = P()
@@ -390,11 +406,35 @@ class Windows:
 
     @staticmethod
     def check(value, diagnostic):
+        """Check a native operation result and preserve its error diagnostic.
+
+        Args:
+            value: Native operation result.
+            diagnostic: Operation label.
+
+        Returns:
+            Original successful native result.
+
+        Raises:
+            WorkerError: Native operation failed.
+        """
         if not value:
             raise WorkerError(diagnostic + ':' + str(ct.get_last_error()))
         return value
 
     def token(self, process, sid):
+        """Verify the owned process token against its expected isolated account identity.
+
+        Args:
+            process: Owned process handle.
+            sid: Expected isolation identity.
+
+        Returns:
+            None when the token matches the required isolation policy.
+
+        Raises:
+            WorkerError: Token or isolation identity check failed.
+        """
         token = wt.HANDLE()
         self.check(self.OpenProcessToken(process, 8, ct.byref(token)), 'token_open_failed')
         try:
@@ -455,6 +495,17 @@ class Windows:
             raise WorkerError('appcontainer_loopback_exemption_present')
 
     def sid_text(self, sid):
+        """Convert the supplied native account identity into its string representation.
+
+        Args:
+            sid: Native account identity pointer.
+
+        Returns:
+            Account identity text; temporary native allocation is released.
+
+        Raises:
+            WorkerError: Identity conversion failed.
+        """
         raw = P()
         self.check(self.ConvertSidToStringSidW(sid, ct.byref(raw)), 'sid_string_failed')
         try:
@@ -463,6 +514,17 @@ class Windows:
             self.LocalFree(raw)
 
     def identity(self, process):
+        """Read the exact native process identity for owned lifecycle tracking.
+
+        Args:
+            process: Owned process handle.
+
+        Returns:
+            Process ID and exact creation-time string.
+
+        Raises:
+            WorkerError: Native process identity cannot be read.
+        """
         created, exited, kernel, user = (wt.FILETIME() for _ in range(4))
         self.check(self.GetProcessTimes(process, ct.byref(created), ct.byref(exited), ct.byref(kernel), ct.byref(user)), 'process_time_query_failed')
         pid = self.GetProcessId(process)
@@ -470,6 +532,14 @@ class Windows:
         return {'pid': pid, 'created': str((created.dwHighDateTime << 32) | created.dwLowDateTime)}
 
     def identity_alive(self, identity):
+        """Check whether the exact recorded process identity is still active.
+
+        Args:
+            identity: Retained process ID and creation time.
+
+        Returns:
+            True only for a matching active process, or False when absent.
+        """
         handle = self.OpenProcess(0x100000 | 0x1000, False, identity['pid'])
         if not handle:
             if ct.get_last_error() == 87:  # ERROR_INVALID_PARAMETER: no such PID.
@@ -486,6 +556,14 @@ class Windows:
             self.CloseHandle(handle)
 
     def acquire_admission(self):
+        """Acquire the existing exclusive account rehearsal admission.
+
+        Returns:
+            Owned mutex handle; caller releases and closes it.
+
+        Raises:
+            WorkerError: Admission is unavailable or already held.
+        """
         handle = self.CreateMutexW(None, False, 'Global\\SmartJobseeker.RehearsalAdmission.' + self.user_sid)
         self.check(handle, 'rehearsal_admission_failed')
         # An abandoned mutex is acquired normally after its owning thread dies.
@@ -496,6 +574,14 @@ class Windows:
         return handle
 
     def available_ram(self):
+        """Read the current available physical memory observation.
+
+        Returns:
+            Available physical bytes.
+
+        Raises:
+            WorkerError: Native memory observation failed.
+        """
         status = MemoryStatus()
         status.length = ct.sizeof(status)
         self.check(self.GlobalMemoryStatusEx(ct.byref(status)), 'memory_inspection_failed')
@@ -678,12 +764,32 @@ class RecoveryState:
     """
     @staticmethod
     def directory(local):
+        """Return the designated account-local rehearsal recovery state directory.
+
+        Args:
+            local: Current account local application data directory.
+
+        Returns:
+            Recovery directory Path.
+        """
         return local / 'SmartJobseeker' / 'rehearsal-state-v1'
 
     @classmethod
     def has_scope(cls, local, scope):
         # The caller has drained the owning process tree. A different capture
         # can create its own records while this scope is checked.
+        """Check whether the bounded recovery inventory includes the specified capture scope.
+
+        Args:
+            local: Current account local application data directory.
+            scope: Retained capture identity.
+
+        Returns:
+            True when a matching recovery member is present.
+
+        Raises:
+            WorkerError: Recovery inventory is invalid.
+        """
         root = cls.directory(local)
         try:
             for directory in (root.parent, root):
@@ -695,6 +801,18 @@ class RecoveryState:
             return False
 
     def __init__(self, api, local=None):
+        """Initialize the current account recovery state owner.
+
+        Args:
+            api: Windows API owner.
+            local: Optional verified current account local folder.
+
+        Returns:
+            None; initializes validated recovery directory.
+
+        Raises:
+            WorkerError: Recovery directory ownership is invalid.
+        """
         self.api = api
         self.local = api.local_appdata() if local is None else local
         self.root = self.directory(self.local)
@@ -722,10 +840,34 @@ class RecoveryState:
             api.LocalFree(descriptor)
 
     def path(self, name, scope=None):
+        """Return the exact recovery receipt path for the admitted profile and scope.
+
+        Args:
+            name: Owned profile name.
+            scope: Optional retained capture scope.
+
+        Returns:
+            Scoped recovery receipt Path.
+
+        Raises:
+            WorkerError: Profile or scope is invalid.
+        """
         prefix = (capture_scope(scope) + '-') if scope is not None else ''
         return self.root / (prefix + profile_id(name) + '.json')
 
     def save(self, value):
+        """Persist the exact validated owned recovery receipt.
+
+        Args:
+            value: Current owned profile, process and scope receipt.
+
+        Returns:
+            None; publishes the matching receipt.
+
+        Raises:
+            WorkerError: Receipt identity is invalid.
+            OSError: Receipt write failed.
+        """
         validate_receipt(value, self.api.user_sid)
         if len(bounded_entries(self.root)) >= 256:
             raise WorkerError('recovery_inventory_budget_exceeded')
@@ -743,12 +885,35 @@ class RecoveryState:
         self.api.check(self.api.MoveFileExW(str(temporary), str(path), 1 | 8), 'recovery_record_commit_failed')
 
     def forget(self, name, scope=None):
+        """Remove only the matching receipt after owned cleanup has completed.
+
+        Args:
+            name: Owned profile name.
+            scope: Optional retained capture scope.
+
+        Returns:
+            None; removes the scoped record when present.
+
+        Raises:
+            OSError: Receipt removal failed.
+        """
         path = self.path(name, scope)
         if path.exists():
             reject_reparse(path)
             path.unlink()
 
     def job_active(self, name):
+        """Check whether the named owned rehearsal job still has active processes.
+
+        Args:
+            name: Owned job identity.
+
+        Returns:
+            True for active owned processes.
+
+        Raises:
+            WorkerError: Native job accounting cannot be verified.
+        """
         handle = self.api.OpenJobObjectW(4, False, name)  # JOB_OBJECT_QUERY only.
         if not handle:
             if ct.get_last_error() == 2:
@@ -763,6 +928,17 @@ class RecoveryState:
 
     def remove_profile(self, name):
         # Derive the only permitted location; receipt data never supplies paths.
+        """Remove the exact verified inactive owned profile through the native owner.
+
+        Args:
+            name: Owned profile name.
+
+        Returns:
+            None after the profile is removed or already absent.
+
+        Raises:
+            WorkerError: Ownership, inventory or cleanup cannot be verified.
+        """
         package = self.local / 'Packages' / name
         if package.exists():
             reject_reparse(package)
@@ -780,6 +956,18 @@ class RecoveryState:
             raise WorkerError('recovery_profile_files_retained')
 
     def recover(self, scope=None):
+        """Recover bounded inactive owned rehearsal records while retaining unknown or corrupt ownership.
+
+        Args:
+            scope: Optional exact capture recovery scope.
+
+        Returns:
+            Recovered and retained receipt counts.
+
+        Raises:
+            RecoveryBusy: An original process or job remains active.
+            WorkerError: Recovery budget or inventory failed.
+        """
         prefix = (capture_scope(scope) + '-') if scope is not None else None
         entries = bounded_entries(self.root)
         recovered = retained = 0
@@ -824,6 +1012,14 @@ class RecoveryState:
 
 class Container:
     def __init__(self, api):
+        """Initialize one owned rehearsal container and lifecycle state.
+
+        Args:
+            api: Windows API owner.
+
+        Returns:
+            None; initializes owned handles and cleanup state.
+        """
         self.api, self.name = api, PREFIX + uuid.uuid4().hex
         self.sid, self.folder, self.job = P(), None, None
         self.process = Process()
@@ -838,6 +1034,17 @@ class Container:
         self.peak_commit = None
 
     def prepare(self, config):
+        """Prepare the exact admitted isolated rehearsal engine and profile.
+
+        Args:
+            config: Validated rehearsal configuration.
+
+        Returns:
+            Verified engine binary and isolation identity.
+
+        Raises:
+            WorkerError: Ownership or preparation checks failed.
+        """
         api = self.api
         scope = capture_scope(os.environ.get('WAYPOINT_REHEARSAL_CAPTURE_ID'))
         self.admission = api.acquire_admission()
@@ -881,6 +1088,17 @@ class Container:
         return binary, sid_text
 
     def stage_content(self, config):
+        """Stage the matching verified recorded content into the owned rehearsal profile.
+
+        Args:
+            config: Validated rehearsal configuration.
+
+        Returns:
+            Owned staged content directory.
+
+        Raises:
+            WorkerError: Content inventory, scope or identity failed.
+        """
         content = self.folder / 'content'
         copy_verified(source_root(config['content_root']), config['content_files'], content, 64 * 1024**2, True, config['schema'] in (2,3))
         if 'attachments' in config:
@@ -893,6 +1111,19 @@ class Container:
         return content
 
     def launch(self, binary, sid_text, *, hide_scrollbars=False):
+        """Launch the verified browser with its existing isolated ownership and process budget.
+
+        Args:
+            binary: Verified browser executable.
+            sid_text: Expected profile isolation identity.
+            hide_scrollbars: Existing optional display setting.
+
+        Returns:
+            Owned read and write descriptors for the browser transport.
+
+        Raises:
+            WorkerError: Browser launch or ownership check failed.
+        """
         api = self.api
         descriptor = P()
         api.check(api.ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -998,6 +1229,14 @@ class Container:
     def audit_children(self):
         # The job forbids breakaway. Verify the identity of every observed live
         # descendant as well as the suspended root; never kill by a loose PID.
+        """Audit the owned job process inventory and isolation evidence.
+
+        Returns:
+            None; updates observations or raises on an unverified child.
+
+        Raises:
+            WorkerError: Owned child accounting or isolation check failed.
+        """
         buffer = ct.create_string_buffer(8 + 128 * ct.sizeof(SIZE))
         self.api.check(self.api.QueryInformationJobObject(self.job, 3, buffer, ct.sizeof(buffer), None), 'job_inventory_failed')
         count = ct.cast(ct.addressof(buffer) + 4, ct.POINTER(wt.DWORD)).contents.value
@@ -1025,6 +1264,17 @@ class Container:
                 self.api.CloseHandle(handle)
 
     def available(self, fd):
+        """Read availability on the owned browser pipe.
+
+        Args:
+            fd: Existing pipe descriptor.
+
+        Returns:
+            Available byte count, or None when closed.
+
+        Raises:
+            WorkerError: Native pipe observation failed.
+        """
         available = wt.DWORD()
         if not self.api.PeekNamedPipe(self.api.msvcrt.get_osfhandle(fd), None, 0, None, ct.byref(available), None):
             if ct.get_last_error() in (109, 232):
@@ -1033,6 +1283,11 @@ class Container:
         return available.value
 
     def close(self):
+        """Close owned resources and report any incomplete cleanup.
+
+        Returns:
+            List of cleanup errors; empty when all owned cleanup completed.
+        """
         errors = []
         api = self.api
         if self.job:

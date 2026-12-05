@@ -14,6 +14,17 @@ import time
 
 class UnexpectedWorkspaceResponse(RuntimeError):
     def __init__(self, status, method, route, code):
+        """Retain a scoped unexpected workspace response diagnostic.
+
+        Args:
+            status: Observed HTTP status.
+            method: Requested method.
+            route: Requested route.
+            code: Optional server diagnostic code.
+
+        Returns:
+            None; initializes the exception and retained status/code.
+        """
         detail = f" ({code})" if code else ""
         super().__init__(f"Unexpected HTTP {status}{detail} or response size for {method} {route}")
         self.status = status

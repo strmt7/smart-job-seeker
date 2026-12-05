@@ -15,6 +15,17 @@ class NativeQualificationProfile:
     recipe_sha256: str | None
 
     def verify_runtime(self, runtime):
+        """Check actual runtime evidence against this selected qualification profile.
+
+        Args:
+            runtime: Retained runtime verification receipt.
+
+        Returns:
+            None when the required exact profile evidence matches.
+
+        Raises:
+            RuntimeError: Required runtime evidence differs.
+        """
         if not isinstance(runtime, dict) or any(runtime.get(key) != val for key, val in self.expected.items()):
             raise RuntimeError('The native receipt did not verify the requested runtime profile')
         if 'draft_mode' in self.expected:
@@ -26,6 +37,11 @@ class NativeQualificationProfile:
                 raise RuntimeError('The native runtime did not verify any accepted draft tokens')
 
     def recipe_unchanged(self):
+        """Check the retained native runtime recipe identity.
+
+        Returns:
+            True when no separate recipe is bound or its digest still matches.
+        """
         return (self.recipe_sha256 is None
                 or hashlib.sha256(ROCM_RECIPE.read_bytes()).hexdigest() == self.recipe_sha256)
 

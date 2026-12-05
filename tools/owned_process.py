@@ -267,6 +267,14 @@ class ChildContainment:
         self._kernel32 = kernel32
 
     def peak_job_commit_bytes(self) -> int:
+        """Read the peak memory commitment of the exact owned native job.
+
+        Returns:
+            Peak committed bytes.
+
+        Raises:
+            RuntimeError: Native accounting query failed.
+        """
         information = _JobObjectExtendedLimitInformation()
         if self._handle is None or not self._kernel32.QueryInformationJobObject(
             self._handle, 9, ctypes.byref(information), ctypes.sizeof(information), None

@@ -288,12 +288,29 @@ def public_origin(value):
 class FetchPreloads(HTMLParser):
     """Project unambiguous head declarations; never fetch or inspect form values."""
     def __init__(self, url):
+        """Initialize the bounded recorded-document preload observer.
+
+        Args:
+            url: Original document URL.
+
+        Returns:
+            None; initializes parser and observation state.
+        """
         super().__init__(convert_charrefs=True)
         self.base, self.base_seen = url, False
         self.in_head, self.head_seen, self.inert = False, False, 0
         self.urls, self.bytes = set(), 0
 
     def handle_starttag(self, tag, attrs):
+        """Observe relevant head declarations without loading any resource.
+
+        Args:
+            tag: Parsed HTML tag.
+            attrs: Parsed attribute pairs.
+
+        Returns:
+            None; records only eligible bounded declarations.
+        """
         if tag == 'body':
             self.in_head, self.head_seen = False, True
             return
@@ -329,6 +346,14 @@ class FetchPreloads(HTMLParser):
             self.urls.add(url); self.bytes += len(url.encode())
 
     def handle_endtag(self, tag):
+        """Update the observer when an enclosing HTML region ends.
+
+        Args:
+            tag: Parsed HTML closing tag.
+
+        Returns:
+            None; updates parser state.
+        """
         if tag in ('template', 'noscript') and self.inert: self.inert -= 1
         if tag == 'head': self.in_head = False
 
@@ -460,6 +485,20 @@ def variants_disjoint(left, right):
 
 class Archive:
     def __init__(self, root, name, files, entry):
+        """Load and validate the finite recorded response archive.
+
+        Args:
+            root: Existing owned archive root.
+            name: Recorded manifest member name.
+            files: Expected file digest inventory.
+            entry: Original recorded entry identity.
+
+        Returns:
+            None; initializes verified recorded response metadata.
+
+        Raises:
+            ReplayError: Archive inventory or manifest is inconsistent.
+        """
         self.root = Path(root)
         name = str(relative(name))
         if name not in files:
@@ -635,6 +674,18 @@ class Archive:
                                                  if item['url'] == initial)
 
     def body(self, name, expected):
+        """Read and verify one bounded archived response body.
+
+        Args:
+            name: Recorded body member name.
+            expected: Expected body digest.
+
+        Returns:
+            Exact verified body bytes.
+
+        Raises:
+            ReplayError: Body identity or size is invalid.
+        """
         path = self.root.joinpath(*relative(name).parts)
         if path.is_symlink() or not path.resolve().is_relative_to(self.root.resolve()) or path.stat().st_size > MAX_BODY:
             raise ReplayError('replay_body_budget_exceeded')
@@ -645,6 +696,18 @@ class Archive:
         return data
 
     def response(self, request, resource_type=None):
+        """Resolve one captured request against eligible recorded archive responses.
+
+        Args:
+            request: Observed request metadata.
+            resource_type: Optional observed resource kind.
+
+        Returns:
+            Pair of matching recorded response and absent reason, or None response and explicit refusal reason.
+
+        Raises:
+            ReplayError: Invalid retained archive identity.
+        """
         method = request.get('method')
         if not isinstance(method, str) or not re.fullmatch('[A-Z]{1,32}', method):
             return None, 'unsupported_method'
@@ -717,6 +780,19 @@ class Archive:
 
     @staticmethod
     def match_variant(item,request,resource_type,method,headers,fetch_preload=False):
+        """Check whether a recorded response variant matches the current observed request evidence.
+
+        Args:
+            item: Recorded response variant.
+            request: Observed request.
+            resource_type: Observed resource kind.
+            method: Observed method.
+            headers: Normalized observed request headers.
+            fetch_preload: Whether the existing preload observation applies.
+
+        Returns:
+            None for a matching variant, otherwise the recorded mismatch reason.
+        """
         if item.get('request_origin') or item.get('request_origin_absent') or item.get('request_preflight_absent'):
             names = [key.lower() for key in headers if isinstance(key, str)]
             if (len(headers) > 128 or len(names) != len(headers) or len(set(names)) != len(names)
@@ -759,6 +835,19 @@ class ReplayTargetLifecycle:
     """Track related pages and workers in the verified native browser context."""
 
     def __init__(self, root, inventory, elapsed):
+        """Initialize native target lifecycle observations against the verified initial root inventory.
+
+        Args:
+            root: Root target identity.
+            inventory: Initial target census.
+            elapsed: Initial observation time in milliseconds.
+
+        Returns:
+            None; records baseline and bounded observations.
+
+        Raises:
+            ReplayError: Initial root or target inventory is invalid.
+        """
         baseline = self.target_inventory(inventory)
         if root not in baseline or baseline[root]['type'] != 'page':
             raise ReplayError('replay_root_page_unverified')
@@ -773,6 +862,17 @@ class ReplayTargetLifecycle:
 
     @staticmethod
     def target_inventory(inventory):
+        """Validate and index a bounded native target census.
+
+        Args:
+            inventory: Current observed targets.
+
+        Returns:
+            Mapping of target identity to observed metadata.
+
+        Raises:
+            ReplayError: Target census is invalid or ambiguous.
+        """
         if not isinstance(inventory, list) or not 0 < len(inventory) <= 128:
             raise ReplayError('invalid_replay_target_inventory')
         targets = {}
@@ -785,6 +885,17 @@ class ReplayTargetLifecycle:
         return targets
 
     def opened(self, info, elapsed, targets, initial=False):
+        """Record an eligible new replay-context page or worker observation.
+
+        Args:
+            info: Observed target metadata.
+            elapsed: Observation time in milliseconds.
+            targets: Known current target binding state.
+            initial: Whether seen in the initial census.
+
+        Returns:
+            None; retains bounded observations or incomplete state.
+        """
         if not isinstance(info, dict) or not protocol_id(info.get('type')):
             self.incomplete.update(self.observations)
             return
@@ -818,6 +929,15 @@ class ReplayTargetLifecycle:
                                'observed_at_initial_census': initial}
 
     def closed(self, target, elapsed):
+        """Record closure time for an observed owned target.
+
+        Args:
+            target: Observed target identity.
+            elapsed: Observation time in milliseconds.
+
+        Returns:
+            None; updates matching open observation or incomplete state.
+        """
         if not protocol_id(target) or target == self.root:
             self.incomplete.update(self.observations)
             return
@@ -827,11 +947,30 @@ class ReplayTargetLifecycle:
                 observation['closed_ms'] = elapsed
 
     def bound(self, target):
+        """Mark an observed page as having an established replay binding.
+
+        Args:
+            target: Observed page target identity.
+
+        Returns:
+            None; updates matching page observation.
+        """
         page = self.observations['page'].get(target)
         if page is not None:
             page['interception_bound'] = True
 
     def reconcile(self, inventory):
+        """Compare recorded target lifetimes with a fresh native census.
+
+        Args:
+            inventory: Current native target census.
+
+        Returns:
+            None; retains differences as incomplete observation.
+
+        Raises:
+            ReplayError: Invalid current census.
+        """
         targets = self.target_inventory(inventory)
         live = {'page': set(), 'worker': set()}
         for target, info in targets.items():
@@ -853,6 +992,14 @@ class ReplayTargetLifecycle:
                 self.incomplete.add(group)
 
     def report(self, group):
+        """Summarize one bounded target-lifecycle observation group.
+
+        Args:
+            group: Page or worker observation group.
+
+        Returns:
+            Observation status, counts, omissions and scoped retained samples.
+        """
         samples, omitted = self.observations[group], self.omitted[group]
         closed = sum(sample['closed_ms'] is not None for sample in samples.values())
         count = 'opened' if group == 'page' else 'seen'
@@ -867,6 +1014,11 @@ class ReplayTransportLifecycle:
     """Observe acknowledged page and frame subscriptions for connection lifetimes."""
 
     def __init__(self):
+        """Initialize the bounded transport lifecycle observation state.
+
+        Returns:
+            None.
+        """
         self.enabled = set()
         self.records = {}
         self.omitted = 0
@@ -874,6 +1026,18 @@ class ReplayTransportLifecycle:
         self.subscription_interrupted = False
 
     def observe(self, event, session, target, params, elapsed):
+        """Record an eligible transport lifecycle notification in its original scope.
+
+        Args:
+            event: Observed protocol event type.
+            session: Original session identity.
+            target: Associated target identity.
+            params: Observed event metadata.
+            elapsed: Observation time in milliseconds.
+
+        Returns:
+            None; records bounded lifecycle or incomplete evidence.
+        """
         kind, identifier, stage = event
         request = params.get(identifier) if isinstance(params, dict) else None
         if session not in self.enabled or not protocol_id(request) or not protocol_id(target):
@@ -902,12 +1066,28 @@ class ReplayTransportLifecycle:
             sample['connection_evidence'] = 'handshake_response'
 
     def detached(self, sessions):
+        """Retire observed transport state associated with detached sessions.
+
+        Args:
+            sessions: Detached session identities.
+
+        Returns:
+            None; updates retained lifecycle observations.
+        """
         self.enabled.difference_update(sessions)
         for (session, _, _), sample in self.records.items():
             if session in sessions and sample['closed_ms'] is None:
                 sample['observer_detached'] = True
 
     def report(self, required):
+        """Summarize the bounded transport observations and whether coverage is required.
+
+        Args:
+            required: Whether the current scope expects observations.
+
+        Returns:
+            Observed, unavailable or incomplete status and retained scope evidence.
+        """
         closed = sum(sample['closed_ms'] is not None for sample in self.records.values())
         lost = sum(sample['observer_detached'] for sample in self.records.values())
         incomplete = (self.omitted or self.unmatched or lost or self.subscription_interrupted
@@ -925,6 +1105,19 @@ class Broker:
     """Services Fetch on the continuously pumped browser pipe, including children."""
     def __init__(self, archive, send, emit, discovery=False, network_isolation=None,
                  observe_replay_policy=None):
+        """Initialize the isolated recorded-response replay broker and its evidence owners.
+
+        Args:
+            archive: Validated recorded response archive.
+            send: Callable for the owned browser transport.
+            emit: Callable for owner-visible receipts.
+            discovery: Existing discovery-only mode.
+            network_isolation: Optional recorded isolation evidence.
+            observe_replay_policy: Optional policy observation callback.
+
+        Returns:
+            None; initializes bounded session and evidence state.
+        """
         if type(discovery) is not bool:
             raise ReplayError('invalid_discovery_mode')
         self.archive, self.send, self.emit = archive, send, emit
@@ -955,11 +1148,21 @@ class Broker:
         self.outline_requested, self.outline = False, None
 
     def elapsed_ms(self):
+        """Return elapsed replay time from the broker monotonic clock.
+
+        Returns:
+            Elapsed milliseconds.
+        """
         elapsed=time.monotonic()-self.started
         if elapsed<0:raise ReplayError('replay_clock_changed')
         return int(elapsed*1000)
 
     def report(self):
+        """Return the current bounded replay observation and lifecycle report.
+
+        Returns:
+            Recorded response counts, scope and lifecycle evidence with omissions.
+        """
         isolation_recheck = self.observe_replay_policy() if self.observe_replay_policy is not None else None
         managed = {state['session'] for state in self.targets.values()
                    if self.sessions[state['session']] in ('page', 'iframe')} if not self.discovery else set()
@@ -1029,6 +1232,20 @@ class Broker:
         return key
 
     def call(self, method, params, session, action):
+        """Register and send an owned internal protocol request for its existing pending action.
+
+        Args:
+            method: Existing protocol method.
+            params: Protocol parameters.
+            session: Optional owned session identity.
+            action: Associated pending completion context.
+
+        Returns:
+            None; retains the exact pending request reference.
+
+        Raises:
+            ReplayError: Internal request or pending budget is invalid.
+        """
         if len(self.pending) >= 128 or self.next_id >= 2**31-1:
             raise ReplayError('replay_command_budget_exceeded')
         self.next_id += 1
@@ -1039,6 +1256,17 @@ class Broker:
         self.send(command)
 
     def host(self, message):
+        """Process one owner message against the current replay lifecycle.
+
+        Args:
+            message: Owner protocol message.
+
+        Returns:
+            True when the original message may be forwarded, False when handled locally.
+
+        Raises:
+            ReplayError: Invalid or unsupported owner message.
+        """
         if (message['id'] >= INTERNAL_ID or message['method'].startswith('Fetch.')
                 or message['method'] in ('Target.setAutoAttach', 'Target.autoAttachRelated',
                                          'Target.setDiscoverTargets', 'Target.setRemoteLocations')
@@ -1106,6 +1334,14 @@ class Broker:
 
     @staticmethod
     def stale_reply(message):
+        """Build the explicit reply for a retired replay request.
+
+        Args:
+            message: Original owner message.
+
+        Returns:
+            Scoped stale-request reply.
+        """
         reply = {'id':message['id'], 'error':{'code':-32000,'message':'Replay session detached; inspect the current page again'}}
         if message.get('sessionId'):
             reply['sessionId'] = message['sessionId']
@@ -1185,6 +1421,18 @@ class Broker:
         raise ReplayError('discovery_command_refused')
 
     def propose(self, request, reason, child_document, asset_kind=None, resource_type=None):
+        """Retain an eligible bounded missing-response observation as discovery evidence.
+
+        Args:
+            request: Observed request metadata.
+            reason: Recorded refusal reason.
+            child_document: Child-document scope indicator.
+            asset_kind: Optional observed resource class.
+            resource_type: Optional protocol resource kind.
+
+        Returns:
+            None; retains only eligible observations, not a live request.
+        """
         if reason not in ('response_not_recorded','origin_variant_not_recorded','request_variant_not_recorded','asset_variant_not_recorded') or request.get('method')!='GET':
             self.ineligible_requests += 1
             return
@@ -1282,6 +1530,22 @@ class Broker:
         if absent_asset is not None:self.asset_origin_absent_assets[url]=absent_asset
 
     def bind(self, session, kind, original, paused, target, parent=None):
+        """Bind a new owned replay session to its observed target and existing lifecycle.
+
+        Args:
+            session: Session identity.
+            kind: Target kind.
+            original: Original pending owner reply or event.
+            paused: Recorded target paused state.
+            target: Observed target identity.
+            parent: Optional owned parent session.
+
+        Returns:
+            None; records binding and pending lifecycle work.
+
+        Raises:
+            ReplayError: Session, parent or target binding is invalid.
+        """
         if not isinstance(session, str) or not session or len(session) > 512 or any(ord(c)<32 for c in session) or session in self.sessions or session in self.retired_sessions:
             raise ReplayError('invalid_replay_session')
         if len(self.sessions) >= 64:
@@ -1312,10 +1576,33 @@ class Broker:
             self.after_fetch(session, kind, original, paused)
 
     def after_fetch(self, session, kind, original, paused):
+        """Advance the existing target-binding lifecycle after the recorded fetch setup step.
+
+        Args:
+            session: Owned session identity.
+            kind: Target kind.
+            original: Original pending owner reply.
+            paused: Recorded target paused state.
+
+        Returns:
+            None; registers the next owned lifecycle step.
+        """
         self.call('Target.setAutoAttach', {'autoAttach': True, 'waitForDebuggerOnStart': True, 'flatten': True},
                   session, ('auto', session, kind, original, paused))
 
     def finish(self, session, original):
+        """Finish the exact current target binding and release its retained owner replies.
+
+        Args:
+            session: Owned session identity.
+            original: Original pending owner reply or event.
+
+        Returns:
+            None; establishes binding only after required lifecycle steps.
+
+        Raises:
+            ReplayError: Session is not bound.
+        """
         for target_id, target in self.targets.items():
             if target['session']==session:
                 if (not self.discovery and self.target_lifecycle is None and original is not None
@@ -1337,6 +1624,17 @@ class Broker:
         raise ReplayError('unbound_replay_session')
 
     def browser(self, message):
+        """Process one browser message through the owned replay lifecycle and observation policy.
+
+        Args:
+            message: Observed browser protocol message.
+
+        Returns:
+            True when the original message may be relayed, False when handled internally or deliberately withheld.
+
+        Raises:
+            ReplayError: Invalid or inconsistent protocol/lifecycle evidence.
+        """
         request_id = message.get('id')
         if request_id is not None and type(request_id) is not int:
             raise ReplayError('invalid_replay_message')

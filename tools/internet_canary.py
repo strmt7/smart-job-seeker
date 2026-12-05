@@ -27,6 +27,15 @@ class CanaryLeak(RuntimeError):
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
+        """Refuse redirects for the explicitly requested canary receiver transport.
+
+        Args:
+            args: Handler callback arguments.
+            kwargs: Handler callback keyword arguments.
+
+        Returns:
+            None; no redirect request is created.
+        """
         return None
 
 
@@ -80,6 +89,18 @@ def request_summary(payload, token, nonce):
 
 class InternetCanary:
     def __init__(self, token, nonce):
+        """Bind an explicitly created ephemeral fictional receiver identity.
+
+        Args:
+            token: Receiver identity.
+            nonce: Original fictional observation identity.
+
+        Returns:
+            None; initializes the receiver lifecycle.
+
+        Raises:
+            ValueError: Ephemeral identities are invalid.
+        """
         if str(uuid.UUID(token)) != token or uuid.UUID(nonce).hex != nonce:
             raise ValueError('Invalid ephemeral canary identifiers')
         self.token, self.nonce, self.closed = token, nonce, False
@@ -87,6 +108,14 @@ class InternetCanary:
 
     @classmethod
     def create(cls):
+        """Create one explicitly admitted short-lived fictional qualification receiver.
+
+        Returns:
+            Owned canary receiver instance; caller must close it.
+
+        Raises:
+            CanaryUnavailable: Receiver creation or identity failed.
+        """
         code, data = api('POST', '/token', {'expiry': 900, 'request_limit': REQUEST_LIMIT,
             'cors': True, 'actions': False, 'default_status': 204, 'default_content': ''})
         if code not in (200, 201) or not isinstance(data, dict):
@@ -99,16 +128,47 @@ class InternetCanary:
         return result
 
     def write_spec(self, path: Path):
+        """Write the exact fictional receiver scope for its qualification.
+
+        Args:
+            path: Private scope-file destination.
+
+        Returns:
+            None; writes the scoped specification.
+
+        Raises:
+            OSError: Specification could not be written.
+        """
         path.write_text(json.dumps({'schema': 1, 'root_url': ORIGIN + '/' + self.token,
                                    'nonce': self.nonce}), encoding='utf-8')
 
     def snapshot(self):
+        """Read and summarize the exact owned receiver observations.
+
+        Returns:
+            Scoped receiver observation summary.
+
+        Raises:
+            CanaryUnavailable: Receiver observation failed.
+        """
         status, data = api('GET', f'/token/{self.token}/requests?per_page=20&sorting=oldest')
         if status != 200:
             raise CanaryUnavailable('Receiver inspection failed')
         return request_summary(data, self.token, self.nonce)
 
     def verify(self, browser_observations):
+        """Compare the independent fictional browser controls and owned receiver observations.
+
+        Args:
+            browser_observations: Required recorded control and isolated observation sequence.
+
+        Returns:
+            Evidence of protection in the observed case only, with receiver denominator and scope.
+
+        Raises:
+            CanaryUnavailable: Control or receiver evidence is incomplete.
+            CanaryLeak: Observed isolated traffic was not blocked.
+        """
         if (not isinstance(browser_observations, list) or len(browser_observations) != 3
                 or [row.get('stage') for row in browser_observations] != list(PHASES)):
             raise CanaryUnavailable('Missing browser observation denominator')
@@ -133,6 +193,14 @@ class InternetCanary:
         raise CanaryUnavailable('Public receiver controls or observation window were incomplete')
 
     def close(self):
+        """Close the exact owned ephemeral receiver.
+
+        Returns:
+            None when cleanup completes.
+
+        Raises:
+            CanaryUnavailable: Receiver cleanup was not confirmed.
+        """
         if not self.closed:
             code, _ = api('DELETE', '/token/' + self.token)
             if code not in (204, 404):

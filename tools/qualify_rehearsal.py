@@ -82,6 +82,16 @@ def inventory(root: Path) -> dict[str, str]:
 
 class QualificationInterrupted(RuntimeError):
     def __init__(self, reason: str, message: str, **observations: int):
+        """Retain an interrupted qualification reason and observed denominators.
+
+        Args:
+            reason: Machine-readable interruption reason.
+            message: Human-facing diagnostic.
+            observations: Retained integer observation counts.
+
+        Returns:
+            None; initializes the interruption with its observed denominator.
+        """
         super().__init__(message)
         self.details = {'reason': reason, **observations}
         self.result: dict | None = None
