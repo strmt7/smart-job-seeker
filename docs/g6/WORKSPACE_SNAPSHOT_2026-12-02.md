@@ -7981,3 +7981,72 @@ rerunning the same suite using the CI Python version passed.
 | --- | --- |
 | Supported Python tool suite | `0bcab9e9e3f925713689e8e591af663269e8775edb5e191f7ac7f0586a6e805c` |
 | Initial unsupported Python run | `441b174e52791050b526e266cbc3caf8d82f2ae66e9603823641e713a3d111de` |
+
+## Reusing saved role and candidate context for template tools
+
+5 December 2026 · R06, R12, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/3a7a3354f57699508bee8dc7d1b96877e531788f)
+
+Planning, passage advice and the edit/archived-record binding now
+reuse one captured role, optional description, structured remote
+status, reviewed facts, profile and revision. The saved job digest
+belongs to the document context owner, and its production callers
+retain their existing read or write transaction. The legacy
+criteria-v1 fit projection is a pure function of captured listing,
+facts and bounded instructions, distinct from current assessment
+scoring. The full listing and full planning instructions remain
+available; advice and the original job binding still use the
+2,000-character document-instruction bound. An absent description
+and an empty saved description remain distinct in the binding.
+
+The source call trace reduces logical workspace read method
+invocations per common projection from 18 to six for passage
+advice, 13 to six for planning, and nine to six for edit binding.
+These counts are not SQL query counts or a measured latency gain.
+No model prompt or persisted digest version was changed.
+
+The three previously frozen Unicode digests still match. Two new
+native tests independently reconstruct the prior saved job digest,
+verify empty versus absent description, full versus bounded
+instructions and existing validation precedence for missing source,
+missing role, invalid profile and invalid passage. The historic
+snapshot and one-projection-per-queue tests also passed.
+
+Ninety-five paired HTTP cases remained identical. Three actual
+CPU edit/archival checks per executable preserved the original
+source, extracted text and durable record recovery. Sixty compiled
+browser cases (template advice, controlled and actual edits) passed,
+as did 358 layout/zoom checks and 427 JavaScript tests. All 1,626
+Linux workspace tests passed (332 ignored), and Linux Clippy
+retained its existing platform-specific unused warnings.
+
+The next preparation optimization can reuse the captured exact
+job binding from suggestion validation rather than capture it again
+inside the same reviewed-edit snapshot. A manual-only queue must
+still capture a selected job when it needs an archived record, and
+the publication and archive recovery rechecks must remain independent.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `fb2a29196a7c213220ee0e35128e5c4bd6364b610ed94d22337f612b0388a582` |
+| Previous optimized candidate | `f9351e0e23be002e351f63a18cd35f12c1d379ab235b01dd4faf619b93e8c698` |
+| JavaScript suite | `7259920806986b729a95b7cc2271fdd62dc296d3e02dd72a9c91e9e642330aca` |
+| Linux workspace suite | `7c666acdc22ffdb05e0fbec5d2277130c1d45d56d4c9f67dc04023e7bed06be5` |
+| Linux Clippy analysis | `2363fec918f337fb5473e4bd36f7a2ea59d51fd1daa89051515b669ce8a09478` |
+| Compiled layout and zoom | `4177b604beb55ce910cb0d716852f68188d6873f4a6e48ab60b21bff890105ca` |
+| SQLite transaction reference | `5c8a525aba2389c8879747e8515898bf4e6e33e080599e5e90b358efd909c7f7` |
+| Windows installation context reference for next gate | `05b1d79d88daec1d58010cc1306871c785abc0048d9b46f703faa19c0317f5c2` |
+| methods HTTP before | `287fa97723ea0fbb4740d6880c0ff1c6a8ad6c323a2f762e4e4bf6afe95cd8f4` |
+| methods HTTP after | `b1e84aeb111721bd01676837677a1e3196f3d33c9d953e81b7747b5e2fd12abd` |
+| document-review HTTP before | `06ae952fb514a9f903d667a021c71c5a05a213427e0b6332b6e677182520f9b0` |
+| document-review HTTP after | `4b4fd3efd5a3e00f038f97f5e74eb530cd3fd56770eebbb2cab929633b0fd232` |
+| document-visual HTTP before | `3c2a258ac5f9b7eb13da28b61eed6db6996af187e1b0336830a503c1cca124fc` |
+| document-visual HTTP after | `3702b1709f9b2a790083c731a6b5ad976cfd83e2ca32c9359361cff9d1508abd` |
+| pdf-transcription HTTP before | `ccddde709a3e01d79e71712d5d181723a8be5c8265cb8c4dd114509b6702b888` |
+| pdf-transcription HTTP after | `805ea025a6d6a85c3f8be3d8a0ba2a3dff019e4949d2048dc9fb69d3662acd67` |
+| template-advice HTTP before | `cc829541913e333650ed7f18f845414569654a635377dbcea1131cdd94073347` |
+| template-advice HTTP after | `a4d18627c9613bf00d35a10bdd738f35a8b44ff016d3589159dfe136a57b1777` |
+| Actual CPU edit before | `0d33a001c58b701594d4f087321a7eaef48316336842df0270f6725f5161bd44` |
+| Actual CPU edit after | `888bd0f95af944b25d17317320d52d07aaa05c779de374f527dca70be38ef108` |
+| template-advice compiled browser regression | `c6ff4410c5e0ca77a9b9d1e07fd57365257aa84876847972ad586d0b0433183d` |
+| edit compiled browser regression | `12ad9f4569d322f2d4261ac1e0cb1e1cee3d4e379038f4a2c0627d33d5f0ad1a` |
+| edit-real compiled browser regression | `96249496397b1f9d5ed21e93085984e18cecf9fc3d465258f6f44baa7174825b` |

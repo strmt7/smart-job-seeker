@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `f441f92b` covers 967 first-party files, 307,746
-physical lines and 15,030 function and callback ranges. The parser
+The structural map at `3a7a3354` covers 967 first-party files, 307,946
+physical lines and 15,039 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -204,9 +204,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `fb43ee27a18992890b193eae4c65ec824d02900239dd9e08709ad4a460d6d82c` |
-| HTTP method ledger | `d4d321e0ca912228c36937bd910b787354ee40bbe877cea041d621f7df2907fa` |
-| Contextual request trace | `d08aaccfa01055bd08fd44d1e0f1d840ee077830129ecdfdcb0e311807db88ff` |
+| Structural map | `abf88bb47281568cb5be62723bccbb8f5192e18cb4c88a20cef0d993d3b26f8d` |
+| HTTP method ledger | `bd5987c9c0aee2f33a3bab221dffb12389474fba168bd1d362c0b663916fec5d` |
+| Contextual request trace | `5e6029c77ac664db1b9822751562f9424913e22f35271ffd3b0584a26cecf099` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -431,6 +431,11 @@ Template evidence reads now share the original explicit workspace
 snapshot, with one lazy common suggestion projection per reviewed
 queue. Frozen digest and concurrent writer tests preserve the
 original semantics. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#capturing-template-evidence-once-in-the-original-snapshot)
+
+The saved job binding and common template projection now have one
+owner. The legacy fit projection uses the captured full listing,
+and the exact description option and instruction bounds remain
+part of the original digest contracts. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-saved-role-and-candidate-context-for-template-tools)
 
 ### Native form geometry, readback and frame contracts
 

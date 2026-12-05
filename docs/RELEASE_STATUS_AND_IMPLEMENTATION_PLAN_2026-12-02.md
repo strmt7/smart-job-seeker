@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `f441f92b` covers 307,746 physical lines across
-967 first-party source, test and configuration files. It maps 15,030
+The December source map for `3a7a3354` covers 307,946 physical lines across
+967 first-party source, test and configuration files. It maps 15,039
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -63,6 +63,11 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `3a7a3354`, template tools reuse one saved role and candidate
+projection. Three frozen digests matched and source tracing reduced
+the logical read method calls without changing prompt inputs.
+[Shared job context qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-saved-role-and-candidate-context-for-template-tools)
 
 At `e8dcf379`, template planning and advice capture one consistent read
 snapshot. Three frozen digests matched, two linked suggestions used
@@ -2455,15 +2460,35 @@ child's exit before completing shutdown.
    The task queue, acceptance and dependency fields are unchanged.
    [Plan context qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-historical-verification-out-of-the-active-context)
 
-   Next, measure and consider reducing duplicate saved job-context
-   reads inside one template projection. Preserve the legacy fit
-   digest, full listing, source and profile evidence before changing
-   that path. A shared immutable saved-role projection should leave
-   the planning and suggestion instructions in their original order
-   and bounds. Compare the frozen digests, changed context and
-   actual CPU edit/preview/convert outputs; retain the single-snapshot
-   contract and no context reads for manual-only changes.
-   No native model or release action.
+   Template planning, passage advice and edit binding now reuse a
+   single common saved role and candidate projection within the
+   existing snapshot. Frozen digests and prior error/absence
+   semantics matched. [Shared job context qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-saved-role-and-candidate-context-for-template-tools)
+
+   Next, pass the exact captured job binding from linked suggestion
+   validation to reviewed-edit preparation when both occur in the
+   same snapshot. A manual-only queue still reads its selected job
+   for archive context; an unlinked manual queue needs no job
+   context. Keep the publication and archived-record rechecks
+   independent and authoritative. Compare manual and mixed queues,
+   wrong job or suggestion evidence, exact file output, durable
+   archive recovery and current-context changes. No model call.
+
+   In parallel with subsequent single-worker local development,
+   run the existing hosted Windows CPU installation qualification
+   on a clean main checkpoint (standard user, bundled CPU tools,
+   fictional reviewed-form journey and previous-schema upgrade
+   where supported). Do not enable live provider checks or release
+   the package. [CPU qualification run 47539867795](https://github.com/strmt7/smart-job-seeker/actions/runs/47539867795)
+   started on main checkpoint `1118e5bf` at 16:04 UTC on 5 December.
+   It includes the previous-schema workspace and installation upgrade,
+   bundled CPU tools, standard-user installation and fictional reviewed
+   form journey. Its result is pending; no provider or model check was
+   requested.
+   [Microsoft: installation context](https://learn.microsoft.com/en-us/windows/win32/msi/installation-context)
+   distinguishes per-user and per-machine installation scope; the
+   app uses its existing custom package and should retain its
+   standard-account behavior without elevation.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered
