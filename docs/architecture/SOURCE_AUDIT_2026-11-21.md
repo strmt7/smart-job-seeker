@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `d0bb00bc` covers 942 first-party files, 296,160
-physical lines and 13,876 function and callback ranges. The parser
+The structural map at `e103e7a9` covers 942 first-party files, 296,192
+physical lines and 13,877 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 265 explicit calls. Two radio starts now use the existing visual review
@@ -199,9 +199,9 @@ traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `81d16cc2e5c388c3fd2fb92a9cc221c3cab886d929d26f0ceaa4d6f5172c6fae` |
-| HTTP method ledger | `18429fa2cf37cfc0f05392ee09d047818830e38c26521d6e669ac0efaf7b29c3` |
-| Contextual request trace | `3b4f0f9a4248d0e407e97f429f9a2b17a4947fb4b7acf1b39fa40cedb59c625e` |
+| Structural map | `f6daf14bd1afd3d4c8d482e51315d97de48f6d7556bb647d0449fee99e67ca49` |
+| HTTP method ledger | `98b3728b8882c25237a75fd12e262314a88dcb4370084b142a20acdf0797b315` |
+| Contextual request trace | `5070441687fc04ca07e82d427a2c2679a79562e87f72bf767ef302ba7c7f8de6` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -269,6 +269,14 @@ review identity, and scoped status checks it before result qualification.
 The comparison preserved the start and location bodies and the
 status body outside the intentional scope change.
 [Source owner](../../apps/web_app/src/control_rank_routes.rs) · [Control ranking qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#control-ranking-and-location-ownership)
+
+Two shared in-process fixture owners were corrected without changing
+production task behavior. Direct discovery collection keeps its own
+workspace while a concurrent server skips a fixture-owned slot.
+Assessment fixture teardown joins the actual shutdown thread after the
+test releases its owner lock. The regression harnesses preserve the
+failure observations, focused repeats and full workspace retry.
+[Fixture isolation qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#isolating-reports-and-joining-assessment-fixtures)
 
 ### Native form geometry, readback and frame contracts
 

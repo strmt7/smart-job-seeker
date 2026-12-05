@@ -5960,3 +5960,57 @@ checkpoint only binds status and extracts ownership.
 | Linux workspace suite | `863e1d518ccb78c0c82b38e82e3fab3680e6e33f0f44deed62872fe89292369b` |
 | Layout and zoom | `41a6e476fe07c07c948f8366d01508791d5486bfe71f79cfbcb15cfd400bb680` |
 | Microsoft Azure operation monitor guidance | `10083c22956c54bb9eda11b95142bbcbda3354f68ee02e4bfb3e380f6d9999e1` |
+
+## Isolating reports and joining assessment fixtures
+
+5 December 2026 · R01, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/e103e7a9d33825fdb49ce7824577a51e2aa7787e)
+
+The hosted Windows test job at `0861cdf0` timed out waiting for the
+assessment shutdown thread after the test released its shared fixture
+lock. It had already verified the declined write, the retained assessment
+and the stale result after the profile edit committed. Other server and
+assessment fixtures can acquire the same mutex first. A controlled
+scheduler harness held the competing owner for 3.25 seconds: the
+former three-second completion receive reported timeout; joining the
+thread and then reading its completion signal succeeded. The existing
+assertion that shutdown does not finish while the fixture owns the
+slot remains in place. Production assessment shutdown is unchanged.
+[Hosted failing job](https://github.com/strmt7/smart-job-seeker/actions/runs/47494633449/job/145594848179) · [Rust JoinHandle::join](https://doc.rust-lang.org/std/thread/struct.JoinHandle.html#method.join)
+
+The full Linux run at `d0bb00bc` separately processed both board
+reports yet saved only one job in its fixture workspace. The new
+deterministic reproduction called an unrelated in-process server's
+background collector while the first report was queued. The earlier
+implementation imported one job into that unrelated workspace. With
+the test-only fixture guard, no report is removed by an unrelated
+collector: both expected jobs are saved and reopen with their reports.
+The dedicated background fixture continues to exercise the same
+collection function while holding its own lock. Production collection,
+the report delivery timeout and cancellation behavior are unchanged.
+
+All eight discovery fixtures and the fit assessment fixture passed.
+Each corrected fixture passed ten additional isolated repetitions.
+The first candidate workspace run stopped at an unrelated temporary
+directory write because the cloud overlay was out of space. After
+moving forty verified, generated layout evidence directories while
+retaining their original paths, the unchanged source passed all 1,599
+Linux workspace tests, with 332 ignored. The optimized build succeeded, and all 16 direct control-ranking HTTP
+responses matched the preceding compiled build. These tests do not
+measure model accuracy.
+
+The earlier `ec484984` hosted coverage run passed 1,725 tests and
+retained 468 ignored, including both original fixtures.
+[Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47495608021)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `4760d9f422701749b527eb8caeb37356c774265a4eababc5b4c6efc618897532` |
+| Unrelated-workspace baseline | `f052d2e7cce84b24481c63487a3bca0c2e11811cc17e80e505adcdf354070a66` |
+| Discovery lifecycle suite | `317b855a3f2f35532291ca5870dbe8f49dad163fc869d2455b19bdbee2a7350c` |
+| Controlled scheduler comparison | `971e854085e60f40a5910d805a45288267f31e1fcb85f96be998ef5687f78d90` |
+| Fit assessment fixture | `1c45b40d2a46a31aa074f89b72f47e8fe997762e666ee9920c8866a931f43475` |
+| Twenty isolated repetitions | `17504bee2c032d4539de6901a7e3a8d4cf54bab1327d4393f24a85617b387af7` |
+| Earlier workspace run (disk capacity) | `0f6f8c65513b5804fda2e032ef23766c2da835036f74a899785ca315bf23da12` |
+| Complete Linux workspace retry | `4d495da288678c471286c9bf3c9e973c74abb866066f3c4c90ae508d6ae371e8` |
+| Rust JoinHandle contract | `f79ff6997897055d403286b5ed8360edde7275f53c30784cee618e2ad188ec47` |
+| Compiled HTTP matches | `f812170fbca737a3d6b2db186afb764e34e7932e5ad17082d921192b4e01701f` |
