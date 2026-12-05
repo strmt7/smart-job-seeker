@@ -2602,6 +2602,13 @@ incomplete. A restored tab collects that action before displaying
 the next selected-value check.
 [Confirmed selection trials](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-confirmed-choice-selection)
 
+The shared choice-review collector also checks the exact field for
+a label review. The action registry retains the operation plus the
+field and review. For scrolling it also retains the direction.
+The status owner checks this binding before collecting the browser
+session returned by the worker.
+[Choice opening and scrolling trials](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-choice-opening-and-scrolling)
+
 The structural map includes 276,561 physical lines, 12,677 spans and 909
 first-party files. Its SHA-256 was
 `6ab094965a591ac2762168ba5538523125666fad2bf0632d33bf6bbf3f95aa31`.

@@ -54,6 +54,12 @@ semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
+At `6b87e629`, choice-label review, opening and scrolling use
+the exact field. Scroll status also keeps its direction. Sixteen
+browser trials, 12 selection-action rechecks and three native
+Chromium fixtures passed.
+[Choice opening and scrolling recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-choice-opening-and-scrolling)
+
 At `2cebfcb8`, confirmed selection results stay bound to the exact
 review, field and option. Twelve compiled recovery trials and two
 native Chromium fixtures passed. The same executable repeated all
@@ -1971,15 +1977,19 @@ child's exit before completing shutdown.
    and attachment or field readback problems retain manual review.
    [Selection action trials](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-confirmed-choice-selection)
 
-   Next, apply equivalent action ownership to opening a choice and
-   scrolling its options. Include two fields with the same label,
-   a stale inventory, opposite scroll directions and an interrupted
-   reply. A controlled source fixture already displayed a successful
-   later-options scroll when its same-session pending task represented
-   an earlier-options scroll. Bind the direction, field and review
-   in the action owner and replay status without a second browser
-   interaction. Confirm the corrected outcome on the compiled route
-   and the installed Windows app.
+   Choice opening and scrolling now bind results to the original
+   action, field and direction. Repeat same-label fields, opposite
+   directions and interrupted admission on the installed Windows
+   app. Check that replay performs one interaction and that lost
+   attachments still require manual review.
+   [Choice opening and scrolling trials](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-choice-opening-and-scrolling)
+
+   For choice and radio advice, bind the task to the review,
+   selector, submitted answer and control kind. Reuse the exact
+   advice after interrupted status. Preserve the exact-match result,
+   check the live snapshot and refuse another answer or field.
+   A controlled baseline discarded recovered advice and required
+   an additional start.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

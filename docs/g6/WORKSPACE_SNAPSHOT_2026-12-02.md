@@ -5314,3 +5314,55 @@ with zero failures and 468 ignored. GitHub retained the
 965,099-byte report archive. The aggregate coverage percentage
 remains unverified.
 [Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47452766601/job/145458499003)
+
+## Recovering choice opening and scrolling
+
+5 December 2026 · R04
+
+Choice-label review checks the exact field and review before
+collecting evidence. Opening and scrolling also check the action
+kind, and scroll results keep their direction. Incomplete replies
+leave the receipt available for status retry.
+[Source checkpoint](https://github.com/strmt7/smart-job-seeker/commit/6b87e629f7167049465b06a8682d3a7abe3f41c5) · [W3C listbox pattern](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/)
+
+Three baseline desktop trials reproduced evidence from a different
+field with the same label, a later-options result from an
+earlier-options action and incomplete opening status that could
+not be retried from the panel. Sixteen updated trials at 1,280 and
+412 pixels exercised same-label fields, mismatched directions,
+interruptions, a restored receipt and malformed status. The
+browser kept matching receipts, withheld mismatched results and
+recovered without repeating the action. The trials used no
+inference, external requests or live field actions.
+
+The compiled app also passed 12 selection-action regression trials,
+eight real HTTP checks and 358 layout and zoom checks. Linux passed
+302 JavaScript tests, 37 focused CRLF-source checks and 993 Rust
+app tests with 166 ignored. Three headless Chromium fixtures
+checked opening, scrolling and attachment readback on fictional
+forms. They used preloaded observations.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `984bf4cae6e78399221b32f9f2b1a5655948d7b516842f3cc4b4a24996cffd75` |
+| Baseline browser trials | `860e87301daae40e9f7b14f718ab30b3246d75507ceb80013cccd97d93211302` |
+| Candidate browser trials | `f81f96740c60e56208318ac07fd12198a682ba94cf2719565321995665709758` |
+| Selection action regression | `c58be4aa58dc2cb94d079c16dc8b71c955739e2ac3385672ad83775af96d4117` |
+| Real HTTP checks | `f173b6a856bfff7ff08d4dcd9ef9ddc582ede42bf2bc634740690a869d2cc11b` |
+| JavaScript suite | `9a242a6b0a82f80be98782f244d554e93d0e17c820d0d8dcd769bb0fbd7db4f1` |
+| CRLF-source checks | `bda443e05b3041a9576b70ff7051bed99280d19387eae89118f08f49e2657caf` |
+| Rust test executable | `3b891ec747c31e25569edf4cbed38a7f39866905d76c6c4059701e03eb2849ff` |
+| Focused Rust tests | `bcdd7068ab50f31cc95c60b9638461dc0d8c31b1a3c267665c9540d59b988eae` |
+| Rust app suite | `bfa5cacf80d8a8cf614ae743584e0a84839a1a1cbcd7af0e13fe6c1e6283b4f5` |
+| Native Chromium fixtures | `02d02f6e7f97d1d92f4b0a32f1894d4e19e28d67b16f3145ed86b7b535c05019` |
+| Layout and zoom | `97deca896817b2d2510bf0affbf315097861546a8ee1ede74939981e77753e2a` |
+
+## Hosted Windows checks for exact field recovery
+
+5 December 2026 · `720e8f83`
+
+All five CI jobs passed. The browser job passed 145 tests with
+four filtered out. The build passed 358 layout and zoom cases.
+A closed-workspace restore recovered 14 files, five PDFs and
+nine verified packet files.
+[Hosted Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47452766539)
