@@ -31,12 +31,12 @@ async function fixture(active, saved, candidateBatch = null, {retireBatch = fals
       assert.equal(path, '/api/application-check/status');
       return {
         status: 'complete', result: 'Manual review needed', checked_url: 'https://example.org/job', current: true,
-        listing_identity: {id: responseJob || active.job_id || saved?.job, canonical_url: 'https://example.org/job'},
+        listing_identity: {id: responseJob || body.job_id, canonical_url: 'https://example.org/job'},
         listing_revision: 'a'.repeat(64),
       };
     },
     refresh: async () => {},
-    setTimeout: resolve => resolve(),
+    performance:{now:()=>0},setTimeout: resolve => resolve(),
   };
   const recover = vm.runInNewContext(`${source.slice(start, end)}; recoverPendingApplicationCheck`, context);
   return {recover, calls, results, storage, key};
@@ -45,15 +45,15 @@ async function fixture(active, saved, candidateBatch = null, {retireBatch = fals
 test('standalone recovery collects a live check or replays its saved task', async () => {
   const live = await fixture({task_id: 'new', job_id: 'job-new'}, {task: 'old', job: 'job-old'});
   assert.equal(await live.recover(), true);
-  assert.equal(live.calls[1][1].task_id, 'new');
-  assert.equal(live.results.get('job-new').text, 'Manual review needed');
-  assert.equal(live.results.get('job-new').url, 'https://example.org/job');
-  assert.equal(live.results.get('job-new').current, true);
+  assert.equal(live.calls[0][1].task_id, 'old');
+  assert.equal(live.results.get('job-old').text, 'Manual review needed');
+  assert.equal(live.results.get('job-old').url, 'https://example.org/job');
+  assert.equal(live.results.get('job-old').current, true);
   assert.equal(live.storage.size, 0);
 
   const retained = await fixture({task_id: null}, {task: 'saved', job: 'job-saved'});
   assert.equal(await retained.recover(), true);
-  assert.equal(retained.calls[1][1].task_id, 'saved');
+  assert.equal(retained.calls[0][1].task_id, 'saved');
   assert.equal(await (await fixture({task_id: null}, null)).recover(), false);
 });
 
@@ -62,10 +62,14 @@ test('standalone recovery leaves the batch check and the previous standalone poi
   const active = {task_id: 'batch-task', job_id: 'job-batch'};
   for (const task of ['batch-task', null]) {
     const trial = await fixture(active, saved, {phase: 'check', task, job: 'job-batch'});
-    assert.equal(await trial.recover(), false);
+    assert.equal(await trial.recover(), true);
     assert.equal(trial.calls.length, 1);
-    assert.equal(trial.results.size, 0);
-    assert.deepEqual(JSON.parse(trial.storage.get(trial.key)), saved);
+    assert.equal(trial.calls[0][1].task_id,'standalone');
+    assert.equal(trial.results.size,1);
+    assert.equal(trial.storage.size,0);
+    const noSaved=await fixture(active,null,{phase:'check',task,job:'job-batch'});
+    assert.equal(await noSaved.recover(), false);
+    assert.equal(noSaved.calls.length,1);
   }
 });
 

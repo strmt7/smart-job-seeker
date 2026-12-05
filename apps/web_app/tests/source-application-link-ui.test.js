@@ -8,7 +8,7 @@ const startReview = script.match(/^async function startFormReview\([^]*?^}/m)?.[
 assert.ok(startReview);
 const calls = [];
 const node = (tag, text) => ({tag, text, children: [], listeners: {}, append(...items) { this.children.push(...items); }, addEventListener(event, handler) { this.listeners[event] = handler; }});
-const context = {URL, element: node, pendingApplicationCheck: () => null, api: async (path, body) => { calls.push({path, body}); return {task_id: 'task'}; }, sessionStorage: {setItem() {}}, followApplicationCheck: async () => {}, followFormInspection: async () => {}, notify() {}, manualBrowser: {checked: false}};
+const context = {URL, element: node, pendingApplicationCheck: () => null, api: async (path, body) => { calls.push({path, body}); return {task_id: 'task'}; }, sessionStorage: {setItem() {}}, runStandaloneApplicationCheck: async (job,choices) => { calls.push({path:'/api/application-check/start',body:{id:job,source_application:choices.sourceRoute}}); }, renderJobs() {}, followFormInspection: async () => {}, notify() {}, manualBrowser: {checked: false}};
 vm.runInNewContext(`${startReview}\n${visibility}${source}`, context);
 vm.runInNewContext(script.slice(script.indexOf('function applicationCheckMessage('), script.indexOf('function routeContactActions(')), context);
 const identity = {id: 'fictional', canonical_url: 'https://jobs.example/role', title: 'Engineer', requisition_id: '200', content_hash: 'old'};

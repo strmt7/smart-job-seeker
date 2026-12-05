@@ -2,7 +2,7 @@
 //! page is an application or that an application can be completed.
 use crate::model_preferences::NativeSelection;
 use crate::saved_listing_binding::SavedListingBinding;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::sync::{mpsc, Mutex};
 use url::Url;
 use waypoint_applications::driver::BrowserDriver;
@@ -22,10 +22,10 @@ struct Task {
     job_id: String,
     url: String,
     listing_binding: Option<SavedListingBinding>,
+    options: CheckOptions,
     receiver: mpsc::Receiver<CheckResult>,
     result: Option<CheckResult>,
 }
-static TASK: Mutex<Option<Task>> = Mutex::new(None);
 // Retain only the most recently saved result for a lost response retry.
 struct CompletedCheck {
     id: String,
@@ -33,8 +33,89 @@ struct CompletedCheck {
     url: String,
     result: CheckResult,
     listing_binding: Option<SavedListingBinding>,
+    options: CheckOptions,
 }
-static COMPLETED: Mutex<Option<CompletedCheck>> = Mutex::new(None);
+struct State {
+    active: Option<Task>,
+    completed: Option<CompletedCheck>,
+}
+static STATE: Mutex<State> = Mutex::new(State {
+    active: None,
+    completed: None,
+});
+pub(crate) const ADMISSION_PREFIX: &str = "application-check-";
+
+/// Destination and caller choices retained with an application check.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CheckOptions {
+    pub(crate) source_route: bool,
+    pub(crate) allow_external: bool,
+    pub(crate) queued: bool,
+}
+
+/// Identifies a saved listing and, for stable requests, all original choices.
+pub(crate) struct Scope<'a> {
+    pub(crate) job: &'a str,
+    pub(crate) options: Option<CheckOptions>,
+}
+impl Scope<'_> {
+    fn matches(&self, job: &str, options: CheckOptions) -> bool {
+        self.job == job && self.options.is_none_or(|expected| expected == options)
+    }
+}
+
+fn receipt(id: &str, job: &str, options: CheckOptions) -> Value {
+    json!({"task_id":id,"job_id":job,"source_route":options.source_route,
+        "allow_external":options.allow_external,"queued":options.queued})
+}
+
+/// Replays an exact `id` and `scope` before inspecting a listing again.
+/// # Errors
+/// Rejects changed options or an unrelated occupied worker.
+pub(crate) fn replay_admission(id: &str, scope: &Scope<'_>) -> Result<Option<Value>, String> {
+    let state = STATE.lock().map_err(|_| "Application check unavailable")?;
+    let matching = state
+        .active
+        .as_ref()
+        .filter(|task| task.id == id)
+        .map(|task| scope.matches(&task.job_id, task.options))
+        .or_else(|| {
+            state
+                .completed
+                .as_ref()
+                .filter(|task| task.id == id)
+                .map(|task| scope.matches(&task.job_id, task.options))
+        });
+    if let Some(matching) = matching {
+        return if matching {
+            Ok(Some(json!({"task_id":id})))
+        } else {
+            Err("Application check request ID belongs to a different listing or route".into())
+        };
+    }
+    if state.active.is_some() {
+        return Err("An application check is already active or awaiting its result".into());
+    }
+    Ok(None)
+}
+
+/// Returns the exact active or retained receipt for `id` after matching `scope`.
+/// # Errors
+/// Rejects missing or mismatched tasks before collection.
+pub(crate) fn scoped_receipt(id: &str, scope: Option<&Scope<'_>>) -> Result<Value, String> {
+    let state = STATE.lock().map_err(|_| "Application check unavailable")?;
+    let (job, options) = if let Some(task) = state.active.as_ref().filter(|task| task.id == id) {
+        (&task.job_id, task.options)
+    } else if let Some(task) = state.completed.as_ref().filter(|task| task.id == id) {
+        (&task.job_id, task.options)
+    } else {
+        return Err("Application check not found".into());
+    };
+    if scope.is_some_and(|scope| !scope.matches(job, options)) {
+        return Err("Application check belongs to a different listing or route".into());
+    }
+    Ok(receipt(id, job, options))
+}
 pub const STALE_CHECK: &str =
     "The listing changed during the application check; inspect its current URL again.";
 
@@ -775,34 +856,63 @@ fn classify_fields(
 }
 
 pub fn busy() -> bool {
-    TASK.lock().map(|task| task.is_some()).unwrap_or(true)
+    STATE
+        .lock()
+        .map(|state| state.active.is_some())
+        .unwrap_or(true)
 }
 
+/// Returns the active application check with its original route and caller.
+pub(crate) fn pending_receipt() -> Result<Value, String> {
+    let state = STATE.lock().map_err(|_| "Application check unavailable")?;
+    Ok(state
+        .active
+        .as_ref()
+        .map(|task| receipt(&task.id, &task.job_id, task.options))
+        .unwrap_or_else(|| json!({"task_id":null})))
+}
+
+#[cfg(test)]
 pub fn pending() -> Result<Option<(String, String)>, String> {
-    Ok(TASK
-        .lock()
-        .map_err(|_| "Application check unavailable")?
+    let state = STATE.lock().map_err(|_| "Application check unavailable")?;
+    Ok(state
+        .active
         .as_ref()
         .map(|task| (task.id.clone(), task.job_id.clone())))
 }
 
 #[cfg(test)]
 pub fn start(id: String, job_id: String, url: String, allow_external: bool) -> Result<(), String> {
-    start_bound(id, job_id, url, allow_external, None, None)
+    start_bound(
+        id,
+        job_id,
+        url,
+        CheckOptions {
+            allow_external,
+            ..CheckOptions::default()
+        },
+        None,
+        None,
+    )
 }
 
+/// Starts one check of `url` for `job_id`, retaining the original `options`
+/// and saved listing binding under `id`. The model selection remains optional.
+/// # Errors
+/// Rejects an active or uncollected prior check.
 pub(crate) fn start_bound(
     id: String,
     job_id: String,
     url: String,
-    allow_external: bool,
+    options: CheckOptions,
     listing_binding: Option<SavedListingBinding>,
     model: Option<NativeSelection>,
 ) -> Result<(), String> {
-    let mut task = TASK.lock().map_err(|_| "Application check unavailable")?;
-    if task.is_some() {
+    let mut state = STATE.lock().map_err(|_| "Application check unavailable")?;
+    if state.active.is_some() {
         return Err("An application check is already active or awaiting its result".into());
     }
+    let allow_external = options.allow_external;
     let (sender, receiver) = mpsc::channel();
     let inspected_url = url.clone();
     let initial_page_label = if listing_binding
@@ -1054,11 +1164,12 @@ pub(crate) fn start_bound(
             inference,
         });
     });
-    *task = Some(Task {
+    state.active = Some(Task {
         id,
         job_id,
         url: inspected_url,
         listing_binding,
+        options,
         receiver,
         result: None,
     });
@@ -1066,11 +1177,9 @@ pub(crate) fn start_bound(
 }
 
 pub fn poll(id: &str) -> Result<Option<(String, String, String, bool)>, String> {
-    let mut task = TASK.lock().map_err(|_| "Application check unavailable")?;
-    let Some(current) = task.as_mut().filter(|task| task.id == id) else {
-        let completed = COMPLETED
-            .lock()
-            .map_err(|_| "Application check unavailable")?;
+    let mut state = STATE.lock().map_err(|_| "Application check unavailable")?;
+    let Some(current) = state.active.as_mut().filter(|task| task.id == id) else {
+        let completed = &state.completed;
         return completed
             .as_ref()
             .filter(|completed| completed.id == id)
@@ -1108,17 +1217,16 @@ pub fn poll(id: &str) -> Result<Option<(String, String, String, bool)>, String> 
 
 /// Contacts and inference evidence follow the same stale-result checks.
 pub fn evidence(id: &str) -> Result<(Vec<Value>, Option<Value>), String> {
-    let task = TASK.lock().map_err(|_| "Application check unavailable")?;
-    if let Some(current) = task.as_ref().filter(|task| task.id == id) {
+    let state = STATE.lock().map_err(|_| "Application check unavailable")?;
+    if let Some(current) = state.active.as_ref().filter(|task| task.id == id) {
         return current
             .result
             .as_ref()
             .map(|result| (result.contacts.clone(), result.inference.clone()))
             .ok_or_else(|| "Application check is still running".into());
     }
-    COMPLETED
-        .lock()
-        .map_err(|_| "Application check unavailable")?
+    state
+        .completed
         .as_ref()
         .filter(|completed| completed.id == id)
         .map(|completed| {
@@ -1136,13 +1244,12 @@ fn contacts(id: &str) -> Result<Vec<Value>, String> {
 }
 
 pub(crate) fn listing_binding(id: &str) -> Result<Option<SavedListingBinding>, String> {
-    let task = TASK.lock().map_err(|_| "Application check unavailable")?;
-    if let Some(current) = task.as_ref().filter(|task| task.id == id) {
+    let state = STATE.lock().map_err(|_| "Application check unavailable")?;
+    if let Some(current) = state.active.as_ref().filter(|task| task.id == id) {
         return Ok(current.listing_binding.clone());
     }
-    COMPLETED
-        .lock()
-        .map_err(|_| "Application check unavailable")?
+    state
+        .completed
         .as_ref()
         .filter(|completed| completed.id == id)
         .map(|completed| completed.listing_binding.clone())
@@ -1156,8 +1263,8 @@ pub fn invalidate(id: &str) -> Result<(), String> {
         result.contacts.clear();
         result.inference = None;
     };
-    let mut task = TASK.lock().map_err(|_| "Application check unavailable")?;
-    if let Some(current) = task.as_mut().filter(|task| task.id == id) {
+    let mut state = STATE.lock().map_err(|_| "Application check unavailable")?;
+    if let Some(current) = state.active.as_mut().filter(|task| task.id == id) {
         let result = current
             .result
             .as_mut()
@@ -1165,10 +1272,8 @@ pub fn invalidate(id: &str) -> Result<(), String> {
         invalidate(result);
         return Ok(());
     }
-    let mut completed = COMPLETED
-        .lock()
-        .map_err(|_| "Application check unavailable")?;
-    let completed = completed
+    let completed = state
+        .completed
         .as_mut()
         .filter(|completed| completed.id == id)
         .ok_or("Application check not found")?;
@@ -1178,11 +1283,9 @@ pub fn invalidate(id: &str) -> Result<(), String> {
 
 /// Release a completed result only after its review entry has been saved.
 pub fn acknowledge(id: &str) -> Result<(), String> {
-    let mut task = TASK.lock().map_err(|_| "Application check unavailable")?;
-    let Some(current) = task.as_ref().filter(|task| task.id == id) else {
-        let completed = COMPLETED
-            .lock()
-            .map_err(|_| "Application check unavailable")?;
+    let mut state = STATE.lock().map_err(|_| "Application check unavailable")?;
+    let Some(current) = state.active.as_ref().filter(|task| task.id == id) else {
+        let completed = &state.completed;
         return if completed
             .as_ref()
             .is_some_and(|completed| completed.id == id)
@@ -1196,16 +1299,15 @@ pub fn acknowledge(id: &str) -> Result<(), String> {
         .result
         .as_ref()
         .ok_or("Application check is still running")?;
-    *COMPLETED
-        .lock()
-        .map_err(|_| "Application check unavailable")? = Some(CompletedCheck {
+    state.completed = Some(CompletedCheck {
         id: current.id.clone(),
         job_id: current.job_id.clone(),
         url: current.url.clone(),
         result: result.clone(),
         listing_binding: current.listing_binding.clone(),
+        options: current.options,
     });
-    *task = None;
+    state.active = None;
     Ok(())
 }
 
@@ -1213,7 +1315,7 @@ pub fn acknowledge(id: &str) -> Result<(), String> {
 mod tests {
     use super::{
         acknowledge, application_destination, classify_fields, displayable_inspected_url, poll,
-        report_inspected_page, visual_page_advice, CheckResult, Task, TASK,
+        report_inspected_page, visual_page_advice, CheckOptions, CheckResult, Task, STATE,
     };
 
     #[test]
@@ -2418,8 +2520,9 @@ mod tests {
         let _guard = TASK_TEST_LOCK.lock().unwrap();
         let (sender, receiver) = std::sync::mpsc::channel();
         drop(sender);
-        *TASK.lock().unwrap() = Some(Task {
+        STATE.lock().unwrap().active = Some(Task {
             id: "fictional-interrupted-check".into(),
+            options: CheckOptions::default(),
             job_id: "fictional-job".into(),
             url: "https://example.org/job".into(),
             listing_binding: None,
@@ -2440,7 +2543,7 @@ mod tests {
         );
         assert!(acknowledge("wrong-task").is_err());
         acknowledge("fictional-interrupted-check").unwrap();
-        assert!(TASK.lock().unwrap().is_none());
+        assert!(STATE.lock().unwrap().active.is_none());
         let (saved_job, saved_url, saved_result, needs_save) =
             poll("fictional-interrupted-check").unwrap().unwrap();
         assert_eq!(saved_job, "fictional-job");
@@ -2449,24 +2552,143 @@ mod tests {
         assert!(!needs_save);
         acknowledge("fictional-interrupted-check").unwrap();
     }
-    fn check_status_reply(
+    fn check_reply(
         ws: &mut waypoint_workspace::Workspace,
-        task_id: &str,
+        route: &str,
+        body: serde_json::Value,
+        expected_status: &str,
     ) -> serde_json::Value {
         use std::io::{Read, Write};
         use std::net::{TcpListener, TcpStream};
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        let body = serde_json::json!({"task_id":task_id}).to_string();
-        write!(client,"POST /api/application-check/status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+        let body = body.to_string();
+        write!(client,"POST /api/application-check/{route} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
         let (mut server, _) = listener.accept().unwrap();
-        crate::serve(&mut server, ws, &mut None, "fixture", port).unwrap();
+        let served = crate::serve(&mut server, ws, &mut None, "fixture", port);
         drop(server);
+        // The listener converts a returned route error to an HTTP 400;
+        // this prepared-state fixture calls the dispatcher directly.
+        if expected_status == "HTTP/1.1 400" {
+            return serde_json::json!({"error":served.unwrap_err()});
+        }
+        served.unwrap();
         let mut response = String::new();
         client.read_to_string(&mut response).unwrap();
-        assert!(response.starts_with("HTTP/1.1 200 OK"));
+        assert!(response.starts_with(expected_status), "{response}");
         serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
+    }
+
+    fn check_status_reply(
+        ws: &mut waypoint_workspace::Workspace,
+        task_id: &str,
+    ) -> serde_json::Value {
+        check_reply(
+            ws,
+            "status",
+            serde_json::json!({"task_id":task_id}),
+            "HTTP/1.1 200 OK",
+        )
+    }
+
+    #[test]
+    fn exact_application_check_admission_and_collection_preserve_route_and_queue() {
+        let _guard = TASK_TEST_LOCK.lock().unwrap();
+        let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
+        let added = crate::manual_job::add(&mut ws, &serde_json::json!({"url":"https://example.org/job","title":"Role","employer":"Fixture"}),1).unwrap();
+        let job_id = added["id"].as_str().unwrap();
+        let job = ws
+            .job(&waypoint_domain::JobIdentityId::new(job_id).unwrap())
+            .unwrap()
+            .unwrap();
+        let nonce = "b-0123456789abcdef0123456789abcdef";
+        let task_id = format!("application-check-{nonce}");
+        let options = CheckOptions {
+            allow_external: true,
+            queued: true,
+            source_route: false,
+        };
+        let (sender, receiver) = std::sync::mpsc::channel();
+        STATE.lock().unwrap().active = Some(Task {
+            id: task_id.clone(),
+            job_id: job_id.into(),
+            url: "https://example.org/job".into(),
+            listing_binding: Some(super::SavedListingBinding::capture(&job, None, false).unwrap()),
+            options,
+            receiver,
+            result: None,
+        });
+        let start = serde_json::json!({"id":job_id,"request_id":nonce,"source_application":false,"allow_external":true,"queued":true});
+        let scope = serde_json::json!({"task_id":task_id,"job_id":job_id,"source_application":false,"allow_external":true,"queued":true});
+        let ok = "HTTP/1.1 200 OK";
+        let bad = "HTTP/1.1 400";
+        assert_eq!(
+            check_reply(&mut ws, "start", start.clone(), ok)["task_id"],
+            task_id
+        );
+        let pending = check_reply(&mut ws, "pending", serde_json::json!({}), ok);
+        assert_eq!(pending["task_id"], task_id);
+        assert_eq!(pending["queued"], true);
+        assert_eq!(pending["allow_external"], true);
+        for field in ["source_application", "allow_external", "queued"] {
+            let mut wrong = start.clone();
+            wrong[field] = serde_json::json!(!start[field].as_bool().unwrap());
+            assert!(check_reply(&mut ws, "start", wrong, bad)["error"]
+                .as_str()
+                .unwrap()
+                .contains("different listing or route"));
+            let mut wrong = scope.clone();
+            wrong[field] = serde_json::json!(!scope[field].as_bool().unwrap());
+            assert!(check_reply(&mut ws, "status", wrong, bad)["error"]
+                .as_str()
+                .unwrap()
+                .contains("different listing or route"));
+        }
+        assert!(check_reply(
+            &mut ws,
+            "status",
+            serde_json::json!({"task_id":task_id}),
+            bad
+        )["error"]
+            .as_str()
+            .unwrap()
+            .contains("original job"));
+        let running = check_reply(&mut ws, "status", scope.clone(), ok);
+        assert_eq!(running["status"], "running");
+        assert_eq!(running["job_id"], job_id);
+        assert_eq!(running["queued"], true);
+        assert_eq!(running["source_route"], false);
+        sender
+            .send(CheckResult {
+                message: "Review fictional route".into(),
+                review: true,
+                contacts: Vec::new(),
+                inference: None,
+            })
+            .unwrap();
+        let mut wrong = scope.clone();
+        wrong["job_id"] = serde_json::json!("other-job");
+        assert!(check_reply(&mut ws, "status", wrong, bad)["error"]
+            .as_str()
+            .unwrap()
+            .contains("different listing or route"));
+        assert!(STATE
+            .lock()
+            .unwrap()
+            .active
+            .as_ref()
+            .unwrap()
+            .result
+            .is_none());
+        let complete = check_reply(&mut ws, "status", scope.clone(), ok);
+        assert_eq!(complete["current"], true);
+        assert_eq!(complete["queued"], true);
+        assert_eq!(complete["task_id"], task_id);
+        assert_eq!(complete["allow_external"], true);
+        assert_eq!(check_reply(&mut ws, "start", start, ok)["task_id"], task_id);
+        assert_eq!(check_reply(&mut ws, "status", scope, ok), complete);
+        assert!(STATE.lock().unwrap().active.is_none());
     }
 
     #[test]
@@ -2478,8 +2700,9 @@ mod tests {
         let mut job = ws.job(&id).unwrap().unwrap();
         let (sender, receiver) = std::sync::mpsc::channel();
         drop(sender);
-        *TASK.lock().unwrap() = Some(Task {
+        STATE.lock().unwrap().active = Some(Task {
             id: "contact-check".into(),
+            options: CheckOptions::default(),
             job_id: id.as_str().into(),
             url: "https://example.org/job".into(),
             listing_binding: Some(super::SavedListingBinding::capture(&job, None, false).unwrap()),
@@ -2529,8 +2752,12 @@ mod tests {
         let job = ws.jobs().unwrap().remove(0);
         let (sender, receiver) = std::sync::mpsc::channel();
         drop(sender);
-        *TASK.lock().unwrap() = Some(Task {
+        STATE.lock().unwrap().active = Some(Task {
             id: "source-check".into(),
+            options: CheckOptions {
+                source_route: true,
+                ..CheckOptions::default()
+            },
             job_id: job.id.as_str().into(),
             url: route.into(),
             listing_binding: Some(super::SavedListingBinding::capture(&job, None, true).unwrap()),
@@ -2571,8 +2798,9 @@ mod tests {
         ws.import_job(changed).unwrap();
         let (sender, receiver) = std::sync::mpsc::channel();
         drop(sender);
-        *TASK.lock().unwrap() = Some(Task {
+        STATE.lock().unwrap().active = Some(Task {
             id: "stale-check".into(),
+            options: CheckOptions::default(),
             job_id: id.as_str().into(),
             url: "https://example.org/old".into(),
             listing_binding: Some(
@@ -2622,8 +2850,9 @@ mod tests {
         let (sender, receiver) = std::sync::mpsc::channel();
         drop(sender);
         let task = "edition-check";
-        *TASK.lock().unwrap() = Some(Task {
+        STATE.lock().unwrap().active = Some(Task {
             id: task.into(),
+            options: CheckOptions::default(),
             job_id: id.as_str().into(),
             url: url.into(),
             listing_binding: Some(binding),
@@ -3044,7 +3273,10 @@ mod tests {
             "fixture-email-route".into(),
             "fictional-job".into(),
             format!("http://127.0.0.1:{port}/application"),
-            false,
+            CheckOptions {
+                source_route: true,
+                ..CheckOptions::default()
+            },
             Some(super::SavedListingBinding::capture(&job, None, true).unwrap()),
             None,
         )

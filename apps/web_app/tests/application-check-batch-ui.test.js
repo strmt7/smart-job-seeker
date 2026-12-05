@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
-const helper = source.slice(source.indexOf('function applicationCheckState('), source.indexOf('async function followApplicationCheck('));
+const helper = source.slice(source.indexOf('function applicationCheckHasScope('),source.indexOf('function applicationCheckState(')) + source.slice(source.indexOf('function applicationCheckState('), source.indexOf('async function followApplicationCheck('));
 const messageHelper = source.slice(source.indexOf('function applicationCheckMatches('), source.indexOf('function routeContactActions('));
 const start = source.indexOf('async function runCandidateBatch()');
 const end = source.indexOf('\ndocument.querySelector(\'#candidate-batch-start\')', start);
@@ -20,7 +20,7 @@ async function run(current, incompleteFirst = false) {
     candidateBatch: {items:[{url:'https://example.org/role',title:'Fictional role'}],index:0,phase:'check',task:'task',job:'job',events:[],stop:false,verify:true},
     candidateBatchRunning:false, applicationChecks:checks, selectedCandidates:new Map(),
     renderCandidateBatch(){}, saveCandidateBatch(){}, updateCandidateSelection(){}, refreshBatchWorkspace:async()=>{},
-    setTimeout:callback=>callback(), element:()=>node(),
+    performance:{now:()=>0},setTimeout:callback=>callback(), element:()=>node(),
     document:{querySelector:selector=>{if(!nodes.has(selector))nodes.set(selector,node());return nodes.get(selector);}},
     async api(path, body) {
       requests.push([path, body.task_id]);

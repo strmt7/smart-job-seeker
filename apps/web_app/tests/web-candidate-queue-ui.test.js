@@ -34,6 +34,7 @@ function exercise({count, fallBackDuringFirstRefresh = false, reviewOnlyResults 
   let active = 0, maxActive = 0, finished = 0, fullReads = 0;
   const context = {
     rankedRecovery: false,
+    performance:{now:()=>0},newDraftRequestId:()=> 'b-' + String(checks.length+1).padStart(32,'0'),
     candidateBatch: {
       items: Array.from({length: count}, (_, index) => ({url: 'https://example.test/' + index, title: 'Role ' + index})),
       index: 0, phase: 'listing', task: null, job: null, events: [],
@@ -81,12 +82,12 @@ function exercise({count, fallBackDuringFirstRefresh = false, reviewOnlyResults 
         checks.push(body.id);
         active++;
         maxActive = Math.max(maxActive, active);
-        return {task_id: 'check-' + checks.length};
+        return {task_id: 'application-check-'+body.request_id};
       }
       active--;
       if (path === '/api/application-check/status') {
-        assert.equal(body.task_id, 'check-' + checks.length);
-        return {status: 'complete', result: 'Fictional application review'};
+        assert.equal(body.task_id,'application-check-b-'+String(checks.length).padStart(32,'0'));
+        return {status:'complete',task_id:body.task_id,job_id:body.job_id,source_route:body.source_application,allow_external:body.allow_external,queued:body.queued,result:'Fictional application review'};
       }
       assert.equal(path, '/api/listing-inspect/status');
       assert.equal(body.task_id, 'listing-' + starts.length);
@@ -111,7 +112,7 @@ function exercise({count, fallBackDuringFirstRefresh = false, reviewOnlyResults 
   const titleNotice = source.split('\n').find(line => line.startsWith('function searchTitleNotice('));
   const execute = vm.runInNewContext([
     source.slice(deadlineStart, deadlineEnd), titleNotice, source.slice(refreshStart, refreshEnd), source.slice(openStart, openEnd),
-    reviewOnly, source.slice(start, end), 'runCandidateBatch',
+    reviewOnly, source.slice(source.indexOf('function applicationCheckHasScope('),source.indexOf('function applicationCheckState(')), source.slice(start, end), 'runCandidateBatch',
   ].join('\n'), context);
   return execute().then(() => ({
     starts, checks, checkpoints, finished, fullReads, active, maxActive, readAfter,

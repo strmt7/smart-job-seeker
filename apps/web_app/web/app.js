@@ -325,7 +325,90 @@ async function waitForPublicCheck(poll, delayFirst = false) {
   }
   return null;
 }
-function pendingApplicationCheck(){try{const pending=JSON.parse(sessionStorage.getItem('waypoint-application-check')||'null');return pending && typeof pending.task==='string' && typeof pending.job==='string'?pending:null;}catch(_){return null;}}
+/** @returns {object|null} Standalone receipt, retaining the original route choices. */
+function pendingApplicationCheck() {
+  try {
+    const pending=JSON.parse(sessionStorage.getItem('waypoint-application-check')||'null');
+    if(typeof pending?.task==='string'&&pending.task&&typeof pending.job==='string'&&pending.job){
+      if(pending.queued!==true&&(!pending.task.startsWith('application-check-')||applicationCheckHasScope(pending)))return pending;
+    }
+  }catch(_){}
+  return null;
+}
+
+/** @param {object} receipt Check receipt. @returns {boolean} Whether all route choices are known. */
+function applicationCheckHasScope(receipt) {
+  return [receipt?.sourceRoute,receipt?.allowExternal,receipt?.queued].every(value=>typeof value==='boolean');
+}
+
+/** @param {object} receipt Original check. @returns {object} Its exact status request. */
+function applicationCheckStatusScope(receipt) {
+  return {task_id:receipt.task,job_id:receipt.job,...(applicationCheckHasScope(receipt)?{
+    source_application:receipt.sourceRoute,allow_external:receipt.allowExternal,queued:receipt.queued
+  }:{})};
+}
+
+/** @param {object} active Pending server reply. @returns {object|null} Its original receipt. */
+function applicationCheckPendingReceipt(active) {
+  if(active?.task_id===null)return null;
+  if(typeof active?.task_id!=='string'||!active.task_id||typeof active.job_id!=='string'||!active.job_id)throw new Error('Application check pending status is incomplete');
+  const receipt={task:active.task_id,job:active.job_id};
+  if([active.source_route,active.allow_external,active.queued].every(value=>typeof value==='boolean')){
+    Object.assign(receipt,{sourceRoute:active.source_route,allowExternal:active.allow_external,queued:active.queued});
+  }else if(receipt.task.startsWith('application-check-'))throw new Error('Application check pending status is incomplete');
+  return receipt;
+}
+
+/** @param {object} first Original receipt. @param {object} second Current receipt. @returns {boolean} Exact match. */
+function sameApplicationCheckReceipt(first,second) {
+  return Boolean(first&&second&&['task','job','sourceRoute','allowExternal','queued'].every(key=>first[key]===second[key]));
+}
+
+/** @param {object} receipt Original standalone receipt. @returns {boolean} Whether it was retired. */
+function clearApplicationCheck(receipt) {
+  if(!sameApplicationCheckReceipt(receipt,pendingApplicationCheck()))return false;
+  sessionStorage.removeItem('waypoint-application-check');return true;
+}
+
+/** @param {string} job Saved job. @param {object} choices Original route preferences. @returns {object} Preallocated receipt. */
+function newApplicationCheckReceipt(job,{sourceRoute=false,allowExternal=false,queued=false}={}) {
+  return {task:'application-check-'+newDraftRequestId(),job,sourceRoute,allowExternal,queued};
+}
+
+/** @param {object} receipt Preallocated receipt. @returns {Promise<void>} Verifies the matching acknowledgement. */
+async function admitApplicationCheck(receipt) {
+  const started=await api('/api/application-check/start',{id:receipt.job,source_application:receipt.sourceRoute,
+    allow_external:receipt.allowExternal,queued:receipt.queued,request_id:receipt.task.slice('application-check-'.length)});
+  if(started?.task_id!==receipt.task)throw new Error('Application check start reply did not match its request');
+}
+
+/**
+ * Follows one original application-check receipt within a bounded read window.
+ * @param {object} receipt Original saved task and scope.
+ * @param {() => boolean} stillActive Whether its caller still owns the destination.
+ * @returns {Promise<object|null>} Validated terminal result or null when the caller closes.
+ * @throws {Error} Uncertain or mismatched status leaves the caller's receipt available.
+ */
+async function collectApplicationCheck(receipt,stillActive=()=>true) {
+  const deadline=performance.now()+240000;
+  for(let attempt=0;attempt<240&&stillActive();attempt++){
+    const remaining=deadline-performance.now();if(remaining<=0)break;
+    await new Promise(resolve=>setTimeout(resolve,Math.min(1000,remaining)));
+    if(!stillActive())return null;
+    if(performance.now()>=deadline)break;
+    const result=await api('/api/application-check/status',applicationCheckStatusScope(receipt));
+    if(!stillActive())return null;
+    if(applicationCheckHasScope(receipt)&&(result?.task_id!==receipt.task||result.job_id!==receipt.job
+      ||result.source_route!==receipt.sourceRoute||result.allow_external!==receipt.allowExternal||result.queued!==receipt.queued))throw new Error('Application check status did not match the original listing and route');
+    if(result?.job_id!==undefined&&result.job_id!==receipt.job)throw new Error('Application check result belongs to a different saved job');
+    if(result?.status==='running')continue;
+    applicationCheckState(result,receipt.job);
+    return result;
+  }
+  if(stillActive())throw new Error('Application check is still running; resume to check the original status');
+  return null;
+}
+
 /**
  * Converts a completed application check into its saved-job display state.
  * @param {object} result Terminal receipt from the application check owner.
@@ -351,56 +434,110 @@ function applicationCheckState(result, expectedJob){
  return check;
 }
 /**
- * Collects the standalone check for the specified saved job.
- * @param {string} task Owned application-check ID.
- * @param {string} job Saved job that can receive the collected evidence.
- * @returns {Promise<void>} Resolves after updating the job and refreshing its view.
+ * Collects the standalone check without replacing another caller's receipt.
+ * @param {object} receipt Original standalone task and scope.
+ * @returns {Promise<void>} Resolves after updating the exact saved job.
  */
-async function followApplicationCheck(task, job) {
-  if (applicationCheckFollowing) return;
-  applicationCheckFollowing = true;
-  const clearReference = () => {
-    if (pendingApplicationCheck()?.task === task) sessionStorage.removeItem('waypoint-application-check');
-  };
-  try {
-    let result;
-    do {
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      result = await api('/api/application-check/status', {task_id: task});
-    } while (result?.status === 'running');
-    const check = applicationCheckState(result, job);
-    clearReference();
-    applicationChecks.set(job, check);
+async function followApplicationCheck(receipt) {
+  if(applicationCheckFollowing)return;
+  applicationCheckFollowing=true;
+  try{
+    const result=await collectApplicationCheck(receipt,()=>sameApplicationCheckReceipt(receipt,pendingApplicationCheck()));
+    if(!result)return;
+    const check=applicationCheckState(result,receipt.job);
+    if(!clearApplicationCheck(receipt))return;
+    applicationChecks.set(receipt.job,check);
     await refresh();
-  } catch (error) {
-    if (error.message === 'Application check not found') clearReference();
+  }catch(error){
+    if(error.message==='Application check not found'&&error.httpStatus===400)clearApplicationCheck(receipt);
     throw error;
-  } finally {
-    applicationCheckFollowing = false;
-  }
+  }finally{applicationCheckFollowing=false;}
 }
+
 let applicationCheckRecovering=false;
+let unclaimedApplicationCheck=null;
 /**
- * Recovers a standalone application check while the selected-listings queue retains its own task.
- * @returns {Promise<boolean>} True when a standalone check was available for collection.
+ * Recovers a standalone check, leaving a queued check with its original caller.
+ * @returns {Promise<boolean>} True when a standalone check was available.
  */
 async function recoverPendingApplicationCheck() {
-  if (applicationCheckRecovering) return false;
-  applicationCheckRecovering = true;
-  const batchAtLookup = candidateBatch?.phase === 'check' ? {task: candidateBatch.task, job: candidateBatch.job} : null;
-  try {
-    const active = await api('/api/application-check/pending', {});
-    const pending = active.task_id ? {task: active.task_id, job: active.job_id} : pendingApplicationCheck();
-    if (!pending || typeof pending.task !== 'string' || typeof pending.job !== 'string') return false;
-    const ownsTask = batch => batch && (batch.task === pending.task || (!batch.task && batch.job === pending.job));
-    if (ownsTask(batchAtLookup) || (candidateBatch?.phase === 'check' && ownsTask(candidateBatch))) return false;
-    sessionStorage.setItem('waypoint-application-check', JSON.stringify(pending));
-    await followApplicationCheck(pending.task, pending.job);
+  if(applicationCheckRecovering||applicationCheckFollowing)return false;
+  applicationCheckRecovering=true;
+  const batchAtLookup=candidateBatch?.phase==='check'?{task:candidateBatch.task,job:candidateBatch.job}:null;
+  try{
+    const saved=pendingApplicationCheck();
+    if(saved){
+      if(batchAtLookup?.task===saved.task)return false;
+      await followApplicationCheck(saved);
+      return true;
+    }
+    const pending=applicationCheckPendingReceipt(await api('/api/application-check/pending',{}));
+    if(!pending||pendingApplicationCheck())return false;
+    const ownsTask=batch=>batch&&(batch.task===pending.task||(!batch.task&&batch.job===pending.job));
+    if(ownsTask(batchAtLookup)||(candidateBatch?.phase==='check'&&ownsTask(candidateBatch)))return false;
+    if(pending.queued===true){
+      unclaimedApplicationCheck=pending;
+      if(typeof renderJobs==='function')renderJobs();
+      return false;
+    }
+    sessionStorage.setItem('waypoint-application-check',JSON.stringify(pending));
+    await followApplicationCheck(pending);
     return true;
-  } finally {
-    applicationCheckRecovering = false;
-  }
+  }finally{applicationCheckRecovering=false;}
 }
+
+/**
+ * Explicitly collects a queued check whose original tab has no local queue.
+ * Never starts another check or changes a standalone or candidate queue receipt.
+ * @param {object} receipt The exact previously discovered queued check.
+ * @returns {Promise<void>} Resolves after displaying its saved-job evidence.
+ */
+async function recoverUnclaimedApplicationCheck(receipt) {
+  if(applicationCheckFollowing||applicationCheckRecovering)throw new Error('An application check is already being followed');
+  if(!sameApplicationCheckReceipt(receipt,unclaimedApplicationCheck)||receipt.queued!==true)throw new Error('The earlier queued application check changed; refresh the workspace');
+  applicationCheckRecovering=true;
+  try{
+    const result=await collectApplicationCheck(receipt,()=>sameApplicationCheckReceipt(receipt,unclaimedApplicationCheck));
+    if(!result)return;
+    const check=applicationCheckState(result,receipt.job);
+    if(!sameApplicationCheckReceipt(receipt,unclaimedApplicationCheck))return;
+    unclaimedApplicationCheck=null;
+    applicationChecks.set(receipt.job,check);
+    await refresh();
+  }catch(error){
+    if(error.httpStatus===400&&error.message==='Application check not found'&&sameApplicationCheckReceipt(receipt,unclaimedApplicationCheck)){
+      unclaimedApplicationCheck=null;
+      if(typeof renderJobs==='function')renderJobs();
+    }
+    throw error;
+  }finally{applicationCheckRecovering=false;}
+}
+
+/**
+ * Starts or resumes one standalone check, preserving its exact original route.
+ * @param {string} job Saved listing ID.
+ * @param {object} choices Requested route preferences.
+ * @returns {Promise<void>} Resolves after collecting or reporting a retained receipt.
+ */
+async function runStandaloneApplicationCheck(job,choices) {
+  if(applicationCheckFollowing||applicationCheckRecovering)throw new Error('An application check is already being followed');
+  applicationCheckRecovering=true;
+  try{
+    let receipt=pendingApplicationCheck();
+    if(receipt&&receipt.job!==job)throw new Error('Resume the pending application check first');
+    if(receipt&&applicationCheckHasScope(receipt)&&choices?.sourceRoute===true&&!receipt.sourceRoute)throw new Error('Resume the original listing check before checking its source application link');
+    if(!receipt){
+      receipt=newApplicationCheckReceipt(job,choices);
+      sessionStorage.setItem('waypoint-application-check',JSON.stringify(receipt));
+      try{await admitApplicationCheck(receipt);}
+      catch(error){
+        if(error.httpStatus>=400&&error.httpStatus<500&&error.httpStatus!==408){clearApplicationCheck(receipt);throw error;}
+      }
+    }
+    await followApplicationCheck(receipt);
+  }finally{applicationCheckRecovering=false;}
+}
+
 function element(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;}
 /**
  * Updates the selected-job toolbar and persists a reconciled selection.
@@ -1565,24 +1702,15 @@ function sourceApplicationLink(row, job) {
   link.href = route.href;
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
-  const check = element('button', 'Check source application page');
+  const pendingCheck=pendingApplicationCheck();
+  const check = element('button',pendingCheck?.job===job.id&&pendingCheck.sourceRoute===true?'Resume source application check':'Check source application page');
   check.type = 'button';
   check.addEventListener('click', async () => {
-    let pending = pendingApplicationCheck();
     try {
-      if (pending && pending.job !== job.id) throw new Error('Resume the pending application check first');
-      if (!pending) {
-        const started = await api('/api/application-check/start', {id: job.id, source_application: true});
-        pending = {task: started.task_id, job: job.id};
-        sessionStorage.setItem('waypoint-application-check', JSON.stringify(pending));
-      }
-      await followApplicationCheck(pending.task, pending.job);
+      await runStandaloneApplicationCheck(job.id,{sourceRoute:true});
     } catch (error) {
-      if (error.message === 'Application check not found') sessionStorage.removeItem('waypoint-application-check');
-      notify(`${error.message}${pendingApplicationCheck() ? ' · Use Resume application check to retry.' : ''}`);
+      notify(`${error.message}${pendingApplicationCheck()?' · Use Resume application check to retry.':''}`);
       renderJobs();
-      try { await recoverPendingApplicationCheck(); }
-      catch (recovery) { notify(`Could not recover application check: ${recovery.message}`); }
     }
   });
   box.append(link, check);
@@ -3717,7 +3845,15 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
  const sourceRoute=sourceApplicationLink(row,job);if(sourceRoute)details.append(sourceRoute);
  if(job.source==='jobicy')details.append(element('p','Source: Jobicy · Open the listing to find the employer application.','footnote'));
  if(applicationChecks.has(job.id)){const check=applicationChecks.get(job.id);details.append(element('p',applicationCheckMessage(check,job,row),'footnote'));}
- if(job.canonical_url && job.source!=='jobicy'){const pending=pendingApplicationCheck(),check=element('button',pending?.job===job.id?'Resume application check':'Check application page'),externalLabel=element('label','','review-label'),external=document.createElement('input');external.type='checkbox';externalLabel.append(external,document.createTextNode(' Allow one external public application destination'));check.disabled=Boolean(pending && pending.job!==job.id);check.addEventListener('click',async()=>{check.disabled=true;try{let pending=pendingApplicationCheck();if(pending && pending.job!==job.id)throw new Error('Finish the pending application check first');if(!pending){const started=await api('/api/application-check/start',{id:job.id,allow_external:external.checked});pending={task:started.task_id,job:job.id};sessionStorage.setItem('waypoint-application-check',JSON.stringify(pending));}await followApplicationCheck(pending.task,pending.job);}catch(e){if(e.message==='Application check not found')sessionStorage.removeItem('waypoint-application-check');notify(`${e.message}${pendingApplicationCheck()?' · Use Resume application check to retry.':''}`);renderJobs();try{await recoverPendingApplicationCheck();}catch(error){notify(`Could not recover application check: ${error.message}`);}}});details.append(externalLabel,element('p','External checks inspect a policy-permitted destination without query, including simple fragment routes, or follow one unambiguous qualifying link. Opening it may trigger site actions; Smart Jobseeker does not fill or submit the form.','footnote'),check);}
+ if(unclaimedApplicationCheck?.job===job.id){
+  const receipt=unclaimedApplicationCheck,recover=element('button','Recover earlier queued application check');
+  recover.type='button';recover.addEventListener('click',async()=>{
+   recover.disabled=true;
+   try{await recoverUnclaimedApplicationCheck(receipt);}catch(error){notify(error.message);}finally{recover.disabled=false;}
+  });
+  details.append(recover,element('p','Collects the earlier check only; it does not advance another tab’s inspection queue.','footnote'));
+ }
+ if(job.canonical_url && job.source!=='jobicy'){const pending=pendingApplicationCheck(),check=element('button',pending?.job===job.id?'Resume application check':'Check application page'),externalLabel=element('label','','review-label'),external=document.createElement('input');external.type='checkbox';externalLabel.append(external,document.createTextNode(' Allow one external public application destination'));check.disabled=Boolean(pending && pending.job!==job.id);check.addEventListener('click',async()=>{check.disabled=true;try{await runStandaloneApplicationCheck(job.id,{allowExternal:external.checked});}catch(error){notify(`${error.message}${pendingApplicationCheck()?' · Use Resume application check to retry.':''}`);renderJobs();}finally{check.disabled=false;}});details.append(externalLabel,element('p','External checks inspect a policy-permitted destination without query, including simple fragment routes, or follow one unambiguous qualifying link. Opening it may trigger site actions; Smart Jobseeker does not fill or submit the form.','footnote'),check);}
  side.append(element('span',literalOverlapLabel(row.score),'score'));
  const fitBadge=element('span','','score ai-score');fitBadge.hidden=true;side.append(fitBadge);fitEntries.push({id:job.id,badge:fitBadge,card});fitBadges.set(job.id,fitBadge);if(job.id!==activeJobId)details.append(matchDetails(row,fitBadge));
  const findDuplicates=element('button','Find related duplicates with AI'),scanMore=element('button','Scan next group with AI'),scanAll=element('button','Scan up to 3 groups of all jobs'),stopScan=element('button','Stop after current model batch');findDuplicates.type=scanMore.type=scanAll.type=stopScan.type='button';stopScan.hidden=!(duplicateBatch && duplicateBatch.job===job.id);if(duplicateBatch)findDuplicates.disabled=scanMore.disabled=scanAll.disabled=true;stopScan.addEventListener('click',()=>{if(duplicateBatch && duplicateBatch.job===job.id){stopScan.disabled=true;void stopDuplicateBatch(job.id);}});
@@ -10065,28 +10201,17 @@ function renderCandidateBatch() {
 }
 
 /**
- * Recovers a task after an inspection start response was lost.
- * @param {string} phase Whether the queue is inspecting the listing or checking its application page.
+ * Recovers the original listing inspection after an uncertain start response.
  * @param {object} item Queued search result containing the exact listing URL.
- * @param {?string} job Saved job ID for an application check.
- * @returns {Promise<?string>} The matching pending task ID, or null when the owner has no pending task.
- * @throws {Error} The pending lookup failed or returned a different inspection.
+ * @returns {Promise<string|null>} Matching pending task ID, or null if none.
+ * @throws {Error} The pending lookup failed or returned a different listing.
  */
-async function recoverCandidateStart(phase, item, job) {
-  const checking = phase === 'check';
-  const pending = await api(checking ? '/api/application-check/pending' : '/api/listing-inspect/pending', {});
-  if (!pending.task_id) return null;
-  let matches;
-  if (checking) {
-    matches = pending.job_id === job;
-  } else {
-    try {
-      matches = typeof pending.url === 'string' && new URL(item.url).href === new URL(pending.url).href;
-    } catch (_) {
-      matches = false;
-    }
-  }
-  if (!matches) throw new Error('Another browser inspection is active; finish or recover it first');
+async function recoverCandidateStart(item) {
+  const pending=await api('/api/listing-inspect/pending',{});
+  if(!pending.task_id)return null;
+  let matches=false;
+  try{matches=typeof pending.url==='string'&&new URL(item.url).href===new URL(pending.url).href;}catch(_){}
+  if(!matches)throw new Error('Another browser inspection is active; finish or recover it first');
   return pending.task_id;
 }
 
@@ -10105,6 +10230,7 @@ async function runCandidateBatch() {
   /** Saves progress after one listing and any requested application check are complete. */
   function advance() {
     batch.task = null;
+    batch.checkReceipt = null;
     batch.index++;
     batch.phase = 'listing';
     batch.job = null;
@@ -10119,29 +10245,46 @@ async function runCandidateBatch() {
       const checking = batch.phase === 'check';
       const endpoint = checking ? '/api/application-check' : '/api/listing-inspect';
       if (!batch.task) {
-        try {
-          const payload = checking
-            ? {id: batch.job, allow_external: batch.allow_external === true}
-            : {url: item.url, search_context: item.search_context};
-          const started = await api(endpoint + '/start', payload);
-          batch.task = started.task_id;
-        } catch (error) {
-          batch.task = await recoverCandidateStart(batch.phase, item, batch.job);
-          if (!batch.task) {
-            if (!Number.isInteger(error.httpStatus) || /active|finish the current|close or finish/i.test(error.message)) throw error;
-            batch.events.push({title: item.title, message: 'Manual review: ' + error.message});
-            advance();
-            continue;
+        if(checking){
+          const receipt=newApplicationCheckReceipt(batch.job,{allowExternal:batch.allow_external===true,queued:true});
+          batch.task=receipt.task;batch.checkReceipt=receipt;saveCandidateBatch();
+          try{await admitApplicationCheck(receipt);}
+          catch(error){
+            if(error.httpStatus>=400&&error.httpStatus<500&&error.httpStatus!==408){
+              batch.task=null;batch.checkReceipt=null;saveCandidateBatch();
+              if(/active|finish the current|close or finish/i.test(error.message))throw error;
+              batch.events.push({title:item.title,message:'Manual review: '+error.message});
+              advance();continue;
+            }
           }
+        }else{
+          try{
+            const started=await api(endpoint+'/start',{url:item.url,search_context:item.search_context});
+            batch.task=started.task_id;
+          }catch(error){
+            batch.task=await recoverCandidateStart(item);
+            if(!batch.task){
+              if(!Number.isInteger(error.httpStatus)||/active|finish the current|close or finish/i.test(error.message))throw error;
+              batch.events.push({title:item.title,message:'Manual review: '+error.message});
+              advance();continue;
+            }
+          }
+          saveCandidateBatch();
         }
-        saveCandidateBatch();
       }
 
       let result;
-      do {
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        result = await api(endpoint + '/status', {task_id: batch.task});
-      } while (result?.status === 'running');
+      if(checking){
+        const receipt=batch.checkReceipt||{task:batch.task,job:batch.job};
+        if(receipt.task!==batch.task||receipt.job!==batch.job||receipt.task.startsWith('application-check-')&&(!applicationCheckHasScope(receipt)||receipt.queued!==true))throw new Error('Saved application check scope is incomplete');
+        result=await collectApplicationCheck(receipt,()=>candidateBatch===batch&&batch.task===receipt.task);
+        if(!result)throw new Error('Application check destination changed');
+      }else{
+        do{
+          await new Promise(resolve=>setTimeout(resolve,1000));
+          result=await api(endpoint+'/status',{task_id:batch.task});
+        }while(result?.status==='running');
+      }
 
       if (checking) {
         applicationChecks.set(batch.job, applicationCheckState(result, batch.job));
@@ -10183,6 +10326,7 @@ async function runCandidateBatch() {
 
         if (batch.verify && !batch.stop) {
           batch.task = null;
+          batch.checkReceipt = null;
           batch.phase = 'check';
           saveCandidateBatch();
           renderCandidateBatch();
@@ -10198,8 +10342,8 @@ async function runCandidateBatch() {
   } catch (error) {
     summary = `Inspection paused: ${error.message}. Use Resume inspections to retry.`;
     const missingTask = batch.phase === 'check' ? 'Application check not found' : 'Listing inspection not found';
-    if (batch.task && error.message === missingTask) {
-      batch.task = null;
+    if(batch.task&&error.message===missingTask&&(batch.phase!=='check'||error.httpStatus===400)){
+      batch.task=null;batch.checkReceipt=null;
       saveCandidateBatch();
     }
   } finally {
