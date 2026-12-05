@@ -238,6 +238,13 @@ If the original task is no longer available, check that job’s saved
 application records before starting another review.
 [Visual PDF review recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-visual-document-review-to-the-original-archived-attempt)
 
+If saving a reviewed template edit is interrupted, retry the original
+reviewed queue or open **Documents** and choose **Resume pending
+template edit**. The app checks the original edit rather than replacing
+a newer editor selection. If the original task is unavailable, inspect
+the library before starting a new edit.
+[Reviewed template edit recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-exact-reviewed-template-edit)
+
 When a reviewed template edit saves its files but the job record still
 needs to be saved, open **Documents** and choose **Retry saving template
 job record**. The app uses the edited files already in the library. You

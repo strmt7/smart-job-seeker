@@ -7655,3 +7655,89 @@ Clippy. [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47528
 | Initial obsolete layout fixture failure | `826dc124d1dfa0841c714b3f5a22efef42e0b213b9d8079045030d269e3b8649` |
 | PDF transcription with scoped preview | `085e090c60c13b7cc57fad131a727358fe046ea9552a88349f3756b7db9b2466` |
 | pypdf extraction reference | `63418757e59bd74cce6f79861b3a672b37fd7f54d2376327b7db2338683341d9` |
+
+## Recovering the exact reviewed template edit
+
+5 December 2026 · R06, R12 · [Source](https://github.com/strmt7/smart-job-seeker/commit/6acc669d8a1a9fd2dd71a5b2979a5989142ac336)
+
+Stable edit admission binds a browser nonce and a versioned SHA-256 of
+the exact source document, optional saved job, explicit review and
+ordered one-to-five changes including their suggestion and excerpt
+evidence. Exact replay precedes source preparation. Active, failed
+and durable saved receipts carry the same scope; collection checks
+it before saving the output or retrying its job record. Archive
+attempt directories retain their original 32-character identity.
+Legacy clients and stored task-only receipts remain compatible.
+The current template and job context must still match before
+publication or archive recovery.
+
+The browser reserves a compact pointer before starting, without
+retaining the private edit text in tab storage. Interruptions
+and unrelated replies do not create another task or clear the
+original queue. Collection has a 240-read/four-minute foreground
+bound. Documents offers explicit recovery and separately scoped
+job-record retry; a newer editor or archive selection is not
+overwritten by a late earlier reply. Saved partial archive
+outcomes remain retryable without another file edit.
+
+Three actual CPU checks per executable used fictional editable DOCX
+and PDF sources. The DOCX/PDF extracted text matched and the original
+bytes were unchanged; a simulated unavailable archive directory left
+both edited files intact. Exact status after app reopen recovered
+the job record with unchanged file IDs; the new archive attempt kept
+its 32-hex suffix. The final PDF-only edit preserved the source and
+the same terminal receipt was replayed without duplicate files.
+The new scope was tested before collection and archive retry.
+
+Twenty-eight controlled replies per executable at 1,280 and 412
+pixels recovered six interrupted/empty/foreign admissions (none
+before), withheld 6 previously presented foreign results and
+held six malformed or mismatched receipts. Four running trials
+settled in 240 plus six reads; two changed-job trials refused
+retry with different choices and kept the two newer queued changes
+after global recovery. Two detached editor trials left the newer
+view intact. Four stable/legacy saved pointers recovered without a
+new admission; two archive trials recovered their original record,
+and two missing-task trials did not create replacement work.
+Actual browser editing
+at both widths used six fictional PDF trials per executable: lost
+start reply, foreign start reply and lost save reply. All preserved
+the original and created exactly one edited file with the expected
+replacement. The earlier editor cleared its queue in two trials;
+the new exact editor cleared it in all six. No native model ran.
+
+Two prepared native tests cover canonical Unicode/order parity and
+scope checking before save and durable archive recovery. Linux
+workspace passed 1,621 tests (332 ignored); 426 JavaScript tests,
+nine CRLF checks, 358 compiled layout/zoom cases and 26 adjacent
+template advice trials passed. Linux Clippy retained existing
+platform-specific unused warnings only.
+
+[Microsoft Learn: Structure of a WordprocessingML document](https://learn.microsoft.com/en-us/office/open-xml/word/structure-of-a-wordprocessingml-document)
+(read 5 December 2026) describes the document/body, paragraph and
+run structure; runs can carry differing properties. The edit tools
+continue to preserve the original and validate selectable text,
+rather than equating text equality with layout verification.
+
+The prior durable conversion checkpoint passed hosted Windows
+coverage (1,743 tests, 468 ignored), all five CI jobs and zero-warning
+Clippy. [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47530744479)
+· [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47530744496).
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `6bf75aa53f7fb1068e68d5b0fcf04d3dad2eae29e55f5d5006a1c4db7c907b59` |
+| Previous optimized candidate | `f4bce208d4980f6ef0c517207eeb081c04928324a78c286dce2791ca90ab1d14` |
+| Earlier actual CPU edit checks | `a32df4ae8e36ffdba0235623fedb78efc9e68a305d06023fcdecfc5f44e7d676` |
+| Exact actual CPU edit checks | `11b92e7bceaf3746904ec520cd70d0fa4010c741fe777f47564e2bc23aff225c` |
+| Earlier compiled controlled replies | `2cbd9082ba87eb06e6a759e9b426f3ab805ef14899ffa7a22dacbebc26f13cd6` |
+| Exact compiled controlled replies | `793e619d9a0de6052c6afadca0fd83b33c4dafb715e4ac9b9d179666699cb22b` |
+| Earlier actual CPU browser edits | `597fce3e29b2439fd3c56f603fee39edc2bb92fc4b41a775e32626390eb92f49` |
+| Exact actual CPU browser edits | `6dc49798aa9d6a9b52943a42bf8680d6bd9d590e211b5845d5de763d5884e567` |
+| JavaScript suite | `20eeebd7a4556d4b7b987a08d342125eab85405ce17652194c2fe41bcc8f4423` |
+| CRLF checks | `f6c567c403330064de8e8d776f98736cf595db23b1933628228ba48228f9c11b` |
+| Linux workspace suite | `bfed0f0b63ba9d947f651d17f3c986b7e1acec77d6f089db62e6b1b0570c3cf6` |
+| Linux Clippy analysis | `fbd88aad5af587ecb8d8503e2dbcca5dd4756ec8b260f2a7681649215744dc38` |
+| Compiled layout and zoom | `5aea63556331166f4f47a5c7d0fd649451d60173ec2d9a27f199b8a0e82b6881` |
+| Template advice browser regression | `c0cb91fd5d4e9674beb0ea38b5c6e666162d7afbab5d541600ed88f8894fa3ae` |
+| Microsoft Learn WordprocessingML reference | `30bbcb62ab8efc96be5a29649e82a18e8d39918e210689ea2f532983e262a899` |

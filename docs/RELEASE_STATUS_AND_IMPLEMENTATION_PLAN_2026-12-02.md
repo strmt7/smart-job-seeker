@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `2c31af57` covers 306,557 physical lines across
-963 first-party source, test and configuration files. It maps 14,950
+The December source map for `6acc669d` covers 307,081 physical lines across
+964 first-party source, test and configuration files. It maps 14,999
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -59,6 +59,12 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `6acc669d`, reviewed template edits reserve exact ordered queues and
+carry their scope through durable edited files and archive retry.
+Three actual CPU checks and six actual browser trials per build
+preserved the originals and verified their replacements.
+[Reviewed edit qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-exact-reviewed-template-edit)
 
 At `2c31af57`, CPU extraction and preview reserve exact document and
 mode/page receipts. Seven actual CPU cases matched previous output,
@@ -2408,24 +2414,25 @@ child's exit before completing shutdown.
    rendered PNGs, text coverage and OCR failure matched.
    [CPU read qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-original-text-extraction-and-pdf-preview)
 
-   Next, scope reviewed template edits (R06, R12). Bind a preallocated
-   nonce and a canonical versioned digest of the exact document,
-   normalized optional job, explicit review and ordered one-to-five
-   changes, including suggestion and job-excerpt evidence. Validate
-   the digest before source/context preparation. Carry the scope
-   through active, failed and durable receipts, check it before
-   collecting rendered files, saving or attempting archive recovery,
-   and preserve legacy task-only readers and the existing archive
-   identity format. Keep the original template immutable and existing
-   current-source/context revalidation authoritative. Browser retry
-   keeps only a small scope pointer, not the private edit text; it
-   matches result and queue identity before clearing either and
-   retains separately retryable job-record evidence. Bound foreground
-   collection and make recovery explicit, including after restart.
-   Test canonical Unicode/order parity, wrong scope before save,
-   actual fictional PDF/DOCX edits, lost start/save response,
-   changed editor choices, durable archive retry, and prior receipt
-   migration/recovery. No native model or final release action.
+   Reviewed template edits now bind the exact ordered, reviewed queue
+   before preparation or collection, including optional job and
+   suggestion evidence. Durable file and archive recovery carry the
+   same scope; prior task-only receipts remain supported.
+   [Reviewed edit qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-exact-reviewed-template-edit)
+
+   Next, consolidate document context ownership (R06, R12).
+   Move the bounded visual review inputs, current-context digest,
+   saved-review check, template planning and passage suggestion
+   input builders, and queued suggestion validation out of the
+   dispatcher module. Preserve error ordering, prompt text,
+   canonical digest versions and current persisted archive compatibility.
+   Compare the frozen document routes and browser fixtures, plus
+   native context tests for unrelated sources, changed facts, profiles,
+   dates and listing evidence. Then evaluate building related inputs
+   in a single snapshot and avoiding repeated reads during reviewed
+   queue preparation, with separate evidence before altering behavior.
+   Check and retain original receipt scope on ambiguous HTTP failures.
+   No native model or release action.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

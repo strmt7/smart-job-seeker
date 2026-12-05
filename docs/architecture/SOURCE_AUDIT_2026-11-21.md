@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `2c31af57` covers 963 first-party files, 306,557
-physical lines and 14,950 function and callback ranges. The parser
+The structural map at `6acc669d` covers 964 first-party files, 307,081
+physical lines and 14,999 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -204,9 +204,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `3e7ed496624f8a35073299740a6d684ad1759c30dafb6889277ef624cc127a8f` |
-| HTTP method ledger | `85c4512702c800d4608a14479349587db00ee3dc33cead168a5dab3ab6921523` |
-| Contextual request trace | `ef8e2816fe73f134624ce190727dffa2ad100bcd45f01daf5e847d7de55565e4` |
+| Structural map | `3a864e8e2f9a26b338786255bd4a461ccd593a9c4b1beed19950f2194af5ff76` |
+| HTTP method ledger | `4355e663e386864227840f78dccd2d4fbfae44a426e20c7c8e41a096204b46d9` |
+| Contextual request trace | `41380f2c79592f7759a380186f1cb9c6166f62c7a52dad67afdb397c025be835` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -415,6 +415,12 @@ and the same bounded browser read collector. Scope is checked before
 collection; current view ownership and OCR/coverage limitations
 remain distinct from model advice.
 [CPU read qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-original-text-extraction-and-pdf-preview)
+
+Reviewed edit admission now binds a canonical ordered queue and
+checks the same scope before publication or archived retry; browser
+storage retains only the compact identity. The original rendering
+and current source validation remain authoritative.
+[Reviewed edit qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-exact-reviewed-template-edit)
 
 ### Native form geometry, readback and frame contracts
 
