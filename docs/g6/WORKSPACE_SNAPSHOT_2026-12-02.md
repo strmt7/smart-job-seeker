@@ -9041,3 +9041,9 @@ provider, UI or runtime behavior was changed or qualified by comments.
 | Clippy for all three crates/tests | `c44ffff45de1f6897c379a2ff0dd024490b43fd6cb356d3b55c33dc420e794d5` |
 | Browser crate Clippy and test targets | `41d91d62de814c6b4153af371e49b90dcc18a9902115ee6982e87ba656afe52d` |
 | Rust API guidelines reference | `e252f90b3e48a0fc001c71ca9fb080b1a7df3c4813c3724234d17c71a7d4d322` |
+
+The preceding reviewed-fill and attachment checkpoint `c6683ccc` passed
+hosted Windows coverage (1,758 tests, 469 ignored) and all five CI jobs,
+including zero-warning Clippy and the build/layout job.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47555774583) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47555774566).
