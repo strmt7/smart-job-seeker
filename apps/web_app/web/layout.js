@@ -4,6 +4,11 @@
   const defaults = Object.freeze({ jobs: 0.32, library: 0.44, review: 0.5 });
   const storageKey = 'smart-jobseeker-layout-v1';
 
+  /**
+   * Reads bounded pane-size proportions from the supplied storage adapter.
+   * @param {Storage} storage Adapter exposing getItem.
+   * @returns {object} Valid saved ratios over the default jobs, library and review proportions.
+   */
   function readSizes(storage) {
     const result = { ...defaults };
     try {
@@ -25,12 +30,27 @@
     return result;
   }
 
+  /**
+   * Calculates the first pane width within its permitted split bounds.
+   * @param {number} width Container width in CSS pixels.
+   * @param {number} ratio Requested first-pane fraction.
+   * @param {number} minimumFirst Minimum first-pane width in CSS pixels.
+   * @param {number} minimumSecond Minimum second-pane width in CSS pixels.
+   * @returns {number|null} Clamped integer pixel width, or null when the split is unavailable.
+   */
   function splitSize(width, ratio, minimumFirst, minimumSecond) {
     const limits = splitLimits(width, minimumFirst, minimumSecond);
     if (!limits || !Number.isFinite(ratio)) return null;
     return Math.min(limits.upper, Math.max(limits.lower, Math.round(limits.available * ratio)));
   }
 
+  /**
+   * Returns the feasible split range after reserving divider width and both minimums.
+   * @param {number} width Container width in CSS pixels.
+   * @param {number} minimumFirst First-pane minimum in CSS pixels.
+   * @param {number} minimumSecond Second-pane minimum in CSS pixels.
+   * @returns {object|null} Available width and lower/upper pixel bounds, or null when infeasible.
+   */
   function splitLimits(width, minimumFirst, minimumSecond) {
     const available = width - 10;
     if (!Number.isFinite(width) || available < minimumFirst + minimumSecond) return null;
@@ -39,6 +59,11 @@
     return lower > upper ? null : {available, lower, upper};
   }
 
+  /**
+   * Reads supported display preferences from the supplied storage adapter.
+   * @param {Storage} storage Adapter exposing getItem.
+   * @returns {object} Density and motion settings, defaulting on absent or invalid values.
+   */
   function readDisplay(storage) {
     const result = { density: 'standard', motion: 'system' };
     try {
@@ -106,6 +131,18 @@
     writePreference(storageKey, JSON.stringify(sizes));
   };
 
+  /**
+   * Registers a keyboard- and pointer-operable split for the supplied panes.
+   * @param {HTMLElement|null} container Split container.
+   * @param {HTMLElement|null} first First pane.
+   * @param {HTMLElement|null} second Second pane.
+   * @param {string} key Saved proportion key.
+   * @param {number} minimumFirst Minimum first-pane width in CSS pixels.
+   * @param {number} minimumSecond Minimum second-pane width in CSS pixels.
+   * @param {Function} enabled Predicate receiving measured container width.
+   * @param {string} label Accessible divider label.
+   * @returns {void} No registration when a required pane is missing.
+   */
   function register(container, first, second, key, minimumFirst, minimumSecond, enabled, label) {
     if (!container || !first || !second) return;
     const divider = document.createElement('div');

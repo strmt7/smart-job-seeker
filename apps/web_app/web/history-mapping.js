@@ -2,6 +2,14 @@
 (() => {
  'use strict';
  const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text)el.textContent=text;if(cls)el.className=cls;return el;};
+ /**
+  * Creates advisory history-mapping controls without filling a live website.
+  * @param {object} result Captured form schema and session evidence.
+  * @param {object[]} answers Current answer editors with selectors and input controls.
+  * @param {object} profile Saved candidate profile.
+  * @param {object} options Optional session expiry callback.
+  * @returns {HTMLDetailsElement|null} Review panel, or null when no eligible history or fields are available.
+  */
  function control(result,answers,profile,options={}){
   let history;try{history=CandidateHistory.parse(profile?.career_history||'');}catch(_){return null;}
   const records=[...history.employment.map(row=>({...row,kind:'employment',label:[row.title,row.employer].filter(Boolean).join(' at ')})),...history.education.map(row=>({...row,kind:'education',label:[row.qualification,row.institution].filter(Boolean).join(' at ')}))].filter(row=>row.reviewed===true);
@@ -146,6 +154,11 @@
    });
    output.append(apply,node('p','Suggestions are bound to the saved history and inspected session. The live page is checked again by the existing reviewed-fill action.','footnote'));
   }
+  /**
+   * Runs one advisory history action at a time and restores controls after completion.
+   * @param {Function} action Asynchronous action for the current mapping panel.
+   * @returns {Promise<void>} Settles after result or error rendering; overlapping calls are ignored.
+   */
   async function run(action){if(busy)return;busy=true;all.disabled=generate.disabled=recover.disabled=entry.disabled=sectionPicker.disabled=true;for(const check of choices)check.disabled=true;try{await action();}catch(error){output.replaceChildren(node('p',error.message,'review-label'));}finally{busy=false;all.disabled=generate.disabled=recover.disabled=entry.disabled=sectionPicker.disabled=false;for(const check of choices)check.disabled=false;}}
   /** @param {string} entryId Chosen history entry. @param {string[]} selectors Ordered fields. @returns {Promise<void>} Starts or reconnects exact work. */
   async function admit(entryId,selectors){

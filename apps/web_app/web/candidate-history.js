@@ -13,6 +13,12 @@
     if (className) element.className = className;
     return element;
   };
+  /**
+   * Parses the stored career history without changing its input.
+   * @param {string} raw Serialized history; an empty value represents no records.
+   * @returns {object} Version-one employment and education arrays.
+   * @throws {Error} Malformed JSON, unsupported shape, duplicate IDs or bounded-field violations.
+   */
   function parse(raw) {
     if (!raw) return empty();
     if (typeof raw !== 'string' || new TextEncoder().encode(raw).length > 65536) throw new Error('Career history exceeds its storage limit.');
@@ -32,6 +38,11 @@
     }
     return value;
   }
+  /**
+   * Projects the checked saved history into answer-editor choices.
+   * @param {object} profile Candidate profile containing the serialized career history.
+   * @returns {Array<[string,string,string]>} Ordered source ID, display label and saved value tuples; unreadable history yields an empty list.
+   */
   function choices(profile) {
     let history;
     try { history = parse(profile?.career_history || ''); } catch (_) { return []; }
@@ -49,16 +60,30 @@
   const host = document.querySelector('#candidate-history');
   const hidden = document.querySelector('#career-history-value');
   let history = empty();
+  /**
+   * Updates the hidden history field and dispatches its input event; does not persist the profile.
+   * @returns {void}
+   */
   function saveDraft() {
     hidden.value = JSON.stringify(history);
     hidden.dispatchEvent(new Event('input', {bubbles:true}));
   }
+  /**
+   * Creates a non-submit history editor button.
+   * @param {string} text Visible label.
+   * @param {EventListener} action Click handler.
+   * @returns {HTMLButtonElement} Button with its handler attached.
+   */
   function button(text, action) {
     const result = node('button', text);
     result.type = 'button';
     result.addEventListener('click', action);
     return result;
   }
+  /**
+   * Rebuilds the history editor from current in-memory records, retaining review and input behavior.
+   * @returns {void} No change when the editor host or hidden field is absent.
+   */
   function render() {
     if (!host || !hidden) return;
     host.replaceChildren();
@@ -104,6 +129,14 @@
         const status=node('span',review.checked?'Checked':'Needs review','history-review-status');
         status.setAttribute('aria-live','polite');
         const changed=()=>{record.reviewed=false;review.checked=false;status.textContent='Needs review';updateTitle();saveDraft();};
+        /**
+         * Adds one editable field to the current history record and clears its review on changes.
+         * @param {string} name Record component key.
+         * @param {string} label Visible field label.
+         * @param {boolean} required Whether the input is required.
+         * @param {boolean} multiline Whether to render a textarea.
+         * @returns {HTMLInputElement|HTMLTextAreaElement} The appended editor control.
+         */
         function field(name,label,required=false,multiline=false) {
           const wrapper=node('label',label,multiline?'history-description':null),input=document.createElement(multiline?'textarea':'input');
           input.value=record[name]||'';input.required=required;input.maxLength=multiline?4000:500;
@@ -129,6 +162,11 @@
     }
     host.append(node('p','Only checked entries appear in saved-value choices. Choosing a value prepares an answer for review; it does not fill a website or submit an application.','footnote'));
   }
+  /**
+   * Loads the supplied history into the editor without replacing an unreadable original with empty records.
+   * @param {string|object|null} raw Saved serialized history or a value to serialize.
+   * @returns {void} Updates the hidden field and editor or displays the read failure.
+   */
   function load(raw) {
     if (!host || !hidden) return;
     hidden.value=typeof raw==='string'?raw:JSON.stringify(raw??null);

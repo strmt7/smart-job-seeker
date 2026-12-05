@@ -24,6 +24,13 @@
     void check();
   });
 
+  /**
+   * Displays a workspace-opening status and controls retry availability.
+   * @param {string} heading Status heading.
+   * @param {string} message Status explanation.
+   * @param {boolean} canRetry Whether retry is permitted by this state.
+   * @returns {void} Updates only changed status text and retry visibility/availability.
+   */
   function show(heading, message, canRetry = false) {
     if (title.textContent !== heading) title.textContent = heading;
     if (status.textContent !== message) status.textContent = message;

@@ -1,5 +1,11 @@
 (() => {
   'use strict';
+  /**
+   * Mounts native model selection and status controls without starting an inference request on mount.
+   * @param {HTMLFormElement|null} form Settings form, when present.
+   * @param {object} dependencies API, activation, message, stop button and status-refresh dependencies.
+   * @returns {object|null} Refresh, busy and stop-state methods, or null without a form.
+   */
   function mountNative(form, dependencies) {
     if (!form) return null;
     const {api, activate, message, stop, refreshStatus} = dependencies;
@@ -9,20 +15,41 @@
     const fields = form.elements;
     let revision = null, busy = false, stopTask = null;
 
+    /**
+     * Synchronizes model input and action availability with the current busy state and saved revision.
+     * @returns {void}
+     */
     function controls() {
       for (const field of [fields.model_name, fields.weights, fields.projector, fields.context_tokens]) field.disabled = busy;
       submit.disabled = reset.disabled = busy || revision === null;
     }
+    /**
+     * Updates busy state and control availability.
+     * @param {boolean} value Whether a settings operation is active.
+     * @returns {void}
+     */
     function setBusy(value) {
       busy = value;
       controls();
     }
+    /**
+     * Binds the stop control to the current native check task.
+     * @param {string|null} task Task ID or null to hide the stop control.
+     * @returns {void} A changed binding resets its disabled state.
+     */
     function setStop(task) {
       if (task === stopTask) return;
       stopTask = task;
       stop.hidden = !task;
       stop.disabled = false;
     }
+    /**
+     * Validates and displays a native model settings receipt.
+     * @param {object} value Saved settings response containing revision and optional choice.
+     * @param {boolean} loadFields Whether to load the returned choice into empty input fields.
+     * @returns {void} Updates revision, summary and eligible empty fields.
+     * @throws {Error} Invalid revision or native choice shape.
+     */
     function apply(value, loadFields) {
       const choice = value?.choice;
       if (!Number.isSafeInteger(value?.revision) || value.revision < 0 || (choice !== null &&
@@ -40,6 +67,11 @@
         fields.context_tokens.value = String(choice.context_tokens);
       }
     }
+    /**
+     * Reads and displays current native model preferences, reporting unavailable settings in place.
+     * @param {boolean} loadFields Whether to initialize empty inputs from the returned choice.
+     * @returns {Promise<void>} Settles after rendering the status or its error and updating controls.
+     */
     async function refresh(loadFields = false) {
       try { apply(await api('/api/native-model-preferences'), loadFields); }
       catch (error) { summary.textContent = error.message; revision = null; }
