@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `da1dd64f` covers 310,767 physical lines across
-984 first-party source, test and configuration files. It maps 15,139
+The December source map for `3b7f6cc0` covers 310,870 physical lines across
+985 first-party source, test and configuration files. It maps 15,140
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -76,6 +76,11 @@ including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 This does not qualify the subsequently changed code or the final bundle.
+
+At `3b7f6cc0`, native inspection separates rendered verification from
+final field mapping. Both the 353-line moved phase and 846-line retained
+field mapping are exact; 18 native tests and 17 full oracle cases matched.
+[Rendered inventory qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#typed-rendered-form-inventory)
 
 At `da1dd64f`, 131 more visible functions have reviewed contracts across
 nine smaller crates and workspace/store evidence and review paths. The
@@ -2675,14 +2680,18 @@ child's exit before completing shutdown.
    workspace/store root, and app evidence/task contracts, starting with
    the highest-impact owner boundaries. [Contract qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#small-libraries-and-persisted-evidence-function-contracts)
 
-   Next, separate the rendered-control and navigation reference
-   verification from final field mapping in native inspection. Preserve
-   the existing deadline, per-call timeout, restoration, refusal and
-   observation ordering. Reuse the 18 native read-only tests and 17-form
-   full observable oracle on exact matched source. Continue the
-   boundary-first function contract inventory for smaller libraries,
-   browser, workspace/store and app; distinguish persisted observation
-   bindings from live provider evidence.
+   The rendered-control verification and navigation reference phase now
+   returns a typed inventory before final mapping. The 353-line phase and
+   846-line remaining mapping are byte-identical; all paired local native
+   tests and full oracle observations match.
+   [Rendered inventory qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#typed-rendered-form-inventory)
+
+   Next, extract pure bounded label/error-reference collection and
+   selector/radio-group context construction into explicit owners, keeping
+   original observation ordering and native checks. Add pure budget and
+   distinct-radio-owner regressions and repeat the matched native oracle.
+   Complete the remaining documented browser function contracts and
+   continue workspace/store and app evidence/task owner descriptions.
 
    In parallel with subsequent single-worker local development,
    run the existing hosted Windows CPU installation qualification

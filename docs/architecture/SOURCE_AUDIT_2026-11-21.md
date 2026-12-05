@@ -193,8 +193,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `da1dd64f` covers 984 first-party files, 310,767
-physical lines and 15,139 function and callback ranges. The parser
+The structural map at `3b7f6cc0` covers 985 first-party files, 310,870
+physical lines and 15,140 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `b785cac3a41ab709b6ddb56ce8e14b2abdc4e5a7c96c3de465f55f74c27be31f` |
-| HTTP method ledger | `ac79b2d180f715bd172b4cb430552063adc032a071a1d86d3a3ba5369c5476c0` |
-| Contextual request trace | `e94377a0677297782b3de9cdfba0c73b01e649e7c2fdcd9faafbb8209db742c0` |
+| Structural map | `9af9a271cc011bbc79b081f020828f4fb5df8b309381be22ef0c910071c56624` |
+| HTTP method ledger | `d1aaaa2ce464c8a5ada7e69397d878b34008c66ef0745e01ea1749958e4c728c` |
+| Contextual request trace | `7f2c73602378c843f715f61fa5a07c7256b64170d42178de5eaadfa9751d5e44` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -517,6 +517,11 @@ central dispatcher now spans 222 lines; all 245 server addresses
 and 204 explicit browser method pairs remain present. 83 actual loopback
 cases and two native local inventory pages matched.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#remaining-direct-http-route-owners)
+
+The native rendered verification phase now returns a typed inventory
+before final field mapping. The moved and retained phases match their
+original bodies, and the 18 native tests and 17-form full oracle match.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#typed-rendered-form-inventory)
 
 ### Native form geometry, readback and frame contracts
 

@@ -9247,3 +9247,60 @@ and all five CI jobs. The separate CI build job passed 1,764 tests,
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47561134015) ·
 [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47561134001).
 Subsequent source remains separately qualified.
+
+## Typed rendered form inventory
+
+5 December 2026 · R06, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/3b7f6cc065ce876d46effc181fe0cf2d77fae82b)
+
+The static tree inventory now flows through a separate native rendered
+verification owner. Its 353-line phase includes bounded navigation
+reference resolution, control eligibility/visibility and selector
+observations, required-hidden and custom-control reviews, shadow/frame
+barriers and next-step evidence. It returns 22 retained inventory fields.
+The moved phase is byte-identical; the original one-second call timeout,
+eight-second visibility budget and restoration before propagating errors
+are unchanged. The subsequent 846-line final field mapping is also
+byte-identical. The remaining read_form_document method is
+879 lines with 108 branches, from 1,208
+and 160. No new action or relaxed manual-review rule was introduced.
+
+The earlier primary [Chrome DOM protocol](https://chromedevtools.github.io/devtools-protocol/tot/DOM/)
+and [W3C Accessible Name and Description Computation 1.2 working draft,
+4 November 2026](https://www.w3.org/TR/2026/WD-accname-1.2-20261104/)
+captures remain relevant to the distinction between static names and
+rendered identity. This remains an implementation ownership change,
+not a conformance or performance claim.
+
+Eighteen matched actual native read-only tests passed before and after.
+The full oracle across 17 fictional forms (67 fields, nine walls)
+matched every ordered schema field, wall, independent entry barrier and
+reinspection/scope observation without normalizing values. The exact
+baseline also matched the previous completed static scanner oracle.
+No external page or control value was modified.
+
+All 1,636 workspace tests (334 ignored), 427 JavaScript tests and 358
+compiled layout/zoom checks passed; browser Clippy including test
+targets was clean and app Clippy retained only existing platform
+warnings. No native model or installed Windows qualification is
+inferred from the Linux comparison.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `ae07652a5ddf5f713b86afd69017257f9b34257ce5f137e272f8e8cc6045a710` |
+| Linux workspace suite | `22e9421b33e034a3e8e7100d52d75f9186763136d17c66ff090998dda9242555` |
+| Browser Clippy and test targets | `259fb27524514e1e9bfac00dc9952e9b930d9113dda264dc5df058e30ed7bf19` |
+| App Clippy and test targets | `5019afd837b1eaf59feaa4fa645543eefb4d8367e2eade28d89597a90244a116` |
+| JavaScript suite | `e4e25d02d66618d72bd4f957214dea153de7dcd0637a7e1a5df30fbd5ee24168` |
+| Compiled layout and zoom | `5a9e67c2fbb9a95a956c6248e17a2ba88320013719adddd3c17671ab91c50d9b` |
+| Exact moved and retained phase source comparison | `2691803eaed0f1ec4d39f4bb9bb3de7b80e06fd05f8d3b8688f46b9932edaf6f` |
+| Actual local read-only fixtures before | `0a44e5d1082622e58ecafbc5bdcebe8a3707c7cba536782fa92d3af658ae0c52` |
+| Actual local read-only fixtures after | `ea174def798935ecc4002c4804a00a96200a2bce31aa3d391a2cba6e80096675` |
+| Explicit native fixture test names | `63494ad9b4ae8288038cae4e31b8fec24810ea8935cd0b42b0dc4bfb2f5df33c` |
+| Actual ordered schema/walls oracle before | `9a2b68e8570b223e9cd37bce7018496ca15ead28183a58f6830143354338ad4b` |
+| Actual ordered schema/walls oracle after | `9a2b68e8570b223e9cd37bce7018496ca15ead28183a58f6830143354338ad4b` |
+| Read-only native oracle source | `6b0a08b8803da5e0a981af981b6c9aa46211b6168cf64d42bd56d61e56e28d2f` |
+| Baseline oracle executable | `009a0437a97422861b2085c78417167252aa6d4577ed87179128c71c7eb955d8` |
+| Candidate oracle executable | `2fd90c62a1d4e3059975d955f523148e8408d838495cce37d084b249dd002f7e` |
+| Exact oracle fixture names | `4ce6dddbfb7cca8516ee3260e40746f5ee1bf9c158947cd35f804ca79387ca3c` |
+| Retained W3C November 2026 draft capture | `fb2e54df0873f6f92411bf655f7ffdb5e590b7f50e1d82c0ebacda71dea7c866` |
+| Retained Chrome DOM protocol capture | `7931d72e80046cefaa73e1d9d6c1353bb2a83b55de114c7bcb8b2184e0e51b03` |
