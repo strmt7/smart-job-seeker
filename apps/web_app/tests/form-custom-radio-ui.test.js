@@ -173,15 +173,17 @@ const run = vm.runInNewContext(
   assert.match(exactAdvice.children[0].text, /Suggested option: Yes/);
 
   let starts = 0;
+  let keepRunning = false;
   const statusReads = [];
   const recovered = run(new Node('panel'), {session_id: 'test'}, element, async (path, body) => {
     if (path === '/api/form/custom-radio-option-vision-start') {
       starts += 1;
-      return {task_id: 'interrupted-option'};
+      return {task_id: starts === 1 ? 'interrupted-option' : 'running-option'};
     }
     if (path === '/api/form/control-vision-status') {
       statusReads.push(body.task_id);
       if (statusReads.length === 1) return {};
+      if (keepRunning) return {status: 'running', session_id: 'test'};
     }
     return api(path, body);
   });
@@ -196,6 +198,19 @@ const run = vm.runInNewContext(
   assert.match(feedback.textContent, /Local vision observed/);
   assert.equal(starts, 1);
   assert.deepEqual(statusReads, ['interrupted-option', 'interrupted-option']);
+  assert.equal(stored.size, 0);
+
+  keepRunning = true;
+  await retry.click();
+  assert.match(feedback.textContent, /still running.*Retry/);
+  assert.equal(retry.disabled, false);
+  assert.deepEqual(statusReads.slice(2), Array(126).fill('running-option'));
+  assert.equal(JSON.parse(stored.get('waypoint-radio-option-vision')).task, 'running-option');
+  keepRunning = false;
+  await retry.click();
+  assert.match(feedback.textContent, /Local vision observed/);
+  assert.equal(statusReads.at(-1), 'running-option');
+  assert.equal(starts, 2);
   assert.equal(stored.size, 0);
 
   console.log('Custom radio review UI checks passed.');

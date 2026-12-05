@@ -10411,6 +10411,7 @@ const radioGroupReviewKey = 'waypoint-radio-group-vision';
 const radioOptionReviewKey = 'waypoint-radio-option-vision';
 const selectedChoiceKind = 'custom-choice-selected';
 const optionChoiceKind = 'custom-choice-option';
+const choiceReviewPollLimit = 126;
 let choiceReviewFollowing = false;
 
 const choiceReviewKinds = {
@@ -10506,6 +10507,7 @@ async function choiceReviewStatus(key, receipt) {
  * @param {string|null} snapshot Review snapshot, or null to obtain the current selected-value snapshot.
  * @param {() => boolean} stillVisible Whether the result has a live destination.
  * @returns {Promise<{receipt: object, outcome: object}|null>} The matching terminal result, or null when the view closes.
+ * @throws {Error} If the task cannot be collected. A still-running task keeps its receipt for retry.
  */
 async function collectChoiceReview(key, binding, snapshot, stillVisible) {
   if (choiceReviewFollowing) throw new Error('A choice visual check is already being followed.');
@@ -10561,7 +10563,7 @@ async function collectChoiceReview(key, binding, snapshot, stillVisible) {
     }
     sessionStorage.setItem(key, JSON.stringify(receipt));
 
-    while (stillVisible()) {
+    for (let attempt = 0; attempt < choiceReviewPollLimit && stillVisible(); attempt++) {
       await new Promise(resolve => setTimeout(resolve, 1000));
       if (!stillVisible()) return null;
       const outcome = await choiceReviewStatus(key, receipt);
@@ -10570,6 +10572,7 @@ async function collectChoiceReview(key, binding, snapshot, stillVisible) {
       clearChoiceReview(key, receipt);
       return {receipt, outcome};
     }
+    if (stillVisible()) throw new Error('The visual check is still running. Retry to check the same request.');
     return null;
   } finally {
     choiceReviewFollowing = false;
