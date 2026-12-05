@@ -193,8 +193,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `a7084a32` covers 971 first-party files, 308,921
-physical lines and 15,088 function and callback ranges. The parser
+The structural map at `5f5ba134` covers 971 first-party files, 308,982
+physical lines and 15,091 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `5f1fd31211fd9325e20e8d431c561cff970aeaaa9e67944d3f29382ba1a4f717` |
-| HTTP method ledger | `b29daf95bb082b4631b9fe14093ffa0857b262afe4bfdd21cf1d57181f27deab` |
-| Contextual request trace | `d508f4385e864f679a91510b470651ef83ce4db49f408e91db4248905425c271` |
+| Structural map | `a092a1676244fb01a90599fd5459595ff7a6f688fc14c801d3ea9603fd05b5b0` |
+| HTTP method ledger | `1ddfb87bc2caf40a33fff530eae158d73ba8881cdcb9bba3a0261ca01ec4045f` |
+| Contextual request trace | `ad5c8a137dfdc3cb588ce97e2706050c4830035240b467ea919eb54ef93f2862` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -474,6 +474,12 @@ CPU fixture; the native local fixture still checks exact field lineage.
 The history context now captures job/destination/profile in one read
 snapshot, then decodes and builds the original evidence binding.
 Admission and publication remain separate checks. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-snapshot-for-reviewed-history-context)
+
+The deterministic packet constructor collects its exact citations while
+creating the semantic spans; both preparation and readback share one
+evidence projector. An unreadable legacy claim identity returns an error
+before a write, and the original valid body/hash is retained.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-evidence-projector-for-packet-preparation-and-readback)
 
 ### Native form geometry, readback and frame contracts
 

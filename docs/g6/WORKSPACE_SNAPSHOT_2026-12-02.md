@@ -8591,3 +8591,58 @@ remain available for current ownership.
 | Historical source/link verification | `43c5e15308cec56ad69247163d7f2e73f5599ea74f345067c41d5668a7eaef4f` |
 | Earlier structural documentation inventory | `ad68962eeb49768a6134985f10aff98582b39dee81c027da9205d61c30ecec00` |
 | Updated structural documentation inventory | `9ab38ceba583617508db8df297cea0a3cc1fa5fb37708e1e647942271c129425` |
+
+## One evidence projector for packet preparation and readback
+
+5 December 2026 · R06, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/5f5ba1341dbe39becdb682f34e5a28c6f68c2811)
+
+Deterministic packet preparation and later readback now use one ordered
+readiness projector. It counts supported outcomes and formats unsupported
+reasons in one pass. The packet constructor collects each exact cited ID
+when its semantic span is created, in the original active-claim order.
+The previous construction traversed the full tree once per active claim
+just to rediscover its citation. That repeated logical traversal is removed;
+this is a source-complexity improvement, not a measured latency claim.
+The stored semantic document, original body, citation order, hash and
+atomic first-packet write contract are unchanged for valid inputs.
+
+Two native tests verify the original citation-scan and packet-hash oracle,
+including two attested facts and one inferred fact with the same readiness
+report, and a fictional legacy store with an unreadable claim identity.
+The latter returns an ordinary typed error before creating a packet or
+advancing the job; the profile revision and Shortlisted state are preserved.
+No approval or submission route was added.
+
+Twenty-one paired actual loopback HTTP cases matched after normalizing
+created identities and time. The optimized baseline is `8f62c620`; the
+intervening four-file source change was documentation-only with exact
+non-documentation lines verified. Four actual compiled browser trials per
+executable (normal and lost first creation at both 1,280 and 412 pixels)
+retained the original saved body, refused replacement and surfaced the
+stale evidence after a fact correction. No native model or external site ran.
+
+All 1,631 Linux workspace tests (332 ignored), 427 JavaScript tests and
+358 compiled layout/zoom checks passed. Linux Clippy retained existing
+platform-specific warnings. The dispatcher shape and all 245 server
+addresses are unchanged.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `d8046c8d9f224521b5315a150ae720265beaee147a793923b18bfd5e37192581` |
+| Previous optimized candidate | `df8603a9c8968c6a45657fce916cf1d687975b225442f62ddb2b69268f61467d` |
+| JavaScript suite | `db425b37af9dcdccaeb9b1aa59dc8c851e6ebde4363944de27328c4da620c3e1` |
+| Linux workspace suite | `8f5ccf86d590e1723ab878b3219871228c3a4337a426c15098fafd5635876874` |
+| Linux Clippy analysis | `6baf0ad962444c21888a7d9901d1555b6dfefc39629cdd716d2b57bf3164a00d` |
+| Compiled layout and zoom | `dbc40e278a45b7727c204304b1383e5b3c2307f0baf310d012fae1ca5a18d7b3` |
+| Intervening documentation-only source equivalence | `04b9fe0a9d9772679805b4388bfb910ed124fbd03f30a758fb6fadfbfc2d12e9` |
+| Compiled http before | `119fc2cdd5f73a641f90a3155cabd550533169bc0962c4d1befceb564053d706` |
+| Compiled http after | `145722ffa28a94d2eded0201f62ff101edba487b07ef492039fdffa7e0950008` |
+| Compiled browser before | `8d7cf9c1f166b04d306613f3653a79b0c487d5dd70fd3ccea4a91ae443a56966` |
+| Compiled browser after | `c5bad15dca93aeb98228a26d10823a2b30e802a87fb3f745f492844fb50c8eb2` |
+
+The preceding reviewed-history checkpoint `19ac4691` passed hosted
+Windows coverage (1,754 tests, 468 ignored) and four completed CI jobs,
+including zero-warning Clippy in the remaining build job. The final
+build/layout job was still running at recording.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47548358281) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47548358223).

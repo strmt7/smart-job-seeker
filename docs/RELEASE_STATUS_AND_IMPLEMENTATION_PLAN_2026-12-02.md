@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `a7084a32` covers 308,921 physical lines across
-971 first-party source, test and configuration files. It maps 15,088
+The December source map for `5f5ba134` covers 308,982 physical lines across
+971 first-party source, test and configuration files. It maps 15,091
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -76,6 +76,11 @@ including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 This does not qualify the subsequently changed code or the final bundle.
+
+At `5f5ba134`, deterministic packets share one readiness projector and
+collect cited IDs as their spans are created. The old order/hash oracle,
+legacy-input refusal and actual lost-reply/correction readback passed.
+[Packet projection qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-evidence-projector-for-packet-preparation-and-readback)
 
 At `a7084a32`, 77 workspace/store contract descriptions were added or
 strengthened (943 of 1,913 visible items now documented; 970 remain),
@@ -2561,15 +2566,19 @@ child's exit before completing shutdown.
    now have 77 reviewed descriptions; native tests and Rustdoc passed
    with identical non-documentation source. [Contract qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#workspace-and-store-function-contracts)
 
-   Next, unify deterministic packet evidence reports (R06, R13).
-   Use one ordered readiness projector for preparation and readback;
-   collect exact cited IDs as their semantic spans are constructed rather
-   than traversing the full tree for every active fact. Reject a malformed
-   legacy fact identity with a normal error before writing a packet or
-   changing its job stage. Verify exact cited order, original digest,
-   supported/unsupported report, fictional lost creation reply and
-   correction readback. Keep the first-packet write atomic and do not
-   expose any approval or submission route.
+   Deterministic packet evidence now uses one ordered projector,
+   with exact cited IDs collected during semantic span creation. The old
+   citation/hash oracle and invalid stored-identity refusal passed, along
+   with actual first-packet creation and correction readback.
+   [Packet projection qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-evidence-projector-for-packet-preparation-and-readback)
+
+   Next, consolidate the two live-form answer routes with their current
+   field/evidence and provenance helpers (R06, R13). Keep current page,
+   review and field checks, stable/legacy scope, text/checkbox separation,
+   the 20 retained-draft cap, exact letter/history provenance and terminal
+   receipt semantics unchanged. Compare actual refusal methods, the
+   fictional native wizard/context and controlled recovered/foreign replies
+   at both widths without native inference or any external form.
 
    In parallel with subsequent single-worker local development,
    run the existing hosted Windows CPU installation qualification
