@@ -1,4 +1,5 @@
 use super::*;
+use waypoint_applications::form_mapping::FormFieldType;
 use waypoint_applications::driver::BrowserDriver;
 
 #[test]

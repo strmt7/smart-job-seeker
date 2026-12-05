@@ -7,7 +7,7 @@ use std::{
 };
 use waypoint_applications::{
     driver::BrowserDriver,
-    form_mapping::{BrowserCommand, PacketValue},
+    form_mapping::{BrowserCommand, FormFieldType, PacketValue},
 };
 
 #[test]
@@ -881,7 +881,7 @@ fn recorded_child_scope_preserves_origin_controls_and_parent() {
             let fields:Vec<_>=form.schema.fields.iter().filter(|field|field.label.ends_with(label)).collect();
             if fields.len()!=1 {return Err(super::DriverError("Focused field was not unique".into()));}
             let field=fields[0];
-            let verified_text_present=matches!(field.field_type,super::FormFieldType::Text|super::FormFieldType::TextArea|super::FormFieldType::Email) && !value.trim().is_empty();
+            let verified_text_present=matches!(field.field_type,FormFieldType::Text|FormFieldType::TextArea|FormFieldType::Email) && !value.trim().is_empty();
             if verified_text_present {driver.verify_text_value(&field.selector,value)?;}
             let image=driver.screenshot_field_context(&field.selector)?;
             if verified_text_present {driver.verify_text_value(&field.selector,value)?;}

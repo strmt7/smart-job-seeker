@@ -1,5 +1,6 @@
 //! Native transport and control-identity evidence using fictional saved pages.
 use super::*;
+use waypoint_applications::form_mapping::FormFieldType;
 use std::path::Path;
 
 struct Reviewer {
