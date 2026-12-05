@@ -81,6 +81,10 @@ fn decode_source(s: &str) -> SourceKind {
 impl Store {
     /* ------------------------------- claims -------------------------------- */
 
+    /// Inserts `claim`; when a sealing backend is attached, stores sealed text
+    /// and leaves the plaintext column empty. Does not advance the revision.
+    /// # Errors
+    /// Returns sealing, duplicate identity or database write failure.
     pub fn insert_claim(&mut self, claim: &StoredClaim) -> Result<(), StoreError> {
         // The candidate's own words are sealed when a backend is attached; the
         // plaintext column is written empty so there is exactly one source of
@@ -309,6 +313,10 @@ impl Store {
 
     /* ---------------------------- profile revision -------------------------- */
 
+    /// Returns the recorded profile revision; an unparseable value falls back
+    /// to 1 as in the existing metadata contract.
+    /// # Errors
+    /// Returns a missing-row or database read failure.
     pub fn profile_revision(&self) -> Result<u64, StoreError> {
         let raw: String = self.conn.query_row(
             "SELECT value FROM meta WHERE key='profile_revision'",
@@ -330,6 +338,11 @@ impl Store {
 
     /* ------------------------------- packets ------------------------------- */
 
+    /// Inserts or replaces the packet for the same job using `packet` fields.
+    /// Seals the body and semantic JSON when a sealing backend is attached.
+    /// The caller owns any related state transition and transaction.
+    /// # Errors
+    /// Returns sealing or database write failure.
     pub fn upsert_packet(&mut self, packet: &StoredPacket) -> Result<(), StoreError> {
         // Prepared documents are the candidate's material: sealed when a
         // backend is attached, with the plaintext columns left empty.
@@ -374,6 +387,10 @@ impl Store {
         Ok(())
     }
 
+    /// Reads the stored packet for `job_id`, including its stale marker, or None
+    /// when absent. Decodes sealed fields using the existing backend.
+    /// # Errors
+    /// Returns unreadable data or database query failure.
     pub fn packet_for_job(
         &self,
         job_id: &JobIdentityId,
@@ -407,6 +424,10 @@ impl Store {
             .collect())
     }
 
+    /// Returns stored packets in descending stored `created_at` order, then
+    /// ascending job ID for equal timestamps. No packets returns an empty vector.
+    /// # Errors
+    /// Returns unreadable packet or database query failure.
     pub fn all_packets(&self) -> Result<Vec<StoredPacket>, StoreError> {
         let mut stmt = self.conn.prepare(
             "SELECT job_id,packet_sha256,doc_json,doc_json_sealed,body,body_sealed,cited_claim_ids,profile_revision,created_at,invalidated_at
@@ -416,6 +437,10 @@ impl Store {
         rows.collect()
     }
 
+    /// Records the supplied invalidation marker `at` for `job_id` only when
+    /// the packet has no marker. Returns true only when a row changed.
+    /// # Errors
+    /// Returns database update failure.
     pub fn invalidate_packet(&mut self, job_id: &str, at: &str) -> Result<bool, StoreError> {
         Ok(self.conn.execute(
             "UPDATE packets SET invalidated_at=?1 WHERE job_id=?2 AND invalidated_at IS NULL",
@@ -425,6 +450,10 @@ impl Store {
 
     /* -------------------------------- grants -------------------------------- */
 
+    /// Persists the supplied `grant` fields without replacing another grant.
+    /// The caller owns the grant policy checks and related state transition.
+    /// # Errors
+    /// Returns duplicate identity or database write failure.
     pub fn insert_grant(&mut self, grant: &StoredGrant) -> Result<(), StoreError> {
         self.conn.execute(
             "INSERT INTO grants(id,job_id,intent_id,bound_payload_sha256,packet_sha256,form_schema_sha256,
@@ -448,6 +477,10 @@ impl Store {
         Ok(())
     }
 
+    /// Returns the most recently inserted grant for `job_id`, including spent
+    /// and expired grants, or None when no grant exists.
+    /// # Errors
+    /// Returns database or stored-grant read failure.
     pub fn grant_for_job(&self, job_id: &JobIdentityId) -> Result<Option<StoredGrant>, StoreError> {
         self.conn
             .query_row(
@@ -488,6 +521,9 @@ impl Store {
         Ok(changed)
     }
 
+    /// Counts all grants recorded for `job_id`, including expired and consumed.
+    /// # Errors
+    /// Returns database query failure.
     pub fn grant_count_for_job(&self, job_id: &JobIdentityId) -> Result<u64, StoreError> {
         let n: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM grants WHERE job_id=?1",
@@ -507,6 +543,10 @@ impl Store {
         )? == 1)
     }
 
+    /// Expires `grant_id` only when it is unconsumed and unexpired. Returns
+    /// true if exactly one row changed, false otherwise.
+    /// # Errors
+    /// Returns database update failure.
     pub fn expire_pending_grant(&mut self, grant_id: &GrantId) -> Result<bool, StoreError> {
         Ok(self.conn.execute(
             "UPDATE grants SET expired=1 WHERE id=?1 AND consumed=0 AND expired=0",

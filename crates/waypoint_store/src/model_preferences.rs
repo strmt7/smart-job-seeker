@@ -11,14 +11,26 @@ fn invalid(message: &'static str) -> StoreError {
 }
 
 impl Store {
+    /// Reads the earlier model setting as `(revision, choice_bytes)`; absence
+    /// returns `(0, None)`, clearing retains a revision.
+    /// # Errors
+    /// Returns read, bounds or unsealing failure.
     pub fn model_preferences(&self) -> Result<(u64, Option<Vec<u8>>), StoreError> {
         self.read_model_preferences("model_preferences")
     }
 
+    /// Reads native settings separately from earlier choices, returning
+    /// `(revision, choice_bytes)` or `(0, None)` for an absent row.
+    /// # Errors
+    /// Returns read, bounds or unsealing failure.
     pub fn native_model_preferences(&self) -> Result<(u64, Option<Vec<u8>>), StoreError> {
         self.read_model_preferences("native_model_preferences")
     }
 
+    /// Reads the latest native-check receipt bytes or None if absent. Does not
+    /// validate the receipt against a selected model.
+    /// # Errors
+    /// Returns read, bounds or unsealing failure.
     pub fn native_model_check(&self) -> Result<Option<Vec<u8>>, StoreError> {
         let sealed = self
             .conn
@@ -31,6 +43,10 @@ impl Store {
         self.unseal_model_settings(sealed)
     }
 
+    /// Seals and replaces the saved check `content`, which must be nonempty
+    /// and at most 8,192 bytes. Does not run a model.
+    /// # Errors
+    /// Returns bounds, unavailable Windows sealing or write failure.
     pub fn save_native_model_check(&self, content: &[u8]) -> Result<(), StoreError> {
         let sealed = self.seal_model_settings(Some(content))?;
         self.conn.execute(
@@ -41,6 +57,10 @@ impl Store {
         Ok(())
     }
 
+    /// Writes `choice` and `check` together in one transaction at revision
+    /// `expected`. Returns a new revision or None for a stale comparison.
+    /// # Errors
+    /// Returns bounds, sealing or transaction failure.
     pub fn save_checked_native_model_preferences(
         &self,
         expected: u64,
@@ -93,6 +113,10 @@ impl Store {
             .transpose()
     }
 
+    /// Writes earlier-model `content` (None clears) at revision `expected`.
+    /// Returns the next revision or None if the comparison failed.
+    /// # Errors
+    /// Returns bounds, unavailable Windows sealing or write failure.
     pub fn save_model_preferences(
         &self,
         expected: u64,
@@ -101,6 +125,10 @@ impl Store {
         self.write_model_preferences("model_preferences", expected, content)
     }
 
+    /// Writes native-choice `content` (None clears) independently at revision
+    /// `expected`. Returns the new revision or None if stale.
+    /// # Errors
+    /// Returns bounds, unavailable Windows sealing or write failure.
     pub fn save_native_model_preferences(
         &self,
         expected: u64,

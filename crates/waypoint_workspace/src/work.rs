@@ -52,6 +52,8 @@ pub struct PreparedPacket {
 }
 
 impl PreparedPacket {
+    /// Reports whether the prepared evidence contains at least one supported
+    /// span and no unsupported span. This is not a current readiness check.
     pub fn is_approvable(&self) -> bool {
         self.unsupported.is_empty() && self.supported_spans > 0
     }
@@ -74,6 +76,8 @@ pub struct PacketReadiness {
 }
 
 impl PacketReadiness {
+    /// Reports whether current evidence has a supported span, no unsupported
+    /// spans and no recorded invalidation. It does not create an approval.
     pub fn is_approvable(&self) -> bool {
         self.unsupported.is_empty() && self.supported_spans > 0 && self.invalidated_at.is_none()
     }
@@ -99,10 +103,18 @@ pub struct CorrectionReport {
 impl Workspace {
     /* --------------------------------- facts -------------------------------- */
 
+    /// Returns active facts, including unreviewed facts, newest revision first.
+    /// Superseded facts are excluded; no active facts returns an empty vector.
+    /// # Errors
+    /// Returns workspace or stored-fact read failures.
     pub fn facts(&self) -> Result<Vec<StoredClaim>, WorkspaceError> {
         Ok(self.store.active_claims()?)
     }
 
+    /// Returns up to `limit` active facts that do not require review, skipping
+    /// text over `max_text_bytes` UTF-8 bytes. Newer revisions precede older ones.
+    /// # Errors
+    /// Returns workspace or stored-fact read failures.
     pub fn reviewed_facts_bounded(
         &self,
         limit: usize,
@@ -111,6 +123,10 @@ impl Workspace {
         Ok(self.store.reviewed_active_claims(limit, max_text_bytes)?)
     }
 
+    /// Counts active reviewed facts as `(total, oversized)` using
+    /// `max_text_bytes` UTF-8 bytes per fact. No facts returns `(0, 0)`.
+    /// # Errors
+    /// Returns workspace or stored-fact read failures.
     pub fn reviewed_fact_coverage(
         &self,
         max_text_bytes: usize,
@@ -118,20 +134,32 @@ impl Workspace {
         Ok(self.store.reviewed_claim_coverage(max_text_bytes)?)
     }
 
+    /// Returns the versioned digest of active fact identities, text and review
+    /// flags in their stored order, including facts awaiting review.
+    /// # Errors
+    /// Returns workspace or stored-fact read failures.
     pub fn active_facts_digest(&self) -> Result<String, WorkspaceError> {
         Ok(self.store.active_claims_digest()?)
     }
 
+    /// Returns all facts, including superseded claims, newest revision first.
+    /// # Errors
+    /// Returns workspace or stored-fact read failures.
     pub fn fact_history(&self) -> Result<Vec<StoredClaim>, WorkspaceError> {
         Ok(self.store.all_claims()?)
     }
 
+    /// Returns the current fact/profile revision recorded by the store.
+    /// # Errors
+    /// Returns a workspace metadata read failure.
     pub fn profile_revision(&self) -> Result<u64, WorkspaceError> {
         Ok(self.store.profile_revision()?)
     }
 
-    /// Record a candidate fact. `ModelInferred` facts are persisted but cannot
-    /// support an approvable packet until the candidate attests them.
+    /// Records trimmed candidate `text` with its `origin`, returning the fact ID.
+    /// Model-inferred facts require review; the current revision is not advanced.
+    /// # Errors
+    /// Rejects empty text, duplicate stored identity or workspace write failure.
     pub fn add_fact(&mut self, text: &str, origin: FactOrigin) -> Result<String, WorkspaceError> {
         let text = text.trim();
         if text.is_empty() {
@@ -160,8 +188,11 @@ impl Workspace {
         Ok(id)
     }
 
-    /// Correct a fact: supersede it, advance the profile revision, then
-    /// propagate the change across everything that cited it (D1).
+    /// Supersedes the active `claim_id` with trimmed `new_text`, advances the
+    /// profile revision and propagates invalidation at `now_unix` (Unix seconds).
+    /// Returns exact affected packet/grant/job IDs; submitted jobs stay untouched.
+    /// # Errors
+    /// Rejects unknown or superseded fact, empty correction, or workspace failure.
     pub fn correct_fact(
         &mut self,
         claim_id: &str,
@@ -173,7 +204,11 @@ impl Workspace {
         })
     }
 
-    /// Correct exactly the active value the caller reviewed, under one writer lock.
+    /// Corrects `claim_id` only when its active text equals `expected_text`,
+    /// applying `new_text` and invalidation at `now_unix` in one writer transaction.
+    /// Returns the affected identities and new revision.
+    /// # Errors
+    /// Rejects changed or absent active text, empty correction or workspace failure.
     pub fn correct_fact_if_unchanged(
         &mut self,
         claim_id: &str,
@@ -256,6 +291,10 @@ impl Workspace {
 
     /* -------------------------------- packets ------------------------------- */
 
+    /// Returns the stored packet for `job_id`, including stale packets, or None
+    /// if none was prepared. Does not recompute current evidence readiness.
+    /// # Errors
+    /// Returns workspace or stored-packet read failures.
     pub fn packet(&self, job_id: &JobIdentityId) -> Result<Option<StoredPacket>, WorkspaceError> {
         Ok(self.store.packet_for_job(job_id)?)
     }
@@ -279,12 +318,19 @@ impl Workspace {
         })
     }
 
+    /// Returns the most recently inserted grant for `job_id`, even if spent
+    /// or expired, or None if no grant exists.
+    /// # Errors
+    /// Returns workspace read failures.
     pub fn grant(&self, job_id: &JobIdentityId) -> Result<Option<StoredGrant>, WorkspaceError> {
         Ok(self.store.grant_for_job(job_id)?)
     }
 
-    /// Recompute a stored packet's evidence state against the facts in force.
-    /// Used by both the UI (to explain itself) and `approve_packet` (to gate).
+    /// Recomputes readiness for the saved packet of `job_id`, or returns None
+    /// if no packet exists. Does not modify the original body. Use
+    /// [`Self::packet_with_readiness`] for a paired read from one snapshot.
+    /// # Errors
+    /// Returns workspace or unreadable packet-evidence failures.
     pub fn packet_readiness(
         &self,
         job_id: &JobIdentityId,
@@ -295,6 +341,10 @@ impl Workspace {
         Self::packet_readiness_for(&self.store, &packet).map(Some)
     }
 
+    /// Recomputes evidence readiness for a captured `packet` using current facts
+    /// in `store`. Retains its recorded invalidation time and does not write.
+    /// # Errors
+    /// Returns malformed document or stored-fact read failures.
     pub(super) fn packet_readiness_for(
         store: &waypoint_store::Store,
         packet: &StoredPacket,
@@ -326,8 +376,11 @@ impl Workspace {
         })
     }
 
-    /// Build (or rebuild) the packet for a job from the candidate's current
-    /// facts. Requires the job to be shortlisted first.
+    /// Builds or replaces the packet for `job_id` using current facts, recording
+    /// `now_unix` in Unix seconds, and advances the job to Prepared atomically.
+    /// Returns the prepared body and its evidence report.
+    /// # Errors
+    /// Rejects missing job, stage other than Shortlisted/Prepared or write failure.
     pub fn prepare_packet(
         &mut self,
         job_id: &JobIdentityId,
@@ -337,8 +390,11 @@ impl Workspace {
             .atomic_write(|store| Self::prepare_packet_in_store(store, job_id, now_unix))
     }
 
-    /// Create a user's first draft without replacing an earlier one or advancing
-    /// a job that has become archived or unavailable since it was opened.
+    /// Creates the first packet for `job_id` at `now_unix` (Unix seconds).
+    /// Returns Existing, Archived or Unavailable without replacing a packet or
+    /// advancing the role; otherwise returns the prepared body and evidence report.
+    /// # Errors
+    /// Rejects missing job, unsupported state or workspace failure.
     pub fn prepare_first_packet(
         &mut self,
         job_id: &JobIdentityId,
@@ -437,7 +493,10 @@ impl Workspace {
         })
     }
 
-    /// Export the stored packet as a real DOCX (OOXML zip). Returns byte count.
+    /// Exports the saved packet for `job_id` as DOCX to `out_path`, creating
+    /// parent directories and replacing that file if present. Returns byte count.
+    /// # Errors
+    /// Returns absent/unreadable packet or filesystem write failure.
     pub fn export_packet(
         &self,
         job_id: &JobIdentityId,
@@ -459,8 +518,15 @@ impl Workspace {
 
     /* ------------------------------- approvals ------------------------------ */
 
-    /// Create a one-use approval for a prepared packet. This is only reachable
-    /// from an explicit user gesture in the UI; there is no model-facing path.
+    /// Creates a one-use grant for `job_id`, bound to the saved payload,
+    /// `destination_origin`, `form_schema` and current evidence. `now_unix`
+    /// supplies the nonce timestamp. This library operation assumes an explicit
+    /// user gesture; the current web app exposes no approval or submit route.
+    /// Returns the stored grant and advances the job to Approved. Grant insertion
+    /// and state advancement are separate writes in this library path.
+    /// # Errors
+    /// Rejects missing or non-prepared job, invalidated or unsupported packet,
+    /// or workspace failure.
     pub fn approve_packet(
         &mut self,
         job_id: &JobIdentityId,
@@ -553,6 +619,10 @@ impl Workspace {
         })
     }
 
+    /// Records consumption of the exact `grant_id` in `store`; called within
+    /// the owning transaction after the grant has been checked.
+    /// # Errors
+    /// Rejects an unavailable/nonpending grant or write failure.
     pub(super) fn spend_grant(
         store: &mut waypoint_store::Store,
         grant_id: &GrantId,
@@ -631,6 +701,9 @@ pub(super) fn packet_hash(body: &str, cited: &[String], profile_revision: u64) -
     sha256_hex(material.as_bytes())
 }
 
+/// Converts stored grant fields into the domain grant used by library checks.
+/// # Errors
+/// Rejects invalid stored identities or digest values.
 pub(super) fn domain_grant(
     stored: &StoredGrant,
 ) -> Result<waypoint_domain::ApprovalGrant, WorkspaceError> {

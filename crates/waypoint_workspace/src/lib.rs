@@ -617,6 +617,10 @@ impl Workspace {
         }
     }
 
+    /// Runs `project` against one consistent workspace read snapshot and returns its result.
+    /// Do not open another transaction, perform writes or wait for workers in `project`.
+    /// # Errors
+    /// Returns snapshot or callback errors.
     pub fn read_snapshot<T, E: From<StoreError>>(
         &self,
         project: impl FnOnce(&Self) -> Result<T, E>,
@@ -735,18 +739,28 @@ impl Workspace {
         self
     }
 
+    /// Returns the in-memory discovery coverage report for this workspace session.
     pub fn coverage(&self) -> &CoverageReport {
         &self.coverage
     }
 
+    /// Returns the last discovery outcome in this session, or None before any run.
     pub fn last_outcome(&self) -> Option<&DiscoveryOutcome> {
         self.last_outcome.as_ref()
     }
 
+    /// Returns all saved jobs, including archived entries, newest last sighting first
+    /// with ascending ID for equal sightings. No jobs returns an empty vector.
+    /// # Errors
+    /// Returns stored-job read failures.
     pub fn jobs(&self) -> Result<Vec<StoredJob>, WorkspaceError> {
         Ok(self.store.all_jobs()?)
     }
 
+    /// Returns the first matching saved job identity for exact canonical `url`,
+    /// in the same order as [`Self::jobs`], or None when absent.
+    /// # Errors
+    /// Returns workspace read failures.
     pub fn job_id_by_canonical_url(&self, url: &str) -> Result<Option<String>, WorkspaceError> {
         Ok(self.store.job_id_by_canonical_url(url)?)
     }
@@ -788,6 +802,10 @@ impl Workspace {
         Ok(())
     }
 
+    /// Returns all saved document metadata, newest first, with descending ID for
+    /// equal creation times. Use [`Self::document_library`] for partial readback.
+    /// # Errors
+    /// Returns the first metadata read or decoding failure.
     pub fn documents(
         &self,
     ) -> Result<Vec<waypoint_store::documents::DocumentInfo>, WorkspaceError> {
@@ -802,6 +820,11 @@ impl Workspace {
         Ok(self.store.document_library()?)
     }
 
+    /// Returns a bounded role-selection page for `query`, optional `cursor` and
+    /// independent `selected` job; includes active and archived roles. See
+    /// [`Store::document_roles`] for the page/revision contract.
+    /// # Errors
+    /// Returns workspace read failures.
     pub fn document_roles(
         &self,
         query: &str,
@@ -811,6 +834,11 @@ impl Workspace {
         Ok(self.store.document_roles(query, cursor, selected)?)
     }
 
+    /// Returns the role-selection page for `query`, `cursor` and `selected`,
+    /// restricted by `archive`. Cursor revision and filter must still match;
+    /// see [`Store::filtered_document_roles`] for changed-page outcomes.
+    /// # Errors
+    /// Returns workspace read failures.
     pub fn filtered_document_roles(
         &self,
         query: &str,
@@ -823,10 +851,18 @@ impl Workspace {
             .filtered_document_roles(query, cursor, selected, archive)?)
     }
 
+    /// Returns the original bytes of document `id`, unsealing when needed, or None
+    /// if absent. Does not write or convert the document.
+    /// # Errors
+    /// Returns read or decoding failure.
     pub fn document_content(&self, id: &str) -> Result<Option<Vec<u8>>, WorkspaceError> {
         Ok(self.store.document_content(id)?)
     }
 
+    /// Returns metadata for document `id` (name, byte size and creation time),
+    /// or None if absent. Does not read the document body.
+    /// # Errors
+    /// Returns database, name decoding or size conversion failure.
     pub fn document_info(
         &self,
         id: &str,
@@ -834,6 +870,11 @@ impl Workspace {
         Ok(self.store.document_info(id)?)
     }
 
+    /// Inserts all `documents` as `(id, name, bytes, created_at)` tuples inside
+    /// one transaction. Creation times are the supplied Unix seconds and the
+    /// original bytes are preserved. No existing document is replaced.
+    /// # Errors
+    /// Returns transaction, sealing, duplicate ID or write failure; the batch rolls back.
     pub fn add_documents_atomic(
         &self,
         documents: &[(&str, &str, &[u8], i64)],
@@ -948,14 +989,27 @@ impl Workspace {
         Ok(self.store.pending_template_edit_archive()?)
     }
 
+    /// Returns the original saved UTF-8 candidate profile, unsealed if necessary,
+    /// or None when no profile exists. The returned text is not parsed as JSON.
+    /// # Errors
+    /// Returns workspace, decoding or unsealing failure.
     pub fn candidate_profile(&self) -> Result<Option<String>, WorkspaceError> {
         Ok(self.store.candidate_profile()?)
     }
 
+    /// Returns `(revision, choice_bytes)` for the earlier reviewed model choice.
+    /// No row returns `(0, None)`; a cleared choice retains its nonzero revision.
+    /// # Errors
+    /// Returns settings read or unsealing failure.
     pub fn model_preferences(&self) -> Result<(u64, Option<Vec<u8>>), WorkspaceError> {
         Ok(self.store.model_preferences()?)
     }
 
+    /// Changes the earlier model choice only at revision `expected`; `content` is
+    /// the optional settings bytes (None clears the choice). Returns the new
+    /// revision or None on stale comparison. Does not change candidate facts.
+    /// # Errors
+    /// Returns bounds, unavailable sealing or database write failure.
     pub fn save_model_preferences(
         &self,
         expected: u64,
@@ -964,18 +1018,35 @@ impl Workspace {
         Ok(self.store.save_model_preferences(expected, content)?)
     }
 
+    /// Returns `(revision, choice_bytes)` for the independent native model setting.
+    /// No row returns `(0, None)`; a cleared choice retains its revision.
+    /// # Errors
+    /// Returns settings read or unsealing failure.
     pub fn native_model_preferences(&self) -> Result<(u64, Option<Vec<u8>>), WorkspaceError> {
         Ok(self.store.native_model_preferences()?)
     }
 
+    /// Returns the saved native-check receipt bytes or None when absent. The
+    /// caller checks receipt applicability to the current selection.
+    /// # Errors
+    /// Returns settings read or unsealing failure.
     pub fn native_model_check(&self) -> Result<Option<Vec<u8>>, WorkspaceError> {
         Ok(self.store.native_model_check()?)
     }
 
+    /// Replaces the stored native check receipt with `content`. This stores the
+    /// receipt, not an execution of the model check.
+    /// # Errors
+    /// Returns bounds, sealing or database write failure.
     pub fn save_native_model_check(&self, content: &[u8]) -> Result<(), WorkspaceError> {
         Ok(self.store.save_native_model_check(content)?)
     }
 
+    /// Saves `choice` and its `check` receipt together only at revision `expected`.
+    /// Returns the new revision or None if the observed setting changed. The
+    /// caller owns native receipt validation before this transaction.
+    /// # Errors
+    /// Returns settings bounds, sealing or database transaction failure.
     pub fn save_checked_native_model_preferences(
         &self,
         expected: u64,
@@ -987,6 +1058,11 @@ impl Workspace {
             .save_checked_native_model_preferences(expected, choice, check)?)
     }
 
+    /// Saves or clears native choice `content` at revision `expected`. Returns
+    /// the incremented revision or None for a stale revision; None content is a
+    /// clear that retains the revision, not removal of the settings row.
+    /// # Errors
+    /// Returns bounds, sealing or write failure.
     pub fn save_native_model_preferences(
         &self,
         expected: u64,
@@ -997,11 +1073,20 @@ impl Workspace {
             .save_native_model_preferences(expected, content)?)
     }
 
+    /// Replaces the saved profile with the exact UTF-8 `content` without parsing
+    /// it. Use [`Self::save_candidate_profile_if_current`] for a compared edit.
+    /// # Errors
+    /// Returns profile sealing or database write failure.
     pub fn save_candidate_profile(&self, content: &str) -> Result<(), WorkspaceError> {
         self.store.save_candidate_profile(content)?;
         Ok(())
     }
 
+    /// Replaces the profile with `content` only if the SHA-256 of its current
+    /// UTF-8 text equals `expected_digest` (absence hashes empty bytes). Returns
+    /// true on committed write, false when the observed content changed.
+    /// # Errors
+    /// Returns a read, sealing or transaction failure.
     pub fn save_candidate_profile_if_current(
         &self,
         expected_digest: &str,
@@ -1102,10 +1187,18 @@ impl Workspace {
         Ok(self.store.fit_assessment(id.as_str())?)
     }
 
+    /// Returns the current persisted fit-assessment revision (zero before any).
+    /// # Errors
+    /// Returns workspace metadata read failure.
     pub fn fit_assessment_revision(&self) -> Result<u64, WorkspaceError> {
         Ok(self.store.fit_assessment_revision()?)
     }
 
+    /// Stores generated draft `content` with exact `id`, `job`, `kind` and
+    /// `created_at` Unix seconds. An exact replay of identity/job/kind/content
+    /// keeps the original timestamp; a conflicting identity is refused.
+    /// # Errors
+    /// Returns invalid/conflicting draft, sealing or workspace write failure.
     pub fn save_generated_draft(
         &self,
         id: &str,
@@ -1118,6 +1211,10 @@ impl Workspace {
             .store
             .save_generated_draft(id, job.as_str(), kind, created_at, content)?)
     }
+    /// Returns original generated draft bytes for exact `id` and `job`, or None
+    /// when no matching draft exists.
+    /// # Errors
+    /// Returns stored-draft read or unsealing failure.
     pub fn generated_draft(
         &self,
         id: &str,
@@ -1125,6 +1222,10 @@ impl Workspace {
     ) -> Result<Option<Vec<u8>>, WorkspaceError> {
         Ok(self.store.generated_draft(id, job.as_str())?)
     }
+    /// Returns up to 51 metadata rows for `job` as `(id, kind, created_at)` in
+    /// descending creation time and ID order. The extra row supports paging.
+    /// # Errors
+    /// Returns workspace query failure.
     pub fn generated_drafts(
         &self,
         job: &JobIdentityId,
@@ -1132,6 +1233,10 @@ impl Workspace {
         Ok(self.store.generated_drafts(job.as_str())?)
     }
 
+    /// Returns up to 51 metadata rows for `job` starting inclusively at draft
+    /// `start`, in the same order as [`Self::generated_drafts`].
+    /// # Errors
+    /// Returns missing start draft or workspace query failure.
     pub fn generated_drafts_from(
         &self,
         job: &JobIdentityId,
@@ -1149,6 +1254,10 @@ impl Workspace {
         Ok(())
     }
 
+    /// Records nonblank `reason` for saved job `id` at `timestamp` Unix seconds.
+    /// This queues manual review separately from application state.
+    /// # Errors
+    /// Rejects missing job, blank reason or workspace write failure.
     pub fn mark_manual_review(
         &self,
         id: &JobIdentityId,
@@ -1168,12 +1277,19 @@ impl Workspace {
         Ok(())
     }
 
+    /// Returns every saved manual-review summary, latest update first and job ID
+    /// as tiebreaker, including the current reason revision and count.
+    /// # Errors
+    /// Returns workspace read failures.
     pub fn manual_reviews(
         &self,
     ) -> Result<Vec<waypoint_store::review::ManualReview>, WorkspaceError> {
         Ok(self.store.manual_reviews()?)
     }
 
+    /// Returns the current manual-review summary for job `id`, or None if absent.
+    /// # Errors
+    /// Returns workspace read failure.
     pub fn manual_review(
         &self,
         id: &JobIdentityId,
@@ -1181,6 +1297,10 @@ impl Workspace {
         Ok(self.store.manual_review(id.as_str())?)
     }
 
+    /// Returns up to 20 saved reasons with individual revisions for job `id`,
+    /// latest update first with reason text as tiebreaker.
+    /// # Errors
+    /// Returns workspace read failure.
     pub fn manual_review_reasons(
         &self,
         id: &JobIdentityId,
@@ -1188,6 +1308,10 @@ impl Workspace {
         Ok(self.store.manual_review_reasons(id.as_str())?)
     }
 
+    /// Clears exactly `reason` on job `id` if its observed `revision` still
+    /// matches. Returns true when removed; preserves other reasons.
+    /// # Errors
+    /// Returns workspace transaction failure.
     pub fn clear_manual_review_reason(
         &self,
         id: &JobIdentityId,
@@ -1199,6 +1323,10 @@ impl Workspace {
             .clear_manual_review_reason(id.as_str(), reason, revision)?)
     }
 
+    /// Clears the complete review for `id` only at its observed maximum reason
+    /// `revision`. Returns true when removed, false if absent or changed.
+    /// # Errors
+    /// Returns workspace write failure.
     pub fn clear_manual_review_if_current(
         &self,
         id: &JobIdentityId,
@@ -1209,21 +1337,37 @@ impl Workspace {
             .clear_manual_review_if_current(id.as_str(), revision)?)
     }
 
+    /// Removes the manual-review queue for job `id` without a revision check.
+    /// For a reviewed UI action use [`Self::clear_manual_review_if_current`].
+    /// # Errors
+    /// Returns workspace write failure.
     pub fn clear_manual_review(&self, id: &JobIdentityId) -> Result<(), WorkspaceError> {
         self.store.clear_manual_review(id.as_str())?;
         Ok(())
     }
 
+    /// Returns the saved job for typed `id`, or None when absent. Does not filter
+    /// visibility or update source evidence.
+    /// # Errors
+    /// Returns workspace read failure.
     pub fn job(&self, id: &JobIdentityId) -> Result<Option<StoredJob>, WorkspaceError> {
         Ok(self.store.get_job(id)?)
     }
 
+    /// Returns stored archive/restore revisions keyed by saved job ID. Jobs
+    /// without a visibility row default to active, not missing.
+    /// # Errors
+    /// Returns workspace read failure.
     pub fn job_visibility_overrides(
         &self,
     ) -> Result<HashMap<String, JobVisibility>, WorkspaceError> {
         Ok(self.store.job_visibility_overrides()?)
     }
 
+    /// Returns the stored visibility override and archive revision for `id`, or
+    /// None when there is no override row (including an unchanged or missing job).
+    /// # Errors
+    /// Returns workspace read failure.
     pub fn job_visibility(
         &self,
         id: &JobIdentityId,
@@ -1231,6 +1375,11 @@ impl Workspace {
         Ok(self.store.job_visibility(id)?)
     }
 
+    /// Applies `archived` for job `id` only at `observed_revision`. Returns
+    /// Saved, Missing, Stale or RevisionLimit; repeated identical selection
+    /// keeps its revision. Changes visibility, not the application stage.
+    /// # Errors
+    /// Returns workspace transaction failure.
     pub fn set_job_visibility(
         &mut self,
         id: &JobIdentityId,
@@ -1269,6 +1418,10 @@ impl Workspace {
         Ok(self.store.published_compensation(id)?)
     }
 
+    /// Returns the saved description of `id`, retaining absent (None) versus
+    /// present-empty content.
+    /// # Errors
+    /// Returns workspace read failure.
     pub fn job_description(&self, id: &JobIdentityId) -> Result<Option<String>, WorkspaceError> {
         Ok(self.store.job_description(id)?)
     }
@@ -1380,6 +1533,9 @@ impl Workspace {
             .and_then(|job| job.remote.then_some(true)))
     }
 
+    /// Counts all saved jobs in the workspace, including archived jobs.
+    /// # Errors
+    /// Returns workspace query failure.
     pub fn job_count(&self) -> Result<u64, WorkspaceError> {
         Ok(self.store.job_count()?)
     }
