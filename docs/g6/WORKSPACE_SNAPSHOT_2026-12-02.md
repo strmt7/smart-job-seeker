@@ -7947,6 +7947,32 @@ only when needed.
 
 | Evidence | SHA-256 |
 | --- | --- |
-| Historical verification archive | `a908f39d834b698b0e0d1c2abbe3b701681f7aa198bb9a59cc5c6a56c2bc2b22` |
+| Initial historical archive at [ca37e39d](https://github.com/strmt7/smart-job-seeker/commit/ca37e39d) | `a908f39d834b698b0e0d1c2abbe3b701681f7aa198bb9a59cc5c6a56c2bc2b22` |
 | Lossless archive comparison | `0c96cec6a9b2e74a92d3cd5619c24d8c19a3732c1784b3c96d679b7d2b5f8ca4` |
 | Codex project guidance reference | `81488c9af80478d9660091b2ad76f9ba135948a09d20a002805089b631135011` |
+
+### Scoped verification maintenance
+
+5 December 2026 · [Source](https://github.com/strmt7/smart-job-seeker/commit/f441f92b40a476e32f1c663748355f084ee0d74d)
+
+The standard-library [verification helper](../../tools/plan_verification.py)
+checks the archive digest, count, disjoint keys and recent limit;
+it can return exactly one record without changing tracked files.
+Rotation preserves record order, values and unrelated plan fields,
+checks for changed source files before writing, and restores the
+previous archive if the second document write fails. Git explicitly
+keeps both verification JSON files LF so the byte digest is
+checkout-independent. The active archive's current exact lookup
+and no-op rotation passed.
+
+Five isolated tests cover lookup, rotation/idempotence, invalid
+digest and overlap, CRLF input and second-write rollback. The full
+supported Python 3.13 tool suite ran 220 tests with 20 skipped and
+no failures. The initial host Python 3.12 run had five existing
+backup-test errors because `ntpath.isreserved` requires Python 3.13;
+rerunning the same suite using the CI Python version passed.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Supported Python tool suite | `0bcab9e9e3f925713689e8e591af663269e8775edb5e191f7ac7f0586a6e805c` |
+| Initial unsupported Python run | `441b174e52791050b526e266cbc3caf8d82f2ae66e9603823641e713a3d111de` |

@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `e8dcf379` covers 965 first-party files, 307,406
-physical lines and 15,013 function and callback ranges. The parser
+The structural map at `f441f92b` covers 967 first-party files, 307,746
+physical lines and 15,030 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -204,9 +204,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `f2e539952e3fd22a4a51486009f24f9c76416602396ff566a49a1a99a4405857` |
-| HTTP method ledger | `58f8c041fab7662e93bcf7df7e26559a926d809176c588528ad8af9497fce732` |
-| Contextual request trace | `46f8e16b4454c3be3a57a82ae2dd0199db666abaaf0649f8f1dd8e8b1d97a287` |
+| Structural map | `fb43ee27a18992890b193eae4c65ec824d02900239dd9e08709ad4a460d6d82c` |
+| HTTP method ledger | `d4d321e0ca912228c36937bd910b787354ee40bbe877cea041d621f7df2907fa` |
+| Contextual request trace | `d08aaccfa01055bd08fd44d1e0f1d840ee077830129ecdfdcb0e311807db88ff` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
