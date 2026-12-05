@@ -5,6 +5,7 @@
 //! certifications, tools and ownership assertions need candidate evidence or
 //! a fresh attestation.
 
+use std::collections::HashMap;
 use waypoint_domain::{Claim, ClaimStatus, SourceKind};
 
 use crate::tree::{DocNode, DocNodeKind, SemanticDocument};
@@ -50,9 +51,60 @@ fn looks_like_new_claim(text: &str) -> Option<&'static str> {
     None
 }
 
+/// Resolves citations with the original first-match policy. Sparse documents
+/// pay only for their actual scans; once those scans have covered a full
+/// claim slice's worth of work, later lookups reuse one borrowed index.
+struct ClaimLookup<'a> {
+    claims: &'a [Claim],
+    remaining_scan_budget: usize,
+    index: Option<HashMap<&'a str, &'a Claim>>,
+}
+
+impl<'a> ClaimLookup<'a> {
+    /// Starts a lookup over `claims` without allocating an index.
+    fn new(claims: &'a [Claim]) -> Self {
+        Self {
+            claims,
+            remaining_scan_budget: claims.len(),
+            index: None,
+        }
+    }
+
+    /// Returns the first claim matching `id`, or None if it is absent.
+    /// Records scan work and builds the index only before a later lookup.
+    fn get(&mut self, id: &str) -> Option<&'a Claim> {
+        if self.claims.is_empty() {
+            return None;
+        }
+        if let Some(index) = &self.index {
+            return index.get(id).copied();
+        }
+        if self.remaining_scan_budget == 0 {
+            let mut index = HashMap::with_capacity(self.claims.len());
+            for claim in self.claims {
+                index.entry(claim.id.as_str()).or_insert(claim);
+            }
+            let found = index.get(id).copied();
+            self.index = Some(index);
+            return found;
+        }
+        let position = self.claims.iter().position(|claim| claim.id.as_str() == id);
+        let scanned = position.map_or(self.claims.len(), |offset| offset + 1);
+        self.remaining_scan_budget = self.remaining_scan_budget.saturating_sub(scanned);
+        position.map(|offset| &self.claims[offset])
+    }
+}
+
+/// Returns ordered evidence validation outcomes for the document's nonempty
+/// text spans against the supplied claims. Each unresolved/unsupported citation
+/// is reported; a span with at least one attested, non-inference source also
+/// reports support.
+/// Does not modify the document or establish new facts. Duplicate input IDs keep
+/// the first supplied claim, matching the original ordered lookup semantics.
 pub fn validate_claim_support(doc: &SemanticDocument, claims: &[Claim]) -> Vec<ValidationOutcome> {
+    let mut lookup = ClaimLookup::new(claims);
     let mut out = vec![];
-    fn walk(n: &DocNode, claims: &[Claim], out: &mut Vec<ValidationOutcome>) {
+    fn walk(n: &DocNode, claims: &mut ClaimLookup<'_>, out: &mut Vec<ValidationOutcome>) {
         if n.kind == DocNodeKind::TextSpan && !n.text.trim().is_empty() {
             if n.claim_ids.is_empty() {
                 if let Some(reason) = looks_like_new_claim(&n.text) {
@@ -76,7 +128,7 @@ pub fn validate_claim_support(doc: &SemanticDocument, claims: &[Claim]) -> Vec<V
                 // never read as "supported".
                 let mut any_supported = false;
                 for cid in &n.claim_ids {
-                    match claims.iter().find(|c| &c.id == cid) {
+                    match claims.get(cid.as_str()) {
                         None => out.push(ValidationOutcome::Unsupported {
                             node_id: n.id.clone(),
                             text: n.text.clone(),
@@ -126,7 +178,7 @@ pub fn validate_claim_support(doc: &SemanticDocument, claims: &[Claim]) -> Vec<V
             walk(ch, claims, out);
         }
     }
-    walk(&doc.root, claims, &mut out);
+    walk(&doc.root, &mut lookup, &mut out);
     out
 }
 
@@ -218,6 +270,84 @@ mod tests {
         let doc = doc_with_span("Led deployment of a thing", Some(c.id.clone()), false);
         let out = validate_claim_support(&doc, &[c]);
         assert!(matches!(out[0], ValidationOutcome::Unsupported { .. }));
+    }
+
+    #[test]
+    fn lookup_indexes_only_after_a_full_scan_budget_and_keeps_first_match() {
+        let first = claim("duplicate", ClaimStatus::Inferred, SourceKind::Inference);
+        let second = claim(
+            "duplicate",
+            ClaimStatus::UserAttested,
+            SourceKind::CandidateAttestation,
+        );
+        let claims = [first, second];
+        let mut lookup = ClaimLookup::new(&claims);
+        assert!(lookup.index.is_none());
+        assert_eq!(
+            lookup.get("duplicate").unwrap().status,
+            ClaimStatus::Inferred
+        );
+        assert!(lookup.index.is_none());
+        assert!(lookup.get("missing").is_none());
+        assert!(lookup.index.is_none());
+        assert_eq!(
+            lookup.get("duplicate").unwrap().status,
+            ClaimStatus::Inferred
+        );
+        assert!(lookup.index.is_some());
+        assert!(lookup.get("missing").is_none());
+        let mut empty = ClaimLookup::new(&[]);
+        assert!(empty.get("missing").is_none());
+        assert!(empty.index.is_none());
+    }
+
+    #[test]
+    fn indexed_lookup_retains_first_duplicate_and_citation_order() {
+        let inferred = claim("duplicate", ClaimStatus::Inferred, SourceKind::Inference);
+        let attested_duplicate = claim(
+            "duplicate",
+            ClaimStatus::UserAttested,
+            SourceKind::CandidateAttestation,
+        );
+        let attested = claim(
+            "attested",
+            ClaimStatus::UserAttested,
+            SourceKind::CandidateAttestation,
+        );
+        let mut doc = doc_with_span("Fictional evidence", Some(inferred.id.clone()), false);
+        let span = &mut doc.root.children[0];
+        span.claim_ids
+            .extend([ClaimId::new("missing").unwrap(), attested.id.clone()]);
+        let node_id = span.id.clone();
+        let outcomes = validate_claim_support(
+            &doc,
+            &[
+                inferred.clone(),
+                attested_duplicate.clone(),
+                attested.clone(),
+            ],
+        );
+        assert_eq!(
+            outcomes,
+            vec![
+                ValidationOutcome::Unsupported {
+                    node_id: node_id.clone(),
+                    text: "Fictional evidence".into(),
+                    reason: "cited claim duplicate is Inferred".into()
+                },
+                ValidationOutcome::Unsupported {
+                    node_id: node_id.clone(),
+                    text: "Fictional evidence".into(),
+                    reason: "cites claim missing which no longer exists".into()
+                },
+                ValidationOutcome::Supported {
+                    node_id: node_id.clone(),
+                    claim: "duplicate,missing,attested".into()
+                },
+            ]
+        );
+        let reversed = validate_claim_support(&doc, &[attested_duplicate, inferred, attested]);
+        assert_eq!(reversed.as_slice(), &outcomes[1..]);
     }
 
     #[test]
