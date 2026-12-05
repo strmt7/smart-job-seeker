@@ -220,6 +220,7 @@ const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,a
     if(path==='/api/form/custom-choice-action-status'){
       assert.equal(body.session_id,'session');assert.equal(body.selector,'#location');assert.equal(body.direction,'down');
       if(scrollReads++===0)return {};
+      if(scrollReads<=181)return {status:'running'};
       return {status:'complete',scrolled:true,record_saved:true,previous_fields_verified:true};
     }
     throw new Error(`Unexpected request ${path}`);
@@ -234,8 +235,12 @@ const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,a
   await scrollResult.children[2].listeners.click();
   assert.ok(scrollResult.children.some(item=>/Return to the original action/.test(item.text)));
   await down.listeners.click();
+  assert.equal(down.textContent,'Retry choice action status');
+  assert.equal(JSON.parse(stored.get('waypoint-choice-field-action')).task,'scroll-action');
+  assert.equal(scrollReads,181);
+  await down.listeners.click();
   assert.equal(scrollCalls.filter(path=>path==='/api/form/custom-choice-scroll').length,1);
-  assert.equal(scrollReads,2);
+  assert.equal(scrollReads,182);
   assert.ok(scrollResult.children.some(item=>/List moved/.test(item.text)));
   const foreignCalls=[];
   const foreignField=run(new Node('panel'),{session_id:'session'},element,async(path,body)=>{

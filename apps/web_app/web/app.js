@@ -10335,6 +10335,7 @@ async function pendingControlAdvice() {
  * @param {() => boolean} stillVisible Whether the live destination still exists.
  * @param {() => void} onEnded Reports a review that ended while its worker stops.
  * @returns {Promise<{receipt: object, advice: object}|null>} Matching control advice or null if the view closes.
+ * @throws {Error} The receipt remains available if the rank is still running after polling.
  */
 async function collectControlAdvice(session, stillVisible, onEnded) {
   if (controlAdviceFollowing) throw new Error('Control advice is already being checked.');
@@ -10364,7 +10365,7 @@ async function collectControlAdvice(session, stillVisible, onEnded) {
       sessionStorage.setItem(controlAdviceKey, JSON.stringify(receipt));
     }
 
-    while (stillVisible()) {
+    for (let attempt = 0; attempt < formReviewPollLimit && stillVisible(); attempt++) {
       await new Promise(resolve => setTimeout(resolve, 1000));
       if (!stillVisible()) return null;
       let advice;
@@ -10398,6 +10399,7 @@ async function collectControlAdvice(session, stillVisible, onEnded) {
       if (receipt.session !== session) throw new Error('The earlier control advice belongs to another review. Start a check for this page.');
       return {receipt, advice};
     }
+    if (stillVisible()) throw new Error('Control advice is still running. Retry to check the same request.');
     return null;
   } finally {
     controlAdviceFollowing = false;
@@ -10411,7 +10413,8 @@ const radioGroupReviewKey = 'waypoint-radio-group-vision';
 const radioOptionReviewKey = 'waypoint-radio-option-vision';
 const selectedChoiceKind = 'custom-choice-selected';
 const optionChoiceKind = 'custom-choice-option';
-const choiceReviewPollLimit = 126;
+const formReviewPollLimit = 126;
+const formReviewFastPollLimit = 180;
 let choiceReviewFollowing = false;
 
 const choiceReviewKinds = {
@@ -10563,7 +10566,7 @@ async function collectChoiceReview(key, binding, snapshot, stillVisible) {
     }
     sessionStorage.setItem(key, JSON.stringify(receipt));
 
-    for (let attempt = 0; attempt < choiceReviewPollLimit && stillVisible(); attempt++) {
+    for (let attempt = 0; attempt < formReviewPollLimit && stillVisible(); attempt++) {
       await new Promise(resolve => setTimeout(resolve, 1000));
       if (!stillVisible()) return null;
       const outcome = await choiceReviewStatus(key, receipt);
@@ -10617,6 +10620,7 @@ function choiceActionKey(binding) {
  * @param {string} visualTask Task that supplied the one-use observation.
  * @param {() => boolean} stillVisible Whether the result has a live destination.
  * @returns {Promise<object|null>} Terminal status for the matching action, or null if the view closes.
+ * @throws {Error} The receipt remains available if the action is still running after polling.
  */
 async function collectReviewedChoiceAction(binding, visualTask, stillVisible) {
   if (choiceActionFollowing) throw new Error('A choice action is already being followed.');
@@ -10660,7 +10664,7 @@ async function collectReviewedChoiceAction(binding, visualTask, stillVisible) {
       }
     }
     sessionStorage.setItem(key, JSON.stringify(receipt));
-    while (stillVisible()) {
+    for (let attempt = 0; attempt < formReviewFastPollLimit && stillVisible(); attempt++) {
       await new Promise(resolve => setTimeout(resolve, 700));
       if (!stillVisible()) return null;
       let outcome;
@@ -10684,6 +10688,7 @@ async function collectReviewedChoiceAction(binding, visualTask, stillVisible) {
       clearChoiceReview(key, receipt);
       return outcome;
     }
+    if (stillVisible()) throw new Error('The choice action is still running. Retry to check the same action.');
     return null;
   } finally {
     choiceActionFollowing = false;
@@ -10810,7 +10815,7 @@ async function collectChoiceAdvice(input, stillVisible) {
       }
     }
     sessionStorage.setItem(choiceAdviceKey, JSON.stringify(receipt));
-    for (let attempt = 0; attempt < 180 && stillVisible(); attempt++) {
+    for (let attempt = 0; attempt < formReviewFastPollLimit && stillVisible(); attempt++) {
       const outcome = await choiceAdviceStatus(receipt);
       if (!stillVisible()) return null;
       if (outcome.status !== 'running') {
@@ -10882,6 +10887,7 @@ async function pendingFocusedControlReview() {
  * @param {() => boolean} stillVisible Whether the result still has a live destination.
  * @param {() => void} onEnded Reports a review that ended while its worker stops.
  * @returns {Promise<object|null>} Validated visual result or null if the view closes.
+ * @throws {Error} The receipt remains available if the visual check is still running after polling.
  */
 async function collectFocusedControlReview(binding, stillVisible, onEnded) {
   if (focusedControlFollowing) throw new Error('A control check is already being followed.');
@@ -10908,7 +10914,7 @@ async function collectFocusedControlReview(binding, stillVisible, onEnded) {
     }
     sessionStorage.setItem(focusedControlReviewKey, JSON.stringify(receipt));
 
-    while (stillVisible()) {
+    for (let attempt = 0; attempt < formReviewPollLimit && stillVisible(); attempt++) {
       await new Promise(resolve => setTimeout(resolve, 1000));
       if (!stillVisible()) return null;
       let result;
@@ -10942,6 +10948,7 @@ async function collectFocusedControlReview(binding, stillVisible, onEnded) {
       clearFocusedControlReview(receipt);
       return result;
     }
+    if (stillVisible()) throw new Error('The control check is still running. Retry to check the same request.');
     return null;
   } finally {
     focusedControlFollowing = false;
@@ -10949,6 +10956,7 @@ async function collectFocusedControlReview(binding, stillVisible, onEnded) {
 }
 
 const linkRankKey = 'waypoint-link-rank';
+const linkRankPollLimit = 126;
 const linkRankLabel = 'Suggest application or next-step links with local AI';
 const linkRankEnded = 'The review session ended or changed. Waiting for the local ranking to finish before releasing it.';
 let linkRankFollowing = false;
@@ -10982,6 +10990,7 @@ function clearLinkRank(receipt) {
  * @param {() => boolean} [stillVisible] Whether the result still has a destination.
  * @param {() => void} [onEnded] Reports a review that ended while its worker stops.
  * @returns {Promise<object|null>} Validated ranking or null when collection yields.
+ * @throws {Error} The receipt remains available if the ranking is still running after polling.
  */
 async function collectLinkRank(session = null, stillVisible = () => true, onEnded = () => {}) {
   if (linkRankFollowing) throw new Error('Link suggestions are already being checked');
@@ -11007,7 +11016,7 @@ async function collectLinkRank(session = null, stillVisible = () => true, onEnde
       }
     }
 
-    while (stillVisible()) {
+    for (let attempt = 0; attempt < linkRankPollLimit && stillVisible(); attempt++) {
       await new Promise(resolve => setTimeout(resolve, 1000));
       if (!stillVisible()) return null;
       let result;
@@ -11039,6 +11048,7 @@ async function collectLinkRank(session = null, stillVisible = () => true, onEnde
       clearLinkRank(receipt);
       return result;
     }
+    if (stillVisible()) throw new Error('Link ranking is still running. Retry to check the same request.');
     return null;
   } finally {
     linkRankFollowing = false;

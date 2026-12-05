@@ -44,6 +44,18 @@ function fixture(replies) {
 const startCall = ['/api/form/link-rank-start', {session_id: receipt.session, request_id: requestId}];
 const statusCall = ['/api/form/link-rank-status', {task_id: receipt.task, session_id: receipt.session}];
 
+test('a long-running ranking returns control and keeps its pending receipt', async () => {
+  const running = {status: 'running', session_id: receipt.session};
+  const f = fixture([...Array(126).fill(running), complete]);
+  f.saved.set(key, JSON.stringify(receipt));
+  await assert.rejects(f.collect(), /still running.*Retry/);
+  assert.equal(f.calls.length, 126);
+  assert.deepEqual(JSON.parse(f.saved.get(key)), receipt);
+  assert.equal(await f.collect(), complete);
+  assert.deepEqual(f.calls, Array(127).fill(statusCall));
+  assert.equal(f.saved.has(key), false);
+});
+
 test('coverage reports partial ranking and unavailable coverage', () => {
   const {format} = fixture([]);
   const text = format({total: 30, examined: 10, failed_batches: 1, nominated: 14, finalists: 12,

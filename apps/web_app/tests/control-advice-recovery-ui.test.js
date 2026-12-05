@@ -202,3 +202,27 @@ test('a bound terminal failure retires only its focused receipt', async () => {
   assert.equal(ended, 1);
   assert.equal(f.saved.has(focusedKey), false);
 });
+
+test('a long-running rank releases the panel and recovers the same receipt', async () => {
+  const running = {status: 'running', session_id: session};
+  const f = fixture([...Array(126).fill(running), complete]);
+  f.saved.set(key, JSON.stringify(receipt));
+  await assert.rejects(f.collect(), /still running.*Retry/);
+  assert.equal(f.calls.length, 126);
+  assert.deepEqual(JSON.parse(f.saved.get(key)), receipt);
+  assert.equal((await f.collect()).advice, complete);
+  assert.deepEqual(f.calls, Array(127).fill(statusCall));
+  assert.equal(f.saved.has(key), false);
+});
+
+test('a long-running focused check resumes without starting another crop', async () => {
+  const running = {status: 'running', session_id: session};
+  const f = fixture([...Array(126).fill(running), focusedComplete]);
+  f.saved.set(focusedKey, JSON.stringify(focusedReceipt));
+  await assert.rejects(f.focus(), /still running.*Retry/);
+  assert.equal(f.calls.length, 126);
+  assert.deepEqual(JSON.parse(f.saved.get(focusedKey)), focusedReceipt);
+  assert.equal(await f.focus(), focusedComplete);
+  assert.deepEqual(f.calls, Array(127).fill(focusedStatus));
+  assert.equal(f.saved.has(focusedKey), false);
+});
