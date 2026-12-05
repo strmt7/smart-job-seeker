@@ -6993,8 +6993,13 @@ mod tests {
         assert_eq!(ws.fit_assessment_revision().unwrap(), 0);
         discard("fixture-competing-edit", Some(&id)).unwrap();
         drop(_guard);
-        finished.recv_timeout(Duration::from_secs(3)).unwrap();
+        // Other in-process server and assessment fixtures may acquire TEST_LOCK
+        // before this shutdown thread. There is no fairness or wall-clock
+        // guarantee after releasing it. Join the thread, then verify its exact
+        // completion signal; the earlier assertion still tests that a shutdown
+        // cannot complete while our fixture owns the slot.
         server_shutdown.join().unwrap();
+        finished.try_recv().unwrap();
     }
 
     #[test]

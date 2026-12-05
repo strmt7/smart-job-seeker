@@ -40,6 +40,10 @@ enum Message {
     Done,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
+// In-process server tests and direct lifecycle fixtures share this task slot.
+// Keep their workspace-owned collection paths separate during a test run.
+#[cfg(test)]
+static TASK_FIXTURE_LOCK: Mutex<()> = Mutex::new(());
 static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
 
 #[derive(Deserialize, Serialize)]
@@ -483,6 +487,25 @@ fn finish(tasks: &mut Option<Task>, result: Value) -> Result<Value, String> {
 /// Drain at most one result on the workspace-owning thread even when the UI
 /// is closed. Completed results remain available through `poll` and `pending`.
 pub fn collect_background(ws: &mut Workspace) -> Result<(), String> {
+    // A concurrently running in-process server must not import a direct
+    // lifecycle fixture's results into a different workspace. Its next
+    // scheduled collection can proceed when the fixture releases the slot.
+    #[cfg(test)]
+    let _fixture = match TASK_FIXTURE_LOCK.try_lock() {
+        Ok(guard) => guard,
+        Err(std::sync::TryLockError::WouldBlock) => return Ok(()),
+        Err(std::sync::TryLockError::Poisoned(_)) => {
+            return Err("Discovery fixture unavailable".into())
+        }
+    };
+    collect_background_inner(ws)
+}
+
+/// Drains one message from the task into its owning workspace. Direct
+/// lifecycle fixtures call this while holding their fixture lock.
+/// # Errors
+/// Reports unavailable task state or a collection failure.
+fn collect_background_inner(ws: &mut Workspace) -> Result<(), String> {
     let id = TASK
         .lock()
         .map_err(|_| "Discovery task unavailable")?
@@ -506,8 +529,6 @@ pub fn cancel(id: &str) -> Result<(), String> {
 mod tests {
     use super::*;
     use waypoint_workspace::StaticFetcher;
-    // These lifecycle fixtures exercise the same process-wide task slot.
-    static TASK_FIXTURE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// Collects the task identified by `id` on the workspace thread until it
     /// finishes. A new report resets the watchdog for the next delivery.
@@ -659,6 +680,12 @@ mod tests {
             assert_eq!(fetches.recv_timeout(REPORT_DELIVERY_TIMEOUT).unwrap(), *url);
         }
         assert_eq!(ws.job_count().unwrap(), 0);
+        // Simulate an unrelated in-process server's background collector
+        // while the first report is queued in our fixture's task slot.
+        let mut unrelated = Workspace::in_memory().unwrap();
+        collect_background(&mut unrelated).unwrap();
+        assert_eq!(unrelated.job_count().unwrap(), 0);
+        assert_eq!(pending(&ws).unwrap()["history"], json!([]));
         cancel(id).unwrap();
         release.send(()).unwrap();
         // The channel is full until collection begins. A worker that discards
@@ -953,7 +980,7 @@ mod tests {
         .unwrap();
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
-            collect_background(&mut ws).unwrap();
+            collect_background_inner(&mut ws).unwrap();
             if pending(&ws).unwrap()["active"] == false {
                 break;
             }
