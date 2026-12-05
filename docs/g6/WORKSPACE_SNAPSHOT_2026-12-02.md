@@ -10080,3 +10080,40 @@ upgrade step after the reviewed-form and encrypted restore steps.
 | Documentation coverage | `caeaa83665037ff58217c511145b364656b64b85ae5b2b28517627c1d6b0432c` |
 | Final source CI | `adad4d470adb867ede8e751c26dec151bbe78aeb53d0bc376768d227278c1ed3` |
 | Final source coverage | `d3c67599cb0b9c7ff057cc04fe1504065535c9d681109651fa9cee4426711d79` |
+
+### Final CPU installation checkpoint
+
+[Run 47579884226](https://github.com/strmt7/smart-job-seeker/actions/runs/47579884226)
+completed successfully at 23:52 UTC on 5 December 2026, 53 minutes
+after dispatch on `458164f3` (production source `57deaad3`).
+All five jobs passed; the main Windows job has 1,787 passes /
+470 ignored in 46 result rows, including the selected reviewed-form
+journey. Formatting, zero-warning Clippy, build, encrypted restore and
+standard-user package qualification passed.
+
+The prior-schema executable was built from `42302dc`. Both the upgraded
+and fresh CPU installations reopened 14 files, five PDFs and nine
+verified packet files per qualification; their reviewed DOCX and PDF
+originals remained unchanged and terminal results replayed. The
+verified Chromium and Office tools ran under non-administrator accounts.
+Each installed executable passed 90 viewport cases, for 180 total.
+Fresh repair and interrupted repair preserved the staged replacement and
+default shortcut. Uninstall and disposable profile/account cleanup passed.
+This run did not enable either live provider, separate offline PDF setup,
+or a standalone reviewed-export qualification; it did not use a native
+model or publish a release. The earlier offline PDF setup evidence
+remains separate. The final native bundle, held-out scoring, and target
+workstation resource checks remain open.
+
+| Evidence | Value |
+| --- | --- |
+| executable sha256 | `8dd2ff556272d3d39ff4a7ce01712a20fbb693ca74085c47d66f3c9a360fa267` |
+| previous executable sha256 | `23647f60c3b9fd3a68e0fd41896551ea6ec6622c9066c4abcc8dc3850075e508` |
+| previous bundle sha256 | `be9df09057d58671f381fb67113d9e2e299a20a90256bf38fd571dab62df1d40` |
+| upgrade bundle sha256 | `92012aa2e1ce6c3f3814550c1c9430f845c92d59f2e7f0500b6b62d4da0587ad` |
+| fresh bundle sha256 | `2c9f4059ac812d7afebf7517b043054fc69d2471d8525e43e2f6f3caba232e9e` |
+| upgrade viewport sha256 | `a46961d53625fc1d7aa6f2c7cfa54309ff45ee4b71aee434863482a10d542b94` |
+| fresh viewport sha256 | `7cd18eb3323e38b2aefcf76375ef3dcf3dd2fe6ecfd8c84d32de9754033b72fc` |
+| log sha256 | `e9cfd6c86a38e8c0221b2d1a6735696cb2a6c9bb57e8771de2dc8817e2b9e1b2` |
+| layout artifact id | `15959114740` |
+| browser artifact id | `15957588954` |

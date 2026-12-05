@@ -75,15 +75,20 @@ The later CPU qualification on `1118e5bf` also passed all five jobs,
 including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
-This does not qualify the subsequently changed code or the final bundle.
+The later exact-source installed CPU run below qualifies the current
+production source, not a final native-model bundle.
 
 **Latest hosted qualification:** `458164f3` (production source
 `57deaad3`) passed all five Windows CI jobs, zero-warning Clippy,
 formatting, CodeQL and coverage. CI recorded 1,786 passes / 470 ignored
 in 45 result rows; coverage recorded 1,783 passes / 470 ignored in 28
-rows. The dedicated installed standard-user CPU qualification
-is still in progress as of 23:43 UTC on 5 December, with live checks
-explicitly disabled. No release has been created.
+rows. The dedicated installed standard-user CPU qualification completed
+successfully at 23:52 UTC: previous-schema restore and upgrade, fresh
+standard-user installation, repair and interrupted repair, bundled CPU
+tools, reviewed document edits, 180 installed viewport cases, uninstall
+and account cleanup passed. The separate offline PDF setup and native-model
+gates were not run. Both live checks were explicitly disabled. No release
+has been created.
 [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47579884082) ·
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47579884065) ·
 [Installed qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47579884226) ·
@@ -111,7 +116,8 @@ complete across Rust, production JS, public Python and production
 PowerShell (1,948; 762; 542; 28 respectively). The exact documented
 Python and PowerShell source changes preserve executable ASTs or
 original non-help bytes. Ordinary Windows CI and coverage passed
-at `ae545eb7`; installation execution is a separate qualification.
+at `ae545eb7`, and the later installation workflow completed at
+`458164f3`. This does not qualify the full native-model bundle.
 [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#complete-measured-named-function-contracts)
 
 At `2cd791a0`, static section and radio-group observation is a distinct
