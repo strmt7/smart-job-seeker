@@ -1,8 +1,9 @@
 //! HTTP owner for read-only form control ranking and location.
 
 use crate::{
-    control_rank, current_attachment_groups, form_preview, json_reply, model_preferences, now,
-    random_id, request_error::RequestError, staged_attachments_unchanged, ReviewSession,
+    control_rank, current_attachment_groups, form_admission_id, form_preview, json_reply,
+    model_preferences, now, request_error::RequestError, staged_attachments_unchanged,
+    ReviewSession,
 };
 use serde_json::{json, Value};
 use std::{
@@ -43,20 +44,23 @@ fn start(
     body: &Value,
 ) -> Result<Value, RequestError> {
     let id = body["session_id"].as_str().ok_or("missing session")?;
+    let task_id = form_admission_id(
+        body,
+        control_rank::ADMISSION_PREFIX,
+        "Invalid control ranking request ID",
+    )?;
     let current = session
         .as_mut()
         .filter(|s| s.id == id && s.created.elapsed() <= s.ttl)
         .ok_or("Form session expired")?;
     let (controls, digest, context) = control_rank::snapshot_with_context(&mut current.driver)?;
-    let model = model_preferences::ModelSelection::configured(ws)?;
-    let task_id = random_id()?;
     control_rank::start(
         task_id.clone(),
         current.id.clone(),
-        model,
         controls,
         digest,
         context,
+        || model_preferences::ModelSelection::configured(ws),
     )?;
     current.created = Instant::now();
     Ok(json!({"task_id":task_id}))
@@ -80,6 +84,9 @@ fn status(
             .ok_or("The control advice needs its review session")?;
         control_rank::poll_for_session(id, scope)?
     } else {
+        if id.starts_with(control_rank::ADMISSION_PREFIX) {
+            return Err("The control advice needs its review session".into());
+        }
         control_rank::poll(id)?
     };
     if matches!(result["status"].as_str(), Some("running" | "complete")) {

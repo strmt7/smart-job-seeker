@@ -5,45 +5,88 @@ use serde_json::{json, Value};
 use std::sync::Mutex;
 use waypoint_inference::Inference;
 
-struct Task {
-    id: String,
+pub(crate) const ADMISSION_PREFIX: &str = "form-control-rank-";
+const REPLAY_WINDOW: std::time::Duration = std::time::Duration::from_secs(600);
+
+#[derive(Clone, PartialEq, Eq)]
+struct Binding {
     session: String,
     digest: String,
+}
+
+struct Task {
+    id: String,
+    binding: Binding,
     controls: waypoint_browser::PageControls,
     result: Option<Result<Advice, String>>,
     completed: Option<std::time::Instant>,
     lifetime: Lifetime,
 }
-static TASK: Mutex<Option<Task>> = Mutex::new(None);
+
 struct Completed {
     id: String,
-    session: String,
+    binding: Binding,
     result: Value,
     at: std::time::Instant,
 }
 
 impl Completed {
     fn is_current(&self, id: &str) -> bool {
-        self.id == id && self.at.elapsed() <= std::time::Duration::from_secs(600)
+        self.id == id && self.at.elapsed() <= REPLAY_WINDOW
     }
 }
-static COMPLETED: Mutex<Option<Completed>> = Mutex::new(None);
 
-pub fn pending() -> Result<Value, String> {
-    let mut task = TASK.lock().map_err(|_| "Control advice unavailable")?;
-    if task
-        .as_ref()
-        .and_then(|task| task.completed)
-        .is_some_and(|at| at.elapsed() > std::time::Duration::from_secs(600))
-    {
-        *task = None;
+struct Rankings {
+    active: Option<Task>,
+    completed: Option<Completed>,
+}
+
+impl Rankings {
+    fn expire_active(&mut self) {
+        if self
+            .active
+            .as_ref()
+            .and_then(|task| task.completed)
+            .is_some_and(|at| at.elapsed() > REPLAY_WINDOW)
+        {
+            self.active = None;
+        }
     }
-    Ok(task.as_ref().map_or_else(
+
+    fn binding(&self, id: &str) -> Option<&Binding> {
+        self.active
+            .as_ref()
+            .filter(|task| task.id == id)
+            .map(|task| &task.binding)
+            .or_else(|| {
+                self.completed
+                    .as_ref()
+                    .filter(|task| task.is_current(id))
+                    .map(|task| &task.binding)
+            })
+    }
+}
+
+static RANKINGS: Mutex<Rankings> = Mutex::new(Rankings {
+    active: None,
+    completed: None,
+});
+
+/// Returns the active or uncollected ranking and its review ID, or confirmed idle.
+/// # Errors
+/// Reports unavailable ranking state.
+pub fn pending() -> Result<Value, String> {
+    let mut rankings = RANKINGS.lock().map_err(|_| "Control advice unavailable")?;
+    rankings.expire_active();
+    Ok(rankings.active.as_ref().map_or_else(
         || json!({"active":false}),
-        |task| json!({"active":true,"task_id":task.id,"session_id":task.session}),
+        |task| json!({"active":true,"task_id":task.id,"session_id":task.binding.session}),
     ))
 }
 
+/// Captures the current page controls and their snapshot digest from `driver`.
+/// # Errors
+/// Reports inspection or browser failures.
 pub fn snapshot(
     driver: &mut waypoint_browser::CdpDriver,
 ) -> Result<(waypoint_browser::PageControls, String), String> {
@@ -51,8 +94,10 @@ pub fn snapshot(
     Ok((controls, digest))
 }
 
-/// Collect field labels without their values, from the same observation used
-/// to bind the advice to a page state.
+/// Captures the controls, snapshot digest and bounded field-label context
+/// (without field values) from the current page in `driver`.
+/// # Errors
+/// Reports inspection or browser failures.
 pub fn snapshot_with_context(
     driver: &mut waypoint_browser::CdpDriver,
 ) -> Result<(waypoint_browser::PageControls, String, Value), String> {
@@ -260,40 +305,47 @@ fn rank_pass(
     ))
 }
 
+/// Admits `id` for the exact review `session` and page `digest`.
+/// Replays the same admission without configuring a model or reserving the
+/// worker again. New work ranks `controls` with their bounded `context`.
+/// # Errors
+/// Rejects changed bindings, unavailable controls, a busy worker or model failure.
 pub fn start(
     id: String,
     session: String,
-    model: ModelSelection,
     controls: waypoint_browser::PageControls,
     digest: String,
     context: Value,
+    configure_model: impl FnOnce() -> Result<ModelSelection, String>,
 ) -> Result<(), String> {
+    let binding = Binding { session, digest };
+    let mut rankings = RANKINGS.lock().map_err(|_| "Control advice unavailable")?;
+    rankings.expire_active();
+    if let Some(original) = rankings.binding(&id) {
+        return if *original == binding {
+            Ok(())
+        } else {
+            Err("Control ranking request belongs to a different review or page snapshot".into())
+        };
+    }
     if controls.controls.is_empty() {
         return Err("No button controls were detected in the inspected page".into());
     }
-    let lease = crate::doc_suggest::lease()?;
-    let mut task = TASK.lock().map_err(|_| "Control advice unavailable")?;
-    if task
-        .as_ref()
-        .and_then(|task| task.completed)
-        .is_some_and(|at| at.elapsed() > std::time::Duration::from_secs(600))
-    {
-        *task = None;
-    }
-    if task.is_some() {
+    if rankings.active.is_some() {
         return Err("Control advice is running or awaiting its result".into());
     }
+    let model = configure_model()?;
+    let lease = crate::doc_suggest::lease()?;
     let lifetime = Lifetime::default();
-    *task = Some(Task {
+    rankings.active = Some(Task {
         id: id.clone(),
-        session,
-        digest,
+        binding,
         controls: controls.clone(),
         result: None,
         completed: None,
         lifetime: lifetime.clone(),
     });
-    drop(task);
+    drop(rankings);
     std::thread::spawn(move || {
         let result = std::panic::catch_unwind(|| {
             let (mut result, inference) = model.run_advisory(lifetime.request_guard(), |llm| {
@@ -305,8 +357,8 @@ pub fn start(
         })
         .unwrap_or_else(|_| Err("Control advice stopped unexpectedly".into()));
         drop(lease);
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(task) = task.as_mut().filter(|task| task.id == id) {
+        if let Ok(mut rankings) = RANKINGS.lock() {
+            if let Some(task) = rankings.active.as_mut().filter(|task| task.id == id) {
                 task.result = Some(result);
                 task.completed = Some(std::time::Instant::now());
             }
@@ -338,33 +390,29 @@ fn check_session(expected: Option<&str>, actual: &str) -> Result<(), String> {
 }
 
 fn poll_with_scope(id: &str, session: Option<&str>) -> Result<Value, String> {
-    let mut task = TASK.lock().map_err(|_| "Control advice unavailable")?;
-    if task
-        .as_ref()
-        .and_then(|task| task.completed)
-        .is_some_and(|at| at.elapsed() > std::time::Duration::from_secs(600))
-    {
-        *task = None;
-    }
-    let Some(task) = task.as_ref().filter(|task| task.id == id) else {
-        let completed = COMPLETED.lock().map_err(|_| "Control advice unavailable")?;
-        let completed = completed
+    let mut rankings = RANKINGS.lock().map_err(|_| "Control advice unavailable")?;
+    rankings.expire_active();
+    let Some(task) = rankings.active.as_ref().filter(|task| task.id == id) else {
+        let completed = rankings
+            .completed
             .as_ref()
             .filter(|entry| entry.is_current(id))
             .ok_or("Control advice not found")?;
-        check_session(session, &completed.session)?;
+        check_session(session, &completed.binding.session)?;
         return Ok(completed.result.clone());
     };
-    check_session(session, &task.session)?;
+    check_session(session, &task.binding.session)?;
     Ok(match &task.result {
-        None => json!({"status":"running","session_id":task.session}),
+        None => json!({"status":"running","session_id":task.binding.session}),
         Some(_) if task.lifetime.ended() => {
-            json!({"status":"failed","session_id":task.session,"error":ENDED})
+            json!({"status":"failed","session_id":task.binding.session,"error":ENDED})
         }
         Some(Ok(advice)) => {
-            json!({"status":"complete","session_id":task.session,"snapshot_digest":task.digest,"controls":task.controls,"indices":advice.indices,"navigation_incomplete":advice.navigation_incomplete,"response_at_limit":advice.response_at_limit,"omitted_submission_labels":advice.omitted_submission_labels,"inference":advice.inference})
+            json!({"status":"complete","session_id":task.binding.session,"snapshot_digest":task.binding.digest,"controls":task.controls,"indices":advice.indices,"navigation_incomplete":advice.navigation_incomplete,"response_at_limit":advice.response_at_limit,"omitted_submission_labels":advice.omitted_submission_labels,"inference":advice.inference})
         }
-        Some(Err(error)) => json!({"status":"failed","session_id":task.session,"error":error}),
+        Some(Err(error)) => {
+            json!({"status":"failed","session_id":task.binding.session,"error":error})
+        }
     })
 }
 /// Retains the qualified terminal result for `id` and releases its active slot.
@@ -372,16 +420,22 @@ fn poll_with_scope(id: &str, session: Option<&str>) -> Result<Value, String> {
 /// # Errors
 /// Reports a missing terminal task or unavailable advice state.
 pub fn complete(id: &str, result: Value) -> Result<(), String> {
-    let mut task = TASK.lock().map_err(|_| "Control advice unavailable")?;
-    let mut completed = COMPLETED.lock().map_err(|_| "Control advice unavailable")?;
-    if let Some(task) = task.take_if(|active| active.id == id && active.result.is_some()) {
-        *completed = Some(Completed {
+    let mut rankings = RANKINGS.lock().map_err(|_| "Control advice unavailable")?;
+    if let Some(task) = rankings
+        .active
+        .take_if(|active| active.id == id && active.result.is_some())
+    {
+        rankings.completed = Some(Completed {
             id: task.id,
-            session: task.session,
+            binding: task.binding,
             result,
             at: std::time::Instant::now(),
         });
-    } else if let Some(entry) = completed.as_mut().filter(|entry| entry.is_current(id)) {
+    } else if let Some(entry) = rankings
+        .completed
+        .as_mut()
+        .filter(|entry| entry.is_current(id))
+    {
         entry.result = result;
         entry.at = std::time::Instant::now();
     } else {
@@ -389,22 +443,27 @@ pub fn complete(id: &str, result: Value) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Ends work whose review is no longer `active_session`. A completed
+/// orphan retains its original admission and an ended status for recovery.
+/// # Errors
+/// Reports unavailable ranking state.
 pub fn collect_orphaned(active_session: Option<&str>) -> Result<(), String> {
-    let mut task = TASK.lock().map_err(|_| "Control advice unavailable")?;
-    if let Some(orphan) = task
-        .as_ref()
-        .filter(|task| task.lifetime.end_if_orphaned(&task.session, active_session))
-    {
+    let mut rankings = RANKINGS.lock().map_err(|_| "Control advice unavailable")?;
+    if let Some(orphan) = rankings.active.as_ref().filter(|task| {
+        task.lifetime
+            .end_if_orphaned(&task.binding.session, active_session)
+    }) {
         if orphan.result.is_none() {
             return Ok(());
         }
-        *COMPLETED.lock().map_err(|_| "Control advice unavailable")? = Some(Completed {
+        rankings.completed = Some(Completed {
             id: orphan.id.clone(),
-            session: orphan.session.clone(),
-            result: json!({"status":"failed","session_id":orphan.session,"error":ENDED}),
+            binding: orphan.binding.clone(),
+            result: json!({"status":"failed","session_id":orphan.binding.session,"error":ENDED}),
             at: std::time::Instant::now(),
         });
-        *task = None;
+        rankings.active = None;
     }
     Ok(())
 }
@@ -901,6 +960,9 @@ mod tests {
         use std::net::{TcpListener, TcpStream};
         use waypoint_applications::driver::BrowserDriver;
         use waypoint_domain::{JobIdentityId, Sha256Digest};
+        const REQUEST_ID: &str = "b-0123456789abcdef0123456789abcdef";
+        const RANK_ID: &str = "form-control-rank-b-0123456789abcdef0123456789abcdef";
+        const LEGACY_ID: &str = "fixture-stale-legacy";
         let fixture =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fictional-controls.html");
         let mut url = url::Url::from_file_path(fixture.canonicalize().unwrap()).unwrap();
@@ -927,11 +989,13 @@ mod tests {
         )
         .unwrap();
         let (controls, digest) = snapshot(&mut driver).unwrap();
-        *TASK.lock().unwrap() = Some(Task {
-            id: "fixture-stale".into(),
-            session: "fixture-session".into(),
-            digest,
-            controls,
+        RANKINGS.lock().unwrap().active = Some(Task {
+            id: RANK_ID.into(),
+            binding: Binding {
+                session: "fixture-session".into(),
+                digest: digest.clone(),
+            },
+            controls: controls.clone(),
             result: Some(Ok(Advice {
                 indices: vec![0],
                 navigation_incomplete: true,
@@ -942,17 +1006,24 @@ mod tests {
             completed: Some(std::time::Instant::now()),
             lifetime: Lifetime::default(),
         });
-        let prepared = TASK.lock().unwrap().as_mut().unwrap().result.take();
+        let prepared = RANKINGS
+            .lock()
+            .unwrap()
+            .active
+            .as_mut()
+            .unwrap()
+            .result
+            .take();
         assert_eq!(
-            poll_for_session("fixture-stale", "fixture-session").unwrap(),
+            poll_for_session(RANK_ID, "fixture-session").unwrap(),
             json!({"status":"running","session_id":"fixture-session"})
         );
         assert_eq!(
-            poll_for_session("fixture-stale", "different-review").unwrap_err(),
+            poll_for_session(RANK_ID, "different-review").unwrap_err(),
             "The control advice task does not match this review"
         );
-        TASK.lock().unwrap().as_mut().unwrap().result = prepared;
-        let partial = poll("fixture-stale").unwrap();
+        RANKINGS.lock().unwrap().active.as_mut().unwrap().result = prepared;
+        let partial = poll(RANK_ID).unwrap();
         assert_eq!(partial["indices"], json!([0]));
         assert_eq!(partial["navigation_incomplete"], true);
         let dir = tempfile::tempdir().unwrap();
@@ -995,9 +1066,52 @@ mod tests {
         session.as_mut().unwrap().record =
             crate::attempt_record::AttemptRecord::start(&ws, &job_id, "fixture-control", 2)
                 .unwrap();
+        let admit = |ws: &mut waypoint_workspace::Workspace,
+                     session: &mut Option<crate::ReviewSession>|
+         -> Result<Value, crate::request_error::RequestError> {
+            let mut response = Vec::new();
+            crate::serve_request(
+                &mut response,
+                crate::http_server::Request {
+                    method: "POST".into(),
+                    path: "/api/form/control-rank-start".into(),
+                    filename: String::new(),
+                    body: serde_json::to_vec(
+                        &json!({"session_id":"fixture-session","request_id":REQUEST_ID}),
+                    )
+                    .unwrap(),
+                },
+                ws,
+                session,
+                None,
+            )?;
+            let response = String::from_utf8(response).unwrap();
+            Ok(serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap())
+        };
+        // An exact replay uses the prepared task before configuring another model.
+        assert_eq!(
+            admit(&mut ws, &mut session).unwrap(),
+            json!({"task_id":RANK_ID})
+        );
+        assert_eq!(pending().unwrap()["task_id"], RANK_ID);
+        assert_eq!(poll(RANK_ID).unwrap(), partial);
+        let binding_error =
+            "Control ranking request belongs to a different review or page snapshot";
+        assert_eq!(
+            start(
+                RANK_ID.into(),
+                "different-review".into(),
+                controls.clone(),
+                digest.clone(),
+                json!({}),
+                || panic!("model configured for a mismatched replay")
+            )
+            .unwrap_err(),
+            binding_error
+        );
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let locate_body = json!({"task_id":"fixture-stale","index":0}).to_string();
+        let locate_body = json!({"task_id":RANK_ID,"index":0}).to_string();
         let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
         write!(client,"POST /api/form/control-focus HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{locate_body}",locate_body.len()).unwrap();
         let (mut server, _) = listener.accept().unwrap();
@@ -1027,6 +1141,10 @@ mod tests {
             .all(|event| !event.contains("click") && !event.contains("submitted")));
         url.set_fragment(Some("changed"));
         session.as_mut().unwrap().driver.open(url.as_str()).unwrap();
+        assert_eq!(
+            admit(&mut ws, &mut session).unwrap_err().to_string(),
+            binding_error
+        );
         let mut stale_client = TcpStream::connect(("127.0.0.1", port)).unwrap();
         write!(stale_client,"POST /api/form/control-focus HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{locate_body}",locate_body.len()).unwrap();
         let (mut stale_server, _) = listener.accept().unwrap();
@@ -1041,37 +1159,73 @@ mod tests {
         assert!(error.contains("page changed"));
         drop(stale_server);
         drop(stale_client);
-        let mut status =
-            |review: Option<&str>| -> Result<Value, crate::request_error::RequestError> {
-                let mut body = json!({"task_id":"fixture-stale"});
-                if let Some(review) = review {
-                    body["session_id"] = json!(review);
-                }
-                let body = body.to_string();
-                let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
-                write!(client,"POST /api/form/control-rank-status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
-                let (mut server, _) = listener.accept().unwrap();
-                crate::serve(&mut server, &mut ws, &mut session, "fixture-token", port)?;
-                drop(server);
-                let mut response = String::new();
-                client.read_to_string(&mut response).unwrap();
-                Ok(serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap())
-            };
+        let mut status = |task_id: &str,
+                          review: Option<&str>|
+         -> Result<Value, crate::request_error::RequestError> {
+            let mut body = json!({"task_id":task_id});
+            if let Some(review) = review {
+                body["session_id"] = json!(review);
+            }
+            let body = body.to_string();
+            let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            write!(client,"POST /api/form/control-rank-status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+            let (mut server, _) = listener.accept().unwrap();
+            crate::serve(&mut server, &mut ws, &mut session, "fixture-token", port)?;
+            drop(server);
+            let mut response = String::new();
+            client.read_to_string(&mut response).unwrap();
+            Ok(serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap())
+        };
         let mismatch = "The control advice task does not match this review";
         assert_eq!(
-            status(Some("different-review")).unwrap_err().to_string(),
+            status(RANK_ID, Some("different-review"))
+                .unwrap_err()
+                .to_string(),
             mismatch
         );
-        assert_eq!(pending().unwrap()["task_id"], "fixture-stale");
-        assert_eq!(poll("fixture-stale").unwrap()["status"], "complete");
-        let value = status(Some("fixture-session")).unwrap();
+        assert_eq!(pending().unwrap()["task_id"], RANK_ID);
+        assert_eq!(poll(RANK_ID).unwrap()["status"], "complete");
+        let value = status(RANK_ID, Some("fixture-session")).unwrap();
         assert_eq!(pending().unwrap()["active"], false);
         assert_eq!(
-            status(Some("different-review")).unwrap_err().to_string(),
+            status(RANK_ID, Some("different-review"))
+                .unwrap_err()
+                .to_string(),
             mismatch
         );
-        assert_eq!(status(Some("fixture-session")).unwrap(), value);
-        assert_eq!(status(None).unwrap(), value);
+        assert_eq!(status(RANK_ID, Some("fixture-session")).unwrap(), value);
+        assert_eq!(
+            status(RANK_ID, None).unwrap_err().to_string(),
+            "The control advice needs its review session"
+        );
+        // A retained failure keeps the original admission binding, independent
+        // of the terminal result's intentionally reduced public payload.
+        start(
+            RANK_ID.into(),
+            "fixture-session".into(),
+            controls.clone(),
+            digest.clone(),
+            json!({}),
+            || panic!("model configured for retained replay"),
+        )
+        .unwrap();
+        assert_eq!(
+            start(
+                RANK_ID.into(),
+                "fixture-session".into(),
+                controls,
+                "changed-digest".into(),
+                json!({}),
+                || panic!("model configured for changed snapshot")
+            )
+            .unwrap_err(),
+            binding_error
+        );
+        assert_eq!(pending().unwrap()["active"], false);
+        assert_eq!(poll(RANK_ID).unwrap(), value);
+        // The task-only compatibility route still accepts retained legacy IDs.
+        RANKINGS.lock().unwrap().completed.as_mut().unwrap().id = LEGACY_ID.into();
+        assert_eq!(status(LEGACY_ID, None).unwrap(), value);
         assert_eq!(value["status"], "failed");
         assert!(value["indices"].is_null());
         assert!(!ws.manual_review_reasons(&job_id).unwrap().is_empty());
@@ -1099,7 +1253,7 @@ mod tests {
             .unwrap();
         assert_eq!(focus["failed_fields"][0], "First name");
         assert!(record.join(focus["screenshot"].as_str().unwrap()).is_file());
-        assert_eq!(poll("fixture-stale").unwrap(), value);
+        assert_eq!(poll(LEGACY_ID).unwrap(), value);
     }
 
     #[cfg(windows)]

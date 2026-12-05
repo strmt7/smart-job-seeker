@@ -10340,6 +10340,7 @@ async function pendingControlAdvice() {
 async function collectControlAdvice(session, stillVisible, onEnded) {
   if (controlAdviceFollowing) throw new Error('Control advice is already being checked.');
   controlAdviceFollowing = true;
+  let startError;
   try {
     let receipt = savedControlAdvice();
     if (!receipt) {
@@ -10350,19 +10351,25 @@ async function collectControlAdvice(session, stillVisible, onEnded) {
       }
       if (!stillVisible()) return null;
       if (!receipt) {
+        const requestId = newDraftRequestId();
+        receipt = {task: `form-control-rank-${requestId}`, session};
+        sessionStorage.setItem(controlAdviceKey, JSON.stringify(receipt));
         try {
-          const started = await api('/api/form/control-rank-start', {session_id: session});
-          if (typeof started?.task_id !== 'string' || !started.task_id.trim()) {
-            throw new Error('The control advice start reply was incomplete.');
+          const started = await api('/api/form/control-rank-start', {session_id: session, request_id: requestId});
+          if (started?.task_id !== receipt.task) {
+            throw new Error('The control advice start reply did not match its request.');
           }
-          receipt = {task: started.task_id, session};
         } catch (error) {
-          if (error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408) throw error;
-          receipt = await pendingControlAdvice();
-          if (!receipt) throw error;
+          if (error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408) {
+            clearControlAdvice(receipt);
+            throw error;
+          }
+          // The original request may already own this task despite the lost reply.
+          startError = error;
         }
+      } else {
+        sessionStorage.setItem(controlAdviceKey, JSON.stringify(receipt));
       }
-      sessionStorage.setItem(controlAdviceKey, JSON.stringify(receipt));
     }
 
     for (let attempt = 0; attempt < formReviewPollLimit && stillVisible(); attempt++) {
@@ -10372,8 +10379,11 @@ async function collectControlAdvice(session, stillVisible, onEnded) {
       try {
         advice = await api('/api/form/control-rank-status', {task_id: receipt.task, session_id: receipt.session});
       } catch (error) {
-        if (error.httpStatus === 400 && (error.message === 'Control advice not found'
-          || error.message === 'The control advice task does not match this review')) clearControlAdvice(receipt);
+        if (error.httpStatus === 400 && error.message === 'Control advice not found') {
+          clearControlAdvice(receipt);
+          throw startError || error;
+        }
+        if (error.httpStatus === 400 && error.message === 'The control advice task does not match this review') clearControlAdvice(receipt);
         throw error;
       }
       if (!stillVisible()) return null;

@@ -11,6 +11,8 @@ assert.ok(start >= 0 && end > start);
 const key = 'waypoint-control-rank';
 const session = 'fictional-review';
 const receipt = {task: 'rank-task', session};
+const requestId = 'b-0123456789abcdef0123456789abcdef';
+const startReceipt = {task: `form-control-rank-${requestId}`, session};
 const active = {active: true, task_id: receipt.task, session_id: session};
 const idle = {active: false};
 const complete = {status: 'complete', session_id: session, indices: [0],
@@ -26,6 +28,7 @@ function fixture(replies) {
       removeItem: name => saved.delete(name)
     },
     setTimeout: resolve => resolve(),
+    newDraftRequestId: () => requestId,
     async api(route, body) {
       calls.push([route.replace('/api/form/', ''), {...body}]);
       assert.ok(replies.length, route);
@@ -45,20 +48,56 @@ function fixture(replies) {
 
 const pendingCall = ['control-rank-pending', {}];
 const visionCall = ['control-vision-pending', {}];
-const startCall = ['control-rank-start', {session_id: session}];
+const startCall = ['control-rank-start', {session_id: session, request_id: requestId}];
+const startedStatus = ['control-rank-status', {task_id: startReceipt.task, session_id: session}];
 const statusCall = ['control-rank-status', {task_id: receipt.task, session_id: receipt.session}];
 
-test('recovers an accepted start from its existing owner after the reply is lost', async () => {
-  for (const ack of [{}, Error('Interrupted transport')]) {
-    const f = fixture([idle, idle, ack, active, saved => {
-      assert.deepEqual(JSON.parse(saved.get(key)), receipt);
+test('persists the exact admission before sending and recovers without another owner lookup', async () => {
+  for (const ack of [{task_id: startReceipt.task}, {}, {task_id: 'different-task'}, Error('Interrupted transport')]) {
+    const f = fixture([idle, idle, saved => {
+      assert.deepEqual(JSON.parse(saved.get(key)), startReceipt);
+      if (ack instanceof Error) throw ack;
+      return ack;
+    }, saved => {
+      assert.deepEqual(JSON.parse(saved.get(key)), startReceipt);
       return complete;
     }]);
     const result = await f.collect();
     assert.equal(result.advice, complete);
-    assert.deepEqual(f.calls, [pendingCall, visionCall, startCall, pendingCall, statusCall]);
+    assert.deepEqual({...result.receipt}, startReceipt);
+    assert.deepEqual(f.calls, [pendingCall, visionCall, startCall, startedStatus]);
     assert.equal(f.saved.has(key), false);
   }
+});
+
+test('a known admission refusal clears only its receipt without polling', async () => {
+  const error = Object.assign(Error('Form session expired'), {httpStatus: 400});
+  const f = fixture([idle, idle, error]);
+  await assert.rejects(f.collect(), /expired/);
+  assert.deepEqual(f.calls, [pendingCall, visionCall, startCall]);
+  assert.equal(f.saved.has(key), false);
+});
+
+test('an unaccepted start reports the original error after checking its exact ID', async () => {
+  const notFound = Object.assign(Error('Control advice not found'), {httpStatus: 400});
+  const f = fixture([idle, idle, Error('Interrupted transport'), notFound]);
+  await assert.rejects(f.collect(), /Interrupted transport/);
+  assert.deepEqual(f.calls, [pendingCall, visionCall, startCall, startedStatus]);
+  assert.equal(f.saved.has(key), false);
+});
+
+test('a replaced destination keeps the preallocated admission for status-only retry', async () => {
+  let visible = true;
+  const f = fixture([idle, idle, saved => {
+    assert.deepEqual(JSON.parse(saved.get(key)), startReceipt);
+    visible = false;
+    return {};
+  }, complete]);
+  assert.equal(await f.collect(session, () => visible), null);
+  assert.deepEqual(JSON.parse(f.saved.get(key)), startReceipt);
+  assert.equal((await f.collect()).advice, complete);
+  assert.deepEqual(f.calls, [pendingCall, visionCall, startCall, startedStatus]);
+  assert.equal(f.saved.has(key), false);
 });
 
 test('incomplete or foreign status keeps the original task and never nominates a different control', async () => {
