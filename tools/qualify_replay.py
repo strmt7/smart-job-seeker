@@ -15,6 +15,14 @@ REPO=Path(__file__).resolve().parent.parent
 
 
 def main():
+    """Run the selected owned recorded-response replay qualification.
+
+    Returns:
+        None; retains exact source and observation evidence.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine',required=True,type=Path)
     parser.add_argument('--python',type=Path,default=Path(sys.executable))

@@ -19,6 +19,14 @@ TESTS = {
 
 
 def main():
+    """Run the selected compiled local runtime setup qualification.
+
+    Returns:
+        None; retains verified component and source evidence.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--component', required=True, choices=sorted(TESTS))
     parser.add_argument('--timeout', type=int, default=900)

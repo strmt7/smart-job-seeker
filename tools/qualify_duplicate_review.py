@@ -19,11 +19,29 @@ KINDS = ("duplicate", "variant", "repost", "distinct")
 
 
 def require(condition, message):
+    """Require one expected fictional qualification condition.
+
+    Args:
+        condition: Observed boolean condition.
+        message: Failure diagnostic.
+
+    Returns:
+        None when the condition holds.
+    """
     if not condition:
         raise RuntimeError(message)
 
 
 def shared_pair(pair, counterpart):
+    """Return the common pair observation after validating its expected counterpart.
+
+    Args:
+        pair: Saved pair response.
+        counterpart: Expected second saved job.
+
+    Returns:
+        Pair observation excluding its view-specific counterpart.
+    """
     if "other" in pair:
         other = pair["other"]
         require(isinstance(other, dict) and other.get("id") == counterpart,
@@ -33,11 +51,24 @@ def shared_pair(pair, counterpart):
 
 
 def executable_digest(path):
+    """Fingerprint the exact compiled executable used by qualification.
+
+    Args:
+        path: Existing app executable.
+
+    Returns:
+        SHA-256 hex digest.
+    """
     with path.open("rb") as binary:
         return hashlib.file_digest(binary, "sha256").hexdigest()
 
 
 def build_cases():
+    """Build the authored fictional duplicate-review case collection.
+
+    Returns:
+        Independent expected case descriptors.
+    """
     roles = [
         ('Occupational Therapist', 'Pediatric Occupational Therapist', 'Belfast'),
         ('Assistant Planner', 'Town Planning Assistant', 'Cork'),
@@ -126,6 +157,16 @@ def build_cases():
 
 
 def find_pair(send, first, second):
+    """Read the exact expected saved duplicate pair through the compiled workspace.
+
+    Args:
+        send: Owned loopback request callable.
+        first: First saved job ID.
+        second: Expected counterpart ID.
+
+    Returns:
+        Matching saved pair observation.
+    """
     after = None
     visited = set()
     checked = 0
@@ -146,12 +187,31 @@ def find_pair(send, first, second):
 
 
 def select_pair(send, first, second):
+    """Read and normalize the matching duplicate pair from its selected view.
+
+    Args:
+        send: Owned loopback request callable.
+        first: Original saved job ID.
+        second: Expected counterpart ID.
+
+    Returns:
+        Shared matching pair observation.
+    """
     pair = send("/api/duplicates/select-pair", {"id": first, "other": second})["pair"]
     require({pair["job_a"], pair["job_b"]} == {first, second}, "The selected pair changed jobs")
     return shared_pair(pair, second)
 
 
 def save_fictional_draft(send, job):
+    """Save an explicitly fictional local preparation draft for duplicate-history qualification.
+
+    Args:
+        send: Owned loopback request callable.
+        job: Fictional saved job identity.
+
+    Returns:
+        Archived attempt identity and retained draft.
+    """
     send("/api/shortlist", {"id": job})
     doc = send("/api/documents/upload", fictional_pdf(612), headers={
         "Content-Type": "application/octet-stream", "X-Document-Name": "Original.pdf",
@@ -168,6 +228,16 @@ def save_fictional_draft(send, job):
 
 
 def qualify(executable, cases, folder):
+    """Run the authored duplicate review and recovery cases through the compiled workspace.
+
+    Args:
+        executable: Exact compiled app.
+        cases: Independent fictional case descriptors.
+        folder: Private qualification root.
+
+    Returns:
+        Coverage, summary, case observations and incomplete evidence.
+    """
     env = private_environment(folder, folder / "Fictional duplicate workspace")
     ids_by_case = {}
     teardown = {}
@@ -249,6 +319,14 @@ def qualify(executable, cases, folder):
 
 
 def main():
+    """Run the selected fictional duplicate-review qualification.
+
+    Returns:
+        None; records explicit observation outcomes.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", type=Path, required=True, help="Compiled Waypoint web executable")
     parser.add_argument("--receipt", type=Path, required=True, help="Path for a new private JSON receipt")

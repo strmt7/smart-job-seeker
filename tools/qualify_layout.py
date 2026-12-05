@@ -18,6 +18,17 @@ REPO = Path(__file__).resolve().parents[1]
 
 
 def check_native_result(flow, result, *, source_assets=False, executable_sha256=None):
+    """Verify the observed UI layout result matches its exact compiled or source-asset qualification.
+
+    Args:
+        flow: Expected layout qualification scope.
+        result: Observed layout result.
+        source_assets: Whether source assets rather than compiled assets were admitted.
+        executable_sha256: Optional bound compiled executable digest.
+
+    Returns:
+        None when the expected scope and result match.
+    """
     if flow not in ('layout', 'viewport', 'visual-followups'):
         raise ValueError('Unknown layout qualification flow')
     if not isinstance(result, dict):
@@ -48,6 +59,14 @@ def check_native_result(flow, result, *, source_assets=False, executable_sha256=
 
 
 def main():
+    """Run local compiled UI layout and browser zoom qualification.
+
+    Returns:
+        None; retains the observed layout matrix.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--quick', action='store_true')
     parser.add_argument('--flow', choices=['layout', 'viewport', 'visual-followups'], default='layout')

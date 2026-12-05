@@ -19,6 +19,18 @@ PAGE_SIZE = 50
 
 
 def write_record(archive, job, number, started_at, *, event=False):
+    """Write one authored fictional attempt record for archive qualification.
+
+    Args:
+        archive: Owned fictional archive root.
+        job: Fictional saved job identity.
+        number: Stable fixture record ordinal.
+        started_at: Recorded start timestamp.
+        event: Whether an event is included.
+
+    Returns:
+        Start timestamp and authored attempt identity.
+    """
     attempt = f"{number:032x}"
     prefix = hashlib.sha256(job.encode()).hexdigest()[:16]
     folder = archive / f"{prefix}-{attempt}"
@@ -31,6 +43,16 @@ def write_record(archive, job, number, started_at, *, event=False):
 
 
 def add_document_reviews(archive, job, pdf):
+    """Stage fictional linked document review records for the selected archived job.
+
+    Args:
+        archive: Owned fictional archive root.
+        job: Fictional saved job identity.
+        pdf: Fictional PDF material bytes.
+
+    Returns:
+        Path to the staged retained PDF material.
+    """
     prefix = hashlib.sha256(job.encode()).hexdigest()[:16]
     other_pdf = fictional_pdf(700)
     for number in range(61):
@@ -46,6 +68,18 @@ def add_document_reviews(archive, job, pdf):
 
 
 def check_document_review(request, job, document, pdf, material):
+    """Check the compiled workspace route against the matching fictional saved review and PDF.
+
+    Args:
+        request: Owned loopback workspace request callable.
+        job: Fictional job identity.
+        document: Expected document identity.
+        pdf: Expected PDF value.
+        material: Retained material path.
+
+    Returns:
+        None when the expected review evidence matches.
+    """
     attempt = f"{0:032x}"
     selected = {"job_id": job, "document_id": document}
     direct = request("/api/documents/visual-review-read", {"job_id": job, "attempt_id": attempt})
@@ -118,6 +152,17 @@ def check_degraded_history(executable, folder, env, exits, archive, job, expecte
 
 
 def qualify(executable, folder, receipt, *, long_role=False):
+    """Collect the bounded fictional application archive and recovery qualification through the compiled workspace.
+
+    Args:
+        executable: Exact compiled app.
+        folder: Private qualification root.
+        receipt: Mutable observation receipt.
+        long_role: Whether the larger authored role inventory is included.
+
+    Returns:
+        None; records the observed qualification checks.
+    """
     workspace = folder / "workspace"
     env = private_environment(folder, workspace)
     exits = receipt["teardown"]
@@ -278,6 +323,14 @@ def qualify_resumable(executable, folder, receipt, *, restore=False):
 
 
 def main():
+    """Run the explicitly selected fictional application archive qualification.
+
+    Returns:
+        Zero for a qualified receipt, one otherwise.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", type=Path, required=True)
     parser.add_argument("--long-role", action="store_true", help="Give one job 2,451 records and reopen its final page")

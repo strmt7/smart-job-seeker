@@ -15,12 +15,30 @@ ROUTES = {"/api/discover/start", "/api/discover/status", "/api/jobicy-status/sta
 
 
 def saved_listings(request):
+    """Read saved listing identities and recorded Jobicy availability from the compiled workspace.
+
+    Args:
+        request: Owned workspace request callable.
+
+    Returns:
+        Mapping of saved job IDs to listing and observed status.
+    """
     return {row["job"]["id"]: (row["job"], row.get("jobicy_status"))
             for row in request("/api/state", method="GET")["jobs"]
             if row["job"]["source"] == "jobicy" and row.get("jobicy_status_supported") is True}
 
 
 def qualify(executable, scratch, receipt):
+    """Collect the explicitly admitted public Jobicy qualification and saved-result observations.
+
+    Args:
+        executable: Exact compiled app.
+        scratch: Private qualification root.
+        receipt: Mutable qualification receipt.
+
+    Returns:
+        None; records the limited explicitly selected provider observations.
+    """
     env = private_environment(scratch, scratch / "Public listing sample")
     with headless_workspace(executable, scratch, env, "search", receipt["teardown"], ROUTES) as request:
         task = request("/api/discover/start", {"targets": [{"source": "jobicy", "board": KEYWORD}]})
@@ -59,6 +77,14 @@ def qualify(executable, scratch, receipt):
 
 
 def main():
+    """Parse the explicitly authorized public Jobicy qualification.
+
+    Returns:
+        Zero if the bounded receipt qualifies, one otherwise.
+
+    Raises:
+        SystemExit: Invalid or unapproved live-check arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", type=Path, required=True)
     parser.add_argument("--check-public-provider", action="store_true", required=True,

@@ -10,6 +10,17 @@ REPO = Path(__file__).resolve().parents[1]
 
 
 def ordinary_input(path):
+    """Check the selected existing ordinary retained qualifying image input.
+
+    Args:
+        path: Retained input path.
+
+    Returns:
+        Admitted input Path.
+
+    Raises:
+        ValueError: Input is not an ordinary admitted file.
+    """
     if path.is_symlink() or path.is_junction() or not path.is_file():
         raise ValueError("Only ordinary recorded vision files are accepted")
     return path

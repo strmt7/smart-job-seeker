@@ -40,6 +40,19 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def api(method, path, payload=None):
+    """Call the explicitly requested canary receiver operation and read its bounded response.
+
+    Args:
+        method: Requested receiver operation method.
+        path: Receiver-relative endpoint.
+        payload: Optional fictional receiver request data.
+
+    Returns:
+        HTTP status and decoded bounded response, or absent response when applicable.
+
+    Raises:
+        CanaryUnavailable: Receiver transport or response is unavailable.
+    """
     if method not in ('GET', 'POST', 'DELETE') or not path.startswith('/token') or '\r' in path or '\n' in path:
         raise ValueError('Invalid canary API operation')
     body = None if payload is None else json.dumps(payload).encode('utf-8')
@@ -61,6 +74,19 @@ def api(method, path, payload=None):
 
 
 def request_summary(payload, token, nonce):
+    """Summarize only the owned fictional receiver observation sequence.
+
+    Args:
+        payload: Retained receiver response.
+        token: Original receiver identity.
+        nonce: Original fictional observation identity.
+
+    Returns:
+        Bounded total, post and arrival counts.
+
+    Raises:
+        CanaryUnavailable: Receiver observations are invalid or incomplete.
+    """
     if not isinstance(payload, dict) or type(payload.get('total')) is not int:
         raise CanaryUnavailable('Missing receiver denominator')
     rows, total = payload.get('data'), payload['total']

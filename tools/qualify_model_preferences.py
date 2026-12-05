@@ -21,11 +21,28 @@ GIB = 1024 ** 3
 
 
 def digest(path):
+    """Fingerprint the exact local reviewed model or runtime file.
+
+    Args:
+        path: Existing file path.
+
+    Returns:
+        SHA-256 hex digest.
+    """
     with path.open('rb') as file:
         return hashlib.file_digest(file, 'sha256').hexdigest()
 
 
 def stage_reviewed_model(folder, model_directory):
+    """Stage the explicitly selected reviewed local model pair for settings qualification.
+
+    Args:
+        folder: Private qualification root.
+        model_directory: Selected local model source.
+
+    Returns:
+        None; prepares the reviewed private model inputs.
+    """
     catalogue = json.loads(CATALOGUE.read_bytes())
     if json.loads((model_directory / 'catalogue.json').read_bytes()) != catalogue:
         raise ValueError('Select an installed model pair from the reviewed native catalogue')
@@ -57,6 +74,17 @@ def stage_reviewed_model(folder, model_directory):
 
 
 def prepare(folder, package, build, model_directory):
+    """Prepare the owned compiled application and reviewed local runtime inputs.
+
+    Args:
+        folder: Private qualification root.
+        package: Selected package input.
+        build: Selected compiled build input.
+        model_directory: Reviewed local model source.
+
+    Returns:
+        Bound runtime paths and compiled app identity evidence.
+    """
     manifest = json.loads((package / 'package-manifest.json').read_text('utf-8-sig'))
     build_receipt = json.loads((build / 'waypoint-build.json').read_text('utf-8-sig'))
     executable = build / 'waypoint_web.exe'
@@ -96,6 +124,14 @@ def prepare(folder, package, build, model_directory):
 
 
 def check_settings(folder):
+    """Run the scoped model preference and current-settings qualification.
+
+    Args:
+        folder: Private qualification root.
+
+    Returns:
+        None; records qualification observations.
+    """
     from playwright.sync_api import expect, sync_playwright
 
     fixture = json.loads((folder / 'fixture.private.json').read_bytes())
@@ -210,6 +246,14 @@ def check_settings(folder):
 
 
 def main():
+    """Run the explicitly selected model preference qualification.
+
+    Returns:
+        None; retains exact observed settings evidence.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--package', type=Path, help='Extracted Windows bundle app directory')
     parser.add_argument('--build', type=Path, default=REPO / 'target/debug')

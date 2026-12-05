@@ -12,9 +12,22 @@ from jsonschema import Draft202012Validator, FormatChecker
 ROOT = Path(__file__).resolve().parents[1]
 
 def load(path: str):
+    """Read a JSON handoff document relative to the handoff root.
+
+    Args:
+        path: Relative document path.
+
+    Returns:
+        Parsed JSON value.
+    """
     return json.loads((ROOT / path).read_text(encoding='utf-8'))
 
 def main() -> None:
+    """Validate the handoff bundle using its existing document consistency checks.
+
+    Returns:
+        None when all required checks pass.
+    """
     results=[]
     mappings={
         'job_observation':'job_observation', 'claim':'claim',

@@ -45,6 +45,14 @@ def native_evidence_digest(value):
 
 
 def runtime_identity(admission):
+    """Extract the verified retained runtime identity used for panel comparison.
+
+    Args:
+        admission: Recorded native runtime admission evidence.
+
+    Returns:
+        Runtime identity mapping.
+    """
     identity = {key: admission[key] for key in ('engine', 'version', 'commit', 'context_tokens',
                                                 'reasoning_effort', 'profile_sha256', 'projector_sha256')}
     for key in ('runtime_inventory_sha256', 'launch_args_sha256', 'load_mode'):
@@ -184,6 +192,15 @@ def form_outcome_gate(summary, intake):
 
 
 def wilson_95(verified, total):
+    """Compute the bounded 95 percent Wilson interval for the observed verified count.
+
+    Args:
+        verified: Number of verified cases.
+        total: Observed denominator.
+
+    Returns:
+        Lower and upper limits in the zero-to-one range.
+    """
     proportion = verified / total
     z = 1.959963984540054  # Two-sided 95% normal quantile.
     weight = z * z / total
@@ -243,6 +260,14 @@ def counts(rows):
 
 
 def require_independent_evidence(rows):
+    """Require independent evidence binding for every scored panel row.
+
+    Args:
+        rows: Retained scored case observations.
+
+    Returns:
+        None when the required independence and evidence checks pass.
+    """
     for key, label in (('receipt_sha256', 'a receipt'), ('native_evidence_sha256', 'native evidence'),
                        ('native_attempt_id', 'native evidence from one attempt')):
         observed = {}
@@ -255,6 +280,19 @@ def require_independent_evidence(rows):
 
 
 def panel_result(corpus, corpus_digest, partition, rows, candidate, runtime):
+    """Summarize independently graded case results for one bound corpus partition and runtime.
+
+    Args:
+        corpus: Frozen corpus metadata.
+        corpus_digest: Exact corpus fingerprint.
+        partition: Selected evaluation partition.
+        rows: Retained observed cases.
+        candidate: Candidate identity.
+        runtime: Verified native runtime identity.
+
+    Returns:
+        Panel result with planned, observed and verified denominators.
+    """
     observed = list(rows.values())
     require_independent_evidence(observed)
     families = sorted({row['family'] for row in observed})
@@ -275,6 +313,14 @@ def panel_result(corpus, corpus_digest, partition, rows, candidate, runtime):
 
 
 def comparison_counts(cases):
+    """Count paired and unpaired observed panel outcomes.
+
+    Args:
+        cases: Bound paired case comparison observations.
+
+    Returns:
+        Planned, paired-scored and classification counts.
+    """
     observed = Counter(case['comparison_outcome'] for case in cases)
     paired = {outcome: observed[outcome] for outcome in PAIRED_OUTCOMES.values()}
     unpaired = {outcome: observed[outcome] for outcome in UNPAIRED_OUTCOMES.values()}
@@ -731,6 +777,14 @@ def publish_panel_summary(output: Path, summary: dict) -> None:
 
 
 def main():
+    """Summarize or compare the retained independently scored form panel evidence.
+
+    Returns:
+        None; reports the exact bound scope and denominators.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--corpus', type=Path, required=True)
     parser.add_argument('--partition', choices=PARTITIONS, required=True)

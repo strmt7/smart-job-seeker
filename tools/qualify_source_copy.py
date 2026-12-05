@@ -18,6 +18,15 @@ REPO = Path(__file__).resolve().parent.parent
 
 
 def copy_runtime(source: Path, destination: Path):
+    """Copy a verified bounded runtime into a new private qualification directory.
+
+    Args:
+        source: Existing admitted runtime directory.
+        destination: New private runtime directory.
+
+    Returns:
+        Copied file and byte counts.
+    """
     if not source.is_dir() or source.is_symlink() or source.is_junction():
         raise ValueError('Runtime source must be a regular private directory')
     total = 0
@@ -37,6 +46,14 @@ def copy_runtime(source: Path, destination: Path):
 
 
 def main():
+    """Run the explicitly selected local saved-source copy qualification.
+
+    Returns:
+        None; retains exact archive and compiled-workspace observations.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--runtime-control', type=Path)
     parser.add_argument('--questions-only', action='store_true',

@@ -17,11 +17,27 @@ ROUTES = {"/api/discover/start", "/api/discover/status", "/api/state", "/api/lis
 
 
 def displayed_listing(job):
+    """Build the expected current listing binding for a saved job pay observation.
+
+    Args:
+        job: Saved listing record.
+
+    Returns:
+        Saved job ID and expected displayed listing fields.
+    """
     return {"id": job["id"], "expected_listing": {key: job[key] for key in
             ("title", "employer", "source", "canonical_url", "content_hash")}}
 
 
 def saved_pay(request):
+    """Read saved pay observations and their coverage counts through the compiled workspace.
+
+    Args:
+        request: Owned workspace request callable.
+
+    Returns:
+        Saved pay observations and counts.
+    """
     saved = {}
     counts = {board: Counter(jobs=0, paid=0, multiple_tiers=0, tiers=0, components=0, partial=0) for board in BOARDS}
     for row in request("/api/state", method="GET")["jobs"]:
@@ -52,6 +68,16 @@ def saved_pay(request):
 
 
 def discover(request, provider, boards):
+    """Collect the explicitly selected source-board discovery observations.
+
+    Args:
+        request: Owned workspace request callable.
+        provider: Selected supported provider.
+        boards: Explicit selected board identities.
+
+    Returns:
+        Recorded source feed reports.
+    """
     targets = [{"source": provider, "board": board} for board in boards]
     task = request("/api/discover/start", {"targets": targets})
     result = wait_for_report(request, "/api/discover/status", task["task_id"], timeout=40 * len(targets))
@@ -67,6 +93,15 @@ def discover(request, provider, boards):
 
 
 def sample_greenhouse(request, receipt):
+    """Collect the explicitly admitted selected Greenhouse pay observation and retain its evidence.
+
+    Args:
+        request: Owned workspace request callable.
+        receipt: Mutable qualification receipt.
+
+    Returns:
+        Saved observed pay result.
+    """
     jobs = {board: [] for board in GREENHOUSE_BOARDS}
     for row in request("/api/state", method="GET")["jobs"]:
         job = row["job"]
@@ -118,6 +153,16 @@ def sample_greenhouse(request, receipt):
 
 
 def qualify(executable, scratch, receipt):
+    """Run the explicitly admitted public compensation qualification against the compiled workspace.
+
+    Args:
+        executable: Exact compiled app.
+        scratch: Private qualification root.
+        receipt: Mutable observation receipt.
+
+    Returns:
+        None; records the limited selected-source observations.
+    """
     env = private_environment(scratch, scratch / "Public board workspace")
     with headless_workspace(executable, scratch, env, "discover", receipt["teardown"], ROUTES) as request:
         receipt["feeds"] = discover(request, "ashby", BOARDS)
@@ -144,6 +189,14 @@ def qualify(executable, scratch, receipt):
 
 
 def main():
+    """Parse the explicitly authorized public compensation qualification.
+
+    Returns:
+        Zero for a qualified receipt, one otherwise; requires the existing live-check opt-in.
+
+    Raises:
+        SystemExit: Invalid or unapproved CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", type=Path, required=True)
     parser.add_argument("--check-public-provider", action="store_true", required=True,

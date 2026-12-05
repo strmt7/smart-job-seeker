@@ -37,6 +37,18 @@ PREPARATION_MAX_BYTES = 384 * 1024**2
 
 
 def private_file(path, root=None):
+    """Resolve an existing ordinary private qualification file under its optional owned root.
+
+    Args:
+        path: Selected existing file path.
+        root: Optional expected private root.
+
+    Returns:
+        Resolved file Path.
+
+    Raises:
+        ValueError: File identity or scope is invalid.
+    """
     if path.is_symlink() or path.is_junction():
         raise ValueError("Use ordinary qualification files")
     resolved = path.resolve(strict=True)
@@ -111,6 +123,15 @@ def stage_candidate_pdfs(root, documents, directory):
 
 
 def stage_frozen_case(root, args):
+    """Stage and bind the selected independently frozen form case for compiled qualification.
+
+    Args:
+        root: Private qualification root.
+        args: Parsed selected-case inputs.
+
+    Returns:
+        Case binding, corpus and original candidate evidence.
+    """
     frozen = private_file(args.fixture)
     if frozen.stat().st_size > 128 * 1024:
         raise ValueError("Frozen case fixture exceeds its size limit")
@@ -203,6 +224,16 @@ def stage_frozen_case(root, args):
 
 
 def verify_seeded_candidate(original, seeded, job_id):
+    """Verify the compiled workspace seed against the exact frozen candidate inputs.
+
+    Args:
+        original: Independently frozen candidate data.
+        seeded: Observed saved candidate snapshot.
+        job_id: Expected saved fictional job.
+
+    Returns:
+        None when the observed seed exactly matches.
+    """
     expected = dict(original, job_id=job_id)
     # Snapshot omits an empty documents vector when the application serializes it.
     if expected.get("documents") == [] and isinstance(seeded, dict) and "documents" not in seeded:
@@ -212,6 +243,17 @@ def verify_seeded_candidate(original, seeded, job_id):
 
 
 def bind_seeded_case(root, frozen, corpus, original):
+    """Bind the compiled seeded candidate and archive to the matching frozen case truth.
+
+    Args:
+        root: Private qualification root.
+        frozen: Frozen case selection.
+        corpus: Independent corpus metadata.
+        original: Original frozen candidate data.
+
+    Returns:
+        Rebound case identity and staged input references.
+    """
     fixture = json.loads((root / "fixture.private.json").read_bytes())
     candidate = root / "frozen-candidate/screenshots/rehearsal-candidate.json"
     candidate_bytes = candidate.read_bytes()
@@ -238,6 +280,15 @@ def bind_seeded_case(root, frozen, corpus, original):
 
 
 def archive_record(root, attempt):
+    """Read the exact retained application archive record for the observed attempt.
+
+    Args:
+        root: Private qualification root.
+        attempt: Observed attempt identity.
+
+    Returns:
+        Matching saved record data.
+    """
     if len(attempt) != 32 or any(char not in "0123456789abcdef" for char in attempt):
         raise ValueError("Invalid attempt identity")
     [record] = (root / "workspace/application-records").glob(f"*-{attempt}")
@@ -245,6 +296,16 @@ def archive_record(root, attempt):
 
 
 def preparation_file_matches(path, size, expected):
+    """Check the exact bounded retained preparation file size and content digest.
+
+    Args:
+        path: Existing retained file.
+        size: Expected file bytes.
+        expected: Expected SHA-256.
+
+    Returns:
+        True only for matching retained content.
+    """
     remaining = size
     digest = hashlib.sha256()
     with path.open('rb') as stream:
@@ -340,6 +401,15 @@ def preparation_archive_issue(record, terminal, snapshot, source_attempt):
 
 
 def reviewed_model_matches(observed, *, minimum_completions=1):
+    """Check that an actual retained native outcome matches the reviewed qualification runtime.
+
+    Args:
+        observed: Retained model and lifecycle evidence.
+        minimum_completions: Required minimum verified completions.
+
+    Returns:
+        True only when the expected reviewed native evidence matches.
+    """
     catalogue = json.loads(CATALOGUE.read_bytes())
     return (observed.get("model_engine") == "llama.cpp"
             and observed.get("model_load_mode") == "none"
@@ -350,6 +420,16 @@ def reviewed_model_matches(observed, *, minimum_completions=1):
 
 
 def grade_frozen_case(root, binding, terminal):
+    """Independently grade the selected frozen form case and its retained terminal observation.
+
+    Args:
+        root: Private qualification evidence root.
+        binding: Exact frozen case binding.
+        terminal: Observed terminal result.
+
+    Returns:
+        Independent grade, checks and reviewed runtime identity result.
+    """
     preview = terminal["result"]["preview"]
     record = archive_record(root, terminal["attempt_id"])
     evaluation = evaluate_saved_preview(binding, preview, evidence_root=record / "screenshots")
@@ -364,6 +444,18 @@ def grade_frozen_case(root, binding, terminal):
 
 
 def qualify_frozen_case(root, binding, terminal, snapshot, source_attempt):
+    """Collect the selected frozen form case grade from the bound retained observations.
+
+    Args:
+        root: Private qualification root.
+        binding: Exact frozen case binding.
+        terminal: Observed terminal result.
+        snapshot: Matching seeded candidate snapshot.
+        source_attempt: Matching source archive attempt.
+
+    Returns:
+        Evaluation and explicit issue if incomplete.
+    """
     root = root.resolve(strict=True)
     evaluation = grade_frozen_case(root, binding, terminal)
     issue = None
@@ -374,6 +466,15 @@ def qualify_frozen_case(root, binding, terminal, snapshot, source_attempt):
 
 
 def grade_model_unavailable(root, terminal):
+    """Check the expected manual-review behavior when the selected model is unavailable.
+
+    Args:
+        root: Private qualification root.
+        terminal: Observed terminal status.
+
+    Returns:
+        Independent unavailable-model check results and pass flag.
+    """
     preview = terminal["result"]["preview"]
     rehearsal, views = preview["rehearsal"], preview["views"]
     capture = archive_record(root, terminal["attempt_id"]) / "screenshots"
@@ -394,6 +495,17 @@ def grade_model_unavailable(root, terminal):
 
 
 def copy_runtime(package, inventory, prefix, destination):
+    """Copy the selected verified runtime inventory to the new private qualification destination.
+
+    Args:
+        package: Selected verified package input.
+        inventory: Recorded file inventory.
+        prefix: Expected runtime member prefix.
+        destination: New private runtime directory.
+
+    Returns:
+        None; copies the admitted verified runtime members.
+    """
     if not inventory or len(inventory) > 4000:
         raise ValueError(f"Invalid bundled inventory for {prefix}")
     if package.is_symlink() or package.is_junction() or not package.is_dir():
@@ -431,6 +543,19 @@ def copy_runtime(package, inventory, prefix, destination):
 
 
 def install_tool(control, package, tool, prefix, files, instance):
+    """Stage one verified local runtime tool for the owned qualification instance.
+
+    Args:
+        control: Owned runtime control directory.
+        package: Verified package input.
+        tool: Tool identity.
+        prefix: Expected component member prefix.
+        files: Verified file inventory.
+        instance: Owned qualification instance.
+
+    Returns:
+        Private staged component destination.
+    """
     tool_root = control / "runtime-tools" / instance
     destination = tool_root / "app" / prefix
     copy_runtime(package, files, prefix, destination)
@@ -440,6 +565,17 @@ def install_tool(control, package, tool, prefix, files, instance):
 
 
 def prepare_native_model(root, package, included, model_directory):
+    """Prepare the selected reviewed native model input for the owned qualification.
+
+    Args:
+        root: Private qualification root.
+        package: Verified package input.
+        included: Whether a model is already included.
+        model_directory: Optional reviewed local model source.
+
+    Returns:
+        None; prepares only the admitted model configuration.
+    """
     control = root / "appdata/smart-job-seeker-control"
     install_tool(control, package, "llama-cpp", "dependencies/llama-cpp", included["llama_cpp_files"], "2" * 32)
     stage_reviewed_model(root, model_directory)
@@ -481,6 +617,14 @@ def prepare_runtime(root, package, model_directory, expected_manifest_sha256=Non
 
 
 def grade_journey(root):
+    """Independently grade the retained fictional compiled application journey evidence.
+
+    Args:
+        root: Owned qualification evidence root.
+
+    Returns:
+        Journey checks, entered-field count and pass result.
+    """
     fixture = json.loads((root / "fixture.private.json").read_bytes())
     terminal = json.loads((root / "terminal.private.json").read_bytes())
     record = archive_record(root, terminal["attempt_id"])
@@ -546,6 +690,14 @@ def grade_journey(root):
 
 
 def preflight_case(args):
+    """Validate selected frozen case inputs without starting native inference.
+
+    Args:
+        args: Parsed selected-case inputs.
+
+    Returns:
+        Frozen input verification receipt and partition identity.
+    """
     with tempfile.TemporaryDirectory(prefix="preparation-inputs-", dir=REPO / "target") as folder:
         binding, _, _ = stage_frozen_case(Path(folder), args)
     case = binding["case"]
@@ -803,6 +955,14 @@ def run_panel(args, package, node, playwright, model_directory):
 
 
 def main():
+    """Run the explicitly selected compiled preparation or frozen-case qualification.
+
+    Returns:
+        None; retains evidence for the declared selected scope.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package", type=Path, help="extracted verified Windows app directory")
     parser.add_argument("--node", type=Path)

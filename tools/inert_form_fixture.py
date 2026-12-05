@@ -114,6 +114,14 @@ class FormReader(HTMLParser):
 
 
 def make_fixture(source: str) -> str:
+    """Project supplied form structure into an inert local review fixture.
+
+    Args:
+        source: Supplied HTML source.
+
+    Returns:
+        Inert fixture HTML text.
+    """
     parser = FormReader()
     parser.feed(source)
     rows = []
@@ -136,6 +144,14 @@ def make_fixture(source: str) -> str:
 
 
 def main() -> None:
+    """Create the requested inert form fixture from supplied local input.
+
+    Returns:
+        None; writes the requested local fixture.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, help="Local HTML file; never sent to a service")
     parser.add_argument("output", type=Path, help="New file below this repository's ignored target directory")

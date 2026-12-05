@@ -9,6 +9,17 @@ FILE_MAP_SHA256 = 'b398bc63bcc2d344f5e70e69abf669f8686007662fdf3c100fcc114247c96
 
 
 def verify(root=ROOT / 'third_party/libsqlite3-sys'):
+    """Verify the vendored SQLite dependency against its pinned upstream inventory and declared patch.
+
+    Args:
+        root: Vendored dependency root.
+
+    Returns:
+        Verified source/archive identity and file-count receipt.
+
+    Raises:
+        ValueError: Vendored inventory or patch differs.
+    """
     if root.is_symlink() or root.is_junction():
         raise ValueError('Unexpected vendored root reparse point')
     metadata = json.loads((root / 'UPSTREAM_PROVENANCE.json').read_text(encoding='utf-8'))

@@ -62,16 +62,40 @@ PROJECT_SETTINGS = ("include_patterns:\n" +
 
 
 def settings_for(model: Path) -> str:
+    """Render the private CPU-only semantic index settings.
+
+    Args:
+        model: Verified local embedding model path.
+
+    Returns:
+        Settings text for the isolated agent tool.
+    """
     return ("embedding:\n  provider: sentence-transformers\n"
             f"  model: {json.dumps(str(model))}\n  device: cpu\n"
             "daemon:\n  idle_timeout_minutes: 1\n  keep_alive_with_mcp: false\n")
 
 
 def config_digest(model: Path) -> str:
+    """Fingerprint the exact index configuration and selected embedding path.
+
+    Args:
+        model: Local embedding model path.
+
+    Returns:
+        SHA-256 hex digest.
+    """
     return hashlib.sha256((settings_for(model) + PROJECT_SETTINGS).encode("utf-8")).hexdigest()
 
 
 def home() -> Path:
+    """Select the private external agent-tool cache root.
+
+    Returns:
+        Resolved cache directory outside the checkout.
+
+    Raises:
+        ValueError: Configured cache path is invalid.
+    """
     override = os.environ.get("WAYPOINT_COCO_HOME")
     if override:
         path = Path(override).expanduser()
@@ -88,6 +112,17 @@ def home() -> Path:
 
 
 def normalize_prefixes(prefixes: tuple[str, ...]) -> tuple[str, ...]:
+    """Normalize the optional repository-relative index path scopes.
+
+    Args:
+        prefixes: Requested relative source prefixes.
+
+    Returns:
+        Sorted deduplicated prefix tuple.
+
+    Raises:
+        ValueError: Path scope is invalid.
+    """
     if len(prefixes) > 32:
         raise ValueError('select at most 32 source prefixes')
     result = []
@@ -104,6 +139,16 @@ def normalize_prefixes(prefixes: tuple[str, ...]) -> tuple[str, ...]:
 
 def paths(base: Path, repo: Path = ROOT,
           prefixes: tuple[str, ...] = ()) -> tuple[Path, Path, Path, Path]:
+    """Derive the private tool, mirror, configuration and index paths for the repository scope.
+
+    Args:
+        base: External tool cache root.
+        repo: Repository identity.
+        prefixes: Normalized index scopes.
+
+    Returns:
+        Tuple of the scoped private tool paths.
+    """
     identity = str(repo.resolve())
     if prefixes:
         identity += '\0' + '\0'.join(normalize_prefixes(prefixes))
@@ -114,6 +159,14 @@ def paths(base: Path, repo: Path = ROOT,
 
 
 def ccc_path(venv: Path) -> Path:
+    """Resolve the agent-tool executable belonging to the private environment.
+
+    Args:
+        venv: Private tool environment directory.
+
+    Returns:
+        Executable Path.
+    """
     override = os.environ.get("WAYPOINT_COCO_CCC")
     if override:
         executable = Path(override).expanduser()
@@ -131,6 +184,17 @@ def _run(args: list[str], *, cwd: Path | None = None, timeout: int,
 
 
 def verify_version(command: Path) -> None:
+    """Verify the existing private agent-tool version.
+
+    Args:
+        command: Private executable path.
+
+    Returns:
+        None when the pinned version matches.
+
+    Raises:
+        RuntimeError: Version check failed.
+    """
     if not command.is_file():
         raise RuntimeError("run install before indexing or searching")
     version = _run([str(command), "version"], timeout=30).stdout.strip()
@@ -139,6 +203,14 @@ def verify_version(command: Path) -> None:
 
 
 def admit_index_memory() -> None:
+    """Check host memory availability before starting the local index on Windows.
+
+    Returns:
+        None when admitted.
+
+    Raises:
+        RuntimeError: Host memory is insufficient.
+    """
     if os.name != 'nt':
         return
     spec = importlib.util.spec_from_file_location('waypoint_owned_process', ROOT / 'tools/owned_process.py')
@@ -150,6 +222,14 @@ def admit_index_memory() -> None:
 
 
 def model_path(base: Path) -> Path:
+    """Return the configured private embedding model path for the tool cache.
+
+    Args:
+        base: External tool cache root.
+
+    Returns:
+        Local model directory Path.
+    """
     override = os.environ.get("WAYPOINT_COCO_MODEL_DIR")
     model = Path(override).expanduser() if override else base / "models" / MODEL_REVISION
     if not model.is_absolute():
@@ -162,6 +242,17 @@ def model_path(base: Path) -> Path:
 
 
 def verify_model(model: Path) -> None:
+    """Check the pinned embedding file inventory and content digests.
+
+    Args:
+        model: Local embedding directory.
+
+    Returns:
+        None when the verified inventory matches.
+
+    Raises:
+        RuntimeError: Model files do not match the pin.
+    """
     for name, expected in MODEL_HASHES.items():
         path = model / name
         if not path.is_file():
@@ -173,6 +264,18 @@ def verify_model(model: Path) -> None:
 
 
 def install_model(base: Path, command: Path) -> Path:
+    """Prepare or verify the pinned private CPU embedding model.
+
+    Args:
+        base: External tool cache root.
+        command: Private tool executable.
+
+    Returns:
+        Verified local model directory.
+
+    Raises:
+        RuntimeError: Private model setup or verification failed.
+    """
     if os.environ.get("WAYPOINT_COCO_MODEL_DIR"):
         return model_path(base)
     target = base / 'models' / MODEL_REVISION
@@ -201,6 +304,17 @@ def install_model(base: Path, command: Path) -> Path:
 
 
 def install(base: Path) -> None:
+    """Prepare the pinned private development index environment and model.
+
+    Args:
+        base: External tool cache root.
+
+    Returns:
+        None when the private environment is ready.
+
+    Raises:
+        RuntimeError: Tool setup or verification failed.
+    """
     venv = paths(base)[0]
     command = ccc_path(venv)
     if command.is_file():
@@ -224,6 +338,18 @@ def install(base: Path) -> None:
 
 
 def tracked_files(repo: Path, prefixes: tuple[str, ...] = ()) -> list[tuple[str, Path]]:
+    """Enumerate eligible tracked repository files for the requested index scope.
+
+    Args:
+        repo: Repository path.
+        prefixes: Optional index scope prefixes.
+
+    Returns:
+        Sorted pairs of relative source name and local path.
+
+    Raises:
+        ValueError: Source scope is invalid.
+    """
     prefixes = normalize_prefixes(prefixes)
     raw = subprocess.run(["git", "ls-files", "-z", "--cached"], cwd=repo,
                          timeout=30, check=True, stdout=subprocess.PIPE).stdout
@@ -261,6 +387,14 @@ def tracked_files(repo: Path, prefixes: tuple[str, ...] = ()) -> list[tuple[str,
 
 
 def source_digest(entries: list[tuple[str, Path]]) -> str:
+    """Fingerprint the exact selected source paths and file bytes.
+
+    Args:
+        entries: Relative source-name and path pairs.
+
+    Returns:
+        SHA-256 of the selected source identity.
+    """
     digest = hashlib.sha256()
     for name, source in entries:
         digest.update(name.encode("utf-8", "surrogateescape") + b"\0")
@@ -272,6 +406,18 @@ def source_digest(entries: list[tuple[str, Path]]) -> str:
 
 
 def prepare_mirror(mirror: Path, entries: list[tuple[str, Path]]) -> None:
+    """Prepare the private mirror from the exact selected tracked files.
+
+    Args:
+        mirror: Private mirror root.
+        entries: Selected tracked source entries.
+
+    Returns:
+        None; updates only the private mirror.
+
+    Raises:
+        ValueError: Mirror or source identity is invalid.
+    """
     if mirror.is_symlink():
         raise ValueError("mirror root must not be a link")
     mirror.mkdir(parents=True, exist_ok=True)
@@ -308,6 +454,19 @@ def _environment(base: Path, config: Path, runtime: Path) -> dict[str, str]:
 
 
 def index(base: Path, repo: Path = ROOT, prefixes: tuple[str, ...] = ()) -> None:
+    """Build the scoped private semantic index from the current selected tracked sources.
+
+    Args:
+        base: External tool cache root.
+        repo: Repository path.
+        prefixes: Optional source scope prefixes.
+
+    Returns:
+        None; writes an active marker only for a verified completed index.
+
+    Raises:
+        RuntimeError: Index error or source changed.
+    """
     prefixes = normalize_prefixes(prefixes)
     venv, mirror, config, runtime = paths(base, repo, prefixes)
     command = ccc_path(venv)
@@ -355,6 +514,23 @@ def index(base: Path, repo: Path = ROOT, prefixes: tuple[str, ...] = ()) -> None
 def search(base: Path, query: str, limit: int, repo: Path = ROOT,
            path: str | None = None, prefixes: tuple[str, ...] = (),
            locations_only: bool = False) -> None:
+    """Search the current verified local semantic index without updating repository files.
+
+    Args:
+        base: External tool cache root.
+        query: Semantic search phrase.
+        limit: Maximum returned results.
+        repo: Repository path.
+        path: Optional result path filter.
+        prefixes: Index scope prefixes.
+        locations_only: Whether to omit source excerpts.
+
+    Returns:
+        None; prints bounded local result locations or excerpts.
+
+    Raises:
+        RuntimeError: Index is absent, stale or search failed.
+    """
     prefixes = normalize_prefixes(prefixes)
     if path and any(mark in path for mark in "*?["):
         raise ValueError("wildcard path filters are not qualified by this adapter; "
@@ -445,6 +621,17 @@ def exclusive_lock(base: Path, name: str):
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Parse and run the requested private agent-code tool operation.
+
+    Args:
+        argv: Optional command-line argument list.
+
+    Returns:
+        Zero on a successful operation.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo', type=Path, default=ROOT,
                         help='Read-only source checkout; caches remain external and separately namespaced')

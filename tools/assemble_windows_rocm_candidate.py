@@ -23,6 +23,19 @@ COPY_BUFFER = 1024 * 1024
 
 
 def archive_files(entries, check_path, label):
+    """Index validated ordinary archive members for candidate assembly.
+
+    Args:
+        entries: Archive member inventory.
+        check_path: Existing package path validator.
+        label: Archive component label.
+
+    Returns:
+        Mapping of admitted member names to entries.
+
+    Raises:
+        ValueError: Archive member path or inventory is invalid.
+    """
     seen, files = set(), {}
     for item in entries:
         kind = (item.external_attr >> 16) & 0o170000
@@ -51,6 +64,18 @@ def wheel_records(archive, files, record_name):
 
 
 def selected_files(files, spec):
+    """Yield the exact files and directory members selected by the pinned recipe.
+
+    Args:
+        files: Validated archive member mapping.
+        spec: Pinned component selection recipe.
+
+    Returns:
+        Iterator of member/destination-name pairs.
+
+    Raises:
+        ValueError: Required recipe member is absent.
+    """
     prefix = spec["prefix"]
     for name in spec["files"]:
         source = prefix + name
@@ -67,6 +92,21 @@ def selected_files(files, spec):
 
 
 def extract_archive(packager, sink, stage, spec, cache):
+    """Stream the pinned selected archive members into the candidate sink.
+
+    Args:
+        packager: Existing pinned archive and validation helpers.
+        sink: New candidate output sink.
+        stage: Private work directory.
+        spec: Pinned archive selection.
+        cache: Optional verified source cache.
+
+    Returns:
+        Mapping of staged runtime paths to exact content digests.
+
+    Raises:
+        ValueError: Archive or retained wheel record differs.
+    """
     label = spec["filename"]
     local = cache / label if cache is not None else None
     hashes = {}
@@ -94,6 +134,19 @@ def extract_archive(packager, sink, stage, spec, cache):
 
 
 def stage_notices(sink, source, cache):
+    """Stage the pinned component and source notices for the qualification candidate.
+
+    Args:
+        sink: New candidate output sink.
+        source: Reviewed notice source recipe.
+        cache: Optional local notice cache.
+
+    Returns:
+        Mapping of notice paths to verified content digests.
+
+    Raises:
+        ValueError: Pinned source notice differs.
+    """
     groups = [("", "ROCm/rocm-libraries", source["rocm_libraries_commit"], source["files"])]
     for repository, component in source.get("additional_sources", {}).items():
         folder = repository.rsplit("/", 1)[-1] + "/"
@@ -117,6 +170,19 @@ def stage_notices(sink, source, cache):
 
 
 def verify_runtime_inventory(output, hashes, expected):
+    """Verify the staged qualification runtime against the expected complete inventory.
+
+    Args:
+        output: Candidate output directory.
+        hashes: Recorded staged file digests.
+        expected: Expected recipe file inventory.
+
+    Returns:
+        Observed verified runtime inventory.
+
+    Raises:
+        ValueError: Staged runtime differs.
+    """
     files = {name.removeprefix(RUNTIME): sha for name, sha in hashes.items() if name.startswith(RUNTIME)}
     payload = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
     observed = {
@@ -130,6 +196,23 @@ def verify_runtime_inventory(output, hashes, expected):
 
 
 def assemble(packager, setup, recipe, stage, output, caches, msvc_dir):
+    """Assemble a private runtime qualification candidate from the reviewed pinned recipe.
+
+    Args:
+        packager: Packaging helper namespace.
+        setup: Runtime setup helper namespace.
+        recipe: Reviewed candidate recipe.
+        stage: Private assembly work directory.
+        output: New output directory.
+        caches: Optional pinned source caches.
+        msvc_dir: Optional verified local runtime source.
+
+    Returns:
+        Candidate assembly receipt, not GPU qualification or release evidence.
+
+    Raises:
+        ValueError: Component or candidate inventory fails verification.
+    """
     sink = setup["DirectoryArchive"](output, packager["check_windows_bundle_path"])
     hashes = {}
     archives, notices = caches
@@ -162,6 +245,14 @@ def assemble(packager, setup, recipe, stage, output, caches, msvc_dir):
 
 
 def main():
+    """Parse the private candidate assembly inputs and retain its qualification receipt.
+
+    Returns:
+        None; does not qualify inference or publish a release.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path, help="New directory under this repo's target/")
     parser.add_argument("--msvc-dir", required=True, type=Path, help="App-local DLLs from the existing pinned Windows package")

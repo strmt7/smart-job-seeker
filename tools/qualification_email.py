@@ -6,6 +6,19 @@ import hashlib
 
 
 def verify_pdf_draft(mime, recipient, expected):
+    """Verify an archived fictional unsent MIME draft against its expected recipient and PDF attachment.
+
+    Args:
+        mime: Exact retained MIME bytes.
+        recipient: Expected fictional recipient.
+        expected: Ordered expected PDF filename and digest pairs.
+
+    Returns:
+        Digest, byte count and matching draft evidence receipt.
+
+    Raises:
+        ValueError: Archived draft or attachment differs.
+    """
     message = BytesParser(policy=policy.default).parsebytes(mime)
     destinations = [address.addr_spec for header in message.get_all("To", []) for address in header.addresses]
     if destinations != [recipient] or message.get_all("Cc") or message.get_all("Bcc"):

@@ -166,11 +166,30 @@ document.getElementById('next').addEventListener('click', () => { window.fixture
 
 
 def digest(path):
+    """Fingerprint an exact local receiver qualification source or artifact.
+
+    Args:
+        path: Existing file path.
+
+    Returns:
+        SHA-256 hex digest.
+    """
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def prepare_archive(folder, engine, engine_files, fixture):
+    """Stage the authored recorded archive for the isolated receiver qualification.
+
+    Args:
+        folder: Private qualification root.
+        engine: Verified local browser engine.
+        engine_files: Verified engine inventory.
+        fixture: Authored fictional recorded fixture.
+
+    Returns:
+        Staged archive path.
+    """
     content = folder / 'content'
     content.mkdir()
     resources = []
@@ -219,6 +238,14 @@ def prepare_archive(folder, engine, engine_files, fixture):
 
 
 def main():
+    """Run the explicitly selected isolated recorded-receiver qualification.
+
+    Returns:
+        None; retains scoped native observations.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine', required=True, type=Path)
     mode = parser.add_mutually_exclusive_group()

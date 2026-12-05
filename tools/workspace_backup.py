@@ -149,6 +149,19 @@ def measure(root, max_bytes, *, live=False, copy_to=None):
 
 @contextmanager
 def new_output(parent, prefix, source):
+    """Create a new owned backup or restore output outside the source.
+
+    Args:
+        parent: Existing private destination parent.
+        prefix: Fresh output prefix.
+        source: Original source directory.
+
+    Returns:
+        Context manager yielding the new owned directory; failures remove only the unchanged owned output.
+
+    Raises:
+        ValueError: Destination parent is inside the source.
+    """
     parent = checked_root(parent)
     if parent.is_relative_to(source):
         raise ValueError("Choose a destination parent outside the source")
@@ -163,6 +176,18 @@ def new_output(parent, prefix, source):
 
 
 def read_manifest(backup, expected_sha):
+    """Read and bind the bounded saved backup manifest.
+
+    Args:
+        backup: Admitted backup directory.
+        expected_sha: Optional expected manifest digest.
+
+    Returns:
+        Parsed manifest and exact content fingerprint.
+
+    Raises:
+        ValueError: Manifest identity, size or version is invalid.
+    """
     path, _ = artifact(backup, relative_name(MANIFEST))
     with open_artifact(path) as (stream, identity):
         data = stream.read(MAX_INVENTORY_BYTES + 1)
@@ -180,6 +205,16 @@ def read_manifest(backup, expected_sha):
 
 
 def summary(manifest, fingerprint, size):
+    """Summarize verified workspace backup/restore inventory counts.
+
+    Args:
+        manifest: Bound saved manifest.
+        fingerprint: Exact manifest SHA-256.
+        size: Total verified file bytes.
+
+    Returns:
+        File, directory, byte and manifest identity counts.
+    """
     return {"files": len(manifest["files"]), "directories": len(manifest["directories"]),
             "bytes": size, "manifest_sha256": fingerprint}
 
@@ -245,6 +280,14 @@ def verify_or_restore(backup, max_bytes, expected_sha=None, parent=None):
 
 
 def main():
+    """Run the explicit local workspace backup or restore operation.
+
+    Returns:
+        None; prints the operation result.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("create", "verify", "restore"):

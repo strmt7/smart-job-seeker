@@ -12,18 +12,48 @@ TERMINAL = {"complete", "failed", "stopped"}
 
 
 def unsigned(value):
+    """Validate a recorded nonnegative integer progress count.
+
+    Args:
+        value: Observed progress count.
+
+    Returns:
+        Original admitted integer.
+
+    Raises:
+        ValueError: Invalid progress count.
+    """
     if type(value) is not int or value < 0:
         raise ValueError("Fit trace contains an invalid counter or time")
     return value
 
 
 def label(value):
+    """Validate a recorded bounded progress label.
+
+    Args:
+        value: Observed progress label.
+
+    Returns:
+        Original admitted text label.
+
+    Raises:
+        ValueError: Invalid label.
+    """
     if not isinstance(value, str) or LABEL.fullmatch(value) is None:
         raise ValueError("Fit trace contains an invalid stage label")
     return value
 
 
 def summarize(events):
+    """Summarize the retained progress events without reconstructing missing model work.
+
+    Args:
+        events: Recorded progress event sequence.
+
+    Returns:
+        Last status/phase, elapsed time and retained call/count denominators.
+    """
     statuses = Counter()
     failures = Counter()
     native_stops = Counter()
@@ -106,6 +136,14 @@ def summarize(events):
 
 
 def main():
+    """Summarize the selected retained fit-progress evidence.
+
+    Returns:
+        Zero for a successful summary.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path, help="Captured progress.private.jsonl")
     args = parser.parse_args()

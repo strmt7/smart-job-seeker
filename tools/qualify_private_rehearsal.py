@@ -36,6 +36,14 @@ SOURCE_INPUTS = (
 
 
 def digest(path):
+    """Fingerprint an exact local private qualification artifact.
+
+    Args:
+        path: Existing artifact path.
+
+    Returns:
+        SHA-256 hex digest.
+    """
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
@@ -101,6 +109,14 @@ def partial_checkpoints(folder):
 
 
 def main():
+    """Run the selected owned isolated rehearsal qualification.
+
+    Returns:
+        None; retains native and cleanup evidence.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--fixture', type=Path, required=True)
     parser.add_argument('--browser-bundle', type=Path,

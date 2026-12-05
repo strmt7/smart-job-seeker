@@ -27,6 +27,11 @@ ROUTES = {
 
 
 def frozen_case():
+    """Read the independent frozen fit workflow case and its identity binding.
+
+    Returns:
+        Frozen input, expected truth and exact binding.
+    """
     binding, _ = read_json(FIXTURES / "workflow-binding.json", 1024)
     data, data_sha = read_json(FIXTURES / "workflow-input.json", 16384)
     truth, truth_sha = read_json(FIXTURES / "workflow-truth.json", 16384)
@@ -36,6 +41,15 @@ def frozen_case():
 
 
 def licence_control(truth, binding):
+    """Prepare the independently declared qualification-change control.
+
+    Args:
+        truth: Frozen expected workflow truth.
+        binding: Original input binding.
+
+    Returns:
+        Controlled fact, revised input and its digest.
+    """
     control, digest_ = read_json(FIXTURES / "workflow-licence-control.json", 2048)
     if binding != {"input": control["baseline_input_sha256"], "truth": control["baseline_truth_sha256"]}:
         raise ValueError("The licence control needs its original frozen baseline")
@@ -49,6 +63,16 @@ def licence_control(truth, binding):
 
 
 def grade(assessment, truth, listing):
+    """Independently grade the retained assessment for the frozen listing and expected truth.
+
+    Args:
+        assessment: Observed fit assessment.
+        truth: Independent expected criteria.
+        listing: Bound saved listing.
+
+    Returns:
+        Criteria observations, numeric check and pass result.
+    """
     rubric = assessment["rubric"]
     observed = set()
     criteria = {}
@@ -84,12 +108,34 @@ def grade(assessment, truth, listing):
 
 
 def workspace(folder, config, log, observer):
+    """Create the isolated compiled workspace context for the fictional workflow.
+
+    Args:
+        folder: Private qualification root.
+        config: Selected local runtime configuration.
+        log: Private app log.
+        observer: Existing process observation owner.
+
+    Returns:
+        Context manager for the owned fictional workspace.
+    """
     env = private_environment(folder, folder / "workspace")
     env["WAYPOINT_PDF_PYTHON"] = config["python"]
     return headless_workspace(folder / "SmartJobseeker.exe", folder, env, log, observer, ROUTES)
 
 
 def collect_assessment(request, job, path, with_model):
+    """Collect the selected retained assessment result and its exact local evidence.
+
+    Args:
+        request: Owned workspace request callable.
+        job: Fictional saved job identity.
+        path: Retained observation output path.
+        with_model: Whether native model use is admitted for this qualification.
+
+    Returns:
+        Terminal assessment observation.
+    """
     task = request("/api/fit/start", job)
     deadline = time.monotonic() + (2700 if with_model else 30)
     while True:
@@ -114,6 +160,14 @@ def collect_assessment(request, job, path, with_model):
 
 
 def replay(folder):
+    """Replay the independent frozen fit workflow in its owned qualification environment.
+
+    Args:
+        folder: Private qualification root.
+
+    Returns:
+        None; retains matching workflow and runtime observations.
+    """
     config, _ = read_json(folder / "configuration.private.json", 16384)
     data, truth, binding = frozen_case()
     fact, revised_truth, control_digest = licence_control(truth, binding)
@@ -165,6 +219,14 @@ def replay(folder):
 
 
 def main():
+    """Run the explicitly selected native fit workflow qualification.
+
+    Returns:
+        None; preserves observed independent grading evidence.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package", type=Path, help="Verified extracted Windows package app directory")
     parser.add_argument("--model-directory", type=Path, help="Reviewed local GGUF pair for actual inference")

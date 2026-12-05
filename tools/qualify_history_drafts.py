@@ -64,6 +64,14 @@ SUITES = {
 
 
 def main():
+    """Run the selected fictional saved-history drafting qualification.
+
+    Returns:
+        None; retains scoped qualification evidence.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--native-appdata', type=Path, required=True,
                         help='Private APPDATA under target with the installed native runtime and managed GGUF')

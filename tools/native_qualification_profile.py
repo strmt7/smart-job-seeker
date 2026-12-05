@@ -47,6 +47,14 @@ class NativeQualificationProfile:
 
 
 def add_profile_arguments(parser):
+    """Register the supported explicit native qualification profile options.
+
+    Args:
+        parser: Existing qualification argument parser.
+
+    Returns:
+        None; extends its profile options.
+    """
     profile = parser.add_mutually_exclusive_group()
     profile.add_argument('--rocm-candidate', type=Path, help='Reviewed ROCm assembly directory under target')
     profile.add_argument('--vulkan-device-local', action='store_true',
@@ -56,6 +64,19 @@ def add_profile_arguments(parser):
 
 
 def select_profile(args, parser, target):
+    """Select and bind the explicitly reviewed native qualification profile.
+
+    Args:
+        args: Parsed qualification arguments.
+        parser: Existing parser for invalid selections.
+        target: Local target directory for qualification.
+
+    Returns:
+        NativeQualificationProfile with expected runtime and optional recipe identity.
+
+    Raises:
+        SystemExit: Invalid or unavailable profile inputs.
+    """
     environment = {}
     allocator_env = []
     allocator = 'default'

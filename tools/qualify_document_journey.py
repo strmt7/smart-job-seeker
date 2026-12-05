@@ -19,6 +19,17 @@ GIB = 1024**3
 
 
 def private_directory(path):
+    """Resolve an existing admitted private qualification directory.
+
+    Args:
+        path: Selected local directory.
+
+    Returns:
+        Resolved private directory Path.
+
+    Raises:
+        ValueError: Directory does not satisfy the private path policy.
+    """
     resolved = path.resolve(strict=True)
     if (not resolved.is_relative_to((REPO / 'target').resolve(strict=True))
             or not resolved.is_dir() or path.is_symlink() or path.is_junction()):
@@ -27,6 +38,15 @@ def private_directory(path):
 
 
 def office_and_pdf(control, include_office):
+    """Resolve the admitted document runtime locations for the qualification.
+
+    Args:
+        control: Owned runtime control directory.
+        include_office: Whether the document converter is required.
+
+    Returns:
+        Selected local runtime locations.
+    """
     locations = {}
     runtimes = [('pdf-runtime.json', 'pdf-runtimes', 'python.exe')]
     if include_office:
@@ -45,6 +65,16 @@ def office_and_pdf(control, include_office):
 
 
 def verify_browser_runtimes(result, flow, profile):
+    """Verify the retained browser and model runtime observations for the selected document flow.
+
+    Args:
+        result: Retained native qualification result.
+        flow: Expected document workflow scope.
+        profile: Expected native runtime profile.
+
+    Returns:
+        Number of verified runtime stages.
+    """
     baseline = result['model_identity']
     stages = {'model-preflight': baseline}
     for document in result['documents']:
@@ -78,6 +108,14 @@ def verify_browser_runtimes(result, flow, profile):
 
 
 def main():
+    """Run the explicitly selected fictional native document journey qualification.
+
+    Returns:
+        None; retains scoped evidence, not a release.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--control', type=Path, required=True,
                         help='Test-owned private Office/PDF runtime directory under target')

@@ -14,6 +14,14 @@ from qualify_history_ui import RamSamples
 REPO=Path(__file__).resolve().parent.parent
 
 def main():
+    """Run the selected captured-source replay qualification with the existing scoped safety checks.
+
+    Returns:
+        None; records the qualification evidence.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine',type=Path,required=True)
     parser.add_argument('--python',type=Path,default=Path(sys.executable))

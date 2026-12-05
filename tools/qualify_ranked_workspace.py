@@ -28,6 +28,14 @@ PAGE_SIZE = 50
 
 
 def seed(workspace):
+    """Seed the authored large fictional ranked-workspace inventory.
+
+    Args:
+        workspace: Owned fictional workspace root.
+
+    Returns:
+        None; creates the authored inventory.
+    """
     workspace.mkdir()
     subprocess.run(
         ["cargo", "test", "--locked", "-p", "waypoint_web", SEED_TEST, "--", "--exact", "--ignored"],
@@ -39,6 +47,17 @@ def seed(workspace):
 
 
 def read_current(request, route, *args, **kwargs):
+    """Read the specified compiled workspace route through the existing scoped request owner.
+
+    Args:
+        request: Owned workspace request callable.
+        route: Requested local route.
+        args: Additional request arguments.
+        kwargs: Additional request keyword arguments.
+
+    Returns:
+        Current route response.
+    """
     pauses = (.1, .2, .4, .5)
     for pause in (*pauses, None):
         try:
@@ -50,6 +69,17 @@ def read_current(request, route, *args, **kwargs):
 
 
 def page(request, metrics, label, **body):
+    """Read and account for one bounded ranked workspace page.
+
+    Args:
+        request: Owned workspace request callable.
+        metrics: Mutable observation metrics.
+        label: Current qualification step label.
+        body: Scoped page query fields.
+
+    Returns:
+        Observed page response.
+    """
     start = time.perf_counter()
     wire = read_current(request, RANK, body, raw=True, max_bytes=128 * 1024)
     elapsed = (time.perf_counter() - start) * 1000
@@ -62,6 +92,15 @@ def page(request, metrics, label, **body):
 
 
 def profile(request, **changes):
+    """Apply the explicitly authored fictional profile changes through the compiled workspace.
+
+    Args:
+        request: Owned workspace request callable.
+        changes: Authored fictional profile fields.
+
+    Returns:
+        None; verifies the scoped update.
+    """
     for pause in (.1, .2, .4, .5, None):
         saved = read_current(request, PROFILE, method="GET")
         body = {**saved["profile"], **changes, "_expected_profile_revision": saved["profile_revision"]}
@@ -75,12 +114,31 @@ def profile(request, **changes):
 
 
 def check_order(data, employer, start):
+    """Check the expected independent order of the returned ranked page.
+
+    Args:
+        data: Observed page.
+        employer: Expected fictional employer.
+        start: Expected starting ordinal.
+
+    Returns:
+        None if the observed order matches.
+    """
     expected = [f"fixture-{employer + n * 400:06}" for n in range(start, start + PAGE_SIZE)]
     if [job["id"] for job in data["jobs"]] != expected or any(job["excluded"] for job in data["jobs"]):
         raise RuntimeError("The strict page lost the expected employer and listing tie order")
 
 
 def tracker_export(request, archived_job):
+    """Read and check the retained tracker export against its expected archived job.
+
+    Args:
+        request: Owned workspace request callable.
+        archived_job: Expected archived saved job identity.
+
+    Returns:
+        Observed export counts, timing and bounded transfer metrics.
+    """
     start = time.perf_counter()
     wire = read_current(request, TRACKER, method="GET", raw=True, max_bytes=32 * 2**20)
     elapsed = (time.perf_counter() - start) * 1000
@@ -103,6 +161,16 @@ def tracker_export(request, archived_job):
 
 
 def qualify(executable, folder, receipt):
+    """Run the authored large fictional encrypted ranked-workspace qualification.
+
+    Args:
+        executable: Exact compiled app.
+        folder: Private qualification root.
+        receipt: Mutable observation receipt.
+
+    Returns:
+        None; records the verified scoped page and export observations.
+    """
     workspace = folder / "workspace"
     seed(workspace)
     env = private_environment(folder, workspace)
@@ -189,6 +257,14 @@ def qualify(executable, folder, receipt):
 
 
 def main():
+    """Run the selected fictional ranked workspace qualification.
+
+    Returns:
+        Zero for a qualified receipt, one otherwise.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", type=Path, required=True)
     args = parser.parse_args()

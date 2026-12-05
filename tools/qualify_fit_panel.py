@@ -20,6 +20,14 @@ GIB = 2**30
 
 
 def stage_panel(folder):
+    """Stage the exact frozen fit panel and independent oracle in the private qualification directory.
+
+    Args:
+        folder: Private qualification root.
+
+    Returns:
+        Cases, bound oracle and staged fixture path.
+    """
     cases, oracle = load_panel()
     fixture = folder / "assessment-cases.private.json"
     with (FIXTURES / "assessment-cases.json").open("rb") as source, fixture.open("xb") as target:
@@ -30,6 +38,15 @@ def stage_panel(folder):
 
 
 def selected_runtime(inference, catalogue):
+    """Check actual runtime identity against the selected reviewed model catalogue.
+
+    Args:
+        inference: Retained runtime evidence.
+        catalogue: Expected model catalogue.
+
+    Returns:
+        True when the required runtime identity fields match.
+    """
     expected = {"engine": "llama.cpp", "backend": "Vulkan", "load_mode": "none",
                 "weights_sha256": catalogue["weights"]["sha256"], "projector_sha256": catalogue["projector"]["sha256"],
                 "reasoning_effort": "xhigh", "context_tokens": 65_536}
@@ -37,6 +54,17 @@ def selected_runtime(inference, catalogue):
 
 
 def collect_grade(folder, cases, oracle, receipt):
+    """Collect the retained native fit report and independently grade its panel evidence.
+
+    Args:
+        folder: Private qualification root.
+        cases: Frozen case descriptors.
+        oracle: Independent expected truth.
+        receipt: Mutable qualification receipt.
+
+    Returns:
+        Retained native report.
+    """
     report, evidence = read_native_panel(folder, cases, oracle["fixture_sha256"])
     receipt["grade"] = grade_report(cases, oracle, report)
     receipt["evidence"] = evidence
@@ -44,6 +72,14 @@ def collect_grade(folder, cases, oracle, receipt):
 
 
 def main():
+    """Run the explicitly selected native fit-panel qualification.
+
+    Returns:
+        None; records its independent grade and runtime evidence.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package", type=Path, help="Verified extracted Windows package app directory")
     parser.add_argument("--model-directory", type=Path, help="Reviewed managed GGUF pair")

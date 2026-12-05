@@ -58,11 +58,27 @@ def fictional_pdf(page_width: int = 612, content: bytes = b"") -> bytes:
 
 
 def digest(path: Path) -> str:
+    """Fingerprint an exact retained qualification file.
+
+    Args:
+        path: Existing file path.
+
+    Returns:
+        SHA-256 hex digest.
+    """
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def inventory(root: Path) -> dict[str, str]:
+    """Collect the bounded local qualification artifact digest inventory.
+
+    Args:
+        root: Owned input directory.
+
+    Returns:
+        Mapping of relative paths to digests.
+    """
     if not root.is_absolute() or root.is_symlink() or root.is_junction() or not root.is_dir():
         raise ValueError('Engine must be an absolute directory without a reparse point')
     files: dict[str, str] = {}
@@ -282,6 +298,14 @@ def test_denominator(text: str, kind: str, expected: int) -> dict[str, int]:
 
 
 def cleanup_control_runtime(folder: Path):
+    """Close the owned control runtime resources for the completed qualification.
+
+    Args:
+        folder: Private qualification root.
+
+    Returns:
+        None; completes the owned cleanup or reports failure.
+    """
     control = folder / 'control-engine'
     if control.exists():
         if (not control.is_dir() or control.is_symlink() or control.is_junction()
@@ -291,6 +315,16 @@ def cleanup_control_runtime(folder: Path):
 
 
 def finish_evidence(evidence: dict, folder: Path, canary=None):
+    """Finalize retained qualification evidence including any explicitly admitted canary cleanup.
+
+    Args:
+        evidence: Mutable observation receipt.
+        folder: Private qualification root.
+        canary: Optional owned ephemeral receiver.
+
+    Returns:
+        None; retains final cleanup and observation scope.
+    """
     try:
         if canary is not None:
             if not evidence.get('complete'):
@@ -318,6 +352,14 @@ def finish_evidence(evidence: dict, folder: Path, canary=None):
 
 
 def main() -> int:
+    """Run the explicitly selected isolated rehearsal qualification.
+
+    Returns:
+        Zero on successful qualification.
+
+    Raises:
+        SystemExit: Invalid CLI arguments.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine', type=Path, required=True)
     parser.add_argument('--python', type=Path, default=Path(sys.executable))
