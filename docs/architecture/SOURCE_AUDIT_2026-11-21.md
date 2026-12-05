@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `e103e7a9` covers 942 first-party files, 296,192
-physical lines and 13,877 function and callback ranges. The parser
+The structural map at `73f68b69` covers 942 first-party files, 296,403
+physical lines and 13,887 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 265 explicit calls. Two radio starts now use the existing visual review
@@ -199,9 +199,9 @@ traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `f6daf14bd1afd3d4c8d482e51315d97de48f6d7556bb647d0449fee99e67ca49` |
-| HTTP method ledger | `98b3728b8882c25237a75fd12e262314a88dcb4370084b142a20acdf0797b315` |
-| Contextual request trace | `5070441687fc04ca07e82d427a2c2679a79562e87f72bf767ef302ba7c7f8de6` |
+| Structural map | `900fcd85bdf05bbd5ff90b2ea482289066bdecba9e067ce084c769251244499d` |
+| HTTP method ledger | `e530a0bc6ded9e56dc14a1bc322331b41cafe7c71d0ed8e49d0775d37e85ed91` |
+| Contextual request trace | `5111aa06d0c447e3f48562d2b411ed8a2d7f7278249df4f69cd707c61fed4ac8` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -277,6 +277,13 @@ Assessment fixture teardown joins the actual shutdown thread after the
 test releases its owner lock. The regression harnesses preserve the
 failure observations, focused repeats and full workspace retry.
 [Fixture isolation qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#isolating-reports-and-joining-assessment-fixtures)
+
+Control-ranking admission and its retained result now share one state
+lock and an immutable session/snapshot binding. The browser stores a
+preallocated ID before the first send and does not need to rediscover
+the pending owner after uncertain admission. New prefixed status IDs
+require the saved review; the legacy status contract remains.
+[Control admission qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-the-control-ranking-admission)
 
 ### Native form geometry, readback and frame contracts
 

@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `e103e7a9` covers 296,192 physical lines across
-942 first-party source, test and configuration files. It maps 13,877
+The December source map for `73f68b69` covers 296,403 physical lines across
+942 first-party source, test and configuration files. It maps 13,887
 function and callback spans. The route inventory includes 245 server
 addresses and 265 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -59,6 +59,13 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `73f68b69`, control ranking saves its exact admission before sending
+the request and recovers under that identity after an uncertain reply.
+The active and retained states share one binding and lock.
+Twenty ranking browser trials, four native fixtures and the full Linux
+suite passed.
+[Control admission qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-the-control-ranking-admission)
 
 At `e103e7a9`, direct discovery fixtures cannot have queued reports
 collected by unrelated in-process servers. Assessment shutdown fixtures
@@ -2132,11 +2139,22 @@ child's exit before completing shutdown.
    compatibility. Four endpoints use a dedicated owner.
    [Control ranking qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#control-ranking-and-location-ownership)
 
-   Next, preallocate the control-ranking admission identity before sending
-   the first request. Compare the existing link-ranking request model.
-   Reuse an admitted identity only for the original session and page
-   snapshot, retain status-only retry and test lost acknowledgement
-   without requiring a pending lookup to rediscover the task.
+   Control ranking now preallocates its identity before the first request.
+   Active and retained admission replay requires the original review and
+   snapshot. Repeat uncertain acknowledgement and retained-result
+   qualification on the installed Windows app.
+   [Control admission qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-the-control-ranking-admission)
+
+   Next, apply the same identity-first admission to employer-board
+   discovery. Retain a digest of the ordered targets, plan binding and
+   selected listing with the existing durable checkpoint. Preserve
+   version-one and version-two checkpoints and legacy starts. A replay
+   of the current or latest retained ID must not start another fetch or
+   rate-limit reservation. Compare identical and changed admissions,
+   stop with queued reports, reopen an interrupted checkpoint, and keep
+   known refusals from replacing the tab's exact saved receipt. The
+   durable owner currently retains only the latest board-run checkpoint;
+   do not claim indefinite historical idempotency.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

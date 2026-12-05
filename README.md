@@ -92,7 +92,9 @@ In **Navigation and overlays**, use **Retry control advice status** when
 an incomplete reply leaves the existing check pending. Resume the same
 review after a reload and reopen the panel to collect it. The app only
 shows control suggestions for the current review. The status receipt
-identifies the original review even when you resume the panel.
+identifies the original review even when you resume the panel. A lost
+start reply is recovered under the preallocated task ID, not by
+starting another ranking.
 [Control advice recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-control-advice-without-a-second-ranking)
 
 If **Inspect control visually** stops loading, choose **Retry control

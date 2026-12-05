@@ -6014,3 +6014,58 @@ retained 468 ignored, including both original fixtures.
 | Complete Linux workspace retry | `4d495da288678c471286c9bf3c9e973c74abb866066f3c4c90ae508d6ae371e8` |
 | Rust JoinHandle contract | `f79ff6997897055d403286b5ed8360edde7275f53c30784cee618e2ad188ec47` |
 | Compiled HTTP matches | `f812170fbca737a3d6b2db186afb764e34e7932e5ad17082d921192b4e01701f` |
+
+## Preallocating the control ranking admission
+
+5 December 2026 · R04 · [Source](https://github.com/strmt7/smart-job-seeker/commit/73f68b695173fae2415eb16f091be9a328dfdd21)
+
+Control-ranking admission now derives a task ID from the browser's
+request nonce and saves the receipt before the first request. After
+a lost, empty or unrelated acknowledgement, collection reads that exact
+ID and session rather than looking up an arbitrary pending task again.
+Known refusals retire only their saved receipt. The existing pending
+lookup continues to recover legacy and focused-review owners before
+starting anything new. The same receipt survives a replaced destination.
+
+The active and retained rankings share one state lock and one immutable
+review/snapshot binding. An identical admission replay does not reserve
+a worker or resolve model preferences again. Changing the session or
+captured snapshot refuses the reused ID. New prefixed task IDs require
+their review on HTTP status reads; legacy task-only reads still work.
+The terminal result's reduced public payload cannot lose its binding.
+
+Sixteen direct HTTP checks on each executable covered request nonce
+validation and both status contracts. Eighteen compiled browser trials
+at 1,280 and 412 pixels included six uncertain acknowledgement cases:
+each had one initial start, one pre-admission pending lookup, no
+additional pending lookup, and status for its own ID. Two accelerated
+long-running trials and 16 focused visual regressions passed.
+The native fixture reused a prepared active admission through the
+HTTP route, refused a changed page and review, and reused the retained
+failure without invoking model setup. It also verified scoped status,
+legacy replay and scroll-only capture. Three additional native form
+fixtures, 310 JavaScript tests, 46 CRLF checks, 358 layout cases and
+1,599 Rust workspace tests passed (332 ignored). No native inference or
+external form actions were performed.
+
+The previous `ec484984` Windows CI passed all five jobs, 145 browser
+tests, 358 compiled layout cases and restoration of 14 files, five PDFs
+and nine verified packet files. Both then-existing discovery and fit
+fixtures passed in the hosted run; the later deterministic isolation
+changes are qualified separately.
+[Hosted Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47495607943)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `5dde0d93751d725e0aaee2e87f35d7a9c906d9d4c9a72f0759fe45538460eead` |
+| Earlier HTTP contract | `11052dfeb54957c7a7ec76f55443cba6a35fda46a166596e1964d7cf13a36a88` |
+| Preallocated admission HTTP contract | `2db646b59caa3822e2722b2c0ce097e7b66c3952d48b7816068a9ca7ffa727ea` |
+| Control ranking recovery | `dafd15546123045a3abde2fec8aabc942a211699f810271a2515571ebd535648` |
+| Long-running ranking trials | `a294e0ef51f833fdd16908e398e28eb6dffbf766f623848a1aa650a5c584bd06` |
+| Focused visual recovery | `02727fd268ce08a2393b8bd9bc989456ddd880c847b54fcebdf750fe3c02df05` |
+| JavaScript suite | `5e43f1a56bc74200136100005a07c511bab1fe1d818b9b0383166db59ad556a9` |
+| CRLF source checks | `1dffc7385b57be72450991a052dbfc28e2774e31a91e91751e52b748c06b4296` |
+| Native rank, replay and location fixture | `e3d98b0be1a62867183ed75c1ac26517a21deb6cd52f0079e8c70ec3cd9dd949` |
+| Native form fixtures | `5b515aacb740adf932f323b7145c1315cf0b150e7343ad5470ec4e6b71fc514c` |
+| Linux workspace suite | `4317fb22af12c485ca732e0ec4e9df63c9b892f218d50ea9c16ef2c58db784b8` |
+| Layout and zoom | `4da7ad14a9dbaa7814fb2d0691118c98482a94dc9d73bebd0457015c27487d7e` |
