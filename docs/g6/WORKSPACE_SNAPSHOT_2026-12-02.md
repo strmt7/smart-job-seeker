@@ -6636,3 +6636,88 @@ notifications. This checks the markup, not a screen-reader qualification.
 | Linux workspace suite | `477083335a94777c111b784b4f04e02d2a65053299173351d9395047718b9126` |
 | Compiled layout and zoom | `2c0786a1d036d927260fe79ee67d24a47d9e700aa5c65e79a70143c44eac9519` |
 | WCAG status-message primary-source capture | `bc8510e3b90ac8ce89d7e39ce77a2fb9536a252cd529ebcae92e4f64f87caff8` |
+
+## Binding application checks to their original route and queue
+
+5 December 2026 · R07, R01, R12 · [Source](https://github.com/strmt7/smart-job-seeker/commit/41a5038a47a3c13265abf0068ab54f40158d2b71)
+
+The active and last collected application checks now share one state owner.
+A stable admission binds the saved job, original listing versus source
+application route, explicit external-destination preference and standalone
+versus queued caller. Exact replay returns the earlier task ID before
+model configuration, browser admission or a new listing read. Status
+validates those choices before reading or publishing results. The existing
+saved-listing revision still governs whether contact and route evidence is
+current. The older task-only and job-only status forms remain supported.
+The last result is retained in the current process, not across restart.
+
+The browser stores its receipt before transmitting either standalone or
+queued requests and follows the original scope using one collector.
+A pending standalone receipt is not replaced by the active queue. A
+queued check with no local queue is shown as **Recover earlier queued
+application check**; only an explicit action collects that exact result,
+with no new check and no advancement of another tab's inspection queue.
+A different route request cannot silently reinterpret an earlier listing
+check as a verified source application link. Uncertain or malformed
+status preserves its original receipt. Collection returns control after
+240 status reads or four monotonic elapsed minutes, whichever comes
+first; suspended tabs and an in-flight request may settle later.
+
+Fifteen direct HTTP checks passed against each executable. Forty-two
+paired compiled trials exercised listing, source application and queued
+checks at 1,280 and 412 pixels with fictional replies. All 18 ambiguous
+start acknowledgements followed the exact original task in one status
+read, including the two empty queued responses that previously paused.
+The previous clients accepted six foreign-task acknowledgements and six
+unrelated stale results; the candidate instead followed the original task
+for the former and rejected the latter. All six malformed and six
+wrong-scope results left their receipt available. The six long-running
+candidate trials returned control after 240 reads and settled the final
+six on retry with no new start. Two additional paired recovery trials
+changed from automatic adoption of another queued check to explicit
+collection of the original result.
+
+Twenty-three enabled native application-check tests passed (23 ignored),
+including the prepared stable-admission case, stale listings and source
+route changes. Four separately selected native browser cases inspected
+fictional local pages: contacts through listing and application routes,
+field discovery without submission, disappearing fields and incomplete
+scope. All passed. The compiled-reply trials made no actual browser
+inspection or model calls; the native local-page checks did not open real
+employer pages. All 363 JavaScript tests, 25 CRLF checks, 358 layout cases
+and 1,603 Linux Rust workspace tests passed (332 ignored). The first
+prepared-state run failed because its test harness treated the direct
+dispatcher error as a framed HTTP response; the corrected harness passed
+and the separate compiled HTTP tests verified the actual error responses.
+
+[Google AIP-155](https://google.aip.dev/155) recommends returning the
+original result for duplicate request IDs after an ambiguous network
+response. [Microsoft's asynchronous operation guidance](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/async-operations)
+(updated 27 February 2026) separates operation admission from checking
+one exact operation's status and its polling interval. Both were read on
+5 December 2026. This local implementation uses a bounded active and
+last-result slot, not a durable general idempotency guarantee.
+
+The previous comparison checkpoint passed hosted Windows coverage with
+1,728 tests and 468 ignored. All five CI jobs passed, including 145
+browser tests with four filtered out.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47508684121) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47508684069)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `32237b40b7a155317805ea24368d8851c9ae6f7e18ae85e7450413e3378ea724` |
+| Earlier HTTP contract | `b60d3b041dac917bc58ce891c4489d9be5f706457870271f0dba651df598d81a` |
+| Exact HTTP contract | `6c746bf70904af099f0672caeed504a2b8ee348c8878b276c4421551aa63f023` |
+| Earlier compiled browser trials | `3b06bba97d2357bce81a34f0456a07d23567cb0beb30a2c9003b7d5dea40b64c` |
+| Exact compiled browser trials | `115d81b4c27cf8917af62a64596c83a0171b5c2aca17367623913a3c25638e57` |
+| Earlier queued recovery | `2cd61150b1e6582273a1e20e7380505dae7ce380dc5d75016f1e5472f743d34a` |
+| Explicit queued recovery | `873fe29412b07c1e4b61d3996e39a3bcf9877c684fa9a136df1c3446a269eeac` |
+| JavaScript suite | `1cc1cf4f4a21f2fc02e0f3c189633ab32689dfd6ed6f4f6b4c5489a074815321` |
+| CRLF checks | `f8cb06427644e915d5977a600fcca9a0b8fe5f76014fe1934dad07b631de2870` |
+| Native prepared checks | `af13838431465c5f9f40ff9a2c31836415d7cab131d05b865751b5cd769a2060` |
+| Native fictional browser checks | `f0b5387473db4437b94ffdadc1263fd1c38048bb37ba782782352a7fa75c9e2f` |
+| Linux workspace suite | `6ccbe98f50dd6b0174dc05b4cd47fede500e0f1a8ef3a06816e714d22df03a80` |
+| Compiled layout and zoom | `81c1f7a5d6a8bd7eba2ecb452cc40d2fd787d8dd0e59109212486dfae86b7084` |
+| Google request identification source | `7b6d4eea7bade8e6d6a2f38ae42c80e74d216b8b93e763a457486fb62689b0a6` |
+| Microsoft async operation source | `a83163ebc80b153c60ec7dee709eb5e435bde77fedcfa4290512f7a262d9ffcc` |

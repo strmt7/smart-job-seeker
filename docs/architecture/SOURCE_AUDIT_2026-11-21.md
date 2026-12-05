@@ -189,20 +189,22 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `178925f7` covers 949 first-party files, 299,688
-physical lines and 14,114 function and callback ranges. The parser
+The structural map at `41a5038a` covers 950 first-party files, 300,248
+physical lines and 14,182 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 263 explicit calls. Two radio starts now use the existing visual review
-collector. The contextual review resolved 46 indirect requests, classified
-one literal and checked three fixed snapshot POST variants. Together the
-traced requests reach 41 distinct route and method pairs.
+collector. The contextual review resolved 42 indirect requests, classified
+two non-request literals and checked three fixed snapshot POST variants.
+The listing queue no longer dispatches application checks through its
+dynamic endpoint; each uses the explicit shared collector. Together the
+traced requests reach 37 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `15976c6bf9c02323e0e8a28124dc5a0b58b80b4f69a7282ae094c6fa35612fe4` |
-| HTTP method ledger | `a833c1afe45a4b90180627355eb959b85af4d8491c2e323617da6656584499d8` |
-| Contextual request trace | `3149473efc6951d67bab2a210be7acc6b8efe9b08943e079dfd61ec16d362a32` |
+| Structural map | `7c04e947b776ecf8fb89ba2d9c1199ef81ad058c2671d8983a716a5b07c34445` |
+| HTTP method ledger | `b5fecd42334fcfd920d3cd37e8e9d07bd006597b6398c2a56259ebd50528d1bb` |
+| Contextual request trace | `4dfe38ae4e9cd9b8ce37d7a5504cc9cff6ca5f93a0614e61ac801bba15ad9d32` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -332,6 +334,14 @@ candidate sampling, then verifies the original input digest before
 publication. The web collector shares that scope across status,
 cancellation and cursor progress, preserving incomplete pages.
 [Duplicate search qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-duplicate-search-to-the-original-page)
+
+Application checks share one active and retained state owner and an
+exact original job and route scope. The standalone and selected-listings
+queue use one admission/status collector with separate saved receipts.
+An earlier unclaimed queued result requires explicit recovery. The
+saved-listing revision check remains the authority for current contact
+and application-route evidence.
+[Application check qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-application-checks-to-their-original-route-and-queue)
 
 ### Native form geometry, readback and frame contracts
 
