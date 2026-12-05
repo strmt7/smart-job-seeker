@@ -193,7 +193,7 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `8f62c620` covers 971 first-party files, 308,624
+The structural map at `a7084a32` covers 971 first-party files, 308,921
 physical lines and 15,088 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `e9a930b967fcba21b254e5e87ff9474f6d3e3598ebc27211e479dd6d0ca72cab` |
-| HTTP method ledger | `a9487694599b1e3bfca04c9e907aaab02d3a29a56c8810c2b62c915c07fe8bcc` |
-| Contextual request trace | `4b71cac62fd42edcda5ac23790fbce4d6ac79236f04b3ce0df88da3065af3d27` |
+| Structural map | `5f1fd31211fd9325e20e8d431c561cff970aeaaa9e67944d3f29382ba1a4f717` |
+| HTTP method ledger | `b29daf95bb082b4631b9fe14093ffa0857b262afe4bfdd21cf1d57181f27deab` |
+| Contextual request trace | `d508f4385e864f679a91510b470651ef83ce4db49f408e91db4248905425c271` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -3746,3 +3746,11 @@ ancestors of the pushed main branch and the referenced lines exist at
 those revisions. The private source/link inventory SHA-256 is
 `43c5e15308cec56ad69247163d7f2e73f5599ea74f345067c41d5668a7eaef4f`. Current file-path links remain
 unchanged. This is a source-reference check, not additional runtime coverage.
+
+### Workspace and store contract progress
+
+At `a7084a32`, 69 previously undocumented visible functions gained reviewed
+contracts and eight existing contracts were strengthened. The current
+structural inventory counts 943 of 1,913 visible items documented, up
+from 874; 970 remain. All four changed source files preserve exact
+non-documentation lines. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#workspace-and-store-function-contracts)

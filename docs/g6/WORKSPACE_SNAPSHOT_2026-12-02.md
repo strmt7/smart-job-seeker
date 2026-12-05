@@ -8539,8 +8539,55 @@ no long-running worker or browser operation is added to that transaction.
 | Compiled browser after | `1e926caed6f573006be4e576de5081a0b09a66c7a45375a7ff5b87b38bc7680b` |
 
 The preceding packet and Settings checkpoint `a84bbffa` passed hosted
-Windows coverage (1,754 tests, 468 ignored) and four completed CI jobs,
-including zero-warning Clippy in the remaining build job. The final
-build/layout job was still running at recording.
+Windows coverage (1,754 tests, 468 ignored) and all five CI jobs,
+including the final build/layout job and zero-warning Clippy.
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47546549288) ·
 [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47546549287).
+
+## Workspace and store function contracts
+
+5 December 2026 · R06, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/a7084a322a2ae7bc94db2f2166567ee145ae1bd5)
+
+The facts/packet owner, workspace root projection APIs and store work/model
+settings owners have 77 reviewed function-contract edits: 69 formerly
+undocumented visible functions and eight strengthened descriptions. The
+contracts name exact IDs, revisions, byte/time units, ordering, empty and
+missing cases, read/write ownership, transaction effects and failure
+conditions. None of the non-documentation lines in the four files changed.
+The legacy library approval path is explicitly distinguished from the
+supported web draft workflow; no execution or submit route was added.
+
+The structural inventory at the preceding history owner counted 1,913
+visible functions, 874 documented. It now counts the same 1,913,
+with 943 documented and 970 without attached documentation. All visible
+functions in the two work owners and the store model-settings owner have
+comments. The Result-type structural metric increased from
+672 to 737 documented items, and from
+232 to 305 with an Errors section. This is not a claim that
+all remaining source or documentation is semantically reviewed.
+
+The [Rust API Guidelines documentation section](https://rust-lang.github.io/api-guidelines/documentation.html#function-docs-include-error-panic-and-safety-considerations-c-failure)
+(read 5 December 2026) distinguishes error, panic and safety conditions;
+these comments describe the actual contract rather than mechanically
+adding headings. All 1,629 Linux workspace tests (332 ignored) passed,
+including the normal doc-test phase. Rustdoc generated the workspace and
+store references with broken intra-doc links denied. Linux Clippy retained
+existing platform-specific warnings. The source and method inventory
+has the same 245 server addresses and dispatcher shape. No fresh model,
+external provider or release artifact was run or created in this documentation-only slice.
+
+The separate historical-link repair pinned 60 source line references across
+eight dated documents to their checked commits. The referenced lines exist
+and all target commits are ancestors of pushed main. Current path links
+remain available for current ownership.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Non-documentation source equivalence | `04b9fe0a9d9772679805b4388bfb910ed124fbd03f30a758fb6fadfbfc2d12e9` |
+| Linux workspace suite | `6a8eca09a1529321bafdf1e367ee96a24ef8127c116ac615d9b9a2af40ac77d7` |
+| Linux Clippy analysis | `69a7022f46bd34103bde8719a7ae28bab2940ef13de2289c4b987e09926507dd` |
+| Rustdoc, broken intra-doc links denied | `95b1b42d72cc9255bbfb258a6cae3c52e40d6702f94d2717e4dba9f1438e69ab` |
+| Rust API Guidelines documentation reference | `e252f90b3e48a0fc001c71ca9fb080b1a7df3c4813c3724234d17c71a7d4d322` |
+| Historical source/link verification | `43c5e15308cec56ad69247163d7f2e73f5599ea74f345067c41d5668a7eaef4f` |
+| Earlier structural documentation inventory | `ad68962eeb49768a6134985f10aff98582b39dee81c027da9205d61c30ecec00` |
+| Updated structural documentation inventory | `9ab38ceba583617508db8df297cea0a3cc1fa5fb37708e1e647942271c129425` |
