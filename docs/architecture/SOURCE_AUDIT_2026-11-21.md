@@ -193,8 +193,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `5f5ba134` covers 971 first-party files, 308,982
-physical lines and 15,091 function and callback ranges. The parser
+The structural map at `562e137d` covers 972 first-party files, 309,134
+physical lines and 15,095 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `a092a1676244fb01a90599fd5459595ff7a6f688fc14c801d3ea9603fd05b5b0` |
-| HTTP method ledger | `1ddfb87bc2caf40a33fff530eae158d73ba8881cdcb9bba3a0261ca01ec4045f` |
-| Contextual request trace | `ad5c8a137dfdc3cb588ce97e2706050c4830035240b467ea919eb54ef93f2862` |
+| Structural map | `33f40958ccfe4da568766a05c261fd4f0ad33ac115dd38aa411f9ee052c26e6b` |
+| HTTP method ledger | `03704746e9cbe2ccc5f5304f5d17f6d4bf3493f252da27b3c91e3e7c621a3561` |
+| Contextual request trace | `07d0321126f68ee7e52cdcbf80972b335f2e20eab8987f8e5010aee72ceee6e9` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -480,6 +480,11 @@ creating the semantic spans; both preparation and readback share one
 evidence projector. An unreadable legacy claim identity returns an error
 before a write, and the original valid body/hash is retained.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-evidence-projector-for-packet-preparation-and-readback)
+
+Live form answer scope, current input and exact provenance use one
+owner shared with fill and navigation. The five moved helper bodies
+matched exactly; scope refusal and stale terminal replay were verified.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-live-form-answers-and-exact-provenance)
 
 ### Native form geometry, readback and frame contracts
 

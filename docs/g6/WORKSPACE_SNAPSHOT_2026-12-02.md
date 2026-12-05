@@ -8641,8 +8641,59 @@ addresses are unchanged.
 | Compiled browser after | `c5bad15dca93aeb98228a26d10823a2b30e802a87fb3f745f492844fb50c8eb2` |
 
 The preceding reviewed-history checkpoint `19ac4691` passed hosted
-Windows coverage (1,754 tests, 468 ignored) and four completed CI jobs,
-including zero-warning Clippy in the remaining build job. The final
-build/layout job was still running at recording.
+Windows coverage (1,754 tests, 468 ignored) and all five CI jobs,
+including the final build/layout job and zero-warning Clippy.
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47548358281) ·
 [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47548358223).
+
+## One owner for live form answers and exact provenance
+
+5 December 2026 · R06, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/562e137d93cf1ac9baaed10fa069c8f9328f3d8d)
+
+The two live form answer routes now share an owner with the field
+eligibility, bounded evidence input, exact answer/history/letter provenance
+and live page checks they use. All five moved helper bodies match the
+previous source byte-for-byte. The form-fill and navigation callers use
+that owner rather than an HTTP-dispatcher helper. Task scope, current
+page/evidence revalidation, checkbox/text distinction and the 20 retained
+text-draft cap are unchanged. All 245 server addresses remain, with the
+dispatcher reduced from 1,850 to 1,756 lines and 252 to
+242 branches.
+
+Eighteen paired actual loopback HTTP method/scope/refusal cases matched.
+The new native prepared-task route test verifies that a different field
+cannot collect or consume the result, then a closed fictional review
+returns a stale terminal failure and replays exactly on the original
+scope. No model is invoked. The actual local wizard test also passed
+before and after, including the exact current answer input and a changed
+evidence digest after correcting a fact.
+
+Fourteen controlled compiled browser trials per executable covered empty,
+lost, mismatched and reloaded start replies, plus text, checkbox and
+restored-receipt status replies at 1,280 and 412 pixels. All retained the
+original receipt; no mismatched answer was offered and no field was
+written automatically. The admission fixture also checked five overlapping
+actual HTTP refusal cases. Browser replies are fictional, not native model
+quality evidence. No external site was accessed.
+
+All 1,632 Linux workspace tests (332 ignored), 427 JavaScript tests and
+358 compiled layout/zoom checks passed. Linux Clippy retained existing
+platform-specific warnings.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `2b0575c07f9edf4c21c2ca0ac3ca9079d58214cd631daa6943e53378065e1a32` |
+| Previous optimized candidate | `d8046c8d9f224521b5315a150ae720265beaee147a793923b18bfd5e37192581` |
+| JavaScript suite | `0ee8dc8feec379b9b8760d2b475b88300b7385510b73955f2907215026bc50b6` |
+| Linux workspace suite | `be6508a8e769e22a5b855e564b1fca9e5d84afaa6158fcc95970fd5a7ed4080c` |
+| Linux Clippy analysis | `0e28c2edf4e04b9114349036e7a796be5a13d3ddbc057fddd80badf6e57d7792` |
+| Compiled layout and zoom | `0dfb2de4336c2fc087a5efd9aeef4915b816392ec3e9864d125a46d65858f70e` |
+| Native fictional wizard and input context before | `dd5233494fc9f28c3819e3ab0ad5944c015ff5db05202580f2a4a42adddc4caf` |
+| Native fictional wizard and input context after | `8098e8490d70dd65b043c596df703a6ccaf2aeed353f5d76b5ad3a401f50cb2b` |
+| Five exact helper-body matches | `a3f3ac74c79d8c263a70ebdbe1f48119522cd39ca849a77fb014cc32537ab499` |
+| Compiled form-answer-owner before | `f91ec5ab4d3de45844cfc9aa505fd7e9735e42c2b2ec88554562bf2b86849e5e` |
+| Compiled form-answer-owner after | `5a833fc1baaf20931ffbf4fd47af1bcb9903c35d860c5a8936cf05f151d50cde` |
+| Compiled form-answer-owner-admission before | `cb21282901881b3902a71284b6841101c303c8c61bd0e6b087b6ee7ffe627a07` |
+| Compiled form-answer-owner-admission after | `479dc8c57c707f2cee0d4b722cfa5c78cb17c3e2465569bb3e20e0bd02db6a8d` |
+| Compiled form-answer-owner-cross-status before | `58fe8374d2873e09f50a8f902d7e94859168fd8aead84d5b842932cc5d64d8b0` |
+| Compiled form-answer-owner-cross-status after | `50a184e77788787d8e43ffb629e93a625b97a9b13dbc6b279f2bee53e301b9b8` |
