@@ -27,6 +27,7 @@ mod form_field_context;
 mod form_label_context;
 mod form_section_context;
 mod form_tree_scan;
+mod form_validation_context;
 mod recorded_combobox;
 mod rendered_form_inventory;
 use document_field::{project_form_field, ChoiceSource, FieldIdentity};
@@ -4382,8 +4383,10 @@ impl CdpDriver {
             names: referenced,
             error_nodes,
         } = read_document_references(root, &wanted, Some(&wanted_errors));
-        let mut checked_errors: HashMap<u64, Option<String>> = HashMap::new();
-        let error_check_started = Instant::now();
+        let mut validation_context = form_validation_context::FieldValidationContext::new(
+            &error_nodes,
+            &radio_group_required,
+        );
         let page_text_joined = text
             .split_whitespace()
             .collect::<Vec<_>>()
@@ -4413,8 +4416,7 @@ impl CdpDriver {
         };
         let mut unannotated_choice_checks = 0usize;
         let mut unassociated_question_count = 0usize;
-        let mut required_marker_checks = 0usize;
-        let marker_started = Instant::now();
+        validation_context.start_marker_budget();
         let radio_group = |control: &Control, name: &str| {
             let scope = radio_scopes.get(&control.node_id).copied();
             RadioGroup {
@@ -4507,81 +4509,22 @@ impl CdpDriver {
                 walls.push("login required (page asks for a password)".into());
             }
 
-            if control.attrs.get("aria-invalid").is_some_and(|value| {
-                let value = value.trim();
-                !value.is_empty() && !value.eq_ignore_ascii_case("false")
-            }) {
-                let short_label: String = label.chars().take(160).collect();
-                let details = control.attrs.get("aria-errormessage").map(|ids| {
-                    let references: Vec<_> = ids.split_whitespace().collect();
-                    if ids.len() > 512 || references.is_empty() || references.len() > 4 {
-                        return None;
-                    }
-                    references
-                        .into_iter()
-                        .map(|id| {
-                            let node = error_nodes.get(id).copied().flatten()?;
-                            if let Some(text) = checked_errors.get(&node) {
-                                return text.clone();
-                            }
-                            if error_check_started.elapsed() > Duration::from_secs(2) {
-                                return None;
-                            }
-                            let text = self
-                                .with_review_timeout(|driver| driver.rendered_section_heading(node))
-                                .ok()
-                                .flatten();
-                            checked_errors.insert(node, text.clone());
-                            text
-                        })
-                        .collect::<Option<Vec<_>>>()
-                        .map(|parts| parts.join("; "))
-                });
-                let suffix = match details {
-                    Some(Some(text)) => format!(" — {text}"),
-                    Some(None) => " — site error detail unavailable".into(),
-                    None => String::new(),
-                };
-                walls.push(format!(
-                    "{INVALID_FIELD_REVIEW_PREFIX}{short_label}{suffix}"
-                ));
-            }
-
-            let mut required = control.attrs.contains_key("required")
-                || control
-                    .attrs
-                    .get("aria-required")
-                    .is_some_and(|v| v.eq_ignore_ascii_case("true"))
-                || radio_group_required
-                    .get(&control.node_id)
-                    .copied()
-                    .unwrap_or(false);
-            if !required && !label_unverified && visible_label_required_marker {
-                required = true;
-                walls.push("a custom control needs manual review: A visible required marker was inferred from the label; verify the field requirement".into());
-            }
-            if !required
-                && !label_unverified
-                && !has_label_candidate
-                && !control.attrs.contains_key("aria-labelledby")
-                && !control.attrs.contains_key("aria-label")
-                && has_placeholder
-            {
-                if required_marker_checks < 24 && marker_started.elapsed() < Duration::from_secs(4)
-                {
-                    required_marker_checks += 1;
-                    match self.with_review_timeout(|driver| driver.nearby_required_marker(control.node_id)) {
-                        Ok(Some(true)) => {
-                            required = true;
-                            walls.push("a custom control needs manual review: A nearby visible required marker was inferred; verify the field requirement".into());
-                        }
-                        Ok(Some(false)) => {},
-                        _ => walls.push("a custom control needs manual review: A nearby required marker could not be checked".into()),
-                    }
-                } else {
-                    walls.push("a custom control needs manual review: Required marker checks reached their limit".into());
-                }
-            }
+            validation_context.review_invalid(&control, &label, &mut walls, |node| {
+                self.with_review_timeout(|driver| driver.rendered_section_heading(node))
+                    .ok()
+                    .flatten()
+            });
+            let required = validation_context.required(
+                &control,
+                form_validation_context::RequiredMarkerEvidence {
+                    label_unverified,
+                    visible_label_required_marker,
+                    has_label_candidate,
+                    has_placeholder,
+                },
+                &mut walls,
+                |node| self.with_review_timeout(|driver| driver.nearby_required_marker(node)),
+            );
             if control.attrs.contains_key("disabled")
                 || control.attrs.contains_key("readonly")
                 || control
