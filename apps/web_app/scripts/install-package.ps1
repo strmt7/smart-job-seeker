@@ -93,6 +93,14 @@ public static class WaypointInstallerPathV2 {
 "@
 }
 function Resolve-ProspectiveDirectory([string]$Path) {
+    <#
+    .SYNOPSIS
+    Resolve an existing installation ancestor and the proposed remaining directory components.
+    .PARAMETER Path
+    Proposed installation directory path.
+    .OUTPUTS
+    Absolute resolved prospective directory; throws if an ancestor cannot be verified.
+    #>
     $current = $Path
     $missing = @()
     while (-not (Test-Path -LiteralPath $current -PathType Container)) {
@@ -126,6 +134,14 @@ $source = $resolvedSource
 $sourcePrefix = $resolvedPrefix
 $manifestPath = Join-Path $source 'package-manifest.json'
 function Read-InstallerManifest([string]$Path) {
+    <#
+    .SYNOPSIS
+    Read and validate the saved installer package identity manifest.
+    .PARAMETER Path
+    Manifest file path.
+    .OUTPUTS
+    Validated package metadata; throws on invalid identity.
+    #>
     try { $metadata = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8) | ConvertFrom-Json } catch {
         throw 'Package manifest is missing or invalid. Extract the complete package and try again.'
     }
@@ -137,6 +153,16 @@ function Read-InstallerManifest([string]$Path) {
     return $metadata
 }
 function Assert-InstallerApplication([string]$Directory, $Manifest) {
+    <#
+    .SYNOPSIS
+    Verify the required program and bundled dependency files against the selected package manifest.
+    .PARAMETER Directory
+    Existing package or installed program directory.
+    .PARAMETER Manifest
+    Parsed expected package metadata.
+    .OUTPUTS
+    None. Throws when required files or their identities differ.
+    #>
     foreach ($entry in @(
         @{ Name = 'SmartJobseeker.exe'; Hash = $Manifest.executable_sha256 },
         @{ Name = $Manifest.openssl_dll; Hash = $Manifest.openssl_sha256 }
@@ -266,6 +292,14 @@ if ($chromiumFiles.Count -gt 0) {
     if ($expectedChromium.Count -ne 0) { throw 'The bundled Chromium inventory was not fully verified.' }
 }
 function Assert-InstallerDirectory([string]$Directory) {
+    <#
+    .SYNOPSIS
+    Require an existing ordinary program directory under the installer path policy.
+    .PARAMETER Directory
+    Directory to verify.
+    .OUTPUTS
+    None. Throws if the directory cannot be admitted.
+    #>
     $item = Get-Item -LiteralPath $Directory -Force -ErrorAction Stop
     if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
         -not [WaypointInstallerPathV2]::ResolveDirectory($Directory).Equals($Directory, [StringComparison]::OrdinalIgnoreCase)) {
@@ -274,6 +308,18 @@ function Assert-InstallerDirectory([string]$Directory) {
 }
 
 function Test-InstallerPythonCache([string]$Path, [string]$Relative, $Expected) {
+    <#
+    .SYNOPSIS
+    Check whether a runtime-generated Python cache belongs to the verified package inventory.
+    .PARAMETER Path
+    Observed cache directory.
+    .PARAMETER Relative
+    Package-relative cache path.
+    .PARAMETER Expected
+    Expected package tree mapping.
+    .OUTPUTS
+    Boolean indicating whether the observed cache is eligible for retention.
+    #>
     $parent = [IO.Path]::GetDirectoryName($Relative)
     if ([string]::IsNullOrEmpty($parent) -or [IO.Path]::GetFileName($Relative) -ne '__pycache__' -or
         -not $Expected.ContainsKey($parent) -or -not $Expected[$parent]) {
@@ -311,6 +357,16 @@ function Test-InstallerPythonCache([string]$Path, [string]$Relative, $Expected) 
 }
 
 function Get-InstallerDirectoryPrefix([string]$Directory, [int]$Limit) {
+    <#
+    .SYNOPSIS
+    Read at most the requested number of immediate directory entries and dispose the enumerator.
+    .PARAMETER Directory
+    Existing directory.
+    .PARAMETER Limit
+    Maximum entries to return.
+    .OUTPUTS
+    The bounded sequence of immediate entry paths.
+    #>
     $entries = [IO.Directory]::EnumerateFileSystemEntries($Directory).GetEnumerator()
     try {
         for ($index = 0; $index -lt $Limit -and $entries.MoveNext(); $index++) {
@@ -322,6 +378,18 @@ function Get-InstallerDirectoryPrefix([string]$Directory, [int]$Limit) {
 }
 
 function Test-InstallerRuntimeCache([string]$Path, [string]$Relative, $Expected) {
+    <#
+    .SYNOPSIS
+    Check an observed generated runtime cache against the matching package policy.
+    .PARAMETER Path
+    Observed cache directory.
+    .PARAMETER Relative
+    Package-relative path.
+    .PARAMETER Expected
+    Expected package tree mapping.
+    .OUTPUTS
+    Boolean indicating whether the runtime cache can be treated separately from program files.
+    #>
     $office = [IO.Path]::Combine('dependencies', 'libreoffice')
     if ($Relative -ne [IO.Path]::Combine($office, 'share', 'uno_packages')) {
         return (Test-InstallerPythonCache $Path $Relative $Expected)
@@ -343,6 +411,18 @@ function Test-InstallerRuntimeCache([string]$Path, [string]$Relative, $Expected)
 }
 
 function Get-InstallerTree([string]$Directory, $Expected, [Collections.Generic.List[string]]$RuntimeCaches) {
+    <#
+    .SYNOPSIS
+    Inventory the ordinary installed program files and directories, retaining eligible generated cache references separately.
+    .PARAMETER Directory
+    Program directory to inspect.
+    .PARAMETER Expected
+    Optional expected package tree.
+    .PARAMETER RuntimeCaches
+    Optional collection receiving recognized runtime cache paths.
+    .OUTPUTS
+    Case-insensitive mapping of relative paths to directory flags; throws on unverified entries.
+    #>
     Assert-InstallerDirectory $Directory
     $prefix = $Directory.TrimEnd([char[]]'\/') + [IO.Path]::DirectorySeparatorChar
     $paths = [Collections.Generic.Dictionary[string,bool]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -378,6 +458,16 @@ function Get-InstallerTree([string]$Directory, $Expected, [Collections.Generic.L
 }
 
 function Assert-OriginalPackageManifest([string]$Directory, [string]$PackageHash) {
+    <#
+    .SYNOPSIS
+    Verify the retained original installer manifest against its exact package fingerprint.
+    .PARAMETER Directory
+    Existing original or retained program directory.
+    .PARAMETER PackageHash
+    Expected manifest SHA-256.
+    .OUTPUTS
+    None. Throws if the original manifest is missing or changed.
+    #>
     Assert-InstallerDirectory $Directory
     $path = Join-Path $Directory 'package-manifest.json'
     $identityFile = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
@@ -388,6 +478,18 @@ function Assert-OriginalPackageManifest([string]$Directory, [string]$PackageHash
 }
 
 function Assert-OriginalFiles([string]$Directory, [string]$OriginalDirectory, $Actual) {
+    <#
+    .SYNOPSIS
+    Verify observed program members against their retained original files.
+    .PARAMETER Directory
+    Current program or removal directory.
+    .PARAMETER OriginalDirectory
+    Retained verified original program directory.
+    .PARAMETER Actual
+    Observed program tree inventory.
+    .OUTPUTS
+    None. Throws if any observed original file differs.
+    #>
     foreach ($entry in $Actual.GetEnumerator()) {
         if ($entry.Value) { continue }
         $installed = Join-Path $Directory $entry.Key
@@ -399,6 +501,22 @@ function Assert-OriginalFiles([string]$Directory, [string]$OriginalDirectory, $A
 }
 
 function Assert-OriginalPackage([string]$Directory, $PackageTree, [string]$PackageHash, [string]$OriginalDirectory, [Collections.Generic.List[string]]$RuntimeCaches) {
+    <#
+    .SYNOPSIS
+    Verify the installed original package and capture its eligible generated runtime cache references.
+    .PARAMETER Directory
+    Existing installed program directory.
+    .PARAMETER PackageTree
+    Expected package tree.
+    .PARAMETER PackageHash
+    Expected manifest SHA-256.
+    .PARAMETER OriginalDirectory
+    Optional retained original program directory.
+    .PARAMETER RuntimeCaches
+    Collection receiving eligible generated cache paths.
+    .OUTPUTS
+    None. Throws when the original package cannot be verified.
+    #>
     Assert-OriginalPackageManifest $Directory $PackageHash
     $actual = Get-InstallerTree $Directory $PackageTree $RuntimeCaches
     if ($OriginalDirectory) {
@@ -410,6 +528,14 @@ function Assert-OriginalPackage([string]$Directory, $PackageTree, [string]$Packa
 }
 
 function Get-InstallerKey([string]$Directory) {
+    <#
+    .SYNOPSIS
+    Derive the stable installer ownership key from the resolved directory identity.
+    .PARAMETER Directory
+    Resolved installation directory.
+    .OUTPUTS
+    SHA-256 hex key.
+    #>
     $hasher = [Security.Cryptography.SHA256]::Create()
     try {
         $bytes = [Text.Encoding]::UTF8.GetBytes($Directory.ToUpperInvariant())
@@ -418,6 +544,14 @@ function Get-InstallerKey([string]$Directory) {
 }
 
 function Enter-InstallerLock([string]$Directory) {
+    <#
+    .SYNOPSIS
+    Acquire the exclusive installer lease for the resolved program directory.
+    .PARAMETER Directory
+    Resolved installation directory.
+    .OUTPUTS
+    Owned mutex lease; caller releases and disposes it.
+    #>
     $key = Get-InstallerKey $Directory
     $lease = [Threading.Mutex]::new($false, ('Global\SmartJobseeker-Install-' + $key))
     try {
@@ -432,6 +566,16 @@ function Enter-InstallerLock([string]$Directory) {
 }
 
 function Move-InstallerDirectory([string]$Directory, [string]$Destination) {
+    <#
+    .SYNOPSIS
+    Move the owned program directory to its admitted destination using bounded retries.
+    .PARAMETER Directory
+    Existing owned program directory.
+    .PARAMETER Destination
+    New admitted destination path.
+    .OUTPUTS
+    None. Throws when the directory move cannot complete.
+    #>
     $parent = [IO.Path]::GetDirectoryName($Destination)
     $delays = @(100, 200, 400, 800)
     # Windows access denied, sharing violation and lock violation HRESULTs.
@@ -453,6 +597,20 @@ function Move-InstallerDirectory([string]$Directory, [string]$Destination) {
 }
 
 function Preserve-InstallerRuntimeCaches([string]$Directory, $PackageTree, [Collections.Generic.List[string]]$Caches, [string]$Destination) {
+    <#
+    .SYNOPSIS
+    Retain only the recognized generated runtime cache directories before moving a verified program.
+    .PARAMETER Directory
+    Existing program directory.
+    .PARAMETER PackageTree
+    Expected package tree mapping.
+    .PARAMETER Caches
+    Recognized generated cache relative paths.
+    .PARAMETER Destination
+    New cache retention directory.
+    .OUTPUTS
+    None. Retains the recognized caches or throws if their identities changed.
+    #>
     if ($Caches.Count -eq 0) { return }
     Assert-InstallerDirectory ([IO.Path]::GetDirectoryName($Destination))
     if (Test-Path -LiteralPath $Destination) { throw "The cache retention path already exists: $Destination" }
@@ -476,6 +634,14 @@ function Preserve-InstallerRuntimeCaches([string]$Directory, $PackageTree, [Coll
 }
 
 function Assert-InstallerIdle([string]$Directory) {
+    <#
+    .SYNOPSIS
+    Require the exact installed application process to be stopped before changing its program files.
+    .PARAMETER Directory
+    Resolved installed program directory.
+    .OUTPUTS
+    None. Throws while the exact installed application is active.
+    #>
     $executable = Join-Path $Directory 'SmartJobseeker.exe'
     if (Get-Process -Name SmartJobseeker -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $executable }) {
         throw 'Exit Smart Jobseeker before changing this installation.'
@@ -483,11 +649,35 @@ function Assert-InstallerIdle([string]$Directory) {
 }
 
 function Get-InstallerRemovalDirectory([string]$Directory) {
+    <#
+    .SYNOPSIS
+    Derive the deterministic owned removal directory for the resolved installation.
+    .PARAMETER Directory
+    Resolved installed program directory.
+    .OUTPUTS
+    Owned sibling removal directory path.
+    #>
     $key = (Get-InstallerKey $Directory).Substring(0, 32)
     return Join-Path ([IO.Path]::GetDirectoryName($Directory)) ('.smart-jobseeker-remove-' + $key)
 }
 
 function Remove-InstalledProgram([string]$Directory, [string]$RemovalDirectory, [string]$OriginalDirectory, $OriginalTree, [string]$OriginalHash) {
+    <#
+    .SYNOPSIS
+    Remove only the verified original installed program or resume its matching interrupted removal.
+    .PARAMETER Directory
+    Resolved installed program directory.
+    .PARAMETER RemovalDirectory
+    Matching owned removal directory.
+    .PARAMETER OriginalDirectory
+    Retained original program reference.
+    .PARAMETER OriginalTree
+    Verified original program tree.
+    .PARAMETER OriginalHash
+    Expected original manifest fingerprint.
+    .OUTPUTS
+    None. Preserves conflicting or unverified content and throws when removal cannot be verified.
+    #>
     $installed = Test-Path -LiteralPath $Directory
     if ($installed -and (Test-Path -LiteralPath $RemovalDirectory)) {
         throw 'An interrupted removal and a current installation both exist. The two program folders were preserved.'
@@ -542,6 +732,14 @@ function Remove-InstalledProgram([string]$Directory, [string]$RemovalDirectory, 
 }
 
 function Get-WaypointShortcutPath([string]$ProgramsDirectory) {
+    <#
+    .SYNOPSIS
+    Resolve the program shortcut path within the selected Programs directory.
+    .PARAMETER ProgramsDirectory
+    Existing selected Programs directory.
+    .OUTPUTS
+    Owned shortcut path; throws if the directory is invalid.
+    #>
     if (-not $ProgramsDirectory -or -not [IO.Path]::IsPathRooted($ProgramsDirectory) -or
         -not (Test-Path -LiteralPath $ProgramsDirectory -PathType Container)) {
         throw 'The current user Start Menu Programs folder is unavailable. Use -NoShortcut to leave shortcuts alone.'
@@ -550,6 +748,16 @@ function Get-WaypointShortcutPath([string]$ProgramsDirectory) {
 }
 
 function Remove-InstallerShortcut([string]$Directory, [string]$ProgramsDirectory) {
+    <#
+    .SYNOPSIS
+    Remove only a shortcut whose target, working directory and ownership description match the installation.
+    .PARAMETER Directory
+    Resolved installed program directory.
+    .PARAMETER ProgramsDirectory
+    Selected Programs directory.
+    .OUTPUTS
+    None. Leaves absent or nonmatching shortcuts untouched.
+    #>
     $shortcut = Get-WaypointShortcutPath $ProgramsDirectory
     if (-not (Test-Path -LiteralPath $shortcut -PathType Leaf)) { return }
     if ((Get-Item -LiteralPath $shortcut -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { return }
@@ -653,6 +861,16 @@ if ($replacing) { Assert-OriginalPackage $InstallDirectory $rollbackTree $rollba
 # Refuse to start a large copy when the destination cannot hold the package
 # plus a small reserve. Free space may still change after this check.
 function Assert-InstallSpace([UInt64]$PackageBytes, [UInt64]$AvailableBytes) {
+    <#
+    .SYNOPSIS
+    Require sufficient available storage for the package and the existing installer reserve.
+    .PARAMETER PackageBytes
+    Total package bytes.
+    .PARAMETER AvailableBytes
+    Observed available destination bytes.
+    .OUTPUTS
+    None. Throws if the destination capacity cannot cover the required bytes.
+    #>
     $reserve = [UInt64](512MB)
     if ($PackageBytes -gt [UInt64]::MaxValue - $reserve -or $AvailableBytes -lt ($PackageBytes + $reserve)) {
         throw "Insufficient destination disk space. The package requires $PackageBytes bytes plus a 512 MiB reserve; $AvailableBytes bytes are available."

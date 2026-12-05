@@ -45,6 +45,16 @@ $env:OPENSSL_DIR = $root
 $env:OPENSSL_INCLUDE_DIR = $include
 $env:OPENSSL_LIB_DIR = $lib
 function Set-PreferredSearchPath([string]$Current, [string]$Preferred) {
+    <#
+    .SYNOPSIS
+    Put the preferred build directory first without retaining its duplicate entries.
+    .PARAMETER Current
+    Existing search path text.
+    .PARAMETER Preferred
+    Reviewed directory to put first.
+    .OUTPUTS
+    Updated search path text.
+    #>
     $separator = [IO.Path]::PathSeparator
     $key = $Preferred.TrimEnd([char[]]'\/')
     $remaining = @($Current -split [regex]::Escape([string]$separator) | Where-Object {
@@ -54,6 +64,16 @@ function Set-PreferredSearchPath([string]$Current, [string]$Preferred) {
     return (@($Preferred) + $remaining) -join $separator
 }
 function Get-StaticCrtFlags([string]$Encoded, [string]$Plain) {
+    <#
+    .SYNOPSIS
+    Append the static CRT compilation option to the active Rust flag representation.
+    .PARAMETER Encoded
+    Existing encoded Cargo flags.
+    .PARAMETER Plain
+    Existing plain Rust flags.
+    .OUTPUTS
+    Mapping of encoded and plain flag values.
+    #>
     if ($Encoded) {
         return @{ Encoded = $Encoded + ([char]0x1f).ToString() + '-Ctarget-feature=+crt-static'; Plain = $Plain }
     }
@@ -61,6 +81,20 @@ function Get-StaticCrtFlags([string]$Encoded, [string]$Plain) {
     return @{ Encoded = $Encoded; Plain = '-C target-feature=+crt-static' }
 }
 function Install-OpenSslRuntime([string]$Source, [string]$Destination, [string]$ReceiptPath, [string]$Profile) {
+    <#
+    .SYNOPSIS
+    Copy or replace only the reviewed OpenSSL build runtime, retaining the prior verified bytes.
+    .PARAMETER Source
+    Verified OpenSSL DLL path.
+    .PARAMETER Destination
+    Build output DLL path.
+    .PARAMETER ReceiptPath
+    Previous exact build receipt.
+    .PARAMETER Profile
+    Current recorded build profile.
+    .OUTPUTS
+    None. Copies the runtime or preserves and reports a conflicting destination.
+    #>
     $newHash = (Get-FileHash -LiteralPath $Source -Algorithm SHA256).Hash.ToLowerInvariant()
     if (-not (Test-Path -LiteralPath $Destination)) {
         Copy-Item -LiteralPath $Source -Destination $Destination -ErrorAction Stop

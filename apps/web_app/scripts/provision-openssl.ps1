@@ -14,6 +14,14 @@ $expectedSize = 60386816
 $url = 'https://github.com/openssl/installer/releases/download/publish/4.1.0-2/OpenSSL-x64-hybridCRT-4.1.0.msi'
 $expectedTree = '16edd3ef3e7175e0e9c6a0c859df4d0eb4d9a406fa1aa40f166be061646ead16'
 function Check-Cache([string]$Directory) {
+    <#
+    .SYNOPSIS
+    Verify the complete pinned OpenSSL development cache inventory and tree fingerprint.
+    .PARAMETER Directory
+    Existing private OpenSSL cache directory.
+    .OUTPUTS
+    None. Throws when the inventory or pinned contents differ.
+    #>
     $include = Join-Path $Directory 'include'
     if (-not (Test-Path -LiteralPath $include -PathType Container)) { throw "OpenSSL cache is incomplete: $Directory" }
     $names = @(Get-ChildItem -LiteralPath $include -Recurse -File | ForEach-Object { $_.FullName.Substring($Directory.Length + 1).Replace('\', '/') })

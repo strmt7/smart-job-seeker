@@ -22,6 +22,16 @@ $root = (Resolve-Path -LiteralPath $TargetRoot).Path
 $stage = Join-Path $root ('vcrt-stage-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $stage | Out-Null
 function Expand-PrivateCab([string]$Cab, [string]$Output) {
+    <#
+    .SYNOPSIS
+    Expand the supplied already-verified cabinet into a new private directory with bounded process ownership.
+    .PARAMETER Cab
+    Previously verified cabinet file path.
+    .PARAMETER Output
+    New owned extraction directory.
+    .OUTPUTS
+    None. Retains the extraction diagnostic and throws on failure or timeout.
+    #>
     New-Item -ItemType Directory -Path $Output | Out-Null
     $log = $Output + '.log'
     $info = [Diagnostics.ProcessStartInfo]::new()
