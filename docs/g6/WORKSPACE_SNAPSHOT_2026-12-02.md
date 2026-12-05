@@ -8805,3 +8805,56 @@ Windows coverage (1,757 tests, 468 ignored) and all five CI jobs,
 including zero-warning Clippy and the build/layout job.
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47552134536) ·
 [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47552134517).
+
+## One owner for the reviewed attachment request
+
+5 December 2026 · R06, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/e0a54128bd532b317af5749888ec2dd9e67d4337)
+
+The existing reviewed attachment request now has its own HTTP owner. The
+same named saved document, current review, destination, selected attachment
+identity, attempt record, network observation and file readback checks are
+retained in their original order. A token-level source comparison found
+only the explicit final success return and formatting-only punctuation or
+block changes. The first compilation found a missing trait import for the
+original native inspect call; restoring that import fixed compilation.
+No action policy or route was added. The dispatcher fell from 1,135 to
+732 lines and from 164 to 113 branches.
+All 245 addresses remain registered.
+
+Twelve paired actual HTTP method and refusal cases matched exactly. Four
+controlled compiled browser cases per executable at 1,280 and 412 pixels
+also matched: attachment filename, distinct review identity and explicit
+acknowledgement stayed bound to the selected document, a failed request
+required a fresh explicit selection/acknowledgement, and historical or
+incomplete evidence remained visible. The controlled replies performed no
+file attachment, external interaction or native model work.
+
+Two existing actual fictional loopback attachment route fixtures passed
+before and after. One confirmed the selected-file readback and observed
+local non-read request; the other confirmed that an attachment failure
+retained the observed local request and manual-review outcome. Both use
+only fictional local inputs and no application submission. They do not
+qualify the separate sealed-document/installed Windows journey.
+
+All 1,633 Linux workspace tests (333 ignored), 427 JavaScript tests and
+358 compiled layout/zoom checks passed. Linux Clippy retained existing
+platform warnings without new lint findings.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `23564243b5ab79d0603259a21e4b8b6b731f21ac8f60ef70f2ed86ca97b3c883` |
+| Previous optimized candidate | `00f59dbf128be4e8f00beed190fa1a9cb58e9f2196b262a3d5740291d2422be8` |
+| JavaScript suite | `21e35f18263d834fafedac6968c06f74c1d2bda4d1293517e097b86cf3be1c9f` |
+| Linux workspace suite | `39772d9f3702ea8c58ce3f9b9a2a9877216df9c8881bc6b23de8e0af29e804f1` |
+| Linux Clippy analysis | `a159f798894f64855a7f804d558210f1f958cbee0d418c92d86bc7465f21e78c` |
+| Compiled layout and zoom | `5214fa738ebbda4d6c6edb5e50e27e01d9703dc08d06bf6390682f8756f8ad3c` |
+| Token-level moved body review | `91b3e2767ff5beaadd959f758c7ce8fa2db0555a264c6746ead3df8803058186` |
+| Initial missing native driver trait import | `09f250910be63fcfe8a719bced01b5043f3326a531f5335f4d5adce5d0194586` |
+| Compiled http before | `4a06604b61f439f91346a83e5f9686e83e1515e8c081d404a2461929325c4fb5` |
+| Compiled http after | `1bdb9f60e0901aa296142d39580c3d6a77ccc1eaeaab42a83afdb4aa7ced4eed` |
+| Compiled browser before | `419ccbc755dd9463aa1d1892f184dcc099348c1f0f443ec00d50825816ad804f` |
+| Compiled browser after | `f0dba6457da3e9edcc5946ef2750f20b441c59a0731d8108314c2b53f4f6b435` |
+| Actual fictional observed before | `9249b6a9b17b2437083edcf208a46c36b2a22c47297531c2787ae4d8b579398a` |
+| Actual fictional observed after | `11ce32f1583628db5b4ce928c489b72907c9f842d444a383f65067f1db8d84a2` |
+| Actual fictional failed before | `6e288e4b612293c6aedd43d689b83d20f61e3d13663174c745bcb24aef0740c0` |
+| Actual fictional failed after | `858da2cf1c3b80efa89e2680fdb8a81bd5b65ff87ed1d8642aed215105b67c66` |

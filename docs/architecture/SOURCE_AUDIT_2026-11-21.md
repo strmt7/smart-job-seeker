@@ -193,8 +193,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `e1728739` covers 975 first-party files, 309,445
-physical lines and 15,102 function and callback ranges. The parser
+The structural map at `e0a54128` covers 976 first-party files, 309,480
+physical lines and 15,104 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `60cd7aca9caadb7925f4d117507f6098afea0d49f3e8f3fbd3a3186bc26fa90a` |
-| HTTP method ledger | `2a5df85b701cead37f99511d62da0c9a848d99d2e35b33ccb6bda4b42a6d3f16` |
-| Contextual request trace | `d9b17189499e867cd27f0d717c19fb9b82027ff84371e826d6839682ae08f499` |
+| Structural map | `4e0480c899b5ea96a12f05cf1a8490d6fef843141baea38c80d9e45730cd1414` |
+| HTTP method ledger | `ff7558fdc4fbb53ffd637b09ab3fd45e47508c7d9d3eb38e190cbb4be84e2da6` |
+| Contextual request trace | `aa26532f48b08e249add41645575e6001a92894e59f3414ed4fdacf98b669bc3` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -495,6 +495,10 @@ Reviewed fill has a dedicated request owner without a new admission or
 execution path. Two real local fictional fixture checks passed per build,
 including archive provenance and the phone-country hold.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-the-reviewed-fill-request)
+
+Reviewed attachment has a dedicated request owner without a new action
+path. Paired actual local fictional route tests preserve successful
+readback and failed-attachment observation. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-the-reviewed-attachment-request)
 
 ### Native form geometry, readback and frame contracts
 
