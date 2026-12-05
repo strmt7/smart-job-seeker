@@ -8858,3 +8858,62 @@ platform warnings without new lint findings.
 | Actual fictional observed after | `11ce32f1583628db5b4ce928c489b72907c9f842d444a383f65067f1db8d84a2` |
 | Actual fictional failed before | `6e288e4b612293c6aedd43d689b83d20f61e3d13663174c745bcb24aef0740c0` |
 | Actual fictional failed after | `858da2cf1c3b80efa89e2680fdb8a81bd5b65ff87ed1d8642aed215105b67c66` |
+
+## Visual focus, recapture and link-ranking owners
+
+5 December 2026 · R06, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/1ee7af2c054de062150fa68aaea707703cf2e4e1)
+
+The completed-field visual-focus request joins the existing visual review
+owner. Recapture pending, start and status share a separate route owner,
+including one settlement function used both by HTTP collection and the
+background reconciliation loop. Link ranking start/status share their
+own advisory owner. The recapture settlement body is byte-identical to
+its original body. Four other moved bodies had the original JSON reply
+adapted to the owner response and only formatting or a redundant borrow
+changed. The first compilation identified six missing recapture module
+imports; they were restored, and the now test-only root state import was
+scoped accordingly. No new focus, action, navigation or model path was
+added. The dispatcher fell from 732 to 457 lines and
+from 113 to 83 branches. All 245 addresses remain registered.
+
+Nineteen actual visual-focus/recapture method and refusal cases matched,
+along with five actual link-ranking method/scope cases. Four controlled
+recapture cases and twelve controlled link-ranking cases per executable
+at desktop and narrow widths preserved recovery and exact task scope.
+For the link trials the independently generated admission ID was
+normalized per trial after checking its format, identity and reuse;
+all other recorded values matched. No link was opened or model started.
+The actual local fictional focus and recapture fixtures also passed
+before and after, including completed-field-only admission, field-value
+retention, stable/changed capture status and record context. One initial
+candidate recapture conservatively refused an image change on its
+expected-stable fixture; two isolated retries passed. The failure is
+retained and the image-equality check was not changed.
+
+All 1,633 Linux workspace tests (333 ignored), 427 JavaScript tests and
+358 compiled layout/zoom checks passed. Linux Clippy retained existing
+platform warnings without new lint findings.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `9a595c581aa863814da32e79e6427baf46350cc783f0604fb67ffac3163d6616` |
+| Previous optimized candidate | `23564243b5ab79d0603259a21e4b8b6b731f21ac8f60ef70f2ed86ca97b3c883` |
+| JavaScript suite | `2b4d9e47311bcac6c57e96b682e776729dbfaae7a9f74c828063f7b9a7b89e81` |
+| Linux workspace suite | `e76735b8e70884ab258fa4279e13f78fc5023527485889fdc3c0d3920414cfa1` |
+| Linux Clippy analysis | `dab45f4cceee102b84f190234fde0e09531e0c4c2867bcb6788039246d474322` |
+| Compiled layout and zoom | `df81bd18656eedcd9a67f31ee14930cd5190a1ea0243ba99df11acc28978d49d` |
+| Token-level moved body review | `4b3ae87d435fa4132e64e99655763d4c677ff1e5b7028d215fb6453646ec7a5f` |
+| Initial missing recapture module imports | `c205e8553e90b212dccd768a15dba3f1a5bb45f1ddfabd26fd60a77a069fc6b8` |
+| form-visual-recapture-owner before | `8f68bf54dc980329ef0587304b1211c13021e866f80da5a1345cb8f996e5ccf2` |
+| form-visual-recapture-owner after | `4a9c08333271ee90694c44bb1bce495293b19ba95b745c8b4abbb8fd4d80eb54` |
+| form-recapture-owner before | `14aa3a06789b2773fd866edc3e07a03cd3a135b250cfc4ef79e9e5ffa707efa9` |
+| form-recapture-owner after | `946362e18e1b0d7d34817954cdddec0ac57fe8ab3ba11ca39587397e710fdb0b` |
+| form-link-rank-owner before | `a6745fee2d6a96384bde7d41bf3b6c15781293080df81789a271cd51f2060996` |
+| form-link-rank-owner after | `dca7bde3968b89108cfad519175748ad6854d322fc769b0d8652136dadcbd001` |
+| Actual fictional focus before | `dc80a15d7b356253c0a280b8e81f077b3c72ec6c7ab8204f089f9ca08972f4db` |
+| Actual fictional focus after | `666b6c69254a9a5e5100bd00524dd80aa1dac65dfe9fd6009fead902749b2aa2` |
+| Actual fictional recapture before | `1bf6582377e3d1d0a3149a01ebcca646f9b7eec85f76bc6c6ce260805d70923a` |
+| Actual fictional recapture after | `f4076a238099e617feaf51a840fa7eaff30e2b7768756a0fb4ecf35cf7e634f6` |
+| Initial conservative recapture image drift | `cce082dbaf63aaa88130f9cda256e469ee56e37752e7a48eac50400dc544d1d2` |
+| Idle recapture retry 1 | `3dbbeb7e3d02173d20afafbb9401699f13aae412f265a07d38ae7987bec0a4ad` |
+| Idle recapture retry 2 | `f4076a238099e617feaf51a840fa7eaff30e2b7768756a0fb4ecf35cf7e634f6` |

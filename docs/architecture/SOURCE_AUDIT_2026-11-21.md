@@ -193,8 +193,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `e0a54128` covers 976 first-party files, 309,480
-physical lines and 15,104 function and callback ranges. The parser
+The structural map at `1ee7af2c` covers 978 first-party files, 309,598
+physical lines and 15,111 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `4e0480c899b5ea96a12f05cf1a8490d6fef843141baea38c80d9e45730cd1414` |
-| HTTP method ledger | `ff7558fdc4fbb53ffd637b09ab3fd45e47508c7d9d3eb38e190cbb4be84e2da6` |
-| Contextual request trace | `aa26532f48b08e249add41645575e6001a92894e59f3414ed4fdacf98b669bc3` |
+| Structural map | `66796dce31486ba3e55159510c6fb5c5c641b900a7d9ad0f6ae01608acb583bb` |
+| HTTP method ledger | `3ea0b818902256dd8ee8da061945a8bcf8e0f64796b67cce94c6c40260dd270c` |
+| Contextual request trace | `b7126bb8b9bfd78d56cbc4cfcd7aaf27a99b640107f3cf772700602ae6c6be3d` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -499,6 +499,10 @@ including archive provenance and the phone-country hold.
 Reviewed attachment has a dedicated request owner without a new action
 path. Paired actual local fictional route tests preserve successful
 readback and failed-attachment observation. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-the-reviewed-attachment-request)
+
+Visual focus, recapture and link ranking now have dedicated owners.
+The existing background and HTTP recapture paths use the same unchanged
+settlement function. [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#visual-focus-recapture-and-link-ranking-owners)
 
 ### Native form geometry, readback and frame contracts
 

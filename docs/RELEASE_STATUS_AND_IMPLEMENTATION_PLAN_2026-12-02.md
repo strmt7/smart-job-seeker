@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `e0a54128` covers 309,480 physical lines across
-976 first-party source, test and configuration files. It maps 15,104
+The December source map for `1ee7af2c` covers 309,598 physical lines across
+978 first-party source, test and configuration files. It maps 15,111
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -76,6 +76,10 @@ including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 This does not qualify the subsequently changed code or the final bundle.
+
+At `1ee7af2c`, visual-focus, recapture and link ranking have explicit
+owners. Exact local fictional focus and recapture, paired request and
+controlled recovery evidence passed. [Advisory qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#visual-focus-recapture-and-link-ranking-owners)
 
 At `e0a54128`, the reviewed attachment request has a separate HTTP owner.
 Two actual local fictional route fixtures, paired method/refusal cases
@@ -2610,18 +2614,30 @@ child's exit before completing shutdown.
    local fictional success/failure, reviewed document identity and
    controlled UI evidence passed. [Attachment qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-the-reviewed-attachment-request)
 
-   Next, complete the remaining live-form advisory route boundaries in
-   order: visual-focus (132 lines), recapture (three routes), then link
-   ranking (two routes). Keep the existing focus/capture, pending-task,
-   scoped replay and manual-review checks. These can be one coherent
-   dispatcher-ownership checkpoint if each has its own paired evidence.
-   Qualify the actual local visual-focus and recapture fixtures; compare
-   exact method/refusal cases and controller recovery at both widths;
-   do not start native models or add a navigation/action path. Then
-   improve the claim-validation scan with an adaptive borrowed index:
-   retain first duplicate identity, only build after enough work to
-   amortize the index, and qualify small/sparse as well as large packet
-   evidence. Finish domain/materials API contracts in a separate wave.
+   Visual-focus, recapture and link ranking now have explicit owners.
+   Paired scope, real local fictional focus/capture and controlled retry
+   evidence passed, with the background and HTTP recapture settlement
+   sharing an unchanged function. [Advisory qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#visual-focus-recapture-and-link-ranking-owners)
+
+   Next, optimize claim-validation's per-citation linear scan. Reject
+   eager indexing: on the private 5,000-claim one-citation measure,
+   building the entire index cost about 107 microseconds versus about
+   72 nanoseconds for the original first match. Use one full slice's
+   worth of actual comparison work as the transition to a borrowed
+   first-match index, avoiding allocation on sparse workloads. Verify
+   mixed/duplicate citation order and exact packet readiness/exports,
+   with isolated microbenchmark results distinguished from end-to-end
+   workflow evidence. Then finish domain/materials/inference contracts.
+   Review the remaining direct routes after these CPU changes, preserving
+   platform-specific worker ownership and without connecting providers.
+
+   The largest native inspection function remains `read_form_document`
+   (1,808 lines). A grammar review identifies the initial 595-line
+   static DOM walk as a separate read-only phase with no CDP calls.
+   Move that phase behind an explicit typed inventory before considering
+   further decomposition. Preserve native visibility/identity checks,
+   all manual-review and barrier semantics and traversal order; compare
+   the same local fictional form fixtures and explicit source oracles.
 
    In parallel with subsequent single-worker local development,
    run the existing hosted Windows CPU installation qualification
