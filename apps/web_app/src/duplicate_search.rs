@@ -40,8 +40,66 @@ struct SearchResult {
     stopped: Option<String>,
     inference: Option<Value>,
 }
-static TASK: Mutex<Option<Task>> = Mutex::new(None);
-static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
+struct State {
+    active: Option<Task>,
+    completed: Option<(String, Value)>,
+}
+static STATE: Mutex<State> = Mutex::new(State {
+    active: None,
+    completed: None,
+});
+pub(crate) const ADMISSION_PREFIX: &str = "duplicate-search-";
+
+/// The original search target and optional legacy page scope. A stable
+/// request distinguishes an unpaged search from the empty first-page cursor.
+pub(crate) struct Scope<'a> {
+    pub(crate) job: &'a str,
+    pub(crate) after: Option<Option<&'a str>>,
+    pub(crate) all_jobs: Option<bool>,
+}
+impl Scope<'_> {
+    fn matches(&self, job: &str, after: Option<&str>, all_jobs: bool) -> bool {
+        self.job == job
+            && self.after.is_none_or(|expected| expected == after)
+            && self.all_jobs.is_none_or(|expected| expected == all_jobs)
+    }
+    fn matches_input(&self, input: &Inputs) -> bool {
+        self.matches(&input.job_id, input.page_after.as_deref(), input.all_jobs)
+    }
+    fn matches_result(&self, value: &Value) -> bool {
+        self.matches(
+            value["job_id"].as_str().unwrap_or_default(),
+            value["page_after"].as_str(),
+            value["all_jobs"] == true,
+        )
+    }
+}
+
+/// Replays `id` for its original search `scope` before sampling new listings.
+/// # Errors
+/// Rejects changed requests and an occupied search slot.
+pub(crate) fn replay_admission(id: &str, scope: &Scope<'_>) -> Result<Option<Value>, String> {
+    let state = STATE.lock().map_err(|_| "Duplicate search unavailable")?;
+    let matching = if let Some(task) = state.active.as_ref().filter(|task| task.id == id) {
+        Some(scope.matches_input(&task.input))
+    } else {
+        state
+            .completed
+            .as_ref()
+            .filter(|(key, _)| key == id)
+            .map(|(_, value)| scope.matches_result(value))
+    };
+    if let Some(matching) = matching {
+        if !matching {
+            return Err("Duplicate search request ID belongs to a different job or page".into());
+        }
+        return Ok(Some(json!({"task_id":id})));
+    }
+    if state.active.is_some() {
+        return Err("A duplicate search is running or awaiting its result".into());
+    }
+    Ok(None)
+}
 pub(crate) const OMITTED: &str = "\n[... omitted ...]\n";
 const STOPPED: &str = "Duplicate search stopped";
 
@@ -99,19 +157,24 @@ pub(crate) fn sample_listing(text: &str) -> String {
     sample.extend(text.chars().skip(length - 400));
     sample
 }
+/// Returns the active search receipt including its actual page scope.
 pub fn pending() -> Result<Value, String> {
-    let task = TASK.lock().map_err(|_| "Duplicate search unavailable")?;
-    Ok(match task.as_ref() {
+    let state = STATE.lock().map_err(|_| "Duplicate search unavailable")?;
+    Ok(match state.active.as_ref() {
         Some(task) => {
-            json!({"active":true,"task_id":task.id,"job_id":task.input.job_id,"finished":task.result.is_some()})
+            json!({"active":true,"task_id":task.id,"job_id":task.input.job_id,"page_after":task.input.page_after,"all_jobs":task.input.all_jobs,"finished":task.result.is_some()})
         }
         None => json!({"active":false}),
     })
 }
+/// Starts advisory work for `id` from the immutable sampled `input` using
+/// the configured `model`. The caller owns publication of candidates.
+/// # Errors
+/// Reports an unavailable worker or an uncollected previous search.
 pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), String> {
     let lease = crate::doc_suggest::lease()?;
-    let mut task = TASK.lock().map_err(|_| "Duplicate search unavailable")?;
-    if task.is_some() {
+    let mut state = STATE.lock().map_err(|_| "Duplicate search unavailable")?;
+    if state.active.is_some() {
         return Err("A duplicate search is running or awaiting its result".into());
     }
     let job_id = input.job_id.clone();
@@ -119,13 +182,13 @@ pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), Str
     let candidates = input.candidates.clone();
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = cancel.clone();
-    *task = Some(Task {
+    state.active = Some(Task {
         id: id.clone(),
         input,
         result: None,
         cancel,
     });
-    drop(task);
+    drop(state);
     std::thread::spawn(move || {
         let result = std::panic::catch_unwind(|| {
             if candidates.is_empty() {
@@ -160,8 +223,9 @@ pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), Str
         })
         .unwrap_or_else(|_| Err("Duplicate search stopped unexpectedly".into()));
         drop(lease);
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(t) = task
+        if let Ok(mut state) = STATE.lock() {
+            if let Some(t) = state
+                .active
                 .as_mut()
                 .filter(|t| t.id == id && t.input.job_id == job_id)
             {
@@ -171,31 +235,58 @@ pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), Str
     });
     Ok(())
 }
-pub fn cancel(id: &str) -> Result<bool, String> {
-    let tasks = TASK.lock().map_err(|_| "Duplicate search unavailable")?;
-    let task = tasks
+/// Requests cancellation of `id` only after matching its supplied `scope`.
+/// Returns false when the matching worker already finished.
+/// # Errors
+/// Refuses unknown or mismatched tasks.
+pub(crate) fn cancel_scoped(id: &str, scope: Option<Scope<'_>>) -> Result<bool, String> {
+    let state = STATE.lock().map_err(|_| "Duplicate search unavailable")?;
+    let task = state
+        .active
         .as_ref()
         .filter(|task| task.id == id)
         .ok_or("Duplicate search not found")?;
+    if scope
+        .as_ref()
+        .is_some_and(|scope| !scope.matches_input(&task.input))
+    {
+        return Err("Duplicate search belongs to a different job or page".into());
+    }
     if task.result.is_some() {
         return Ok(false);
     }
     task.cancel.store(true, Ordering::Release);
     Ok(true)
 }
-pub fn poll(id: &str) -> Result<Value, String> {
-    let tasks = TASK.lock().map_err(|_| "Duplicate search unavailable")?;
-    let Some(task) = tasks.as_ref().filter(|t| t.id == id) else {
-        return COMPLETED
-            .lock()
-            .map_err(|_| "Duplicate search unavailable")?
+/// Reads `id` only for its original `scope` before any result publication.
+/// # Errors
+/// Refuses unknown or mismatched tasks.
+pub(crate) fn poll_scoped(id: &str, scope: Option<Scope<'_>>) -> Result<Value, String> {
+    let state = STATE.lock().map_err(|_| "Duplicate search unavailable")?;
+    let Some(task) = state.active.as_ref().filter(|t| t.id == id) else {
+        let (_, value) = state
+            .completed
             .as_ref()
             .filter(|(task_id, _)| task_id == id)
-            .map(|(_, value)| value.clone())
-            .ok_or_else(|| "Duplicate search not found".into());
+            .ok_or("Duplicate search not found")?;
+        if scope
+            .as_ref()
+            .is_some_and(|scope| !scope.matches_result(value))
+        {
+            return Err("Duplicate search belongs to a different job or page".into());
+        }
+        return Ok(value.clone());
     };
+    if scope
+        .as_ref()
+        .is_some_and(|scope| !scope.matches_input(&task.input))
+    {
+        return Err("Duplicate search belongs to a different job or page".into());
+    }
     let Some(result) = task.result.as_ref() else {
-        return Ok(json!({"status":"running"}));
+        return Ok(
+            json!({"status":"running","job_id":task.input.job_id,"page_after":task.input.page_after,"all_jobs":task.input.all_jobs}),
+        );
     };
     let (job, digest, count, truncated) = (
         task.input.job_id.clone(),
@@ -207,22 +298,38 @@ pub fn poll(id: &str) -> Result<Value, String> {
         Ok(result) => {
             json!({"status":"complete","job_id":job,"digest":digest,"all_jobs":task.input.all_jobs,"page_after":task.input.page_after,"next_cursor":task.input.next_cursor,"total_candidates":count,"examined":result.examined,"failed_batches":result.failed_batches,"unexamined":result.unexamined,"cancelled":result.cancelled,"truncated":truncated,"source_texts_shortened":task.input.source_texts_shortened,"target_text_shortened":result.target_text_shortened,"candidate_texts_shortened":result.candidate_texts_shortened,"retried_candidates":result.retried_candidates,"matches":result.matches,"stopped":result.stopped,"inference":result.inference})
         }
-        Err(error) => json!({"status":"failed","error":error}),
+        Err(error) => {
+            json!({"status":"failed","error":error,"job_id":job,"page_after":task.input.page_after,"all_jobs":task.input.all_jobs})
+        }
     })
 }
+#[cfg(test)]
+fn poll(id: &str) -> Result<Value, String> {
+    poll_scoped(id, None)
+}
+#[cfg(test)]
+fn cancel(id: &str) -> Result<bool, String> {
+    cancel_scoped(id, None)
+}
+/// Retains the collected `result` for `id` only after the caller has checked
+/// the original scope and saved its candidates. Repeated collection is a no-op.
+/// # Errors
+/// Rejects unknown or still-running tasks.
 pub fn complete(id: &str, result: Value) -> Result<(), String> {
-    let mut tasks = TASK.lock().map_err(|_| "Duplicate search unavailable")?;
-    let mut completed = COMPLETED
-        .lock()
-        .map_err(|_| "Duplicate search unavailable")?;
-    if tasks
+    let mut state = STATE.lock().map_err(|_| "Duplicate search unavailable")?;
+    if state
+        .active
         .as_ref()
         .is_some_and(|task| task.id == id && task.result.is_some())
     {
-        *completed = Some((id.to_owned(), result));
-        *tasks = None;
+        state.completed = Some((id.to_owned(), result));
+        state.active = None;
         Ok(())
-    } else if completed.as_ref().is_some_and(|(task_id, _)| task_id == id) {
+    } else if state
+        .completed
+        .as_ref()
+        .is_some_and(|(task_id, _)| task_id == id)
+    {
         Ok(())
     } else {
         Err("Duplicate search not found or still running".into())
@@ -720,8 +827,10 @@ mod tests {
         let second = add(&mut ws, "https://example.org/b", "Research scientist");
         let input = search_inputs(&ws, &first).unwrap();
         assert!(input.candidates.iter().any(|(id, _)| id == second.as_str()));
-        *TASK.lock().unwrap() = Some(Task {
-            id: "retry-fixture".into(),
+        let nonce = "b-0123456789abcdef0123456789abcdef";
+        let id = format!("duplicate-search-{nonce}");
+        STATE.lock().unwrap().active = Some(Task {
+            id: id.clone(),
             input,
             cancel: Arc::new(AtomicBool::new(false)),
             result: Some(Ok(SearchResult {
@@ -732,41 +841,92 @@ mod tests {
                 ..SearchResult::default()
             })),
         });
-        let finished = TASK.lock().unwrap().as_mut().unwrap().result.take();
-        assert!(cancel("retry-fixture").unwrap());
-        assert!(TASK
+        let call = |ws: &mut waypoint_workspace::Workspace,
+                    path: &str,
+                    body: Value|
+         -> Result<Value, String> {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let body = body.to_string();
+            write!(client,"POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+            let (mut server, _) = listener.accept().unwrap();
+            let served = crate::serve(&mut server, ws, &mut None, "fixture-token", port);
+            drop(server);
+            served?;
+            let mut response = String::new();
+            client.read_to_string(&mut response).unwrap();
+            serde_json::from_str::<Value>(response.split_once("\r\n\r\n").unwrap().1)
+                .map_err(|error| error.to_string())
+        };
+        let start = "/api/duplicates/search-start";
+        let status = "/api/duplicates/search-status";
+        let cancel_route = "/api/duplicates/search-cancel";
+        let request = json!({"id":first.as_str(),"after":null,"all_jobs":false,"request_id":nonce});
+        let scope = json!({"task_id":id,"job_id":first.as_str(),"after":null,"all_jobs":false});
+        let mut wrong = scope.clone();
+        wrong["after"] = json!("");
+        let finished = STATE.lock().unwrap().active.as_mut().unwrap().result.take();
+        assert!(call(&mut ws, cancel_route, wrong.clone())
+            .unwrap_err()
+            .contains("different job or page"));
+        assert!(!STATE
             .lock()
             .unwrap()
+            .active
             .as_ref()
             .unwrap()
             .cancel
             .load(Ordering::Acquire));
-        TASK.lock().unwrap().as_mut().unwrap().result = finished;
-        assert!(!cancel("retry-fixture").unwrap());
+        assert_eq!(
+            call(&mut ws, cancel_route, scope.clone()).unwrap()["requested"],
+            true
+        );
+        assert!(STATE
+            .lock()
+            .unwrap()
+            .active
+            .as_ref()
+            .unwrap()
+            .cancel
+            .load(Ordering::Acquire));
+        assert_eq!(
+            call(&mut ws, status, scope.clone()).unwrap()["status"],
+            "running"
+        );
+        STATE.lock().unwrap().active.as_mut().unwrap().result = finished;
+        assert_eq!(
+            call(&mut ws, cancel_route, scope.clone()).unwrap()["requested"],
+            false
+        );
         assert!(cancel("unknown-fixture").is_err());
         assert_eq!(pending().unwrap()["finished"], true);
+        assert_eq!(pending().unwrap()["all_jobs"], false);
+        assert_eq!(pending().unwrap()["page_after"], Value::Null);
         assert_eq!(
-            poll("retry-fixture").unwrap(),
-            poll("retry-fixture").unwrap()
+            call(&mut ws, start, request.clone()).unwrap(),
+            json!({"task_id":id})
         );
-        let call = |ws: &mut waypoint_workspace::Workspace| {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let port = listener.local_addr().unwrap().port();
-            let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
-            let body = json!({"task_id":"retry-fixture"}).to_string();
-            write!(client, "POST /api/duplicates/search-status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
-            let (mut server, _) = listener.accept().unwrap();
-            crate::serve(&mut server, ws, &mut None, "fixture-token", port).unwrap();
-            drop(server);
-            let mut response = String::new();
-            client.read_to_string(&mut response).unwrap();
-            serde_json::from_str::<Value>(response.split_once("\r\n\r\n").unwrap().1).unwrap()
-        };
-        let first_result = call(&mut ws);
+        let mut altered = request.clone();
+        altered["after"] = json!("");
+        assert!(call(&mut ws, start, altered)
+            .unwrap_err()
+            .contains("different job or page"));
+        assert!(call(&mut ws, status, wrong)
+            .unwrap_err()
+            .contains("different job or page"));
+        assert!(call(&mut ws, status, json!({"task_id":id})).is_err());
+        assert!(!ws.has_duplicate_hold(&first).unwrap());
+        assert_eq!(poll(&id).unwrap(), poll(&id).unwrap());
+        let first_result = call(&mut ws, status, scope.clone()).unwrap();
         assert_eq!(first_result["added"], 1);
         assert_eq!(first_result["saved"], true);
         assert_eq!(pending().unwrap()["active"], false);
-        assert_eq!(call(&mut ws), first_result);
+        assert_eq!(
+            call(&mut ws, start, request).unwrap(),
+            json!({"task_id":id})
+        );
+        assert_eq!(call(&mut ws, status, scope).unwrap(), first_result);
         assert!(ws.has_duplicate_hold(&first).unwrap());
         assert!(ws.has_duplicate_hold(&second).unwrap());
         assert!(ws.possible_duplicates().unwrap().iter().any(|item| item
@@ -778,7 +938,7 @@ mod tests {
             && item.reason.contains("employer same text")
             && item.reason.contains("location unavailable")
             && item.reason.contains("requisition unavailable")));
-        *COMPLETED.lock().unwrap() = None;
+        STATE.lock().unwrap().completed = None;
     }
 
     #[test]
@@ -802,7 +962,7 @@ mod tests {
         let id = waypoint_domain::JobIdentityId::new(first["id"].as_str().unwrap()).unwrap();
         let input = search_inputs_scope(&ws, &id, Some(""), true).unwrap();
         assert_eq!(input.candidates.len(), 1);
-        *TASK.lock().unwrap() = Some(Task {
+        STATE.lock().unwrap().active = Some(Task {
             id: "global-fixture".into(),
             input,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -829,7 +989,7 @@ mod tests {
         assert_eq!(value["all_jobs"], true);
         assert_eq!(value["added"], 1);
         assert!(ws.has_duplicate_hold(&id).unwrap());
-        *COMPLETED.lock().unwrap() = None;
+        STATE.lock().unwrap().completed = None;
     }
 
     #[test]
@@ -879,7 +1039,7 @@ mod tests {
         let worker_cancel = cancel.clone();
         let target = input.target.clone();
         let candidates = input.candidates.clone();
-        *TASK.lock().unwrap() = Some(Task {
+        STATE.lock().unwrap().active = Some(Task {
             id: "cancel-fixture".into(),
             input,
             result: None,
@@ -915,7 +1075,7 @@ mod tests {
             true
         );
         resume_tx.send(()).unwrap();
-        TASK.lock().unwrap().as_mut().unwrap().result = Some(worker.join().unwrap());
+        STATE.lock().unwrap().active.as_mut().unwrap().result = Some(worker.join().unwrap());
         let result = call(&mut ws, "/api/duplicates/search-status");
         assert_eq!(
             (
@@ -932,7 +1092,7 @@ mod tests {
         assert_eq!(remaining.len(), 3);
         assert!(!remaining.contains(&original_ids[0]));
         assert!(original_ids[1..].iter().all(|id| remaining.contains(id)));
-        *COMPLETED.lock().unwrap() = None;
+        STATE.lock().unwrap().completed = None;
     }
 
     #[test]

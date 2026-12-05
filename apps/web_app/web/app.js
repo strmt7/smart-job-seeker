@@ -34,7 +34,127 @@ const FIT_BATCH_LIMIT = 100;
 const FIT_SORT_LIMIT = 2000;
 let reviewedOrder=null,reviewedOrderGeneration=0,attentionSnapshot=false;
 let duplicateBatch=null;
-async function stopDuplicateBatch(jobId){if(!duplicateBatch || duplicateBatch.job!==jobId)return;duplicateBatch.stop=true;notify('The duplicate scan will stop after the current model batch.');try{const pending=JSON.parse(sessionStorage.getItem('waypoint-duplicate-search')||'null');if(pending?.job===jobId && typeof pending.task==='string')await api('/api/duplicates/search-cancel',{task_id:pending.task});}catch(error){notify(`Stop request could not be confirmed: ${error.message}. The current group may continue.`);}}
+const duplicateSearchKey='waypoint-duplicate-search';
+let duplicateSearchFollowing=false;
+
+/** @returns {object|null} The saved job and exact search page, or a legacy job-only receipt. */
+function savedDuplicateSearchReceipt() {
+  try {
+    const saved=JSON.parse(sessionStorage.getItem(duplicateSearchKey)||'null');
+    if([saved?.job,saved?.task].every(value=>typeof value==='string'&&value.trim())) {
+      const hasScope=saved.after===null||typeof saved.after==='string';
+      if((hasScope&&typeof saved.allJobs==='boolean') || (!saved.task.startsWith('duplicate-search-')&&saved.after===undefined&&saved.allJobs===undefined))return saved;
+    }
+  }catch(_){}
+  sessionStorage.removeItem(duplicateSearchKey);
+  return null;
+}
+
+/** @param {object} receipt Original saved search. @returns {object} Its HTTP status or cancellation scope. */
+function duplicateSearchStatusScope(receipt) {
+  return {task_id:receipt.task,job_id:receipt.job,...(receipt.after===undefined?{}:{after:receipt.after,all_jobs:receipt.allJobs})};
+}
+
+/** @param {object} receipt Original saved search. @returns {boolean} Whether its exact receipt was retired. */
+function clearDuplicateSearchReceipt(receipt) {
+  const saved=savedDuplicateSearchReceipt();
+  if(saved?.task===receipt.task&&saved.job===receipt.job&&saved.after===receipt.after&&saved.allJobs===receipt.allJobs){
+    sessionStorage.removeItem(duplicateSearchKey);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Follows one exact duplicate search with a bounded status window.
+ * @param {string} job Saved job ID chosen by the user.
+ * @param {{after: string|null, allJobs: boolean}} requested Normalized new search scope.
+ * @param {() => boolean} shouldStop Whether the batch requested cancellation.
+ * @param {() => boolean} stillActive Whether the caller still owns the destination.
+ * @returns {Promise<object|null>} Valid saved terminal result, or null if the destination closes.
+ * @throws {Error} A malformed or uncertain status preserves the original receipt.
+ */
+async function collectDuplicateSearch(job,requested,shouldStop,stillActive) {
+  if(duplicateSearchFollowing)throw new Error('A duplicate search is already being followed.');
+  duplicateSearchFollowing=true;
+  let receipt=savedDuplicateSearchReceipt(),startError;
+  try {
+    if(!receipt) {
+      const active=await api('/api/duplicates/search-pending',{});
+      if(active?.active===true) {
+        if(typeof active.job_id!=='string'||!active.job_id.trim()||typeof active.task_id!=='string'||!active.task_id.trim())throw new Error('The pending duplicate search identity was unavailable.');
+        receipt={job:active.job_id,task:active.task_id};
+        if((active.page_after===null||typeof active.page_after==='string')&&typeof active.all_jobs==='boolean') {
+          receipt.after=active.page_after;receipt.allJobs=active.all_jobs;
+        }else if(active.task_id.startsWith('duplicate-search-'))throw new Error('The pending duplicate search page was unavailable.');
+        sessionStorage.setItem(duplicateSearchKey,JSON.stringify(receipt));
+      }else if(active?.active!==false)throw new Error('The pending duplicate search status was unavailable.');
+    }
+    if(receipt&&receipt.job!==job)throw new Error('Resume the pending duplicate search for the other job first.');
+    if(!stillActive())return null;
+    if(!receipt&&shouldStop())return null;
+    if(!receipt) {
+      const requestId=newDraftRequestId();
+      receipt={job,task:`duplicate-search-${requestId}`,after:requested.after,allJobs:requested.allJobs};
+      sessionStorage.setItem(duplicateSearchKey,JSON.stringify(receipt));
+      try {
+        const started=await api('/api/duplicates/search-start',{id:job,after:receipt.after,all_jobs:receipt.allJobs,request_id:requestId});
+        if(started?.task_id!==receipt.task)throw new Error('The duplicate search start reply did not match its request.');
+      }catch(error) {
+        if(error.httpStatus>=400&&error.httpStatus<500&&error.httpStatus!==408){clearDuplicateSearchReceipt(receipt);throw error;}
+        startError=error;
+      }
+    }
+    const scope=duplicateSearchStatusScope(receipt);
+    if(shouldStop())await api('/api/duplicates/search-cancel',scope);
+    const deadline=performance.now()+240000;
+    for(let attempt=0;attempt<240&&stillActive();attempt++){
+      const remaining=deadline-performance.now();
+      if(remaining<=0)break;
+      await new Promise(resolve=>setTimeout(resolve,Math.min(1000,remaining)));
+      if(!stillActive())return null;
+      if(performance.now()>=deadline)break;
+      let result;
+      try{result=await api('/api/duplicates/search-status',scope);}
+      catch(error){
+        if(error.httpStatus===400&&['Duplicate search not found','Duplicate search belongs to a different job or page'].includes(error.message)){
+          clearDuplicateSearchReceipt(receipt);
+          if(error.message==='Duplicate search not found')throw startError||error;
+        }
+        throw error;
+      }
+      if(!stillActive())return null;
+      if(result?.job_id!==receipt.job||typeof result.all_jobs!=='boolean'
+        || !(result.page_after===null||typeof result.page_after==='string')
+        || (receipt.after!==undefined&&(result.page_after!==receipt.after||result.all_jobs!==receipt.allJobs))
+        || !['running','complete','failed'].includes(result.status)
+        || (result.status==='complete' && (result.saved!==true
+          || ![result.total_candidates,result.examined,result.unexamined,result.added].every(value=>Number.isSafeInteger(value)&&value>=0)
+          || result.examined>result.total_candidates||result.unexamined>result.total_candidates||result.added>result.examined
+          || !(result.next_cursor===null||typeof result.next_cursor==='string')
+          || typeof result.truncated!=='boolean'))) {
+        throw new Error('The duplicate search status was incomplete or did not match the original job and page.');
+      }
+      if(result.status==='running')continue;
+      if(!clearDuplicateSearchReceipt(receipt))return null;
+      if(result.status!=='complete')throw new Error(result.error||'Duplicate search failed');
+      return result;
+    }
+    if(stillActive())throw new Error('The duplicate search is still running. Retry to check the original page.');
+    return null;
+  }finally{duplicateSearchFollowing=false;}
+}
+
+/** @param {string} jobId Job whose current grouped scan should stop. */
+async function stopDuplicateBatch(jobId) {
+  if(!duplicateBatch||duplicateBatch.job!==jobId)return;
+  duplicateBatch.stop=true;
+  notify('The duplicate scan will stop after the current model batch.');
+  try{
+    const pending=savedDuplicateSearchReceipt();
+    if(pending?.job===jobId)await api('/api/duplicates/search-cancel',duplicateSearchStatusScope(pending));
+  }catch(error){notify(`Stop request could not be confirmed: ${error.message}. The current group may continue.`);}
+}
 const { show: setWorkspaceView, focusRegion: focusWorkspaceRegion } = window.WaypointWorkspaceNavigation.install(window);
 /**
  * Restores the selection saved in the current tab.
@@ -1762,6 +1882,7 @@ let duplicateComparisonFollowing = false;
 function duplicateComparison(job, other, revision) {
   const compare = element('button', 'Compare with local AI');
   const resultBox = element('div', '', 'duplicate-comparison');
+  resultBox.setAttribute('aria-live','polite');
   const key = 'waypoint-duplicate-comparison';
   const samePair = receipt => receipt?.first === job.id && receipt.second === other.id;
   compare.type = 'button';
@@ -3601,17 +3722,20 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
  const fitBadge=element('span','','score ai-score');fitBadge.hidden=true;side.append(fitBadge);fitEntries.push({id:job.id,badge:fitBadge,card});fitBadges.set(job.id,fitBadge);if(job.id!==activeJobId)details.append(matchDetails(row,fitBadge));
  const findDuplicates=element('button','Find related duplicates with AI'),scanMore=element('button','Scan next group with AI'),scanAll=element('button','Scan up to 3 groups of all jobs'),stopScan=element('button','Stop after current model batch');findDuplicates.type=scanMore.type=scanAll.type=stopScan.type='button';stopScan.hidden=!(duplicateBatch && duplicateBatch.job===job.id);if(duplicateBatch)findDuplicates.disabled=scanMore.disabled=scanAll.disabled=true;stopScan.addEventListener('click',()=>{if(duplicateBatch && duplicateBatch.job===job.id){stopScan.disabled=true;void stopDuplicateBatch(job.id);}});
  async function runDuplicateSearch(paged,allJobs=false,fromBatch=false){
-  if(duplicateBatch && !fromBatch){notify('A duplicate scan is already running.');return null;}
-  findDuplicates.disabled=scanMore.disabled=scanAll.disabled=true;notify('Searching related saved jobs locally');
+  if(duplicateBatch&&!fromBatch){notify('A duplicate scan is already running.');return null;}
+  findDuplicates.disabled=scanMore.disabled=scanAll.disabled=true;
+  notify('Searching related saved jobs locally');
+  const requestedCursorKey=allJobs?'waypoint-duplicate-all-cursor':'waypoint-duplicate-cursor';
+  let requestedAfter=null;
+  if(paged||allJobs){
+   let cursor;try{cursor=JSON.parse(sessionStorage.getItem(requestedCursorKey)||'null');}catch(_){}
+   requestedAfter=cursor?.job===job.id&&typeof cursor.after==='string'?cursor.after:'';
+  }
   try{
-   let pending;try{pending=JSON.parse(sessionStorage.getItem('waypoint-duplicate-search')||'null');}catch(_){sessionStorage.removeItem('waypoint-duplicate-search');}
-   if(!pending){const active=await api('/api/duplicates/search-pending',{});if(active.active){pending={job:active.job_id,task:active.task_id};sessionStorage.setItem('waypoint-duplicate-search',JSON.stringify(pending));}}
-   if(pending && pending.job!==job.id)throw new Error('Resume the pending duplicate search for the other job first.');
-   if(!pending && fromBatch && duplicateBatch?.stop)return null;
-   if(!pending){let after;if(paged){let cursor;try{cursor=JSON.parse(sessionStorage.getItem(allJobs?'waypoint-duplicate-all-cursor':'waypoint-duplicate-cursor')||'null');}catch(_){}after=cursor?.job===job.id && typeof cursor.after==='string'?cursor.after:'';}const started=await api('/api/duplicates/search-start',{id:job.id,...(paged?{after}:{}),...(allJobs?{all_jobs:true}:{})});pending={job:job.id,task:started.task_id};sessionStorage.setItem('waypoint-duplicate-search',JSON.stringify(pending));}
-   if(fromBatch && duplicateBatch?.stop)await api('/api/duplicates/search-cancel',{task_id:pending.task});
-   let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/duplicates/search-status',{task_id:pending.task});}while(result.status==='running');
-   sessionStorage.removeItem('waypoint-duplicate-search');if(result.status!=='complete')throw new Error(result.error || 'Duplicate search failed');
+   const result=await collectDuplicateSearch(job.id,{after:requestedAfter,allJobs},
+    ()=>fromBatch&&duplicateBatch?.stop===true,
+    ()=>fromBatch?duplicateBatch?.job===job.id:card.isConnected);
+   if(!result)return null;
    const cursorKey=result.all_jobs===true?'waypoint-duplicate-all-cursor':'waypoint-duplicate-cursor';
    if(typeof result.page_after==='string'){
     if(!Number.isSafeInteger(result.examined) || !Number.isSafeInteger(result.total_candidates) || result.examined!==result.total_candidates || result.unexamined!==0)sessionStorage.setItem(cursorKey,JSON.stringify({job:job.id,after:result.page_after}));
@@ -3621,7 +3745,14 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
    else sessionStorage.removeItem(cursorKey);
    await refresh();notify(`Compared ${result.examined} of ${result.total_candidates} candidates; ${result.added} flagged for your review${result.unexamined?`; ${result.unexamined} not assessed`:''}${result.failed_batches?`; ${result.failed_batches} batch(es) failed`:''}${result.truncated?'; more candidates may remain':''}${result.retried_candidates?`; ${result.retried_candidates} candidate(s) retried individually`:''}${result.source_texts_shortened?`; ${result.source_texts_shortened} source listing(s) shortened`:''}${result.target_text_shortened||result.candidate_texts_shortened?`; model input shortened for ${result.candidate_texts_shortened || 0} candidate(s)${result.target_text_shortened?' and the target':''}`:''}. Review full listings; duplicates may be missed.`);
    return result;
-  }catch(e){if(e.message==='Duplicate search not found')sessionStorage.removeItem('waypoint-duplicate-search');if((e.message==='No unreviewed employer or requisition candidates were found'||e.message==='No further unreviewed saved jobs were found') && paged)sessionStorage.removeItem(allJobs?'waypoint-duplicate-all-cursor':'waypoint-duplicate-cursor');notify(`${e.message}${sessionStorage.getItem('waypoint-duplicate-search')?' Select the same search again to retry.':''}`);return null;}finally{if(!duplicateBatch)findDuplicates.disabled=scanMore.disabled=scanAll.disabled=false;}
+  }catch(e){
+   if(['No unreviewed employer or requisition candidates were found','No further unreviewed saved jobs were found'].includes(e.message)&&requestedAfter!==null){
+    let saved;try{saved=JSON.parse(sessionStorage.getItem(requestedCursorKey)||'null');}catch(_){}
+    if(saved?.job===job.id&&saved.after===requestedAfter)sessionStorage.removeItem(requestedCursorKey);
+   }
+   notify(`${e.message}${savedDuplicateSearchReceipt()?.job===job.id?' Select the same search again to retry.':''}`);
+   return null;
+  }finally{if(!duplicateBatch)findDuplicates.disabled=scanMore.disabled=scanAll.disabled=false;}
  }
  async function runDuplicateBatch(){
   if(duplicateBatch){notify('A duplicate scan is already running.');return;}

@@ -12,7 +12,7 @@ const receipt={task,first,second,revision};
 const admission=['/api/duplicates/compare-start',{first,second,revision,request_id:requestId}];
 const status=['/api/duplicates/compare-status',{task_id:task,first,second,revision}];
 const complete={status:'complete',first_id:first,second_id:second,pair_revision:revision,assessment:{verdict:'uncertain',reason:'Fixture'}};
-function node(tag,text=''){return {tag,textContent:text,children:[],listeners:{},isConnected:true,
+function node(tag,text=''){return {tag,textContent:text,children:[],listeners:{},isConnected:true,attributes:{},setAttribute(name,value){this.attributes[name]=value},
   addEventListener(event,fn){this.listeners[event]=fn},replaceChildren(...nodes){this.children=nodes},append(...nodes){this.children.push(...nodes)}};}
 function fixture(replies,initial=null) {
   const saved=new Map(),calls=[];let clock=0,view;
@@ -33,6 +33,7 @@ function fixture(replies,initial=null) {
 test('lost, empty and unrelated acknowledgement collect only the preallocated ordered pair',async()=>{
   for(const ack of [Error('Interrupted transport'),{}, {task_id:'foreign'}, {task_id:task}]){
     const f=fixture([saved=>{assert.deepEqual(JSON.parse(saved.get(key)),receipt);if(ack instanceof Error)throw ack;return ack;},complete]);
+    assert.equal(f.view.resultBox.attributes['aria-live'],'polite');
     await f.click();
     assert.deepEqual(f.calls,[admission,status]);
     assert.equal(f.saved.size,0);

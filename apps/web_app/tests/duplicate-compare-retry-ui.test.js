@@ -6,7 +6,7 @@ const start = source.indexOf('let duplicateComparisonFollowing = false;');
 const end = source.indexOf('\nfunction duplicateReviewPair(', start);
 assert.ok(start >= 0 && end > start);
 const fragment = source.slice(start, end);
-function element(tag, text='') { return {tag,textContent:text,children:[],listeners:{},isConnected:true,addEventListener(event,fn){this.listeners[event]=fn;},replaceChildren(...nodes){this.children=nodes;},append(...nodes){this.children.push(...nodes);}}; }
+function element(tag, text='') { return {tag,textContent:text,children:[],listeners:{},isConnected:true,setAttribute(){},addEventListener(event,fn){this.listeners[event]=fn;},replaceChildren(...nodes){this.children=nodes;},append(...nodes){this.children.push(...nodes);}}; }
 const requestId="b-0123456789abcdef0123456789abcdef";
 const task=`duplicate-compare-${requestId}`;
 let starts=0, polls=0;

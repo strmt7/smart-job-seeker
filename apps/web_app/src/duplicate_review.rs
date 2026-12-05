@@ -1,7 +1,6 @@
 //! Duplicate-review commands and their bindings to current saved listings.
 use crate::{
     answer_task, duplicate_compare, duplicate_search, form_admission_id, model_preferences,
-    random_id,
 };
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -42,7 +41,9 @@ impl Route {
             Self::SearchPending => duplicate_search::pending(),
             Self::SearchCancel => {
                 let id = body["task_id"].as_str().ok_or("missing task id")?;
-                Ok(json!({"requested":duplicate_search::cancel(id)?}))
+                let scope =
+                    search_status_scope(body, id.starts_with(duplicate_search::ADMISSION_PREFIX))?;
+                Ok(json!({"requested":duplicate_search::cancel_scoped(id, scope)?}))
             }
             Self::SearchStart => start_search(ws, body),
             Self::SearchStatus => search_status(ws, body),
@@ -143,28 +144,93 @@ impl PresentedPair {
     }
 }
 
+/// Decodes the optional cursor from `body`; an empty cursor is a first page,
+/// distinct from an unpaged search.
+/// # Errors
+/// Rejects malformed cursor identifiers.
+fn search_after(body: &Value) -> Result<Option<&str>, String> {
+    match body.get("after") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) if value.is_empty() => Ok(Some("")),
+        Some(Value::String(value)) => {
+            JobIdentityId::new(value).map_err(|e| e.to_string())?;
+            Ok(Some(value.as_str()))
+        }
+        _ => Err("Invalid duplicate search cursor".into()),
+    }
+}
+
+/// Decodes related versus all-jobs search scope from `body`.
+fn search_all_jobs(body: &Value) -> Result<bool, String> {
+    match body.get("all_jobs") {
+        None | Some(Value::Bool(false)) => Ok(false),
+        Some(Value::Bool(true)) => Ok(true),
+        _ => Err("Invalid duplicate search scope".into()),
+    }
+}
+
+/// Validates the original job and optional legacy page scope for collection
+/// or cancellation. Stable receipts must supply the full normalized scope.
+fn search_status_scope(
+    body: &Value,
+    required: bool,
+) -> Result<Option<duplicate_search::Scope<'_>>, String> {
+    if !required
+        && ["job_id", "after", "all_jobs"]
+            .iter()
+            .all(|key| body.get(*key).is_none())
+    {
+        return Ok(None);
+    }
+    let job = body["job_id"]
+        .as_str()
+        .ok_or("Duplicate search status requires its original job")?;
+    JobIdentityId::new(job).map_err(|e| e.to_string())?;
+    if required && (body.get("after").is_none() || body.get("all_jobs").is_none()) {
+        return Err("Duplicate search status requires its original page scope".into());
+    }
+    let after = body.get("after").map(|_| search_after(body)).transpose()?;
+    let all_jobs = body
+        .get("all_jobs")
+        .map(|_| search_all_jobs(body))
+        .transpose()?;
+    Ok(Some(duplicate_search::Scope {
+        job,
+        after,
+        all_jobs,
+    }))
+}
+
+/// Starts or replays the exact search requested in `body` for saved jobs in
+/// `ws`; an identical admission does not sample or assess candidates again.
+/// # Errors
+/// Reports malformed scope, unavailable candidates or occupied worker state.
 fn start_search(ws: &Workspace, body: &Value) -> Result<Value, String> {
     let job =
         JobIdentityId::new(body["id"].as_str().ok_or("missing job")?).map_err(|e| e.to_string())?;
-    let after = match body.get("after") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(value)) if value.is_empty() => Some(""),
-        Some(Value::String(value)) => {
-            JobIdentityId::new(value).map_err(|e| e.to_string())?;
-            Some(value.as_str())
-        }
-        _ => return Err("Invalid duplicate search cursor".into()),
-    };
-    let all_jobs = match body.get("all_jobs") {
-        None | Some(Value::Bool(false)) => false,
-        Some(Value::Bool(true)) => true,
-        _ => return Err("Invalid duplicate search scope".into()),
-    };
+    let after = search_after(body)?;
+    let all_jobs = search_all_jobs(body)?;
     let after = if all_jobs {
         Some(after.unwrap_or(""))
     } else {
         after
     };
+    let stable = body.get("request_id").is_some();
+    let task_id = form_admission_id(
+        body,
+        duplicate_search::ADMISSION_PREFIX,
+        "Invalid duplicate search request ID",
+    )?;
+    if stable {
+        let scope = duplicate_search::Scope {
+            job: job.as_str(),
+            after: Some(after),
+            all_jobs: Some(all_jobs),
+        };
+        if let Some(receipt) = duplicate_search::replay_admission(&task_id, &scope)? {
+            return Ok(receipt);
+        }
+    }
     let input = search_inputs_scope(ws, &job, after, all_jobs)?;
     if input.candidates.is_empty() && input.next_cursor.is_none() {
         return Err(if all_jobs {
@@ -175,31 +241,38 @@ fn start_search(ws: &Workspace, body: &Value) -> Result<Value, String> {
         .into());
     }
     let model = model_preferences::ModelSelection::configured(ws)?;
-    let task_id = random_id()?;
     duplicate_search::start(task_id.clone(), model, input)?;
     Ok(json!({"task_id":task_id}))
 }
 
+/// Collects the exact search in `body` and publishes its candidates once
+/// after rebuilding the original input scope in `ws`.
+/// # Errors
+/// Rejects mismatched tasks and leaves unsaved results available on transient
+/// workspace failures. Confirmed changed inputs become a failed result.
 fn search_status(ws: &mut Workspace, body: &Value) -> Result<Value, String> {
     let id = body["task_id"].as_str().ok_or("missing task id")?;
-    let mut result = duplicate_search::poll(id)?;
+    let scope = search_status_scope(body, id.starts_with(duplicate_search::ADMISSION_PREFIX))?;
+    let mut result = duplicate_search::poll_scoped(id, scope)?;
     if result["status"] == "complete" && result["saved"] != true {
         let job = JobIdentityId::new(result["job_id"].as_str().ok_or("missing job")?)
             .map_err(|e| e.to_string())?;
-        let input = search_inputs_scope(
-            ws,
-            &job,
-            result["page_after"].as_str(),
-            result["all_jobs"] == true,
-        )?;
-        if Some(input.digest.as_str()) != result["digest"].as_str() {
-            result = json!({"status":"failed","error":"Listings or duplicate decisions changed; search again"});
-        } else {
+        let target_job = ws.job(&job).map_err(|e| e.to_string())?;
+        let current = target_job
+            .map(|target| {
+                search_inputs_scope(
+                    ws,
+                    &job,
+                    result["page_after"].as_str(),
+                    result["all_jobs"] == true,
+                )
+                .map(|input| (target, input))
+            })
+            .transpose()?;
+        if let Some((target_job, input)) =
+            current.filter(|(_, input)| Some(input.digest.as_str()) == result["digest"].as_str())
+        {
             let mut flagged = Vec::new();
-            let target_job = ws
-                .job(&job)
-                .map_err(|e| e.to_string())?
-                .ok_or("Job changed; search again")?;
             for item in result["matches"].as_array().ok_or("invalid results")? {
                 let candidate = item["id"].as_str().ok_or("missing candidate")?;
                 if !input.candidates.iter().any(|(id, _)| id == candidate) {
@@ -220,6 +293,8 @@ fn search_status(ws: &mut Workspace, body: &Value) -> Result<Value, String> {
             })?;
             result["added"] = json!(added);
             result["saved"] = json!(true);
+        } else {
+            result = json!({"status":"failed","error":"Listings or duplicate decisions changed; search again","job_id":result["job_id"],"page_after":result["page_after"],"all_jobs":result["all_jobs"]});
         }
     }
     if result["status"] != "running" {
