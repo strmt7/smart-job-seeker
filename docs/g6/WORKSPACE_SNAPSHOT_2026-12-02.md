@@ -6566,3 +6566,73 @@ jobs passed, including 145 browser tests, 358 compiled layout cases,
 | Native prepared comparison and date-evidence fixtures | `d49ce7ff75c3c3f61769be94a3ba37961237b81cc7ee417c88d59ad19bcb803f` |
 | Linux workspace suite | `6dc0247e4f3b2f6b194edfd1451624fc34c2acf7f2af3fd293de57e7cc93b942` |
 | Layout and zoom | `38037013ee8751f2b0f83a3a2c4419d2c0d9ec064de9bd5e61f495b5a6cca44c` |
+
+## Binding duplicate search to the original page
+
+5 December 2026 · R08, R01, R12 · [Source](https://github.com/strmt7/smart-job-seeker/commit/178925f7d2e78a4f93056e155e14d459ec82753b)
+
+One active and one retained duplicate search now share a state owner.
+A stable browser admission identifies the original saved job, normalized
+cursor (including the distinction between an unpaged search and the empty
+first page), and related or all-jobs scope. Replay checks that identity
+before rebuilding candidate inputs or configuring a model. Scoped status
+and cancellation reject mismatches before publishing or stopping work.
+The full original input digest is checked again before saving the candidates;
+a confirmed missing or changed target invalidates the result, while a
+transient workspace read failure leaves the result available. The older
+task-only status and job-only browser receipt can still be collected.
+
+The browser stores its receipt before transmitting the start request.
+A shared collector preserves it through ambiguous admission and invalid
+status, checking the actual page even when the user presses a different
+search button. It advances the cursor only from a saved, accounted result
+and does not retire a replacement receipt. Partial groups keep their page.
+A pending worker returns control after 240 reads or four monotonic elapsed
+minutes, whichever comes first; a suspended tab or in-flight request may
+settle later. Native inference deadlines and prompts are unchanged.
+
+Twenty-two direct HTTP cases passed on each binary. Forty-two paired compiled
+browser trials covered three search scopes at 1,280 and 412 pixels. Eighteen
+lost, empty or foreign start acknowledgements recovered the original result
+(all failed before). Twelve wrong-scope or unsaved terminal responses that
+the earlier clients accepted are now rejected with their receipt and cursor
+retained. All six long-running candidate cases returned control after 240
+reads and settled the remaining six on retry without another start.
+Six partial-group cases retained the correct progress. The 20 compiled
+comparison trials also passed. Neither browser qualification invoked a model.
+
+The 104-pair frozen cohort reproduced every proposal and reason, including
+all five missed pairs manually reviewed and all seven reopened decisions.
+Both runs retained their own 1,165-byte unsent draft. This remains a
+fictional cohort, not the required independently labeled public corpus.
+
+Thirteen native search tests passed (one resource-gated test ignored),
+including exact active/retained replay, scoped cancellation, stale input
+and retryable saving. All 356 JavaScript tests, 18 CRLF checks, 358 compiled
+layout cases and 1,602 Linux Rust workspace tests passed (332 ignored).
+The prior whole-form admission checkpoint passed hosted coverage with
+1,727 tests and 468 ignored; all five CI jobs passed.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47506996520) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47506996485)
+
+The duplicate comparison result region now announces updates politely
+without moving focus, following [WCAG 2.2 status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)
+(captured 5 December). The workspace already has a status region for search
+notifications. This checks the markup, not a screen-reader qualification.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `8fed39310cfa3803caba59d8fe626fc8077470b334a9b437adc89f9c597fc7ce` |
+| Earlier HTTP contract | `260c20b04e96c58b2dcaf794e442b9a20ec14ca2efbc47fbac24012e719c05c7` |
+| Scoped HTTP contract | `9dec0aeaf9ee57bf4738b13aa49715f5736cdca779c0c9a342217af67112549a` |
+| Earlier browser trials | `56708b1fe5e8b664af018285072e5d63d81f904ed6f4f34a897652b711a8fcd1` |
+| Scoped browser trials | `499716fd33faeb65362cdabdae2885ca403ab21c628f45514820288e6f9dfc25` |
+| Comparison browser regression | `f051777d5e962b099a23bfb5ba86a35aea7d7179544908525989131e61d3b934` |
+| Earlier 104-pair cohort | `9c183a59cef37a4b2624f7e47876c15702443e4da1ae9c2621d84f395979e64d` |
+| Candidate 104-pair cohort | `f6ea9982e1f0689753d9307c1b770cf9af8201ea8fe7d9a52c64b3b3535eb4c3` |
+| JavaScript suite | `025c758d0e9c89621d32a8f1148ef6b3ce2f6095e3a3918c7c6feed9b7548cef` |
+| CRLF checks | `a3c902dd752a5f4e18680507ac3ba8a2c654a9b1f05aabcc6abb346bc8bbd175` |
+| Native prepared search and cancellation tests | `d81f8c4aa57e2db8a3bbafc78d438e36ddc91f3b141fb0bf604c33313c0da633` |
+| Linux workspace suite | `477083335a94777c111b784b4f04e02d2a65053299173351d9395047718b9126` |
+| Compiled layout and zoom | `2c0786a1d036d927260fe79ee67d24a47d9e700aa5c65e79a70143c44eac9519` |
+| WCAG status-message primary-source capture | `bc8510e3b90ac8ce89d7e39ce77a2fb9536a252cd529ebcae92e4f64f87caff8` |

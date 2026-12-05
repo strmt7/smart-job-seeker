@@ -143,3 +143,17 @@ pairs and seven reopened decisions. Each run retained its own
 for the remaining independently labeled public cohort.
 
 [Exact comparison qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-duplicate-comparisons-to-the-reviewed-pair)
+
+## Exact search-page recovery
+
+5 December 2026 · source `178925f7`
+
+Related, next-group and all-jobs scans retain their original job and
+page even if a start response is lost. Retry follows that scope rather
+than starting another assessment. A partial scan retains its page;
+unrelated or unsaved results cannot advance the cursor. The same
+receipt also scopes cancellation. These changes do not alter the
+model's evidence or the frozen cohort's proposal membership, and
+do not replace the independent public labeling requirement.
+
+[Exact search qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-duplicate-search-to-the-original-page)

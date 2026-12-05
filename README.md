@@ -61,6 +61,9 @@ identifiers alone do not establish vacancy identity. An interrupted
 advisory comparison recovers the original pair and revision; use
 **Check earlier comparison status** if another pair is open.
 
+An interrupted duplicate search retains its original page for retry;
+partial or unrelated results cannot advance the saved cursor.
+
 [Saved-job comparison](docs/g1/CPU_DUPLICATE_REVIEW_2026-12-02.md) · [Workspace backup and restore](docs/RUNTIME_SETUP.md#back-up-and-restore-a-closed-workspace) · [Verified workflows](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
 
 ## Use local model assistance

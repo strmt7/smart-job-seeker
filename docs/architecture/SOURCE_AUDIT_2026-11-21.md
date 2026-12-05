@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `76d5d788` covers 948 first-party files, 299,230
-physical lines and 14,064 function and callback ranges. The parser
+The structural map at `178925f7` covers 949 first-party files, 299,688
+physical lines and 14,114 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 263 explicit calls. Two radio starts now use the existing visual review
@@ -200,9 +200,9 @@ traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `b4683e73723097004b436b4a0233cf7a4c8ac7819d39d5538769b5ca3a4f9115` |
-| HTTP method ledger | `44832ae19a98dc4c8675c387c5d87cfd01d5c97b0f750107eb9f6cf9da4f75c8` |
-| Contextual request trace | `d6bbca46bd60771131f602b6ce48666ce96412fecc13923aab7bc33346451fc8` |
+| Structural map | `15976c6bf9c02323e0e8a28124dc5a0b58b80b4f69a7282ae094c6fa35612fe4` |
+| HTTP method ledger | `a833c1afe45a4b90180627355eb959b85af4d8491c2e323617da6656584499d8` |
+| Contextual request trace | `3149473efc6951d67bab2a210be7acc6b8efe9b08943e079dfd61ec16d362a32` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -325,6 +325,13 @@ the admission and status; the complete listing digest is rebuilt
 before displaying current advice. The pair summary supplies source,
 publication and observation dates without classifying identity.
 [Duplicate comparison qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-duplicate-comparisons-to-the-reviewed-pair)
+
+Duplicate search owns the active and retained state together. The
+HTTP owner normalizes the job and page, checks admission replay before
+candidate sampling, then verifies the original input digest before
+publication. The web collector shares that scope across status,
+cancellation and cursor progress, preserving incomplete pages.
+[Duplicate search qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-duplicate-search-to-the-original-page)
 
 ### Native form geometry, readback and frame contracts
 
