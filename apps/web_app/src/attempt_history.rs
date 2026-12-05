@@ -22,6 +22,7 @@ pub(crate) enum Route {
 }
 
 impl Route {
+    /// Returns the existing history/archive route for the exact path, or None for unrelated paths.
     pub(crate) fn select(path: &str) -> Option<Self> {
         Some(match path {
             "/api/attempts/list" => Self::Listing,
@@ -106,6 +107,11 @@ pub(crate) enum ReadResult {
 }
 
 impl ReadRequest {
+    /// Validates the exact saved job and decoded route-specific history read options. Returns a
+    /// prepared read, without reading large archive content.
+    ///
+    /// # Errors
+    /// Rejects unknown job, malformed options or unavailable saved state.
     pub(crate) fn prepare(ws: &Workspace, route: Route, body: &Value) -> Result<Self, String> {
         let job_key = if matches!(
             route,
@@ -188,6 +194,11 @@ impl ReadRequest {
     }
 
     #[cfg(any(test, not(windows)))]
+    /// Executes the prepared read against the supplied workspace and its archive root, returning
+    /// the typed result for final publication.
+    ///
+    /// # Errors
+    /// Reports unavailable or invalid saved history/workspace evidence.
     pub(crate) fn execute(&self, ws: &Workspace) -> Result<ReadResult, String> {
         self.read_at(
             attempt_record::archive_root(ws)?,
@@ -197,6 +208,11 @@ impl ReadRequest {
     }
 
     #[cfg(windows)]
+    /// Executes the prepared archive read using the existing read-only workspace connection where
+    /// needed. Returns its typed result.
+    ///
+    /// # Errors
+    /// Reports unavailable database/archive root or invalid retained evidence.
     pub(crate) fn execute_from_disk(&self, database: &Path) -> Result<ReadResult, String> {
         let root = database
             .parent()
@@ -335,6 +351,11 @@ impl SavedReview {
     }
 }
 
+/// Rechecks the retained visual and optional draft context revisions before returning the saved
+/// review. Gmail review also receives current context/coverage.
+///
+/// # Errors
+/// Rejects missing job, changed review context or unavailable workspace evidence.
 pub(crate) fn finish_saved_review(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -364,6 +385,11 @@ fn read_profile(ws: &Workspace) -> Result<Option<String>, String> {
         .map_err(|_| "Saved profile cannot be read".to_owned())
 }
 
+/// Rechecks the current profile digest when an observed revision was supplied; otherwise does
+/// nothing.
+///
+/// # Errors
+/// Rejects changed or unreadable profile.
 pub(crate) fn check_answer_profile(
     ws: &Workspace,
     observed: Option<Sha256Digest>,
@@ -376,6 +402,11 @@ pub(crate) fn check_answer_profile(
     Ok(())
 }
 
+/// Publishes the prepared history page after checking its current context revision, adding handoff
+/// history and attempting the retained ordering cache update.
+///
+/// # Errors
+/// Rejects changed context/order or unavailable workspace state.
 pub(crate) fn finish_listing(
     ws: &Workspace,
     job: &JobIdentityId,

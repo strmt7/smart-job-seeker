@@ -25,6 +25,10 @@ struct GeneratedPlan {
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
 
+/// Returns the retained search-planning task identity, or None when absent.
+///
+/// # Errors
+/// Reports unavailable task state.
 pub fn pending() -> Result<Option<String>, String> {
     Ok(TASK
         .lock()
@@ -80,6 +84,11 @@ fn run_native(
     Err("Native search planning is available on Windows".into())
 }
 
+/// Admits the local advisory search-planning task with its saved input digest, qualifications,
+/// instructions and protected identifiers. Does not perform web discovery.
+///
+/// # Errors
+/// Rejects unavailable lease or active task state.
 pub fn start(
     id: String,
     model: ModelSelection,
@@ -123,6 +132,11 @@ pub fn start(
     Ok(())
 }
 
+/// Requests cancellation of the exact active search plan, returning its status or the retained
+/// finished indication.
+///
+/// # Errors
+/// Reports unknown task or unavailable state.
 pub fn cancel(id: &str) -> Result<Value, String> {
     let tasks = TASK.lock().map_err(|_| "Search planning unavailable")?;
     if let Some(task) = tasks.as_ref().filter(|task| task.id == id) {
@@ -143,6 +157,11 @@ pub fn cancel(id: &str) -> Result<Value, String> {
     Err("Search plan not found".into())
 }
 
+/// Returns the exact plan’s running status or retains and returns its terminal suggestions,
+/// omissions and input digest. Does not execute the suggested search.
+///
+/// # Errors
+/// Reports unknown task or unavailable state.
 pub fn poll(id: &str) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Search planning unavailable")?;
     let Some(task) = tasks.as_ref().filter(|task| task.id == id) else {
@@ -174,6 +193,8 @@ pub fn poll(id: &str) -> Result<Value, String> {
     }
 }
 
+/// Returns the normalized comparison form of a protected identifier, preserving alphanumeric
+/// character order.
 pub(crate) fn normalized_identifier(value: &str) -> String {
     value
         .chars()
@@ -182,6 +203,8 @@ pub(crate) fn normalized_identifier(value: &str) -> String {
         .collect()
 }
 
+/// Returns whether the supplied text matches any of the supplied protected identifier comparisons.
+/// This is a bounded privacy check, not proof that other personal data is absent.
 pub(crate) fn contains_protected(text: &str, identifiers: &[String]) -> bool {
     let normalized = normalized_identifier(text);
     identifiers
@@ -266,6 +289,8 @@ pub fn protected_identifiers(profile: &Value) -> Vec<String> {
     values
 }
 
+/// Returns unique borrowed qualification texts in first-occurrence order for prompt construction.
+/// Does not change saved claim identity or freshness.
 pub(crate) fn prompt_qualifications(facts: &[String]) -> Vec<&str> {
     // A single text represents identical reviewed claims in this prompt.
     // Coverage and freshness still use every record in the saved input.

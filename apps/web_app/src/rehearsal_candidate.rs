@@ -67,12 +67,15 @@ struct SnapshotReview {
     needs_followup: bool,
 }
 impl SnapshotDocument {
+    /// Borrows the retained linked visual review digest, or None when no review is linked.
     pub(crate) fn visual_review_digest(&self) -> Option<&str> {
         self.visual_review
             .as_ref()
             .map(|review| review.sha256.as_str())
     }
 
+    /// Returns the advisory description for the selected CV, cover letter or supporting PDF
+    /// purpose.
     pub(crate) fn description(&self) -> String {
         match self.selection.role {
             Role::Cv => "The selected candidate CV/resume PDF".into(),
@@ -88,6 +91,11 @@ fn document_id(id: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
+/// Checks the supplied PDF selections for bounded count, distinct identities and supported
+/// explicit roles/purposes and linked review shape. Does not read files.
+///
+/// # Errors
+/// Rejects invalid, duplicate or unsupported selection.
 pub(crate) fn validate_selections(selections: &[DocumentSelection]) -> Result<(), String> {
     let mut ids = std::collections::HashSet::new();
     let mut cv = false;
@@ -192,6 +200,12 @@ pub(crate) struct InputSelection {
     pub(crate) facts: bool,
 }
 
+/// Stages only the selected saved candidate material under the supplied job and owned directory,
+/// binding its exact retained snapshot digest. Uses the supplied active-work guard.
+///
+/// # Errors
+/// Rejects invalid selection or job, changed/unavailable material, refused guard or archive write
+/// failure.
 pub(crate) fn stage_inputs(
     ws: &waypoint_workspace::Workspace,
     directory: &Path,
@@ -382,6 +396,11 @@ pub(crate) fn stage(directory: &Path, raw_profile: &str) -> Result<String, Strin
     };
     retain(directory, &snapshot)
 }
+/// Returns the bounded retained candidate snapshot only when its bytes and content satisfy the
+/// supplied expected digest and snapshot contract.
+///
+/// # Errors
+/// Rejects invalid, missing, changed or unsupported snapshot evidence.
 pub(crate) fn load(directory: &Path, expected: &str) -> Result<Snapshot, String> {
     if !digest(expected) {
         return Err("Invalid candidate snapshot binding".into());
@@ -464,6 +483,11 @@ pub(crate) fn load(directory: &Path, expected: &str) -> Result<Snapshot, String>
     Ok(snapshot)
 }
 
+/// Verifies the retained staged candidate snapshot and its selected materials for the exact
+/// job/source binding, returning its verified metadata.
+///
+/// # Errors
+/// Reports missing, changed or invalid staged evidence.
 pub(crate) fn verify_staged_inputs(
     directory: &Path,
     job: &str,
@@ -479,6 +503,9 @@ pub(crate) fn verify_staged_inputs(
     Ok(metadata)
 }
 
+/// Updates the supplied preview projection with the current status of retained linked visual-
+/// context digests when present. Missing current evidence is represented as unavailable. Does not
+/// write the archive.
 pub(crate) fn project_review_currency(
     ws: &waypoint_workspace::Workspace,
     job: &JobIdentityId,
@@ -500,6 +527,9 @@ pub(crate) fn project_review_currency(
 }
 
 impl Snapshot {
+    /// Returns the retained candidate snapshot metadata for the supplied binding, including
+    /// selected source scopes and digest/receipt observations. Does not establish current
+    /// evidence.
     pub(crate) fn metadata(&self, binding: &str) -> Value {
         let mut value = json!({"scope":"saved_candidate_contacts","snapshot_sha256":binding,"source_profile_sha256":self.source_profile_sha256,"profile_sha256":waypoint_domain::sha256_hex(self.contacts.to_string().as_bytes()),"documents":"not_selected"});
         if matches!(self.schema, 2..=CONTACT_ONLY_SCHEMA) {
@@ -534,6 +564,11 @@ impl Snapshot {
         }
         value
     }
+    /// Returns the retained selected PDF attachment binding for the exact job after verifying the
+    /// staged files, or None when no attachments are selected. Does not upload.
+    ///
+    /// # Errors
+    /// Rejects mismatched job, changed/unavailable file or invalid retained attachment evidence.
     pub(crate) fn attachments(
         &self,
         directory: &Path,

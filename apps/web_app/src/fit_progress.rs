@@ -80,6 +80,7 @@ impl Progress {
         self.started.elapsed().as_millis() as u64
     }
 
+    /// Records the supplied workflow phase and resets its relative start time.
     pub(super) fn phase(&self, phase: &'static str) {
         let mut state = self.state();
         state.phase = phase;
@@ -104,6 +105,8 @@ impl Progress {
     }
 
     #[cfg(any(windows, test))]
+    /// Records native completion metadata and context token capacity only for the matching active
+    /// schema. Does not retain generated reasoning text.
     pub(super) fn observe_native(&self, schema: &str, response: &Value, context_tokens: u32) {
         let mut state = self.state();
         let Some(active) = state.active.as_mut().filter(|call| call.schema == schema) else {
@@ -138,6 +141,8 @@ impl Progress {
         }
     }
 
+    /// Idempotently marks workflow progress ended and records an unfinished active call as a
+    /// worker-ended failure.
     pub(super) fn finish(&self) {
         let mut state = self.state();
         if state.ended_ms.is_some() {
@@ -150,6 +155,8 @@ impl Progress {
         state.ended_ms = Some(end);
     }
 
+    /// Returns a progress snapshot containing phase, elapsed milliseconds, call counts, optional
+    /// active call and bounded recent call evidence.
     pub(super) fn snapshot(&self) -> Value {
         let state = self.state();
         let elapsed_ms = state.ended_ms.unwrap_or_else(|| self.elapsed_ms());

@@ -35,6 +35,12 @@ pub fn extract_for_model(
     extract_for_review(name, bytes)
 }
 
+/// Returns bounded, trimmed text extracted from the named UTF-8 text, Markdown, DOCX or
+/// selectable-text PDF bytes.
+///
+/// # Errors
+/// Reports unsupported format, unreadable or binary text, extraction failure, empty or oversized
+/// text.
 pub fn extract(name: &str, bytes: &[u8]) -> Result<String, String> {
     let suffix = name
         .rsplit_once('.')
@@ -66,6 +72,11 @@ fn validate_text(text: String) -> Result<String, String> {
 
 // Header and footer part names are determined by package relationships; they
 // need not follow Word's usual header1.xml/footer1.xml naming convention.
+/// Returns unique internal header and footer package part names from the supplied relationship
+/// XML, with true for a header and false for a footer.
+///
+/// # Errors
+/// Rejects malformed relationships, unsupported targets or excess parts.
 pub(crate) fn related_header_footer_parts(xml: &[u8]) -> Result<Vec<(bool, String)>, String> {
     const REL_NS: &[u8] = b"http://schemas.openxmlformats.org/package/2006/relationships";
     let mut reader = NsReader::from_reader(xml);
@@ -150,6 +161,11 @@ pub(crate) fn related_header_footer_parts(xml: &[u8]) -> Result<Vec<(bool, Strin
     Ok(parts)
 }
 
+/// Returns the bounded ordered DOCX body, header and footer part names from the archive, including
+/// relationship-defined parts.
+///
+/// # Errors
+/// Rejects missing body, duplicate or missing parts, malformed relationships and excess parts.
 pub(crate) fn docx_text_parts(
     archive: &mut zip::ZipArchive<Cursor<&[u8]>>,
 ) -> Result<Vec<String>, String> {
@@ -233,6 +249,11 @@ pub(crate) fn docx_text_parts(
     Ok(names)
 }
 
+/// Reads one bounded named DOCX XML part and adds its actual byte length to the caller's
+/// cumulative counter on success.
+///
+/// # Errors
+/// Reports missing or unreadable entries or individual and cumulative size-limit violations.
 pub(crate) fn read_docx_text_part(
     archive: &mut zip::ZipArchive<Cursor<&[u8]>>,
     name: &str,

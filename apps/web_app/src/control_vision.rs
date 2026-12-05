@@ -274,6 +274,10 @@ pub fn capture_is_current(
         && after == expected_snapshot
         && crate::visual_review::image_freshness(image_hash, image) == "same"
 }
+/// Returns the retained control review task scope and status, expiring old completed work.
+///
+/// # Errors
+/// Reports unavailable vision state.
 pub fn pending() -> Result<Value, String> {
     let mut task = TASK.lock().map_err(|_| "Control vision unavailable")?;
     if task
@@ -693,6 +697,11 @@ fn poll_with_scope(id: &str, scope: Option<ReviewScope<'_>>) -> Result<Value, St
         }
     })
 }
+/// Moves the matching finished active review into the completed cache with the supplied result, or
+/// updates a current completed entry.
+///
+/// # Errors
+/// Reports unavailable state or a missing finished review.
 pub fn complete(id: &str, result: Value) -> Result<(), String> {
     let mut task = TASK.lock().map_err(|_| "Control vision unavailable")?;
     let mut completed = COMPLETED.lock().map_err(|_| "Control vision unavailable")?;
@@ -733,6 +742,11 @@ fn mark_choice_evidence_consumed(result: &mut Value) -> Result<(), String> {
     result["action_consumed"] = json!(true);
     Ok(())
 }
+/// Ends a control review whose session differs from the active session. Retains a failed result
+/// and releases the slot once the worker result is available.
+///
+/// # Errors
+/// Reports unavailable active or completed state.
 pub fn collect_orphaned(active: Option<&str>) -> Result<(), String> {
     let mut task = TASK.lock().map_err(|_| "Control vision unavailable")?;
     if let Some(orphan) = task
@@ -754,6 +768,11 @@ fn pending_reason(task_id: &str) -> String {
     format!("Control visual review pending: {task_id}")
 }
 
+/// Adds the task-specific manual-review reason to the saved job at the supplied timestamp and
+/// returns its persisted revision.
+///
+/// # Errors
+/// Reports storage failure or absence of the reason after saving.
 pub fn begin_pending(
     ws: &waypoint_workspace::Workspace,
     job: &waypoint_domain::JobIdentityId,
@@ -771,6 +790,11 @@ pub fn begin_pending(
         .ok_or_else(|| "Pending control review was not found after saving".into())
 }
 
+/// Clears the job and task-specific manual-review reason only when its revision matches. Returns
+/// whether it was cleared.
+///
+/// # Errors
+/// Reports workspace failure.
 pub fn finish_pending(
     ws: &waypoint_workspace::Workspace,
     job: &waypoint_domain::JobIdentityId,

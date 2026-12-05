@@ -14,10 +14,14 @@ pub enum Probe {
     Gpu,
 }
 
+/// Returns the Settings observation selected by the exact method and path, or None for other
+/// requests.
 pub fn select(method: &str, path: &str) -> Option<Probe> {
     (method == "GET" && path == GPU_PATH).then_some(Probe::Gpu)
 }
 
+/// Returns the selected Settings probe observation using the cancellation flag. The report may
+/// represent an unavailable or unsupported observation.
 pub fn read_probe(probe: Probe, cancelled: &AtomicBool) -> Result<Value, String> {
     let check = || {
         if cancelled.load(Ordering::Acquire) {
@@ -57,6 +61,12 @@ impl Pending {
         }
     }
 
+    /// Registers a connection as a waiter for the selected probe, sharing an existing noncancelled
+    /// worker when possible and avoiding duplicate waiters.
+    ///
+    /// # Errors
+    /// Reports invalid connection identity, cancelled or full waiter capacity, or worker startup
+    /// failure.
     pub fn request(&mut self, probe: Probe, connection: usize) -> Result<(), String> {
         if connection == 0 {
             return Err("Settings connection identity is unavailable".into());
@@ -94,6 +104,8 @@ impl Pending {
         Ok(())
     }
 
+    /// Removes waiters for which the supplied activity predicate is false and requests
+    /// cancellation of workers that have no waiters. Does not join workers.
     pub fn retain(&mut self, active: impl Fn(usize) -> bool) {
         for job in &mut self.jobs {
             job.waiters.retain(|id| active(*id));
@@ -103,6 +115,8 @@ impl Pending {
         }
     }
 
+    /// Joins one finished probe worker and returns its remaining waiter IDs and result. Returns
+    /// None when no worker has finished; a worker panic becomes an error result.
     pub fn collect(&mut self) -> Option<(Vec<usize>, Result<Value, String>)> {
         let ready = self.jobs.iter().position(|job| job.worker.is_finished())?;
         let job = self.jobs.swap_remove(ready);

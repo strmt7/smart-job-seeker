@@ -101,6 +101,8 @@ impl JobExcerpt {
         self
     }
 
+    /// Checks whether the retained excerpt is valid, occurs at its recorded byte offset and
+    /// matches the full supplied listing digest.
     pub(crate) fn matches_listing(&self, listing: &str) -> bool {
         Self::valid_text(&self.text)
             && listing.get(self.start_byte..self.start_byte.saturating_add(self.text.len()))
@@ -129,6 +131,8 @@ impl BoundJobExcerpt {
         sha256_hex(json!({"kind":"template_job_evidence_v1","request":request,"excerpt":excerpt,"passage":passage}).to_string().as_bytes())
     }
 
+    /// Binds the supplied source excerpt to a request identity and passage, storing their combined
+    /// digest.
     pub(crate) fn new(excerpt: JobExcerpt, request: &str, passage: &str) -> Self {
         let binding_sha256 = Self::digest(request, &excerpt, passage);
         Self {
@@ -138,6 +142,8 @@ impl BoundJobExcerpt {
         }
     }
 
+    /// Checks that listing, request and passage match this retained source excerpt binding. Does
+    /// not establish the truth of a generated claim.
     pub(crate) fn matches(&self, listing: &str, request: &str, passage: &str) -> bool {
         self.request_sha256 == request
             && self.excerpt.matches_listing(listing)
@@ -260,6 +266,7 @@ pub fn poll(id: &str, scope: Option<&str>) -> Result<Value, String> {
     Ok(task.result.clone())
 }
 
+/// Returns the request-context digest for the named document, exact source bytes and job context.
 pub(crate) fn input_digest(document: &str, source: &[u8], job_context: &str) -> String {
     input_digest_from_sha(document, &sha256_hex(source), job_context)
 }

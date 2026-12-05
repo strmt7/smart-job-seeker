@@ -97,6 +97,11 @@ struct Decision {
     reason: String,
 }
 
+/// Validates the bounded captured field inventory for history advice.
+///
+/// # Errors
+/// Rejects empty or oversized inventories, ineligible fields, missing labels and empty or repeated
+/// selectors.
 pub fn validate_fields(fields: &[FormField]) -> Result<(), String> {
     if fields.is_empty() || fields.len() > crate::suggestions::MAX_FIELDS {
         return Err("Choose from one to 200 available fields".into());
@@ -115,6 +120,8 @@ pub fn validate_fields(fields: &[FormField]) -> Result<(), String> {
     }
     Ok(())
 }
+/// Returns a stable advisory category for the field type, or unsupported when no history-advice
+/// category applies.
 pub(crate) fn field_kind(field: &FormField) -> &'static str {
     match field.field_type {
         FormFieldType::Text => "text",
@@ -667,6 +674,11 @@ fn can_recheck_classification(review: &Value) -> bool {
     )
 }
 
+/// Returns batched advisory history proposals and manual-review evidence for the supplied fields
+/// and records using the default workflow deadline.
+///
+/// # Errors
+/// Reports invalid inputs, progress or planning failure.
 pub fn propose(
     model: &mut dyn Inference,
     fields: &[FormField],
@@ -683,6 +695,11 @@ pub fn propose(
     )
 }
 
+/// Builds history proposals under the supplied task control and absolute deadline, optionally
+/// using previous section evidence; retains deferred fields and review issues.
+///
+/// # Errors
+/// Reports invalid inputs, progress or planning failure.
 pub(crate) fn propose_with_previous(
     model: &mut dyn Inference,
     fields: &[FormField],

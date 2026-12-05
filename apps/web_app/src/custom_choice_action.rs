@@ -87,6 +87,7 @@ pub(crate) fn replay_admission(id: &str, digest: &str) -> Result<Option<Value>, 
     Ok(None)
 }
 
+/// Returns whether a reviewed choice action is active; unavailable state is conservatively busy.
 pub fn busy() -> bool {
     STATE
         .lock()
@@ -98,6 +99,11 @@ fn reason(id: &str) -> String {
     format!("Custom choice opening pending: {id}")
 }
 
+/// Records the exact choice-action pending reason for the saved job and returns its retained
+/// revision.
+///
+/// # Errors
+/// Reports persistence failure or missing retained reason.
 pub fn begin_pending(ws: &Workspace, job: &JobIdentityId, id: &str) -> Result<i64, String> {
     let reason = reason(id);
     ws.mark_manual_review(job, &reason, now())
@@ -110,6 +116,11 @@ pub fn begin_pending(ws: &Workspace, job: &JobIdentityId, id: &str) -> Result<i6
         .ok_or_else(|| "Pending choice action was not recorded".into())
 }
 
+/// Attempts to clear the exact choice pending reason at its saved revision. A nonmatching reason
+/// is not an error.
+///
+/// # Errors
+/// Reports workspace update failure.
 pub fn finish_pending(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -121,6 +132,11 @@ pub fn finish_pending(
     Ok(())
 }
 
+/// Returns the active choice and inspection pending reasons for this saved job, or an empty list
+/// when none match.
+///
+/// # Errors
+/// Reports unavailable active state.
 pub fn protected_reasons(job: &JobIdentityId) -> Result<Vec<String>, String> {
     let state = STATE.lock().map_err(|_| "Choice action unavailable")?;
     Ok(state
@@ -135,6 +151,11 @@ pub fn protected_reasons(job: &JobIdentityId) -> Result<Vec<String>, String> {
         }))
 }
 
+/// Returns the active choice task and session identity, or an inactive receipt. Does not start
+/// work.
+///
+/// # Errors
+/// Reports unavailable task state.
 pub fn pending() -> Result<Value, String> {
     let state = STATE.lock().map_err(|_| "Choice action unavailable")?;
     Ok(state.active.as_ref().map_or_else(
@@ -143,6 +164,12 @@ pub fn pending() -> Result<Value, String> {
     ))
 }
 
+/// Transfers the reviewed session to the existing choice action worker with the supplied selector,
+/// option/scroll scope, pending revision and optional admission digest. Returns the session on
+/// admission failure.
+///
+/// # Errors
+/// Rejects invalid/unavailable active task or admission failure.
 pub fn start(
     id: String,
     mut session: ReviewSession,
@@ -286,6 +313,10 @@ pub(crate) fn poll(id: &str, scope: Option<Scope<'_>>) -> Result<Poll, String> {
     }
 }
 
+/// Retains the supplied completion under the exact task and action binding for status recovery.
+///
+/// # Errors
+/// Reports unavailable completion state.
 pub(crate) fn remember(id: &str, binding: Binding, value: Value) -> Result<(), String> {
     STATE
         .lock()

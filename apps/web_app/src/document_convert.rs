@@ -53,6 +53,8 @@ fn configured_office_path(control: &Path) -> Result<Option<PathBuf>, String> {
         .transpose()
 }
 
+/// Returns the saved LibreOffice path and availability state from the supplied control directory.
+/// An unset path has unknown availability; read errors are retained.
 pub fn office_setting_status(control: &Path) -> serde_json::Value {
     match stored_office_path(control) {
         Ok(Some(path)) => {
@@ -64,6 +66,11 @@ pub fn office_setting_status(control: &Path) -> serde_json::Value {
     }
 }
 
+/// Validates and saves the trimmed LibreOffice executable path in the supplied control directory.
+/// An empty string clears the override.
+///
+/// # Errors
+/// Reports invalid path or settings creation, staging, sync or publication failure.
 pub fn set_office_path(control: &Path, value: &str) -> Result<(), String> {
     let value = value.trim();
     if !value.is_empty() {
@@ -91,6 +98,9 @@ fn bundled_office_path() -> Option<PathBuf> {
     )
 }
 
+/// Returns the first available LibreOffice executable candidate from the environment, settings,
+/// managed or bundled installation, or host search locations. An invalid configured setting stops
+/// discovery.
 pub fn office_path() -> Option<PathBuf> {
     let mut candidates = Vec::new();
     if let Some(path) = std::env::var_os("WAYPOINT_SOFFICE") {
@@ -139,10 +149,20 @@ impl Drop for ConvertLease {
         CONVERT_BUSY.store(false, std::sync::atomic::Ordering::Release);
     }
 }
+/// Converts the supplied DOCX bytes using the local Office conversion workflow and returns PDF
+/// bytes.
+///
+/// # Errors
+/// Reports document inspection, runtime availability, conversion or output failure.
 pub fn docx_to_pdf(bytes: &[u8]) -> Result<Vec<u8>, String> {
     docx_to_pdf_with_revision_info(bytes).map(|(pdf, _)| pdf)
 }
 
+/// Returns the converted PDF bytes and whether an accepted-revisions DOCX view was prepared,
+/// leaving the supplied bytes unchanged.
+///
+/// # Errors
+/// Reports document inspection, runtime availability, conversion or output failure.
 pub fn docx_to_pdf_with_revision_info(bytes: &[u8]) -> Result<(Vec<u8>, bool), String> {
     office_to_pdf(bytes, false)
 }

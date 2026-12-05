@@ -21,6 +21,8 @@ pub(super) enum Route {
 }
 
 impl Route {
+    /// Matches an exact duplicate-review request path to its controller operation, independently
+    /// of request method.
     pub(super) fn select(path: &str) -> Option<Self> {
         Some(match path {
             "/api/duplicates/search-pending" => Self::SearchPending,
@@ -36,6 +38,11 @@ impl Route {
         })
     }
 
+    /// Executes the selected duplicate-review operation in the supplied workspace using its
+    /// request body. Returns operation-specific JSON, including review or task receipts.
+    ///
+    /// # Errors
+    /// Reports invalid inputs, stale or missing scope, workspace or worker failure.
     pub(super) fn execute(self, ws: &mut Workspace, body: &Value) -> Result<Value, String> {
         match self {
             Self::SearchPending => duplicate_search::pending(),
@@ -128,6 +135,11 @@ pub(crate) struct PresentedPair {
 }
 
 impl PresentedPair {
+    /// Builds a duplicate-pair view from the supplied saved pair and current job ID, with the
+    /// counterpart record when present.
+    ///
+    /// # Errors
+    /// Reports invalid counterpart identity or workspace read failure.
     pub(crate) fn from_saved(
         ws: &Workspace,
         current: &JobIdentityId,
@@ -422,6 +434,11 @@ fn decide(ws: &mut Workspace, body: &Value) -> Result<Value, String> {
     Ok(json!({"ok":true}))
 }
 
+/// Returns bounded listing samples, truncation indicators and a digest bound to both full listing
+/// contexts and the pending pair revision.
+///
+/// # Errors
+/// Reports identical jobs, missing pending pair or listings, or workspace errors.
 pub(super) fn compare_inputs(
     ws: &Workspace,
     first: &JobIdentityId,
@@ -499,6 +516,12 @@ pub(super) fn search_page_inputs(
 ) -> Result<duplicate_search::Inputs, String> {
     search_inputs_scope(ws, id, after, false)
 }
+/// Returns bounded duplicate-search inputs for the saved job, neighbor or all-job scope and
+/// optional page cursor, including coverage and source digests. An absent cursor differs from an
+/// empty first-page cursor.
+///
+/// # Errors
+/// Reports missing listing, incomplete neighbor index or workspace read failure.
 pub(super) fn search_inputs_scope(
     ws: &Workspace,
     id: &JobIdentityId,

@@ -19,9 +19,15 @@ pub struct Control {
     progress: Mutex<Value>,
 }
 impl Control {
+    /// Returns whether this advice control has a requested cancellation.
     pub fn cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Relaxed)
     }
+    /// Sets this advice control’s cancellation flag and the linked test transport flag when
+    /// applicable. Does not join a worker.
+    ///
+    /// # Errors
+    /// Reports unavailable linked test transport state.
     pub fn cancel(&self) -> Result<(), String> {
         self.cancelled.store(true, Ordering::Relaxed);
         #[cfg(test)]
@@ -75,6 +81,11 @@ impl Control {
             Ok(advice)
         })
     }
+    /// Stores the validated processed, total, proposal, manual-review and model-call counters for
+    /// this advice operation.
+    ///
+    /// # Errors
+    /// Rejects inconsistent or excessive counters or unavailable progress state.
     pub fn report(
         &self,
         processed: usize,
@@ -132,6 +143,7 @@ impl Slot {
             invalidated: None,
         });
     }
+    /// Creates an empty advice slot with no active or cached task.
     pub const fn new() -> Self {
         Self(Mutex::new(State {
             active: None,
@@ -197,6 +209,11 @@ impl Slot {
         Ok(())
     }
 
+    /// Returns the active advice task and retained binding after expiring old or invalidated
+    /// state. Does not start a task.
+    ///
+    /// # Errors
+    /// Reports unavailable slot state.
     pub fn pending(&self) -> Result<Value, String> {
         let mut state = self.0.lock().map_err(|_| "Local advice unavailable")?;
         Self::expire(&mut state);
@@ -205,6 +222,11 @@ impl Slot {
             |work| json!({"active":true,"task_id":work.id,"binding":work.binding}),
         ))
     }
+    /// Admits the supplied advice action and binding with its existing local model lease, starting
+    /// the worker. Does not collect the result.
+    ///
+    /// # Errors
+    /// Rejects unavailable lease, active slot or worker admission failure.
     pub fn start(
         &'static self,
         id: String,
@@ -305,6 +327,11 @@ impl Slot {
         Self::check_scope(&value["binding"], scope)?;
         Ok(value.clone())
     }
+    /// Marks matching active advice invalidated and requests cancellation; replaces matching
+    /// cached success with a bounded failure reason.
+    ///
+    /// # Errors
+    /// Reports unavailable slot or cancellation state.
     pub fn invalidate_session(&self, session: &str, reason: &str) -> Result<(), String> {
         let mut state = self.0.lock().map_err(|_| "Local advice unavailable")?;
         if let Some(work) = state
@@ -341,6 +368,11 @@ impl Slot {
         Self::check_scope(&work.binding, scope)?;
         work.control.cancel()
     }
+    /// Publishes the supplied terminal response for the exact completed or cached task. Refuses
+    /// restoration of an invalidated failed result.
+    ///
+    /// # Errors
+    /// Rejects unavailable, unknown or uncollected task or invalidated-result restoration.
     pub fn complete(&self, id: &str, value: Value) -> Result<Value, String> {
         let mut state = self.0.lock().map_err(|_| "Local advice unavailable")?;
         Self::expire(&mut state);

@@ -74,6 +74,7 @@ pub(super) struct Attachment {
 }
 
 impl Attachment {
+    /// Binds the supplied attachment review to a fingerprint of its exact bytes.
     pub(super) fn new(review: GmailReviewAttachment, bytes: &[u8]) -> Self {
         Self {
             review,
@@ -155,6 +156,11 @@ fn archive_directory(dir: &Path) -> Result<(), String> {
         .map_err(|_| "The application records folder is invalid".into())
 }
 
+/// Publishes the manifest of the saved unsent email packet and returns its fingerprint, bound to
+/// job, attempt, revision and attachment evidence.
+///
+/// # Errors
+/// Reports absent, inconsistent or oversized packet files, or manifest publication failure.
 pub(super) fn publish(
     dir: &Path,
     job: &JobIdentityId,
@@ -255,6 +261,11 @@ fn open(
     Ok((packet, mime))
 }
 
+/// Returns the unsent MIME bytes after checking the saved packet binding and manifest against the
+/// supplied job, attempt and record.
+///
+/// # Errors
+/// Reports unavailable, invalid, changed or missing packet message evidence.
 pub(crate) fn mime(
     dir: &Path,
     job: &JobIdentityId,
@@ -266,6 +277,8 @@ pub(crate) fn mime(
         .ok_or_else(|| "The email packet has no message".into())
 }
 
+/// Returns the saved packet's verified, unavailable, incomplete or legacy evidence summary, or
+/// null when no packet summary applies. This is archive evidence, not delivery.
 pub(crate) fn summary(dir: &Path, job: &JobIdentityId, attempt: &str, info: &Value) -> Value {
     if info["status"] == "email_draft_incomplete" {
         return json!({"status":"incomplete"});

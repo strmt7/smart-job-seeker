@@ -30,6 +30,8 @@ fn expire_finished(task: &mut Option<Task>, now: Instant) {
     }
 }
 
+/// Returns whether a password connection task is retained, removing expired completed state.
+/// Unavailable state is conservatively busy.
 pub fn busy() -> bool {
     TASK.lock()
         .map(|mut task| {
@@ -39,6 +41,11 @@ pub fn busy() -> bool {
         .unwrap_or(true)
 }
 
+/// Reads the bounded SMTP response and checks the supplied expected status, including continuation
+/// lines.
+///
+/// # Errors
+/// Reports timeout, malformed response or differing status.
 pub(crate) fn reply(stream: &mut impl Read, expected: u16) -> Result<(), String> {
     let deadline = std::time::Instant::now() + Duration::from_secs(12);
     for _ in 0..30 {
@@ -99,6 +106,11 @@ fn connect(host: &str, port: u16) -> Result<native_tls::TlsStream<TcpStream>, St
         .map_err(|_| "Gmail TLS connection failed".into())
 }
 
+/// Returns an authenticated Gmail SMTP TLS connection using the supplied saved address and
+/// password. Does not send a message.
+///
+/// # Errors
+/// Reports connection, protocol or authentication failure.
 pub(crate) fn open_smtp(
     email: &str,
     password: &str,
@@ -123,6 +135,10 @@ fn authenticate_smtp(email: &str, password: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Reads one bounded IMAP response line from the supplied stream.
+///
+/// # Errors
+/// Reports timeout, stream closure or malformed/oversized response.
 pub(crate) fn imap_line(stream: &mut impl Read) -> Result<String, String> {
     let deadline = std::time::Instant::now() + Duration::from_secs(12);
     let mut line = Vec::new();
@@ -142,6 +158,11 @@ pub(crate) fn imap_line(stream: &mut impl Read) -> Result<String, String> {
     Err("Gmail IMAP response exceeded its limit".into())
 }
 
+/// Returns an authenticated Gmail IMAP TLS connection using the supplied saved address and
+/// password.
+///
+/// # Errors
+/// Reports connection, protocol or authentication failure.
 pub(crate) fn open_imap(
     email: &str,
     password: &str,
@@ -214,6 +235,11 @@ fn parse_inbox_status(line: &str) -> Result<(u64, u64), String> {
     Ok((messages, unseen))
 }
 
+/// Reads Gmail inbox message and unseen counts using the supplied credentials. Does not send or
+/// modify mailbox content.
+///
+/// # Errors
+/// Reports connection, authentication or unsupported status response.
 pub fn inbox_counts(email: &str, password: &str) -> Result<(u64, u64), String> {
     let mut tls = open_imap(email, password)?;
     tls.write_all(b"a003 STATUS INBOX (MESSAGES UNSEEN)\r\n")
@@ -236,6 +262,11 @@ pub fn inbox_counts(email: &str, password: &str) -> Result<(u64, u64), String> {
     Err("Gmail inbox status response exceeded its limit".into())
 }
 
+/// Registers the existing password-connection worker for the supplied task, address and password,
+/// requiring protected workspace storage. Does not persist credentials until collection.
+///
+/// # Errors
+/// Rejects unavailable storage, invalid inputs, active connection or worker startup failure.
 pub fn start(id: String, email: String, password: String, ws: &Workspace) -> Result<(), String> {
     let password = Zeroizing::new(password);
     if !ws.can_store_gmail_credentials() {
@@ -308,6 +339,11 @@ pub fn start(id: String, email: String, password: String, ws: &Workspace) -> Res
     Ok(())
 }
 
+/// Collects the exact password connection outcome for the supplied workspace and retains its
+/// existing protected credential update when admitted.
+///
+/// # Errors
+/// Reports unknown task, unavailable state or failed credential persistence.
 pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Gmail connection unavailable")?;
     expire_finished(&mut tasks, Instant::now());
@@ -336,6 +372,11 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
     }
 }
 
+/// Sets the cancellation flag for the exact retained password connection task. Does not join the
+/// worker.
+///
+/// # Errors
+/// Reports unknown task or unavailable state.
 pub fn cancel(id: &str) -> Result<(), String> {
     let tasks = TASK.lock().map_err(|_| "Gmail connection unavailable")?;
     let task = tasks

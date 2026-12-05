@@ -302,6 +302,8 @@ fn normalize_field_name(text: &str) -> String {
         .collect()
 }
 
+/// Returns whether the field autocomplete tokens include a recognized credential or authentication
+/// hint.
 pub(crate) fn credential_autocomplete(
     field: &waypoint_applications::form_mapping::FormField,
 ) -> bool {
@@ -320,6 +322,8 @@ pub(crate) fn credential_autocomplete(
     })
 }
 
+/// Returns whether the supplied profile lacks a nonblank full name and the form includes a
+/// nonsensitive text field labelled as full name.
 pub(crate) fn missing_full_name_for_form(schema: &FormSchema, profile: &Value) -> bool {
     let missing = profile
         .get("full_name")
@@ -430,6 +434,8 @@ fn hint_matches_applicant_label(label: &str, key: &str) -> bool {
 
 pub(crate) const MATCHING_PROFILE_HINT: &str = " A matching profile value is available; verify the requested information and enter it manually if appropriate.";
 
+/// Returns a manual-review warning for an invalid or duplicate field proposal, including a
+/// recognized autocomplete hint when present.
 pub(crate) fn invalid_suggestion_warning(
     field: &waypoint_applications::form_mapping::FormField,
 ) -> String {
@@ -878,6 +884,11 @@ pub fn suggest_with_review(
     Ok((plan.suggestions, plan.warnings, plan.review_selectors))
 }
 
+/// Produces contact mapping advice for the captured form, supplied profile and explicit planning
+/// scope using checked exact mappings and advisory inference.
+///
+/// # Errors
+/// Reports invalid form or profile, unsafe ambiguity or planning failure.
 pub(crate) fn plan_contacts(
     inference: &mut dyn Inference,
     schema: &FormSchema,

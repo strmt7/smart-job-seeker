@@ -16,6 +16,12 @@ struct Task {
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 static COMPLETED: Mutex<Option<(String, Value, std::time::Instant)>> = Mutex::new(None);
 
+/// Returns the bounded captured email contacts and digest of their saved listing context for the
+/// requested job. Contacts are not verified recipients.
+///
+/// # Errors
+/// Reports missing listing, unavailable contact evidence, empty or oversized inventory, or storage
+/// failure.
 pub fn inputs(ws: &Workspace, id: &JobIdentityId) -> Result<(Vec<Value>, String), String> {
     let job = ws
         .job(id)
@@ -113,6 +119,11 @@ fn validate_advice(
     Ok(output)
 }
 
+/// Classifies captured contact purposes using source quotations and independent model checks.
+/// Returns advice with uncertainty retained, not recipient verification.
+///
+/// # Errors
+/// Reports invalid inventory, initial inference failure or invalid initial advice.
 pub(crate) fn classify(model: &mut dyn Inference, contacts: &[Value]) -> Result<Value, String> {
     if contacts.is_empty() || contacts.len() > 8 {
         return Err("Invalid contact inventory".into());
@@ -166,6 +177,11 @@ pub(crate) fn classify(model: &mut dyn Inference, contacts: &[Value]) -> Result<
     )
 }
 
+/// Returns the active contact advice task and job identifiers if retained, expiring old completed
+/// tasks.
+///
+/// # Errors
+/// Reports unavailable task state.
 pub fn pending() -> Result<Value, String> {
     let mut task = TASK.lock().map_err(|_| "Contact advice unavailable")?;
     if task
@@ -181,6 +197,11 @@ pub fn pending() -> Result<Value, String> {
     ))
 }
 
+/// Registers contact advice for the supplied task, saved job, context digest, model and captured
+/// contacts. Success means worker admission, not a finished classification.
+///
+/// # Errors
+/// Reports unavailable state, retained work or inference lease failure.
 pub fn start(
     id: String,
     job: String,
@@ -227,6 +248,11 @@ pub fn start(
     Ok(())
 }
 
+/// Returns running or terminal contact advice for the exact task in the supplied workspace,
+/// checking the current listing digest and retaining stale-result failure.
+///
+/// # Errors
+/// Reports unavailable state, missing task or invalid saved job identity.
 pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Contact advice unavailable")?;
     if tasks

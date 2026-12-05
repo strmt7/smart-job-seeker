@@ -342,6 +342,8 @@ pub(crate) struct Pending {
 }
 
 impl Pending {
+    /// Handles a matching source-report request through the supplied server and workspace,
+    /// returning true if owned by this reader and false for unrelated requests.
     pub(crate) fn handle(
         &mut self,
         ws: &Workspace,
@@ -446,6 +448,9 @@ impl Pending {
         Ok(())
     }
 
+    /// Removes disconnected waiters, requests cancellation when none remain, and collects a
+    /// finished reader result for the remaining connections. Retains unconfirmed worker exit
+    /// state.
     pub(crate) fn poll(&mut self, ws: &Workspace, server: &mut Server) {
         let Some(reading) = &mut self.reading else {
             return;
@@ -478,6 +483,7 @@ impl Pending {
 }
 
 impl Pending {
+    /// Requests cancellation of the active report reader, if any, without joining it.
     pub(crate) fn request_stop(&self) {
         if let Some(reading) = &self.reading {
             reading.cancelled.store(true, Ordering::Release);
@@ -535,6 +541,8 @@ fn read(
     serde_json::from_slice(&result).map_err(|_| REPORT_UNAVAILABLE.into())
 }
 
+/// Reads one bounded report request from stdin and writes its result as JSON to stdout using the
+/// configured workspace root. Returns zero on completed output, one otherwise.
 pub(crate) fn worker_main() -> i32 {
     // The parent releases input only after Job admission. EOF exits before
     // inspecting the workspace, including if the launcher itself is lost.

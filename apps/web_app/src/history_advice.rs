@@ -18,6 +18,8 @@ pub struct Inputs {
     pub fields: Vec<FormField>,
 }
 
+/// Returns whether the field type and sensitivity permit history advice. This check does not
+/// select or validate an answer.
 pub fn eligible(field: &FormField) -> bool {
     !field.sensitive
         && !crate::suggestions::credential_autocomplete(field)
@@ -31,6 +33,11 @@ pub fn eligible(field: &FormField) -> bool {
                 | FormFieldType::Radio { .. }
         )
 }
+/// Checks that the selected fields form a bounded, unambiguous history-advice scope.
+///
+/// # Errors
+/// Rejects empty or oversized selections, ineligible fields, repeated selectors or empty and
+/// repeated normalized labels.
 pub fn validate_scope(fields: &[FormField]) -> Result<(), String> {
     if fields.is_empty() || fields.len() > 20 {
         return Err("Select from one to twenty fields for this history entry".into());
@@ -59,6 +66,8 @@ pub fn validate_scope(fields: &[FormField]) -> Result<(), String> {
     }
     Ok(())
 }
+/// Returns a packet value when the supplied history component and value fit the field constraints
+/// and uniquely match a choice where needed. Does not fill a control.
 pub(crate) fn value_for(field: &FormField, component: &str, value: &str) -> Option<PacketValue> {
     if crate::suggestions::names_other_person(&field.label) || !text_fits_field(field, value) {
         return None;
@@ -104,6 +113,11 @@ pub fn propose(model: &mut dyn Inference, input: &Inputs) -> Result<Value, Strin
     propose_controlled(model, input, &crate::local_advice::Control::default())
 }
 
+/// Returns advisory history proposals from the selected, automatically chosen or form-wide records
+/// and captured fields. The supplied task control applies to form-wide batching.
+///
+/// # Errors
+/// Reports invalid scope, unavailable evidence or model and batching failures.
 pub fn propose_controlled(
     model: &mut dyn Inference,
     input: &Inputs,
@@ -128,6 +142,8 @@ pub fn propose_controlled(
     }
     Ok(result)
 }
+/// Returns a proposal linked to the supplied saved record and component when the value fits the
+/// field and a source digest is available. No browser action occurs.
 pub(crate) fn grounded_proposal(
     field: &FormField,
     record: &crate::candidate_history::SelectedRecord,

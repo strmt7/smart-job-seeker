@@ -40,6 +40,8 @@ pub(crate) enum Route {
 }
 
 impl Route {
+    /// Selects the workspace read route matching the supplied request; returns None for requests
+    /// outside this owner.
     pub(crate) fn select(request: &Request) -> Option<Self> {
         match (request.method.as_str(), request.path.as_str()) {
             ("GET", "/api/state") => Some(Self::State { gzip: false }),
@@ -64,6 +66,11 @@ impl Route {
         }
     }
 
+    /// Binds the selected route to its workspace and request inputs, returning the typed read
+    /// operation.
+    ///
+    /// # Errors
+    /// Reports invalid request or unavailable requested workspace evidence.
     pub(crate) fn bind(self, ws: &Workspace, request: &Request) -> Result<Read, RequestError> {
         Ok(match self {
             Self::State { gzip } => Read::State {
@@ -245,6 +252,11 @@ fn saved_job_ids(request: &Request, limit: usize) -> Result<Vec<JobIdentityId>, 
 }
 
 impl Read {
+    /// Executes the bound workspace read and writes the route-specific response to the supplied
+    /// stream.
+    ///
+    /// # Errors
+    /// Reports workspace read, encoding or response failure where propagated.
     pub(crate) fn reply(self, ws: &Workspace, stream: &mut impl Write) -> Result<(), RequestError> {
         match self {
             Self::State { sealing, gzip } => {
@@ -851,6 +863,8 @@ fn selected_job_entries<S: Serialize>(
         .collect()
 }
 
+/// Returns display metadata for each supplied document, including its attachment filename, byte
+/// size and creation timestamp; does not load document content.
 pub(crate) fn document_entries(documents: impl IntoIterator<Item = DocumentInfo>) -> Vec<Value> {
     documents
         .into_iter()

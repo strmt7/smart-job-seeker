@@ -30,6 +30,11 @@ pub(super) struct FileWorker {
 }
 
 impl FileWorker {
+    /// Consumes the worker bounds and executes the supplied owned record-read request without an
+    /// additional payload. Returns its bounded response and exit verification.
+    ///
+    /// # Errors
+    /// Reports refused admission, worker/protocol failure or unconfirmed cleanup.
     pub fn read(
         self,
         path: PathBuf,
@@ -40,6 +45,12 @@ impl FileWorker {
         self.exchange(path, request, Vec::new(), stop, exit_verified)
     }
 
+    /// Runs the bounded owned worker exchange with the supplied request, payload and cancellation
+    /// flag; sets exit verification only after cleanup is confirmed.
+    ///
+    /// # Errors
+    /// Reports invalid request, unavailable host admission, cancellation, worker/protocol failure
+    /// or unconfirmed cleanup.
     pub fn exchange(
         self,
         path: PathBuf,
@@ -149,6 +160,10 @@ pub(super) fn gated_command(exe: &Path) -> Command {
     command
 }
 
+/// Writes the supplied request bytes to the worker input and closes that input.
+///
+/// # Errors
+/// Reports unavailable pipe or write/close failure.
 pub(super) async fn send(child: &mut Child, bytes: &[u8]) -> io::Result<()> {
     send_parts(child, bytes, &[]).await
 }
@@ -163,6 +178,10 @@ async fn send_parts(child: &mut Child, command: &[u8], payload: &[u8]) -> io::Re
     stdin.shutdown().await
 }
 
+/// Checks that the supplied worker identity is retained in its owned process group.
+///
+/// # Errors
+/// Reports unavailable containment observation or missing member.
 pub(super) fn verify_member(group: &ProcessGroup, pid: u32) -> Result<(), String> {
     if group
         .members()
@@ -175,6 +194,10 @@ pub(super) fn verify_member(group: &ProcessGroup, pid: u32) -> Result<(), String
     }
 }
 
+/// Stops the owned worker and verifies its process-group exit.
+///
+/// # Errors
+/// Reports process or unconfirmed cleanup failure.
 pub(super) async fn drain(
     group: &ProcessGroup,
     child: &mut Child,
@@ -214,6 +237,11 @@ pub(super) async fn drain(
     stopped.and(exited).and(empty)
 }
 
+/// Collects the bounded worker receipt and progress observations, returning the exit status and
+/// receipt bytes.
+///
+/// # Errors
+/// Reports unavailable pipes, invalid output or unconfirmed worker exit.
 pub(super) async fn output(
     child: &mut Child,
     control: &RunControl,

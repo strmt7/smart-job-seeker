@@ -13,6 +13,8 @@ pub(crate) struct Selection {
 
 #[cfg(windows)]
 impl Selection {
+    /// Returns the custom native selection when supplied, otherwise the reviewed model choice if
+    /// present. Does not qualify or start a model.
     pub(crate) fn native_selection(&self) -> Option<crate::model_preferences::NativeSelection> {
         use crate::model_preferences::NativeSelection;
 
@@ -79,6 +81,12 @@ fn namespace(attempt: &std::path::Path, task: &str) -> Result<PathBuf, String> {
 
 const NAMESPACE_OWNER: &str = "owner.json";
 
+/// Creates a new private model namespace below the supplied attempt and publishes its task
+/// ownership receipt.
+///
+/// # Errors
+/// Reports invalid or unavailable paths, receipt staging or publication failure; surviving files
+/// may be retained if cleanup fails.
 pub(crate) fn create_namespace(attempt: &std::path::Path, task: &str) -> Result<(), String> {
     use std::io::Write;
     let path = namespace(attempt, task)?;
@@ -148,6 +156,11 @@ fn verify_namespace_owner(marker: &std::path::Path, task: &str) -> Result<(), St
 }
 
 #[cfg(windows)]
+/// Returns the existing private model namespace path after checking the attempt location and
+/// matching task ownership receipt.
+///
+/// # Errors
+/// Reports missing or invalid namespace or ownership evidence.
 pub(crate) fn checked_namespace(attempt: &std::path::Path, task: &str) -> Result<PathBuf, String> {
     let path = namespace_directory(attempt, &namespace(attempt, task)?)?
         .ok_or("Private model namespace is unavailable")?;
@@ -156,6 +169,11 @@ pub(crate) fn checked_namespace(attempt: &std::path::Path, task: &str) -> Result
 }
 
 #[cfg(windows)]
+/// Writes the supplied session metadata as formatted JSON, staging and syncing it in the
+/// destination parent before publishing it at the supplied path.
+///
+/// # Errors
+/// Reports absent parent, encoding, staging, write, sync or publication failure.
 pub(crate) fn persist_session(
     path: &std::path::Path,
     metadata: &serde_json::Value,
@@ -254,6 +272,11 @@ mod windows {
     use serde_json::Value;
     use std::{path::Path, time::Duration};
 
+    /// Runs a local model helper with the supplied Python executable, script, JSON request and
+    /// timeout in seconds. Returns the worker result.
+    ///
+    /// # Errors
+    /// Reports startup, bounded execution, response, cleanup or worker refusal failure.
     pub(crate) fn helper(
         python: &Path,
         script: &Path,
@@ -263,6 +286,12 @@ mod windows {
         helper_guarded(python, script, body, seconds, &|| Ok(()))
     }
 
+    /// Runs the supplied Python model helper with a JSON request, timeout in seconds and check
+    /// callback. Returns the result of a successful worker response.
+    ///
+    /// # Errors
+    /// Reports encoding, startup, cancellation, output bounds, invalid response, cleanup or worker
+    /// refusal failure.
     pub(crate) fn helper_guarded(
         python: &Path,
         script: &Path,

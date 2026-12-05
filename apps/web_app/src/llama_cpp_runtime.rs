@@ -129,6 +129,11 @@ impl VerifiedRuntime {
     }
 }
 
+/// Returns the canonical local-drive directory for the supplied Windows path after checking the
+/// directory requirements.
+///
+/// # Errors
+/// Rejects unresolved paths, linked input directories, nonlocal drive prefixes and nondirectories.
 pub(crate) fn canonical_local_dir(path: &Path) -> Result<PathBuf, String> {
     let folder = path
         .canonicalize()
@@ -227,6 +232,10 @@ fn verify_bundle(path: &Path) -> Result<VerifiedRuntime, String> {
     })
 }
 
+/// Returns the first verified llama.cpp bundle from managed then bundled runtime locations.
+///
+/// # Errors
+/// Reports absence of an available verified bundle.
 pub(crate) fn verified_runtime() -> Result<VerifiedRuntime, String> {
     for path in [
         runtime_setup::managed(Tool::LlamaCpp),
@@ -1043,6 +1052,11 @@ pub(crate) fn run<T>(
     run_guarded(choice, Arc::new(|| Ok(())), operation)
 }
 
+/// Runs an operation with the selected native inference configuration, standard completion limits
+/// and the supplied request guard. Returns its value and runtime receipt after cleanup.
+///
+/// # Errors
+/// Reports admission, runtime, operation, cancellation or cleanup failure.
 pub(crate) fn run_guarded<T>(
     choice: Option<NativeSelection>,
     task_check: RequestGuard,
@@ -1110,6 +1124,11 @@ pub(crate) fn run_document_workflow_until<T>(
     .map_err(RunFailure::message)
 }
 
+/// Runs the supplied inference operation with the selected configuration, fit completion limits
+/// and request guard. Returns its value and runtime receipt after cleanup.
+///
+/// # Errors
+/// Reports admission, runtime, operation, cancellation or cleanup failure.
 pub(crate) fn run_fit<T>(
     choice: Option<NativeSelection>,
     task_check: RequestGuard,
@@ -1360,6 +1379,11 @@ fn run_requested<T>(
     Ok((value, receipt))
 }
 
+/// Runs the selected runtime configuration through text and vision probes using the request guard.
+/// Returns the runtime receipt with vision verification recorded.
+///
+/// # Errors
+/// Reports runtime, probe, guard or cleanup failure.
 pub(crate) fn check(choice: Option<NativeSelection>, check: RequestGuard) -> Result<Value, String> {
     let (_, mut receipt) = run_requested(
         ModelRequest::Check(choice),
@@ -1373,6 +1397,11 @@ pub(crate) fn check(choice: Option<NativeSelection>, check: RequestGuard) -> Res
     Ok(receipt)
 }
 
+/// Runs the candidate native configuration through text and vision probes under the request guard.
+/// Returns the resolved model choice and runtime receipt, not a persisted selection.
+///
+/// # Errors
+/// Reports configuration, runtime, probe, guard or cleanup failure.
 pub(crate) fn qualify(
     candidate: NativeCandidate,
     check: RequestGuard,

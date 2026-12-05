@@ -86,6 +86,8 @@ impl ReviewNeeds {
 }
 
 impl Receipt {
+    /// Returns the combined incomplete, historical and linked evidence status for this draft
+    /// review.
     pub(crate) fn evidence_status(&self) -> &'static str {
         match (
             self.needs.evidence_incomplete,
@@ -208,6 +210,12 @@ impl DraftRequest {
 }
 
 impl Preparation {
+    /// Parses and binds the requested unsent draft to current workspace evidence, generating a new
+    /// attempt identity and timestamp. The Gmail flag chooses the draft format.
+    ///
+    /// # Errors
+    /// Reports invalid inputs, missing or changed source evidence, workspace or ID generation
+    /// failure.
     pub(crate) fn admit(ws: &Workspace, body: &Value, gmail: bool) -> Result<Self, String> {
         let request = DraftRequest::read(body, gmail)?;
         let revision = request.bind(ws)?.revision;
@@ -230,6 +238,11 @@ impl Preparation {
         Ok(binding)
     }
 
+    /// Rechecks the admitted draft binding, reads and verifies selected attachments, and preserves
+    /// the unsent message and its review evidence. Returns the saved draft receipt.
+    ///
+    /// # Errors
+    /// Reports stale binding, missing or changed documents, review, formatting or archive failure.
     pub(crate) fn save(&self, ws: &Workspace) -> Result<SavedDraft, String> {
         let bound = self.current(ws)?;
         let input = &self.request;
@@ -412,6 +425,11 @@ impl Preparation {
         })
     }
 
+    /// Checks the saved receipt against the admitted attempt and revision, rechecks current inputs
+    /// and persists the receipt's manual-review reasons. Does not send mail.
+    ///
+    /// # Errors
+    /// Reports mismatched or stale evidence or workspace write failure.
     pub(crate) fn acknowledge(&self, ws: &Workspace, receipt: &Receipt) -> Result<(), String> {
         if receipt.attempt != self.attempt || receipt.revision != self.revision {
             return Err("The saved draft receipt does not match the request".into());

@@ -67,6 +67,10 @@ pub struct Inputs {
     pub template_style_focus: Option<String>,
     pub template_scan_page: Option<usize>,
 }
+/// Extracts text from the named template bytes, returning PDF coverage only for PDF templates.
+///
+/// # Errors
+/// Reports unsupported, unreadable or incompletely extractable documents.
 pub(crate) fn extract_template(
     name: &str,
     bytes: &[u8],
@@ -82,6 +86,13 @@ pub(crate) fn extract_template(
     }
 }
 // At most one nonblank, nonselectable page is transcribed for style guidance.
+/// Returns combined template text, PDF coverage and a transcription receipt for one nonblank
+/// scanned page. The optional requested page and callback page are zero-based; the returned
+/// receipt page is one-based.
+///
+/// # Errors
+/// Reports invalid coverage, unavailable page, failed transcription or inconsistent callback
+/// evidence.
 pub(crate) fn scanned_template<F>(
     bytes: &[u8],
     requested_page: Option<usize>,
@@ -218,6 +229,11 @@ fn retained_pages(vision: &Value, current: &str) -> Result<Vec<(usize, String)>,
     Ok(pages)
 }
 
+/// Returns reviewed text and an updated copy of the scanned template evidence for this cached job,
+/// document kind and digest. Does not mutate the cached draft.
+///
+/// # Errors
+/// Rejects mismatched context, invalid reviewed text or absent scanned evidence.
 pub fn reviewed_template(
     cached: &Value,
     job: &str,
@@ -258,6 +274,12 @@ fn validate_template_context(
     Ok(())
 }
 
+/// Checks the requested one-based scanned template page against the cached job, kind, digest and
+/// coverage. Returns its zero-based index.
+///
+/// # Errors
+/// Rejects mismatched context, missing coverage, blank or selectable pages and out-of-range page
+/// numbers.
 pub fn requested_scanned_template_page(
     cached: &Value,
     job: &str,
@@ -295,6 +317,11 @@ fn transcribe_scanned_template(
     })
 }
 
+/// Registers a draft task using the selected model and owned input evidence. Success means the
+/// worker was started, not that a draft was generated or saved.
+///
+/// # Errors
+/// Reports unavailable state, a retained task or failure to acquire the document-generation lease.
 pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), String> {
     let lease = {
         let mut task = TASK.lock().map_err(|_| "Draft state unavailable")?;
@@ -1034,6 +1061,8 @@ pub(crate) fn numeric_literals(text: &str) -> Vec<(String, &'static str)> {
     out
 }
 
+/// Returns whether every extracted numeric literal and normalized unit in the paragraph occurs in
+/// at least one supplied fact. This literal check does not establish semantic support.
 pub(crate) fn numeric_claims_supported(paragraph: &str, facts: &[&str]) -> bool {
     let evidence: std::collections::HashSet<(String, &'static str)> = facts
         .iter()

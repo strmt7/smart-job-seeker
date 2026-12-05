@@ -627,6 +627,8 @@ fn append_page_advice(
 // Follow only one unambiguous same-origin link. In particular, never navigate
 // a URL that looks like a final submit action or contains query parameters.
 // A simple fragment route may identify an in-page application section.
+/// Returns the unambiguous permitted same-site application destination among the supplied links
+/// relative to the current HTTPS listing. This does not verify listing identity.
 pub(crate) fn application_destination(current: &str, links: &[String]) -> Option<String> {
     application_destination_with_external(current, links, false)
 }
@@ -722,6 +724,8 @@ fn eligible_external_redirect(original: &str, current: &str, allow_external: boo
             == Some(current)
 }
 
+/// Returns a manual identity-review notice when the reached address differs from the original but
+/// has the same origin, including query or fragment changes.
 pub(crate) fn same_origin_redirect_notice(original: &Url, reached: &Url) -> Option<&'static str> {
     same_origin_changed_address(original, reached).then_some(
         "The listing address changed on the same site. Verify the original listing and destination.",
@@ -855,6 +859,8 @@ fn classify_fields(
     (format!("{} form fields detected{}; {}. The page is not confirmed as an application. Manual review needed.", fields.len(), if followed { " after opening an application link" } else { "" }, evidence), true)
 }
 
+/// Returns whether an application check occupies the active slot. Unavailable state is
+/// conservatively busy.
 pub fn busy() -> bool {
     STATE
         .lock()
@@ -1176,6 +1182,11 @@ pub(crate) fn start_bound(
     Ok(())
 }
 
+/// Polls the exact application check. Returns None while running, or the saved job ID, destination
+/// URL, message and review-required flag; replayed acknowledged results return a false flag.
+///
+/// # Errors
+/// Reports unavailable state or an unknown check.
 pub fn poll(id: &str) -> Result<Option<(String, String, String, bool)>, String> {
     let mut state = STATE.lock().map_err(|_| "Application check unavailable")?;
     let Some(current) = state.active.as_mut().filter(|task| task.id == id) else {
@@ -1243,6 +1254,10 @@ fn contacts(id: &str) -> Result<Vec<Value>, String> {
     evidence(id).map(|(contacts, _)| contacts)
 }
 
+/// Returns the optional saved-listing binding retained by the exact active or completed check.
+///
+/// # Errors
+/// Reports unavailable state or an unknown check.
 pub(crate) fn listing_binding(id: &str) -> Result<Option<SavedListingBinding>, String> {
     let state = STATE.lock().map_err(|_| "Application check unavailable")?;
     if let Some(current) = state.active.as_ref().filter(|task| task.id == id) {

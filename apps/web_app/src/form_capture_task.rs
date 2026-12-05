@@ -20,9 +20,15 @@ static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
 fn reason(id: &str) -> String {
     format!("Application recapture pending: {id}")
 }
+/// Returns whether a recapture task is registered; unavailable state is conservatively busy.
 pub fn busy() -> bool {
     TASK.lock().map(|task| task.is_some()).unwrap_or(true)
 }
+/// Returns the active recapture task/session/job receipt or the most recent retained completion
+/// identity. Does not start a recapture.
+///
+/// # Errors
+/// Reports unavailable task or completion state.
 pub fn pending() -> Result<Value, String> {
     let task = TASK.lock().map_err(|_| "Recapture unavailable")?;
     if let Some(task) = task.as_ref() {
@@ -33,6 +39,11 @@ pub fn pending() -> Result<Value, String> {
     let completed = COMPLETED.lock().map_err(|_| "Recapture unavailable")?;
     Ok(completed.as_ref().map_or_else(|| json!({"active":false}), |(id, value)| json!({"active":false,"last":{"task_id":id,"session_id":value["session_id"],"job_id":value["job_id"]}})))
 }
+/// Returns the exact registered recapture and inspection pending reasons for the saved job, or an
+/// empty list when none match.
+///
+/// # Errors
+/// Reports unavailable task state.
 pub fn protected_reasons(job: &JobIdentityId) -> Result<Vec<String>, String> {
     let task = TASK.lock().map_err(|_| "Recapture unavailable")?;
     Ok(task
@@ -45,6 +56,11 @@ pub fn protected_reasons(job: &JobIdentityId) -> Result<Vec<String>, String> {
             ]
         }))
 }
+/// Records the task-specific recapture reason at the current time and returns its retained
+/// revision.
+///
+/// # Errors
+/// Reports persistence failure or missing retained reason.
 pub fn begin_pending(ws: &Workspace, job: &JobIdentityId, id: &str) -> Result<i64, String> {
     let reason = reason(id);
     ws.mark_manual_review(job, &reason, now())
@@ -56,6 +72,11 @@ pub fn begin_pending(ws: &Workspace, job: &JobIdentityId, id: &str) -> Result<i6
         .map(|entry| entry.revision)
         .ok_or("Pending capture was not recorded".into())
 }
+/// Attempts to clear the exact recapture reason at the supplied saved revision. A nonmatching
+/// reason is not an error.
+///
+/// # Errors
+/// Reports workspace update failure.
 pub fn finish_pending(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -66,6 +87,11 @@ pub fn finish_pending(
         .map_err(|e| e.to_string())?;
     Ok(())
 }
+/// Transfers the review session to the existing recapture worker at its pending revision. On
+/// admission failure returns the session with the error.
+///
+/// # Errors
+/// Reports unavailable or already active task.
 pub fn start(
     id: String,
     mut session: ReviewSession,
@@ -171,6 +197,11 @@ pub enum Poll {
     Lost(JobIdentityId, i64),
     Cached(Value),
 }
+/// Returns running, completed session/result/revision, lost-worker identity/revision, or cached
+/// completion for the exact task. A completed or lost task is removed from active state.
+///
+/// # Errors
+/// Reports unknown task or unavailable state.
 pub fn poll(id: &str) -> Result<Poll, String> {
     let mut tasks = TASK.lock().map_err(|_| "Recapture unavailable")?;
     let Some(task) = tasks.as_mut().filter(|task| task.id == id) else {
@@ -197,6 +228,10 @@ pub fn poll(id: &str) -> Result<Poll, String> {
         }
     }
 }
+/// Retains the supplied terminal response for status recovery under the exact task identity.
+///
+/// # Errors
+/// Reports unavailable completion state.
 pub fn remember(id: &str, value: Value) -> Result<(), String> {
     *COMPLETED.lock().map_err(|_| "Recapture unavailable")? = Some((id.into(), value));
     Ok(())

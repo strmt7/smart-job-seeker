@@ -105,6 +105,11 @@ const POSTING_SOURCE: [&str; 2] = [
     "original-job-source-text.txt",
 ];
 
+/// Publishes a preparation evidence manifest from the saved report, candidate snapshot digest and
+/// image inventory in the supplied attempt root. Returns the manifest reference.
+///
+/// # Errors
+/// Reports unavailable, inconsistent or out-of-bounds evidence or publication failure.
 pub(crate) fn publish(
     root: &Path,
     report: &Value,
@@ -308,10 +313,20 @@ fn preserve(root: &Path, name: &str, manifest: &Value) -> Result<SourceRunReceip
     })
 }
 
+/// Checks the saved completed manifest file against the supplied filename, byte count and digest
+/// reference. Does not requalify the original application workflow.
+///
+/// # Errors
+/// Reports malformed reference, unreadable manifest or changed bytes.
 pub(crate) fn verify(root: &Path, reference: &Value) -> Result<(), String> {
     verify_named(root, NAME, reference)
 }
 
+/// Checks the saved stopped-run manifest file against its supplied filename, byte count and digest
+/// reference.
+///
+/// # Errors
+/// Reports malformed reference, unreadable manifest or changed bytes.
 pub(crate) fn verify_stopped(root: &Path, reference: &Value) -> Result<(), String> {
     verify_named(root, STOPPED_NAME, reference)
 }
@@ -332,6 +347,12 @@ fn verify_named(root: &Path, name: &str, reference: &Value) -> Result<(), String
     Ok(())
 }
 
+/// Returns a summary of the interruption inventory after checking the receipt digest, size and run
+/// identity. Does not claim a final review was recorded.
+///
+/// # Errors
+/// Reports invalid receipt, unavailable or changed inventory, mismatched identity or missing file
+/// list.
 pub(crate) fn retained(
     root: &Path,
     run: &SourceRun,

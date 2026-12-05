@@ -30,6 +30,11 @@ pub(crate) struct Snapshot {
     instructions: String,
 }
 impl Snapshot {
+    /// Builds a bounded snapshot of reviewed workspace facts and profile writing instructions,
+    /// including source revision and coverage counts.
+    ///
+    /// # Errors
+    /// Reports invalid profile instructions, workspace read failure or invalid snapshot.
     pub(crate) fn stage(
         ws: &waypoint_workspace::Workspace,
         profile: &Value,
@@ -78,6 +83,11 @@ impl Snapshot {
         value.validate()?;
         Ok(value)
     }
+    /// Checks the retained fact snapshot for digest shape, counts, bounded text, unique fact IDs,
+    /// eligible claim states and matching text digests.
+    ///
+    /// # Errors
+    /// Rejects absent or inconsistent reviewed evidence.
     pub(crate) fn validate(&self) -> Result<(), String> {
         let mut ids = HashSet::new();
         if !digest(&self.revision)
@@ -105,6 +115,7 @@ impl Snapshot {
         }
         Ok(())
     }
+    /// Returns selection and omission counts and the source fact digest for a validated snapshot.
     pub(crate) fn metadata(&self) -> Value {
         json!({"source_facts_sha256":self.revision,"facts_selected":true,"selected_facts":self.facts.len(),"available_reviewed_facts":self.available,"oversized_facts":self.oversized,"omitted_reviewed_facts":self.available-self.facts.len()})
     }
@@ -112,6 +123,8 @@ impl Snapshot {
 fn digest(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
+/// Returns whether a nonsensitive captured text or number field has a bounded nonempty label
+/// suitable for rehearsal fact advice.
 pub(crate) fn eligible(field: &FormField) -> bool {
     !field.sensitive
         && !crate::suggestions::credential_autocomplete(field)
@@ -123,6 +136,8 @@ pub(crate) fn eligible(field: &FormField) -> bool {
         && field.label.len() <= 1000
 }
 
+/// Stably orders the supplied fields with required fields first and returns bounded borrowed
+/// chunks for fact advice.
 pub(crate) fn batches(fields: &mut [FormField]) -> std::slice::Chunks<'_, FormField> {
     fields.sort_by_key(|field| !field.required);
     fields.chunks(FIELDS_PER_BATCH)

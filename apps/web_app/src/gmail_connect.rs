@@ -28,6 +28,8 @@ fn expire_finished(task: &mut Option<Task>, now: Instant) {
     }
 }
 
+/// Returns whether an OAuth connection task is retained, expiring old finished results.
+/// Unavailable state is conservatively busy.
 pub fn busy() -> bool {
     TASK.lock()
         .map(|mut task| {
@@ -37,6 +39,12 @@ pub fn busy() -> bool {
         .unwrap_or(true)
 }
 
+/// Registers an OAuth connection task for the supplied client document and workspace requiring
+/// protected credential storage. Completion and persistence are separate.
+///
+/// # Errors
+/// Rejects concurrent connection, unavailable protected storage, invalid client size or
+/// unavailable task state.
 pub fn start(id: String, client: Vec<u8>, ws: &Workspace) -> Result<(), String> {
     if crate::gmail_password::busy() {
         return Err("A Gmail connection is already running".into());
@@ -78,6 +86,12 @@ pub fn start(id: String, client: Vec<u8>, ws: &Workspace) -> Result<(), String> 
     Ok(())
 }
 
+/// Collects the matching OAuth task result, returning running, failed or complete status. On
+/// uncancelled completion, stores credentials in the supplied protected workspace.
+///
+/// # Errors
+/// Reports unknown or expired task, unavailable state, encoding failure or credential persistence
+/// failure.
 pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Gmail connection unavailable")?;
     expire_finished(&mut tasks, Instant::now());
@@ -107,6 +121,11 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
     }
 }
 
+/// Requests cancellation of the matching retained OAuth connection task; does not wait for worker
+/// completion.
+///
+/// # Errors
+/// Reports unavailable state or unknown task.
 pub fn cancel(id: &str) -> Result<(), String> {
     let tasks = TASK.lock().map_err(|_| "Gmail connection unavailable")?;
     tasks

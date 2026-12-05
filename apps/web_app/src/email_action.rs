@@ -15,6 +15,8 @@ pub(crate) enum Route {
 }
 
 impl Route {
+    /// Returns the existing reviewed approval or offline rehearsal route for the exact path, or
+    /// None for unrelated paths.
     pub(crate) fn select(path: &str) -> Option<Self> {
         match path {
             "/api/gmail/approve-application" => Some(Self::Approve),
@@ -75,6 +77,11 @@ pub(crate) enum RecordStatus {
 }
 
 impl EmailAction {
+    /// Validates the decoded reviewed email approval or offline rehearsal request against the
+    /// saved job/attempt and required consent binding. Does not send.
+    ///
+    /// # Errors
+    /// Rejects missing consent, invalid identity/digest or unavailable saved state.
     pub(crate) fn admit(ws: &Workspace, route: Route, body: &Value) -> Result<Self, String> {
         let action = match route {
             Route::Approve => {
@@ -126,6 +133,11 @@ impl EmailAction {
         })
     }
 
+    /// Verifies the exact retained email review and packet evidence under the supplied archive
+    /// root, returning its proof and optional simulated byte count. Does not deliver email.
+    ///
+    /// # Errors
+    /// Rejects unavailable or changed packet evidence.
     pub(crate) fn verify(&self, root: &Path) -> Result<PacketProof, String> {
         let (_, packet) = attempt_record::load_gmail_review_at(root, &self.job, &self.attempt)?;
         let digest = packet.reviewed().digest()?;
@@ -142,6 +154,11 @@ impl EmailAction {
         })
     }
 
+    /// Publishes the reviewed approval or offline rehearsal result after the retained proof and
+    /// current workspace checks. Does not send or consume delivery authority in rehearsal.
+    ///
+    /// # Errors
+    /// Rejects changed packet/context, invalid consent or failed workspace admission.
     pub(crate) fn finish(
         &self,
         ws: &mut Workspace,
@@ -210,6 +227,11 @@ impl EmailAction {
 }
 
 impl RehearsalRecord {
+    /// Preserves the bounded offline rehearsal receipt for this exact job and attempt. The receipt
+    /// reports simulated bytes and no send.
+    ///
+    /// # Errors
+    /// Rejects invalid rehearsal identity or failed archive write.
     pub(crate) fn save(&self, root: &Path) -> Result<(), String> {
         if !valid_hex_id(&self.id) {
             return Err("Invalid rehearsal identity".into());
@@ -228,6 +250,8 @@ impl RehearsalRecord {
         )
     }
 
+    /// Returns the offline rehearsal result projection with its supplied record status. No email
+    /// send or approval consumption is claimed.
     pub(crate) fn reply(&self, status: RecordStatus) -> Value {
         json!({
             "simulated":true,"sent":false,"approval_consumed":false,
@@ -244,6 +268,11 @@ impl RehearsalRecord {
 }
 
 #[cfg(any(test, not(windows)))]
+/// Executes the existing local reviewed approval or offline rehearsal path and reports retained
+/// record status. Does not deliver a message.
+///
+/// # Errors
+/// Reports failed admission, saved proof or workspace completion.
 pub(crate) fn execute_local(
     ws: &mut Workspace,
     route: Route,

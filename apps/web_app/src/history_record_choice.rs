@@ -30,6 +30,8 @@ enum Basis {
     Unknown,
 }
 
+/// Returns the supported one-based completed-record rank encoded by the basis label, or None for
+/// unsupported labels.
 pub(crate) fn completed_rank(basis: &str) -> Option<usize> {
     if basis == "latest_completed" {
         return Some(1);
@@ -59,6 +61,11 @@ impl TryFrom<String> for Basis {
     }
 }
 
+/// Checks that the supplied fields belong to one identified candidate history section, including
+/// compatible nested paths. Does not choose a record.
+///
+/// # Errors
+/// Rejects invalid, ambiguous or different-section field scope.
 pub fn validate_section(fields: &[FormField]) -> Result<(), String> {
     crate::history_advice::validate_scope(fields)?;
     for field in fields {
@@ -99,6 +106,7 @@ pub fn validate_section(fields: &[FormField]) -> Result<(), String> {
 pub(crate) fn current_utc_month() -> Option<u32> {
     utc_month(std::time::SystemTime::now())
 }
+/// Returns the current UTC civil date, or None when the conversion is unavailable.
 pub(crate) fn current_utc_date() -> Option<String> {
     utc_date(std::time::SystemTime::now())
 }
@@ -192,6 +200,11 @@ fn select_most_recent<'a>(
     .then_some(current)
 }
 
+/// Checks explicit latest/recent field or section wording against the selected retained history
+/// record.
+///
+/// # Errors
+/// Rejects a selected record that conflicts with the required recency.
 pub(crate) fn verify_explicit_recency(
     field: &FormField,
     records: &[SelectedRecord],
@@ -307,6 +320,8 @@ fn completed_at_rank<'a>(
     })
 }
 
+/// Returns the uniquely supported prior completed record before the supplied verified role
+/// identity, or None when the bounded history/dates do not establish one.
 pub(crate) fn resolve_before_verified_role<'a>(
     records: &'a [SelectedRecord],
     kind: &str,
@@ -351,6 +366,11 @@ pub(crate) fn resolve_before_verified_role<'a>(
     completed_at_rank(&earlier, 1)
 }
 
+/// Resolves the supplied history kind and basis against retained reviewed records using the
+/// checked deterministic resolver.
+///
+/// # Errors
+/// Rejects unsupported classification or ambiguous/unavailable record evidence.
 pub(crate) fn resolve_classification<'a>(
     records: &'a [SelectedRecord],
     kind: &str,
@@ -381,6 +401,11 @@ pub(crate) fn has_record_for_classification(
     }
 }
 
+/// Uses local inference to classify the identified candidate history section, then resolves the
+/// retained matching record and returns its advisory selection receipt. Does not create facts.
+///
+/// # Errors
+/// Rejects invalid section, inference or ambiguous/unsupported classification.
 pub fn choose<'a>(
     model: &mut dyn Inference,
     fields: &[FormField],

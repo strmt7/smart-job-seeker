@@ -30,6 +30,8 @@ pub struct Access {
 }
 
 impl Access {
+    /// Creates the local listener’s access configuration from its port, session token and public
+    /// GET classifier. Does not bind a socket.
     pub fn new(port: u16, token: String, public_get: fn(&str) -> bool) -> Self {
         Self {
             authority: format!("127.0.0.1:{port}"),
@@ -219,6 +221,8 @@ impl Response {
         crate::json_reply(&mut response, status, serde_json::json!({"error":message}));
         response
     }
+    /// Consumes the response buffer and returns its framed bytes, using the existing bounded
+    /// failure response if preparation was incomplete.
     pub(crate) fn finish(self) -> Vec<u8> {
         if self.failed || self.bytes.is_empty() {
             Self::error(
@@ -337,6 +341,11 @@ pub struct Server {
 }
 
 impl Server {
+    /// Attaches the supplied listener to the local nonblocking transport event loop and retains
+    /// its access configuration.
+    ///
+    /// # Errors
+    /// Reports listener or event-loop initialization failure.
     pub fn new(listener: TcpListener, access: Access) -> io::Result<Self> {
         listener.set_nonblocking(true)?;
         let mut listener = mio::net::TcpListener::from_std(listener);
@@ -445,6 +454,11 @@ impl Server {
         Ok(())
     }
 
+    /// Advances bounded listener and connection I/O for the event loop. Dispatch remains with the
+    /// request owner.
+    ///
+    /// # Errors
+    /// Reports transport or event-loop failure.
     pub fn poll(&mut self) -> io::Result<()> {
         let timeout = if self.runnable {
             Duration::ZERO
@@ -645,6 +659,8 @@ impl Server {
         Ok(())
     }
 
+    /// Transfers the next ready request and connection ID to the handler, marking the connection
+    /// handling. Returns None when no request is ready.
     pub fn next_request(&mut self) -> Option<(usize, Request)> {
         // A control uses its own reserved response space. Other requests still
         // require room for a maximum bounded reply before dispatch. When both
@@ -672,12 +688,14 @@ impl Server {
         Some((*id, request))
     }
 
+    /// Returns whether the exact connection is still awaiting its handler response.
     pub fn is_handling(&self, id: usize) -> bool {
         self.connections
             .get(&id)
             .is_some_and(|connection| matches!(connection.state, State::Handling))
     }
 
+    /// Creates a response buffer with the current connection lane’s applicable limit.
     pub fn response_buffer(&self, id: usize) -> Response {
         if self
             .connections
@@ -690,6 +708,12 @@ impl Server {
         }
     }
 
+    /// Transfers a prepared response to the exact active handling connection for bounded
+    /// asynchronous writing. Does not wait for delivery.
+    ///
+    /// # Errors
+    /// Reports missing/invalid handling connection, unavailable response budget or transport
+    /// registration failure.
     pub fn respond(&mut self, id: usize, response: Response) -> io::Result<()> {
         // A deferred handler may finish after other responses used the space
         // available when its request was taken.

@@ -22,6 +22,11 @@ fn host_headroom(free: u64, total: u64, reserve: u64) -> Result<(), String> {
     Ok(())
 }
 
+/// Returns the existing bounded runtime memory budget from available and total host bytes. Does
+/// not reserve memory.
+///
+/// # Errors
+/// Rejects invalid sample or insufficient host headroom.
 pub(crate) fn memory_budget(free: u64, total: u64) -> Result<u64, String> {
     host_headroom(free, total, DEFAULT_RESERVE)?;
     if free < 5 * GIB {
@@ -58,6 +63,10 @@ pub(crate) struct OwnedRuntime {
     stop_reason: Arc<OnceLock<RuntimeStopReason>>,
 }
 
+/// Waits within the existing shutdown bound for the owned process group to become empty.
+///
+/// # Errors
+/// Reports unconfirmed exit or unavailable group membership.
 pub(crate) fn wait_until_drained(group: &ProcessGroup) -> Result<(), String> {
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
@@ -72,6 +81,11 @@ pub(crate) fn wait_until_drained(group: &ProcessGroup) -> Result<(), String> {
     }
 }
 
+/// Starts the supplied command inside the owned group after the guard check and returns its
+/// captured process result after guarded completion.
+///
+/// # Errors
+/// Reports guard, process start, output or cleanup failure.
 pub(crate) async fn capture_guarded(
     group: &ProcessGroup,
     command: &Command,
@@ -85,6 +99,11 @@ pub(crate) async fn capture_guarded(
     complete_guarded(group, process.output_bytes(), check).await
 }
 
+/// Awaits the supplied process result while checking the guard, and confirms owned group cleanup
+/// before returning its value.
+///
+/// # Errors
+/// Reports guard, process or unconfirmed cleanup failure.
 pub(crate) async fn complete_guarded<T>(
     group: &ProcessGroup,
     terminal: impl std::future::Future<Output = processkit::Result<T>>,
@@ -144,6 +163,11 @@ impl OwnedRuntime {
         Self::spawn_with_admission(command, DEFAULT_RESERVE, move |_, _| Ok(memory_limit))
     }
 
+    /// Starts the owned runtime with the supplied command, host reserve and memory-admission
+    /// callback. Returns the owner and its retained identity.
+    ///
+    /// # Errors
+    /// Rejects invalid executable, failed host admission, startup or cleanup.
     pub(crate) fn spawn_with_admission(
         command: Command,
         reserve: u64,
@@ -322,10 +346,15 @@ impl OwnedRuntime {
         }
     }
 
+    /// Borrows the retained root process identity; does not recheck liveness.
     pub(crate) fn identity(&self) -> &MemberInfo {
         &self.identity
     }
 
+    /// Requests a current root-runtime liveness observation from the owner.
+    ///
+    /// # Errors
+    /// Reports stopped runtime, unavailable owner or unconfirmed state.
     pub(crate) fn running(&self) -> Result<bool, String> {
         if let Some(reason) = self.stop_reason.get() {
             return Err(reason.message().into());
@@ -347,10 +376,19 @@ impl OwnedRuntime {
             .map_err(|_| owner_error("Runtime state could not be verified"))?
     }
 
+    /// Requests owned runtime shutdown and discards the optional final memory receipt.
+    ///
+    /// # Errors
+    /// Reports worker or cleanup failure.
     pub(crate) fn stop(&mut self) -> Result<(), String> {
         self.stop_with_memory().map(|_| ())
     }
 
+    /// Stops and joins the owned runtime worker, returning its optional final memory receipt.
+    /// Returns None if already released.
+    ///
+    /// # Errors
+    /// Reports worker or cleanup failure.
     pub(crate) fn stop_with_memory(&mut self) -> Result<Option<RuntimeMemory>, String> {
         if let Some(commands) = self.commands.take() {
             // A disconnected receiver may mean the root already exited. The

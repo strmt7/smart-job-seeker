@@ -24,6 +24,8 @@ fn report(adapters: Vec<Value>, reported: Option<usize>) -> Value {
 }
 
 #[cfg(windows)]
+/// Samples up to sixteen Windows adapters, retaining the reported adapter count and nullable byte
+/// measurements. Unavailable observations are not zero usage.
 pub fn sample() -> Value {
     use gpuviewer_core::{wddm::WddmBackend, GpuBackend};
     let Ok(mut backend) = WddmBackend::init() else {
@@ -44,6 +46,8 @@ pub fn sample() -> Value {
 }
 
 #[cfg(windows)]
+/// Returns the GPU status worker exit code after writing its JSON report to stdout: zero for a
+/// written report, one for output failure or two for unexpected arguments.
 pub(crate) fn worker_main() -> i32 {
     use std::io::Write;
 
@@ -56,6 +60,8 @@ pub(crate) fn worker_main() -> i32 {
 }
 
 #[cfg(all(windows, not(test)))]
+/// Runs the bounded Windows GPU observation worker under the supplied check callback. Returns the
+/// report or an unavailable observation containing the error.
 pub(crate) fn probe_status(check: &dyn Fn() -> Result<(), String>) -> Value {
     use processkit::{Command, OutputBufferPolicy, ProcessGroup, ProcessGroupOptions, Stdin};
     use std::time::{Duration, Instant};
@@ -111,12 +117,15 @@ pub(crate) fn probe_status(check: &dyn Fn() -> Result<(), String>) -> Value {
 }
 
 #[cfg(all(windows, test))]
+/// Returns an unavailable GPU observation in Windows test builds, without invoking the application
+/// worker or callback.
 pub(crate) fn probe_status(_: &dyn Fn() -> Result<(), String>) -> Value {
     // Test CLI binaries have no product worker entry point.
     report(vec![], None)
 }
 
 #[cfg(not(windows))]
+/// Returns an unsupported GPU observation on non-Windows builds without invoking the callback.
 pub(crate) fn probe_status(_: &dyn Fn() -> Result<(), String>) -> Value {
     json!({"state":"unsupported","reported_adapters":null,"adapters":[]})
 }
@@ -166,6 +175,9 @@ fn process_memory_from_snapshot(
 }
 
 #[cfg(windows)]
+/// Returns nullable dedicated and shared GPU byte measurements for the supplied process identity.
+/// Samples must be newer than its verified ownership time (Unix milliseconds) and no more than 250
+/// milliseconds old.
 pub(crate) fn sample_process_memory(
     pid: u32,
     owned_since_ms: u64,

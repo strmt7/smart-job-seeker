@@ -13,6 +13,11 @@ pub(crate) struct SavedListingBinding {
 }
 
 impl SavedListingBinding {
+    /// Captures the saved listing URL, source, route mode and revision of the supplied job and
+    /// optional description.
+    ///
+    /// # Errors
+    /// Reports a missing canonical listing URL.
     pub(crate) fn capture(
         job: &StoredJob,
         description: Option<&str>,
@@ -31,10 +36,16 @@ impl SavedListingBinding {
         self.revision == listing_revision(job, description)
     }
 
+    /// Borrows the captured listing revision digest.
     pub(crate) fn revision(&self) -> &Sha256Digest {
         &self.revision
     }
 
+    /// Checks whether the supplied destination and current workspace listing still match this
+    /// captured route mode and revision.
+    ///
+    /// # Errors
+    /// Reports workspace read failure.
     pub(crate) fn matches_destination(
         &self,
         workspace: &Workspace,
@@ -62,6 +73,11 @@ pub(crate) fn display_identity(job: &StoredJob) -> Value {
     })
 }
 
+/// Checks the destination against the current source route or canonical listing URL, then compares
+/// the stored listing and description revision. Returns false for mismatches.
+///
+/// # Errors
+/// Reports workspace route or description read failure.
 pub(crate) fn matches_checked_destination(
     workspace: &Workspace,
     job: &StoredJob,

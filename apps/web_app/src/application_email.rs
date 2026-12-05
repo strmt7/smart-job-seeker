@@ -114,6 +114,7 @@ impl PreparedApplicationEmail {
             mime,
         })
     }
+    /// Borrows the exact prepared sender, recipient and MIME bytes for review binding.
     pub(crate) fn reviewed(&self) -> ReviewedEmail<'_> {
         ReviewedEmail {
             sender: &self.sender,
@@ -126,9 +127,15 @@ impl PreparedApplicationEmail {
         &self.mime
     }
 
+    /// Consumes the prepared packet and returns its MIME bytes.
     pub(crate) fn into_mime(self) -> Vec<u8> {
         self.mime
     }
+    /// Records the reviewed packet approval for the exact saved job, approval identity and
+    /// supplied consent/coverage context. Does not send.
+    ///
+    /// # Errors
+    /// Rejects stale/ineligible packet or failed consent/persistence.
     pub fn approve(
         &self,
         ws: &mut Workspace,
@@ -147,6 +154,11 @@ impl PreparedApplicationEmail {
             acknowledge_incomplete_coverage,
         )
     }
+    /// Records the offline rehearsal of the exact reviewed packet and approval binding. Does not
+    /// send or consume delivery authority.
+    ///
+    /// # Errors
+    /// Rejects invalid or stale approval/packet or recording failure.
     pub fn rehearse(
         &self,
         ws: &mut Workspace,
@@ -194,6 +206,11 @@ impl PreparedApplicationEmail {
         })
     }
 
+    /// Returns the existing protected Gmail credential record only when its sender and supported
+    /// authentication mode match the reviewed packet. Does not connect.
+    ///
+    /// # Errors
+    /// Reports unavailable/invalid credential storage or mismatched sender.
     pub(crate) fn connected_credentials(&self, ws: &Workspace) -> Result<Credentials, String> {
         let bytes = Zeroizing::new(
             ws.gmail_credentials()
@@ -208,6 +225,9 @@ impl PreparedApplicationEmail {
         Ok(credentials)
     }
 
+    /// Attempts the existing reviewed handoff through the authorized caller’s transport path.
+    /// Returns not-sent, accepted or uncertain; acceptance does not prove inbox delivery, and no
+    /// retry is attempted.
     pub(crate) fn transmit(
         email: &ReviewedEmail<'_>,
         credentials: &Credentials,

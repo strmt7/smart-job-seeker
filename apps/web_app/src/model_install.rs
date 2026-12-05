@@ -17,6 +17,11 @@ use std::{
 use crate::runtime_start::check_shutting_down;
 
 const DEFAULT_DIGEST: &str = "552b71d645d94564cfacdce245ba98de155c265de8ec3aa7c5e515e9590e0d8f";
+/// Checks the saved earlier model name/digest against the reviewed default identity. Does not
+/// verify files or install a model.
+///
+/// # Errors
+/// Rejects mismatched reviewed identity.
 pub(crate) fn validate_default(choice: &crate::model_preferences::Choice) -> Result<(), String> {
     if choice.name != waypoint_inference::generation_profile::DEFAULT_MODEL
         || choice.digest != DEFAULT_DIGEST
@@ -37,6 +42,8 @@ static TASK: Mutex<Option<Task>> = Mutex::new(None);
 static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
 
 #[cfg(windows)]
+/// Updates the retained progress and optional byte counters for the matching active nonstopped
+/// installation; unavailable state is ignored.
 pub(crate) fn progress(id: &str, phase: &str, completed: Option<u64>, total: Option<u64>) {
     if let Ok(mut tasks) = TASK.lock() {
         if let Some(task) = tasks.as_mut().filter(|task| task.id == id) {
@@ -60,6 +67,12 @@ pub(crate) struct LocalPair {
 }
 
 #[cfg(windows)]
+/// Registers the supported native model installation/import selection and starts its leased
+/// worker. Does not wait for completion.
+///
+/// # Errors
+/// Rejects unsupported platform/method, invalid artifact pair, busy state or unavailable
+/// lease/worker.
 pub fn start(id: String, name: &str, source: Option<LocalPair>) -> Result<(), String> {
     check_shutting_down()?;
     match (name, &source) {
@@ -103,10 +116,19 @@ pub fn start(id: String, name: &str, source: Option<LocalPair>) -> Result<(), St
 }
 
 #[cfg(not(windows))]
+/// Refuses native model installation on this unsupported platform.
+///
+/// # Errors
+/// Always returns the platform-unavailable error.
 pub fn start(_id: String, _name: &str, _source: Option<LocalPair>) -> Result<(), String> {
     Err("Native model installation is available on Windows x64".into())
 }
 
+/// Takes the registered model installation task and waits for its worker within the supplied
+/// deadline.
+///
+/// # Errors
+/// Reports unavailable task state or unconfirmed/failed worker exit.
 pub(crate) fn shutdown(deadline: Instant) -> Result<(), String> {
     let task = TASK
         .lock()
@@ -117,6 +139,11 @@ pub(crate) fn shutdown(deadline: Instant) -> Result<(), String> {
     })
 }
 
+/// Requests pause on the exact unfinished installation and updates its retained phase. Does not
+/// establish worker exit.
+///
+/// # Errors
+/// Reports unknown or already finished task or unavailable state.
 pub(crate) fn cancel(id: &str) -> Result<(), String> {
     let mut tasks = TASK.lock().map_err(|_| "Model installation unavailable")?;
     let task = tasks
@@ -127,6 +154,10 @@ pub(crate) fn cancel(id: &str) -> Result<(), String> {
     task.phase = "Pausing the native model installation".into();
     Ok(())
 }
+/// Returns the retained installation task identity, or None when absent.
+///
+/// # Errors
+/// Reports unavailable task state.
 pub fn active() -> Result<Option<String>, String> {
     Ok(TASK
         .lock()
@@ -134,6 +165,11 @@ pub fn active() -> Result<Option<String>, String> {
         .as_ref()
         .map(|task| task.id.clone()))
 }
+/// Returns the matching installation’s current phase/progress or retained terminal outcome. Joins
+/// a finished worker and caches its result.
+///
+/// # Errors
+/// Reports unknown task or unavailable state.
 pub fn poll(id: &str) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Model installation unavailable")?;
     let Some(task) = tasks.as_ref().filter(|task| task.id == id) else {
