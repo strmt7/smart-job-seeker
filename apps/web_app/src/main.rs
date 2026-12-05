@@ -59,6 +59,7 @@ mod email_action;
 mod email_answer;
 mod email_draft;
 mod email_prepare;
+mod email_review_routes;
 pub mod email_worker;
 mod experience_inference;
 mod extract_task;
@@ -70,6 +71,9 @@ mod fit_task;
 mod form_answer_routes;
 mod form_attachment_routes;
 mod form_capture_task;
+mod form_choice_inventory_routes;
+#[cfg(test)]
+mod form_choice_inventory_tests;
 mod form_experience_routes;
 mod form_fill_routes;
 mod form_inspection_routes;
@@ -91,6 +95,7 @@ mod gmail_mailbox;
 mod gmail_net;
 mod gmail_oauth;
 mod gmail_password;
+mod gmail_routes;
 mod gmail_self_test;
 mod gpu_resources;
 mod greenhouse_pay_task;
@@ -111,6 +116,7 @@ mod http_server;
 mod inventory_read;
 mod job_capture;
 mod job_mutation_routes;
+mod job_source_routes;
 mod jobicy_status_task;
 mod letter_export;
 mod letter_export_routes;
@@ -1790,254 +1796,19 @@ fn serve_request(
     if let Some(result) = form_link_rank_routes::reply(stream, ws, session, &path, &body) {
         return result;
     }
-    match path.as_str() {
-        "/api/gmail/connect-start" => {
-            let client = body["client_json"]
-                .as_str()
-                .ok_or("missing OAuth client JSON")?;
-            let id = random_id()?;
-            gmail_connect::start(id.clone(), client.as_bytes().to_vec(), ws)?;
-            json_reply(stream, "200 OK", json!({"task_id":id}));
-        }
-        "/api/gmail/password-start" => {
-            let email = body["email"].as_str().ok_or("missing Gmail address")?;
-            let password = body["password"].as_str().ok_or("missing app password")?;
-            let id = random_id()?;
-            gmail_password::start(id.clone(), email.to_owned(), password.to_owned(), ws)?;
-            json_reply(stream, "200 OK", json!({"task_id":id}));
-        }
-        "/api/gmail/password-status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", gmail_password::poll(id, ws)?);
-        }
-        "/api/gmail/password-cancel" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            gmail_password::cancel(id)?;
-            json_reply(stream, "200 OK", json!({"ok":true}));
-        }
-        "/api/gmail/inbox-start" => {
-            let id = random_id()?;
-            gmail_mailbox::start(id.clone(), ws)?;
-            json_reply(stream, "200 OK", json!({"task_id":id}));
-        }
-        "/api/gmail/inbox-status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", gmail_mailbox::poll(id, ws)?);
-        }
-        "/api/gmail/self-test-start" => {
-            if body["reviewed"].as_bool() != Some(true) {
-                return Err("Explicit confirmation is required to send a test email".into());
-            }
-            let id = random_id()?;
-            gmail_self_test::start(id.clone(), ws)?;
-            json_reply(stream, "200 OK", json!({"task_id":id}));
-        }
-        "/api/gmail/self-test-status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", gmail_self_test::poll(id)?);
-        }
-        "/api/gmail/connect-status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", gmail_connect::poll(id, ws)?);
-        }
-        "/api/gmail/connect-cancel" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            gmail_connect::cancel(id)?;
-            json_reply(stream, "200 OK", json!({"ok":true}));
-        }
-        "/api/gmail/status" => {
-            let credentials = ws
-                .gmail_credentials()
-                .map_err(|_| "Cannot read Gmail credentials")?
-                .map(zeroize::Zeroizing::new);
-            let connected = credentials.is_some();
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"connected":connected,"secure_storage":ws.can_store_gmail_credentials(),"sending_available":false}),
-            );
-        }
-        "/api/gmail/disconnect" => {
-            if gmail_connect::busy() || gmail_password::busy() {
-                return Err("Cancel the active Gmail connection and wait for it to finish".into());
-            }
-            ws.clear_gmail_credentials()
-                .map_err(|_| "Cannot clear Gmail credentials")?;
-            json_reply(stream, "200 OK", json!({"ok":true}));
-        }
-        #[cfg(any(test, not(windows)))]
-        "/api/job-source/question"
-        | "/api/job-source/answer-start"
-        | "/api/job-source/answer-status" => {
-            let job = JobIdentityId::new(body["id"].as_str().ok_or("Missing job identity")?)
-                .map_err(|e| e.to_string())?;
-            let attempt = body["attempt_id"]
-                .as_str()
-                .ok_or("Missing page-copy identity")?;
-            let number = body["number"]
-                .as_u64()
-                .filter(|n| (1..=256).contains(n))
-                .ok_or("Choose an observed question")? as usize;
-            let value = if path == "/api/job-source/answer-status" {
-                source_answer::finish(
-                    ws,
-                    &job,
-                    attempt,
-                    number,
-                    body["task_id"].as_str().ok_or("Missing answer task")?,
-                )?
-            } else {
-                let input = source_answer::inputs(ws, &job, attempt, number)?;
-                if path == "/api/job-source/question" {
-                    source_answer::context(ws, &job, attempt, number, &input)?
-                } else {
-                    source_answer::start(ws, &job, input, body["digest"].as_str())?
-                }
-            };
-            json_reply(stream, "200 OK", value);
-        }
-        "/api/job-source/start" | "/api/job-source/preview-start" => {
-            let command =
-                job_capture::StartCommand::parse(body, path == "/api/job-source/preview-start")?;
-            let id = match command.existing(ws)? {
-                Some(id) => id,
-                None => {
-                    if session.is_some()
-                        || form_task::busy()
-                        || candidate_task::busy()
-                        || form_links::busy()
-                        || custom_choice_action::busy()
-                        || form_capture_task::busy()
-                    {
-                        return Err(
-                            "Finish the current form review before saving a page copy".into()
-                        );
-                    }
-                    job_capture::start(ws, &command)?
-                }
-            };
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"task_id":id,"job_id":command.job.as_str()}),
-            );
-        }
-        #[cfg(not(windows))]
-        "/api/job-source/pending" | "/api/job-source/status" => {
-            let query = job_capture::StatusQuery::parse(&path, &body)?;
-            json_reply(stream, "200 OK", job_capture::status_from_disk(ws, query)?);
-        }
-        "/api/job-source/cancel" => {
-            let id = body["task_id"]
-                .as_str()
-                .ok_or("Missing page-copy identity")?;
-            json_reply(stream, "200 OK", job_capture::cancel(ws, id)?);
-        }
-        #[cfg(any(test, not(windows)))]
-        "/api/email-draft" | "/api/gmail/prepare-application" => {
-            let preparation = email_prepare::Preparation::admit(
-                ws,
-                &body,
-                path == "/api/gmail/prepare-application",
-            )?;
-            let draft = preparation.save(ws)?;
-            preparation.acknowledge(ws, &draft.receipt)?;
-            email_document_reply(stream, &draft.mime, draft.receipt.evidence_status());
-        }
-        "/api/email-answer/start" => {
-            json_reply(stream, "200 OK", email_answer::start(ws, &body)?);
-        }
-        "/api/email-answer/status" => {
-            json_reply(stream, "200 OK", email_answer::status(ws, &body)?);
-        }
-        #[cfg(any(test, not(windows)))]
-        "/api/attempts/source-page-details" => {
-            let job = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
-                .map_err(|e| e.to_string())?;
-            ws.job(&job)
-                .map_err(|e| e.to_string())?
-                .ok_or("Job not found")?;
-            let attempt = body["attempt_id"].as_str().ok_or("missing attempt id")?;
-            json_reply(
-                stream,
-                "200 OK",
-                attempt_record::source_page_details(ws, &job, attempt)?,
-            );
-        }
-        "/api/gmail/reconcile-handoff" => {
-            if body["reviewed"].as_bool() != Some(true) {
-                return Err("Confirm that you checked the mailbox first".into());
-            }
-            if email_worker::busy() {
-                return Err(
-                    "Wait for the active email worker and collect its result before reconciling"
-                        .into(),
-                );
-            }
-            let job = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
-                .map_err(|e| e.to_string())?;
-            let attempt = body["attempt_id"].as_str().ok_or("missing handoff id")?;
-            let (decision, label) = match body["decision"].as_str() {
-                Some("sent") => (
-                    waypoint_store::email_handoff::EmailReconciliation::UserReportsSent,
-                    "user_reports_sent",
-                ),
-                Some("not_sent") => (
-                    waypoint_store::email_handoff::EmailReconciliation::UserReportsNotSent,
-                    "user_reports_not_sent",
-                ),
-                _ => return Err("Choose whether you found evidence of sending".into()),
-            };
-            let timestamp = now();
-            ws.reconcile_email_handoff(&job, attempt, decision, timestamp, true)?;
-            let record_saved =
-                attempt_record::record_email_reconciliation(ws, &job, attempt, label, timestamp)
-                    .is_ok();
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"ok":true,"record_saved":record_saved,"email_sent_by_action":false}),
-            );
-        }
-        "/api/form/custom-choices" => {
-            let id = body["session_id"].as_str().ok_or("missing session")?;
-            let current = session
-                .as_mut()
-                .filter(|s| s.id == id && s.created.elapsed() <= s.ttl)
-                .ok_or("Form session expired")?;
-            let (choices, digest) = custom_choice_snapshot(&mut current.driver)?;
-            let can_open = check_choice_page(current).is_ok();
-            let pending_selected =
-                current
-                    .pending_choice_visual
-                    .as_ref()
-                    .and_then(|(selector, _, _, option)| {
-                        option
-                            .as_ref()
-                            .map(|option| json!({"selector":selector,"option":option}))
-                    });
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"choices":choices.choices,"incomplete":choices.incomplete,"snapshot_digest":digest,"can_open":can_open,"pending_selected":pending_selected}),
-            );
-        }
-        "/api/form/custom-radio-groups" => {
-            let id = body["session_id"].as_str().ok_or("missing session")?;
-            let current = session
-                .as_mut()
-                .filter(|s| s.id == id && s.created.elapsed() <= s.ttl)
-                .ok_or("Form session expired")?;
-            let (inventory, digest) = custom_radio_snapshot(&mut current.driver)?;
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"groups":inventory.groups,"incomplete":inventory.incomplete,"snapshot_digest":digest}),
-            );
-        }
-        _ => return Err("unknown endpoint".into()),
+    if let Some(result) = gmail_routes::reply(stream, ws, &path, &body) {
+        return result;
     }
-    Ok(())
+    if let Some(result) = email_review_routes::reply(stream, ws, &path, &body) {
+        return result;
+    }
+    if let Some(result) = form_choice_inventory_routes::reply(stream, session, &path, &body) {
+        return result;
+    }
+    if let Some(result) = job_source_routes::reply(stream, ws, session, &path, body) {
+        return result;
+    }
+    Err("unknown endpoint".into())
 }
 
 fn main() {
