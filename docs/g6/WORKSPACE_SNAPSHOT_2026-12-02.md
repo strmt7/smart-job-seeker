@@ -9659,3 +9659,12 @@ employer/provider operation occurred.
 | Compiled layout and zoom | `3dae7ecf82085061e05e5e3e36814a161c03ba112f5a05f7c9e5a13210a642bb` |
 | Optimized candidate | `f8c90afb20dad890ee151b18677cc34fbbcc8af38732ce8ef6738c16e8e24b6a` |
 | Visible Rust function inventory | `ecce6f26c1852b56f06b5888db184d2fa40ee55b4f0a63106ff0958189750674` |
+
+The preceding complete visible Rust contract, form validation and
+worker admission checkpoint `fba93c42` passed hosted Windows
+coverage (1,771 tests, 470 ignored, 28 result rows) and all five CI
+jobs. The separate CI build passed 1,774 tests (470 ignored,
+45 result rows) with zero warning lines.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47570876770) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47570876763).
+This applies to that exact earlier source, not the later radio or worker changes.
