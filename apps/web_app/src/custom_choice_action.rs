@@ -1,26 +1,40 @@
-//! One bounded, user-reviewed choice-opening action on a background worker.
+//! Runs one user-reviewed choice action on a background worker.
 use crate::{form_preview, now, ReviewSession};
 use serde_json::{json, Value};
 use std::sync::{mpsc, Mutex};
 use waypoint_domain::JobIdentityId;
 use waypoint_workspace::Workspace;
 
+pub(crate) struct Scope<'a> {
+    pub(crate) session: &'a str,
+    pub(crate) selector: &'a str,
+    pub(crate) option: Option<&'a str>,
+    pub(crate) scroll: Option<bool>,
+}
+
 pub(crate) struct Binding {
     session: String,
     selector: String,
     option: Option<String>,
+    scroll: Option<bool>,
 }
 
 impl Binding {
-    fn check_selection(&self, selection: Option<(&str, &str, &str)>) -> Result<(), String> {
-        if selection.is_some_and(|(session, selector, option)| {
-            self.session != session
-                || self.selector != selector
-                || self.option.as_deref() != Some(option)
-        }) {
-            return Err("The choice action belongs to a different option, field or review".into());
+    fn check(&self, scope: Option<Scope<'_>>) -> Result<(), String> {
+        let Some(scope) = scope else { return Ok(()) };
+        if self.session == scope.session
+            && self.selector == scope.selector
+            && self.option.as_deref() == scope.option
+            && self.scroll == scope.scroll
+        {
+            return Ok(());
         }
-        Ok(())
+        Err(if scope.option.is_some() {
+            "The choice action belongs to a different option, field or review"
+        } else {
+            "The choice action belongs to a different field, review or direction"
+        }
+        .into())
     }
 }
 
@@ -112,6 +126,7 @@ pub fn start(
             session: session.id.clone(),
             selector: selector.clone(),
             option: option.clone(),
+            scroll,
         },
         job_id: session.job_id.clone(),
         inspection_id: session.inspection_task_id.clone(),
@@ -193,11 +208,11 @@ pub(crate) enum Poll {
     Cached(Value),
 }
 
-/// Collects an action and optionally requires the exact reviewed selection before taking its result.
+/// Collects the result for an action after matching any requested review, field and operation.
 ///
 /// # Errors
-/// Refuses unknown tasks, mismatched selections and unavailable worker state.
-pub(crate) fn poll(id: &str, selection: Option<(&str, &str, &str)>) -> Result<Poll, String> {
+/// Refuses unknown tasks, mismatched scopes and unavailable worker state.
+pub(crate) fn poll(id: &str, scope: Option<Scope<'_>>) -> Result<Poll, String> {
     let mut task = TASK.lock().map_err(|_| "Choice action unavailable")?;
     let Some(active) = task.as_mut().filter(|task| task.id == id) else {
         let completed = COMPLETED.lock().map_err(|_| "Choice action unavailable")?;
@@ -205,10 +220,10 @@ pub(crate) fn poll(id: &str, selection: Option<(&str, &str, &str)>) -> Result<Po
             .as_ref()
             .filter(|(key, _, _)| key == id)
             .ok_or("Choice action not found")?;
-        binding.check_selection(selection)?;
+        binding.check(scope)?;
         return Ok(Poll::Cached(value.clone()));
     };
-    active.binding.check_selection(selection)?;
+    active.binding.check(scope)?;
     match active.rx.try_recv() {
         Ok((session, result)) => {
             let active = task.take().expect("matched choice action");
@@ -546,13 +561,20 @@ mod tests {
             );
             "choice-visual".to_owned()
         };
+        let rejected_evidence = request(
+            &mut ws,
+            &mut session,
+            "/api/form/control-vision-status",
+            json!({"task_id":visual_id,"session_id":"choice-session","field_selector":"#other-choice"}),
+        ).unwrap_err();
+        assert!(rejected_evidence.contains("belongs to a different field"));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
         let evidence = loop {
             let result = request(
                 &mut ws,
                 &mut session,
                 "/api/form/control-vision-status",
-                json!({"task_id":visual_id}),
+                json!({"task_id":visual_id,"session_id":"choice-session","field_selector":selector}),
             )
             .unwrap();
             if result["status"] != "running" {
@@ -575,7 +597,7 @@ mod tests {
             unreviewed
         )
         .is_err());
-        let approved = json!({"session_id":"choice-session","visual_task_id":visual_id,"reviewed":true,"source_reviewed":true});
+        let approved = json!({"session_id":"choice-session","visual_task_id":visual_id,"selector":selector,"reviewed":true,"source_reviewed":true});
         let started = request(
             &mut ws,
             &mut session,
@@ -584,13 +606,21 @@ mod tests {
         )
         .unwrap();
         let task_id = started["task_id"].as_str().unwrap();
+        let rejected_action = request(
+            &mut ws,
+            &mut session,
+            "/api/form/custom-choice-action-status",
+            json!({"task_id":task_id,"session_id":"choice-session","selector":selector,"direction":"down"}),
+        ).unwrap_err();
+        assert!(rejected_action.contains("belongs to a different field, review or direction"));
+        assert!(session.is_none());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         let result = loop {
             let result = request(
                 &mut ws,
                 &mut session,
                 "/api/form/custom-choice-action-status",
-                json!({"task_id":task_id}),
+                json!({"task_id":task_id,"session_id":"choice-session","selector":selector}),
             )
             .unwrap();
             if result["status"] != "running" {
@@ -1205,7 +1235,7 @@ mod tests {
         )
         .unwrap_err()
         .contains("boundary"));
-        let approval = json!({"session_id":"scroll-session","visual_task_id":"scroll-visual","direction":"down","reviewed":true,"source_reviewed":true});
+        let approval = json!({"session_id":"scroll-session","visual_task_id":"scroll-visual","direction":"down","selector":selector,"reviewed":true,"source_reviewed":true});
         let started = request(
             &mut ws,
             &mut session,
@@ -1214,13 +1244,24 @@ mod tests {
         )
         .unwrap();
         let task = started["task_id"].as_str().unwrap();
+        let wrong_scroll = json!({"task_id":task,"session_id":"scroll-session","selector":selector,"direction":"up"});
+        let correct_scroll = json!({"task_id":task,"session_id":"scroll-session","selector":selector,"direction":"down"});
+        let error = request(
+            &mut ws,
+            &mut session,
+            "/api/form/custom-choice-action-status",
+            wrong_scroll.clone(),
+        )
+        .unwrap_err();
+        assert!(error.contains("belongs to a different field, review or direction"));
+        assert!(session.is_none());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         let scrolled = loop {
             let value = request(
                 &mut ws,
                 &mut session,
                 "/api/form/custom-choice-action-status",
-                json!({"task_id":task}),
+                correct_scroll.clone(),
             )
             .unwrap();
             if value["status"] != "running" {
@@ -1229,6 +1270,24 @@ mod tests {
             assert!(std::time::Instant::now() < deadline);
             std::thread::sleep(std::time::Duration::from_millis(50));
         };
+        let error = request(
+            &mut ws,
+            &mut session,
+            "/api/form/custom-choice-action-status",
+            wrong_scroll,
+        )
+        .unwrap_err();
+        assert!(error.contains("belongs to a different field, review or direction"));
+        assert_eq!(
+            request(
+                &mut ws,
+                &mut session,
+                "/api/form/custom-choice-action-status",
+                correct_scroll
+            )
+            .unwrap(),
+            scrolled
+        );
         assert_eq!(scrolled["scrolled"], true, "{:?}", scrolled["error"]);
         assert_eq!(scrolled["record_saved"], true);
         assert!(session.as_ref().unwrap().pending_choice_visual.is_some());

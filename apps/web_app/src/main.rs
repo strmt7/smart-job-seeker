@@ -522,6 +522,37 @@ fn form_admission_id(body: &Value, prefix: &str, invalid: &str) -> Result<String
     Ok(format!("{prefix}{request}"))
 }
 
+/// Validates a choice review and field selector from a scoped request.
+///
+/// # Errors
+/// Rejects an absent review or an invalid selector.
+fn choice_field_scope<'a>(
+    body: &'a Value,
+    selector_field: &str,
+) -> Result<(&'a str, &'a str), String> {
+    let session = body["session_id"]
+        .as_str()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or("The choice check needs its review session")?;
+    let selector = body[selector_field]
+        .as_str()
+        .filter(|value| !value.trim().is_empty() && value.len() <= 4096)
+        .ok_or("Invalid choice field selector")?;
+    Ok((session, selector))
+}
+
+/// Converts the reviewed direction to the flag expected by the browser driver.
+///
+/// # Errors
+/// Rejects directions outside the two supported list movements.
+fn choice_scroll_down(direction: &Value) -> Result<bool, String> {
+    match direction.as_str() {
+        Some("up") => Ok(false),
+        Some("down") => Ok(true),
+        _ => Err("Choose a valid scroll direction".into()),
+    }
+}
+
 /// Validates a reviewed option binding from the matching request field names.
 ///
 /// # Errors
@@ -3581,15 +3612,9 @@ fn serve_request(
         | "/api/form/custom-choice-scroll" => {
             let selecting = path == "/api/form/custom-choice-select";
             let scrolling = path == "/api/form/custom-choice-scroll";
-            let scroll = if scrolling {
-                Some(match body["direction"].as_str() {
-                    Some("down") => true,
-                    Some("up") => false,
-                    _ => return Err("Choose a valid scroll direction".into()),
-                })
-            } else {
-                None
-            };
+            let scroll = scrolling
+                .then(|| choice_scroll_down(&body["direction"]))
+                .transpose()?;
             if body["reviewed"] != true || body["source_reviewed"] != true {
                 return Err("Review the destination and choice before interacting".into());
             }
@@ -3604,6 +3629,9 @@ fn serve_request(
                 if selecting && (body.get("selector").is_some() || body.get("option").is_some()) {
                     let (_, selector, option) = choice_option_scope(&body, "selector", "option")?;
                     control_vision::poll_option(task_id, id, selector, option)?
+                } else if !selecting && body.get("selector").is_some() {
+                    let (_, selector) = choice_field_scope(&body, "selector")?;
+                    control_vision::poll_field(task_id, id, selector)?
                 } else {
                     control_vision::poll(task_id)?
                 };
@@ -3830,12 +3858,32 @@ fn serve_request(
         }
         "/api/form/custom-choice-action-status" => {
             let id = body["task_id"].as_str().ok_or("missing choice task")?;
-            let selection = if body.get("selector").is_some() || body.get("option").is_some() {
-                Some(choice_option_scope(&body, "selector", "option")?)
+            let option = body.get("option").is_some();
+            let direction = body.get("direction");
+            let scope = if option {
+                if direction.is_some() {
+                    return Err("Choose a single choice action scope".into());
+                }
+                let (session, selector, option) = choice_option_scope(&body, "selector", "option")?;
+                Some(custom_choice_action::Scope {
+                    session,
+                    selector,
+                    option: Some(option),
+                    scroll: None,
+                })
+            } else if body.get("selector").is_some() || direction.is_some() {
+                let (session, selector) = choice_field_scope(&body, "selector")?;
+                let scroll = direction.map(choice_scroll_down).transpose()?;
+                Some(custom_choice_action::Scope {
+                    session,
+                    selector,
+                    option: None,
+                    scroll,
+                })
             } else {
                 None
             };
-            let result = match custom_choice_action::poll(id, selection)? {
+            let result = match custom_choice_action::poll(id, scope)? {
                 custom_choice_action::Poll::Running => json!({"status":"running"}),
                 custom_choice_action::Poll::Cached(value) => value,
                 custom_choice_action::Poll::Lost(job, revision, binding) => {
@@ -4200,27 +4248,32 @@ fn serve_request(
         "/api/form/control-vision-status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
             let selected = body.get("selected_selector");
+            let field = body.get("field_selector");
             let option =
                 body.get("option_selector").is_some() || body.get("option_label").is_some();
-            let mut result = if option {
-                if selected.is_some() {
-                    return Err("Choose a single visual check scope".into());
+            let mut result = match (selected, field, option) {
+                (None, None, true) => {
+                    let (review, selector, label) =
+                        choice_option_scope(&body, "option_selector", "option_label")?;
+                    control_vision::poll_option(id, review, selector, label)?
                 }
-                let (review, selector, label) =
-                    choice_option_scope(&body, "option_selector", "option_label")?;
-                control_vision::poll_option(id, review, selector, label)?
-            } else if let Some(selector) = selected {
-                let selector = selector
-                    .as_str()
-                    .filter(|value| !value.trim().is_empty() && value.len() <= 4096)
-                    .ok_or("Invalid selected field selector")?;
-                let review = body["session_id"]
-                    .as_str()
-                    .filter(|value| !value.trim().is_empty())
-                    .ok_or("The selected value check needs its review session")?;
-                control_vision::poll_selected(id, review, selector)?
-            } else {
-                control_vision::poll(id)?
+                (Some(selector), None, false) => {
+                    let selector = selector
+                        .as_str()
+                        .filter(|value| !value.trim().is_empty() && value.len() <= 4096)
+                        .ok_or("Invalid selected field selector")?;
+                    let review = body["session_id"]
+                        .as_str()
+                        .filter(|value| !value.trim().is_empty())
+                        .ok_or("The selected value check needs its review session")?;
+                    control_vision::poll_selected(id, review, selector)?
+                }
+                (None, Some(_), false) => {
+                    let (review, selector) = choice_field_scope(&body, "field_selector")?;
+                    control_vision::poll_field(id, review, selector)?
+                }
+                (None, None, false) => control_vision::poll(id)?,
+                _ => return Err("Choose a single visual check scope".into()),
             };
             if matches!(result["status"].as_str(), Some("running" | "complete")) {
                 let current = session.as_mut().filter(|s| {

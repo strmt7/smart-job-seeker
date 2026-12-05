@@ -28,7 +28,7 @@ const api = async (path, body) => {
   if(path==='/api/form/custom-choice-advice-status')return {status:'complete',session_id:'session',radio:false,advice:{option:'Berlin',evidence:'Berlin'}};
   if(path==='/api/form/custom-choice-option-vision-start'){assert.equal(body.selector,'#location');assert.equal(body.option,'Berlin');return {task_id:'option-vision'};}
   if(path==='/api/form/custom-choice-vision-start'){assert.equal(body.selector,'#location');assert.equal(body.snapshot_digest,inventory.snapshot_digest);return {task_id:'vision'};}
-  if(path==='/api/form/control-vision-status')return body.task_id==='option-vision'?{status:'complete',rank_task_id:'custom-choice-option',session_id:'session',label:'Berlin',comparison:'label_observed',capture_saved:true,result_saved:true}:{status:'complete',choice:true,session_id:'session',label:'Job location',comparison:'label_observed',capture_saved:true,result_saved:true};
+  if(path==='/api/form/control-vision-status')return body.task_id==='option-vision'?{status:'complete',rank_task_id:'custom-choice-option',session_id:'session',label:'Berlin',comparison:'label_observed',capture_saved:true,result_saved:true}:{status:'complete',choice:true,rank_task_id:'custom-choice',session_id:'session',label:'Job location',comparison:'label_observed',capture_saved:true,result_saved:true};
   throw new Error(`Unexpected request ${path}`);
 };
 const stored = new Map();
@@ -67,7 +67,7 @@ const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,a
     if(path==='/api/form/custom-choices')return closed;
     if(path==='/api/form/control-vision-pending'||path==='/api/form/custom-choice-action-pending')return {active:false};
     if(path==='/api/form/custom-choice-vision-start')return {task_id:'vision2'};
-    if(path==='/api/form/control-vision-status')return {status:'complete',choice:true,session_id:'session',label:'Job location',comparison:'label_observed',capture_saved:true,result_saved:true,pending_finished:true};
+    if(path==='/api/form/control-vision-status')return {status:'complete',choice:true,rank_task_id:'custom-choice',session_id:'session',label:'Job location',comparison:'label_observed',capture_saved:true,result_saved:true,pending_finished:true};
     if(path==='/api/form/custom-choice-open'){assert.equal(body.reviewed,true);assert.equal(body.source_reviewed,true);assert.equal(body.visual_task_id,'vision2');return {task_id:'action'};}
     if(path==='/api/form/custom-choice-action-status')return {status:'complete',opened:true,record_saved:true,previous_fields_verified:true};
     throw new Error(`Unexpected request ${path}`);
@@ -177,14 +177,19 @@ const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,a
   assert.deepEqual(optionStatusCalls,['/api/form/custom-choices','/api/form/control-vision-pending','/api/form/control-vision-status','/api/form/control-vision-status']);
   assert.equal(stored.size,0);
   const scrollCalls=[];
+  let scrollReads=0;
   const scrollApi=async(path,body)=>{
     scrollCalls.push(path);
     if(path==='/api/form/custom-choices')return openInventory;
     if(path==='/api/form/control-vision-pending'||path==='/api/form/custom-choice-action-pending')return {active:false};
     if(path==='/api/form/custom-choice-vision-start')return {task_id:'scroll-vision'};
-    if(path==='/api/form/control-vision-status')return {status:'complete',choice:true,session_id:'session',label:'Job location',comparison:'label_observed',capture_saved:true,result_saved:true,pending_finished:true};
-    if(path==='/api/form/custom-choice-scroll'){assert.equal(body.direction,'down');assert.equal(body.reviewed,true);return {task_id:'scroll-action'};}
-    if(path==='/api/form/custom-choice-action-status')return {status:'complete',scrolled:true,record_saved:true,previous_fields_verified:true};
+    if(path==='/api/form/control-vision-status')return {status:'complete',choice:true,rank_task_id:'custom-choice',session_id:'session',label:'Job location',comparison:'label_observed',capture_saved:true,result_saved:true,pending_finished:true};
+    if(path==='/api/form/custom-choice-scroll'){assert.equal(body.direction,'down');assert.equal(body.selector,'#location');assert.equal(body.reviewed,true);return {task_id:'scroll-action'};}
+    if(path==='/api/form/custom-choice-action-status'){
+      assert.equal(body.session_id,'session');assert.equal(body.selector,'#location');assert.equal(body.direction,'down');
+      if(scrollReads++===0)return {};
+      return {status:'complete',scrolled:true,record_saved:true,previous_fields_verified:true};
+    }
     throw new Error(`Unexpected request ${path}`);
   };
   const scrolling=run(new Node('panel'),{session_id:'session'},element,scrollApi);await scrolling.choicesButton.listeners.click();
@@ -192,13 +197,37 @@ const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,a
   const scrollResult=scrollSection.children[4],scrollReview=scrollResult.children[1],down=scrollResult.children[3];
   await down.listeners.click();assert.ok(!scrollCalls.includes('/api/form/custom-choice-scroll'));
   scrollReview.children[0].checked=true;await down.listeners.click();assert.ok(scrollCalls.includes('/api/form/custom-choice-scroll'));
+  assert.equal(down.textContent,'Retry choice action status');
+  assert.equal(JSON.parse(stored.get('waypoint-choice-field-action')).direction,'down');
+  await scrollResult.children[2].listeners.click();
+  assert.ok(scrollResult.children.some(item=>/Return to the original action/.test(item.text)));
+  await down.listeners.click();
+  assert.equal(scrollCalls.filter(path=>path==='/api/form/custom-choice-scroll').length,1);
+  assert.equal(scrollReads,2);
   assert.ok(scrollResult.children.some(item=>/List moved/.test(item.text)));
+  const foreignCalls=[];
+  const foreignField=run(new Node('panel'),{session_id:'session'},element,async(path,body)=>{
+    foreignCalls.push(path);
+    if(path==='/api/form/custom-choices')return openInventory;
+    if(path==='/api/form/control-vision-pending')return {active:true,task_id:'wrong-field',rank_task_id:'custom-choice',session_id:'session'};
+    if(path==='/api/form/control-vision-status'){
+      assert.equal(body.field_selector,'#location');assert.equal(body.session_id,'session');
+      throw Object.assign(Error('The choice check belongs to a different field or review'),{httpStatus:400});
+    }
+    throw Error(`Unexpected request ${path}`);
+  });
+  await foreignField.choicesButton.listeners.click();
+  const foreignSection=foreignField.choicesPanel.children[0];
+  await foreignSection.children[3].listeners.click();
+  assert.match(foreignSection.children[4].children[0].text,/different field or review/);
+  assert.deepEqual(foreignCalls,['/api/form/custom-choices','/api/form/control-vision-pending','/api/form/control-vision-status']);
+  assert.equal(stored.size,0);
   let inventoryCalls=0;
   const resumedApi=async(path,body)=>{
     if(path==='/api/form/custom-choices'){inventoryCalls++;return {...openInventory,can_open:inventoryCalls>1};}
     if(path==='/api/form/control-vision-pending')return {active:false};
     if(path==='/api/form/custom-choice-vision-start')return {task_id:'after-scroll'};
-    if(path==='/api/form/control-vision-status')return {status:'complete',choice:true,session_id:'session',label:'Job location',comparison:'label_observed',capture_saved:true,result_saved:true,pending_finished:true,post_choice_review_finished:true};
+    if(path==='/api/form/control-vision-status')return {status:'complete',choice:true,rank_task_id:'custom-choice',session_id:'session',label:'Job location',comparison:'label_observed',capture_saved:true,result_saved:true,pending_finished:true,post_choice_review_finished:true};
     throw new Error(`Unexpected request ${path}`);
   };
   const resumed=run(new Node('panel'),{session_id:'session'},element,resumedApi);await resumed.choicesButton.listeners.click();

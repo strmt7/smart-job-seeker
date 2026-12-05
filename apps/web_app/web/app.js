@@ -7946,6 +7946,44 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
      }
    });
   }
+  /**
+   * Attaches confirmation and status recovery to a reviewed choice action.
+   * @param {HTMLButtonElement} button Action or status-retry button.
+   * @param {HTMLInputElement} confirm User confirmation of the choice and destination.
+   * @param {{session: string, selector: string, option?: string, direction?: string}} binding Reviewed operation.
+   * @param {string} visualTask Task containing the reviewed evidence.
+   * @param {HTMLElement} destination Region receiving the result.
+   * @param {(value: object) => void} onComplete Renders the verified outcome.
+   * @returns {void}
+   */
+  function bindChoiceAction(button, confirm, binding, visualTask, destination, onComplete) {
+   button.addEventListener('click', async () => {
+    if (button.disabled || choiceActionFollowing) return;
+    if (!confirm.checked) {
+     destination.append(element('p', 'Confirm the destination and choice first.', 'review-label'));
+     return;
+    }
+    button.disabled = true;
+    try {
+     const outcome = await collectReviewedChoiceAction(binding, visualTask,
+       () => button.isConnected && activeReviewSession === result.session_id);
+     if (!outcome) return;
+     if (outcome.status !== 'complete' || outcome.record_saved !== true || outcome.previous_fields_verified !== true) {
+      throw new Error(outcome.attachments_verified === false
+        ? 'Previously attached files changed or could not be verified. Close this review, inspect the form again and reattach the documents. Unsaved site changes may be lost.'
+        : (outcome.error || 'The result needs manual review.'));
+     }
+     onComplete(outcome);
+    } catch (error) {
+     if (!button.isConnected) return;
+     destination.append(element('p', `Choice action needs review: ${error.message}`, 'review-label'));
+     if (sameChoiceReview(savedChoiceReview(choiceActionKey(binding)), binding)) {
+      button.disabled = false;
+      button.textContent = binding.option === undefined ? 'Retry choice action status' : 'Retry selection status';
+     }
+    }
+   });
+  }
   let choicePage=0;
  choicesButton.addEventListener('click',async()=>{
   choicesButton.disabled=true;choicesPanel.replaceChildren(element('p','Inspecting visible custom comboboxes…','footnote'));
@@ -7970,7 +8008,7 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
       actions.replaceChildren();
       feedback.textContent = 'Checking option…';
       try {
-       const checked = await collectChoiceReview(optionBinding, inventory.snapshot_digest,
+       const checked = await collectChoiceReview(optionChoiceReviewKey, optionBinding, inventory.snapshot_digest,
          () => row.isConnected && activeReviewSession === result.session_id);
        if (!checked) return;
        const {receipt: pending, outcome} = checked;
@@ -7983,31 +8021,9 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
        actions.replaceChildren();
        if(outcome.comparison==='label_observed' && outcome.capture_saved===true && outcome.result_saved===true && outcome.pending_finished===true && inventory.can_open===true){
         const review=element('label',''),confirm=document.createElement('input'),select=element('button','Select reviewed option');confirm.type='checkbox';select.type='button';review.append(confirm,document.createTextNode(' I reviewed this option and destination. The site may transmit data.'));actions.append(review,select);
-        select.addEventListener('click', async () => {
-         if (!confirm.checked) {
-          actions.append(element('p', 'Confirm the option and destination first.', 'review-label'));
-          return;
-         }
-         select.disabled = true;
-         try {
-          const selected = await collectReviewedOptionAction(optionBinding, pending.task,
-            () => select.isConnected && activeReviewSession === result.session_id);
-          if (!selected) return;
-          if (selected.status !== 'complete' || selected.record_saved !== true || selected.previous_fields_verified !== true) {
-            throw new Error(selected.attachments_verified === false
-              ? 'Previously attached files changed or could not be verified. Close this review, inspect the form again and reattach the documents. Unsaved site changes may be lost.'
-              : (selected.error || 'The result needs manual review.'));
-          }
-          actions.append(element('p', 'Option selected. A visual check of the displayed value is required before continuing.', 'review-label'));
-          addSelectedReview(choice.selector, option, actions);
-         } catch (error) {
-          if (!select.isConnected) return;
-          actions.append(element('p', `Choice action needs review: ${error.message}`, 'review-label'));
-          if (sameChoiceReview(savedChoiceReview(choiceSelectActionKey), optionBinding)) {
-            select.disabled = false;
-            select.textContent = 'Retry selection status';
-          }
-         }
+        bindChoiceAction(select, confirm, optionBinding, pending.task, actions, () => {
+         actions.append(element('p', 'Option selected. A visual check of the displayed value is required before continuing.', 'review-label'));
+         addSelectedReview(choice.selector, option, actions);
         });
        }
       } catch (error) {
@@ -8020,49 +8036,83 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
      };check.addEventListener('click',checkOption);optionChecks.set(option,optionChecks.has(option)?null:checkOption);row.append(check,feedback,actions);list.append(row);
     }section.append(list);}
     section.append(element('p','Only currently rendered options can be shown; additional options may exist.','footnote'));
-    const visual=element('button','Check choice with local vision'),visualResult=element('div','','answer-draft');visual.type='button';
-    visual.addEventListener('click',async()=>{
-     visual.disabled=true;visualResult.replaceChildren(element('p','Checking the visible label locally…','footnote'));
-     try{
-      let pending;try{pending=JSON.parse(sessionStorage.getItem('waypoint-choice-vision')||'null');}catch(_){}
-      if(pending && (pending.session!==result.session_id || pending.selector!==choice.selector))throw new Error('Another choice visual check is pending');
-      if(!pending){const active=await api('/api/form/control-vision-pending',{});if(active.active){if(active.choice!==true || active.session_id!==result.session_id)throw new Error('Another control visual check is pending');pending={task:active.task_id,session:result.session_id,selector:choice.selector};}else{const started=await api('/api/form/custom-choice-vision-start',{session_id:result.session_id,selector:choice.selector,snapshot_digest:inventory.snapshot_digest});pending={task:started.task_id,session:result.session_id,selector:choice.selector};}sessionStorage.setItem('waypoint-choice-vision',JSON.stringify(pending));}
-      let outcome;do{await new Promise(resolve=>setTimeout(resolve,1000));outcome=await api('/api/form/control-vision-status',{task_id:pending.task});}while(outcome.status==='running');
-      sessionStorage.removeItem('waypoint-choice-vision');if(outcome.status!=='complete'||outcome.choice!==true||outcome.session_id!==result.session_id||outcome.label!==choice.label)throw new Error(outcome.error || 'Choice visual check does not match this control; inspect again');
-      if(outcome.post_choice_review_finished===true){const current=await api('/api/form/custom-choices',{session_id:result.session_id});if(current.snapshot_digest!==inventory.snapshot_digest)throw new Error('The page changed; inspect choices again');inventory.can_open=current.can_open;}
-      visualResult.replaceChildren(element('p',outcome.comparison==='label_observed'?'The local model observed the label. Review the live control; this does not verify its action.':'The label could not be reliably verified. Review the live control manually.','review-label'));
-      if(outcome.screenshot){const image=document.createElement('img');image.alt='Captured choice control';image.src=`data:image/png;base64,${outcome.screenshot}`;visualResult.append(image);}
-      if(outcome.capture_saved===false || outcome.result_saved===false)visualResult.append(element('p','The visual evidence could not be saved to the application record.','review-label'));
-      if(outcome.comparison==='label_observed' && outcome.capture_saved===true && outcome.result_saved===true && outcome.pending_finished===true && inventory.can_open===true && !choice.expanded){
-       const review=element('label',''),confirm=document.createElement('input'),open=element('button','Open reviewed choice');confirm.type='checkbox';open.type='button';review.append(confirm,document.createTextNode(' I reviewed the destination and this control. Opening it may cause the site to transmit data.'));visualResult.append(review,open);
-       open.addEventListener('click',async()=>{
-        if(!confirm.checked){visualResult.append(element('p','Confirm the destination and control first.','review-label'));return;}open.disabled=true;
-        try{
-         let action;try{action=JSON.parse(sessionStorage.getItem('waypoint-choice-action')||'null');}catch(_){}
-         if(action && action.session!==result.session_id)throw new Error('Another choice action is pending');
-         if(!action){const active=await api('/api/form/custom-choice-action-pending',{});if(active.active){if(active.session_id!==result.session_id)throw new Error('Another choice action is pending');action={task:active.task_id,session:result.session_id};}else{const started=await api('/api/form/custom-choice-open',{session_id:result.session_id,visual_task_id:pending.task,reviewed:true,source_reviewed:true});action={task:started.task_id,session:result.session_id};}sessionStorage.setItem('waypoint-choice-action',JSON.stringify(action));}
-         let opened;do{await new Promise(resolve=>setTimeout(resolve,700));opened=await api('/api/form/custom-choice-action-status',{task_id:action.task});}while(opened.status==='running');sessionStorage.removeItem('waypoint-choice-action');
-         if(opened.status!=='complete' || opened.opened!==true || opened.record_saved!==true || opened.previous_fields_verified!==true)throw new Error(opened.attachments_verified===false ? 'Previously attached files changed or could not be verified. Close this review, inspect the form again and reattach the documents. Unsaved site changes may be lost.' : (opened.error || 'The result needs manual review'));
-         visualResult.append(element('p','Choice opened. Inspect the options and run a new visual check before any further action.','review-label'));if(opened.screenshot){const image=document.createElement('img');image.alt='Choice after opening';image.src=`data:image/png;base64,${opened.screenshot}`;visualResult.append(image);}
-        }catch(error){visualResult.append(element('p',`Choice action needs review and was not retried: ${error.message}`,'review-label'));}
-       });
+    const visual = element('button', 'Check choice with local vision');
+    const visualResult = element('div', '', 'answer-draft');
+    const fieldBinding = {session: result.session_id, selector: choice.selector};
+    visual.type = 'button';
+    visual.addEventListener('click', async () => {
+     if (visual.disabled) return;
+     visual.disabled = true;
+     visualResult.replaceChildren(element('p', 'Checking the visible label locally…', 'footnote'));
+     try {
+      const checked = await collectChoiceReview(fieldChoiceReviewKey, fieldBinding, inventory.snapshot_digest,
+        () => visual.isConnected && activeReviewSession === result.session_id);
+      if (!checked) return;
+      const {receipt, outcome} = checked;
+      if (outcome.status !== 'complete' || outcome.choice !== true || outcome.label !== choice.label) {
+       throw new Error(outcome.error || 'The choice check does not match this control. Inspect it again.');
       }
-      if(outcome.comparison==='label_observed' && outcome.capture_saved===true && outcome.result_saved===true && outcome.pending_finished===true && inventory.can_open===true && choice.expanded){
-       const review=element('label',''),confirm=document.createElement('input');confirm.type='checkbox';review.append(confirm,document.createTextNode(' I reviewed this choice and destination. Scrolling may trigger site activity.'));visualResult.append(review);
-       let moving=false;for(const direction of ['up','down']){const move=element('button',direction==='up'?'Show earlier options':'Show later options');move.type='button';visualResult.append(move);move.addEventListener('click',async()=>{
-        if(moving)return;if(!confirm.checked){visualResult.append(element('p','Confirm the choice and destination first.','review-label'));return;}moving=true;move.disabled=true;
-        try{
-         let action;try{action=JSON.parse(sessionStorage.getItem('waypoint-choice-action')||'null');}catch(_){}
-         if(action && action.session!==result.session_id)throw new Error('Another choice action is pending');
-         if(!action){const active=await api('/api/form/custom-choice-action-pending',{});if(active.active){if(active.session_id!==result.session_id)throw new Error('Another choice action is pending');action={task:active.task_id,session:result.session_id};}else{const started=await api('/api/form/custom-choice-scroll',{session_id:result.session_id,visual_task_id:pending.task,direction,reviewed:true,source_reviewed:true});action={task:started.task_id,session:result.session_id};}sessionStorage.setItem('waypoint-choice-action',JSON.stringify(action));}
-         let moved;do{await new Promise(resolve=>setTimeout(resolve,700));moved=await api('/api/form/custom-choice-action-status',{task_id:action.task});}while(moved.status==='running');sessionStorage.removeItem('waypoint-choice-action');
-         if(moved.status!=='complete' || moved.scrolled!==true || moved.record_saved!==true || moved.previous_fields_verified!==true)throw new Error(moved.attachments_verified===false ? 'Previously attached files changed or could not be verified. Close this review, inspect the form again and reattach the documents. Unsaved site changes may be lost.' : (moved.error || 'The result needs manual review'));
-         visualResult.append(element('p','List moved. Inspect choices again and visually review the control before further action.','review-label'));if(moved.screenshot){const image=document.createElement('img');image.alt='Choice after scrolling';image.src=`data:image/png;base64,${moved.screenshot}`;visualResult.append(image);}
-        }catch(error){visualResult.append(element('p',`Choice action needs review and was not retried: ${error.message}`,'review-label'));}
-       });}
+      if (outcome.post_choice_review_finished === true) {
+       const current = await api('/api/form/custom-choices', {session_id: result.session_id});
+       if (current.snapshot_digest !== inventory.snapshot_digest) throw new Error('The page changed. Inspect choices again.');
+       inventory.can_open = current.can_open;
       }
-     }catch(error){visualResult.replaceChildren(element('p',`Choice visual check unavailable: ${error.message}`,'review-label'));}finally{visual.disabled=false;}
-    });section.append(visual,visualResult);
+      visualResult.replaceChildren(element('p', outcome.comparison === 'label_observed'
+       ? 'The local model observed the label. Review the live control before acting.'
+       : 'The label could not be reliably verified. Review the live control manually.', 'review-label'));
+      if (outcome.screenshot) {
+       const image = document.createElement('img');
+       image.alt = 'Captured choice control';
+       image.src = `data:image/png;base64,${outcome.screenshot}`;
+       visualResult.append(image);
+      }
+      if (outcome.capture_saved === false || outcome.result_saved === false) {
+       visualResult.append(element('p', 'The visual evidence could not be saved to the application record.', 'review-label'));
+      }
+      if (outcome.comparison !== 'label_observed' || outcome.capture_saved !== true
+        || outcome.result_saved !== true || outcome.pending_finished !== true || inventory.can_open !== true) return;
+
+      const review = element('label', '');
+      const confirm = document.createElement('input');
+      confirm.type = 'checkbox';
+      review.append(confirm, document.createTextNode(choice.expanded
+       ? ' I reviewed this choice and destination. Scrolling may trigger site activity.'
+       : ' I reviewed the destination and this control. Opening it may cause the site to transmit data.'));
+      visualResult.append(review);
+      const appendActionResult = (outcome, moved) => {
+       visualResult.append(element('p', moved
+        ? 'List moved. Inspect choices again and visually review the control before further action.'
+        : 'Choice opened. Inspect the options and run a new visual check before any further action.', 'review-label'));
+       if (!outcome.screenshot) return;
+       const image = document.createElement('img');
+       image.alt = moved ? 'Choice after scrolling' : 'Choice after opening';
+       image.src = `data:image/png;base64,${outcome.screenshot}`;
+       visualResult.append(image);
+      };
+      if (choice.expanded) {
+       for (const direction of ['up', 'down']) {
+        const move = element('button', direction === 'up' ? 'Show earlier options' : 'Show later options');
+        move.type = 'button';
+        visualResult.append(move);
+        bindChoiceAction(move, confirm, {...fieldBinding, direction}, receipt.task, visualResult,
+          result => appendActionResult(result, true));
+       }
+      } else {
+       const open = element('button', 'Open reviewed choice');
+       open.type = 'button';
+       visualResult.append(open);
+       bindChoiceAction(open, confirm, fieldBinding, receipt.task, visualResult,
+        result => appendActionResult(result, false));
+      }
+     } catch (error) {
+      if (visualResult.isConnected) visualResult.replaceChildren(element('p', `Choice visual check unavailable: ${error.message}`, 'review-label'));
+     } finally {
+      visual.disabled = false;
+      visual.textContent = sameChoiceReview(savedChoiceReview(fieldChoiceReviewKey), fieldBinding)
+       ? 'Retry choice check status' : 'Check choice with local vision';
+     }
+    });
+    section.append(visual, visualResult);
     if(choice.expanded && Array.isArray(choice.options) && choice.options.length){
      const label=element('label','Your answer for this question (state your fact or preference, not instructions to the AI)'),answer=document.createElement('input'),suggest=element('button','Suggest a visible option'),advice=element('div','','review-label');answer.type='text';answer.maxLength=600;answer.autocomplete='off';suggest.type='button';label.append(answer);section.append(label,suggest,advice);
      answer.addEventListener('input',()=>advice.replaceChildren());
@@ -10354,30 +10404,40 @@ async function collectControlAdvice(session, stillVisible, onEnded) {
 
 const selectedChoiceReviewKey = 'waypoint-choice-selected-vision';
 const optionChoiceReviewKey = 'waypoint-choice-option-vision';
+const fieldChoiceReviewKey = 'waypoint-choice-vision';
 const selectedChoiceKind = 'custom-choice-selected';
 const optionChoiceKind = 'custom-choice-option';
 let choiceReviewFollowing = false;
 
+const choiceReviewKinds = {
+  [selectedChoiceReviewKey]: selectedChoiceKind,
+  [optionChoiceReviewKey]: optionChoiceKind,
+  [fieldChoiceReviewKey]: 'custom-choice'
+};
+
 /**
  * Checks whether a saved task belongs to the intended field and optional rendered option.
- * @param {{session: string, selector: string, option?: string}|null} receipt Saved review binding.
- * @param {{session: string, selector: string, option?: string}} binding Expected field and option.
+ * @param {{session: string, selector: string, option?: string, direction?: string}|null} receipt Saved review binding.
+ * @param {{session: string, selector: string, option?: string, direction?: string}} binding Expected field and option.
  * @returns {boolean} Whether both refer to the same choice review.
  */
 function sameChoiceReview(receipt, binding) {
-  return receipt?.session === binding.session && receipt.selector === binding.selector && receipt.option === binding.option;
+  return receipt?.session === binding.session && receipt.selector === binding.selector && receipt.option === binding.option
+    && receipt.direction === binding.direction;
 }
 
 /**
  * Reads the stored field or option review receipt.
  * @param {string} key Storage key for the applicable kind of choice review.
- * @returns {{task: string, session: string, selector: string, option?: string}|null} The saved task and binding.
+ * @returns {{task: string, session: string, selector: string, option?: string, direction?: string}|null} The saved task and binding.
  */
 function savedChoiceReview(key) {
   try {
     const saved = JSON.parse(sessionStorage.getItem(key) || 'null');
     if ([saved?.task, saved?.session, saved?.selector].every(value => typeof value === 'string' && value.trim())
-      && (key !== selectedChoiceReviewKey ? typeof saved.option === 'string' && saved.option.trim() : saved.option === undefined)) {
+      && ([optionChoiceReviewKey, choiceSelectActionKey].includes(key)
+        ? typeof saved.option === 'string' && saved.option.trim() : saved.option === undefined)
+      && (saved.direction === undefined || (key === choiceFieldActionKey && ['up', 'down'].includes(saved.direction)))) {
       return saved;
     }
   } catch (_) {}
@@ -10388,7 +10448,7 @@ function savedChoiceReview(key) {
 /**
  * Clears a receipt while it still belongs to the expected task and binding.
  * @param {string} key Storage key for the applicable review.
- * @param {{task: string, session: string, selector: string, option?: string}} receipt Expected receipt.
+ * @param {{task: string, session: string, selector: string, option?: string, direction?: string}} receipt Expected receipt.
  * @returns {void}
  */
 function clearChoiceReview(key, receipt) {
@@ -10399,19 +10459,20 @@ function clearChoiceReview(key, receipt) {
 /**
  * Checks the task binding before collecting a choice review.
  * @param {string} key Storage key for the applicable review.
- * @param {{task: string, session: string, selector: string, option?: string}} receipt Expected receipt.
+ * @param {{task: string, session: string, selector: string, option?: string, direction?: string}} receipt Expected receipt.
  * @returns {Promise<object>} The validated status bound to that field or option.
  */
 async function choiceReviewStatus(key, receipt) {
   const optionReview = key === optionChoiceReviewKey;
   const scope = optionReview ? {option_selector: receipt.selector, option_label: receipt.option}
+    : key === fieldChoiceReviewKey ? {field_selector: receipt.selector}
     : {selected_selector: receipt.selector};
   try {
     const result = await api('/api/form/control-vision-status', {
       task_id: receipt.task, session_id: receipt.session, ...scope
     });
     if (result?.session_id !== receipt.session || !['running', 'complete', 'failed'].includes(result.status)
-      || (result.status === 'complete' && (result.rank_task_id !== (optionReview ? optionChoiceKind : selectedChoiceKind)
+      || (result.status === 'complete' && (result.rank_task_id !== choiceReviewKinds[key]
         || typeof result.label !== 'string' || (optionReview && result.label !== receipt.option)))) {
       throw new Error('The choice review status reply was incomplete or did not match its field and option.');
     }
@@ -10419,6 +10480,7 @@ async function choiceReviewStatus(key, receipt) {
   } catch (error) {
     if (error.httpStatus === 400 && ['Control visual review not found',
       'The selected value check belongs to a different field or review',
+      'The choice check belongs to a different field or review',
       'The option check belongs to a different option, field or review'].includes(error.message)) {
       clearChoiceReview(key, receipt);
     }
@@ -10428,17 +10490,16 @@ async function choiceReviewStatus(key, receipt) {
 
 /**
  * Starts or recovers a choice review where the review, field and value have the same scope.
+ * @param {string} key Storage key for the applicable kind of review.
  * @param {{session: string, selector: string, option?: string}} binding Expected field and optional rendered option.
- * @param {string|null} snapshot Snapshot used to locate the option, or null to check the selected value.
+ * @param {string|null} snapshot Review snapshot, or null to obtain the current selected-value snapshot.
  * @param {() => boolean} stillVisible Whether the result has a live destination.
  * @returns {Promise<{receipt: object, outcome: object}|null>} The matching terminal result, or null when the view closes.
  */
-async function collectChoiceReview(binding, snapshot, stillVisible) {
+async function collectChoiceReview(key, binding, snapshot, stillVisible) {
   if (choiceReviewFollowing) throw new Error('A choice visual check is already being followed.');
   const {session, selector, option} = binding;
-  const optionReview = option !== undefined;
-  const key = optionReview ? optionChoiceReviewKey : selectedChoiceReviewKey;
-  const kind = optionReview ? optionChoiceKind : selectedChoiceKind;
+  const kind = choiceReviewKinds[key];
   choiceReviewFollowing = true;
   try {
     let receipt = savedChoiceReview(key);
@@ -10468,16 +10529,16 @@ async function collectChoiceReview(binding, snapshot, stillVisible) {
     if (!receipt) receipt = await existingTask();
     if (!stillVisible()) return null;
     if (!receipt) {
-      if (!optionReview) {
+      if (key === selectedChoiceReviewKey) {
         const current = await api('/api/form/custom-choices', {session_id: session});
         snapshot = current?.snapshot_digest;
         if (!stillVisible()) return null;
       }
       if (typeof snapshot !== 'string' || !snapshot.trim()) throw new Error('The current choice snapshot was unavailable.');
       try {
-        const route = optionReview ? '/api/form/custom-choice-option-vision-start' : '/api/form/custom-choice-selected-vision-start';
+        const route = `/api/form/${kind}-vision-start`;
         const started = await api(route, {
-          session_id: session, selector, ...(optionReview ? {option} : {}), snapshot_digest: snapshot
+          session_id: session, selector, ...(option === undefined ? {} : {option}), snapshot_digest: snapshot
         });
         if (typeof started?.task_id !== 'string' || !started.task_id.trim()) throw new Error('The choice review start reply was incomplete.');
         receipt = {task: started.task_id, ...binding};
@@ -10513,7 +10574,7 @@ async function collectChoiceReview(binding, snapshot, stillVisible) {
  * @returns {Promise<boolean>} Whether the expected value was proved, or false if the view closes.
  */
 async function collectSelectedChoiceReview(session, selector, option, stillVisible) {
-  const checked = await collectChoiceReview({session, selector}, null, stillVisible);
+  const checked = await collectChoiceReview(selectedChoiceReviewKey, {session, selector}, null, stillVisible);
   if (!checked) return false;
   const {outcome} = checked;
   if (outcome.status !== 'complete' || outcome.comparison !== 'label_observed'
@@ -10524,22 +10585,37 @@ async function collectSelectedChoiceReview(session, selector, option, stillVisib
 }
 
 const choiceSelectActionKey = 'waypoint-choice-select-action';
-let choiceSelectFollowing = false;
+const choiceFieldActionKey = 'waypoint-choice-field-action';
+let choiceActionFollowing = false;
 
 /**
- * Starts a confirmed selection once and collects the outcome for that binding.
- * @param {{session: string, selector: string, option: string}} binding Reviewed field and option.
- * @param {string} visualTask Task that supplied the one-use option observation.
- * @param {() => boolean} stillVisible Whether the result has a live destination.
- * @returns {Promise<object|null>} Terminal status for the selection, or null if the view closes.
+ * Selects the receipt key for a confirmed field action.
+ * @param {{option?: string}} binding The reviewed action's optional rendered option.
+ * @returns {string} Storage key for a selection or field action.
  */
-async function collectReviewedOptionAction(binding, visualTask, stillVisible) {
-  if (choiceSelectFollowing) throw new Error('A choice selection is already being followed.');
-  choiceSelectFollowing = true;
+function choiceActionKey(binding) {
+  return binding.option === undefined ? choiceFieldActionKey : choiceSelectActionKey;
+}
+
+/**
+ * Starts a confirmed choice action once and collects the outcome for that binding.
+ * @param {{session: string, selector: string, option?: string, direction?: string}} binding Reviewed field and operation.
+ * @param {string} visualTask Task that supplied the one-use observation.
+ * @param {() => boolean} stillVisible Whether the result has a live destination.
+ * @returns {Promise<object|null>} Terminal status for the matching action, or null if the view closes.
+ */
+async function collectReviewedChoiceAction(binding, visualTask, stillVisible) {
+  if (choiceActionFollowing) throw new Error('A choice action is already being followed.');
+  const {session, selector, option, direction} = binding;
+  const key = choiceActionKey(binding);
+  const selecting = option !== undefined;
+  const scope = {session_id: session, selector, ...(selecting ? {option} : direction ? {direction} : {})};
+  const resultKey = selecting ? 'selected' : direction ? 'scrolled' : 'opened';
+  choiceActionFollowing = true;
   try {
-    let receipt = savedChoiceReview(choiceSelectActionKey);
+    let receipt = savedChoiceReview(key);
     if (receipt && !sameChoiceReview(receipt, binding)) {
-      throw new Error('Another choice selection is pending. Return to that option.');
+      throw new Error('Another choice action is pending. Return to the original action.');
     }
     const existingTask = async () => {
       const active = await api('/api/form/custom-choice-action-pending', {});
@@ -10547,19 +10623,20 @@ async function collectReviewedOptionAction(binding, visualTask, stillVisible) {
       if (active?.active !== true || typeof active.task_id !== 'string' || !active.task_id.trim()) {
         throw new Error('The app could not confirm who owns the choice action.');
       }
-      if (active.session_id !== binding.session) throw new Error('Another review has a choice action pending.');
+      if (active.session_id !== session) throw new Error('Another review has a choice action pending.');
       return {task: active.task_id, ...binding};
     };
     if (!receipt) receipt = await existingTask();
     if (!stillVisible()) return null;
     if (!receipt) {
+      const route = selecting ? '/api/form/custom-choice-select'
+        : direction ? '/api/form/custom-choice-scroll' : '/api/form/custom-choice-open';
       try {
-        const started = await api('/api/form/custom-choice-select', {
-          session_id: binding.session, visual_task_id: visualTask, selector: binding.selector, option: binding.option,
-          reviewed: true, source_reviewed: true
+        const started = await api(route, {
+          ...scope, visual_task_id: visualTask, reviewed: true, source_reviewed: true
         });
         if (typeof started?.task_id !== 'string' || !started.task_id.trim()) {
-          throw new Error('The choice selection start reply was incomplete.');
+          throw new Error('The choice action start reply was incomplete.');
         }
         receipt = {task: started.task_id, ...binding};
       } catch (error) {
@@ -10568,35 +10645,34 @@ async function collectReviewedOptionAction(binding, visualTask, stillVisible) {
         if (!receipt) throw error;
       }
     }
-    sessionStorage.setItem(choiceSelectActionKey, JSON.stringify(receipt));
+    sessionStorage.setItem(key, JSON.stringify(receipt));
     while (stillVisible()) {
       await new Promise(resolve => setTimeout(resolve, 700));
       if (!stillVisible()) return null;
       let outcome;
       try {
-        outcome = await api('/api/form/custom-choice-action-status', {
-          task_id: receipt.task, session_id: receipt.session, selector: receipt.selector, option: receipt.option
-        });
+        outcome = await api('/api/form/custom-choice-action-status', {task_id: receipt.task, ...scope});
       } catch (error) {
         if (error.httpStatus === 400 && ['Choice action not found',
-          'The choice action belongs to a different option, field or review'].includes(error.message)) {
-          clearChoiceReview(choiceSelectActionKey, receipt);
+          'The choice action belongs to a different option, field or review',
+          'The choice action belongs to a different field, review or direction'].includes(error.message)) {
+          clearChoiceReview(key, receipt);
         }
         throw error;
       }
       if (!stillVisible()) return null;
       if (outcome?.status === 'running') continue;
       if (!['complete', 'uncertain'].includes(outcome?.status)
-        || (outcome.status === 'complete' && (outcome.selected !== true || outcome.option !== receipt.option
+        || (outcome.status === 'complete' && (outcome[resultKey] !== true || (selecting && outcome.option !== option)
           || typeof outcome.record_saved !== 'boolean' || typeof outcome.previous_fields_verified !== 'boolean'))) {
-        throw new Error('The choice selection status reply was incomplete. Check the original action again.');
+        throw new Error('The choice action status reply was incomplete. Check the original action again.');
       }
-      clearChoiceReview(choiceSelectActionKey, receipt);
+      clearChoiceReview(key, receipt);
       return outcome;
     }
     return null;
   } finally {
-    choiceSelectFollowing = false;
+    choiceActionFollowing = false;
   }
 }
 

@@ -381,6 +381,21 @@ pub fn poll(id: &str) -> Result<Value, String> {
     poll_with_choice_scope(id, None)
 }
 
+/// Reads a choice-field observation scoped to the original review and selector.
+///
+/// # Errors
+/// Rejects a different review, field or review kind.
+pub(crate) fn poll_field(id: &str, session: &str, selector: &str) -> Result<Value, String> {
+    poll_with_choice_scope(
+        id,
+        Some(ChoiceScope {
+            session,
+            selector,
+            kind: ChoiceReview::Field,
+        }),
+    )
+}
+
 /// Reads a selected-value check bound to the supplied review and field.
 ///
 /// # Errors
@@ -391,7 +406,7 @@ pub(crate) fn poll_selected(id: &str, session: &str, selector: &str) -> Result<V
         Some(ChoiceScope {
             session,
             selector,
-            option: None,
+            kind: ChoiceReview::Selected,
         }),
     )
 }
@@ -411,32 +426,44 @@ pub(crate) fn poll_option(
         Some(ChoiceScope {
             session,
             selector,
-            option: Some(option),
+            kind: ChoiceReview::Option(option),
         }),
     )
+}
+
+enum ChoiceReview<'a> {
+    Field,
+    Selected,
+    Option(&'a str),
 }
 
 struct ChoiceScope<'a> {
     session: &'a str,
     selector: &'a str,
-    option: Option<&'a str>,
+    kind: ChoiceReview<'a>,
 }
 
 impl ChoiceScope<'_> {
     fn check(&self, session: &str, rank: &str, selector: &str, label: &str) -> Result<(), String> {
-        let matches_kind = match self.option {
-            Some(option) => rank == "custom-choice-option" && label == option,
-            None => rank == "custom-choice-selected",
+        let (matches_kind, error) = match self.kind {
+            ChoiceReview::Field => (
+                rank == "custom-choice",
+                "The choice check belongs to a different field or review",
+            ),
+            ChoiceReview::Selected => (
+                rank == "custom-choice-selected",
+                "The selected value check belongs to a different field or review",
+            ),
+            ChoiceReview::Option(option) => (
+                rank == "custom-choice-option" && label == option,
+                "The option check belongs to a different option, field or review",
+            ),
         };
         if session == self.session && selector == self.selector && matches_kind {
-            return Ok(());
-        }
-        Err(if self.option.is_some() {
-            "The option check belongs to a different option, field or review"
+            Ok(())
         } else {
-            "The selected value check belongs to a different field or review"
+            Err(error.into())
         }
-        .into())
     }
 }
 
