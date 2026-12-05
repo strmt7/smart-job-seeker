@@ -189,11 +189,11 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `004df04b` covers 953 first-party files, 302,352
-physical lines and 14,399 function and callback ranges. The parser
+The structural map at `a9f72ce7` covers 955 first-party files, 302,849
+physical lines and 14,495 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
-260 explicit calls. Two radio starts now use the existing visual review
+259 explicit calls. Two radio starts now use the existing visual review
 collector. The contextual review resolved 40 indirect requests, classified
 one non-request literal and checked three fixed snapshot POST variants.
 Both listing queue branches now use explicit admission and collection
@@ -202,9 +202,9 @@ pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `c8f98b1421e5b199203f3c19dabcfbf6d24a70b9ec17f8c964630fe917df505b` |
-| HTTP method ledger | `9836fb5c5b138763a30269558e654347e8315a54bb50df1048dc4f5fc9580b19` |
-| Contextual request trace | `b5e7f230a317f6e80633a994f25e0e293a96abc408beb594c728ad92b95d8b7a` |
+| Structural map | `e6b86a0c8fdfa344dbe26a6bd57173d33be99991a35d73c0d139b7a71259d00c` |
+| HTTP method ledger | `8e1ae06fee4778ba8c4185c8409d04bfedd51d29751c6fc47fedd89b8a9526d4` |
+| Contextual request trace | `db1f4c5979068fd80142b2aef9a880ef19de7e8d761b41f257997612574d1678` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -364,6 +364,12 @@ full saved history is read; acknowledgement and cancellation check the
 same small digest. Old run headers still deserialize. Foreground
 recovery keeps exact delivered page counts and deferrals do not replace
 the last actual result. [Paged-search qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-paged-search-admission-to-the-ordered-plan)
+
+Career-history advice uses a scoped active and retained slot with
+an exact original ordered entry/field receipt separate from the full
+current context digest. The view checks fresh proposal identity and
+editor baseline before copying, and refuses detached or replaced
+reviews. [History-advice qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-history-advice-to-the-original-review-and-fields)
 
 ### Native form geometry, readback and frame contracts
 

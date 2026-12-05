@@ -6969,3 +6969,103 @@ The prior listing-inspection checkpoint passed hosted Windows coverage
 | MDN SubtleCrypto digest reference | `551d6f697d8dffc50726d494b3a10f47b903c22cc1eb1759d7db75e4e485a05a` |
 | MDN timeout scheduling reference | `bbd3e85c06bb1f082d56686cb9254a87def4215ef25405ba26811ca1e61ebec7` |
 | Quick-search compiled regression | `04f3d1fa5ea8cb85cbcc2e4dd760ce70619a22f40d147a9790dc20bcc1fa4bc8` |
+
+## Binding history advice to the original review and fields
+
+5 December 2026 · R02, R06, R12 · [Source](https://github.com/strmt7/smart-job-seeker/commit/a9f72ce7e1e94c6aa880e7bf3155458e54b826f7)
+
+Career-history recommendations bind a preallocated task to the original
+review session, selected entry and ordered field selectors. The client
+and server independently compute the compact versioned digest. Exact
+active or retained replay does not acquire the model lease again or
+extend the form session. The backend's richer current job, destination,
+profile, history, schema and month validation remains authoritative.
+Status and cancellation check the original scope before collecting or
+mutating work, with the legacy task-only contract retained.
+
+The view saves only the original task, session ID and digest. A lost
+start follows that exact request instead of substituting pending work
+from the same review. It validates progress and proposal shape before
+display, returns control after 600 reads or ten monotonic minutes,
+and keeps an explicit check-pending action. Status does not repeat
+selector or candidate history data. Recovered nonempty editors remain
+protected. Copying a reviewed suggestion requires a fresh exact
+proposal (field, label, proposed value/type and source triple);
+changed suggestions, detached reviews, and changed editor values or
+options do not overwrite the user's work. Nothing is copied without
+an explicit gesture; no employer page is touched here.
+
+Nineteen direct HTTP cases passed on each executable. Eighteen paired
+compiled trials exercised exact and uncertain start acknowledgements,
+mismatched and incomplete status, a changed source on copy, running
+work and original receipt recovery at 1,280 and 412 pixels.
+All six lost, empty and foreign starts recovered the original advice
+in a single status read (none before). Six unrelated results appeared
+before (foreign acknowledgement, wrong scope and unrelated pending
+on restart), none after. Four wrong or malformed replies preserved the
+exact receipt. Two changed-source copy attempts previously wrote the
+old proposed value; the new clients preserved the empty original
+editor. Two matching reloads bypassed unrelated pending work and two
+long-running trials returned control at 600 reads, then settled after
+six more. These route fixtures did not invoke a native model.
+
+Prepared native tests verified exact running and retained slot scope,
+mismatched cancellation, replay before stale session or model selection,
+and the mixed-language digest. Final Linux workspace tests passed
+1,609 (332 ignored), all 389 JavaScript tests, nine CRLF checks and
+358 compiled layout cases passed. The 19 earlier paged-search HTTP
+and 44 compiled browser trials also passed on the final executable.
+The existing fictional native history source, reviewed-fill and archive
+fixture passed separately without model calls or an external form.
+The broader career-history UI qualification passed 53 profile,
+advice, source review and actual browser zoom cases after updating
+the qualifier to use the workspace's current Profile navigation.
+
+[MDN setTimeout](https://developer.mozilla.org/en-US/docs/Web/API/Window/setTimeout)
+(updated 26 October 2026; read 5 December 2026) explains background
+timer throttling. The elapsed bound supplements the existing count
+and model budget; it does not promise that a suspended tab settles
+by a wall-clock deadline. [AWS Builders' Library: Making retries safe
+with idempotent APIs](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/)
+(read 5 December 2026) distinguishes caller-supplied intent IDs,
+different parameters under the same ID, and finite retention.
+Existing local advice retention remains ten minutes.
+
+### Hosted qualification follow-up
+
+The prior quick-search checkpoint passed Windows coverage (1,731
+tests, 468 ignored) and all five CI jobs.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47515320822) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47515320814).
+The paged-search checkpoint passed Windows coverage (1,733 tests, 468
+ignored), including the extended sealed interrupted batch/retry and
+exact scope replay fixtures. [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47516963367).
+Its separate CI run passed four of five jobs; build-and-test failed
+Clippy because the selected-page and worker admission functions had
+eight arguments. [CI failure](https://github.com/strmt7/smart-job-seeker/actions/runs/47516963361).
+The [typed retry-context correction](https://github.com/strmt7/smart-job-seeker/commit/679e50fc9d9a0e68972250c673f6211bcbc04635)
+groups earlier pages and their originating task, without lint
+suppression or changing the external request contract. Local Linux
+Clippy completed with the existing platform-specific unused-code
+warnings and no Clippy diagnostics, and the combined native and
+compiled regressions passed. Hosted Windows Clippy requalification
+of the correction remains open until the next CI receipt.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `511b063dd4ed87d586597196a6d70782e39615f3afbe56cd21e6cbeb8f6c57ef` |
+| Earlier HTTP contract | `92c1f46a53de9cb9a9cc7aa9de89379125469ae273f4ae41b8ec53bfca70715c` |
+| Exact HTTP contract | `ad1e65967d9157517b3b18a1541aa4e21d31f6668ce9a3ec9013c0d2e050029a` |
+| Earlier compiled browser trials | `974216ce2ad496a79c58400091f58e84594d94508d9cf0641d858c7e6a3b3622` |
+| Exact compiled browser trials | `1df2b6d4bcce28ae0b6b19ecba311d8f3fd93f539d47d0f3529a72a8970e038d` |
+| JavaScript suite | `23ff9bb03ecdca00fd30b63e641e773a7d9e72af0760e2711fe4e4e9eeb7bee9` |
+| CRLF checks | `3af37c13d1818b2ff568db4dd44583108f9f6cfc7d140678db21d8c6f77ab409` |
+| Final Linux workspace suite | `c8b1bb596ee26d1982f41bf4c27b34ec66d0dc3b9b4a0f1e6c12ea3abb3a7b32` |
+| Linux Clippy analysis | `cb8a6f7a77ca84f0b0debbe8458862d6629f98e06aedc4f75a6a09c78e61d0e0` |
+| Fictional native history source and archive regression | `92aa3613d1c75c85e525f8641c113cdcb3a3e26061d985f0a7c698303dbec6b6` |
+| Career-history UI and browser zoom qualification | `e651e7a156b69d506fd3ec126229cceb1c462f3bf846593613ddc57eff764a16` |
+| Compiled layout and zoom | `5aa8773d0f474fb74e35b7498b56e47b572b5dfe3f205bc5ac52505a436e4902` |
+| Paged-search direct HTTP regression | `d3f15815d4915cb83eb626b3dc75279b10c5de3fd7e13925925b8682d8c7c3ad` |
+| Paged-search compiled regression | `db8bb5afee1ead733b3a28d9e6134130f9d9289692c49d9bc49a303c852073e8` |
+| MDN timeout scheduling reference | `bbd3e85c06bb1f082d56686cb9254a87def4215ef25405ba26811ca1e61ebec7` |
+| AWS idempotent API reference | `8acd84326c452329c9cc5e0917fb0a591f68524f56cdaab96f6821e0c774406b` |
