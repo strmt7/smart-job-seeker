@@ -193,8 +193,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `822c33b6` covers 991 first-party files, 315,002
-physical lines and 15,179 function and callback ranges. The parser
+The structural map at `23a41c24` covers 991 first-party files, 316,130
+physical lines and 15,183 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `5db4398d6b53898e4c470e7043c4f056bbbcaf429cf42f3cf3d88ecd9126a4e6` |
-| HTTP method ledger | `b1d30a37038c6dd79b6e4591b68aee4628d1656c84daca07958e03505d214389` |
-| Contextual request trace | `1976708f7d55e167bbc8b67b01586e47b8fd38ca67445ab19be6f0164d6c75f8` |
+| Structural map | `0dc2e666fb2d73592195e5b57449597dc167b8b3116dd651ff08b057d3572df5` |
+| HTTP method ledger | `a2af95a9290b58a224a235f51d0faf7b19c19db5372c46a562457ddf0099ff79` |
+| Contextual request trace | `a3ddfcef48c826be96b3bb8a1856a5edc88ab507c3ebec7ed2e75d3c5755a7f9` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -3873,3 +3873,9 @@ non-comment parse tokens. This excludes arrow callbacks and measures
 presence, not semantic completeness. All 1,945 visible Rust
 functions remain documented under the separate measure.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#native-radio-projection-recoverable-workers-and-web-contracts)
+
+At `23a41c24`, the inventory counts 438/581 named top-level
+JavaScript declarations and 107/181 nested documented; 1,946
+visible Rust declarations remain documented. The remaining app
+worker admission owners share fallible/recoverable startup.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#remaining-app-worker-launch-and-web-contracts)

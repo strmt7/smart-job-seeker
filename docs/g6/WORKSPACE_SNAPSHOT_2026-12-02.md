@@ -9668,3 +9668,80 @@ jobs. The separate CI build passed 1,774 tests (470 ignored,
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47570876770) ·
 [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47570876763).
 This applies to that exact earlier source, not the later radio or worker changes.
+
+## Remaining app worker launch and web contracts
+
+5 December 2026 · R06, R09, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/23a41c241b4696690fb166e1de988c2721071f9f)
+
+Four Gmail task admissions now report failed thread creation without
+leaving a running reservation or replacing a retained inbox result.
+Neither the tests nor the development environment used real credentials
+or performed a provider operation. The two letter export workers use
+the same fallible task owner. Recapture returns the original browser
+review session if no worker starts; the existing route clears the
+matching pending capture and restores its session. Visual document
+review preserves the archive and records a failed review if launch is
+refused; this is manual-review evidence, not a completed visual report.
+No consumed authorization is restored or retried.
+
+The Linux local PDF input writer now uses a fallible named launch,
+kills and drains the child on admission refusal or missing input,
+and distinguishes a successful child exit with incomplete input from
+a successful complete transfer. The Windows PDF process boundary is
+unchanged. Normal bodies of eight task workers compare exactly apart
+from formatter-only closure braces and commas. Three new deterministic
+CPU regressions check retained inbox count, archived failed visual
+review and local PDF input transfer/refusal.
+
+Ten actual local fictional tests passed before and after: session
+recapture with stable/changing forms, PDF extraction, page and region
+rendering, inline and mixed image coverage, nonselectable pages,
+the PDF capability probe, text geometry and two-page visual traversal.
+The initial one-page sample for the last test was the wrong fixture;
+its failure is retained and the corrected two-page fixture passed
+against both exact binaries. All 1,656 workspace tests (334 ignored),
+427 JavaScript tests and 358 compiled layout/zoom cases passed. Strict
+Rustdoc and Clippy passed with the existing Linux platform warnings.
+
+Read [JSDoc parameter contracts](https://jsdoc.app/tags-param) and
+[return contracts](https://jsdoc.app/tags-returns) using the repository
+Crawl4AI interpreter; the first wrong-interpreter diagnostics are
+retained. The saved-page copy module now documents every named
+declaration; app.js gained 129 named top-level contracts. The full
+production JS inventory counts 438/581 top-level and 107/181 nested
+declarations documented, excluding arrows. All 1,946 visible Rust
+functions remain documented. The 161 new comments preserve identical
+parsed non-comment tokens; this is a presence measure, not proof of
+semantic completeness. The Windows coverage/build job on the earlier
+source `46f52052` exposed 13 missing type references in three
+Windows-only test modules after the root import removal; the modules
+now import the type directly at `23a41c24`. The Linux suite and optimized
+assets qualified unchanged production code from `8aa52133`; the
+additional import correction is confined to Windows test modules.
+[Failed Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47572378589) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47572378521).
+Do not mark the corrected Windows source qualified until a new run
+passes. No native model, live mail or employer activity,
+installation publication or release occurred.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Workspace suite | `a752e0b75842797b11040a316854842330101f0d7fd56f9154cf5ce23d312018` |
+| Strict Rustdoc | `e8b78ca449a87aa62ca02a050d5a0b2361c1487a95327e8a79716e9c60284210` |
+| App Clippy | `c3bef37792b93cb79bc15bdfd8367b70a9be45a5d5c7a75f07cd451c136f7b72` |
+| Eight normal worker bodies and two JS token inventories | `dba6b3826443517944250bbfecdaaaf7cbdd157b0b00afeccf38566a1824ac6a` |
+| Prior local recapture and PDF fixtures | `52cd398850567d61c5e8d543ddeb75013155be769e6cd07557c5d91b23c5ca2f` |
+| Candidate local recapture and PDF fixtures | `0d6dd9527fc0c15e336fe76f96ca4bdb5d7d940cfa413a071a5d43383d94b3ba` |
+| Initial one-page fixture mismatch retained | `1e279a0307a19503fc1300ba83326ca330623f7e5fcaa4dc77e6c39ba4613f1f` |
+| JavaScript suite | `1f0c09c49c6e9d7f9b5482585a8f237baf2b0900d89eaf4c8edd4b35371b3f1f` |
+| Rust Builder retained reference | `472ba33b976a19df2be1862747d811a1e03254f18c116dd6a619dddb948f464e` |
+| JSDoc parameter reference | `927e020921031a68da1e1ad13d617f22e53ab4bf6290d29023b11b903323d928` |
+| JSDoc return reference | `1fb65b7f121bc6c6036ba7905515bb61db0407e8dfd2220251409ec2b4aa1a80` |
+| Initial interpreter failure retained (parameter) | `649631e4982c8758be77cbffa804da80f056ea6d90a0a1f91a8f32ff8a7daf0a` |
+| Initial interpreter failure retained (returns) | `4cd194090b030db9ae65bfd60ed370aca62cdfeb1e41870818d275822b94115e` |
+| Current named JS declarations | `4a69bb5141bfc1e4c61ed25983a3049f0f14fa5f71c2188d3f49705317bcbf54` |
+| Current visible Rust declarations | `0d89c2f8393a2f5d990d241ecc44d04effd0bade167333f095a1cb4df1ff1c8a` |
+| Prior Windows coverage compile failure | `0ebd0ebfdf36fc5023510fd88eee3c06c5474ee9152626e7a7434fafb3775dfc` |
+| Exact ten local fixtures | `32a5b25ca58037ed016e99e855bb8035bb9781d9d09fc12862a687fc72c4cda9` |
+| Compiled layout and zoom | `1aae130b8f71c9a415c281ab552d5e6cbeff6bbe30a7bcf3915c6eb5ad217359` |
+| Optimized candidate | `41c9a7a2d67208f13bb88719e03c52fa6bd05c8c0ee25e190aca83a434928eac` |
