@@ -193,6 +193,9 @@ lifecycle functions, storage transactions, and scripts people run. Use the
 same structure for important private functions when a caller could otherwise
 miss an invariant. Keep stable policy at its owner and link to it from callers.
 Check prose against normal entry points and saved-data compatibility.
+The [measured named contracts checkpoint](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#complete-measured-named-function-contracts) records the
+completed presence inventories separately from semantic review; do not
+interpret counts as proof of all private helpers or callback semantics.
 [Rustdoc conventions](https://doc.rust-lang.org/rustdoc/how-to-write-documentation.html) · [JSDoc parameter syntax](https://jsdoc.app/tags-param) · [Python docstrings](https://peps.python.org/pep-0257/) · [PowerShell comment-based help](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_comment_based_help)
 
 The root README explains what a candidate can do. The app README owns build

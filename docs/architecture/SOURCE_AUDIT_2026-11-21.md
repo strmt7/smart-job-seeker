@@ -193,7 +193,7 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `2cd791a0` covers 992 first-party files, 317,335
+The structural map at `3f724093` covers 992 first-party files, 321,396
 physical lines and 15,188 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `1c70e6fd8dab2b981534d201ea560ebdd7cb814eb406bcbe2d85fab710e57733` |
-| HTTP method ledger | `4f3c8050a98fc8c488e68b1576f9d3759b7cbbce742ac0a327b1301e6608f343` |
-| Contextual request trace | `7e17aaaf6a9889cb68a69130ad593e7d20de7ad3082d4c40e674696c8d446928` |
+| Structural map | `df6fa04a2bd0fa00f5c88bc4088e6a5f893847d9b9ea8c6df7e7dc11d9363fb5` |
+| HTTP method ledger | `35ac2e7d56dd48ba46cb3b3710802223183a11eaa4d794e8837f348f07452bd0` |
+| Contextual request trace | `f6c4b251c29fe27fb4b75b8b99e9bd4b72dd0bef637e373797412aeb2f9af621` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -3890,3 +3890,12 @@ declarations have contracts, and all 1,948 visible Rust functions
 are documented. The static group scan now has 457 lines
 (59 branches); the full native schema oracle matches.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#static-group-scan-and-complete-named-web-contracts)
+
+### Complete measured named function contract inventory
+
+At `3f724093`, the four disclosed declaration inventories are complete:
+Rust 1,948, production web JavaScript 762, public Python 542 and
+production PowerShell 28. Python executable ASTs and PowerShell
+non-help source bytes match; private helpers, arrow callbacks and
+semantic correctness are outside these presence counts.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#complete-measured-named-function-contracts)

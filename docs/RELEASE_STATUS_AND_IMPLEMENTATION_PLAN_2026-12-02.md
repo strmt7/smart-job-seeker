@@ -40,7 +40,7 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `2cd791a0` covers 317,335 physical lines across
+The December source map for `3f724093` covers 321,396 physical lines across
 992 first-party source, test and configuration files. It maps 15,188
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
@@ -76,6 +76,13 @@ including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 This does not qualify the subsequently changed code or the final bundle.
+
+At `3f724093`, the measured named function presence inventories are
+complete across Rust, production JS, public Python and production
+PowerShell (1,948; 762; 542; 28 respectively). The exact documented
+Python and PowerShell source changes preserve executable ASTs or
+original non-help bytes; Windows help execution remains pending.
+[Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#complete-measured-named-function-contracts)
 
 At `2cd791a0`, static section and radio-group observation is a distinct
 owner. The 17 full native schema cases match and all named production
@@ -2751,10 +2758,12 @@ child's exit before completing shutdown.
    writer passed local tests; retain the failure evidence and
    ownership rules. The Windows-only discovery reader now handles
    thread refusal; its hosted qualification is pending.
-   The named web declaration contract inventory is complete
-   (581 top-level, 181 nested) and the visible Rust count is 1,948.
-   Continue semantic/private review and callback documentation where
-   meaningful. The static group scan is a narrow owner; consider
+   The measured named function contract inventories are complete:
+   Rust 1,948; web JS 581 top-level and 181 nested; Python 443 public
+   top-level and 99 direct class methods; PowerShell 28 production
+   functions. Continue semantic/private and callback review where
+   meaningful rather than rewriting accurate comments for count alone.
+   [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#complete-measured-named-function-contracts) The static group scan is a narrow owner; consider
    bounding repeated radio-requirement observation only with a
    conservative incomplete-context result and matching native fixtures.
    [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#static-group-scan-and-complete-named-web-contracts)

@@ -9879,3 +9879,115 @@ did not reach CI Clippy or workspace tests.
 [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47573284036).
 The local formatting correction `0adfb6dd` passes full workspace
 formatting; a subsequent hosted run is required for its exact source.
+
+## Complete measured named function contracts
+
+5 December 2026 · R06, R09, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/3f7240933076af3744f85f9d24dbc71200158ebc)
+
+Four focused Python checkpoints add 368 function/method docstrings:
+93 runtime and packaging/replay contracts; 55 frozen-form and
+independent fit evaluator contracts; 73 class method contracts; and
+147 remaining public developer-tool function contracts (51
+distinct Python files). The exact parsed AST in every affected
+file matches after removing only the newly added docstring nodes.
+The user-visible docstrings deliberately change; executable code,
+assertions, model prompt text, policy, release criteria and frozen
+truth remain unchanged. The retained
+[PEP 257](https://peps.python.org/pep-0257/) and
+[Python Args/Returns convention](https://google.github.io/styleguide/pyguide.html#38-comments-and-docstrings)
+support the parameter, output and error descriptions.
+
+Twenty-six Windows script functions gain comment-based help in four
+files. Removing the added help blocks reproduces the original bytes
+exactly. The measured production PowerShell function inventory is
+28/28 documented (two were already documented); PowerShell execution
+was not available locally and must be qualified on Windows.
+[PowerShell comment-based help](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_comment_based_help?view=powershell-7.6)
+
+The measured source-bound inventories now contain:
+
+- Rust: 1,948/1,948 visible public/restricted function declarations.
+- JavaScript: 581/581 top-level and 181/181 nested named production
+  function declarations.
+- Python: 443/443 public top-level function declarations and 99/99
+  selected direct class methods, including constructors and context
+  methods, in 61 first-party non-test files.
+- PowerShell: 28/28 named production functions with comment-based help.
+
+These are **presence measures**, not a claim that every private
+helper, arrow callback, trait implementation, type, argument meaning,
+or conditional platform behavior is semantically complete. The
+structural source map spans all 321,396 first-party
+physical lines in 992 files; it maps
+15,188 function and callback ranges, not a
+claim of individually read or independently verified behavior.
+
+Twelve matched local Python runtime checks passed before and after
+(131 unittest passes, two platform skips, plus five assertion-script
+checks), including fictional PDF extraction/edit/geometry, model
+file identity, recorded replay and package/repair fixtures.
+The initial package fixture failed the actual overlay disk check;
+the unmodified test was rerun in a private shared-memory mirror.
+The Office repair fixture needed 4 GiB free while only 2.6 GiB
+remained; the separate existing fictional sink test was rerun with
+only its capacity observation substituted. Real component provisioning
+and model execution were already mocked by that test. The original
+low-capacity refusal test remained unmodified and passed.
+Both original capacity diagnostics are retained. This is not an
+installed Windows or real capacity qualification.
+
+All 84 frozen-form and independent fit evaluator tests passed before
+and after. The full offline agent-tool suite passed 200 tests
+(20 platform-specific skips) before, after and after final help
+comments; the handoff validator passed all 17 checks using an
+existing interpreter with its dependency. Its initial wrong-
+interpreter diagnostic is retained. The full Linux workspace suite
+at `1713aabb` passed 1,658 tests (334 ignored), plus ten actual local
+fictional recapture/PDF tests. Later Python changes are
+document-only and independently AST-compared and tested; the
+optimized Linux asset qualification passed all 358 layout/zoom
+cases and 427 JavaScript tests. Full Rust format, strict Rustdoc
+and Clippy checks passed; only existing Linux platform warnings
+remain. No actual native model, live qualification provider,
+employer action, release or external package publication occurred.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Linux workspace suite at embedded runtime checkpoint | `a2876b999d8bcecefd32ef8325ae804e23d899d6c91424b54f91cd1815798914` |
+| Browser/app Clippy | `96d65cd7bc8dd14264352b12f40bc7a8b6d65cac2c0cfc761472291348fbaadf` |
+| Strict Rustdoc | `edfd562ba5d51a8f042c7ca080ca6aac6dfa6ddbef49fa1b51e72ba1100bd5a1` |
+| Whole-workspace Rust format check | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| Runtime Python exact AST comparison | `e0859733f69d98ffe46e2ae5963b81c85842f98a827f8a102eeae636565a8588` |
+| Independent evaluator exact AST comparison | `95cb38f246f3c7192236a4a91362d33561aecc8ec5c53afb23b76aaf294fb9ca` |
+| Python class method exact AST comparison | `da9cf525c5996bcff243b5967e4b16520e31efbe05893f47f2bde81ed46291e7` |
+| Remaining Python tool exact AST comparison | `ec9fb92bbd21097fa0f6f31f421c65a0355f10b3dcb94bd0882e0e9c857f2269` |
+| PowerShell original source bytes after help removal | `a2277a98990be93e6d44041103eee87a297e399a2ab85b60e5b53e7e9b4f59e8` |
+| Matched selected runtime Python fixtures before | `88ddc46541662b714d7a16b51cf84becbb8d926d4cd88aee067369a92da73e42` |
+| Matched selected runtime Python fixtures after | `a9a9047e0eed6abf2f54b24e37e54c25dd6f9c3626f4a2a249c25de7a901c711` |
+| Initial package fixture overlay capacity failure | `bf71677c8da786e0ca332ae1918012795e6b8498778035391937176ed821f60e` |
+| Initial Office fixture capacity failure | `978dff2f370c27d2f907771d25b89e69f7efcb19e931377b361f066669437294` |
+| Evaluator suite before | `68194fe9befbf616ae1bb034d9f8f2d9e3a5b3fc68b52b31bc989b762a3e578a` |
+| Evaluator suite after | `780af026be06197d61da4093f8839613caf8c14e25e444ad6a67cff444df181f` |
+| Tool method fixtures before | `4af15a187b8ab98226313dd38af2bb3513cd80f50c90cdd73e80f883c226ee34` |
+| Tool method and replay fixtures after | `ccd7c96253cb0076b0306f590a072663f4fef7ab9940480ce0ed03fa0131d24b` |
+| Full offline tool suite before final top-level docs | `869f92b784029225e4fc12465461067dcb25ad22d05f583671bd437fd08fbddf` |
+| Full offline tool suite after final top-level docs | `2acf25d5c6ef3667720f8348a34f7489ba32f705230f67bc08d1d56710e7c58c` |
+| Full offline tool suite after PowerShell help | `12a940664382d510de82a7effd56e834ed5a160f69a7b353320180d87aa844cc` |
+| Handoff validator before | `cbb6752c3d0b604b9921c9c80df98e6f78feb2e7560b85fcdac496f47f9e8094` |
+| Handoff validator after | `cbb6752c3d0b604b9921c9c80df98e6f78feb2e7560b85fcdac496f47f9e8094` |
+| Handoff validator at final source | `cbb6752c3d0b604b9921c9c80df98e6f78feb2e7560b85fcdac496f47f9e8094` |
+| Initial wrong-interpreter diagnostic | `4373450defb48a36386ac5037e3066adb8ab1e09814769181f85a171b23a51a4` |
+| JavaScript suite | `9ee67517404b8abe3df10d4cac9fc5479365e5c52035ea75ae4ad3102dbd73a9` |
+| Ten actual fictional recapture/PDF runtime fixtures | `920c158284c7052c5edc91a116c87a009e16e96b63a2dcada3aee630ab83bd08` |
+| Retained Python PEP 257 reference | `36e4338957d5c46628c44a777cb60fd6ea2ce79c91c87c85195a557cd1ad6787` |
+| Retained Python Args/Returns convention reference | `cc23ce84845bf5fa6e7090cf4c739b8f64589b1204b120d0cadb046cd18af693` |
+| Retained PowerShell comment-based help reference | `6915cae5ab1c0a32cc6e099aa82ca29dd355cec81308bb6f62be63d444b4091b` |
+| Prior Python public declarations inventory | `80ef98def27b448bf34de92ebafac05b4d559c3fd5ca31f83a46657fb9ec4887` |
+| Current Python public declarations inventory | `a6b48e20bbc61755f0726faa43ad55742d91a7fe9ec0ebcc1e0041fa632c2de2` |
+| Current production PowerShell function help inventory | `bca576164c47fba4f9ba5a8278204b711e14f3df6c3b26b5f8d12fdbd528dea3` |
+| Current visible Rust declarations | `6cd5a7cbca26c01155431a59b5b914cfbfd3873a08f72ff292b13ac95c15fcbc` |
+| Current named JS declarations | `19e8ab11d43c50b59b328667e6f9a9df237936a13ba51a274713711485056760` |
+| Ten actual local fixture names | `32a5b25ca58037ed016e99e855bb8035bb9781d9d09fc12862a687fc72c4cda9` |
+| Private mocked Office sink-fixure capacity wrapper | `ee6795b415a996993f8893e3c9429436757107c5bb2bfa29a7e2e9241ffe614a` |
+| Compiled layout and zoom | `9e0305939d17b0ad75d40d8c51984b3d720a6a68748bc899f42a0ccbb6a7bde9` |
+| Optimized candidate | `194dd3e105f172e32996f075f533ecc6968f8743412e5af497a58dfa0de6e551` |

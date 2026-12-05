@@ -14,10 +14,11 @@ changes are in the architecture source audit.
 
 The current CPU checkpoint separates native and static form evidence,
 recovers failed background admissions without losing retained receipts,
-and documents all tracked named production web declarations and visible
-Rust functions. The exact release plan distinguishes local verification
-from pending Windows corrections and model/held-out qualification.
-[Current CPU evidence](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#static-group-scan-and-complete-named-web-contracts)
+and now documents every measured visible Rust function, named
+production web declaration, public Python function/method and named
+production PowerShell function. The exact release plan distinguishes
+local verification from pending Windows and model/held-out qualification.
+[Current CPU evidence](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#complete-measured-named-function-contracts)
 
 ## Development entry points — 2026-11-17
 
