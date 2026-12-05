@@ -9684,132 +9684,190 @@ function gpuStatusText(result) {
   return `${lines.join(' · ')}.${detail} Dedicated memory usage can change before model load.`;
 }
 document.querySelector('#gpu-status').addEventListener('click',async()=>{const button=document.querySelector('#gpu-status'),info=document.querySelector('#gpu-info');button.disabled=true;try{info.textContent=gpuStatusText(await api('/api/gpu-status'));}catch(e){info.textContent=`GPU memory could not be checked: ${e.message}`;}finally{button.disabled=false;}});
-const templateArchiveKey = 'waypoint-template-archive';
+const templateArchiveKey='waypoint-template-archive',templateEditKey='waypoint-template-edit';
+const templateEditRuntime=new Map();
+let templateEditFollowing=false,templateEditAdmission=false;
 
-/**
- * Updates the Documents retry control and announces its current state.
- * @param {string} [message] Explicit result to display in place of the default pending message.
- * @returns {void}
+/** @param {object|string} value Stable receipt or legacy task ID. @returns {object|null} Exact retained edit reference. */
+function templateEditReference(value){
+ if(typeof value==='string')return value.trim()&&!value.startsWith('template-edit-')?{task:value}:null;
+ if(typeof value?.task!=='string'||!value.task.trim())return null;
+ if(!value.task.startsWith('template-edit-'))return {task:value.task};
+ if(!/^template-edit-b-[0-9a-f]{32}$/.test(value.task)||!/^[0-9a-f]{64}$/.test(value.digest||'')
+  ||typeof value.document!=='string'||!value.document||value.job!==null&&(typeof value.job!=='string'||!value.job))return null;
+ return {task:value.task,digest:value.digest,document:value.document,job:value.job};
+}
+function storedTemplateEdit(key){
+ if(templateEditRuntime.has(key))return templateEditRuntime.get(key);
+ let value=null;
+ try{
+  const raw=sessionStorage.getItem(key);
+  if(raw){try{value=templateEditReference(JSON.parse(raw))||templateEditReference(raw);}catch(_){value=templateEditReference(raw);}}
+ }catch(_){}
+ return value;
+}
+/** @param {string} key Edit or archive pointer. @param {object|null} receipt Exact reference. @returns {void} Saves only compact identity. */
+function storeTemplateEdit(key,receipt){
+ templateEditRuntime.set(key,receipt);
+ try{
+  if(!receipt)sessionStorage.removeItem(key);
+  else sessionStorage.setItem(key,receipt.digest===undefined?receipt.task:JSON.stringify(receipt));
+ }catch(_){}
+}
+function pendingTemplateEdit(){return storedTemplateEdit(templateEditKey);}
+function pendingTemplateArchive(){return storedTemplateEdit(templateArchiveKey);}
+function sameTemplateEdit(a,b){return Boolean(a&&b&&a.task===b.task&&a.digest===b.digest&&a.document===b.document&&a.job===b.job);}
+function clearTemplateEdit(receipt){if(sameTemplateEdit(receipt,pendingTemplateEdit()))storeTemplateEdit(templateEditKey,null);}
+function templateEditScope(receipt){return {task_id:receipt.task,...(receipt.digest===undefined?{}:{request_digest:receipt.digest})};}
+/** @param {object} pending Current task discovery. @param {boolean} archive Choose the published archive task.
+ * @returns {object|null} Exact scoped or legacy reference, without collection.
  */
-function updateTemplateArchiveControl(message) {
-  const pending = sessionStorage.getItem(templateArchiveKey);
-  document.querySelector('#resume-template-archive').hidden = !pending;
-  document.querySelector('#template-archive-status').textContent = message ??
-    (pending ? 'Edited files are saved. The job record still needs to be saved.' : '');
+function templateEditDiscovery(pending,archive=false){
+ const id=pending?.[archive?'archive_task_id':'task_id'],scope=pending?.[archive?'archive_scope':'task_scope'];
+ if(id===null)return null;
+ if(typeof id!=='string'||!id)throw new Error('Invalid pending template edit');
+ const receipt=templateEditReference({task:id,digest:scope?.request_digest,document:scope?.document_id,job:scope?.job_id});
+ if(!receipt||receipt.digest!==undefined&&scope?.task_id!==id)throw new Error('Invalid pending template edit scope');
+ return receipt;
+}
+/** @param {object} request Exact reviewed edit request. @returns {Promise<string>} Ordered request digest matching the server. */
+async function templateEditDigest(request){
+ const ordered=request.edits.map(edit=>[edit.before,edit.after,edit.suggestion_digest??null,edit.suggestion_job_id??null,
+  edit.job_evidence===undefined?null:templateAdviceExcerpt(edit.job_evidence)]);
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([
+  'waypoint-template-edit-v1',request.id,request.job_id||null,true,ordered
+ ])));
+ return Array.from(new Uint8Array(bytes),value=>value.toString(16).padStart(2,'0')).join('');
+}
+/** Reserves the exact reviewed queue before the first POST.
+ * @param {object} request Frozen reviewed document, job and changes.
+ * @returns {Promise<object>} Compact original task/digest reference.
+ */
+async function reserveTemplateEdit(request){
+ if(pendingTemplateEdit()||templateEditFollowing||templateEditAdmission||templateEditRecovering)
+  throw new Error('Resume the original pending template edit first');
+ templateEditAdmission=true;
+ try{
+  const digest=await templateEditDigest(request);
+  if(pendingTemplateEdit())throw new Error('Resume the original pending template edit first');
+  const receipt={task:'template-edit-'+newDraftRequestId(),digest,document:request.id,job:request.job_id||null};
+  storeTemplateEdit(templateEditKey,receipt);return receipt;
+ }finally{templateEditAdmission=false;updateTemplateEditControl();}
+}
+/** @param {object} receipt Original edit. @param {object} request Frozen reviewed queue. @returns {Promise<void>} Validates the original start reply. */
+async function admitTemplateEdit(receipt,request){
+ templateEditAdmission=true;updateTemplateEditControl();
+ try{
+  const result=await api('/api/documents/edit-template-start',{...request,request_id:receipt.task.slice('template-edit-'.length),request_digest:receipt.digest});
+  checkTemplateEditScope(receipt,result);
+ }finally{templateEditAdmission=false;updateTemplateEditControl();}
+}
+/** @param {object} receipt Original edit. @param {object} result Scoped reply. @returns {void} Refuses a different reviewed queue or job. */
+function checkTemplateEditScope(receipt,result){
+ if(receipt.digest!==undefined&&(result?.task_id!==receipt.task||result.request_digest!==receipt.digest
+  ||result.document_id!==receipt.document||result.job_id!==receipt.job))throw new Error('Template edit reply did not match the original reviewed queue');
+}
+/** @param {object} receipt Original edit. @param {object} result Status reply. @returns {void} Checks saved-file and archive receipt shape. */
+function validateTemplateEditResult(receipt,result){
+ checkTemplateEditScope(receipt,result);
+ if(!['running','complete','failed'].includes(result?.status))throw new Error('Template edit status is incomplete');
+ if(receipt.digest===undefined||result.status!=='complete')return;
+ const fileId=value=>typeof value==='string'&&/^[0-9a-f]{32}$/.test(value);
+ if(!fileId(result.pdf_id)||typeof result.pdf_name!=='string'||!result.pdf_name.toLowerCase().endsWith('.pdf')
+  ||result.pdf_id===receipt.document||((result.docx_id!==null||result.docx_name!==null)&&(!fileId(result.docx_id)
+   ||typeof result.docx_name!=='string'||!result.docx_name.toLowerCase().endsWith('.docx')||result.docx_id===receipt.document||result.docx_id===result.pdf_id))
+  ||(receipt.job===null?result.record_saved!==null:typeof result.record_saved!=='boolean')
+  ||result.record_retryable!==undefined&&(result.record_retryable!==true||result.record_saved!==false)
+  ||!['matches','differs','unavailable','not_checked'].includes(result.text_check?.status))throw new Error('Template edit saved-file receipt is incomplete');
+}
+function updateTemplateEditControl(message){
+ const pending=pendingTemplateEdit(),button=document.querySelector('#resume-template-edit');
+ button.hidden=!pending;button.disabled=templateEditFollowing||templateEditRecovering||templateEditAdmission;
+ const status=document.querySelector('#template-edit-status');status.textContent=message??(pending?'An original reviewed template edit is available to resume.':'');status.hidden=!status.textContent;
 }
 
-/**
- * Saves or clears the pending archive ID for this tab and refreshes the retry control.
- * @param {string|null} task Pending archive task ID, or null when the queue is empty.
- * @param {string} [message] Current Documents status to display with the updated control.
- * @returns {void}
- */
-function setTemplateArchiveReference(task, message) {
-  if (task) sessionStorage.setItem(templateArchiveKey, task);
-  else sessionStorage.removeItem(templateArchiveKey);
-  updateTemplateArchiveControl(message);
+/** Updates the Documents job-record retry control for the exact saved receipt. */
+function updateTemplateArchiveControl(message){
+ const pending=pendingTemplateArchive();
+ document.querySelector('#resume-template-archive').hidden=!pending;
+ document.querySelector('#template-archive-status').textContent=message??(pending?'Edited files are saved. The job record still needs to be saved.':'');
 }
-
-/**
- * Looks up the next saved archive after collecting the current task.
- * @param {string} task The collected or expired archive task currently shown in Documents.
- * @param {string} message Result of collecting that task.
- * @returns {Promise<void>} Resolves after applying the lookup or preserving the current retry.
- */
-async function advanceTemplateArchive(task, message) {
-  let next;
-  try {
-    const pending = await api('/api/documents/edit-template-pending', {});
-    next = pending.archive_task_id;
-    if (next !== null && (typeof next !== 'string' || !next)) {
-      throw new Error('Invalid pending template archive');
-    }
-  } catch (_) {
-    if (sessionStorage.getItem(templateArchiveKey) === task) {
-      updateTemplateArchiveControl(`${message} Pending records could not be checked. Try again.`);
-    }
-    return;
-  }
-  if (sessionStorage.getItem(templateArchiveKey) !== task) return;
-  if (next === task) {
-    updateTemplateArchiveControl(`${message} Retry to confirm its saved status.`);
-    return;
-  }
-  setTemplateArchiveReference(next, next
-    ? `${message} Another template job record still needs to be saved.`
-    : message);
+/** @param {object|string|null} value Exact archive reference, or null. @param {string} [message] Status announcement. @returns {void} Updates the saved retry pointer. */
+function setTemplateArchiveReference(value,message){
+ const receipt=value===null?null:templateEditReference(value);
+ if(value!==null&&!receipt)throw new Error('Invalid template archive reference');
+ storeTemplateEdit(templateArchiveKey,receipt);updateTemplateArchiveControl(message);
 }
-
-/**
- * Formats the status of the job record for a published template edit.
- * @param {{record_saved?: boolean, record_error?: string}} result Completed edit archive status.
- * @returns {string} Confirmation or an explanation that the edited files are already saved.
+/** @param {object} receipt Original archive reference. @param {string} message Result announcement.
+ * @returns {Promise<void>} Offers the next pending record without replacing a newer pointer.
  */
-function templateArchiveOutcome(result) {
-  return result.record_saved === true
-    ? 'Job record saved for the edited template.'
-    : `Edited files are saved. ${result.record_error || 'The job record could not be completed.'}`;
+async function advanceTemplateArchive(receipt,message){
+ let next;
+ try{next=templateEditDiscovery(await api('/api/documents/edit-template-pending',{}),true);}
+ catch(_){
+  if(sameTemplateEdit(receipt,pendingTemplateArchive()))updateTemplateArchiveControl(`${message} Pending records could not be checked. Try again.`);
+  return;
+ }
+ if(!sameTemplateEdit(receipt,pendingTemplateArchive()))return;
+ if(sameTemplateEdit(next,receipt)){updateTemplateArchiveControl(`${message} Retry to confirm its saved status.`);return;}
+ setTemplateArchiveReference(next,next?`${message} Another template job record still needs to be saved.`:message);
 }
-
-/**
- * Collects a template edit and keeps any separately retryable job record available.
- * @param {string} task Template edit task identifier.
- * @returns {Promise<object>} Collected document IDs and job record status.
- * @throws {Error} If polling or the template edit fails.
- */
-async function followTemplateEdit(task) {
-  let result;
-  do {
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    result = await api('/api/documents/edit-template-status', {task_id: task});
-  } while (result.status === 'running');
-  if (sessionStorage.getItem('waypoint-template-edit') === task) {
-    sessionStorage.removeItem('waypoint-template-edit');
-  }
-  if (result.status !== 'complete') {
-    const error = new Error(result.error || 'Template edit failed');
-    error.terminal = true;
-    throw error;
-  }
-  if (result.record_retryable === true) {
-    setTemplateArchiveReference(task);
-  } else if (sessionStorage.getItem(templateArchiveKey) === task) {
-    void advanceTemplateArchive(task, templateArchiveOutcome(result));
-  }
-  return result;
+function templateArchiveOutcome(result){
+ return result.record_saved===true?'Job record saved for the edited template.':`Edited files are saved. ${result.record_error||'The job record could not be completed.'}`;
 }
-
-/**
- * Retries the retained job record from Documents.
- * @returns {Promise<void>} Resolves after reporting the result and updating the retry control.
+/** Collects the exact reviewed edit, retaining a separately retryable job record.
+ * @param {object|string} value Original stable or legacy receipt.
+ * @returns {Promise<object|null>} Checked terminal result, or null while deferred/running.
  */
-async function retryTemplateArchive() {
-  const task = sessionStorage.getItem(templateArchiveKey);
-  if (!task) return;
-  const button = document.querySelector('#resume-template-archive');
-  const restoreFocus = document.activeElement === button;
-  button.disabled = true;
-  try {
-    const result = await api('/api/documents/edit-template-status', {task_id: task});
-    if (sessionStorage.getItem(templateArchiveKey) !== task) return;
-    if (result.record_retryable === true) {
-      updateTemplateArchiveControl('Edited files are saved. Restore access to the application archive and try again.');
-      return;
-    }
-    await advanceTemplateArchive(task, templateArchiveOutcome(result));
-  } catch (error) {
-    if (sessionStorage.getItem(templateArchiveKey) !== task) return;
-    if (error.message === 'Template edit not found') {
-      await advanceTemplateArchive(task, 'This retry is no longer available. The edited files are still saved.');
-    } else {
-      updateTemplateArchiveControl('Could not check the job record. Try again.');
-    }
-  } finally {
-    button.disabled = false;
-    if (restoreFocus && !button.hidden && document.activeElement === document.body) {
-      button.focus({preventScroll: true});
-    }
+async function followTemplateEdit(value){
+ const receipt=templateEditReference(value);
+ if(!receipt||!sameTemplateEdit(receipt,pendingTemplateEdit())||templateEditFollowing||templateEditAdmission)return null;
+ templateEditFollowing=true;updateTemplateEditControl('Preparing the original edited files…');
+ let message;
+ try{
+  const deadline=performance.now()+240000;
+  for(let reads=0;reads<240&&performance.now()<deadline;reads++){
+   if(!sameTemplateEdit(receipt,pendingTemplateEdit()))return null;
+   await new Promise(resolve=>setTimeout(resolve,1000));
+   if(!sameTemplateEdit(receipt,pendingTemplateEdit()))return null;
+   const result=await api('/api/documents/edit-template-status',templateEditScope(receipt));
+   if(!sameTemplateEdit(receipt,pendingTemplateEdit()))return null;
+   validateTemplateEditResult(receipt,result);
+   if(result.status==='running')continue;
+   clearTemplateEdit(receipt);
+   if(result.status!=='complete'){
+    const error=new Error(result.error||'Template edit failed');error.terminal=true;throw error;
+   }
+   const archive=pendingTemplateArchive();
+   if(result.record_retryable===true){
+    if(!archive||sameTemplateEdit(archive,receipt))setTemplateArchiveReference(receipt);
+   }else if(sameTemplateEdit(archive,receipt))void advanceTemplateArchive(receipt,templateArchiveOutcome(result));
+   return result;
   }
+  message='The original edit is still running. Use Resume pending template edit.';
+  return null;
+ }finally{templateEditFollowing=false;updateTemplateEditControl(message);}
+}
+/** Retries the exact retained job record from Documents without editing files again. */
+async function retryTemplateArchive(){
+ const receipt=pendingTemplateArchive();if(!receipt)return;
+ const button=document.querySelector('#resume-template-archive'),restoreFocus=document.activeElement===button;
+ button.disabled=true;
+ try{
+  const result=await api('/api/documents/edit-template-status',templateEditScope(receipt));
+  if(!sameTemplateEdit(receipt,pendingTemplateArchive()))return;
+  validateTemplateEditResult(receipt,result);
+  if(result.status!=='complete')throw new Error('The saved template edit is incomplete');
+  if(result.record_retryable===true){updateTemplateArchiveControl('Edited files are saved. Restore access to the application archive and try again.');return;}
+  await advanceTemplateArchive(receipt,templateArchiveOutcome(result));
+ }catch(error){
+  if(!sameTemplateEdit(receipt,pendingTemplateArchive()))return;
+  if(error.httpStatus===400&&error.message==='Template edit not found')await advanceTemplateArchive(receipt,'This retry is no longer available. The edited files are still saved.');
+  else updateTemplateArchiveControl('Could not check the original job record. Try again.');
+ }finally{
+  button.disabled=false;
+  if(restoreFocus&&!button.hidden&&document.activeElement===document.body)button.focus({preventScroll:true});
+ }
 }
 function templateTextCheck(result){if(!result.docx_name)return '';const status=result.text_check?.status,notice=result.text_check?.accepted_revision_view===true?' The PDF uses a temporary accepted view of removed revisions; the saved DOCX keeps its revision history.':'',coverage=pdfExtractionCoverageNotice(result.text_check?.pdf_coverage),setup=result.text_check?.reason_code==='missing_pdf_tools'?' Set up PDF tools in Settings > Local tools and setup, or check the configured Python override, then export again to check its text.':'';return (status==='matches'?'Selectable PDF text matches extracted DOCX text after whitespace normalization. This does not verify layout or all content.':status==='differs'?'Selectable PDF text differs from extracted DOCX text; inspect both documents carefully.':'Selectable PDF text could not be compared with the DOCX; inspect both documents carefully.')+(coverage?` ${coverage}`:'')+notice+setup;}
 /**
@@ -10132,7 +10190,60 @@ function bindDocumentReview(id) {
 function showDocument(documentResult,reveal=true){const generation=beginDocumentReview();bindDocumentReview(documentResult.id);if(reveal)setWorkspaceView('documents');const panel=document.querySelector('#document-preview');panel.replaceChildren(element('h3',`Extracted text: ${documentResult.name}`),element('p','Review this text. Select a qualification, then copy it to the qualification editor; nothing is saved until you add it.'));const coverageNotice=documentExtractionCoverageNotice(documentResult.coverage);if(coverageNotice)panel.append(element('p',coverageNotice,'review-label'));if(documentResult.coverage?.text_mode==='layout')panel.append(element('p','Layout-preserving extraction: compare with the PDF and normal reading order. This alternative can omit or rearrange text.','review-label'));if(/\.pdf$/i.test(documentResult.name)){const compare=element('button','Compare with PDF','document-compare');compare.type='button';compare.addEventListener('click',()=>previewPdf(documentResult));panel.append(compare);}const text=document.createElement('textarea');text.value=documentResult.text;text.readOnly=true;text.rows=10;if(documentResult.coverage?.text_mode==='layout'){text.className='document-layout-text';text.wrap='off';}text.setAttribute('aria-label','Extracted document text');const use=element('button','Use selection as qualification');use.type='button';use.addEventListener('click',()=>{const selected=text.value.slice(text.selectionStart,text.selectionEnd).trim();if(!selected){notify('Select text from the document first');return;}if(selected.length>4000){notify('Selection exceeds the qualification limit');return;}document.querySelector('#fact-form input').value=selected;setWorkspaceView('profile');document.querySelector('#fact-form input').focus();notify('Review and add the qualification');});panel.append(text,use);if(/\.(docx|pdf)$/i.test(documentResult.name)){const isPdf=/\.pdf$/i.test(documentResult.name),editor=element('section','','template-edit'),heading=element('h4',isPdf?'Edit the PDF template':'Edit the DOCX template'),help=element('p',isPdf?'Select a unique single-line passage within one PDF text object and enter a replacement. The original remains unchanged. Some fonts, layouts, signed files and forms need manual editing. Preview every page of the saved PDF.':'Select a unique single-line passage from the body, header, or footer above, enter its replacement, and review both the saved DOCX and PDF. Stored header and footer variants may not appear on every page. Replacement uses the first affected run’s formatting. Layout may change.','footnote'),before=document.createElement('input'),after=document.createElement('textarea'),pick=element('button','Use selected passage'),save=element('button',isPdf?'Save queued PDF changes':'Save queued DOCX and PDF changes');before.setAttribute('aria-label','Original passage');before.maxLength=1000;after.setAttribute('aria-label','Replacement passage');after.maxLength=4000;after.rows=3;pick.type='button';pick.addEventListener('click',()=>{const selected=text.value.slice(text.selectionStart,text.selectionEnd);if(!selected || /[\r\n\t]/.test(selected)){notify('Select a single-line passage from the document');return;}before.value=selected;after.focus();});const jobs=documentJobPicker('Job for template suggestion',documentResult.job_id),jobSelect=jobs.select;
  const replacement=templateReplacementControl({text,before,after,documentResult,jobSelect,isVisible:()=>generation===documentReviewGeneration});
  const suggestReplacement=replacement.button,resumeReplacement=replacement.resume,suggestion=replacement.panel;
- let editTask=null;const changes=[],queue=element('ol','','template-edit-queue'),addChange=element('button','Add change to queue');addChange.type='button';const renderQueue=()=>{queue.replaceChildren();changes.forEach((change,index)=>{const item=element('li'),description=element('span',`${change.before} → ${change.after || '(remove text)'}`),remove=element('button','Remove');remove.type='button';remove.disabled=Boolean(editTask)||save.disabled;remove.addEventListener('click',()=>{changes.splice(index,1);renderQueue();});item.append(description,remove);queue.append(item);});addChange.disabled=Boolean(editTask)||save.disabled||changes.length>=5;};addChange.addEventListener('click',()=>{if(!before.value||/[\x00-\x1f\x7f]/.test(before.value+after.value)){notify('Choose a single-line passage and replacement');return;}if(new TextEncoder().encode(before.value).length>1000||new TextEncoder().encode(after.value).length>4000){notify('Change exceeds the size limit');return;}if(changes.some(change=>change.before===before.value)){notify('This original passage is already queued');return;}const suggestionBinding=replacement.binding;if(suggestionBinding && (suggestionBinding.before!==before.value || suggestionBinding.job!==jobSelect.value)){notify('The passage or job changed after the suggestion; request a new suggestion or reopen the editor');return;}const change={before:before.value,after:after.value};if(suggestionBinding && suggestionBinding.before===before.value && suggestionBinding.job===jobSelect.value){change.suggestion_digest=suggestionBinding.digest;change.suggestion_job_id=suggestionBinding.job;}changes.push(change);replacement.clearBinding();before.value='';after.value='';suggestion.replaceChildren();renderQueue();});const batchControl=batchTemplateSuggestions({text,documentResult,jobSelect,changes,renderQueue,isBusy:()=>Boolean(editTask)||save.disabled||suggestReplacement.disabled,setBusy:busy=>{save.disabled=busy;jobs.field.disabled=busy;suggestReplacement.disabled=resumeReplacement.disabled=busy;addChange.disabled=busy;if(!busy)renderQueue();},isVisible:()=>generation===documentReviewGeneration});const editStatus=element('div','','template-edit-status');editStatus.setAttribute('role','status');save.type='button';save.addEventListener('click',async()=>{if(!editTask && !changes.length){notify('Add at least one reviewed change to the queue');return;}if(!editTask && before.value){notify('Add or clear the current passage before saving');return;}if(!editTask&&!jobs.selectionReady){notify('Wait for the linked job to load or retry saved job search');return;}const editingJob=jobSelect.value;save.disabled=true;jobs.field.disabled=true;renderQueue();editStatus.replaceChildren(element('p','Preparing the edited document…'));try{if(!editTask){const started=await api('/api/documents/edit-template-start',{id:documentResult.id,edits:changes,reviewed:true,job_id:editingJob || null});editTask=started.task_id;sessionStorage.setItem('waypoint-template-edit',editTask);}const result=await followTemplateEdit(editTask);editTask=null;changes.length=0;editStatus.replaceChildren(element('p',`${result.docx_name ? result.docx_name+' and ' : ''}${result.pdf_name} saved. Review every page before using it.`));const checkMessage=templateTextCheck(result);if(checkMessage)editStatus.append(element('p',checkMessage,result.text_check?.status==='matches'?'footnote':'review-label'));if(result.record_saved===true)editStatus.append(element('p','The original template, changes, and edited files were saved in the selected job’s application records.','footnote'));else if(result.record_saved===false)editStatus.append(element('p',`Files were saved in Documents, but the application record could not be completed: ${result.record_error || 'unknown error'}`,'review-label'));if(result.pdf_id){const check=element('button','Check edited PDF against job');check.type='button';check.addEventListener('click',()=>showAtsCheck({id:result.pdf_id,name:result.pdf_name,job_id:editingJob}));editStatus.append(check);const visual=element('button','Review edited PDF visually');visual.type='button';visual.addEventListener('click',()=>showDocumentVisual({id:result.pdf_id,name:result.pdf_name,job_id:editingJob}));editStatus.append(visual);const preview=element('button','Preview edited PDF');preview.type='button';preview.addEventListener('click',()=>previewPdf({id:result.pdf_id,name:result.pdf_name}));editStatus.append(preview);}await refreshDocumentLibrary().catch(e=>notify(`Saved, but the document list could not refresh: ${e.message}`));}catch(e){if(e.terminal || e.message==='Template edit not found'){editTask=null;sessionStorage.removeItem('waypoint-template-edit');}editStatus.replaceChildren(element('p',e.message,'review-label'));if(isPdf)editStatus.append(element('p','The original remains unchanged. Try a DOCX version or edit the PDF manually.','footnote'));notify(e.message);if(!editTask&&!e.terminal){try{await recoverPendingTemplateEdit();}catch(recoveryError){notify(`Could not recover template edit: ${recoveryError.message}`);}}}finally{save.disabled=false;jobs.field.disabled=false;save.textContent=editTask?'Retry saving edited files':isPdf?'Save queued PDF changes':'Save queued DOCX and PDF changes';renderQueue();}});editor.append(heading,help,pick,before,jobs.field,suggestReplacement,resumeReplacement,suggestion,batchControl,after,addChange,element('p','Changes are applied in order. Add up to five reviewed changes; if any fails, no edited files are saved. Selecting a job also saves a plaintext preparation record for it.','footnote'),queue,save,editStatus);panel.append(editor);}panel.append(documentReviewControl({document:documentResult,isVisible:()=>generation===documentReviewGeneration}));}
+ let editTask=null;const changes=[],queue=element('ol','','template-edit-queue'),addChange=element('button','Add change to queue');addChange.type='button';const renderQueue=()=>{queue.replaceChildren();changes.forEach((change,index)=>{const item=element('li'),description=element('span',`${change.before} → ${change.after || '(remove text)'}`),remove=element('button','Remove');remove.type='button';remove.disabled=Boolean(editTask)||save.disabled;remove.addEventListener('click',()=>{changes.splice(index,1);renderQueue();});item.append(description,remove);queue.append(item);});addChange.disabled=Boolean(editTask)||save.disabled||changes.length>=5;};addChange.addEventListener('click',()=>{if(!before.value||/[\x00-\x1f\x7f]/.test(before.value+after.value)){notify('Choose a single-line passage and replacement');return;}if(new TextEncoder().encode(before.value).length>1000||new TextEncoder().encode(after.value).length>4000){notify('Change exceeds the size limit');return;}if(changes.some(change=>change.before===before.value)){notify('This original passage is already queued');return;}const suggestionBinding=replacement.binding;if(suggestionBinding && (suggestionBinding.before!==before.value || suggestionBinding.job!==jobSelect.value)){notify('The passage or job changed after the suggestion; request a new suggestion or reopen the editor');return;}const change={before:before.value,after:after.value};if(suggestionBinding && suggestionBinding.before===before.value && suggestionBinding.job===jobSelect.value){change.suggestion_digest=suggestionBinding.digest;change.suggestion_job_id=suggestionBinding.job;}changes.push(change);replacement.clearBinding();before.value='';after.value='';suggestion.replaceChildren();renderQueue();});const batchControl=batchTemplateSuggestions({text,documentResult,jobSelect,changes,renderQueue,isBusy:()=>Boolean(editTask)||save.disabled||suggestReplacement.disabled,setBusy:busy=>{save.disabled=busy;jobs.field.disabled=busy;suggestReplacement.disabled=resumeReplacement.disabled=busy;addChange.disabled=busy;if(!busy)renderQueue();},isVisible:()=>generation===documentReviewGeneration});const editStatus=element('div','','template-edit-status');editStatus.setAttribute('role','status');save.type='button';save.addEventListener('click',async()=>{
+  if(editTask&&!sameTemplateEdit(editTask,pendingTemplateEdit())){
+   editTask=null;renderQueue();notify('The original edit may have been recovered. Check Documents before starting again.');return;
+  }
+  if(!editTask&&!changes.length){notify('Add at least one reviewed change to the queue');return;}
+  if(!editTask&&before.value){notify('Add or clear the current passage before saving');return;}
+  if(!editTask&&!jobs.selectionReady){notify('Wait for the linked job to load or retry saved job search');return;}
+  const request={id:documentResult.id,edits:changes.map(change=>JSON.parse(JSON.stringify(change))),reviewed:true,job_id:jobSelect.value||null};
+  const queueBinding=JSON.stringify(request);
+  let admissionError;
+  save.disabled=true;jobs.field.disabled=true;renderQueue();
+  editStatus.replaceChildren(element('p','Preparing the edited document…'));
+  try{
+   if(!editTask){
+    editTask=await reserveTemplateEdit(request);
+    try{await admitTemplateEdit(editTask,request);}
+    catch(error){
+     if(error.httpStatus){clearTemplateEdit(editTask);editTask=null;error.terminal=true;throw error;}
+     admissionError=error;
+    }
+   }else if(await templateEditDigest(request)!==editTask.digest){
+    throw new Error('The reviewed queue or job changed. Use Resume pending template edit to recover the original files.');
+   }
+   const original=editTask,result=await followTemplateEdit(original);
+   if(!result){
+    editStatus.replaceChildren(element('p','The original edit is still pending. Retry saving edited files or use Resume pending template edit.','review-label'));return;
+   }
+   editTask=null;
+   const editingJob=original.job||'';
+   const currentRequest={id:documentResult.id,edits:changes,reviewed:true,job_id:jobSelect.value||null};
+   if(generation!==documentReviewGeneration||JSON.stringify(currentRequest)!==queueBinding){
+    notify(`${result.pdf_name} saved in Documents. New editor choices were retained.`);
+    await refreshDocumentLibrary().catch(()=>{});return;
+   }
+   changes.length=0;
+   editStatus.replaceChildren(element('p',`${result.docx_name ? result.docx_name+' and ' : ''}${result.pdf_name} saved. Review every page before using it.`));const checkMessage=templateTextCheck(result);if(checkMessage)editStatus.append(element('p',checkMessage,result.text_check?.status==='matches'?'footnote':'review-label'));if(result.record_saved===true)editStatus.append(element('p','The original template, changes, and edited files were saved in the selected job’s application records.','footnote'));else if(result.record_saved===false)editStatus.append(element('p',`Files were saved in Documents, but the application record could not be completed: ${result.record_error || 'unknown error'}`,'review-label'));if(result.pdf_id){const check=element('button','Check edited PDF against job');check.type='button';check.addEventListener('click',()=>showAtsCheck({id:result.pdf_id,name:result.pdf_name,job_id:editingJob}));editStatus.append(check);const visual=element('button','Review edited PDF visually');visual.type='button';visual.addEventListener('click',()=>showDocumentVisual({id:result.pdf_id,name:result.pdf_name,job_id:editingJob}));editStatus.append(visual);const preview=element('button','Preview edited PDF');preview.type='button';preview.addEventListener('click',()=>previewPdf({id:result.pdf_id,name:result.pdf_name}));editStatus.append(preview);}
+   await refreshDocumentLibrary().catch(e=>notify(`Saved, but the document list could not refresh: ${e.message}`));
+  }catch(error){
+   if(editTask&&error.httpStatus===400&&error.message==='Template edit not found'){
+    clearTemplateEdit(editTask);editTask=null;error=admissionError||error;
+   }else if(error.terminal){if(editTask)clearTemplateEdit(editTask);editTask=null;}
+   if(generation===documentReviewGeneration){
+    editStatus.replaceChildren(element('p',error.message,'review-label'));
+    if(isPdf)editStatus.append(element('p','The original remains unchanged. Try a DOCX version or edit the PDF manually.','footnote'));
+   }
+   notify(error.message);
+   updateTemplateEditControl();
+  }finally{
+   save.disabled=false;jobs.field.disabled=false;
+   save.textContent=editTask?'Retry saving edited files':isPdf?'Save queued PDF changes':'Save queued DOCX and PDF changes';
+   renderQueue();
+  }
+ });
+ editor.append(heading,help,pick,before,jobs.field,suggestReplacement,resumeReplacement,suggestion,batchControl,after,addChange,element('p','Changes are applied in order. Add up to five reviewed changes; if any fails, no edited files are saved. Selecting a job also saves a plaintext preparation record for it.','footnote'),queue,save,editStatus);panel.append(editor);}panel.append(documentReviewControl({document:documentResult,isVisible:()=>generation===documentReviewGeneration}));}
 
 const documentReviewKey='waypoint-document-review';
 let documentReviewRuntime=null;
@@ -11793,32 +11904,37 @@ void recoverSavedListingInspection().catch(error=>notify(error.message));
 updateTemplateArchiveControl();
 document.querySelector('#resume-template-archive').addEventListener('click', retryTemplateArchive);
 let templateEditRecovering=false;
-/**
- * Restores the pending archive and collects an interrupted template edit when available.
- * @returns {Promise<boolean>} True when a pending edit was collected and announced.
- * @throws {Error} The pending task read or collection failed.
+/** Discovers an edit and archive for explicit recovery, preferring the tab's original scope.
+ * @returns {Promise<boolean>} Whether a pending edit is available.
  */
 async function recoverPendingTemplateEdit(){
- if(templateEditRecovering)return false;
+ if(templateEditRecovering||templateEditFollowing||templateEditAdmission)return false;
  templateEditRecovering=true;
  try{
-  const cachedArchive=sessionStorage.getItem(templateArchiveKey);
+  const priorEdit=pendingTemplateEdit(),priorArchive=pendingTemplateArchive();
   const active=await api('/api/documents/edit-template-pending',{});
-  const pendingArchive=active.archive_task_id;
-  if((pendingArchive === null || (typeof pendingArchive === 'string' && pendingArchive))
-     && pendingArchive !== cachedArchive && sessionStorage.getItem(templateArchiveKey) === cachedArchive){
-   setTemplateArchiveReference(pendingArchive);
-  }
-  const task=active.task_id || sessionStorage.getItem('waypoint-template-edit');
-  if(!task)return false;
-  sessionStorage.setItem('waypoint-template-edit',task);
-  const result=await followTemplateEdit(task);
-  await refreshDocumentLibrary().catch(error=>notify(`Saved, but the document list could not refresh: ${error.message}`));
-  notify(`${result.docx_name ? result.docx_name+' and ' : ''}${result.pdf_name} saved; inspect the PDF layout.${templateTextCheck(result)?' '+templateTextCheck(result):''}${result.record_saved===false ? ' The job record could not be completed.' : ''}`);
-  return true;
- }finally{templateEditRecovering=false;}
+  const edit=templateEditDiscovery(active),archive=templateEditDiscovery(active,true);
+  if(!priorEdit&&!pendingTemplateEdit()&&edit)storeTemplateEdit(templateEditKey,edit);
+  if(!priorArchive&&!pendingTemplateArchive()&&archive)setTemplateArchiveReference(archive);
+  return Boolean(pendingTemplateEdit());
+ }finally{templateEditRecovering=false;updateTemplateEditControl();updateTemplateArchiveControl();}
 }
-void recoverPendingTemplateEdit().catch(error=>{if(error.message==='Template edit not found')sessionStorage.removeItem('waypoint-template-edit');notify(`Could not recover template edit: ${error.message}`);});
+/** Collects the saved original edit from the global explicit recovery control. */
+async function resumeTemplateEdit(){
+ const receipt=pendingTemplateEdit();if(!receipt||templateEditAdmission||templateEditFollowing)return;
+ try{
+  const result=await followTemplateEdit(receipt);if(!result)return;
+  await refreshDocumentLibrary().catch(error=>notify(`Saved, but the document list could not refresh: ${error.message}`));
+  const message=`${result.docx_name?result.docx_name+' and ':''}${result.pdf_name} saved; inspect the PDF layout.${templateTextCheck(result)?' '+templateTextCheck(result):''}${result.record_saved===false?' The job record could not be completed.':''}`;
+  updateTemplateEditControl(message);notify(message);
+ }catch(error){
+  if(error.httpStatus===400&&error.message==='Template edit not found')clearTemplateEdit(receipt);
+  updateTemplateEditControl(`${error.message}. Check Documents for saved files before starting again.`);notify(error.message);
+ }
+}
+document.querySelector('#resume-template-edit').addEventListener('click',()=>void resumeTemplateEdit());
+updateTemplateEditControl();
+void recoverPendingTemplateEdit().catch(error=>{updateTemplateEditControl(`Could not discover original edit: ${error.message}`);notify(error.message);});
 
 void recoverEmailAnswer().catch(error => notify(`Could not recover email draft: ${error.message}`));
 

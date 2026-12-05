@@ -164,6 +164,7 @@ mod source_vision_qualification;
 mod storage_settings;
 mod suggestions;
 mod template_admission;
+mod template_edit_admission;
 mod template_plan;
 mod template_suggest;
 #[cfg(test)]

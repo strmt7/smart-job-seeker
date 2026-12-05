@@ -1,4 +1,5 @@
 //! Save a reviewed DOCX replacement only after its PDF is generated.
+use crate::template_edit_admission::{self, Scope};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{path::Path, sync::Mutex};
@@ -25,6 +26,7 @@ pub(crate) struct PreparedBatch {
 
 struct Task {
     id: String,
+    scope: Option<Scope>,
     document_id: String,
     digest: String,
     name: String,
@@ -34,11 +36,18 @@ struct Task {
     result: Option<Result<EditedFiles, String>>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
-static FAILED: Mutex<Option<(String, Value)>> = Mutex::new(None);
+struct FailedEdit {
+    id: String,
+    scope: Option<Scope>,
+    response: Value,
+}
+static FAILED: Mutex<Option<FailedEdit>> = Mutex::new(None);
 
 #[derive(Deserialize, Serialize)]
 struct CompletedEdit {
     id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scope: Option<Scope>,
     response: Value,
     #[serde(skip_serializing_if = "Option::is_none")]
     pending_archive: Option<PendingArchive>,
@@ -177,11 +186,12 @@ impl CompletedEdit {
             return self.response;
         };
         let text_check = &self.response["text_check"];
+        let attempt = template_edit_admission::archive_id(&self.id);
         let result = match rendered {
             Some(materials) => archive
-                .record(ws, &self.id, materials, text_check)
+                .record(ws, attempt, materials, text_check)
                 .map(|()| ArchiveRecovery::Recorded),
-            None => archive.recover(ws, &self.id, text_check),
+            None => archive.recover(ws, attempt, text_check),
         };
         match result {
             Ok(ArchiveRecovery::Recorded) => {
@@ -210,13 +220,86 @@ impl CompletedEdit {
     }
 }
 
-pub fn pending() -> Result<Option<String>, String> {
+/// Returns the current worker's task ID and optional exact reviewed scope.
+pub(crate) fn pending_details() -> Result<Option<(String, Option<Scope>)>, String> {
     Ok(TASK
         .lock()
         .map_err(|_| "Template editing unavailable")?
         .as_ref()
-        .map(|task| task.id.clone()))
+        .map(|task| (task.id.clone(), task.scope.clone())))
 }
+#[cfg(test)]
+fn pending() -> Result<Option<String>, String> {
+    Ok(pending_details()?.map(|(id, _)| id))
+}
+
+/// Reads the saved receipt without collecting its pending job record.
+/// Returns None when no published file remains for this task.
+fn published_edit(ws: &Workspace, id: &str) -> Result<Option<CompletedEdit>, String> {
+    let Some(saved) = ws
+        .template_edit_receipt(id)
+        .map_err(|error| error.to_string())?
+    else {
+        return Ok(None);
+    };
+    let receipt: CompletedEdit = serde_json::from_slice(&saved.outcome)
+        .map_err(|_| "The template edit receipt is unreadable")?;
+    if receipt.id != id
+        || receipt.response["status"] != "complete"
+        || receipt.response["pdf_id"].as_str() != Some(saved.pdf_id.as_str())
+        || receipt.pending_archive.as_ref().is_some_and(|archive| {
+            archive.pdf.id != saved.pdf_id
+                || archive.docx.as_ref().map(|docx| docx.id.as_str())
+                    != receipt.response["docx_id"].as_str()
+        })
+        || id.starts_with(template_edit_admission::PREFIX) && receipt.scope.is_none()
+        || receipt.scope.as_ref().is_some_and(|scope| {
+            receipt.response["task_id"] != id
+                || receipt.response["request_digest"] != scope.request_digest
+                || receipt.response["document_id"] != scope.document_id
+                || receipt.response["job_id"] != json!(scope.job_id)
+        })
+    {
+        return Err("The template edit receipt does not match the published files".into());
+    }
+    Ok(Some(receipt))
+}
+
+/// Returns the published task's scope for an explicit archive retry control.
+pub(crate) fn published_scope(ws: &Workspace, id: &str) -> Result<Option<Scope>, String> {
+    Ok(published_edit(ws, id)?.and_then(|receipt| receipt.scope))
+}
+
+/// Replays an exact admitted, failed or published edit without preparing a
+/// source, starting another worker or attempting the archived job record.
+pub(crate) fn replay_admission(
+    id: &str,
+    scope: &Scope,
+    ws: &Workspace,
+) -> Result<Option<Value>, String> {
+    let tasks = TASK.lock().map_err(|_| "Template editing unavailable")?;
+    let admitted = || template_edit_admission::receipt(id, Some(scope), json!({"task_id":id}));
+    if let Some(task) = tasks.as_ref().filter(|task| task.id == id) {
+        template_edit_admission::check(id, task.scope.as_ref(), Some(&scope.request_digest))?;
+        return Ok(Some(admitted()));
+    }
+    if let Some(failed) = FAILED
+        .lock()
+        .map_err(|_| "Template editing unavailable")?
+        .as_ref()
+        .filter(|failed| failed.id == id)
+    {
+        template_edit_admission::check(id, failed.scope.as_ref(), Some(&scope.request_digest))?;
+        return Ok(Some(admitted()));
+    }
+    if let Some(saved) = published_edit(ws, id)? {
+        template_edit_admission::check(id, saved.scope.as_ref(), Some(&scope.request_digest))?;
+        return Ok(Some(admitted()));
+    }
+    Ok(None)
+}
+
+/// Computes the current saved job context used for reviewed template edits.
 pub(crate) fn job_context_digest(
     ws: &waypoint_workspace::Workspace,
     job: &str,
@@ -293,7 +376,11 @@ pub(crate) fn prepare_batch(
 ///
 /// # Errors
 /// Returns an error if another template edit is awaiting completion or collection.
-pub(crate) fn start_prepared_batch(id: String, batch: PreparedBatch) -> Result<(), String> {
+pub(crate) fn start_scoped_batch(
+    id: String,
+    batch: PreparedBatch,
+    scope: Option<Scope>,
+) -> Result<Value, String> {
     let PreparedBatch {
         document_id,
         name,
@@ -303,12 +390,20 @@ pub(crate) fn start_prepared_batch(id: String, batch: PreparedBatch) -> Result<(
         edits,
         is_pdf,
     } = batch;
+    if scope
+        .as_ref()
+        .is_some_and(|scope| scope.document_id != document_id || scope.job_id != job_id)
+    {
+        return Err("Template edit does not match the original reviewed queue".into());
+    }
+    let admitted = template_edit_admission::receipt(&id, scope.as_ref(), json!({"task_id":id}));
     let mut task = TASK.lock().map_err(|_| "Template editing unavailable")?;
     if task.is_some() {
         return Err("Finish or recover the previous template edit first".into());
     }
     *task = Some(Task {
         id: id.clone(),
+        scope,
         document_id,
         digest: sha256_hex(&source),
         name,
@@ -354,7 +449,12 @@ pub(crate) fn start_prepared_batch(id: String, batch: PreparedBatch) -> Result<(
             }
         }
     });
-    Ok(())
+    Ok(admitted)
+}
+
+#[cfg(test)]
+fn start_prepared_batch(id: String, batch: PreparedBatch) -> Result<(), String> {
+    start_scoped_batch(id, batch, None).map(|_| ())
 }
 
 #[cfg(test)]
@@ -457,7 +557,8 @@ fn publish_edit(
         if pending_archive.is_some() {
             response["record_retryable"] = json!(true);
         }
-        let receipt = CompletedEdit { id: task.id.clone(), response, pending_archive };
+        let response=template_edit_admission::receipt(&task.id,task.scope.as_ref(),response);
+        let receipt = CompletedEdit { id: task.id.clone(), scope:task.scope.clone(), response, pending_archive };
         let bytes = serde_json::to_vec(&receipt).map_err(|error| error.to_string())?;
         ws.add_template_edit_receipt(&task.id, &pdf_id, receipt.pending_archive.is_some(), &bytes)
             .map_err(|error| save_error(error.to_string()))?;
@@ -472,38 +573,29 @@ fn publish_edit(
 /// Returns the running state or the retained collection result for `id`.
 /// A storage failure keeps the exact rendered files available for retry. A
 /// published result can reopen in `ws` after the app restarts.
-pub fn poll(id: &str, ws: &waypoint_workspace::Workspace) -> Result<Value, String> {
+pub(crate) fn poll_scoped(id: &str, scope: Option<&str>, ws: &Workspace) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Template editing unavailable")?;
-    let Some(task) = tasks.as_mut().filter(|t| t.id == id) else {
-        if let Some((_, response)) = FAILED
+    let Some(task) = tasks.as_mut().filter(|task| task.id == id) else {
+        if let Some(failed) = FAILED
             .lock()
             .map_err(|_| "Template editing unavailable")?
             .as_ref()
-            .filter(|(failed_id, _)| failed_id == id)
+            .filter(|failed| failed.id == id)
         {
-            return Ok(response.clone());
+            template_edit_admission::check(id, failed.scope.as_ref(), scope)?;
+            return Ok(failed.response.clone());
         }
-        let saved = ws
-            .template_edit_receipt(id)
-            .map_err(|error| error.to_string())?
-            .ok_or("Template edit not found")?;
-        let receipt: CompletedEdit = serde_json::from_slice(&saved.outcome)
-            .map_err(|_| "The template edit receipt is unreadable")?;
-        if receipt.id != id
-            || receipt.response["status"] != "complete"
-            || receipt.response["pdf_id"].as_str() != Some(saved.pdf_id.as_str())
-            || receipt.pending_archive.as_ref().is_some_and(|archive| {
-                archive.pdf.id != saved.pdf_id
-                    || archive.docx.as_ref().map(|docx| docx.id.as_str())
-                        != receipt.response["docx_id"].as_str()
-            })
-        {
-            return Err("The template edit receipt does not match the published files".into());
-        }
+        let receipt = published_edit(ws, id)?.ok_or("Template edit not found")?;
+        template_edit_admission::check(id, receipt.scope.as_ref(), scope)?;
         return Ok(receipt.collect(ws, None));
     };
+    template_edit_admission::check(id, task.scope.as_ref(), scope)?;
     let Some(result) = task.result.take() else {
-        return Ok(json!({"status":"running"}));
+        return Ok(template_edit_admission::receipt(
+            id,
+            task.scope.as_ref(),
+            json!({"status":"running"}),
+        ));
     };
     let response = match result {
         Err(error) => json!({"status":"failed","error":error}),
@@ -528,10 +620,18 @@ pub fn poll(id: &str, ws: &waypoint_workspace::Workspace) -> Result<Value, Strin
             }
         }
     };
-    *FAILED.lock().map_err(|_| "Template editing unavailable")? =
-        Some((id.to_owned(), response.clone()));
+    let response = template_edit_admission::receipt(id, task.scope.as_ref(), response);
+    *FAILED.lock().map_err(|_| "Template editing unavailable")? = Some(FailedEdit {
+        id: id.to_owned(),
+        scope: task.scope.clone(),
+        response: response.clone(),
+    });
     *tasks = None;
     Ok(response)
+}
+#[cfg(test)]
+pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
+    poll_scoped(id, None, ws)
 }
 
 impl PendingArchive {
@@ -602,6 +702,158 @@ mod tests {
         }
     }
     #[test]
+    fn stable_reviewed_edit_checks_queue_before_save_and_archived_retry() {
+        let _guard = TASK_TEST_LOCK.lock().unwrap();
+        use waypoint_domain::ApplicationState;
+        use waypoint_store::StoredJob;
+        let root = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open(root.path()).unwrap();
+        let job = JobIdentityId::new("fictional-scoped-edit-job").unwrap();
+        ws.import_manual_job(
+            StoredJob {
+                id: job.clone(),
+                title: "Fictional role".into(),
+                employer: "Fixture".into(),
+                location: String::new(),
+                state: ApplicationState::Shortlisted,
+                canonical_url: None,
+                content_hash: None,
+                first_seen: None,
+                last_seen: None,
+                remote: false,
+                source: "fixture".into(),
+                requisition_id: None,
+                posted_at: None,
+            },
+            Some("Fictional role"),
+        )
+        .unwrap();
+        let nonce = "b-0123456789abcdef0123456789abcdef";
+        let id = format!("{}{}", template_edit_admission::PREFIX, nonce);
+        let digest_for = |after: &str| {
+            sha256_hex(
+                json!([
+                    "waypoint-template-edit-v1",
+                    "original",
+                    job.as_str(),
+                    true,
+                    [["before", after, null, null, null]]
+                ])
+                .to_string()
+                .as_bytes(),
+            )
+        };
+        let digest = digest_for("after");
+        let scope = Scope {
+            request_digest: digest.clone(),
+            document_id: "original".into(),
+            job_id: Some(job.as_str().into()),
+        };
+        let start = json!({"id":"original","job_id":job.as_str(),"reviewed":true,"edits":[{"before":"before","after":"after"}],"request_id":nonce,"request_digest":digest});
+        let status = json!({"task_id":id,"request_digest":digest});
+        let wrong = json!({"task_id":id,"request_digest":"f".repeat(64)});
+        let call = |ws: &mut Workspace, route: &str, body: &Value| {
+            crate::history_answer_source_browser_tests::call_path(ws, &mut None, body, route)
+        };
+        *TASK.lock().unwrap() = Some(Task {
+            id: id.clone(),
+            scope: Some(scope.clone()),
+            document_id: "original".into(),
+            digest: sha256_hex(b"fictional original"),
+            name: "fixture.docx".into(),
+            job_id: Some(job.as_str().into()),
+            context_digest: Some(job_context_digest(&ws, job.as_str()).unwrap()),
+            edits: vec![manual_change("before", "after")],
+            result: None,
+        });
+        let (outcome, admitted) = call(&mut ws, "/api/documents/edit-template-start", &start);
+        outcome.unwrap();
+        assert_eq!(admitted["request_digest"], digest);
+        assert_eq!(
+            call(&mut ws, "/api/documents/edit-template-pending", &json!({})).1["task_scope"],
+            admitted
+        );
+        let mut changed = start.clone();
+        changed["edits"][0]["after"] = json!("different");
+        assert!(
+            call(&mut ws, "/api/documents/edit-template-start", &changed)
+                .0
+                .unwrap_err()
+                .contains("digest does not match")
+        );
+        changed["request_digest"] = json!(digest_for("different"));
+        assert!(
+            call(&mut ws, "/api/documents/edit-template-start", &changed)
+                .0
+                .unwrap_err()
+                .contains("original reviewed queue")
+        );
+        assert!(call(&mut ws, "/api/documents/edit-template-status", &wrong)
+            .0
+            .unwrap_err()
+            .contains("original reviewed queue"));
+        assert!(call(
+            &mut ws,
+            "/api/documents/edit-template-status",
+            &json!({"task_id":id})
+        )
+        .0
+        .is_err());
+        ws.add_document("original", "fixture.docx", b"fictional original", 1)
+            .unwrap();
+        let archive = root.path().join("application-records");
+        std::fs::write(&archive, "temporary fictional archive obstacle").unwrap();
+        TASK.lock().unwrap().as_mut().unwrap().result = Some(Ok((
+            Some(b"edited DOCX".to_vec()),
+            b"%PDF-fictional".to_vec(),
+            json!({"status":"differs"}),
+        )));
+        assert!(call(&mut ws, "/api/documents/edit-template-status", &wrong)
+            .0
+            .is_err());
+        assert_eq!(ws.documents().unwrap().len(), 1);
+        let (outcome, first) = call(&mut ws, "/api/documents/edit-template-status", &status);
+        outcome.unwrap();
+        assert_eq!(first["status"], "complete");
+        assert_eq!(first["record_retryable"], true);
+        assert_eq!(ws.documents().unwrap().len(), 3);
+        assert_eq!(
+            call(&mut ws, "/api/documents/edit-template-start", &start).1,
+            admitted
+        );
+        assert_eq!(
+            call(&mut ws, "/api/documents/edit-template-pending", &json!({})).1["archive_scope"],
+            admitted
+        );
+        std::fs::remove_file(&archive).unwrap();
+        drop(ws);
+        let mut ws = Workspace::open(root.path()).unwrap();
+        assert!(call(&mut ws, "/api/documents/edit-template-status", &wrong)
+            .0
+            .is_err());
+        assert!(!archive.exists());
+        assert_eq!(
+            call(&mut ws, "/api/documents/edit-template-start", &start).1,
+            admitted
+        );
+        assert!(!archive.exists());
+        let (outcome, recovered) = call(&mut ws, "/api/documents/edit-template-status", &status);
+        outcome.unwrap();
+        assert_eq!(recovered["record_saved"], true);
+        assert_eq!(recovered["pdf_id"], first["pdf_id"]);
+        assert_eq!(recovered["docx_id"], first["docx_id"]);
+        assert_eq!(ws.documents().unwrap().len(), 3);
+        let attempts = crate::attempt_record::list(&ws, &job).unwrap();
+        let attempts = attempts["attempts"].as_array().unwrap();
+        assert_eq!(attempts.len(), 1);
+        assert_eq!(attempts[0]["attempt_id"], &nonce[2..]);
+        assert_eq!(
+            call(&mut ws, "/api/documents/edit-template-status", &status).1,
+            recovered
+        );
+    }
+
+    #[test]
     fn completed_edit_can_be_replayed_without_duplicate_files() {
         let _guard = TASK_TEST_LOCK.lock().unwrap();
         let ws = waypoint_workspace::Workspace::in_memory().unwrap();
@@ -609,6 +861,7 @@ mod tests {
             .unwrap();
         *TASK.lock().unwrap() = Some(Task {
             id: "replay-edit".into(),
+            scope: None,
             document_id: "original".into(),
             digest: sha256_hex(b"fictional original"),
             name: "fixture.docx".into(),
@@ -666,6 +919,7 @@ mod tests {
             .unwrap();
         *TASK.lock().unwrap() = Some(Task {
             id: "retry-edit".into(),
+            scope: None,
             document_id: "original".into(),
             digest: sha256_hex(b"fictional original"),
             name: "fixture.docx".into(),
@@ -853,6 +1107,7 @@ mod tests {
         let digest = job_context_digest(&ws, job.as_str()).unwrap();
         *TASK.lock().unwrap() = Some(Task {
             id: "context-test".into(),
+            scope: None,
             document_id: "source".into(),
             digest: sha256_hex(b"fictional original"),
             name: "fixture.pdf".into(),
