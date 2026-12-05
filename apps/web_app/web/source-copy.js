@@ -6,12 +6,26 @@
   let client, monitor = null, recovering = null, recoveryError = null, finished;
   let savedReadTail = Promise.resolve();
   const phases = { preparing: 'Preparing the page and selected inputs…', starting: 'Starting page copy…', tools: 'Setting up background tools…', reading: 'Reading the original page…', resources: 'Collecting page resources…', preview: 'Rendering the saved page…', rehearsal: 'Checking autofill in the saved copy…', saved: 'Finishing saved records…', publishing: 'Saving the checked report…' };
+  /**
+   * Renders all connected source-copy panels and removes detached views.
+   * @returns {void}
+   */
   function publish() {
     for (const [node, view] of views) {
       if (node.isConnected) view.render(); else views.delete(node);
     }
   }
+  /**
+   * Normalizes an observation count without interpreting missing data as zero.
+   * @param {unknown} value Observed count.
+   * @returns {number|null} Nonnegative safe integer or null.
+   */
   function count(value) { return Number.isSafeInteger(value) && value >= 0 ? value : null; }
+  /**
+   * Checks the retained preparation and candidate-input manifest references represented by a preview.
+   * @param {object} preview Saved preview and preparation receipts.
+   * @returns {string|null} Review notice for incomplete/unverified evidence, or null when no archive issue is found.
+   */
   function preparationArchiveIssue(preview) {
     const archive = preview?.preparation_archive;
     if (preview?.final_review_image_verified === false) {
@@ -33,6 +47,11 @@
         && source.scope === readback?.scope) return null;
     return 'The saved inputs or file inventory could not be verified. Review the saved evidence.';
   }
+  /**
+   * Checks whether the saved preview reports a complete isolated final review with matching native answer evidence.
+   * @param {object} preview Saved preview, replay isolation and review observations.
+   * @returns {number} Last view index when the recorded checks agree; -1 otherwise.
+   */
   function verifiedReviewIndex(preview) {
     const replay = preview?.replay;
     if (preparationArchiveIssue(preview)
@@ -51,6 +70,13 @@
         || preview.views.findIndex(view => view?.final_review === true) !== index) return -1;
     return index;
   }
+  /**
+   * Builds the saved-question answer preparation panel with scoped context and finite status collection.
+   * @param {object} control Saved control identity and label evidence.
+   * @param {Function} el Element factory.
+   * @param {object} options Workspace API and saved job/attempt scope, optional evidence renderer.
+   * @returns {HTMLElement} Answer preparation region; no live form action.
+   */
   function questionPreparation(control, el, options) {
     const root=el('div','','source-question-preparation'), open=el('button','Prepare answer','button-secondary');
     open.type='button';root.append(open);
@@ -63,6 +89,13 @@
         const context=await options.api('/api/job-source/question',identity);
         if(typeof context.question!=='string'||typeof context.digest!=='string')throw Error('The saved question could not be verified.');
         panel.replaceChildren(el('h4','Answer preparation'),el('p',context.question,'source-question-text'),el('p',context.notice,'footnote'));
+        /**
+         * Renders a retained answer as read-only text with its source evidence.
+         * @param {object} answer Prepared answer and citations.
+         * @param {string} caption Current or historical draft description.
+         * @param {HTMLElement} container Destination; defaults to the review panel.
+         * @returns {void}
+         */
         function showDraft(answer,caption,container=panel){
           const value=el('textarea');value.value=typeof answer?.text==='string'?answer.text:'';
           value.readOnly=true;value.rows=5;value.setAttribute('aria-label','Prepared answer');
@@ -102,6 +135,13 @@
     });
     return root;
   }
+  /**
+   * Renders a bounded saved-page control outline and eligible question preparation controls.
+   * @param {object|null} outline Saved structural control observations.
+   * @param {Function} el Element factory.
+   * @param {object} options Optional API and saved record scope.
+   * @returns {HTMLElement} Disclosure or status explaining missing or unreadable controls.
+   */
   function outlineView(outline, el, options={}) {
     if (!outline) return el('p', 'Controls were not assessed for this copy.', 'footnote');
     if (!['observed','partial'].includes(outline.status) || !Array.isArray(outline.controls) || outline.controls.length>256 || outline.controls.some(c=>!c||typeof c!=='object'))
@@ -111,6 +151,10 @@
     if (!outline.controls.length) root.append(el('p','No supported controls were observed. Check the original page for an application link.','footnote'));
     const roles={textbox:'Text field',searchbox:'Search field',combobox:'Choice',listbox:'Choice list',checkbox:'Checkbox',radio:'Single choice',switch:'Toggle',spinbutton:'Number',slider:'Range',button:'Button',link:'Link'};
     let expanded=false;
+    /**
+     * Rebuilds the outline list using the current expansion limit and retained control observations.
+     * @returns {void}
+     */
     function render() {
       list.replaceChildren();
       for (const control of outline.controls.slice(0,expanded?256:12)) {
@@ -136,6 +180,13 @@
     if(outline.status==='partial')root.append(el('p','Some controls, labels or question context could not be retained. Review the original page.','footnote'));
     return root;
   }
+  /**
+   * Renders recorded preview and offline rehearsal evidence with scoped saved-image inspection.
+   * @param {object} preview Saved preview and review evidence.
+   * @param {Function} el Element factory.
+   * @param {object} options Workspace API, job/attempt IDs, display mode and optional current-candidate flags.
+   * @returns {HTMLElement} Preview region preserving historical, unavailable and incomplete evidence states.
+   */
   function previewView(preview, el, options) {
     const section = el(options.inline ? 'div' : 'details', '', 'source-copy-result');
     const rehearsal = ['fictional_text_only', 'fictional_saved_form', 'saved_candidate_contacts', 'saved_candidate_materials'].includes(preview?.rehearsal?.scope) ? preview.rehearsal : null;
@@ -273,6 +324,11 @@
     }
     section.append(label, details, show, imageArea);
     let revision = 0;
+    /**
+     * Appends the referenced detail-image control and independent image-check status when present.
+     * @param {object} evidence Saved detail image and visual comparison evidence.
+     * @returns {void}
+     */
     function appendDetailEvidence(evidence) {
       if (typeof evidence.detail_image === 'string') {
         const detail = el('button', 'View detail image', 'button-secondary');
@@ -286,6 +342,12 @@
         details.append(el('p', accepted ? 'A second image check was used.' : 'The image checks need review.', 'footnote'));
       }
     }
+    /**
+     * Creates a button navigating to a particular retained view in the current preview.
+     * @param {string} label Visible button text.
+     * @param {number} index Index in the retained view list.
+     * @returns {HTMLButtonElement} Button selecting and describing that view.
+     */
     function savedViewButton(label, index) {
       const button = el('button', label, 'button-secondary');
       button.type = 'button';
@@ -296,6 +358,10 @@
       });
       return button;
     }
+    /**
+     * Re-renders the currently selected saved view and invalidates earlier image requests.
+     * @returns {void} Unsupported view records do not render evidence details.
+     */
     function describeSelection() {
       ++revision;
       const selectedView = Number(select.value);
@@ -591,6 +657,12 @@
     }
     select.addEventListener('change', describeSelection);
     show.addEventListener('click', () => showImage(captures[Number(select.value)], show));
+    /**
+     * Reads the exact saved screenshot reference and displays it only if its name and digest still match.
+     * @param {object} view Saved screenshot name, digest and optional label.
+     * @param {HTMLButtonElement} button Control initiating the image read.
+     * @returns {Promise<void>} Settles after current image display or review error; stale replies are ignored.
+     */
     async function showImage(view, button) {
       const requested = ++revision;
       button.disabled = true;
@@ -638,6 +710,10 @@
     const pageSize = 50;
     let page = 0;
     const catalog=()=>{const values=typeof getDocuments==='function'?getDocuments():[];return Array.isArray(values)?values.filter(doc=>doc&&typeof doc.id==='string'&&typeof doc.name==='string'&&/\.pdf$/i.test(doc.name)):[];};
+    /**
+     * Refreshes paged PDF choices and keeps an existing selected document pinned when still available.
+     * @returns {void} Resets the linked review when its selected PDF disappears.
+     */
     function update(){
       const documents=catalog(), query=String(search.value||'').trim().toLocaleLowerCase();
       const byId = new Map(documents.map(doc => [doc.id, doc]));
@@ -687,6 +763,10 @@
       roleLabel.append(role);fileLabel.append(file);purposeLabel.append(purpose);remove.type='button';root.append(roleLabel,fileLabel,purposeLabel,remove,reviewPanel);
       const row={root,role,file,purpose,purposeLabel,review,resetCheck};rows.push(row);
       let reviewRequest = 0, reviewCoverage = '';
+      /**
+       * Invalidates pending visual-review reads and clears the current document-review selection.
+       * @returns {void}
+       */
       function resetCheck() {
         reviewRequest++;
         reviewPanel.hidden = !file.value;
@@ -699,6 +779,10 @@
       }
       resetCheck();
       file.addEventListener('change', resetCheck);
+      /**
+       * Displays the selected visual-review state and retained coverage notice for this row.
+       * @returns {void}
+       */
       function describeCheck() {
         const message = review.value ? 'This check will be saved with the PDF.' : 'Choose a check to retain with this PDF.';
         reviewNotice.textContent = message + reviewCoverage;
@@ -775,6 +859,13 @@
       return result;
     }};
   }
+  /**
+   * Builds recorded-preview or offline preparation actions for the selected saved page.
+   * @param {string} jobId Saved job ID.
+   * @param {string} attemptId Source page attempt ID.
+   * @param {object} dependencies Element factory, API, document reader and completion callback; optional preparation mode.
+   * @returns {HTMLElement} Controls requiring an explicit action before starting preview/rehearsal.
+   */
   function previewAction(jobId, attemptId, dependencies) {
     const root = dependencies.element('div', '', 'source-copy-actions');
     const status = dependencies.element('span', '', 'footnote');
@@ -827,6 +918,18 @@
     root.append(status);
     return root;
   }
+  /**
+   * Admits or reconnects the shared page-copy task for the selected job and optional saved source.
+   * @param {string} job Saved job ID.
+   * @param {string|null} attempt Saved source attempt for preview; null for a new page copy.
+   * @param {boolean} rehearse Request an offline rehearsal when previewing.
+   * @param {boolean} publicResearch Include explicitly selected technical research.
+   * @param {boolean} useSavedContacts Use selected saved contact snapshot.
+   * @param {boolean} useSavedHistory Use selected checked career history.
+   * @param {boolean} useReviewedFacts Use selected reviewed qualifications.
+   * @param {object[]} selectedDocuments Explicitly selected saved PDF references.
+   * @returns {Promise<string|undefined>} Existing-task notice when applicable; otherwise tracks completion or publishes the error state.
+   */
   async function start(job, attempt = null, rehearse = false, publicResearch = false, useSavedContacts = false, useSavedHistory = false, useReviewedFacts = false, selectedDocuments = []) {
     if (state.active) return;
     Object.assign(state, { task: null, job, preview: Boolean(attempt), active: true, cancelling: false, phase: 'starting', preparation: null, result: null, error: null });
@@ -864,6 +967,11 @@
       recover();
     }
   }
+  /**
+   * Returns the display notice for retained preparation inventory evidence.
+   * @param {object} archive Saved recovery or stopped inventory receipt.
+   * @returns {string} Inventory notice, unavailable warning or empty text.
+   */
   function retainedArchiveNotice(archive) {
     if (archive?.status === 'saved') {
       const name = archive.name === 'stopped-preparation-manifest.json'
@@ -873,6 +981,11 @@
     if (archive?.status === 'unavailable') return 'The retained file inventory is unavailable. Check the application record folder.';
     return '';
   }
+  /**
+   * Projects a page-copy or preview receipt into an evidence-aware status explanation.
+   * @param {object} value Current or historical task result.
+   * @returns {string} Status including incomplete, changed or unavailable observations.
+   */
   function description(value) {
     if (value.status !== 'complete') {
       const notice = retainedArchiveNotice(value.retained_preparation);
@@ -912,6 +1025,12 @@
     const heading=value.result?.archive_written!==true?'Page copy incomplete. ':review?'Page copy saved with gaps. ':'Page copy saved. ';
     return `${heading}${counts} ${value.current_source === false ? 'The job URL changed; this copy belongs to the earlier source. ' : value.current_source!==true?'The current job URL could not be verified. ':''}${value.record_saved === false ? 'The record could not be finalized; check its folder. ' : ''}${value.review_flag_saved===false?'The job’s review flag could not be saved. ':''}Unopened sections and server checks are not verified.`;
   }
+  /**
+   * Reads one scoped source state, retrying workspace-busy replies only within its bounded deadline.
+   * @param {string} route Local source-state API route.
+   * @param {object} selection Exact job, attempt or task scope.
+   * @returns {Promise<object|null>} API response; rejects nonbusy or exhausted failures.
+   */
   async function readSourceState(route, selection) {
     // Recovery may hold the database, and another report can own the file worker.
     const deadline = performance.now() + 10_000;
@@ -924,6 +1043,13 @@
       }
     }
   }
+  /**
+   * Collects the exact active page-copy task through the shared monitor and publishes its progress.
+   * @param {string} task Task ID.
+   * @param {string} job Owning saved job ID.
+   * @param {boolean} preview Whether the task is a recorded preview.
+   * @returns {Promise<void>} Settles the observed result or publishes recoverable status failure; concurrent observers share the monitor.
+   */
   async function follow(task, job, preview = false) {
     if (monitor) return monitor;
     Object.assign(state, { task, job, preview, active: true, preparation: null, result: null, error: null }); publish();
@@ -951,6 +1077,10 @@
     })();
     return monitor;
   }
+  /**
+   * Reconnects pending source-copy work or observes bounded archive recovery while a panel remains open.
+   * @returns {Promise<void>} Shared recovery promise, retaining errors for the view.
+   */
   function recover() {
     if (recovering) return recovering;
     if (monitor) return Promise.resolve();
@@ -982,6 +1112,11 @@
     });
     return recovering;
   }
+  /**
+   * Queues a deduplicated read of the latest saved result for the connected job view.
+   * @param {string} job Saved job ID.
+   * @returns {Promise<object|null>} Shared result read, or null if no matching view remains connected.
+   */
   function latestForJob(job) {
     if (!savedReads.has(job)) {
       const read = savedReadTail.then(() => {
@@ -996,12 +1131,22 @@
     }
     return savedReads.get(job);
   }
+  /**
+   * Builds the lazy preparation disclosure for the current saved application page.
+   * @param {string} jobId Saved job ID.
+   * @param {object} dependencies Element factory, API and document/action dependencies.
+   * @returns {HTMLDetailsElement} Preparation region loading only when opened.
+   */
   function preparationView(jobId, dependencies) {
     const { element: el } = dependencies;
     const details = el('details', '', 'source-copy-result');
     const body = el('div');
     details.append(el('summary', 'Prepare application'), body);
     let generation = 0;
+    /**
+     * Loads the current saved source page for this preparation disclosure and renders actions only for matching complete evidence.
+     * @returns {Promise<void>} Stale or closed-disclosure replies do not update the region.
+     */
     async function load() {
       const request = ++generation;
       const current = () => request === generation && details.isConnected && details.open;
@@ -1038,6 +1183,12 @@
     });
     return details;
   }
+  /**
+   * Creates a job-scoped page-copy panel attached to the shared capture and recovery state.
+   * @param {object} job Saved job containing its exact ID.
+   * @param {object} dependencies API, element factory, optional disclosure, document reader and completion callback.
+   * @returns {HTMLElement} Page-copy controls and saved-result status.
+   */
   function create(job, dependencies) {
     client = dependencies.api; finished = dependencies.onFinished;
     const disclosure = dependencies.disclosure;
@@ -1053,6 +1204,10 @@
     details.append(summary, findings); actions.append(save, stop); root.append(title, hint, actions, progress, status, preparation, details);
     let saved = null, renderedResult = null, lookupError = null, watching = false;
     let lookup = 0;
+    /**
+     * Renders the current shared activity and this job's saved result, including active input selection and review notices.
+     * @returns {void}
+     */
     function render() {
       const own = state.job === job.id;
       if (own && state.result && saved !== state.result) {
@@ -1125,6 +1280,10 @@
         findings.append(el('p', `Saved under application record ${saved.attempt_id}.`, 'footnote'));
       }
     }
+    /**
+     * Reads this connected job's saved result and accepts it only for its current lookup generation and identity.
+     * @returns {Promise<void>} Updates the current panel or retains a recoverable lookup error.
+     */
     async function restore() {
       const request = ++lookup;
       const previous = saved;
@@ -1143,6 +1302,10 @@
       }
       render();
     }
+    /**
+     * Registers an open job panel for shared state and recovery, or discards its detached view state when closed.
+     * @returns {void}
+     */
     function watch() {
       const open = !disclosure || disclosure.open;
       if (watching === open) return;
@@ -1179,12 +1342,23 @@
     watch();
     return root;
   }
+  /**
+   * Creates a lazy review panel for one archived page-copy or recorded-preview attempt.
+   * @param {string} jobId Saved job ID.
+   * @param {string} attemptId Archive attempt ID.
+   * @param {object} dependencies Workspace API, element factory and optional evidence rendering.
+   * @returns {HTMLDetailsElement} Disclosure loading the exact saved attempt on demand.
+   */
   function savedPageDetails(jobId, attemptId, dependencies) {
     const { api, element: el } = dependencies;
     const details = el('details', '', 'source-copy-result');
     const body = el('div');
     details.append(el('summary', 'Saved page details'), body);
     let generation = 0;
+    /**
+     * Reads and renders the exact archived attempt details for this open disclosure, offering a retry on failure.
+     * @returns {Promise<void>} Ignores results for a superseded or closed disclosure.
+     */
     async function load() {
       const request = ++generation;
       const status = el('p', 'Loading saved page details…', 'footnote');
