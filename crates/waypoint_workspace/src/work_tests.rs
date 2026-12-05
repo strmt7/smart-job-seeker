@@ -54,6 +54,76 @@ fn prepare_requires_shortlisting_first() {
 }
 
 #[test]
+fn packet_projection_matches_original_citation_order_and_readiness() {
+    let (mut ws, job, _) = workspace_with_two_jobs();
+    ws.set_state(&job, ApplicationState::Shortlisted).unwrap();
+    ws.add_fact("Fictional attested fact one", FactOrigin::UserAttested)
+        .unwrap();
+    ws.add_fact("Fictional inferred fact", FactOrigin::ModelInferred)
+        .unwrap();
+    ws.add_fact("Fictional attested fact two", FactOrigin::UserAttested)
+        .unwrap();
+    let prepared = ws.prepare_packet(&job, NOW).unwrap();
+    let (stored, readiness) = ws.packet_with_readiness(&job).unwrap().unwrap();
+    let document: waypoint_materials::tree::SemanticDocument =
+        serde_json::from_str(&stored.doc_json).unwrap();
+    let original_citations: Vec<_> = ws
+        .facts()
+        .unwrap()
+        .into_iter()
+        .filter(|claim| {
+            let id = waypoint_domain::ClaimId::new(claim.id.clone()).unwrap();
+            !document.spans_citing(&id).is_empty()
+        })
+        .map(|claim| claim.id)
+        .collect();
+    assert_eq!(prepared.cited_claims, original_citations);
+    assert_eq!(stored.cited_claim_ids, original_citations);
+    assert_eq!(
+        prepared.packet_sha256,
+        work::packet_hash(
+            &prepared.body,
+            &original_citations,
+            prepared.profile_revision
+        )
+    );
+    assert_eq!(prepared.supported_spans, readiness.supported_spans);
+    assert_eq!(prepared.unsupported, readiness.unsupported);
+    assert_eq!(prepared.supported_spans, 2);
+    assert_eq!(prepared.unsupported.len(), 1);
+    assert!(!readiness.is_approvable());
+}
+
+#[test]
+fn invalid_legacy_claim_identity_leaves_first_packet_unwritten() {
+    let (mut ws, job, _) = workspace_with_two_jobs();
+    ws.set_state(&job, ApplicationState::Shortlisted).unwrap();
+    let revision = ws.profile_revision().unwrap();
+    // An unreadable identity in a fictional legacy store must be a normal
+    // error, not an incomplete packet or a changed job state.
+    ws.store
+        .insert_claim(&waypoint_store::work::StoredClaim {
+            id: String::new(),
+            profile_revision: revision,
+            text: "Fictional legacy fact".into(),
+            status: waypoint_domain::ClaimStatus::UserAttested,
+            source_kind: waypoint_domain::SourceKind::CandidateAttestation,
+            requires_review: false,
+            supersedes: None,
+        })
+        .unwrap();
+    assert!(matches!(
+        ws.prepare_first_packet(&job, NOW),
+        Err(WorkspaceError::Domain(
+            waypoint_domain::DomainError::EmptyId("ClaimId")
+        ))
+    ));
+    assert!(ws.packet(&job).unwrap().is_none());
+    assert_eq!(job_state(&ws, &job), ApplicationState::Shortlisted);
+    assert_eq!(ws.profile_revision().unwrap(), revision);
+}
+
+#[test]
 fn packet_is_content_addressed_so_a_fact_change_produces_a_new_packet() {
     let (mut ws, j1, _) = workspace_with_two_jobs();
     ws.set_state(&j1, ApplicationState::Shortlisted).unwrap();

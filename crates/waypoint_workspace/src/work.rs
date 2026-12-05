@@ -352,35 +352,19 @@ impl Workspace {
         let document: SemanticDocument = serde_json::from_str(&packet.doc_json)
             .map_err(|e| WorkspaceError::Export(format!("stored packet unreadable: {e}")))?;
         let claims = store.active_claims()?;
-        let outcomes = validate_claim_support(&document, &domain_claims(&claims));
-        let unsupported = outcomes
-            .iter()
-            .filter_map(|o| match o {
-                ValidationOutcome::Unsupported { text, reason, .. } => {
-                    Some(format!("{reason}: \"{text}\""))
-                }
-                ValidationOutcome::LockedUnsupported { text, .. } => {
-                    Some(format!("locked wording is unsupported: \"{text}\""))
-                }
-                ValidationOutcome::Supported { .. } => None,
-            })
-            .collect();
-        let supported_spans = outcomes
-            .iter()
-            .filter(|o| matches!(o, ValidationOutcome::Supported { .. }))
-            .count();
-        Ok(PacketReadiness {
-            supported_spans,
-            unsupported,
-            invalidated_at: packet.invalidated_at.clone(),
-        })
+        Ok(project_packet_readiness(
+            &document,
+            &claims,
+            packet.invalidated_at.clone(),
+        ))
     }
 
     /// Builds or replaces the packet for `job_id` using current facts, recording
     /// `now_unix` in Unix seconds, and advances the job to Prepared atomically.
     /// Returns the prepared body and its evidence report.
     /// # Errors
-    /// Rejects missing job, stage other than Shortlisted/Prepared or write failure.
+    /// Rejects missing job, stage other than Shortlisted/Prepared, invalid stored
+    /// claim identity or workspace failure.
     pub fn prepare_packet(
         &mut self,
         job_id: &JobIdentityId,
@@ -394,7 +378,8 @@ impl Workspace {
     /// Returns Existing, Archived or Unavailable without replacing a packet or
     /// advancing the role; otherwise returns the prepared body and evidence report.
     /// # Errors
-    /// Rejects missing job, unsupported state or workspace failure.
+    /// Rejects missing job, unsupported state, invalid stored claim identity
+    /// or workspace failure.
     pub fn prepare_first_packet(
         &mut self,
         job_id: &JobIdentityId,
@@ -432,39 +417,11 @@ impl Workspace {
         }
         let claims = store.active_claims()?;
         let revision = store.profile_revision()?;
-        let document = Self::build_document(&job, &claims, revision);
-        let outcomes = validate_claim_support(&document, &domain_claims(&claims));
-        let unsupported: Vec<String> = outcomes
-            .iter()
-            .filter_map(|o| match o {
-                ValidationOutcome::Unsupported { text, reason, .. } => {
-                    Some(format!("{reason}: \"{text}\""))
-                }
-                ValidationOutcome::LockedUnsupported { text, .. } => {
-                    Some(format!("locked wording is unsupported: \"{text}\""))
-                }
-                ValidationOutcome::Supported { .. } => None,
-            })
-            .collect();
-        let supported_spans = outcomes
-            .iter()
-            .filter(|o| matches!(o, ValidationOutcome::Supported { .. }))
-            .count();
-
+        let (document, cited_claims) = Self::build_document(&job, &claims, revision)?;
+        let readiness = project_packet_readiness(&document, &claims, None);
         let body = document.to_plain_text();
         let doc_json =
             serde_json::to_string(&document).map_err(|e| WorkspaceError::Export(e.to_string()))?;
-        let cited_claims: Vec<String> = claims
-            .iter()
-            .filter(|c| {
-                // Stored ids are validated on insert; a malformed one simply
-                // cannot be cited rather than panicking the pipeline.
-                ClaimId::new(c.id.clone())
-                    .map(|id| !document.spans_citing(&id).is_empty())
-                    .unwrap_or(false)
-            })
-            .map(|c| c.id.clone())
-            .collect();
         let packet_sha256 = packet_hash(&body, &cited_claims, document.profile_revision);
         let created_at = now_unix.to_string();
 
@@ -486,8 +443,8 @@ impl Workspace {
             packet_sha256,
             body,
             cited_claims,
-            supported_spans,
-            unsupported,
+            supported_spans: readiness.supported_spans,
+            unsupported: readiness.unsupported,
             profile_revision: document.profile_revision,
             created_at,
         })
@@ -637,11 +594,15 @@ impl Workspace {
 
     /* -------------------------------- helpers ------------------------------- */
 
+    /// Builds the packet and exact cited IDs in active-claim order.
+    /// # Errors
+    /// Refuses an invalid stored claim identity instead of constructing an unbound span.
     fn build_document(
         job: &waypoint_store::StoredJob,
         claims: &[StoredClaim],
         profile_revision: u64,
-    ) -> SemanticDocument {
+    ) -> Result<(SemanticDocument, Vec<String>), WorkspaceError> {
+        let mut cited_claims = Vec::with_capacity(claims.len());
         let mut root = DocNode {
             id: "root".into(),
             kind: DocNodeKind::Document,
@@ -652,7 +613,8 @@ impl Workspace {
         };
         root.children.push(DocNode::heading("Professional summary"));
         for c in claims {
-            let claim_id = ClaimId::new(c.id.clone()).expect("stored claim ids are valid");
+            let claim_id = ClaimId::new(c.id.clone())?;
+            cited_claims.push(claim_id.as_str().to_owned());
             root.children.push(DocNode {
                 id: format!("fact-paragraph-{}", c.id),
                 kind: DocNodeKind::Paragraph,
@@ -667,12 +629,41 @@ impl Workspace {
             format!("Position: {} at {}.", job.title, job.employer),
             None,
         ));
-        SemanticDocument {
-            id: format!("packet-{}", job.id.as_str()),
-            kind: "cover_letter".into(),
-            root,
-            profile_revision,
+        Ok((
+            SemanticDocument {
+                id: format!("packet-{}", job.id.as_str()),
+                kind: "cover_letter".into(),
+                root,
+                profile_revision,
+            },
+            cited_claims,
+        ))
+    }
+}
+
+/// Projects the same ordered evidence report for preparation and later readback.
+fn project_packet_readiness(
+    document: &SemanticDocument,
+    claims: &[StoredClaim],
+    invalidated_at: Option<String>,
+) -> PacketReadiness {
+    let mut supported_spans = 0;
+    let mut unsupported = Vec::new();
+    for outcome in validate_claim_support(document, &domain_claims(claims)) {
+        match outcome {
+            ValidationOutcome::Unsupported { text, reason, .. } => {
+                unsupported.push(format!("{reason}: \"{text}\""));
+            }
+            ValidationOutcome::LockedUnsupported { text, .. } => {
+                unsupported.push(format!("locked wording is unsupported: \"{text}\""));
+            }
+            ValidationOutcome::Supported { .. } => supported_spans += 1,
         }
+    }
+    PacketReadiness {
+        supported_spans,
+        unsupported,
+        invalidated_at,
     }
 }
 
