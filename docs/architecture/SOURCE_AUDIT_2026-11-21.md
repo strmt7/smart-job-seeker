@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `2b0c2711` covers 970 first-party files, 308,551
-physical lines and 15,083 function and callback ranges. The parser
+The structural map at `62910db3` covers 971 first-party files, 308,601
+physical lines and 15,088 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -204,9 +204,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `876fede204bb645e161905655abd8fe1c415474c3bb6a366f33c14eb0c6b245d` |
-| HTTP method ledger | `eab2d9f0d8cf1ebf06559bd8c736640c12902abcca13ebcaa6244b6fcfc35dce` |
-| Contextual request trace | `7166a10470fb85fefd0cde368c418dbbe0ee09e118511ca7cb43a8e900c8e108` |
+| Structural map | `af03246bfdb0fdfe549b829bc573838b8a2fd04a414d712de18b3ccd3744f8b9` |
+| HTTP method ledger | `ad785f0e18b685c78629d5dbf722bdce4c26c295c9a18e6bf2800017372312c6` |
+| Contextual request trace | `3b134b4e6969705105e6bd4dd9fe9ccc3c0df8ecce64176a33048b771a0e7d47` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -461,6 +461,11 @@ readback, side effects and failure conditions. The method ledger retains
 both GET and POST on native preferences, and the process override
 remains read-only in Settings.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#local-runtime-model-and-workspace-settings-owner)
+
+Reviewed history value and advice routes own the original scope, receipt,
+context and settlement logic. No model action is admitted by the paired
+CPU fixture; the native local fixture still checks exact field lineage.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-reviewed-history-advice-and-values)
 
 ### Native form geometry, readback and frame contracts
 

@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-05",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "2b0c2711da3e3aee3e4c419f7be99c3aa3c2d1a1",
+    "code_checkpoint": "62910db34510541d00cebd88c4188c5676d8a783",
     "verification_tool_checkpoint": "f441f92b40a476e32f1c663748355f084ee0d74d",
     "hosted_cpu_install_latest": {
       "source": "1118e5bf28186a2894334b65c503be3f05c6a98b",
@@ -92,6 +92,54 @@
     }
   },
   "latest_cpu_verification": {
+    "reviewed_history_advice_route_owner": {
+      "source": "62910db34510541d00cebd88c4188c5676d8a783",
+      "history_routes_extracted": 5,
+      "dispatcher_lines_before": 1989,
+      "dispatcher_branches_before": 265,
+      "context_helpers_unchanged_after_documentation_visibility_whitespace_normalization": true,
+      "actual_http_baseline_cases": 35,
+      "actual_http_candidate_cases": 35,
+      "actual_http_exact_cases": 35,
+      "controlled_compiled_browser_baseline_trials": 10,
+      "controlled_compiled_browser_candidate_trials": 10,
+      "native_fictional_review_baseline_tests": 1,
+      "native_fictional_review_candidate_tests": 1,
+      "native_model_starts": 0,
+      "javascript_tests": 427,
+      "compiled_layout_cases": 358,
+      "rust_passed": 1629,
+      "rust_ignored": 332,
+      "source_structure": {
+        "first_party_files": 971,
+        "lines": 308601,
+        "functions": 15088,
+        "server_addresses": 245,
+        "explicit_client_pairs": 204,
+        "explicit_client_calls": 252,
+        "indirect_sites": 42,
+        "expanded_indirect_requests": 45,
+        "computed_routes": 3,
+        "distinct_traced_route_method_pairs": 40,
+        "dispatcher_lines": 1850,
+        "dispatcher_branches": 252,
+        "inventory_sha256": "af03246bfdb0fdfe549b829bc573838b8a2fd04a414d712de18b3ccd3744f8b9",
+        "http_methods_sha256": "ad785f0e18b685c78629d5dbf722bdce4c26c295c9a18e6bf2800017372312c6",
+        "indirect_review_sha256": "3b134b4e6969705105e6bd4dd9fe9ccc3c0df8ecce64176a33048b771a0e7d47"
+      },
+      "exe_sha256": "59196e39ce2726b6f10e250b156eb794e3530abee1796402d7af574e210f75f3",
+      "baseline_exe_sha256": "564cd0c9084417ec4183e5e46ff895f08cefdebe546eea01cc1957d92009e81e",
+      "javascript_sha256": "b35588b229027b4b01be4dcd72e470324805a132847fb2bf41e615d52460a7be",
+      "rust_sha256": "0c13106a162eec19df6450abdc925ab2d56e8a15ce964447e6084d918508f00c",
+      "clippy_sha256": "d5df0ef4729bfe77861458c50e7e12488d8aa420f2a3fa685fbbabec95ce4112",
+      "layout_sha256": "bb93e7643a14a6a39c16441efd33398c8fdb98c7af04cdb4c7699b40a4034a3f",
+      "native_browser_before_sha256": "500ba7a689675653ce37934e725b2364e85c0b814aa40aa2864bbe0f70bd8b9f",
+      "native_browser_after_sha256": "61e6b807fcddb50416d7e06aa69eece725c63de8f4902496e1b674291f5062ce",
+      "http_before_sha256": "a9c6f497c60e3782c6c82af045fdf60dbe0f87cb15c8f486e5e832a80656f641",
+      "http_after_sha256": "5b0d26fe35663d242fa5ba25aa902e37adcf730cadb69e68680ec2f523f014bf",
+      "browser_before_sha256": "ba5c4686735457bd3ee5e9d8c0b831d761fc2eba6eaab1f7f20cdb1cce873447",
+      "browser_after_sha256": "b86f71a1fdbe2ba5f8223c50ecb8d2f3740701890d0a83b275009f8ea83b770e"
+    },
     "saved_job_mutation_owner_hosted": {
       "source": "3eb42d5638882359c97d67ae9fff8c882cc95db5",
       "coverage_run_id": 47544712055,
@@ -101,10 +149,11 @@
       "coverage_artifact_id": 15943820746,
       "coverage_archive_bytes": 993728,
       "ci_run_id": 47544712036,
-      "ci_status_at_recording": "in_progress",
-      "completed_successful_ci_jobs": 4,
+      "ci_status_at_recording": "success",
+      "completed_successful_ci_jobs": 5,
       "windows_clippy_zero_warnings": true,
-      "browser_artifact_id": 15943422954
+      "browser_artifact_id": 15943422954,
+      "layout_artifact_id": 15943712303
     },
     "runtime_model_storage_settings_owner": {
       "source": "2b0c2711da3e3aee3e4c419f7be99c3aa3c2d1a1",
@@ -511,26 +560,12 @@
       "browser_template-advice_sha256": "c6ff4410c5e0ca77a9b9d1e07fd57365257aa84876847972ad586d0b0433183d",
       "browser_edit_sha256": "12ad9f4569d322f2d4261ac1e0cb1e1cee3d4e379038f4a2c0627d33d5f0ad1a",
       "browser_edit-real_sha256": "96249496397b1f9d5ed21e93085984e18cecf9fc3d465258f6f44baa7174825b"
-    },
-    "document_context_owner_hosted": {
-      "source": "ffd1a3228ba40c20ac4488df8cd39978d0a5ce01",
-      "coverage_run_id": 47536637265,
-      "coverage_job_id": 145725438777,
-      "coverage_tests": 1747,
-      "coverage_ignored": 468,
-      "coverage_artifact_id": 15940735210,
-      "coverage_archive_bytes": 989951,
-      "ci_run_id": 47536637285,
-      "completed_successful_ci_jobs": 5,
-      "windows_clippy_zero_warnings": true,
-      "browser_artifact_id": 15940490487,
-      "layout_artifact_id": 15940770734
     }
   },
   "cpu_verification_archive": {
     "path": "docs/g6/CPU_VERIFICATION_ARCHIVE_2026-12-05.json",
-    "record_count": 335,
-    "sha256": "923cb5e68195e4ce30f80df64fcfa1df8487f5d1303576da79dff73c9573dcc9",
+    "record_count": 336,
+    "sha256": "660622dda8d8e177fb2f6714b7e6bf757e2d9cfd90df50f6ef9d1b4220aa795a",
     "selection": "Read by exact record key when historical evidence is needed; the active plan retains the most recent records."
   },
   "current_hosted_checks": {

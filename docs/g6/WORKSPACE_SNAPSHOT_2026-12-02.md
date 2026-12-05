@@ -8433,8 +8433,59 @@ installed-package qualification remain separate release gates.
 | Compiled browser after | `fe5c933a5f742203b981013fd8c2840043be3a32a967e421cc33096f2639f306` |
 
 The preceding saved-job mutation checkpoint `3eb42d56` passed hosted
-Windows coverage (1,753 tests, 468 ignored) and four completed CI jobs,
-including zero-warning Clippy in the remaining build job. The final
-build/layout job was still running at recording.
+Windows coverage (1,753 tests, 468 ignored) and all five CI jobs,
+including the final build/layout job and zero-warning Clippy.
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47544712055) ·
 [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47544712036).
+
+## One owner for reviewed history advice and values
+
+5 December 2026 · R06, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/62910db34510541d00cebd88c4188c5676d8a783)
+
+The five history value/advice POST routes now share the same HTTP owner
+as their context and receipt helpers. The scope, original stable admission
+replay before session expiry, exact value lineage, cancellation and status
+shape are retained. The moved input/digest/scope/status helpers matched
+before and after when stripping comments, visibility and whitespace.
+No snapshot or prompt semantics changed yet. The dispatcher decreased
+from 1,989 to 1,850 lines and from 265 to 252 branches;
+all 245 addresses remain registered.
+
+Thirty-five paired actual loopback cases matched exactly: wrong method,
+missing history component, malformed selector/request, Unicode original
+scope, stale/missing session and missing task. The valid request scope
+was constructed for an absent fictional review, so no model was admitted.
+The native prepared-task test verified exact stable receipt replay,
+wrong scope refusal, failed terminal readback and retained receipt.
+
+The existing cross-platform ignored native fictional history-source test
+passed on both source checkpoints. It opens the local fixture and exercises
+actual exact-value readback, field compatibility, stale advice, reviewed
+fill and archived evidence lineage. It does not submit or use a model.
+The separate non-cross-platform history browser test remains Windows-only;
+it was not counted as a local pass (the initial exact filter ran zero).
+
+Ten controlled compiled browser trials per executable at 1,280 and 412
+pixels matched after normalizing generated request IDs. The replies are
+fictional: normal completion, lost start reply recovery, wrong scope,
+advice changed before applying and saved-receipt restart. These qualify
+browser recovery, not model suggestion accuracy. No native inference ran.
+
+All 1,629 Linux workspace tests (332 ignored), 427 JavaScript tests and
+358 compiled layout/zoom checks passed. Linux Clippy retained existing
+platform-specific unused warnings.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `59196e39ce2726b6f10e250b156eb794e3530abee1796402d7af574e210f75f3` |
+| Previous optimized candidate | `564cd0c9084417ec4183e5e46ff895f08cefdebe546eea01cc1957d92009e81e` |
+| JavaScript suite | `b35588b229027b4b01be4dcd72e470324805a132847fb2bf41e615d52460a7be` |
+| Linux workspace suite | `0c13106a162eec19df6450abdc925ab2d56e8a15ce964447e6084d918508f00c` |
+| Linux Clippy analysis | `d5df0ef4729bfe77861458c50e7e12488d8aa420f2a3fa685fbbabec95ce4112` |
+| Compiled layout and zoom | `bb93e7643a14a6a39c16441efd33398c8fdb98c7af04cdb4c7699b40a4034a3f` |
+| Native fictional review/source lineage before | `500ba7a689675653ce37934e725b2364e85c0b814aa40aa2864bbe0f70bd8b9f` |
+| Native fictional review/source lineage after | `61e6b807fcddb50416d7e06aa69eece725c63de8f4902496e1b674291f5062ce` |
+| Compiled http before | `a9c6f497c60e3782c6c82af045fdf60dbe0f87cb15c8f486e5e832a80656f641` |
+| Compiled http after | `5b0d26fe35663d242fa5ba25aa902e37adcf730cadb69e68680ec2f523f014bf` |
+| Compiled browser before | `ba5c4686735457bd3ee5e9d8c0b831d761fc2eba6eaab1f7f20cdb1cce873447` |
+| Compiled browser after | `b86f71a1fdbe2ba5f8223c50ecb8d2f3740701890d0a83b275009f8ea83b770e` |

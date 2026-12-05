@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `2b0c2711` covers 308,551 physical lines across
-970 first-party source, test and configuration files. It maps 15,083
+The December source map for `62910db3` covers 308,601 physical lines across
+971 first-party source, test and configuration files. It maps 15,088
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -76,6 +76,10 @@ including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 This does not qualify the subsequently changed code or the final bundle.
+
+At `62910db3`, reviewed history advice/value routes and context helpers
+share one HTTP owner. Prepared receipt replays and exact value lineage
+matched without native model work. [History route qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-reviewed-history-advice-and-values)
 
 At `2b0c2711`, local runtime/model and workspace Settings methods
 share one owner. Actual status, save, restart, stale replies and
@@ -2533,14 +2537,20 @@ child's exit before completing shutdown.
    restart behavior match, with eight storage function contracts documented.
    [Settings qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#local-runtime-model-and-workspace-settings-owner)
 
-   Next, consolidate the five reviewed-history advice and exact-value
-   endpoints (R06, R13). First preserve admission scope, replay before
-   review expiry, exact history-source linking, cancellation and terminal
-   result readback. Then capture job/destination/profile in one read
-   snapshot, with digest and error precedence unchanged. Verify scoped
-   replay, stale profile and selection, current browser review context and
-   the original evidence mapping using only fictional prepared fixtures.
-   Do not invoke the native model or an external form.
+   Reviewed-history advice and exact-value routes now share one HTTP
+   owner with unchanged original digest and scoped receipt semantics.
+   Actual refusal, native fictional source lineage and controlled browser
+   recovery all matched. [History qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#one-owner-for-reviewed-history-advice-and-values)
+
+   Next, capture the selected job, destination evidence and candidate
+   profile inside one reviewed-history read snapshot while preserving
+   field validation, ordering, error precedence and digest construction.
+   Keep task admission and publication revalidation separate. Repeat
+   the actual fictional source and prepared-task fixtures, with no model.
+   Then prioritize the facts/packet and store contract documentation
+   identified by the structural inventory. Correct the distinction between
+   the supported web draft workflow and earlier library approval paths;
+   do not add a new execution or submission route.
 
    In parallel with subsequent single-worker local development,
    run the existing hosted Windows CPU installation qualification
