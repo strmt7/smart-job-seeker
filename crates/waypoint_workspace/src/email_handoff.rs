@@ -29,16 +29,23 @@ pub struct ReviewedEmailDigest {
 }
 
 impl ReviewedEmailDigest {
+    /// Returns the digest of the exact MIME message bytes.
     pub fn message_hash(&self) -> &Sha256Digest {
         &self.message
     }
 
+    /// Compares the exact supplied sender string with the retained sender digest; no normalization
+    /// or mailbox check.
     pub fn matches_sender(&self, sender: &str) -> bool {
         self.sender == Sha256Digest::of(sender)
     }
 }
 
 impl ReviewedEmail<'_> {
+    /// Returns digests of the exact sender, recipient and MIME bytes. Performs size checks, not
+    /// mailbox or message delivery verification.
+    /// # Errors
+    /// Rejects empty or oversized addresses or MIME, or failed digest construction.
     pub fn digest(&self) -> Result<ReviewedEmailDigest, String> {
         if self.sender.is_empty()
             || self.sender.len() > 254
@@ -73,6 +80,10 @@ impl Workspace {
             .map(|snapshot| snapshot.digest)
     }
 
+    /// Returns the review digest and duplicate coverage for the saved job, description, candidate
+    /// profile and facts. Does not grant approval.
+    /// # Errors
+    /// Reports missing job or unreadable candidate/job/coverage state.
     pub fn email_review_snapshot(
         &self,
         job: &JobIdentityId,
@@ -254,6 +265,10 @@ impl Workspace {
         Ok(outcome)
     }
 
+    /// Returns up to 100 newest retained handoffs for `job`, with the second value indicating
+    /// truncation.
+    /// # Errors
+    /// Reports stored-row read or decoding failure.
     pub fn email_handoff_history(
         &self,
         job: &JobIdentityId,
@@ -263,6 +278,11 @@ impl Workspace {
             .map_err(|e| e.to_string())
     }
 
+    /// Records the explicitly reported mailbox decision for a reserved or uncertain handoff at
+    /// `now` Unix seconds. Does not send email or independently verify the report.
+    /// # Errors
+    /// Rejects missing confirmation, nonpositive time, absent/mismatched handoff or transaction
+    /// failure.
     pub fn reconcile_email_handoff(
         &mut self,
         job: &JobIdentityId,

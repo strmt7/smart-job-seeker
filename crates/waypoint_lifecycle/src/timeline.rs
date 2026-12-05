@@ -25,6 +25,9 @@ pub enum ReconcileDecision {
     NeedsReview { candidates: Vec<(String, f32)> },
 }
 
+/// Classifies the supplied proposal against existing application tuples. A
+/// unique exact requisition match is selected; otherwise returns employer
+/// candidates for review. Does not mutate application history or verify identity.
 pub fn reconcile(
     proposal_employer: &str,
     proposal_req: Option<&str>,

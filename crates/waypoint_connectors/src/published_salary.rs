@@ -35,6 +35,10 @@ fn bound(raw: &RawValue) -> Result<Bound<'_>, ()> {
     })
 }
 
+/// Returns exact published number spellings for the optional `min` and `max`
+/// bounds, without floating point conversion.
+/// # Errors
+/// Rejects invalid or unsupported numeric spellings and reversed bounds.
 pub(super) fn amounts(
     min: Option<&RawValue>,
     max: Option<&RawValue>,
@@ -94,6 +98,8 @@ pub(super) struct JobicyPosting<'a> {
 }
 
 impl JobicyPosting<'_> {
+    /// Returns the original Jobicy published range, retaining optional source
+    /// currency and period. Missing/invalid bounds produce None.
     pub fn salary(&self) -> Option<PublishedSalaryRange> {
         range(
             self.minimum,
@@ -104,6 +110,8 @@ impl JobicyPosting<'_> {
     }
 }
 
+/// Returns the original Lever published range and available terms, or None
+/// for absent or unreadable bounds. Does not estimate missing pay.
 pub(super) fn lever(job: &LeverPosting) -> Option<PublishedSalaryRange> {
     #[derive(Deserialize)]
     struct Salary<'a> {

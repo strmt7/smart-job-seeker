@@ -84,6 +84,9 @@ fn components(
         .collect()
 }
 
+/// Returns bounded published compensation tiers and summary components from
+/// `raw`, preserving their own units and incomplete status. No disclosed content
+/// returns None; unreadable or oversized disclosure remains incomplete evidence.
 pub(super) fn parse(raw: &RawValue) -> Option<TieredCompensation> {
     let mut result = TieredCompensation::default();
     if raw.get().len() > MAX_RECEIPT_BYTES {

@@ -2,8 +2,8 @@
 //!
 //! A research run has an explicit plan: unresolved questions, source hierarchy,
 //! query/fetch budget and stopping criteria (MASTER_PLAN §7). Retrieval and
-//! inference are distinct stages; candidate PII never enters a query unless
-//! the query's purpose explicitly declares that category.
+//! inference are distinct stages. This run bookkeeping rejects queries declaring
+//! candidate PII; actual text inspection and transport policy are separate.
 
 use serde::{Deserialize, Serialize};
 use waypoint_inference::{Inference, InferenceError};
@@ -46,8 +46,8 @@ pub enum DataCategory {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResearchQuery {
     pub text: String,
-    /// Declared data categories this query contains. The network broker
-    /// refuses a query containing CandidatePii unless the plan opts in.
+    /// Declared data categories this query contains. This run refuses declared
+    /// CandidatePii; declarations alone do not establish that text is free of PII.
     pub declares: Vec<DataCategory>,
 }
 
@@ -95,6 +95,8 @@ pub struct Researcher<I: Inference> {
 }
 
 impl<I: Inference> Researcher<I> {
+    /// Creates empty research bookkeeping with the supplied inference backend.
+    /// Does not probe the backend or perform network research.
     pub fn new(inference: I) -> Self {
         Self {
             inference,
@@ -102,6 +104,8 @@ impl<I: Inference> Researcher<I> {
         }
     }
 
+    /// Replaces the current plan with `plan` and resets query, fetch and
+    /// verification counters. Does not send any queries.
     pub fn begin(&mut self, plan: ResearchPlan) {
         self.run = ResearchRun {
             plan: Some(plan),
@@ -109,7 +113,10 @@ impl<I: Inference> Researcher<I> {
         };
     }
 
-    /// Enforces budget + PII policy before the network broker would see it.
+    /// Records `q` only within the query count and declared-category policy.
+    /// Does not send it or inspect literal text for undeclared PII.
+    /// # Errors
+    /// Rejects exhausted query budget or a declaration of candidate PII.
     pub fn issue_query(&mut self, q: ResearchQuery) -> Result<(), ResearchError> {
         let budget = self.run.plan.as_ref().map(|p| p.budget).unwrap_or_default();
         if self.run.queries_issued.len() as u8 >= budget.max_queries {
@@ -123,6 +130,10 @@ impl<I: Inference> Researcher<I> {
         Ok(())
     }
 
+    /// Counts one fetch against the active plan or default budget.
+    /// Does not fetch a URL or verify its content.
+    /// # Errors
+    /// Reports an exhausted fetch budget without incrementing the counter.
     pub fn record_fetch(&mut self) -> Result<(), ResearchError> {
         let budget = self.run.plan.as_ref().map(|p| p.budget).unwrap_or_default();
         if self.run.fetches_used >= budget.max_fetches {
@@ -132,8 +143,10 @@ impl<I: Inference> Researcher<I> {
         Ok(())
     }
 
-    /// A verification pass is a bounded second look, never unlimited
-    /// "thinking" (§7: stop after two repair attempts).
+    /// Counts one verification pass, then returns the supplied `check` callback
+    /// result using the inference backend. The callback owns actual verification.
+    /// # Errors
+    /// Reports exhausted verification budget or callback inference failure.
     pub fn verify<F: FnOnce(&mut I) -> Result<bool, InferenceError>>(
         &mut self,
         check: F,

@@ -20,6 +20,9 @@ pub enum RateLimit {
     EmptyDenominator,
 }
 
+/// Returns the floating-point ratio of the supplied counts, without clamping.
+/// # Errors
+/// Rejects a zero denominator rather than reporting a fabricated rate.
 pub fn rate(numerator: u64, denominator: u64) -> Result<f32, RateLimit> {
     if denominator == 0 {
         return Err(RateLimit::EmptyDenominator);
@@ -48,6 +51,8 @@ pub struct EffortMetrics {
     pub raw_sends: u64,
 }
 
+/// Formats the supplied effort counts, explicitly distinguishing confirmed
+/// applications from raw sends. Does not measure or verify those counts.
 pub fn effort_summary(m: &EffortMetrics) -> String {
     format!(
         "{} active minutes; {} confirmed applications ({} raw sends — raw sends are not the success metric)",

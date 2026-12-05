@@ -97,6 +97,7 @@ impl From<CapturedResponse> for HttpResponse {
 }
 
 impl HttpResponse {
+    /// Returns the response body as UTF-8 text, replacing invalid sequences.
     pub fn text(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
     }
@@ -111,6 +112,10 @@ pub struct ParsedUrl {
     pub request_target: String,
 }
 
+/// Parses the supported HTTP(S) URL syntax into scheme, host, port and
+/// fragment-free request target. Does not establish source permission or reachability.
+/// # Errors
+/// Rejects unsupported schemes, malformed or disallowed URL text.
 pub fn parse_url(url: &str) -> Result<ParsedUrl, NetError> {
     let (scheme, rest) = url
         .split_once("://")
@@ -239,6 +244,11 @@ pub fn get(url: &str, timeout_ms: u64) -> Result<HttpResponse, NetError> {
     get_capped(url, timeout_ms, DEFAULT_MAX_BYTES)
 }
 
+/// Reads an admitted public resource using `timeout_ms` and `max_bytes`,
+/// returning status, body and available retry guidance. Source policy remains
+/// the caller's responsibility.
+/// # Errors
+/// Reports URL/source-admission, transport, timeout or response framing/size failure.
 pub fn get_capped(url: &str, timeout_ms: u64, max_bytes: usize) -> Result<HttpResponse, NetError> {
     get_response(url, timeout_ms, max_bytes, false, None, None).map(HttpResponse::from)
 }
@@ -262,6 +272,9 @@ pub fn get_asset_capped(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PublicRequestOrigin(String);
 impl PublicRequestOrigin {
+    /// Returns the validated canonical origin for `raw` without resolving it.
+    /// # Errors
+    /// Rejects a malformed, noncanonical or unsupported public HTTPS origin.
     pub fn parse(raw: &str) -> Result<Self, NetError> {
         let parsed = parse_url(raw)?;
         if raw.len() > 1024
@@ -276,6 +289,7 @@ impl PublicRequestOrigin {
         }
         Ok(Self(raw.to_owned()))
     }
+    /// Returns the exact stored canonical origin string.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -285,6 +299,10 @@ impl PublicRequestOrigin {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PublicDocumentAccept(String);
 impl PublicDocumentAccept {
+    /// Preserves the validated bounded media preference `raw`.
+    /// The caller must establish its controlled-engine provenance.
+    /// # Errors
+    /// Rejects unsupported, malformed or oversized preference text.
     pub fn parse(raw: &str) -> Result<Self, NetError> {
         let token = |s: &str| {
             !s.is_empty()
@@ -318,6 +336,7 @@ impl PublicDocumentAccept {
         }
         Ok(Self(raw.to_owned()))
     }
+    /// Returns the exact stored media preference without normalization.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -646,6 +665,8 @@ fn write_request<S: Write>(
     Ok(WrittenRequest { names, accept })
 }
 
+/// Returns decoded bytes for a complete valid HTTP chunked body, or None
+/// for missing or invalid framing.
 pub fn decode_chunked(body: &[u8]) -> Option<Vec<u8>> {
     http::decode_chunks(body)
 }

@@ -25,6 +25,7 @@ pub struct InMemoryRepository {
 }
 
 impl InMemoryRepository {
+    /// Creates an empty in-memory repository with no saved profile or jobs.
     pub fn new() -> Self {
         Self::default()
     }

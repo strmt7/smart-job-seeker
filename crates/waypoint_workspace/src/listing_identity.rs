@@ -51,6 +51,10 @@ pub(super) fn refreshed_requisition(
         .map(str::to_owned)
 }
 
+/// Resolves a publisher observation to an existing, adoptable, new, unresolved or invalid saved
+/// identity. Does not import or update the listing.
+/// # Errors
+/// Reports a stored identity lookup failure.
 pub(super) fn resolve(
     store: &Store,
     posting: &RawPosting,

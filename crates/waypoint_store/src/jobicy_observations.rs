@@ -103,6 +103,10 @@ impl Store {
         "SELECT o.job_id,o.checked_at,o.status FROM jobicy_observations o
          JOIN jobs j ON j.id=o.job_id AND j.source='jobicy' AND j.canonical_url=o.listing_url";
 
+    /// Returns the observation for `job` only when its current source and listing address still
+    /// match, otherwise None.
+    /// # Errors
+    /// Reports stored-row read or decoding failure.
     pub fn jobicy_observation(
         &self,
         job: &JobIdentityId,
@@ -116,6 +120,9 @@ impl Store {
             .optional()
     }
 
+    /// Returns all observations that still match a saved Jobicy row, keyed by job identity.
+    /// # Errors
+    /// Reports stored-row read or decoding failure.
     pub fn jobicy_observations(&self) -> Result<HashMap<String, JobicyObservation>, StoreError> {
         let mut query = self.conn.prepare(Self::CURRENT_JOBICY_OBSERVATIONS)?;
         let rows = query.query_map([], |row| Ok((row.get(0)?, read_observation(row)?)))?;

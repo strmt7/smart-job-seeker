@@ -27,6 +27,11 @@ pub enum CalendarIssue {
     NotAuthorized,
 }
 
+/// Checks the supplied event proposal for a timezone-name shape, attendee
+/// domain, exact matching start times and the supplied authorization flag.
+/// This earlier helper does not validate IANA zones, interval overlaps or book events.
+/// # Errors
+/// Returns all detected issues in check order.
 pub fn check_conflicts(
     proposal: &ProposedEvent,
     existing: &[(String, String, u32)], // (title, starts_at_utc, duration)

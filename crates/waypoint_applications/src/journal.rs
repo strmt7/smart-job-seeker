@@ -1,9 +1,8 @@
-//! T030 — durable submission journal.
+//! T030 — in-memory application transition journal.
 //!
-//! The intent is stored and the approval nonce consumed transactionally
-//! *before* the browser write is permitted. After the external-write
-//! boundary, cancellation is not rollback: the state is Uncertain unless
-//! confirmation is known. No automatic retry ever.
+//! This type checks proposed state transitions and records entries in memory.
+//! Durable intent/approval consumption and external-write ownership are separate
+//! workspace responsibilities; a journal entry is not authorization or proof.
 
 use serde::{Deserialize, Serialize};
 use waypoint_domain::ApplicationState;
@@ -36,10 +35,15 @@ pub enum JournalError {
 }
 
 impl SubmissionJournal {
+    /// Creates an empty in-memory journal with no application states.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Appends `entry` and updates the cached state for its application ID
+    /// only after the existing transition checks pass. Does not persist or write externally.
+    /// # Errors
+    /// Rejects illegal state transitions or the existing disallowed retry transition.
     pub fn append(&mut self, entry: JournalEntry) -> Result<(), JournalError> {
         let last = self.states.get(&entry.application_id).copied();
         if let Some(from) = last {
@@ -67,10 +71,12 @@ impl SubmissionJournal {
         Ok(())
     }
 
+    /// Returns the last appended state for `application_id`, or None without an entry.
     pub fn state_of(&self, application_id: &str) -> Option<ApplicationState> {
         self.states.get(application_id).copied()
     }
 
+    /// Returns borrowed entries for the exact `application_id` in append order.
     pub fn entries_for(&self, application_id: &str) -> Vec<&JournalEntry> {
         self.entries
             .iter()

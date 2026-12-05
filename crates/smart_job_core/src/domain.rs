@@ -18,6 +18,8 @@ pub struct UserProfile {
 }
 
 impl UserProfile {
+    /// Creates the earlier scoring profile, trimming and lowercasing skills
+    /// and preferred locations. Salary expectation starts unspecified.
     pub fn new(
         skills: impl IntoIterator<Item = impl AsRef<str>>,
         preferred_locations: impl IntoIterator<Item = impl AsRef<str>>,
@@ -31,6 +33,7 @@ impl UserProfile {
         }
     }
 
+    /// Returns the profile with the supplied minimum USD expectation set.
     pub fn with_min_salary_expectation(mut self, min_salary_expectation_usd: u32) -> Self {
         self.min_salary_expectation_usd = Some(min_salary_expectation_usd);
         self
@@ -38,6 +41,8 @@ impl UserProfile {
 }
 
 impl JobOpportunity {
+    /// Creates the earlier scoring job with exact identity/display strings
+    /// and normalized required skills; minimum salary starts unspecified.
     pub fn new(
         id: &str,
         title: &str,
@@ -57,6 +62,7 @@ impl JobOpportunity {
         }
     }
 
+    /// Returns the job with its supplied minimum USD salary set.
     pub fn with_min_salary(mut self, min_salary_usd: u32) -> Self {
         self.min_salary_usd = Some(min_salary_usd);
         self

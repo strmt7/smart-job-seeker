@@ -9,6 +9,10 @@ pub use waypoint_domain::posting_identity::jobicy_listing_id as listing_id;
 
 pub const BATCH_LIMIT: usize = 100;
 
+/// Returns a public status batch address for the requested positive `ids`
+/// after checking the source read policy. Does not perform the request.
+/// # Errors
+/// Refuses disallowed source reads, empty/oversized batches or zero IDs.
 pub fn plan(registry: &PermissionRegistry, ids: &BTreeSet<u64>) -> Result<String, ConnectorError> {
     registry
         .check_public_route("jobicy", Operation::Read)
@@ -52,6 +56,11 @@ enum Status {
     Unknown,
 }
 
+/// Parses `body` as a complete status report for exactly `requested` IDs.
+/// Preserves open, closed and unknown observations and the source timestamp.
+/// # Errors
+/// Rejects malformed responses, incomplete counts, unsupported statuses,
+/// invalid timestamp shape or a different/duplicate ID set.
 pub fn parse(body: &[u8], requested: &BTreeSet<u64>) -> Result<Report, ConnectorError> {
     let response: Envelope = serde_json::from_slice(body)
         .map_err(|error| ConnectorError::Parse(format!("Jobicy status response: {error}")))?;

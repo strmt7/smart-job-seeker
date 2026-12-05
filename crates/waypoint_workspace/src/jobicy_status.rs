@@ -22,6 +22,8 @@ pub struct Check {
     url: String,
 }
 
+/// Returns whether `job` has the Jobicy source and a recognized listing address. Does not
+/// establish that the listing is still open.
 pub fn supported(job: &StoredJob) -> bool {
     job.source == "jobicy"
         && job
@@ -71,20 +73,36 @@ impl Workspace {
         })
     }
 
+    /// Attempts to reserve a status fetch at `now` Unix seconds under the persisted quota. Returns
+    /// false if it is not yet due; does not fetch.
+    /// # Errors
+    /// Reports a reservation read or write failure.
     pub fn reserve_jobicy_status_fetch(&mut self, now: i64) -> Result<bool, WorkspaceError> {
         Ok(self.store.reserve_jobicy_status_fetch(now)?)
     }
 
+    /// Extends the shared Jobicy request deferral to `retry_at` Unix seconds if later than the
+    /// saved deferral.
+    /// # Errors
+    /// Reports a persistence failure.
     pub fn defer_jobicy_requests(&self, retry_at: i64) -> Result<(), WorkspaceError> {
         Ok(self.store.defer_jobicy_requests(retry_at)?)
     }
 
+    /// Returns the retained observations keyed by saved job identity, restricted to currently
+    /// matching listing addresses.
+    /// # Errors
+    /// Reports stored-row read or decoding failure.
     pub fn jobicy_observations(
         &self,
     ) -> Result<HashMap<String, JobicyObservation>, WorkspaceError> {
         Ok(self.store.jobicy_observations()?)
     }
 
+    /// Returns the retained observation for `id` only when its saved listing address still
+    /// matches; None means no matching observation.
+    /// # Errors
+    /// Reports stored-row read or decoding failure.
     pub fn jobicy_observation(
         &self,
         id: &JobIdentityId,
@@ -92,6 +110,10 @@ impl Workspace {
         Ok(self.store.jobicy_observation(id)?)
     }
 
+    /// Records `report` for the exact posting set in `check`. Returns the number of saved bindings
+    /// updated; stale URLs or check times are ignored.
+    /// # Errors
+    /// Rejects a different posting set, invalid report time or persistence failure.
     pub fn record_jobicy_check(
         &mut self,
         check: &Check,
@@ -127,15 +149,25 @@ impl Check {
             })
     }
 
+    /// Returns the number of saved listing bindings in this check, not the number of distinct
+    /// publisher posting IDs.
     pub fn listing_count(&self) -> usize {
         self.bindings.len()
     }
 
+    /// Fetches the public status report for this planned batch and parses it; does not persist
+    /// observations.
+    /// # Errors
+    /// Reports fetch failure or an invalid or incomplete report.
     pub fn fetch(&self) -> Result<Report, JobicyResponseError> {
         let response = crate::public_discovery::get_jobicy_status(&self.url)?;
         self.parse(&response.body)
     }
 
+    /// Parses the supplied response bytes against this batch’s exact posting ID set, without a
+    /// fetch or write.
+    /// # Errors
+    /// Reports invalid response bytes or a mismatched posting set.
     pub fn parse(&self, bytes: &[u8]) -> Result<Report, JobicyResponseError> {
         jobicy_status::parse(bytes, &self.postings).map_err(|_| {
             JobicyResponseError::new("Jobicy's report did not cover all requested listings")

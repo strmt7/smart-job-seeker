@@ -58,6 +58,7 @@ pub enum SubmitOutcome {
 }
 
 impl SubmitOutcome {
+    /// Returns true only for a confirmed outcome, not for an uncertain write.
     pub fn is_sent(&self) -> bool {
         matches!(self, SubmitOutcome::Confirmed { .. })
     }
@@ -343,6 +344,10 @@ impl Workspace {
         Ok(self.store.journal_entries(job_id.as_str())?)
     }
 
+    /// Replays the stored job journal and validates the proposed state transition before appending
+    /// it at `now_unix` seconds with `reason`. No delivery occurs here.
+    /// # Errors
+    /// Rejects an invalid retained or proposed transition, or database read/write failure.
     pub(crate) fn journal(
         store: &mut Store,
         job_id: &JobIdentityId,
@@ -460,6 +465,8 @@ pub struct FillPlan {
 }
 
 impl FillPlan {
+    /// Returns whether this plan contains a non-None proposal for the exact field selector.
+    /// Sensitive fields always return false; this is not live readback.
     pub fn satisfied(&self, field: &FormField) -> bool {
         if field.sensitive {
             // Never auto-filled: a sensitive field is satisfied only by the
@@ -471,6 +478,8 @@ impl FillPlan {
             .any(|p| p.field_selector == field.selector && !matches!(p.value, PacketValue::None))
     }
 
+    /// Projects non-None proposals in their current order to file-upload or fill commands. Does
+    /// not execute them or establish current review authority.
     pub fn commands(&self) -> Vec<BrowserCommand> {
         self.proposals
             .iter()

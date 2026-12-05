@@ -37,6 +37,8 @@ pub struct SourceStatus {
 }
 
 impl SourceStatus {
+    /// Counts one visible posting or changes an Ok source to Filtered for an
+    /// excluded posting. Does not replace an existing degraded source state.
     pub fn record_posting(&mut self, visible: bool) {
         if visible {
             self.results += 1;

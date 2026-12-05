@@ -33,6 +33,7 @@ pub enum SourceRunState {
 }
 
 impl SourceRunState {
+    /// Returns the stable stored source-run state label.
     pub fn name(self) -> &'static str {
         match self {
             Self::Reserved => "reserved",
@@ -45,6 +46,7 @@ impl SourceRunState {
         }
     }
 
+    /// Returns whether the state is reserved, running or stopping.
     pub fn active(self) -> bool {
         matches!(self, Self::Reserved | Self::Running | Self::Stopping)
     }
@@ -150,7 +152,11 @@ impl Store {
         result
     }
 
-    /// The never-reused task ID is also this execution's generation token.
+    /// Reserves the never-reused task ID (also the generation token), operation
+    /// key, job, kind and command digest at `at` Unix seconds. Returns false on
+    /// an existing storage conflict; does not start a worker.
+    /// # Errors
+    /// Reports database reservation failure.
     pub fn reserve_source_run(
         &self,
         task_id: &str,
@@ -174,6 +180,9 @@ impl Store {
         )? == 1)
     }
 
+    /// Returns the retained run with the exact task identity, or None when absent.
+    /// # Errors
+    /// Reports stored-row read or decoding failure.
     pub fn source_run(&self, task_id: &str) -> Result<Option<SourceRun>, StoreError> {
         self.conn
             .query_row(
@@ -184,6 +193,9 @@ impl Store {
             .optional()
     }
 
+    /// Returns the retained run for the exact operation key, or None when absent.
+    /// # Errors
+    /// Reports stored-row read or decoding failure.
     pub fn source_run_for_key(&self, key: &str) -> Result<Option<SourceRun>, StoreError> {
         self.conn
             .query_row(
@@ -194,6 +206,9 @@ impl Store {
             .optional()
     }
 
+    /// Returns the newest run by durable sequence, not wall-clock time.
+    /// # Errors
+    /// Reports stored-row read or decoding failure.
     pub fn latest_source_run(&self) -> Result<Option<SourceRun>, StoreError> {
         self.conn
             .query_row(
@@ -204,6 +219,10 @@ impl Store {
             .optional()
     }
 
+    /// Returns the newest finished run for `job` by durable sequence. When
+    /// `completed_copy` is true, only completed page copies qualify.
+    /// # Errors
+    /// Reports stored-row read or decoding failure.
     pub fn latest_finished_source_run(
         &self,
         job: &JobIdentityId,
@@ -223,6 +242,10 @@ impl Store {
             .optional()
     }
 
+    /// Binds the request digest to the exact reserved run, sets it running and
+    /// marks cleanup pending. Returns false if that reservation no longer matches.
+    /// # Errors
+    /// Reports a database update failure; this does not start the worker.
     pub fn bind_source_run(&self, id: &str, request: &Sha256Digest) -> Result<bool, StoreError> {
         // Binding runs on the worker connection and can wait for the usual
         // SQLite write timeout without delaying workspace controls.
@@ -233,6 +256,10 @@ impl Store {
         )? == 1)
     }
 
+    /// Marks the exact reserved, running or stopping run as stopping. Returns
+    /// false when no active matching run exists; does not terminate a worker.
+    /// # Errors
+    /// Reports a database update failure.
     pub fn stop_source_run(&self, id: &str) -> Result<bool, StoreError> {
         Ok(self.write_source_run(
             "UPDATE source_runs SET state='stopping' WHERE task_id=?1
@@ -241,6 +268,11 @@ impl Store {
         )? == 1)
     }
 
+    /// Publishes `outcome` at `at` Unix seconds for the exact unfinished run and
+    /// request binding. Returns false when the original task/state no longer matches.
+    /// The supplied drained flag describes cleanup; the write itself does not drain it.
+    /// # Errors
+    /// Rejects unsupported terminal outcomes/drain combinations or database update failure.
     pub fn finish_source_run(
         &self,
         id: &str,
@@ -268,7 +300,11 @@ impl Store {
         )? == 1)
     }
 
-    /// Only the newly opened exclusive workspace owner may reconcile these rows.
+    /// Marks all unfinished run rows interrupted at `at` Unix seconds,
+    /// returning the number changed. The caller must hold the exclusive owner lock.
+    /// This update does not establish that workers have stopped.
+    /// # Errors
+    /// Reports a database update failure.
     pub fn interrupt_source_runs(&self, at: i64) -> Result<usize, StoreError> {
         self.write_source_run(
             "UPDATE source_runs SET state='interrupted',finished_at=?1 WHERE finished_at IS NULL",
@@ -276,6 +312,10 @@ impl Store {
         )
     }
 
+    /// Returns a retained run marked cleanup pending, or None if no run needs it.
+    /// Does not establish that the runtime is still alive.
+    /// # Errors
+    /// Reports stored-row read or decoding failure.
     pub fn source_run_needing_cleanup(&self) -> Result<Option<SourceRun>, StoreError> {
         self.conn
             .query_row(
@@ -286,6 +326,11 @@ impl Store {
             .optional()
     }
 
+    /// Records cleanup for the exact finished run and request digest. An optional
+    /// recovery receipt or error is accepted only for an interrupted rehearsal with
+    /// no existing summary. Returns false when the retained binding does not match.
+    /// # Errors
+    /// Reports a database update failure; the caller establishes actual cleanup.
     pub fn confirm_source_run_cleanup(
         &self,
         id: &str,

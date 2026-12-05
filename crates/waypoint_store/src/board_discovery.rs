@@ -54,6 +54,10 @@ impl Store {
         self.reserve_jobicy_request(timestamp, JOBICY_FEED)
     }
 
+    /// Atomically attempts to reserve a Jobicy status fetch at `timestamp` Unix seconds. Returns
+    /// false if the persisted interval or shared deferral prevents it.
+    /// # Errors
+    /// Reports a reservation read or write failure.
     pub fn reserve_jobicy_status_fetch(&mut self, timestamp: i64) -> Result<bool, StoreError> {
         self.reserve_jobicy_request(timestamp, JOBICY_STATUS)
     }
@@ -97,10 +101,17 @@ impl Store {
         Ok(true)
     }
 
+    /// Saves serialized discovery progress in `content` to the bounded checkpoint entry.
+    /// # Errors
+    /// Reports invalid checkpoint size or database update failure.
     pub fn save_board_discovery_checkpoint(&self, content: &str) -> Result<(), StoreError> {
         save(&self.conn, content)
     }
 
+    /// Returns the latest checkpoint text, or None if absent. Does not decode or validate its
+    /// content beyond stored size and type.
+    /// # Errors
+    /// Reports a database read failure or invalid stored type or size.
     pub fn latest_board_discovery_checkpoint(&self) -> Result<Option<String>, StoreError> {
         let stored: Option<Option<String>> = self
             .conn

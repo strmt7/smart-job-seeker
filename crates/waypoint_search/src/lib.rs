@@ -49,6 +49,9 @@ pub enum ConstraintOutcome {
     Unknown(String),
 }
 
+/// Evaluates the configured hard constraints against the supplied listing observations.
+/// Returns named Pass/Fail/Unknown outcomes; `remote` is known and the generic
+/// location is not independent remote-eligibility evidence. Does not rank.
 pub fn check_constraints(
     c: &CampaignConstraints,
     job_languages: &[String],
@@ -308,6 +311,9 @@ pub enum DedupDecision {
     DifferentJob,
 }
 
+/// Compares exact existing and incoming job IDs and their content hashes.
+/// A matching ID with a missing/different prior hash is a new observation;
+/// different IDs are different jobs. Does not discover near duplicates.
 pub fn dedup_decision(
     existing: &JobIdentityId,
     incoming: &JobIdentityId,
@@ -336,6 +342,8 @@ pub enum Freshness {
     Unknown,
 }
 
+/// Classifies the observation age in seconds using the supplied Unix times
+/// and staleness window. Missing/future times or a negative window are Unknown.
 pub fn freshness(observed_at_unix: i64, now_unix: i64, stale_after_seconds: i64) -> Freshness {
     if observed_at_unix <= 0
         || now_unix <= 0
@@ -386,6 +394,8 @@ fn literal_terms(text: &str) -> impl Iterator<Item = &str> + Clone {
 }
 
 impl<'a> EvidenceMatcher<'a> {
+    /// Builds a reusable literal matcher from `profile_skills`, retaining the
+    /// first original spelling for each distinct normalized nonempty phrase.
     pub fn new(profile_skills: &'a [String]) -> Self {
         let mut skills = Vec::new();
         let mut by_first_token: HashMap<String, Vec<usize>> = HashMap::new();
@@ -413,6 +423,9 @@ impl<'a> EvidenceMatcher<'a> {
             by_first_token,
         }
     }
+    /// Returns the fraction of distinct candidate phrases found in `text` and
+    /// their original spellings in profile order. An empty matcher returns zero;
+    /// this is not semantic fit, evidence of qualifications or a probability.
     pub fn score(&self, text: &str) -> (f32, Vec<String>) {
         self.score_fields([text])
     }
@@ -474,12 +487,16 @@ impl<'a> EvidenceMatcher<'a> {
         (count as f32 / self.skills.len() as f32, matched)
     }
 
-    /// Count a qualification only when its whole phrase occurs within a listing field.
+    /// Returns the literal match fraction and original candidate phrases found wholly
+    /// within `title` or `description`; a phrase cannot span the two fields.
     pub fn score_listing(&self, title: &str, description: &str) -> (f32, Vec<String>) {
         self.score_fields([title, description])
     }
 }
 
+/// Computes the one-shot literal overlap from candidate `profile_skills` and
+/// posting `text`, returning the match fraction and original matched phrases.
+/// Use a reusable matcher when scoring multiple observations.
 pub fn evidence_overlap(profile_skills: &[String], text: &str) -> (f32, Vec<String>) {
     EvidenceMatcher::new(profile_skills).score(text)
 }

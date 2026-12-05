@@ -69,6 +69,9 @@ pub enum RankOrder {
 }
 
 impl RankOrder {
+    /// Orders the supplied jobs within their rank buckets: eligible first, descending comparable
+    /// score (unordered scores tie), then employer/title/identity; excluded by descending last
+    /// seen then identity.
     pub fn compare(self, job: &StoredJob, other: Self, other_job: &StoredJob) -> Ordering {
         match (self, other) {
             (Self::Eligible(score), Self::Eligible(other_score)) => other_score
@@ -90,6 +93,8 @@ impl RankOrder {
 }
 
 impl RankedEntry {
+    /// Consumes the entry, returning its saved job and ranking key without the detailed assessment
+    /// evidence.
     pub fn into_job_with_order(self) -> (StoredJob, RankOrder) {
         match self {
             Self::Eligible(row) => (row.job, RankOrder::Eligible(row.score)),
@@ -97,6 +102,7 @@ impl RankedEntry {
         }
     }
 
+    /// Borrows the saved job from either ranking bucket.
     pub fn job(&self) -> &StoredJob {
         match self {
             Self::Eligible(row) => &row.job,
@@ -104,6 +110,7 @@ impl RankedEntry {
         }
     }
 
+    /// Returns the ranking key (eligible score or excluded) without recomputing rank.
     pub fn order(&self) -> RankOrder {
         match self {
             Self::Eligible(row) => RankOrder::Eligible(row.score),

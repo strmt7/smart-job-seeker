@@ -12,6 +12,9 @@ pub struct Recommendation {
     pub reasons: Vec<String>,
 }
 
+/// Returns the earlier weighted skill/location/salary recommendation with
+/// matched/missing skills and reasons. The bounded score is a heuristic,
+/// not a calibrated probability or current workspace fit assessment.
 pub fn score_job(profile: &UserProfile, job: &JobOpportunity) -> Recommendation {
     let (skill_score, matched_skills, missing_skills) = skill_score(profile, job);
     let location_score = location_score(profile, job);

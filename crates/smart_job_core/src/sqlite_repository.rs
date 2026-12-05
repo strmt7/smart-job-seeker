@@ -7,6 +7,10 @@ pub struct SqliteRepository {
 }
 
 impl SqliteRepository {
+    /// Opens or initializes the earlier SQLite repository at `path`.
+    /// It is distinct from the shipped encrypted workspace store.
+    /// # Errors
+    /// Reports database open or schema initialization failure.
     pub fn new(path: &str) -> RepositoryResult<Self> {
         let conn = Connection::open(path).map_err(storage_error)?;
         let mut repository = Self { conn };
@@ -14,6 +18,9 @@ impl SqliteRepository {
         Ok(repository)
     }
 
+    /// Creates an empty in-memory SQLite repository and its earlier schema.
+    /// # Errors
+    /// Reports database creation or schema initialization failure.
     pub fn in_memory() -> RepositoryResult<Self> {
         let conn = Connection::open_in_memory().map_err(storage_error)?;
         let mut repository = Self { conn };

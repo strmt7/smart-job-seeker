@@ -25,6 +25,9 @@ pub enum ReceiptVerdict {
     NotSufficient { why: String },
 }
 
+/// Classifies the supplied receipt `kind` and `payload` using the existing
+/// content checks. Returns the candidate verdict and reference or rejection
+/// reason. Does not establish source authenticity, job association or delivery.
 pub fn verify_receipt(kind: ReceiptKind, payload: &str) -> ReceiptVerdict {
     match kind {
         ReceiptKind::ConfirmationPageWithId => {

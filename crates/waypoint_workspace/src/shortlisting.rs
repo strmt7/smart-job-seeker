@@ -21,6 +21,11 @@ pub enum ShortlistStatus {
     OtherStage,
 }
 
+/// Returns Archived first for a saved archive flag, then Unavailable for a current closed or
+/// unknown Jobicy observation, otherwise Active. Does not establish job existence or live
+/// availability.
+/// # Errors
+/// Reports a stored visibility or observation read failure.
 pub(super) fn listing_activity(
     store: &Store,
     id: &JobIdentityId,
@@ -43,6 +48,11 @@ pub(super) fn listing_activity(
 }
 
 impl Workspace {
+    /// Returns Archived first for a saved archive flag, then Unavailable for a current closed or
+    /// unknown Jobicy observation, otherwise Active. Does not establish job existence or live
+    /// availability.
+    /// # Errors
+    /// Reports a stored visibility or observation read failure.
     pub fn listing_activity(&self, id: &JobIdentityId) -> Result<ListingActivity, WorkspaceError> {
         listing_activity(&self.store, id)
     }

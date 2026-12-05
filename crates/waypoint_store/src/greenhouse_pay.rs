@@ -32,6 +32,10 @@ impl Store {
         )? == 1)
     }
 
+    /// Stores `pay` at `checked_at` Unix seconds for the latest reserved request and matching
+    /// saved posting. Returns false if either binding no longer matches.
+    /// # Errors
+    /// Reports serialization or database update failure.
     pub fn record_greenhouse_pay(
         &self,
         job: &StoredJob,
@@ -49,6 +53,10 @@ impl Store {
         )? == 1)
     }
 
+    /// Returns the saved compensation observation for `id` only while source, URL, content hash,
+    /// title and employer still match, otherwise None.
+    /// # Errors
+    /// Reports stored-row read or decoding failure.
     pub fn greenhouse_pay(&self, id: &JobIdentityId) -> Result<Option<PayObservation>, StoreError> {
         self.conn.query_row(
             "SELECT p.checked_at,p.pay FROM greenhouse_pay_checks p JOIN jobs j ON j.id=p.job_id

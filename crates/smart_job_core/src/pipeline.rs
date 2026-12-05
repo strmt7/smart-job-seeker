@@ -7,6 +7,8 @@ pub struct RankedJob {
     pub recommendation: Recommendation,
 }
 
+/// Returns cloned `jobs` sorted by the earlier heuristic score descending,
+/// then job ID ascending for ties. This is not the current workspace ranking.
 pub fn rank_jobs(profile: &UserProfile, jobs: &[JobOpportunity]) -> Vec<RankedJob> {
     let mut ranked: Vec<RankedJob> = jobs
         .iter()

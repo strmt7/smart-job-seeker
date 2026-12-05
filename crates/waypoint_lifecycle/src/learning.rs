@@ -13,6 +13,8 @@ pub struct GapActivity {
     pub outcome_claim: &'static str,
 }
 
+/// Returns one suggested learning activity per supplied gap, in input order.
+/// The source text is a placeholder, not a verified course or work-experience claim.
 pub fn map_gaps(missing_requirements: &[String]) -> Vec<GapActivity> {
     missing_requirements
         .iter()

@@ -12,6 +12,8 @@ pub struct Header {
     pub value: Vec<u8>,
 }
 
+/// Returns the single valid Retry-After header as a delay or HTTP date.
+/// Missing, duplicate or unreadable values produce None.
 pub(crate) fn retry_after(headers: &[Header]) -> Option<RetryAfter> {
     let mut fields = headers
         .iter()
@@ -350,6 +352,8 @@ pub(crate) fn receive<S: Read>(
     }
 }
 
+/// Returns decoded body bytes only for complete valid chunk framing.
+/// Missing or invalid framing produces None.
 pub(crate) fn decode_chunks(body: &[u8]) -> Option<Vec<u8>> {
     let mut chunks = Chunks::default();
     chunks.scan(body).ok()??;

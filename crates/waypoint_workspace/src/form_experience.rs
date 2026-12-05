@@ -81,6 +81,8 @@ pub struct Experience {
 }
 
 impl Experience {
+    /// Returns true for version-one reviewed, enabled advice observed at a positive time no later
+    /// than `as_of` Unix seconds and not expired at that time.
     pub fn is_usable_at(&self, as_of: i64) -> bool {
         self.version == 1
             && self.reviewed
@@ -172,6 +174,10 @@ impl Workspace {
         Ok(self.store.save_form_experience(id, expected, &content)?)
     }
 
+    /// Clears retained sealed experience content for the exact `id` and expected revision. Returns
+    /// false if no active matching record exists.
+    /// # Errors
+    /// Rejects invalid identity/revision or database update failure.
     pub fn revoke_form_experience(&self, id: &str, expected: u64) -> Result<bool, WorkspaceError> {
         Ok(self.store.delete_form_experience(id, expected)?)
     }

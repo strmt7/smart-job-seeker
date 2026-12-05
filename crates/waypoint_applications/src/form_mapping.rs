@@ -164,6 +164,9 @@ pub enum PacketValue {
     None,
 }
 
+/// Checks that `values` contains 1–100 distinct nonblank selections, each
+/// matching exactly one supplied option after trimming and ASCII case folding.
+/// Does not check the live control or change its values.
 pub fn valid_multi_select(options: &[String], values: &[String]) -> bool {
     !values.is_empty()
         && values.len() <= 100

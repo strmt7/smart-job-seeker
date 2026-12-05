@@ -30,6 +30,8 @@ pub struct AmbiguityInputs<'a> {
     pub receipt_payload: Option<&'a str>,
 }
 
+/// Returns the recovery classification for the supplied write-boundary and
+/// receipt observations. Does not change stored state, retry or send anything.
 pub fn reconcile_uncertain(inputs: &AmbiguityInputs<'_>) -> RecoveryAction {
     // Pre-boundary failure: no external effect possible -> safe return.
     if !inputs.write_started {

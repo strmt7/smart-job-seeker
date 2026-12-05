@@ -16,18 +16,29 @@ impl<R> JobSeekerService<R>
 where
     R: JobRepository + ProfileRepository,
 {
+    /// Creates the earlier ranking service owning the supplied `repo`.
     pub fn new(repo: R) -> Self {
         Self { repo }
     }
 
+    /// Replaces the repository's job collection with `jobs`.
+    /// # Errors
+    /// Propagates repository storage/serialization failure.
     pub fn replace_jobs(&mut self, jobs: Vec<JobOpportunity>) -> RepositoryResult<()> {
         self.repo.replace_jobs(jobs)
     }
 
+    /// Stores the supplied `profile` through this repository.
+    /// # Errors
+    /// Propagates repository storage/serialization failure.
     pub fn set_profile(&mut self, profile: UserProfile) -> RepositoryResult<()> {
         self.repo.set_profile(profile)
     }
 
+    /// Loads the profile and jobs and returns at most `limit` earlier ranked
+    /// recommendations. No current workspace hard-constraint filtering is implied.
+    /// # Errors
+    /// Reports a missing profile or repository read failure.
     pub fn ranked_shortlist(&self, limit: usize) -> Result<Vec<RankedJob>, ServiceError> {
         let profile = self
             .repo
@@ -42,6 +53,7 @@ where
         Ok(ranked)
     }
 
+    /// Consumes the service and returns its owned repository.
     pub fn into_inner(self) -> R {
         self.repo
     }

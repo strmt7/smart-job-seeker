@@ -20,6 +20,10 @@ pub enum ShareError {
     ExpiryMissing,
 }
 
+/// Builds the earlier review-packet selection manifest from explicit IDs
+/// and expiry text. Does not redact file contents, publish or enforce expiry.
+/// # Errors
+/// Rejects a blank expiry or an empty selection.
 pub fn redact_for_review(
     share_id: &str,
     includes_profile: bool,

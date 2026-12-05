@@ -584,6 +584,10 @@ pub fn parse_lever(company: &str, payload: &str) -> Result<Vec<RawPosting>, Conn
         .collect())
 }
 
+/// Parses a Lever `payload` for the requested regional `feed` and `company`.
+/// Requires each returned listing to match its feed and posting identity.
+/// # Errors
+/// Rejects unknown feeds, malformed payloads or mismatched listing identity.
 pub fn parse_lever_board(
     feed: &str,
     company: &str,
@@ -846,6 +850,8 @@ pub fn discovery_provider(source: &str) -> &str {
     }
 }
 
+/// Returns whether `source` is a supported employer-board provider and
+/// `board` has a valid name shape. Does not establish that the board exists.
 pub fn is_employer_board(source: &str, board: &str) -> bool {
     matches!(source, "greenhouse" | "lever" | "lever-eu" | "ashby") && is_board_name(board)
 }

@@ -13,6 +13,8 @@ pub struct Listing {
     posting: u64,
 }
 
+/// Compares parsed listing URLs after removing only the source tracking
+/// parameter `gh_src`. Invalid URLs do not match.
 pub(super) fn same_listing(saved: &str, observed: &str) -> bool {
     fn without_tracking(raw: &str) -> Option<Url> {
         let mut url = Url::parse(raw).ok()?;
@@ -35,10 +37,13 @@ pub(super) fn same_listing(saved: &str, observed: &str) -> bool {
 }
 
 impl Listing {
+    /// Returns whether the exact board and numeric posting identity match.
     pub(super) fn matches_posting(&self, board: &str, posting: u64) -> bool {
         self.board == board && self.posting == posting
     }
 
+    /// Binds a saved Greenhouse `source` and `address` to one board and positive
+    /// posting ID. Returns None for an incompatible source, URL or conflicting ID.
     pub fn from_saved(source: &str, address: &str) -> Option<Self> {
         if source != "greenhouse" {
             return None;
@@ -63,6 +68,10 @@ impl Listing {
         })
     }
 
+    /// Returns the permitted selected-posting pay disclosure address.
+    /// Does not fetch it.
+    /// # Errors
+    /// Reports a refused public source read in `registry`.
     pub fn endpoint(&self, registry: &PermissionRegistry) -> Result<String, ConnectorError> {
         registry
             .check_public_route("greenhouse", Operation::Read)
@@ -73,6 +82,12 @@ impl Listing {
         ))
     }
 
+    /// Parses the selected posting response `bytes` against this identity and
+    /// saved `title`/`employer`, retaining published ranges and incomplete details.
+    /// Does not convert or estimate undisclosed compensation.
+    /// # Errors
+    /// Rejects malformed/incomplete posting identity, mismatched listing/title/employer
+    /// or missing, unreadable or oversized pay ranges.
     pub fn parse(
         &self,
         bytes: &[u8],

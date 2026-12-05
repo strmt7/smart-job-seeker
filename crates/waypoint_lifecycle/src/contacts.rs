@@ -37,6 +37,10 @@ pub enum CrmError {
     NoFollowupConsent,
 }
 
+/// Returns one draft follow-up for the supplied contact and context.
+/// Does not send a message or verify the contact's actual consent.
+/// # Errors
+/// Rejects an unpermitted/invented route or an absent consent flag.
 pub fn propose_followup(contact: &Contact, context: &str) -> Result<FollowupProposal, CrmError> {
     if matches!(contact.route, ContactRoute::InventedOrUnpermitted) {
         return Err(CrmError::RouteNotPermitted(contact.route));

@@ -74,6 +74,7 @@ pub enum SealerKind {
 }
 
 impl SealerKind {
+    /// Returns the stable stored backend label, not a claim about payload integrity.
     pub fn as_str(self) -> &'static str {
         match self {
             SealerKind::Dpapi => "dpapi",
@@ -140,6 +141,8 @@ pub trait Sealer: Send + Sync {
     }
 }
 
+/// Returns whether `value` has the minimum envelope length and expected magic.
+/// This is a format hint only, not successful unsealing, version or integrity verification.
 pub fn is_sealed(value: &[u8]) -> bool {
     value.len() >= 6 && &value[..4] == MAGIC
 }

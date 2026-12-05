@@ -12,6 +12,9 @@ pub struct InterviewQuestion {
     pub probes_requirement: String,
 }
 
+/// Builds deterministic practice prompts from the supplied requirements,
+/// evidence topics and optional company points. Does not generate answers
+/// or independently verify the supplied evidence.
 pub fn build_practice_set(
     role_requirements: &[String],
     evidence_topics: &[String],

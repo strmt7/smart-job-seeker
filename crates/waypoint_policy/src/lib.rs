@@ -68,6 +68,8 @@ pub struct SourcePermission {
 }
 
 impl SourcePermission {
+    /// Returns the configured capability for the requested `op`. This is
+    /// registry data, not a current page or authorization check.
     pub fn capability_for(&self, op: Operation) -> Capability {
         match op {
             Operation::Discover => self.discover,
@@ -128,6 +130,9 @@ pub struct PermissionRegistry {
 }
 
 impl PermissionRegistry {
+    /// Parses the permission registry from `json` with unique source IDs.
+    /// # Errors
+    /// Rejects malformed entries or duplicate exact source identifiers.
     pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
         let entries: Vec<SourcePermission> = serde_json::from_str(json)?;
         let mut sources = HashSet::with_capacity(entries.len());
@@ -142,6 +147,8 @@ impl PermissionRegistry {
         Ok(Self { entries })
     }
 
+    /// Returns the entry with the exact `source` identifier, without normalization.
+    /// An unknown source returns None.
     pub fn lookup(&self, source: &str) -> Option<&SourcePermission> {
         self.entries.iter().find(|e| e.source == source)
     }

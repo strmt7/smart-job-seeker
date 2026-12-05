@@ -11,6 +11,8 @@ pub struct Check {
     endpoint: String,
 }
 
+/// Returns whether `job` has a recognized Greenhouse listing address. Does not establish that
+/// compensation evidence exists.
 pub fn supported(job: &StoredJob) -> bool {
     job.canonical_url
         .as_deref()
@@ -19,6 +21,10 @@ pub fn supported(job: &StoredJob) -> bool {
 }
 
 impl Workspace {
+    /// Plans a permitted public posting request and reserves `request` against the supplied saved
+    /// job. Returns None if the saved binding no longer matches; does not fetch.
+    /// # Errors
+    /// Rejects unsupported listing, unavailable request plan or failed reservation.
     pub fn begin_greenhouse_pay(
         &self,
         job: StoredJob,
@@ -47,6 +53,10 @@ impl Workspace {
         }))
     }
 
+    /// Stores `pay` at `checked_at` Unix seconds for the reserved check. Returns false if the
+    /// request or saved posting binding is no longer current.
+    /// # Errors
+    /// Reports serialization or persistence failure.
     pub fn record_greenhouse_pay(
         &self,
         check: &Check,
@@ -58,6 +68,10 @@ impl Workspace {
             .record_greenhouse_pay(&check.job, &check.request, checked_at, pay)?)
     }
 
+    /// Returns the stored compensation observation for `id` only while its saved posting binding
+    /// matches, otherwise None.
+    /// # Errors
+    /// Reports stored-row read or decoding failure.
     pub fn greenhouse_pay(
         &self,
         id: &JobIdentityId,
@@ -78,11 +92,19 @@ impl Check {
             && job.employer == bound.employer
     }
 
+    /// Fetches the planned public posting response and parses its compensation evidence; does not
+    /// persist it.
+    /// # Errors
+    /// Reports fetch or posting response validation failure.
     pub fn fetch(&self) -> Result<GreenhousePay, String> {
         let body = crate::public_discovery::get_greenhouse_pay(&self.endpoint)?;
         self.parse(&body)
     }
 
+    /// Parses response bytes against the bound listing, title and employer, without fetching or
+    /// writing.
+    /// # Errors
+    /// Reports invalid or mismatched posting response.
     pub fn parse(&self, bytes: &[u8]) -> Result<GreenhousePay, String> {
         self.listing
             .parse(bytes, &self.job.title, &self.job.employer)
