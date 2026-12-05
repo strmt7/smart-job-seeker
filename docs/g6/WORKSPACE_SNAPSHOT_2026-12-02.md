@@ -7384,3 +7384,83 @@ This is a behavior-neutral refactor with frozen receipt comparisons.
 | PDF transcription browser regression | `29cdb4d64648a1e2b9890098aea55be439e0dc9cbbace5fd3301e5b6d7d4751d` |
 | NIST GenAI publication record capture | `ede9379da386996f46c85e96f9a6e165d6579632f0ac8757e5313233c874ac97` |
 | Rust Book module organization capture | `2dcb00d294771f4fb5fffc0ce7eb92eea2620da1c9e2c4d220eaf21910c39500` |
+
+## Separating the document model HTTP owner
+
+5 December 2026 · R06, R12 · [Source](https://github.com/strmt7/smart-job-seeker/commit/550a793f15374a7a5e3cda5876a4d95a9e57ef22)
+
+The 13 advisory document model routes now live in
+[`document_model_routes`](../../apps/web_app/src/document_model_routes.rs).
+Template plan and passage advice, PDF transcription, visual review
+and qualification review each retain their existing worker and task
+contracts. The new route owner owns the four route-only scope/admission
+decoders and writes JSON once per matched request. The dispatcher and
+existing CPU document-read and reviewed-edit owners remain separate.
+The shared template and visual context builders retain their existing
+callers and bindings. The leaf contracts name their inputs, outputs,
+worker and archive side effects, and failure or retry conditions.
+
+The dispatcher decreased from 2,688 to 2,425 lines and from
+366 to 330 branches. The ledger's 245 server addresses
+and their method sets, 208 explicit browser route/method pairs and
+257 calls remained unchanged, as did browser assets and JavaScript
+tests. The contextual request trace still records 41 indirect requests
+and three computed POST paths (36 distinct route/method pairs).
+
+Ninety-five paired HTTP checks returned identical statuses and
+responses: 26 method/empty-body cases across all 13 addresses and
+69 frozen template, transcription, visual and qualification-review
+checks. Each optimized executable also passed 126 fictional compiled
+browser trials (26 template, 36 transcription, 38 visual and
+26 qualification review). Their observation signatures matched:
+admission/status counts, retained receipt presence, exact or unrelated
+display, explicit cancellation/fact controls and unchanged user
+edits. In the two interactive cancellation trials, the number of
+progress reads before clicking Stop varied from eight in both earlier
+trials to ten and eleven; both requested one exact cancellation and
+returned the same terminal observations. All other request counts
+matched exactly. Each run asserted its own random request and saved file
+identities independently. No native model ran. All 1,614 Linux
+workspace tests (332 ignored), 414 JavaScript tests and 358 compiled
+layout/zoom cases passed. Linux Clippy reported existing
+platform-specific unused warnings only.
+
+The [Rust Book](https://doc.rust-lang.org/book/ch07-05-separating-modules-into-different-files.html)
+(read 5 December 2026) describes separating growing module definitions
+into files while preserving the module tree and calls. This extraction
+uses the existing route-owner pattern rather than introducing another
+runtime or framework.
+
+The previous PDF transcription checkpoint passed hosted Windows
+coverage (1,740 tests, 468 ignored) and all five CI jobs, including
+Windows zero-warning Clippy.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47525711221)
+· [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47525711244).
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `4019e5a045f9495251af22527fe760adeac7c69a60f28a65a53d7afb98755d08` |
+| Previous optimized candidate | `2e6aca484baa6a0d7fbf97ab5ff29ac49333bf5fc7f90a44fc40099c227d6382` |
+| Earlier route method checks | `f27012ffa502f14a20d38ff41c5c109d22484e4c3a65c861bd98a4799f344623` |
+| Extracted route method checks | `fb00310288e4b1c7daa302d9e883c86da558f13456bca939313c9dbce0f27bb0` |
+| JavaScript suite | `e5644f62207fb6a16ddd54031d508d1a7d75c6fc86b237f24be910db668c1576` |
+| Linux workspace suite | `5df8af01f802e7d4ea76c103016695be9363541cdbeff06a373d1f30304a7fbf` |
+| Linux Clippy analysis | `8adc16eef9d30e2c0fd3726acf778181ac50ce7aa3a96657abe460193bc531fa` |
+| Compiled layout and zoom | `afec5edecae1ebdcc4db24b2c0a07b3185561860e7e2a753ffe39ec357f66ee9` |
+| Rust Book module organization capture | `2dcb00d294771f4fb5fffc0ce7eb92eea2620da1c9e2c4d220eaf21910c39500` |
+| template-advice before HTTP checks | `a0b4366821d43493ec77f38303e0186598607bdd1c4d326af13a9e1b6061332a` |
+| template-advice before browser checks | `4fc89727c222601ea5921b6a3bb83a5abf8c61f1230dd85bc07a5a0668c6e44b` |
+| template-advice after HTTP checks | `c083e433b581ee848929344e9bddba3c71057ce5c0202c22ccaf07b806930053` |
+| template-advice after browser checks | `b31239ab9c82ea6b55aca377318c1f22db3c702b9f9015f7d71051a48b3bd9d3` |
+| pdf-transcription before HTTP checks | `0e7fd9e67469315e4f209df7737c54aa2bc40307edc0cd2879c4d27b70884cd7` |
+| pdf-transcription before browser checks | `29cdb4d64648a1e2b9890098aea55be439e0dc9cbbace5fd3301e5b6d7d4751d` |
+| pdf-transcription after HTTP checks | `1b873779090ec72e376b97f074f66faf0d96a67326ef0327b98a941b0cb831a4` |
+| pdf-transcription after browser checks | `582f78a88700a0ff4b952cd44286e3abc56875d00ba78367f6daefbd45fa994b` |
+| document-visual before HTTP checks | `7dfd03d628762262d143dacca5aa52f8b5155bed0e88c57cb255d33c3170a869` |
+| document-visual before browser checks | `8cc1c443bc1fe88f2504dae738227454b39c8cc3ab9eb3137bc8df7122e6ec72` |
+| document-visual after HTTP checks | `f8dd6f80afea60e7159a7f3a9ec96bdb0e9b129fc909846fa45cc779fbb2671a` |
+| document-visual after browser checks | `2e7c11c6f65ac9b7289a251627655d91b0f3fc6270dfc4ea163ddec889ca71f8` |
+| document-review before HTTP checks | `20cc80fc8c9e8635eed1511c31a43511916edee6122da5c133c48b25dd6520a7` |
+| document-review before browser checks | `b7f7e0a0241df7c1186c617810cb4ebb2adf8c4206527d5100749820d938c0aa` |
+| document-review after HTTP checks | `608e9cfc09931362b29695c610773774b1998c762f520418cd87a693b92384ca` |
+| document-review after browser checks | `be56ac50cc2490484b9cd13f3eddb88d1b9f801a220511749e58f21f657df578` |

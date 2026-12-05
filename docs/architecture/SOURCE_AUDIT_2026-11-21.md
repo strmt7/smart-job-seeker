@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `5b47a2ff` covers 959 first-party files, 305,181
-physical lines and 14,786 function and callback ranges. The parser
+The structural map at `550a793f` covers 960 first-party files, 305,282
+physical lines and 14,800 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 208 explicit browser route and method pairs and
 257 explicit calls. Two radio starts now use the existing visual review
@@ -203,9 +203,9 @@ requests reach 36 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `2fb601364f993343e1c37ba6c2ff7117ba7d833cb35841d6cb19a8ca4d971847` |
-| HTTP method ledger | `198e677e18db1308bbcafcda4e839893dc0789dfba2395e61ad714d97c0a2b6e` |
-| Contextual request trace | `68a05462897bcc9c45dfeb20a5efee1694205e9ee55d677f091341418dba1315` |
+| Structural map | `697f682e9a0a3ae80ed833084f79e77c7738d19ea475fc03ddea7a9c51601aab` |
+| HTTP method ledger | `daab06b670847c0fc489ed47164e82dc50e87e363efbe3bd7bd96c3dbd06fe75` |
+| Contextual request trace | `003f210eef943198d4821600722ada2f6267bb6bb5f562d31163411f9abebb27` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -395,6 +395,13 @@ source/context digests and compatible archive identity in a stable
 receipt. Active and retained status/cancel share one state owner.
 The browser binds stop and recovery to the original job.
 [Visual document-review qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-visual-document-review-to-the-original-archived-attempt)
+
+The four advisory document worker families now share a dedicated
+HTTP route owner without sharing worker state. It owns the 13 route
+branches and four route-only scope/admission decoders. The CPU
+document-read and reviewed-edit owners remain separate. The central
+dispatcher has 2,425 lines and 330 branches.
+[Document model route qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#separating-the-document-model-http-owner)
 
 ### Native form geometry, readback and frame contracts
 

@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `5b47a2ff` covers 305,181 physical lines across
-959 first-party source, test and configuration files. It maps 14,786
+The December source map for `550a793f` covers 305,282 physical lines across
+960 first-party source, test and configuration files. It maps 14,800
 function and callback spans. The route inventory includes 245 server
 addresses and 257 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -59,6 +59,11 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `550a793f`, the 13 advisory document-model HTTP routes have one
+dedicated owner. Ninety-five paired direct checks were identical,
+126 paired browser trials matched, and the central dispatcher is
+263 lines smaller. [Document model route qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#separating-the-document-model-http-owner)
 
 At `5b47a2ff`, visual PDF review binds the original document, job and
 archive to a stable receipt. Thirty-eight paired compiled trials
@@ -2372,25 +2377,27 @@ child's exit before completing shutdown.
    and refuses to create the same archive again after restart.
    [Visual document-review qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-visual-document-review-to-the-original-archived-attempt)
 
-   Next, extract the 13 local-model document HTTP routes into one
-   `document_model_routes` owner (R06, R12). Keep template planning and
-   passage advice, transcription, visual inspection and qualification
-   review under separate workers. Retain the existing read/conversion
-   and reviewed-edit owners. Move route-only scope decoders with the
-   handlers; keep shared context builders accessible to existing users.
-   Match the existing dispatch pattern and preserve method gating, all
-   error strings, stable and legacy receipts, context freshness checks,
-   archive identity, and replay ordering. Compare each route's HTTP
-   response and re-run the four previous compiled browser matrices
-   against the extracted executable. Measure dispatcher size and route
-   parity; run native CPU tests and Windows Clippy.
+   The 13 local-model document HTTP routes now have a separate
+   owner; CPU document reads and reviewed edits remain separate.
+   Worker contracts, route methods, replay and error shapes are
+   unchanged across 95 paired direct and 126 paired browser cases.
+   [Document model route qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#separating-the-document-model-http-owner)
 
-   Then qualify the remaining CPU document tools in this order:
+   Next, qualify the remaining CPU document tools in this order:
    PDF conversion (side effect of saving a file), extraction and
    preview (read-only but potentially long-running), reviewed template
    editing (saved files plus archive). Reserve exact original source
    identity before operation admission; for extraction also bind the
-   mode, and for preview bind the page. Match scope before collection
+   mode, and for preview bind the page. For conversion, evaluate a
+   durable source-bound publication receipt in the existing document
+   store: atomically commit the converted PDF and typed receipt,
+   preserve the source identity/digest, output identity and text
+   comparison without duplicating source text, and recover after
+   process restart. Reuse existing receipt encoding and migration
+   conventions. Verify rollback, old workspace migration, reopen,
+   exact source matching and existing file preservation. If an
+   operation was never published, require explicit user recovery rather
+   than silently launch another worker. Match scope before collection
    or saving, preserve legacy readers and already saved files, and
    bound foreground polling while retaining explicit retry. Verify
    image/text shape and view ownership. For reviewed edits, preserve
