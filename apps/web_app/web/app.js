@@ -9849,6 +9849,60 @@ async function inspectWebCandidate(card, item, button, status, actions) {
   }
 }
 let webSearchFollowing=false;
+let webSearchSettledTask=null;
+const quickSearchKey='waypoint-web-search';
+
+/** @param {object|string} value Exact quick-search receipt or older task ID. @returns {object|null} Normalized receipt. */
+function quickSearchReceipt(value){
+ if(typeof value==='string'&&value.trim()&&!value.startsWith('web-search-'))return {task:value};
+ if(typeof value?.task!=='string'||!value.task.trim())return null;
+ if(!value.task.startsWith('web-search-')&&value.provider===undefined)return {task:value.task};
+ if(typeof value.provider!=='string'||typeof value.query!=='string'||!value.query.trim()
+   ||typeof value.preferFresh!=='boolean'||!(value.planDigest===null||typeof value.planDigest==='string'))return null;
+ try{return {...value,provider:new URL(value.provider).href,query:value.query.trim()};}catch(_){return null;}
+}
+
+/** @returns {object|null} Exact saved query or legacy task-only pointer. */
+function savedQuickSearch(){
+ const raw=sessionStorage.getItem(quickSearchKey);if(!raw)return null;
+ try{return quickSearchReceipt(JSON.parse(raw));}catch(_){return quickSearchReceipt(raw);}
+}
+
+/** @param {object} receipt Original search. @returns {object} Exact status request. */
+function quickSearchScope(receipt){
+ return {task_id:receipt.task,...(receipt.provider===undefined?{}:{provider:receipt.provider,query:receipt.query,prefer_fresh:receipt.preferFresh,plan_digest:receipt.planDigest})};
+}
+
+/** @param {object} a Original receipt. @param {object} b Current receipt. @returns {boolean} Exact query identity. */
+function sameQuickSearch(a,b){
+ return Boolean(a&&b&&['task','provider','query','preferFresh','planDigest'].every(key=>a[key]===b[key]));
+}
+
+/** @param {object} receipt Original receipt. @returns {void} Saves it before sending. */
+function rememberQuickSearch(receipt){
+ sessionStorage.setItem(quickSearchKey,receipt.provider===undefined?receipt.task:JSON.stringify(receipt));
+}
+
+/** @param {object} receipt Original receipt. @param {boolean} restorePrevious Whether admission never fetched. @returns {boolean} Whether it was retired. */
+function clearQuickSearch(receipt,restorePrevious=false){
+ if(!sameQuickSearch(receipt,savedQuickSearch()))return false;
+ const previous=restorePrevious?quickSearchReceipt(receipt.previous):null;
+ if(previous){rememberQuickSearch(previous);webSearchSettledTask=previous.task;}
+ else sessionStorage.removeItem(quickSearchKey);
+ return true;
+}
+
+/** @param {object} result Status or admission response. @param {object} receipt Original scope. @returns {boolean} Exact match. */
+function quickSearchMatches(result,receipt){
+ return receipt.provider===undefined||(result?.task_id===receipt.task&&result.provider===receipt.provider&&result.query===receipt.query
+   &&result.prefer_fresh===receipt.preferFresh&&result.plan_digest===receipt.planDigest);
+}
+
+/** @param {object} pause Provider pause receipt. @returns {boolean} Whether it supplies the original bounded pause. */
+function validQuickSearchPause(pause){
+ return [429,503].includes(pause?.http_status)&&Number.isSafeInteger(pause.retry_at)&&typeof pause.from_retry_after==='boolean';
+}
+
 function formatWebProviderPause(pause) {
  const reason = pause?.http_status === 503 ? 'The search provider is temporarily unavailable.' : 'The search provider is rate limiting requests.';
  const retry = new Date(Number(pause?.retry_at) * 1000);
@@ -9857,23 +9911,41 @@ function formatWebProviderPause(pause) {
  return reason + ' Retry after ' + retry.toLocaleString() + ' or choose another provider.';
 }
 /**
- * Reads a single web-search receipt and renders its candidates or provider pause.
- * @param {string} id Exact task to collect or replay.
- * @returns {Promise<void>} Resolves after rendering the result.
- * @throws {Error} Collection failed or the receipt was incomplete.
+ * Follows one exact quick search and renders its results or provider pause.
+ * @param {object|string} value Original scoped receipt or legacy task ID.
+ * @returns {Promise<void>} Resolves after rendering or when the receipt changes.
+ * @throws {Error} An incomplete or uncertain status preserves the receipt.
  */
-async function followWebSearch(id) {
- if (webSearchFollowing) return;
- webSearchFollowing = true;
- try {
-  const panel = document.querySelector('#web-search-results');
+async function followWebSearch(value) {
+ if(webSearchFollowing)return;
+ const receipt=quickSearchReceipt(value);
+ if(!receipt)throw new Error('Search receipt is incomplete');
+ webSearchFollowing=true;
+ const ownsTask=()=>sameQuickSearch(receipt,savedQuickSearch());
+ try{
+  const panel=document.querySelector('#web-search-results');
+  const deadline=performance.now()+240000;
   let result;
-  do {
-   await new Promise(resolve => setTimeout(resolve, 1000));
-   result = await api('/api/web-search/status', {task_id: id});
-  } while (result?.status === 'running');
+  for(let attempt=0;attempt<240&&ownsTask();attempt++){
+   const remaining=deadline-performance.now();if(remaining<=0)break;
+   await new Promise(resolve=>setTimeout(resolve,Math.min(1000,remaining)));
+   if(!ownsTask())return;
+   if(performance.now()>=deadline)break;
+   result=await api('/api/web-search/status',quickSearchScope(receipt));
+   if(!ownsTask())return;
+   if(!quickSearchMatches(result,receipt))throw new Error('Search status did not match the original query and provider');
+   if(result?.status!=='running')break;
+  }
+  if(!ownsTask())return;
+  if(!result||result.status==='running')throw new Error('Search is still running; recover the original results');
+  if(result.status==='deferred'){
+   if(!validQuickSearchPause(result.provider_pause))throw new Error('Search provider pause is incomplete');
+   clearQuickSearch(receipt,true);
+   panel.replaceChildren(element('p',formatWebProviderPause(result.provider_pause),'review-label'));
+   return;
+  }
   if (result?.status === 'failed') {
-   if (sessionStorage.getItem('waypoint-web-search') === id) sessionStorage.removeItem('waypoint-web-search');
+   clearQuickSearch(receipt);
    if (result.provider_stop?.pause) {
     panel.replaceChildren(element('p', formatWebProviderPause(result.provider_stop.pause), 'review-label'));
     if (result.provider_pause_storage_error) {
@@ -9881,7 +9953,8 @@ async function followWebSearch(id) {
     }
     return;
    }
-   throw new Error(result.error || 'Web search failed');
+   panel.replaceChildren(element('p',result.error||'Web search failed','review-label'));
+   return;
   }
   if (result?.status !== 'complete' || !Array.isArray(result.data?.results)) {
    throw new Error('Search result is incomplete');
@@ -9909,83 +9982,105 @@ async function followWebSearch(id) {
    for (const item of data.results.slice(start, end)) panel.append(webCandidate(item));
   }
   renderPage(0);
+  webSearchSettledTask=receipt.task;
+  if(receipt.provider!==undefined&&ownsTask())rememberQuickSearch({...receipt,previous:undefined,settled:true});
  } finally {
   webSearchFollowing = false;
  }
 }
 
 /**
- * Collects the selected search and provides an exact-task retry after an interruption.
- * @param {string} id Search task saved by this tab.
- * @param {HTMLButtonElement} submit Search form button to hold while a retry collects.
- * @returns {Promise<HTMLButtonElement|undefined>} The retry control if the task still needs collection.
+ * Collects the selected search and offers an exact retry after interruption.
+ * @param {object|string} value Original search receipt.
+ * @param {HTMLButtonElement} submit Search form button.
+ * @returns {Promise<HTMLButtonElement|undefined>} Recovery action if still needed.
  */
-async function collectWebSearch(id, submit) {
- try { await followWebSearch(id); }
- catch (error) {
-  const panel = document.querySelector('#web-search-results');
-  const key = 'waypoint-web-search';
-  const ownsTask = () => sessionStorage.getItem(key) === id;
-  if (error.message === 'Web search not found' && ownsTask()) sessionStorage.removeItem(key);
-  panel.replaceChildren(element('p', error.message, 'review-label'));
-  if (ownsTask()) return appendSearchTaskRetry(panel, 'Recover search results', submit, ownsTask, () => collectWebSearch(id, submit));
+async function collectWebSearch(value,submit){
+ const receipt=quickSearchReceipt(value);
+ if(!receipt)return;
+ try{await followWebSearch(receipt);}
+ catch(error){
+  const panel=document.querySelector('#web-search-results');
+  const ownsTask=()=>sameQuickSearch(receipt,savedQuickSearch());
+  if(!ownsTask())return;
+  if(error.httpStatus===400&&error.message==='Web search not found')clearQuickSearch(receipt,true);
+  panel.replaceChildren(element('p',error.message,'review-label'));
+  if(ownsTask())return appendSearchTaskRetry(panel,'Recover search results',submit,ownsTask,()=>collectWebSearch(receipt,submit));
  }
 }
 
 /**
- * Finds a search whose start response may have been lost and collects its receipt.
- * @param {HTMLButtonElement} submit Search form button associated with the collection.
- * @returns {Promise<boolean>} True when the local owner reported a task to collect.
+ * Recovers an unread query only when this tab has no earlier receipt.
+ * @param {HTMLButtonElement} submit Search form button.
+ * @returns {Promise<boolean>} True when an original result was available.
  */
-async function recoverPendingWebSearch(submit) {
- const pending = await api('/api/web-search/pending', {});
- if (typeof pending?.task_id !== 'string' || !pending.task_id) return false;
- sessionStorage.setItem('waypoint-web-search', pending.task_id);
- document.querySelector('#web-search-results').replaceChildren(element('p', 'Resuming the pending search…'));
- await collectWebSearch(pending.task_id, submit);
+async function recoverPendingWebSearch(submit){
+ if(savedQuickSearch())return false;
+ const pending=await api('/api/web-search/pending',{});
+ if(pending?.task_id===null)return false;
+ const receipt=quickSearchReceipt({task:pending?.task_id,...(pending?.task_id?.startsWith?.('web-search-')?{provider:pending.provider,query:pending.query,preferFresh:pending.prefer_fresh,planDigest:pending.plan_digest}:{})});
+ if(!receipt)throw new Error('Pending search receipt is incomplete');
+ if(savedQuickSearch())return false;
+ rememberQuickSearch(receipt);
+ document.querySelector('#web-search-results').replaceChildren(element('p','Resuming the pending search…'));
+ await collectWebSearch(receipt,submit);
  return true;
 }
 
-document.querySelector('#web-search').addEventListener('submit', async event => {
+/** @param {HTMLFormElement} form Search form. @returns {object} The original provider/query/plan choices. */
+function quickSearchChoices(form){
+ return {provider:new URL(form.elements.provider.value.trim()).href,query:form.elements.query.value.trim(),
+  preferFresh:form.elements.prefer_fresh?.checked===true,planDigest:searchPlanBinding(form.elements.query)??null};
+}
+
+document.querySelector('#web-search').addEventListener('submit',async event=>{
  event.preventDefault();
- const form = event.currentTarget;
- const button = form.querySelector('button');
- if (button.disabled) return;
- const panel = document.querySelector('#web-search-results');
- button.disabled = true;
- panel.replaceChildren(element('p', 'Searching…'));
- try {
-  const result = await api('/api/web-search/start', {
-   provider: form.elements.provider.value, query: form.elements.query.value,
-   prefer_fresh: form.elements.prefer_fresh?.checked === true, plan_digest: searchPlanBinding(form.elements.query),
-  });
-  if (result?.status === 'deferred') {
-   panel.replaceChildren(element('p', formatWebProviderPause(result.provider_pause), 'review-label'));
-   return;
+ const form=event.currentTarget,button=form.querySelector('button');
+ if(button.disabled)return;
+ const panel=document.querySelector('#web-search-results');
+ button.disabled=true;panel.replaceChildren(element('p','Searching…'));
+ try{
+  const choices=quickSearchChoices(form);
+  let receipt=savedQuickSearch();
+  if(receipt&&receipt.settled!==true&&webSearchSettledTask!==receipt.task){
+   if(!sameQuickSearch(receipt,{task:receipt.task,...choices})){
+    panel.replaceChildren(element('p','Recover the original search before starting a different query.','review-label'));
+    const ownsTask=()=>sameQuickSearch(receipt,savedQuickSearch());
+    appendSearchTaskRetry(panel,'Recover search results',button,ownsTask,()=>collectWebSearch(receipt,button));
+    return;
+   }
+  }else{
+   const previous=receipt?{...receipt,previous:undefined,settled:true}:undefined;
+   receipt={task:'web-search-'+newDraftRequestId(),...choices,settled:false,previous};
+   rememberQuickSearch(receipt);
+   try{
+    const result=await api('/api/web-search/start',{provider:receipt.provider,query:receipt.query,prefer_fresh:receipt.preferFresh,
+      plan_digest:receipt.planDigest,request_id:receipt.task.slice('web-search-'.length)});
+    if(result?.status==='deferred'&&quickSearchMatches(result,receipt)&&validQuickSearchPause(result.provider_pause)){
+     clearQuickSearch(receipt,true);
+     panel.replaceChildren(element('p',formatWebProviderPause(result.provider_pause),'review-label'));
+     return;
+    }
+    if(result?.task_id!==receipt.task)throw new Error('Search start receipt did not match its request');
+   }catch(error){
+    if(error.httpStatus>=400&&error.httpStatus<500&&error.httpStatus!==408){clearQuickSearch(receipt,true);throw error;}
+   }
   }
-  if (typeof result?.task_id !== 'string' || !result.task_id) throw new Error('Search start receipt is incomplete');
-  sessionStorage.setItem('waypoint-web-search', result.task_id);
-  await collectWebSearch(result.task_id, button);
- } catch (error) {
-  panel.replaceChildren(element('p', error.message, 'review-label'));
-  try { await recoverPendingWebSearch(button); }
-  catch (recoveryError) { notify(`Could not resume the pending search: ${recoveryError.message}`); }
- } finally { button.disabled = false; }
+  await collectWebSearch(receipt,button);
+ }catch(error){panel.replaceChildren(element('p',error.message,'review-label'));}
+ finally{button.disabled=false;}
 });
 
-/**
- * Restores the unread task or the exact search already saved in this tab.
- * @returns {Promise<void>} Resolves after the search form can be used again.
- */
-async function restoreWebSearch() {
- const button = document.querySelector('#web-search button');
- button.disabled = true;
- try {
-  try { if (await recoverPendingWebSearch(button)) return; }
-  catch (error) { notify(`Could not check for a pending search: ${error.message}`); }
-  const saved = sessionStorage.getItem('waypoint-web-search');
-  if (saved) await collectWebSearch(saved, button);
- } finally { button.disabled = false; }
+/** Restores this tab's exact earlier query before looking for another unread search. */
+async function restoreWebSearch(){
+ const button=document.querySelector('#web-search button');
+ button.disabled=true;
+ try{
+  const saved=savedQuickSearch();
+  if(saved){await collectWebSearch(saved,button);return;}
+  try{await recoverPendingWebSearch(button);}
+  catch(error){notify(`Could not check for a pending search: ${error.message}`);}
+ }finally{button.disabled=false;}
 }
 void restoreWebSearch();
 

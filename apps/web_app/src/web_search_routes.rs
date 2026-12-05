@@ -2,7 +2,8 @@
 
 use crate::request_error::RequestError;
 use crate::{
-    candidate_selection, json_reply, random_id, search_plan_routes, web_search, web_search_batch,
+    candidate_selection, form_admission_id, json_reply, random_id, search_plan_routes, web_search,
+    web_search_batch,
 };
 use serde_json::{json, Value};
 use std::io::Write;
@@ -28,12 +29,8 @@ pub(crate) fn reply(
         "/api/web-search/selection" => selection(ws, body),
         "/api/web-search/batch-cancel" => cancel_batch(body),
         "/api/web-search/start" => start_single(ws, body),
-        "/api/web-search/pending" => web_search::pending()
-            .map(|task_id| json!({"task_id":task_id}))
-            .map_err(Into::into),
-        "/api/web-search/status" => {
-            task_id(body).and_then(|id| web_search::poll(id).map_err(Into::into))
-        }
+        "/api/web-search/pending" => web_search::pending_receipt().map_err(Into::into),
+        "/api/web-search/status" => single_status(body),
         _ => return None,
     };
     Some(result.map(|value| json_reply(stream, "200 OK", value)))
@@ -136,22 +133,63 @@ fn cancel_batch(body: &Value) -> Result<Value, RequestError> {
     Ok(json!({"ok":true}))
 }
 
-/// Starts a single provider query from `body` with the saved scope in `ws`.
-/// Returns the new task's admission receipt.
-fn start_single(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
-    search_plan_routes::check_binding(ws, body)?;
+/// Decodes and normalizes a quick-search request without contacting a provider.
+fn single_admission(body: &Value) -> Result<web_search::Admission, RequestError> {
     let provider = body["provider"].as_str().ok_or("missing provider")?;
-    let prefer_fresh = freshness(body)?;
     let query = body["query"].as_str().ok_or("missing query")?;
-    let id = random_id()?;
-    let admission = web_search::start_with_freshness(
-        Some(ws),
-        id.clone(),
-        provider.to_owned(),
-        query.to_owned(),
+    let prefer_fresh = freshness(body)?;
+    let plan = body
+        .get("plan_digest")
+        .filter(|value| !value.is_null())
+        .map(|value| value.as_str().ok_or("Invalid search plan binding"))
+        .transpose()?;
+    Ok(web_search::Admission::new(
+        provider,
+        query,
         prefer_fresh,
+        plan,
+    )?)
+}
+
+/// Starts or replays a single provider query with its original plan attachment.
+/// # Errors
+/// Refuses changed admissions, stale new plans or unavailable workers.
+fn start_single(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
+    let stable = body.get("request_id").is_some();
+    if !stable {
+        search_plan_routes::check_binding(ws, body)?;
+    }
+    let admission = single_admission(body)?;
+    let id = form_admission_id(
+        body,
+        web_search::ADMISSION_PREFIX,
+        "Invalid web search request ID",
     )?;
-    Ok(admission.response(id))
+    if stable {
+        if let Some(result) = web_search::replay_admission(&id, &admission)? {
+            return Ok(admission.scoped_result(&id, result));
+        }
+        search_plan_routes::check_binding(ws, body)?;
+    }
+    let result = web_search::start_with_freshness(Some(ws), id.clone(), admission.clone())?
+        .response(id.clone());
+    Ok(admission.scoped_result(&id, result))
+}
+
+/// Collects the exact original query scope before reading any result.
+fn single_status(body: &Value) -> Result<Value, RequestError> {
+    let id = task_id(body)?;
+    let stable = id.starts_with(web_search::ADMISSION_PREFIX);
+    let keys = ["provider", "query", "prefer_fresh", "plan_digest"];
+    let has_scope = keys.iter().any(|key| body.get(*key).is_some());
+    if !stable && !has_scope {
+        return Ok(web_search::poll_scoped(id, None)?);
+    }
+    if keys.iter().any(|key| body.get(*key).is_none()) {
+        return Err("Web search status requires its original query and provider".into());
+    }
+    let admission = single_admission(body)?;
+    Ok(web_search::poll_scoped(id, Some(&admission))?)
 }
 
 /// Returns the task ID string in `body`, or a missing-field error.

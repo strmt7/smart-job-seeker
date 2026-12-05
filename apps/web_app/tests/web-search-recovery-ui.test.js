@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
-const start = source.indexOf('function formatWebProviderPause(');
+const start = source.indexOf('let webSearchFollowing=');
 const end = source.indexOf('\nlet webBatchRunning', start);
 const retryStart = source.indexOf('function appendSearchTaskRetry(');
 const retryEnd = source.indexOf('\n/**', retryStart);
@@ -16,7 +16,7 @@ async function fixture({saved, pending, statuses}) {
     const storage = new Map(saved ? [['waypoint-web-search', saved]] : []);
     const button = {disabled: false, focus() { this.focused = true; }};
     const form = {
-        elements: {provider: {value: 'fixture'}, query: {value: 'Fictional engineer'}},
+        elements: {provider: {value: 'https://example.invalid/'}, query: {value: 'Fictional engineer'}},
         querySelector() { return button; },
         addEventListener(_type, listener) { this.submit = listener; },
     };
@@ -43,13 +43,13 @@ async function fixture({saved, pending, statuses}) {
         searchPlanBinding: () => null,
         searchCoverage: () => 'fixture coverage',
         webCandidate: candidate => ({text: candidate.title}),
-        setTimeout: resolve => resolve(),
+        URL,performance:{now:()=>0},newDraftRequestId:()=> 'b-'+'a'.repeat(32),setTimeout: resolve => resolve(),
         async api(path, body) {
             calls.push([path, body.task_id]);
             let result;
             if (path === '/api/web-search/pending') result = pending;
-            else if (path === '/api/web-search/start') result = {task_id: 'started-search'};
-            else if (path === '/api/web-search/status') result = statuses.shift();
+            else if (path === '/api/web-search/start') result = {task_id:'web-search-'+body.request_id};
+            else if (path === '/api/web-search/status') {result=statuses.shift();if(result&&!(result instanceof Error)&&body.provider)result={...result,...body};}
             else throw Error(path);
             if (result instanceof Error) throw result;
             return result;
@@ -64,7 +64,7 @@ const completed = {status: 'complete', data: {results: [{title: 'Exact fictional
 (async () => {
     const restored = await fixture({saved: 'stored-search', pending: Error('Pending lookup interrupted'), statuses: [completed]});
     assert.deepEqual(restored.calls.map(([path, id]) => [path.split('/').at(-1), id]),
-        [['pending', undefined], ['status', 'stored-search']]);
+        [['status','stored-search']]);
     assert.ok(restored.rows.some(row => row.text === 'Exact fictional job'));
 
     const interrupted = await fixture({saved: 'stored-search', pending: {task_id: null}, statuses: [{status: 'incomplete'}, {status: 'complete', data: {}}, completed]});
@@ -84,10 +84,10 @@ const completed = {status: 'complete', data: {results: [{title: 'Exact fictional
     const started = await fixture({pending: {task_id: null}, statuses: [Error('Connection interrupted'), completed]});
     await started.form.submit({preventDefault() {}, currentTarget: started.form});
     await started.rows.find(row => row.text === 'Recover search results').click();
-    assert.deepEqual(started.calls.filter(([path]) => path.endsWith('/status')).map(([, id]) => id), ['started-search', 'started-search']);
+    assert.deepEqual(started.calls.filter(([path]) => path.endsWith('/status')).map(([, id]) => id), ['web-search-b-'+'a'.repeat(32),'web-search-b-'+'a'.repeat(32)]);
     assert.equal(started.calls.filter(([path]) => path.endsWith('/start')).length, 1);
 
-    const missing = await fixture({saved: 'missing-search', pending: {task_id: null}, statuses: [Error('Web search not found')]});
+    const missing = await fixture({saved: 'missing-search', pending: {task_id: null}, statuses: [Object.assign(Error('Web search not found'),{httpStatus:400})]});
     assert.equal(missing.storage.has('waypoint-web-search'), false);
     assert.ok(!missing.rows.some(row => row.text === 'Recover search results'));
 

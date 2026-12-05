@@ -29,7 +29,7 @@ async function runFixture(saved, active, results = [{title: 'Fictional role'}]) 
         }),
         webCandidate: item => ({ text: item.title, candidate: true }),
         searchCoverage: () => 'fixture coverage', notify: message => { throw Error(message); },
-        setTimeout: callback => callback(),
+        performance:{now:()=>0},setTimeout: callback => callback(),
         api: async (path, body) => {
             calls.push([path, body]);
             if (path === '/api/web-search/pending') return { task_id: active };
@@ -44,12 +44,13 @@ async function runFixture(saved, active, results = [{title: 'Fictional role'}]) 
 
 (async () => {
     const newer = await runFixture('old-task', 'new-task');
-    assert.equal(newer.storage.get('waypoint-web-search'), 'new-task');
-    assert.equal(newer.calls[1][1].task_id, 'new-task');
+    assert.equal(newer.storage.get('waypoint-web-search'), 'old-task');
+    assert.equal(newer.calls[0][1].task_id, 'old-task');
+    assert.equal(newer.calls.length,1);
     assert.equal(newer.button.disabled, false);
     assert.ok(newer.panel.rows.some(row => row.text === 'Fictional role'));
     const replay = await runFixture('new-task', null);
-    assert.equal(replay.calls[1][1].task_id, 'new-task');
+    assert.equal(replay.calls[0][1].task_id, 'new-task');
     assert.equal(replay.storage.get('waypoint-web-search'), 'new-task');
     assert.ok(!replay.calls.some(([path]) => path === '/api/web-search/start'));
     const empty = await runFixture('empty-task', null, []);

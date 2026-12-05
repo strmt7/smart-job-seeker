@@ -45,12 +45,12 @@ assert.equal(calls[1].targets[0].board, 'Manually revised');
     let request;
     const webContext = {
         document: { querySelector(selector) { if (selector === '#web-search') return webForm; if (selector === '#web-search-results') return panel; throw Error(selector); } },
-        element: (_tag, text) => ({ text }), sessionStorage: { setItem() {} },
-        api: async (path, body) => { request = { path, body }; return { task_id: 'fixture' }; },
+        element: (_tag, text) => ({ text }), URL,newDraftRequestId:()=> 'b-'+'a'.repeat(32),sessionStorage: {getItem(){return null;},setItem() {}},
+        api: async (path, body) => { request = { path, body }; return {task_id:'web-search-'+body.request_id}; },
         collectWebSearch: async () => {}, recoverPendingWebSearch: async () => {},
         notify: message => { throw Error(message); },
     };
-    vm.runInNewContext(source.slice(start, bindingEnd) + '\n' + source.slice(webStart, webEnd), webContext);
+    vm.runInNewContext(source.slice(start,bindingEnd)+'\n'+source.slice(source.indexOf('let webSearchFollowing='),source.indexOf('async function followWebSearch('))+'\n'+source.slice(source.indexOf('function quickSearchChoices('),webEnd), webContext);
     await eventHandlers.submit({ preventDefault() {}, currentTarget: webForm });
     assert.equal(request.path, '/api/web-search/start');
     assert.equal(request.body.plan_digest, 'digest');

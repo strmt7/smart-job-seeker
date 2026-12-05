@@ -16,19 +16,131 @@ use waypoint_workspace::{WebSearchWriter, Workspace};
 const SEARCH_PAGE_BYTES: usize = 2 * 1024 * 1024;
 const DEFAULT_RETRY_DELAY_SECONDS: u64 = 60;
 
+/// Original provider, query, freshness and optional generated-plan attachment.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Admission {
+    pub(crate) provider: String,
+    pub(crate) query: String,
+    pub(crate) prefer_fresh: bool,
+    pub(crate) plan_digest: Option<String>,
+}
+impl Admission {
+    /// Normalizes the original request without contacting the provider.
+    /// # Errors
+    /// Rejects invalid URL syntax or an empty, oversized or control-bearing query.
+    pub(crate) fn new(
+        provider: &str,
+        query: &str,
+        prefer_fresh: bool,
+        plan_digest: Option<&str>,
+    ) -> Result<Self, String> {
+        if query.trim().is_empty() || query.len() > 500 || query.chars().any(char::is_control) {
+            return Err("Enter a search query of at most 500 bytes".into());
+        }
+        let provider = Url::parse(provider.trim())
+            .map_err(|_| "Enter a valid search provider URL")?
+            .to_string();
+        Ok(Self {
+            provider,
+            query: query.trim().to_owned(),
+            prefer_fresh,
+            plan_digest: plan_digest.map(str::to_owned),
+        })
+    }
+    fn receipt(&self, id: &str) -> Value {
+        json!({"task_id":id,"provider":self.provider,"query":self.query,
+            "prefer_fresh":self.prefer_fresh,"plan_digest":self.plan_digest})
+    }
+    pub(crate) fn scoped_result(&self, id: &str, mut result: Value) -> Value {
+        if id.starts_with(ADMISSION_PREFIX) {
+            result
+                .as_object_mut()
+                .expect("search result object")
+                .extend(
+                    self.receipt(id)
+                        .as_object()
+                        .expect("receipt object")
+                        .clone(),
+                );
+        }
+        result
+    }
+}
+
 struct Task {
     id: String,
+    admission: Admission,
     rx: mpsc::Receiver<Value>,
     worker: JoinHandle<()>,
 }
-static TASK: Mutex<Option<Task>> = Mutex::new(None);
 // Keep one bounded terminal result so a lost response can be read again.
 struct Completed {
     id: String,
+    admission: Admission,
     result: Value,
     awaiting_client: bool,
 }
-static COMPLETED: Mutex<Option<Completed>> = Mutex::new(None);
+// Retain a deferred admission separately: a pause must not evict the last
+// actual search result, and a lost pause acknowledgement needs no new fetch.
+struct Deferred {
+    id: String,
+    admission: Admission,
+    pause: ProviderPause,
+}
+struct State {
+    active: Option<Task>,
+    completed: Option<Completed>,
+    deferred: Option<Deferred>,
+}
+static STATE: Mutex<State> = Mutex::new(State {
+    active: None,
+    completed: None,
+    deferred: None,
+});
+pub(crate) const ADMISSION_PREFIX: &str = "web-search-";
+
+/// Replays the exact original admission before rechecking a mutable plan or
+/// issuing another provider request.
+/// # Errors
+/// Refuses changed request inputs and an occupied worker.
+pub(crate) fn replay_admission(id: &str, admission: &Admission) -> Result<Option<Value>, String> {
+    let state = STATE.lock().map_err(|_| "Web search unavailable")?;
+    let matching = state
+        .active
+        .as_ref()
+        .filter(|task| task.id == id)
+        .map(|task| &task.admission)
+        .or_else(|| {
+            state
+                .completed
+                .as_ref()
+                .filter(|task| task.id == id)
+                .map(|task| &task.admission)
+        });
+    if let Some(original) = matching {
+        if original != admission {
+            return Err("Web search request ID belongs to a different query or provider".into());
+        }
+        return Ok(Some(
+            SearchStart::Started {
+                checkpoint_saved: None,
+            }
+            .response(id.to_owned()),
+        ));
+    }
+    if let Some(deferred) = state.deferred.as_ref().filter(|task| task.id == id) {
+        if &deferred.admission != admission {
+            return Err("Web search request ID belongs to a different query or provider".into());
+        }
+        return Ok(Some(
+            SearchStart::Deferred(deferred.pause).response(id.to_owned()),
+        ));
+    }
+    if state.active.is_some() {
+        return Err("A web search is running or awaiting its result".into());
+    }
+    Ok(None)
+}
 
 pub(crate) fn request_url(instance: &str, query: &str) -> Result<Url, String> {
     if query.trim().is_empty() || query.len() > 500 || query.chars().any(char::is_control) {
@@ -779,26 +891,40 @@ fn parse_result_set(
 
 #[cfg(test)]
 pub fn start(id: String, instance: String, query: String) -> Result<(), String> {
-    start_with_freshness(None, id, instance, query, false)?;
+    let admission = Admission::new(&instance, &query, false, None)?;
+    start_with_freshness(None, id, admission)?;
     Ok(())
 }
 
-pub fn start_with_freshness(
+/// Starts the original `admission` using `ws` for provider pause persistence.
+/// A stable deferred request retains its pause without evicting real results.
+/// # Errors
+/// Rejects an occupied worker, invalid provider or unavailable workspace.
+pub(crate) fn start_with_freshness(
     ws: Option<&Workspace>,
     id: String,
-    instance: String,
-    query: String,
-    prefer_fresh: bool,
+    admission: Admission,
 ) -> Result<SearchStart, RequestError> {
     if crate::web_search_batch::busy() {
         return Err("A batch web search is active".into());
     }
-    let url = request_url_with_freshness(&instance, &query, prefer_fresh)?;
-    let mut tasks = TASK.lock().map_err(|_| "Web search unavailable")?;
-    if tasks.is_some() {
+    let url = request_url_with_freshness(
+        &admission.provider,
+        &admission.query,
+        admission.prefer_fresh,
+    )?;
+    let mut state = STATE.lock().map_err(|_| "Web search unavailable")?;
+    if state.active.is_some() {
         return Err("A web search is running or awaiting its result".into());
     }
     if let Some(pause) = provider_pause(ws, &url)? {
+        if id.starts_with(ADMISSION_PREFIX) {
+            state.deferred = Some(Deferred {
+                id,
+                admission,
+                pause,
+            });
+        }
         return Ok(SearchStart::Deferred(pause));
     }
     let writer = ws
@@ -833,79 +959,135 @@ pub fn start_with_freshness(
             let _ = tx.send(terminal);
         })
         .map_err(|error| format!("Could not start web search worker: {error}"))?;
-    *tasks = Some(Task { id, rx, worker });
+    state.active = Some(Task {
+        id,
+        admission,
+        rx,
+        worker,
+    });
     Ok(SearchStart::Started {
         checkpoint_saved: None,
     })
 }
 
 pub fn busy() -> bool {
-    TASK.lock().map(|task| task.is_some()).unwrap_or(true)
-}
-
-/// Find a running or unread search after a client loses the start response.
-pub fn pending() -> Result<Option<String>, String> {
-    let tasks = TASK.lock().map_err(|_| "Web search unavailable")?;
-    if let Some(task) = tasks.as_ref() {
-        return Ok(Some(task.id.clone()));
-    }
-    Ok(COMPLETED
+    STATE
         .lock()
-        .map_err(|_| "Web search unavailable")?
-        .as_ref()
-        .filter(|completed| completed.awaiting_client)
-        .map(|completed| completed.id.clone()))
+        .map(|state| state.active.is_some())
+        .unwrap_or(true)
 }
 
-pub fn poll(id: &str) -> Result<Value, String> {
-    poll_task(id, true)
-}
-
-fn poll_task(id: &str, client: bool) -> Result<Value, String> {
-    let mut tasks = TASK.lock().map_err(|_| "Web search unavailable")?;
-    let Some(task) = tasks.as_ref().filter(|task| task.id == id) else {
-        let mut completed = COMPLETED.lock().map_err(|_| "Web search unavailable")?;
-        let entry = completed
-            .as_mut()
-            .filter(|entry| entry.id == id)
-            .ok_or("Web search not found")?;
-        entry.awaiting_client &= !client;
-        return Ok(entry.result.clone());
+/// Returns an active or unread result with its original request scope.
+pub(crate) fn pending_receipt() -> Result<Value, String> {
+    let state = STATE.lock().map_err(|_| "Web search unavailable")?;
+    let receipt = |id: &str, admission: &Admission| {
+        if id.starts_with(ADMISSION_PREFIX) {
+            admission.receipt(id)
+        } else {
+            json!({"task_id":id})
+        }
     };
+    Ok(state
+        .active
+        .as_ref()
+        .map(|task| receipt(&task.id, &task.admission))
+        .or_else(|| {
+            state
+                .completed
+                .as_ref()
+                .filter(|task| task.awaiting_client)
+                .map(|task| receipt(&task.id, &task.admission))
+        })
+        .unwrap_or_else(|| json!({"task_id":null})))
+}
+
+#[cfg(test)]
+pub fn pending() -> Result<Option<String>, String> {
+    Ok(pending_receipt()?["task_id"].as_str().map(str::to_owned))
+}
+
+/// Collects the named task only after checking its original admission.
+/// # Errors
+/// Refuses a missing or mismatched task before consuming its result.
+pub(crate) fn poll_scoped(id: &str, scope: Option<&Admission>) -> Result<Value, String> {
+    poll_task(id, true, scope)
+}
+
+#[cfg(test)]
+pub fn poll(id: &str) -> Result<Value, String> {
+    poll_scoped(id, None)
+}
+
+fn poll_task(id: &str, client: bool, scope: Option<&Admission>) -> Result<Value, String> {
+    let mut state = STATE.lock().map_err(|_| "Web search unavailable")?;
+    let matches = |admission: &Admission| -> Result<(), String> {
+        if scope.is_some_and(|scope| scope != admission) {
+            Err("Web search belongs to a different query or provider".into())
+        } else {
+            Ok(())
+        }
+    };
+    let Some(task) = state.active.as_ref().filter(|task| task.id == id) else {
+        if let Some(entry) = state.completed.as_mut().filter(|entry| entry.id == id) {
+            matches(&entry.admission)?;
+            entry.awaiting_client &= !client;
+            return Ok(entry.admission.scoped_result(id, entry.result.clone()));
+        }
+        if let Some(entry) = state.deferred.as_ref().filter(|entry| entry.id == id) {
+            matches(&entry.admission)?;
+            return Ok(entry.admission.scoped_result(
+                id,
+                SearchStart::Deferred(entry.pause).response(id.to_owned()),
+            ));
+        }
+        return Err("Web search not found".into());
+    };
+    matches(&task.admission)?;
     let mut result = match task.rx.try_recv() {
         Ok(result) => result,
-        Err(mpsc::TryRecvError::Empty) => return Ok(json!({"status":"running"})),
+        Err(mpsc::TryRecvError::Empty) => {
+            return Ok(task
+                .admission
+                .scoped_result(id, json!({"status":"running"})))
+        }
         Err(mpsc::TryRecvError::Disconnected) => {
             json!({"status":"failed","error":"Web search stopped unexpectedly"})
         }
     };
-    let task = tasks.take().expect("matched quick search task");
+    let task = state.active.take().expect("matched quick search task");
     if task.worker.join().is_err() {
         result = json!({"status":"failed","error":"Web search stopped unexpectedly"});
     }
-    *COMPLETED.lock().map_err(|_| "Web search unavailable")? = Some(Completed {
+    let scoped = task.admission.scoped_result(id, result.clone());
+    state.completed = Some(Completed {
         id: task.id,
-        result: result.clone(),
+        admission: task.admission,
+        result,
         awaiting_client: !client,
     });
-    Ok(result)
+    Ok(scoped)
 }
 
 pub fn collect_background() -> Result<(), String> {
-    let id = TASK
+    let id = STATE
         .lock()
         .map_err(|_| "Web search unavailable")?
+        .active
         .as_ref()
         .filter(|task| task.worker.is_finished())
         .map(|task| task.id.clone());
     if let Some(id) = id {
-        poll_task(&id, false)?;
+        poll_task(&id, false, None)?;
     }
     Ok(())
 }
 
 pub fn shutdown() -> Result<(), String> {
-    let task = TASK.lock().map_err(|_| "Web search unavailable")?.take();
+    let task = STATE
+        .lock()
+        .map_err(|_| "Web search unavailable")?
+        .active
+        .take();
     if let Some(task) = task {
         drop(task.rx);
         task.worker
@@ -1542,6 +1724,107 @@ mod tests {
     }
 
     #[test]
+    fn stable_quick_search_scope_replay_and_deferred_result_keep_original_query() {
+        use std::io::{Read, Write};
+        use std::net::{TcpListener, TcpStream};
+        let _lock = crate::web_search_batch::TEST_LOCK.lock().unwrap();
+        let mut ws = Workspace::in_memory().unwrap();
+        let call = |ws: &mut Workspace, route: &str, body: Value| -> Result<Value, String> {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let body = body.to_string();
+            write!(client,"POST /api/web-search/{route} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+            let (mut server, _) = listener.accept().unwrap();
+            let served = crate::serve(&mut server, ws, &mut None, "fixture-token", port);
+            drop(server);
+            served?;
+            let mut response = String::new();
+            client.read_to_string(&mut response).unwrap();
+            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1)
+                .map_err(|e| e.to_string())
+        };
+        let provider = "https://freeserp.ai/";
+        let query = "fictional role";
+        let plan = "previous-plan-digest";
+        let nonce = "b-0123456789abcdef0123456789abcdef";
+        let id = format!("web-search-{nonce}");
+        let admission = Admission::new(provider, query, true, Some(plan)).unwrap();
+        let (tx, rx) = mpsc::channel();
+        STATE.lock().unwrap().active = Some(Task {
+            id: id.clone(),
+            admission: admission.clone(),
+            rx,
+            worker: std::thread::spawn(|| {}),
+        });
+        let start = json!({"provider":provider,"query":" fictional role ","prefer_fresh":true,"plan_digest":plan,"request_id":nonce});
+        let scope = json!({"task_id":id,"provider":provider,"query":query,"prefer_fresh":true,"plan_digest":plan});
+        // The earlier plan is no longer current; exact replay must precede
+        // checking it, rather than issuing another query.
+        assert_eq!(
+            call(&mut ws, "start", start.clone()).unwrap()["task_id"],
+            id
+        );
+        let mut changed = start.clone();
+        changed["query"] = json!("other role");
+        assert!(call(&mut ws, "start", changed)
+            .unwrap_err()
+            .contains("different query or provider"));
+        assert_eq!(
+            call(&mut ws, "status", scope.clone()).unwrap()["status"],
+            "running"
+        );
+        tx.send(json!({"status":"complete","data":{"results":[]}}))
+            .unwrap();
+        for (key, value) in [
+            ("provider", json!("https://other.example/")),
+            ("query", json!("other role")),
+            ("prefer_fresh", json!(false)),
+            ("plan_digest", Value::Null),
+        ] {
+            let mut wrong = scope.clone();
+            wrong[key] = value;
+            assert!(call(&mut ws, "status", wrong)
+                .unwrap_err()
+                .contains("different query or provider"));
+        }
+        assert!(call(&mut ws, "status", json!({"task_id":id}))
+            .unwrap_err()
+            .contains("original query"));
+        assert!(STATE.lock().unwrap().active.is_some());
+        let finished = poll_task(&id, false, None).unwrap();
+        assert_eq!(finished["status"], "complete");
+        assert_eq!(call(&mut ws, "pending", json!({})).unwrap()["task_id"], id);
+        let mut wrong = scope.clone();
+        wrong["query"] = json!("other role");
+        assert!(call(&mut ws, "status", wrong).is_err());
+        assert_eq!(call(&mut ws, "pending", json!({})).unwrap()["task_id"], id);
+        assert_eq!(call(&mut ws, "status", scope.clone()).unwrap(), finished);
+        assert!(call(&mut ws, "pending", json!({})).unwrap()["task_id"].is_null());
+        assert_eq!(call(&mut ws, "start", start).unwrap()["task_id"], id);
+
+        let deferred_nonce = "b-fedcba9876543210fedcba9876543210";
+        let deferred_id = format!("web-search-{deferred_nonce}");
+        let pause = ProviderPause {
+            http_status: 429,
+            retry_at: unix_seconds(SystemTime::now()) + 60,
+            from_retry_after: true,
+        };
+        let deferred = Admission::new(provider, "another role", false, None).unwrap();
+        STATE.lock().unwrap().deferred = Some(Deferred {
+            id: deferred_id.clone(),
+            admission: deferred,
+            pause,
+        });
+        let response=call(&mut ws,"start",json!({"provider":provider,"query":"another role","prefer_fresh":false,"plan_digest":null,"request_id":deferred_nonce})).unwrap();
+        let deferred_scope = json!({"task_id":deferred_id,"provider":provider,"query":"another role","prefer_fresh":false,"plan_digest":null});
+        assert_eq!(response["status"], "deferred");
+        assert_eq!(response["provider_pause"]["http_status"], 429);
+        assert_eq!(call(&mut ws, "status", deferred_scope).unwrap(), response);
+        assert_eq!(call(&mut ws, "status", scope).unwrap(), finished);
+    }
+
+    #[test]
     fn local_provider_search_runs_in_background_and_returns_candidates() {
         let _lock = crate::web_search_batch::TEST_LOCK.lock().unwrap();
         use std::io::{Read, Write};
@@ -1615,8 +1898,9 @@ mod tests {
         provider.join().unwrap();
         let (tx, rx) = mpsc::channel();
         drop(tx);
-        *TASK.lock().unwrap() = Some(Task {
+        STATE.lock().unwrap().active = Some(Task {
             id: "stopped-fixture".into(),
+            admission: Admission::default(),
             rx,
             worker: std::thread::spawn(|| {}),
         });
