@@ -14,6 +14,7 @@ use waypoint_workspace::{
     DiscoveryTarget, FetchFailure, Fetcher, LiveFetcher, Workspace, WorkspaceError,
 };
 
+pub(crate) const ADMISSION_PREFIX: &str = "discovery-";
 const MAX_TARGETS: usize = 10;
 const REPORT_DELIVERY_TIMEOUT: Duration = Duration::from_secs(30);
 const CHECKPOINT_FAILED: &str =
@@ -22,6 +23,7 @@ const INVALID_CHECKPOINT: &str = "The saved board discovery report is invalid";
 
 struct Task {
     id: String,
+    binding: Option<String>,
     rx: Receiver<Message>,
     cancel: Arc<AtomicBool>,
     total: usize,
@@ -44,18 +46,29 @@ static TASK: Mutex<Option<Task>> = Mutex::new(None);
 // Keep their workspace-owned collection paths separate during a test run.
 #[cfg(test)]
 static TASK_FIXTURE_LOCK: Mutex<()> = Mutex::new(());
-static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
+static COMPLETED: Mutex<Option<Checkpoint>> = Mutex::new(None);
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Checkpoint {
     version: u8,
     task_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    binding: Option<String>,
     result: Value,
 }
 
 impl Checkpoint {
-    fn encode(id: &str, result: &Value) -> Result<String, String> {
+    fn new(id: String, binding: Option<String>, result: Value) -> Self {
+        Self {
+            version: if binding.is_some() { 3 } else { 2 },
+            task_id: id,
+            binding,
+            result,
+        }
+    }
+
+    fn encode(id: &str, binding: Option<&str>, result: &Value) -> Result<String, String> {
         let mut result = result.clone();
         if let Some(history) = result["history"].as_array_mut() {
             for entry in history {
@@ -74,15 +87,15 @@ impl Checkpoint {
                 }
             }
         }
-        serde_json::to_string(&Self {
-            version: 2,
-            task_id: id.to_owned(),
+        serde_json::to_string(&Self::new(
+            id.to_owned(),
+            binding.map(str::to_owned),
             result,
-        })
+        ))
         .map_err(|error| error.to_string())
     }
 
-    fn latest(ws: &Workspace) -> Result<Option<(String, Value)>, String> {
+    fn latest(ws: &Workspace) -> Result<Option<Self>, String> {
         let Some(content) = ws
             .latest_board_discovery_checkpoint()
             .map_err(|error| error.to_string())?
@@ -96,7 +109,18 @@ impl Checkpoint {
         let processed = result["processed"].as_u64().ok_or(INVALID_CHECKPOINT)?;
         let skipped = result["skipped"].as_u64().ok_or(INVALID_CHECKPOINT)?;
         let history = result["history"].as_array().ok_or(INVALID_CHECKPOINT)?;
-        if !matches!(checkpoint.version, 1 | 2)
+        let valid_binding = match (checkpoint.version, checkpoint.binding.as_deref()) {
+            (1 | 2, None) => true,
+            (3, Some(digest)) => {
+                checkpoint.task_id.starts_with(ADMISSION_PREFIX)
+                    && digest.len() == 64
+                    && digest
+                        .bytes()
+                        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+            }
+            _ => false,
+        };
+        if !valid_binding
             || checkpoint.task_id.is_empty()
             || checkpoint.task_id.len() > 128
             || !checkpoint
@@ -129,7 +153,7 @@ impl Checkpoint {
             Some("failed") if result["error"].as_str().is_some() => {}
             _ => return Err(INVALID_CHECKPOINT.into()),
         }
-        Ok(Some((checkpoint.task_id, checkpoint.result)))
+        Ok(Some(checkpoint))
     }
 }
 
@@ -153,12 +177,17 @@ impl Task {
         }
         let mut history = self.history.clone();
         history.push(report.clone());
-        Checkpoint::encode(&self.id, &self.progress_for("running", &history)).map(Some)
+        Checkpoint::encode(
+            &self.id,
+            self.binding.as_deref(),
+            &self.progress_for("running", &history),
+        )
+        .map(Some)
     }
 
     fn save(&self, ws: &Workspace, result: &Value) -> Result<(), String> {
         if self.durable {
-            let content = Checkpoint::encode(&self.id, result)?;
+            let content = Checkpoint::encode(&self.id, self.binding.as_deref(), result)?;
             ws.save_board_discovery_checkpoint(&content)
                 .map_err(|error| error.to_string())?;
         }
@@ -173,7 +202,7 @@ impl Task {
     }
 }
 
-fn completed(ws: &Workspace) -> Result<Option<(String, Value)>, String> {
+fn completed(ws: &Workspace) -> Result<Option<Checkpoint>, String> {
     let cached = COMPLETED
         .lock()
         .map_err(|_| "Discovery task unavailable")?
@@ -184,12 +213,30 @@ fn completed(ws: &Workspace) -> Result<Option<(String, Value)>, String> {
     Checkpoint::latest(ws)
 }
 
+/// Finds `id` in the retained result or the workspace's latest checkpoint.
+/// An unrelated cached result must not obscure the exact durable receipt.
+fn completed_for(ws: &Workspace, id: &str) -> Result<Option<Checkpoint>, String> {
+    let cached = COMPLETED
+        .lock()
+        .map_err(|_| "Discovery task unavailable")?
+        .as_ref()
+        .filter(|run| run.task_id == id)
+        .cloned();
+    if cached.is_some() {
+        return Ok(cached);
+    }
+    Ok(Checkpoint::latest(ws)?.filter(|run| run.task_id == id))
+}
+
+/// Reports the active task or latest retained run for `ws`.
+/// # Errors
+/// Reports unavailable task state or an invalid saved checkpoint.
 pub fn pending(ws: &Workspace) -> Result<Value, String> {
     let tasks = TASK.lock().map_err(|_| "Discovery task unavailable")?;
     Ok(match tasks.as_ref() {
         Some(task) => json!({"active":true,"task_id":task.id,"history":task.history}),
         None => match completed(ws)? {
-            Some((id, result)) => json!({"active":false,"last":{"task_id":id,"result":result}}),
+            Some(run) => json!({"active":false,"last":{"task_id":run.task_id,"result":run.result}}),
             None => json!({"active":false}),
         },
     })
@@ -219,20 +266,61 @@ fn send_bounded(sender: &SyncSender<Message>, mut message: Message) -> bool {
         }
     }
 }
+/// Binds an admitted board request to its ordered `targets`, optional
+/// search `plan_digest` and exact selected `listing` identity and URL.
+/// Only the resulting digest is retained in the durable checkpoint.
+pub(crate) fn request_binding(
+    targets: &[DiscoveryTarget],
+    plan_digest: Option<&str>,
+    listing: Option<&(String, String)>,
+) -> String {
+    waypoint_domain::Sha256Digest::of(
+        &json!({"targets":targets,"plan_digest":plan_digest,"listing":listing}).to_string(),
+    )
+    .as_str()
+    .to_owned()
+}
+
+/// Admits the run identified by `id`, ordered `targets` and optional
+/// selected `listing` into `ws`. A supplied `binding` identifies exact
+/// retries of the current or latest retained run without a new fetch.
+/// # Errors
+/// Refuses unavailable targets, changed bindings, a busy run or failed reservation.
 pub fn start(
     id: String,
     targets: Vec<DiscoveryTarget>,
     ws: &mut Workspace,
     listing: Option<(String, String)>,
+    binding: Option<String>,
 ) -> Result<(), String> {
-    start_with_fetcher(id, targets, Arc::new(BoundedFetcher), Some(ws), listing)
+    start_bound_with_fetcher(
+        id,
+        targets,
+        Arc::new(BoundedFetcher),
+        Some(ws),
+        listing,
+        binding,
+    )
 }
+
+#[cfg(test)]
 fn start_with_fetcher(
     id: String,
     targets: Vec<DiscoveryTarget>,
     fetcher: Arc<dyn Fetcher>,
     workspace: Option<&mut Workspace>,
     listing: Option<(String, String)>,
+) -> Result<(), String> {
+    start_bound_with_fetcher(id, targets, fetcher, workspace, listing, None)
+}
+
+fn start_bound_with_fetcher(
+    id: String,
+    targets: Vec<DiscoveryTarget>,
+    fetcher: Arc<dyn Fetcher>,
+    workspace: Option<&mut Workspace>,
+    listing: Option<(String, String)>,
+    binding: Option<String>,
 ) -> Result<(), String> {
     if targets.is_empty() || targets.len() > MAX_TARGETS {
         return Err("Choose 1 to 10 job boards".into());
@@ -255,6 +343,30 @@ fn start_with_fetcher(
         }
     }
     let mut task = TASK.lock().map_err(|_| "Discovery task unavailable")?;
+    if let Some(binding) = binding.as_deref() {
+        let same = |original: Option<&str>| {
+            if original == Some(binding) {
+                Ok(())
+            } else {
+                Err("Board discovery request belongs to different inputs".into())
+            }
+        };
+        if let Some(active) = task.as_ref().filter(|active| active.id == id) {
+            return same(active.binding.as_deref());
+        }
+        if let Some(ws) = workspace.as_deref() {
+            if let Some(retained) = completed_for(ws, &id)? {
+                return same(retained.binding.as_deref());
+            }
+        } else if let Some(retained) = COMPLETED
+            .lock()
+            .map_err(|_| "Discovery task unavailable")?
+            .as_ref()
+            .filter(|retained| retained.task_id == id)
+        {
+            return same(retained.binding.as_deref());
+        }
+    }
     if task.is_some() {
         return Err("A discovery run is already active or has uncollected results".into());
     }
@@ -272,6 +384,7 @@ fn start_with_fetcher(
     let total = targets.len();
     let next = Task {
         id,
+        binding,
         rx,
         cancel,
         total,
@@ -336,7 +449,8 @@ fn start_with_fetcher(
     }).map_err(|error| format!("Could not start the board discovery worker: {error}"))?;
     let reserve = || -> Result<(), String> {
         if let Some(workspace) = workspace {
-            let content = Checkpoint::encode(&next.id, &next.progress("running"))?;
+            let content =
+                Checkpoint::encode(&next.id, next.binding.as_deref(), &next.progress("running"))?;
             if !workspace
                 .begin_board_discovery_checkpoint(&content, jobicy_at)
                 .map_err(|error| format!("Could not save board discovery admission: {error}"))?
@@ -380,9 +494,8 @@ fn listing_response_status(
 pub fn poll(id: &str, ws: &mut Workspace) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Discovery task unavailable")?;
     let Some(task) = tasks.as_mut().filter(|t| t.id == id) else {
-        return completed(ws)?
-            .filter(|(task_id, _)| task_id == id)
-            .map(|(_, result)| result)
+        return completed_for(ws, id)?
+            .map(|run| run.result)
             .ok_or_else(|| "Discovery run not found".into());
     };
     match task.rx.try_recv() {
@@ -480,7 +593,8 @@ pub fn poll(id: &str, ws: &mut Workspace) -> Result<Value, String> {
 
 fn finish(tasks: &mut Option<Task>, result: Value) -> Result<Value, String> {
     let task = tasks.take().ok_or("Discovery run not found")?;
-    *COMPLETED.lock().map_err(|_| "Discovery task unavailable")? = Some((task.id, result.clone()));
+    *COMPLETED.lock().map_err(|_| "Discovery task unavailable")? =
+        Some(Checkpoint::new(task.id, task.binding, result.clone()));
     Ok(result)
 }
 
@@ -620,6 +734,203 @@ mod tests {
     }
 
     #[test]
+    fn exact_board_admission_replays_active_retained_and_interrupted_checkpoints() {
+        let _guard = TASK_FIXTURE_LOCK.lock().unwrap();
+        use std::sync::atomic::AtomicUsize;
+        struct Counted {
+            routes: StaticFetcher,
+            calls: Arc<AtomicUsize>,
+        }
+        impl Fetcher for Counted {
+            fn get(&self, url: &str) -> Result<String, FetchFailure> {
+                self.calls.fetch_add(1, Ordering::AcqRel);
+                self.routes.get(url)
+            }
+        }
+        const REQUEST_ID: &str = "b-0123456789abcdef0123456789abcdef";
+        const ID: &str = "discovery-b-0123456789abcdef0123456789abcdef";
+        let Message::Board {
+            target,
+            url,
+            result,
+            ..
+        } = board_fixture("admission", 245)
+        else {
+            unreachable!();
+        };
+        let targets = vec![target];
+        let binding = request_binding(&targets, None, None);
+        let listing = (
+            "fictional-job".into(),
+            "https://example.invalid/listing".into(),
+        );
+        assert_ne!(
+            binding,
+            request_binding(&targets, Some("different-plan"), None)
+        );
+        assert_ne!(binding, request_binding(&targets, None, Some(&listing)));
+        let mut ordered = targets.clone();
+        ordered.push(DiscoveryTarget::new("lever", "fictional"));
+        let ordered_binding = request_binding(&ordered, None, None);
+        ordered.reverse();
+        assert_ne!(ordered_binding, request_binding(&ordered, None, None));
+        let calls = Arc::new(AtomicUsize::new(0));
+        let fetcher = Arc::new(Counted {
+            routes: StaticFetcher::default().route(&url, &result.unwrap()),
+            calls: calls.clone(),
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open(dir.path()).unwrap();
+        start_bound_with_fetcher(
+            ID.into(),
+            targets.clone(),
+            fetcher.clone(),
+            Some(&mut ws),
+            None,
+            Some(binding.clone()),
+        )
+        .unwrap();
+        let initial = ws.latest_board_discovery_checkpoint().unwrap().unwrap();
+        let initial_json: Value = serde_json::from_str(&initial).unwrap();
+        assert_eq!(initial_json["version"], 3);
+        assert_eq!(initial_json["binding"], binding);
+        // An exact HTTP replay while the fixture owns an active slot
+        // cannot start a real source fetch. It must return the same ID.
+        let mut reply = Vec::new();
+        crate::serve_request(
+            &mut reply,
+            crate::http_server::Request {
+                method: "POST".into(),
+                path: "/api/discover/start".into(),
+                filename: String::new(),
+                body: serde_json::to_vec(&json!({"targets":targets,"request_id":REQUEST_ID}))
+                    .unwrap(),
+            },
+            &mut ws,
+            &mut None,
+            None,
+        )
+        .unwrap();
+        let reply = String::from_utf8(reply).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(reply.split_once("\r\n\r\n").unwrap().1).unwrap(),
+            json!({"task_id":ID})
+        );
+        let changed = vec![DiscoveryTarget::new("greenhouse", "different")];
+        let mismatch = "Board discovery request belongs to different inputs";
+        assert_eq!(
+            start_bound_with_fetcher(
+                ID.into(),
+                changed.clone(),
+                fetcher.clone(),
+                Some(&mut ws),
+                None,
+                Some(request_binding(&changed, None, None))
+            )
+            .unwrap_err(),
+            mismatch
+        );
+        assert_eq!(
+            ws.latest_board_discovery_checkpoint().unwrap().as_deref(),
+            Some(initial.as_str())
+        );
+        let result = finished(ID, &mut ws);
+        assert_eq!(result["status"], "complete");
+        assert_eq!(result["processed"], 1);
+        assert_eq!(ws.job_count().unwrap(), 1);
+        assert_eq!(calls.load(Ordering::Acquire), 1);
+        let terminal = ws.latest_board_discovery_checkpoint().unwrap().unwrap();
+        start_bound_with_fetcher(
+            ID.into(),
+            targets.clone(),
+            fetcher.clone(),
+            Some(&mut ws),
+            None,
+            Some(binding.clone()),
+        )
+        .unwrap();
+        assert_eq!(poll(ID, &mut ws).unwrap(), result);
+        assert_eq!(
+            ws.latest_board_discovery_checkpoint().unwrap().as_deref(),
+            Some(terminal.as_str())
+        );
+        COMPLETED.lock().unwrap().take();
+        drop(ws);
+        let mut reopened = Workspace::open(dir.path()).unwrap();
+        let durable = Checkpoint::latest(&reopened).unwrap().unwrap();
+        assert_eq!(durable.binding.as_deref(), Some(binding.as_str()));
+        assert_eq!(durable.result, result);
+        // A previous cached result must not obscure or replace the exact
+        // latest durable admission after workspace reopen.
+        *COMPLETED.lock().unwrap() = Some(Checkpoint::new(
+            "previous".into(),
+            None,
+            json!({"status":"complete"}),
+        ));
+        start_bound_with_fetcher(
+            ID.into(),
+            targets.clone(),
+            fetcher.clone(),
+            Some(&mut reopened),
+            None,
+            Some(binding.clone()),
+        )
+        .unwrap();
+        assert_eq!(poll(ID, &mut reopened).unwrap(), result);
+        assert_eq!(
+            start_bound_with_fetcher(
+                ID.into(),
+                changed.clone(),
+                fetcher.clone(),
+                Some(&mut reopened),
+                None,
+                Some(request_binding(&changed, None, None))
+            )
+            .unwrap_err(),
+            mismatch
+        );
+        assert_eq!(reopened.job_count().unwrap(), 1);
+        assert_eq!(calls.load(Ordering::Acquire), 1);
+        COMPLETED.lock().unwrap().take();
+        // Simulate a fresh workspace with only the original admission
+        // checkpoint: its run stopped before recording any report.
+        let mut interrupted = Workspace::in_memory().unwrap();
+        interrupted
+            .save_board_discovery_checkpoint(&initial)
+            .unwrap();
+        start_bound_with_fetcher(
+            ID.into(),
+            targets,
+            fetcher,
+            Some(&mut interrupted),
+            None,
+            Some(binding),
+        )
+        .unwrap();
+        let interrupted_result = poll(ID, &mut interrupted).unwrap();
+        assert_eq!(interrupted_result["status"], "failed");
+        assert_eq!(interrupted_result["processed"], 0);
+        assert_eq!(interrupted.job_count().unwrap(), 0);
+        assert_eq!(calls.load(Ordering::Acquire), 1);
+        assert_eq!(
+            interrupted
+                .latest_board_discovery_checkpoint()
+                .unwrap()
+                .as_deref(),
+            Some(initial.as_str())
+        );
+        let mut malformed = initial_json;
+        malformed["binding"] = json!("not-a-digest");
+        interrupted
+            .save_board_discovery_checkpoint(&malformed.to_string())
+            .unwrap();
+        assert_eq!(
+            Checkpoint::latest(&interrupted).err().unwrap(),
+            INVALID_CHECKPOINT
+        );
+    }
+
+    #[test]
     fn stopping_keeps_the_current_fetch_when_a_previous_report_is_queued() {
         let _guard = TASK_FIXTURE_LOCK.lock().unwrap();
         struct HeldBoard {
@@ -722,6 +1033,7 @@ mod tests {
             let (sender, rx) = mpsc::sync_channel(1);
             let task = Task {
                 id: id.into(),
+                binding: None,
                 rx,
                 cancel: Arc::new(AtomicBool::new(false)),
                 total: 2,
@@ -782,7 +1094,7 @@ mod tests {
             "history":[{"source":"greenhouse","board":"fictional"}]}});
         ws.save_board_discovery_checkpoint(&checkpoint.to_string())
             .unwrap();
-        let (_, result) = Checkpoint::latest(&ws).unwrap().unwrap();
+        let result = Checkpoint::latest(&ws).unwrap().unwrap().result;
         assert_eq!(result["processed"], 1);
         assert!(result["error"]
             .as_str()
@@ -870,6 +1182,7 @@ mod tests {
         let id = "buffered-observation";
         *TASK.lock().unwrap() = Some(Task {
             id: id.into(),
+            binding: None,
             rx: receiver,
             cancel: Arc::new(AtomicBool::new(false)),
             total: 1,
@@ -998,17 +1311,20 @@ mod tests {
         )
         .unwrap();
         let fetcher=StaticFetcher::default().route(&plan.url,r#"{"success":true,"hasMore":true,"jobs":[{"id":44,"url":"https://jobicy.com/jobs/44-example","jobTitle":"Materials engineer","companyName":"Fixture","jobGeo":"Europe","jobExcerpt":"Research"}]}"#);
-        start_with_fetcher(
-            "jobicy-fixture".into(),
+        const JOBICY_ID: &str = "discovery-b-abcdef0123456789abcdef0123456789";
+        let jobicy_binding = request_binding(std::slice::from_ref(&jobicy), None, None);
+        start_bound_with_fetcher(
+            JOBICY_ID.into(),
             vec![jobicy.clone()],
             Arc::new(fetcher.clone()),
             Some(&mut ws),
             None,
+            Some(jobicy_binding.clone()),
         )
         .unwrap();
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
-            let result = poll("jobicy-fixture", &mut ws).unwrap();
+            let result = poll(JOBICY_ID, &mut ws).unwrap();
             if result.get("summary").is_some() {
                 assert_eq!(result["has_more"], true);
                 assert_eq!(ws.job_count().unwrap(), 3);
@@ -1031,8 +1347,24 @@ mod tests {
         }
         let jobicy_checkpoint = ws.latest_board_discovery_checkpoint().unwrap().unwrap();
         assert!(!jobicy_checkpoint.contains("materials engineer"));
+        // Replaying the same ID must bypass the provider reservation,
+        // which still refuses a genuinely new request below.
+        start_bound_with_fetcher(
+            JOBICY_ID.into(),
+            vec![jobicy.clone()],
+            Arc::new(fetcher.clone()),
+            Some(&mut ws),
+            None,
+            Some(jobicy_binding),
+        )
+        .unwrap();
+        assert_eq!(pending(&ws).unwrap()["active"], false);
         assert_eq!(
-            Checkpoint::latest(&ws).unwrap().unwrap().1["history"][0]["board"],
+            ws.latest_board_discovery_checkpoint().unwrap().as_deref(),
+            Some(jobicy_checkpoint.as_str())
+        );
+        assert_eq!(
+            Checkpoint::latest(&ws).unwrap().unwrap().result["history"][0]["board"],
             "Remote listings"
         );
         assert!(start_with_fetcher(
@@ -1051,6 +1383,7 @@ mod tests {
         drop(sender);
         *TASK.lock().unwrap() = Some(Task {
             id: "interrupted".into(),
+            binding: None,
             rx,
             cancel: Arc::new(AtomicBool::new(false)),
             total: 2,

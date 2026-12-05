@@ -1,7 +1,7 @@
 //! HTTP owner for employer-board discovery and its saved progress.
 
 use crate::request_error::RequestError;
-use crate::{discovery_task, json_reply, now, random_id, search_plan_routes};
+use crate::{discovery_task, form_admission_id, json_reply, now, search_plan_routes};
 use serde_json::{json, Value};
 use std::io::Write;
 use waypoint_domain::JobIdentityId;
@@ -73,8 +73,15 @@ fn start(ws: &mut Workspace, body: &Value) -> Result<Value, RequestError> {
     } else {
         None
     };
-    let id = random_id()?;
-    discovery_task::start(id.clone(), targets, ws, listing)?;
+    let id = form_admission_id(
+        body,
+        discovery_task::ADMISSION_PREFIX,
+        "Invalid board discovery request ID",
+    )?;
+    let binding = id.starts_with(discovery_task::ADMISSION_PREFIX).then(|| {
+        discovery_task::request_binding(&targets, body["plan_digest"].as_str(), listing.as_ref())
+    });
+    discovery_task::start(id.clone(), targets, ws, listing, binding)?;
     Ok(json!({"task_id":id}))
 }
 

@@ -6482,30 +6482,29 @@ async function followDiscovery(id) {
 }
 /**
  * Resumes the tab's saved board task or discovers a run through the local owner.
- * @param {boolean} [preferLatest=false] Check the owner first after an uncertain start.
  * @returns {Promise<void>} Resolves after collecting any available run.
  * @throws {Error} The pending run could not be checked and the tab has no receipt.
  */
-async function recoverDiscovery(preferLatest = false) {
+async function recoverDiscovery() {
  if (discoveryFollowing || discoveryRequestPending) return;
  const saved = sessionStorage.getItem('waypoint-discovery');
- if (saved && !preferLatest) return followDiscovery(saved);
+ if (saved) return followDiscovery(saved);
 
  discoveryRequestPending = true;
  let pending;
  try { pending = await api('/api/discover/pending', {}); }
- catch (error) { if (!saved) throw error; }
  finally { discoveryRequestPending = false; }
- const latest = pending?.active ? pending.task_id : pending?.last?.task_id;
- let id = saved;
- if (typeof latest === 'string' && latest && (pending.active || latest !== shownDiscoveryId)) id = latest;
- if (!id) return;
+ if (typeof pending?.active !== 'boolean') throw new Error('Board discovery owner is incomplete');
+ const id = pending.active ? pending.task_id : pending.last?.task_id;
+ if (pending.active && (typeof id !== 'string' || !id)) throw new Error('Board discovery owner is incomplete');
+ if (typeof id !== 'string' || !id || (!pending.active && id === shownDiscoveryId)) return;
  sessionStorage.setItem('waypoint-discovery', id);
  await followDiscovery(id);
 }
 
 /**
- * Starts one board run or recovers its task if the start receipt is interrupted.
+ * Saves a board-run identity before admission and follows that exact run.
+ * A prior saved receipt must be collected before starting another run.
  * @param {Array<{source: string, board: string}>} targets Ordered boards to import.
  * @param {string|null} [planDigest=null] Current phrase plan binding, when supplied.
  * @param {string|null} [listingId=null] Exact saved listing for a source-board check.
@@ -6516,20 +6515,29 @@ async function startDiscovery(targets, planDigest = null, listingId = null) {
   notify('A board search is already in progress.');
   return;
  }
+ const key = 'waypoint-discovery';
+ if (sessionStorage.getItem(key)) {
+  notify('Recover the earlier board search before starting another.');
+  await recoverDiscovery().catch(error => notify(`Could not recover board search: ${error.message}`));
+  return;
+ }
  discoveryRequestPending = true;
  let id;
  try {
-  const result = await api('/api/discover/start', {targets, plan_digest: planDigest, listing_id: listingId});
-  if (typeof result?.task_id !== 'string' || !result.task_id) throw new Error('Board search start receipt is incomplete');
-  id = result.task_id;
+  const requestId = newDraftRequestId();
+  id = `discovery-${requestId}`;
+  sessionStorage.setItem(key, id);
+  const result = await api('/api/discover/start', {targets, plan_digest: planDigest, listing_id: listingId, request_id: requestId});
+  if (result?.task_id !== id) throw new Error('Board search start receipt did not match its request');
  } catch (error) {
   notify(error.message);
+  if (!id || (error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408)) {
+   if (sessionStorage.getItem(key) === id) sessionStorage.removeItem(key);
+   return;
+  }
+  // Admission may have succeeded. Follow its preallocated ID, not another run.
  } finally { discoveryRequestPending = false; }
- if (!id) {
-  await recoverDiscovery(true).catch(error => notify(`Could not recover board search: ${error.message}`));
-  return;
- }
- sessionStorage.setItem('waypoint-discovery', id);
+ if (sessionStorage.getItem(key) !== id) return;
  renderDiscoveryHistory([]);
  await followDiscovery(id);
 }

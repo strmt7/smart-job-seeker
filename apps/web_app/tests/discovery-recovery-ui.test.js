@@ -3,21 +3,22 @@ const source=fs.readFileSync('apps/web_app/web/app.js','utf8');
 const start=source.indexOf('let discoveryFollowing=false;'),end=source.indexOf("document.querySelector('#discovery').addEventListener",start);
 assert.ok(start>=0 && end>start);
 const nodes=new Map(),storage=new Map(),messages=[];
+const requestId='b-0123456789abcdef0123456789abcdef', exactId=`discovery-${requestId}`;
 function node(id){if(!nodes.has(id))nodes.set(id,{textContent:'',hidden:false,children:[],attributes:new Map(),setAttribute(key,value){this.attributes.set(key,value);},removeAttribute(key){this.attributes.delete(key);},replaceChildren(...items){this.children=items;},append(item){this.children.push(item);}});return nodes.get(id);}
 const history=[{source:'greenhouse',board:'fixture',summary:'1 saved',coverage:{sources:[{state:'ok',results:1}]}},
  {source:'lever',board:'missing',summary:'1 degraded',coverage:{sources:[{state:'network_error',results:0}]}}];
 const completedText='Finished with 2 of 2 board reports. 1 board returned postings. 1 board could not be verified.';
-let polls=0,pendingActive=true,interrupted=false;
-const context={document:{querySelector:node},sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},element:(_tag,text)=>({text}),notify:msg=>messages.push(msg),refreshBatchWorkspace:async()=>{},setTimeout:fn=>fn(),api:async(path)=>{
- if(path.endsWith('/start'))throw Error('Lost start response');
- if(path.endsWith('/pending'))return pendingActive?{active:true,task_id:'fixture'}:{active:false,last:{task_id:'fixture'}};
+let polls=0,pendingLookups=0,pendingActive=true,interrupted=false;
+const context={document:{querySelector:node},sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},element:(_tag,text)=>({text}),notify:msg=>messages.push(msg),refreshBatchWorkspace:async()=>{},setTimeout:fn=>fn(),newDraftRequestId:()=>requestId,api:async(path,body)=>{
+ if(path.endsWith('/start')){assert.equal(body.request_id,requestId);assert.equal(storage.get('waypoint-discovery'),exactId);throw Error('Lost start response');}
+ if(path.endsWith('/pending')){pendingLookups++;return pendingActive?{active:true,task_id:exactId}:{active:false,last:{task_id:exactId}};}
  if(path.endsWith('/status')){polls++;if(polls===1)throw Error('Lost status response');if(interrupted)return {status:'failed',processed:1,total:2,history:history.slice(0,1),error:'Some jobs may already be saved.'};return polls===2?{status:'running',processed:1,total:2,history:history.slice(0,1)}:{status:'complete',processed:2,total:2,cancelled:false,history};}
  throw Error('Unexpected request');
 }};
 (async()=>{
  vm.runInNewContext(source.slice(start,end),context);
  await vm.runInNewContext('startDiscovery',context)([]);
- assert.equal(storage.get('waypoint-discovery'),'fixture');assert.equal(node('#discovery-resume').hidden,false);
+ assert.equal(storage.get('waypoint-discovery'),exactId);assert.equal(node('#discovery-resume').hidden,false);assert.equal(pendingLookups,0);
  await vm.runInNewContext('recoverDiscovery',context)();
  assert.equal(polls,3);assert.deepEqual(node('#discovery-results').children.map(x=>x.text),['greenhouse:fixture — 1 saved','lever:missing — 1 degraded']);
  assert.equal(node('#discovery-progress').textContent,completedText);
@@ -143,9 +144,9 @@ const context={document:{querySelector:node},sessionStorage:{getItem:k=>storage.
  const admissionCalls=[];
  const admitting={...context,api:async(path,body)=>{
   admissionCalls.push([path.split('/').at(-1),body.task_id]);
-  if(path.endsWith('/start'))return admission;
-  if(path.endsWith('/pending'))return {active:true,task_id:'admitted-fixture'};
-  assert.equal(body.task_id,'admitted-fixture');
+  if(path.endsWith('/start')){assert.equal(body.request_id,requestId);assert.equal(storage.get('waypoint-discovery'),exactId);return admission;}
+  assert.ok(path.endsWith('/status'));
+  assert.equal(body.task_id,exactId);
   return {status:'complete',processed:0,total:1,cancelled:true,history:[]};
  }};
  vm.runInNewContext(source.slice(start,end),admitting);
@@ -155,7 +156,7 @@ const context={document:{querySelector:node},sessionStorage:{getItem:k=>storage.
  assert.deepEqual(admissionCalls,[['start',undefined]],'a second click must not send another admission');
  finishAdmission({});
  await Promise.all([firstStart,secondStart]);
- assert.deepEqual(admissionCalls,[['start',undefined],['pending',undefined],['status','admitted-fixture']]);
+ assert.deepEqual(admissionCalls,[['start',undefined],['status',exactId]]);
  assert.equal(node('#discovery-progress').textContent,'Stopped with 0 of 1 board report.');
  assert.equal(storage.has('waypoint-discovery'),false);
 
@@ -180,14 +181,16 @@ const context={document:{querySelector:node},sessionStorage:{getItem:k=>storage.
  assert.deepEqual(pendingCalls,['pending','status']);
 
  const rolloverCalls=[];
- let latestReply;
+ let startReply={};
  const rolledOver={...context,api:async(path,body)=>{
   rolloverCalls.push([path.split('/').at(-1),body.task_id]);
-  if(path.endsWith('/start'))return {};
-  if(path.endsWith('/pending')){
-   if(latestReply instanceof Error)throw latestReply;
-   return latestReply;
+  if(path.endsWith('/start')){
+   assert.equal(body.request_id,requestId);
+   assert.equal(storage.get('waypoint-discovery'),exactId);
+   if(startReply instanceof Error)throw startReply;
+   return startReply;
   }
+  if(path.endsWith('/pending'))throw Error('An exact admission must not look up another run');
   return {status:'complete',processed:0,total:1,cancelled:true,history:[]};
  }};
  vm.runInNewContext(source.slice(start,end),rolledOver);
@@ -195,17 +198,21 @@ const context={document:{querySelector:node},sessionStorage:{getItem:k=>storage.
  storage.set('waypoint-discovery','earlier-fixture');
  await recoverAfterRollover();
  assert.deepEqual(rolloverCalls,[['status','earlier-fixture']]);
- for(const [reply,expectedId] of [
-  [{active:true,task_id:'new-fixture'},'new-fixture'],
-  [{active:false,last:{task_id:'finished-fixture'}},'finished-fixture'],
-  [new Error('Lost pending response'),'earlier-fixture'],
- ]){
-  latestReply=reply;
-  rolloverCalls.length=0;
-  storage.set('waypoint-discovery','earlier-fixture');
+ rolloverCalls.length=0;
+ storage.set('waypoint-discovery','earlier-fixture');
+ await vm.runInNewContext('startDiscovery',rolledOver)([]);
+ assert.deepEqual(rolloverCalls,[['status','earlier-fixture']]);
+ for(const reply of [{},{task_id:'unrelated-run'},new Error('Lost start response'),{task_id:exactId}]){
+  startReply=reply;rolloverCalls.length=0;
   await vm.runInNewContext('startDiscovery',rolledOver)([]);
-  assert.deepEqual(rolloverCalls,[['start',undefined],['pending',undefined],['status',expectedId]]);
+  assert.deepEqual(rolloverCalls,[['start',undefined],['status',exactId]]);
+  assert.equal(storage.has('waypoint-discovery'),false);
  }
+ startReply=Object.assign(new Error('Invalid board request'),{httpStatus:400});
+ rolloverCalls.length=0;
+ await vm.runInNewContext('startDiscovery',rolledOver)([]);
+ assert.deepEqual(rolloverCalls,[['start',undefined]]);
+ assert.equal(storage.has('waypoint-discovery'),false);
 
  nodes.clear();
  const stopCalls=[], stopNotices=[], statusReplies=new Map(), stopReplies=[];
