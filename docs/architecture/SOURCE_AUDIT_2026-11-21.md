@@ -189,22 +189,22 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `41a5038a` covers 950 first-party files, 300,248
-physical lines and 14,182 function and callback ranges. The parser
+The structural map at `6abcfb5d` covers 951 first-party files, 300,808
+physical lines and 14,235 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
-263 explicit calls. Two radio starts now use the existing visual review
-collector. The contextual review resolved 42 indirect requests, classified
-two non-request literals and checked three fixed snapshot POST variants.
-The listing queue no longer dispatches application checks through its
-dynamic endpoint; each uses the explicit shared collector. Together the
-traced requests reach 37 distinct route and method pairs.
+260 explicit calls. Two radio starts now use the existing visual review
+collector. The contextual review resolved 40 indirect requests, classified
+one non-request literal and checked three fixed snapshot POST variants.
+Both listing queue branches now use explicit admission and collection
+helpers. Together the traced requests reach 35 distinct route and method
+pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `7c04e947b776ecf8fb89ba2d9c1199ef81ad058c2671d8983a716a5b07c34445` |
-| HTTP method ledger | `b5fecd42334fcfd920d3cd37e8e9d07bd006597b6398c2a56259ebd50528d1bb` |
-| Contextual request trace | `4dfe38ae4e9cd9b8ce37d7a5504cc9cff6ca5f93a0614e61ac801bba15ad9d32` |
+| Structural map | `a7a82f1b28ae7b2ac00b74ffb999f5d132ff60395ed5917e0cdff42396aa2ddc` |
+| HTTP method ledger | `8149ff5938e25192d488a034b0d4923cfddf4e43f4867b5071511f355ddc3961` |
+| Contextual request trace | `d1a2ad025661f44752f22b9e984e600a51a36807a2a3533d9a6c14f14a6e1fd2` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -342,6 +342,14 @@ An earlier unclaimed queued result requires explicit recovery. The
 saved-listing revision check remains the authority for current contact
 and application-route evidence.
 [Application check qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-application-checks-to-their-original-route-and-queue)
+
+Listing inspection retains one active and one last result with its
+normalized requested URL and original attribution and caller. The
+HTTP owner matches scoped status and discard before publishing; the
+saved-reinspection target is checked before starting and before saving.
+The search card and the queue now share literal admission and status
+routes without sharing their receipt storage.
+[Listing inspection qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-listing-inspections-to-their-original-url-and-caller)
 
 ### Native form geometry, readback and frame contracts
 

@@ -6721,3 +6721,87 @@ browser tests with four filtered out.
 | Compiled layout and zoom | `81c1f7a5d6a8bd7eba2ecb452cc40d2fd787d8dd0e59109212486dfae86b7084` |
 | Google request identification source | `7b6d4eea7bade8e6d6a2f38ae42c80e74d216b8b93e763a457486fb62689b0a6` |
 | Microsoft async operation source | `a83163ebc80b153c60ec7dee709eb5e435bde77fedcfa4290512f7a262d9ffcc` |
+
+## Binding listing inspections to their original URL and caller
+
+5 December 2026 · R07, R01, R12 · [Source](https://github.com/strmt7/smart-job-seeker/commit/6abcfb5de9f5326774a0a6d099746f8aa179b614)
+
+Listing inspection now retains the active and last collected result under
+one owner. An admission binds the normalized requested URL, validated
+search attribution, and standalone, saved reinspection or queued caller.
+For a saved reinspection, the original saved job ID and URL are checked
+before starting and before publishing a new inspection result. An
+unchanged stable admission returns the earlier task ID before model
+configuration or extraction. Changing the search context or the caller
+cannot reuse that admission. The original attribution belongs to the
+task; status and discard transmit its task ID, URL and caller rather than
+repeatedly transmitting the search metadata. The earlier reviewed
+description replacement and capture rules remain intact.
+
+The standalone search card, saved reinspection, selected other role and
+selected-listings queue all store their original receipt before admission.
+The earlier task-only tab pointer remains readable; an older application
+build cannot interpret new structured pointers after a downgrade. These
+are current-process receipts, not restart-durable jobs. Collection checks
+scope before displaying or advancing a saved result and returns control
+after 240 reads or four monotonic elapsed minutes, whichever comes first.
+Suspended tabs and in-flight requests may settle later. The recovery
+panel can explicitly collect an earlier queued result without replacing
+a different standalone pointer, discarding it or advancing another
+queue. The exact queue task remains with its local owner when available.
+
+Nineteen direct HTTP checks passed for each executable. Forty-two paired
+compiled trials exercised saved reinspection, standalone search results
+and queued listing inspection at 1,280 and 412 pixels. All 18 uncertain
+acknowledgements recovered the original result in one status read. The
+baseline followed six foreign task IDs; two saved-reinspection controls
+noticed the unrelated saved job only after receiving that result. The
+new client follows no foreign task ID and rejects all six wrong-scope
+and six incomplete results without retiring their original pointers.
+All six long-running candidate cases returned control at 240 reads and
+settled the final six responses on retry. The two explicit earlier-queue
+trials retained the unrelated standalone pointer (neither before),
+made one status read and started no work. The 42 application-check
+regression trials also passed. These compiled-reply tests do not inspect
+external pages or invoke models.
+
+Fifty-eight enabled native listing tests passed (14 ignored), including
+the prepared exact admission/attribution and stale-reinspection case.
+The latter verifies that a changed saved URL cannot publish another
+listing. Four separately selected native browser checks passed on
+fictional local pages: structured data, requested/reached redirect
+provenance, contact excerpts and an embedded application form without
+interaction. No real employer pages or model calls were needed.
+All 369 JavaScript tests, 33 CRLF checks, 358 compiled layout cases
+and 1,604 Linux Rust workspace tests passed (332 ignored).
+
+The [WHATWG URL Living Standard](https://url.spec.whatwg.org/#concept-url-serializer),
+updated 19 November 2026 and read on 5 December, defines the normalized
+parse/serialize cycle. The browser and Rust parser normalize the original
+requested URL; the retained capture continues to distinguish requested
+and reached URLs. Normalization and source attribution are not proof
+that two vacancies have the same identity.
+
+The earlier duplicate-search checkpoint passed hosted Windows coverage
+with 1,728 tests and 468 ignored and all five CI jobs, including 145
+browser tests with four filtered.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47510205685) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47510205673)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `12ab5a081fd257719dc4152e2c6ab22cc496dc73e4d357dba700d1e738b83405` |
+| Earlier HTTP contract | `3960b3b5386417f13feef34c7e601f0e7deadc0ed367afb9e835fade1df76c2a` |
+| Exact HTTP contract | `403e741a66f2fa4c85e38e8f0d003b7f9986911a2dfba89fe64f95e201617f98` |
+| Earlier compiled browser trials | `742a60b85a897a03e52a86d5832424cbb9acbdc25688c5197a5929bb0fd7c76a` |
+| Exact compiled browser trials | `48f1d497ed9dfc0c8ebe34c6b8235fff8b1cea07e32c1ae37c9e9739165c3c5a` |
+| Earlier queued recovery | `744494e5c5af8a42dfdeb459736970d1557b8f73eada31758fcfcfb3346790ed` |
+| Explicit queued recovery | `0e99f51a6767d1a2a233c149d055af577a066c26c825ecd853f7de4d00c8f6a4` |
+| Application-check regression | `b0f7d151593b2960bab698a19170ae07c59da25b29c5386fb5f947a4d61ba1d3` |
+| JavaScript suite | `fa4dfe07dc71c3fabbca4f1c771190c702bbf72aa4e76557f1a3f15765ebb444` |
+| CRLF checks | `a917bb832d3d495e4c0a3d9c07ea7a7fe43ac0804e0c31ce0c4f750bca59d9c9` |
+| Native prepared listing checks | `20cc667cded01d9f178faa06d5f8d2bb57e27136c8b1428fdd4a21c6bba300e2` |
+| Native fictional browser checks | `eec6454286d25ccbaed6e5fa0ae7c544ee0cd16943e4a0c5661bf5daf2f22ee6` |
+| Linux workspace suite | `1bba372ba80f3008b0259cf8f858ec3117a004d1bab8b8db0bb594f27f04c0f3` |
+| Compiled layout and zoom | `b93e87c03472738d96f9cd81a73c68e8124195755626e8d81fafcc050bf05993` |
+| WHATWG URL Living Standard capture | `6517802383ba451f612c438f13e4596023533f2985cc3681f3d9471c23fe68b2` |

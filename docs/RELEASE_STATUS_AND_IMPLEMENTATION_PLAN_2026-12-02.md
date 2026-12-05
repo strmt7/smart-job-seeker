@@ -40,14 +40,14 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `41a5038a` covers 300,248 physical lines across
-950 first-party source, test and configuration files. It maps 14,182
+The December source map for `6abcfb5d` covers 300,808 physical lines across
+951 first-party source, test and configuration files. It maps 14,235
 function and callback spans. The route inventory includes 245 server
-addresses and 263 explicit browser calls. Eight inspection and navigation
+addresses and 260 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
-one request function. The current contextual pass traced 42 indirect
+one request function. The current contextual pass traced 40 indirect
 requests and three fixed snapshot POST variants. Together they map
-to 37 distinct route and method pairs. The recorded manual
+to 35 distinct route and method pairs. The recorded manual
 reviews cover 45 whole files at an earlier revision and eight archive,
 installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
@@ -59,6 +59,13 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `6abcfb5d`, listing inspection retains the normalized URL,
+search attribution and caller. Forty-two paired browser trials and
+two explicit earlier-queue trials recovered the exact receipt without
+replacing another. Four native fictional-page cases and the full
+workspace suite passed.
+[Listing inspection qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-listing-inspections-to-their-original-url-and-caller)
 
 At `41a5038a`, application checks bind their admission to the
 original saved job, route and standalone or queued caller. Forty-two
@@ -2274,20 +2281,25 @@ child's exit before completing shutdown.
    tab's queue.
    [Application check qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-application-checks-to-their-original-route-and-queue)
 
-   Next, consolidate listing inspection admission and recovery (R07,
-   R01). Bind the normalized listing URL, original search attribution
-   and saved-reinspection or selected-listings caller to the admission.
-   Reserve its receipt before any worker start; an exact retry must
-   not repeat extraction or save another listing. Verify the active
-   or retained scope before publishing results and preserve the original
-   search context. Replace the queue's same-URL pending fallback with
-   exact receipt collection. Preserve explicit review-only and selected
-   description-replacement paths, including existing stale-result and
-   archive checks. Bound foreground collection without changing the
-   native extraction deadline. Verify legacy pointers, selected-listings
-   progress, partial results and saved-job reopen on matched fictional
-   browser and prepared native cases. Keep real employer pages read-only
-   and do not use them in this control-plane qualification.
+   Listing inspection now preserves its original normalized URL, search
+   attribution, saved reinspection job and selected-listings caller.
+   Forty-two paired compiled trials and two earlier-queue recoveries
+   passed, preserving the previous pointer and stale-description checks.
+   [Listing inspection qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-listing-inspections-to-their-original-url-and-caller)
+
+   Next, consolidate single web-search admission and status recovery
+   (R07). Bind the original provider, normalized query, freshness choice
+   and generated-plan attachment to one stable request; replay an exact
+   receipt before rechecking mutable planning inputs or issuing another
+   provider request. Preserve provider deferral and retry-after reporting,
+   background collection and earlier saved results. Distinguish a known
+   refused or deferred request from an uncertain acknowledgement, and
+   bound foreground status reads while retaining unfinished work.
+   Verify exact recovery, changed queries, provider pauses and stale or
+   malformed status with prepared native results and fictional compiled
+   replies. Do not fetch a real provider as part of this qualification.
+   Then apply the same contract to the durable paged search batch,
+   including its page plan, retry source, saved checkpoints and cancel.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

@@ -69,6 +69,10 @@ application route and caller. Use **Resume application check** to
 collect an earlier result; **Recover earlier queued application check**
 collects only that earlier result without advancing another tab's queue.
 
+Interrupted listing inspections recover the original URL and caller.
+Use the recovery panel to collect an earlier result without replacing a
+different saved inspection or advancing another tab's queue.
+
 [Saved-job comparison](docs/g1/CPU_DUPLICATE_REVIEW_2026-12-02.md) · [Workspace backup and restore](docs/RUNTIME_SETUP.md#back-up-and-restore-a-closed-workspace) · [Verified workflows](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
 
 ## Use local model assistance
