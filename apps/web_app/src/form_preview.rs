@@ -3925,6 +3925,30 @@ origin: "https://example.invalid".into(),
             .find(|g| g.label == "Working arrangement")
             .unwrap();
         let selector = group.selector.clone();
+        let other_selector = &inventory
+            .groups
+            .iter()
+            .find(|group| group.label == "Danger")
+            .unwrap()
+            .selector;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let status = |ws: &mut Workspace,
+                      session: &mut Option<crate::ReviewSession>,
+                      body: Value|
+         -> Result<Value, String> {
+            let body = body.to_string();
+            let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            write!(client,"POST /api/form/control-vision-status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+            let (mut server, _) = listener.accept().unwrap();
+            let served = crate::serve(&mut server, ws, session, "fixture-token", port);
+            drop(server);
+            served?;
+            let mut response = String::new();
+            client.read_to_string(&mut response).unwrap();
+            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1)
+                .map_err(|error| error.to_string())
+        };
         let image = session
             .as_mut()
             .unwrap()
@@ -3947,25 +3971,12 @@ origin: "https://example.invalid".into(),
             revision,
             (&selector, &digest, &question_image, "Working arrangement"),
         );
-        let question_listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let question_port = question_listener.local_addr().unwrap().port();
-        let body = json!({"task_id":"radio-question"}).to_string();
-        let mut client = TcpStream::connect(("127.0.0.1", question_port)).unwrap();
-        write!(client,"POST /api/form/control-vision-status HTTP/1.1\r\nHost: 127.0.0.1:{question_port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
-        let (mut server, _) = question_listener.accept().unwrap();
-        crate::serve(
-            &mut server,
+        let question = status(
             &mut ws,
             &mut session,
-            "fixture-token",
-            question_port,
+            json!({"task_id":"radio-question","session_id":"fixture-session","radio_selector":selector}),
         )
         .unwrap();
-        drop(server);
-        let mut response = String::new();
-        client.read_to_string(&mut response).unwrap();
-        let question: Value =
-            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
         assert_eq!(question["comparison"], "label_observed");
         assert_eq!(question["rank_task_id"], "custom-radio-group");
         let revision =
@@ -3977,18 +3988,20 @@ origin: "https://example.invalid".into(),
             revision,
             (&selector, &digest, &image, "Remote"),
         );
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let body = json!({"task_id":"radio-visual"}).to_string();
-        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        write!(client,"POST /api/form/control-vision-status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
-        let (mut server, _) = listener.accept().unwrap();
-        crate::serve(&mut server, &mut ws, &mut session, "fixture-token", port).unwrap();
-        drop(server);
-        let mut response = String::new();
-        client.read_to_string(&mut response).unwrap();
-        let result: Value =
-            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let exact = json!({"task_id":"radio-visual","session_id":"fixture-session","radio_selector":selector,"radio_option":"Remote"});
+        let wrong_group = json!({"task_id":"radio-visual","session_id":"fixture-session","radio_selector":other_selector,"radio_option":"Remote"});
+        let wrong_option = json!({"task_id":"radio-visual","session_id":"fixture-session","radio_selector":selector,"radio_option":"On site"});
+        let wrong_kind = json!({"task_id":"radio-visual","session_id":"fixture-session","radio_selector":selector});
+        for request in [&wrong_group, &wrong_option, &wrong_kind] {
+            assert!(status(&mut ws, &mut session, request.clone())
+                .unwrap_err()
+                .contains("belongs to a different group, option or review"));
+        }
+        let result = status(&mut ws, &mut session, exact.clone()).unwrap();
+        assert!(status(&mut ws, &mut session, wrong_group)
+            .unwrap_err()
+            .contains("belongs to a different group, option or review"));
+        assert_eq!(status(&mut ws, &mut session, exact).unwrap(), result);
         assert_eq!(result["comparison"], "label_observed");
         assert_eq!(result["rank_task_id"], "custom-radio-option");
         assert_eq!(result["pending_finished"], true);
@@ -4009,16 +4022,12 @@ origin: "https://example.invalid".into(),
             .driver
             .select_custom_radio_option(&selector, "Remote")
             .unwrap();
-        let body = json!({"task_id":"radio-stale"}).to_string();
-        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        write!(client,"POST /api/form/control-vision-status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
-        let (mut server, _) = listener.accept().unwrap();
-        crate::serve(&mut server, &mut ws, &mut session, "fixture-token", port).unwrap();
-        drop(server);
-        let mut response = String::new();
-        client.read_to_string(&mut response).unwrap();
-        let result: Value =
-            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let result = status(
+            &mut ws,
+            &mut session,
+            json!({"task_id":"radio-stale","session_id":"fixture-session","radio_selector":selector,"radio_option":"Remote"}),
+        )
+        .unwrap();
         assert_eq!(result["comparison"], "stale");
         assert!(session
             .as_ref()

@@ -431,10 +431,31 @@ pub(crate) fn poll_option(
     )
 }
 
+/// Reads a radio question or option check for the exact review and group.
+///
+/// # Errors
+/// Refuses a different review, group, option or check kind.
+pub(crate) fn poll_radio(
+    id: &str,
+    session: &str,
+    selector: &str,
+    option: Option<&str>,
+) -> Result<Value, String> {
+    poll_with_choice_scope(
+        id,
+        Some(ChoiceScope {
+            session,
+            selector,
+            kind: ChoiceReview::Radio(option),
+        }),
+    )
+}
+
 enum ChoiceReview<'a> {
     Field,
     Selected,
     Option(&'a str),
+    Radio(Option<&'a str>),
 }
 
 struct ChoiceScope<'a> {
@@ -457,6 +478,13 @@ impl ChoiceScope<'_> {
             ChoiceReview::Option(option) => (
                 rank == "custom-choice-option" && label == option,
                 "The option check belongs to a different option, field or review",
+            ),
+            ChoiceReview::Radio(option) => (
+                match option {
+                    Some(option) => rank == "custom-radio-option" && label == option,
+                    None => rank == "custom-radio-group",
+                },
+                "The radio check belongs to a different group, option or review",
             ),
         };
         if session == self.session && selector == self.selector && matches_kind {

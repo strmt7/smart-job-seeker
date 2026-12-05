@@ -8149,19 +8149,22 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
    for(const group of inventory.groups){
     const section=element('section','','choice-review-item');section.append(element('strong',group.label));
     const addVisualCheck=(container,option)=>{
-     const groupReview=option===null,label=groupReview?group.label:option.label,rank=groupReview?'custom-radio-group':'custom-radio-option';
+     const groupReview = option === null;
+     const key = groupReview ? radioGroupReviewKey : radioOptionReviewKey;
+     const label = groupReview ? group.label : option.label;
      const check=element('button',groupReview?'Check question with local vision':'Check option with local vision'),feedback=element('span','','review-label');check.type='button';
      check.disabled=inventory.incomplete||group.incomplete||(!groupReview&&(option.disabled||!group.options.every(item=>item.checked===false)));
      check.addEventListener('click',async()=>{
       if(check.disabled)return;check.disabled=true;feedback.textContent='Checking with local vision…';
       try{
-       let pending;try{pending=JSON.parse(sessionStorage.getItem('waypoint-radio-vision')||'null');}catch{pending=null;}
-       if(pending&&(pending.session!==result.session_id||pending.selector!==group.selector||pending.label!==label||pending.rank!==rank))throw new Error('Another radio visual check is pending');
-       if(!pending){const active=await api('/api/form/control-vision-pending',{});if(active.active)throw new Error('Another visual check is pending');const body={session_id:result.session_id,selector:group.selector,snapshot_digest:inventory.snapshot_digest};if(!groupReview)body.option=label;const started=await api(groupReview?'/api/form/custom-radio-group-vision-start':'/api/form/custom-radio-option-vision-start',body);pending={task:started.task_id,session:result.session_id,selector:group.selector,label,rank};sessionStorage.setItem('waypoint-radio-vision',JSON.stringify(pending));}
-       let visual;for(let attempt=0;attempt<180;attempt++){visual=await api('/api/form/control-vision-status',{task_id:pending.task});if(visual.status!=='running')break;await new Promise(resolve=>setTimeout(resolve,700));}
-       if(visual?.status==='running')throw new Error('The visual check is still running; retry to recover its result');
-       sessionStorage.removeItem('waypoint-radio-vision');
-       if(visual?.status!=='complete'||visual.rank_task_id!==rank||visual.session_id!==result.session_id||visual.label!==label)throw new Error(visual?.error||'The visual result does not match this control');
+       const review = await collectChoiceReview(key, {
+        session: result.session_id, selector: group.selector, ...(groupReview ? {} : {option: label})
+       }, inventory.snapshot_digest, () => check.isConnected && activeReviewSession === result.session_id);
+       if (!review) return;
+       const {outcome: visual} = review;
+       if (visual.status !== 'complete' || visual.label !== label) {
+        throw new Error(visual.error || 'The visual result does not match this control');
+       }
        feedback.textContent=visual.comparison==='label_observed'&&visual.capture_saved===true&&visual.result_saved===true?`Local vision observed this ${groupReview?'question':'option'}; selection still requires manual review.`:'Visual review was uncertain or could not be recorded; inspect manually.';
       }catch(error){feedback.textContent=`Visual check needs review: ${error.message}`;}finally{check.disabled=false;}
      });container.append(check,feedback);
@@ -10404,6 +10407,8 @@ async function collectControlAdvice(session, stillVisible, onEnded) {
 const selectedChoiceReviewKey = 'waypoint-choice-selected-vision';
 const optionChoiceReviewKey = 'waypoint-choice-option-vision';
 const fieldChoiceReviewKey = 'waypoint-choice-vision';
+const radioGroupReviewKey = 'waypoint-radio-group-vision';
+const radioOptionReviewKey = 'waypoint-radio-option-vision';
 const selectedChoiceKind = 'custom-choice-selected';
 const optionChoiceKind = 'custom-choice-option';
 let choiceReviewFollowing = false;
@@ -10411,7 +10416,9 @@ let choiceReviewFollowing = false;
 const choiceReviewKinds = {
   [selectedChoiceReviewKey]: selectedChoiceKind,
   [optionChoiceReviewKey]: optionChoiceKind,
-  [fieldChoiceReviewKey]: 'custom-choice'
+  [fieldChoiceReviewKey]: 'custom-choice',
+  [radioGroupReviewKey]: 'custom-radio-group',
+  [radioOptionReviewKey]: 'custom-radio-option'
 };
 
 /**
@@ -10434,7 +10441,7 @@ function savedChoiceReview(key) {
   try {
     const saved = JSON.parse(sessionStorage.getItem(key) || 'null');
     if ([saved?.task, saved?.session, saved?.selector].every(value => typeof value === 'string' && value.trim())
-      && ([optionChoiceReviewKey, choiceSelectActionKey].includes(key)
+      && ([optionChoiceReviewKey, radioOptionReviewKey, choiceSelectActionKey].includes(key)
         ? typeof saved.option === 'string' && saved.option.trim() : saved.option === undefined)
       && (saved.direction === undefined || (key === choiceFieldActionKey && ['up', 'down'].includes(saved.direction)))) {
       return saved;
@@ -10462,17 +10469,21 @@ function clearChoiceReview(key, receipt) {
  * @returns {Promise<object>} The validated status bound to that field or option.
  */
 async function choiceReviewStatus(key, receipt) {
-  const optionReview = key === optionChoiceReviewKey;
-  const scope = optionReview ? {option_selector: receipt.selector, option_label: receipt.option}
-    : key === fieldChoiceReviewKey ? {field_selector: receipt.selector}
-    : {selected_selector: receipt.selector};
+  let scope;
+  switch (key) {
+    case radioGroupReviewKey: scope = {radio_selector: receipt.selector}; break;
+    case radioOptionReviewKey: scope = {radio_selector: receipt.selector, radio_option: receipt.option}; break;
+    case optionChoiceReviewKey: scope = {option_selector: receipt.selector, option_label: receipt.option}; break;
+    case fieldChoiceReviewKey: scope = {field_selector: receipt.selector}; break;
+    default: scope = {selected_selector: receipt.selector};
+  }
   try {
     const result = await api('/api/form/control-vision-status', {
       task_id: receipt.task, session_id: receipt.session, ...scope
     });
     if (result?.session_id !== receipt.session || !['running', 'complete', 'failed'].includes(result.status)
       || (result.status === 'complete' && (result.rank_task_id !== choiceReviewKinds[key]
-        || typeof result.label !== 'string' || (optionReview && result.label !== receipt.option)))) {
+        || typeof result.label !== 'string' || (receipt.option !== undefined && result.label !== receipt.option)))) {
       throw new Error('The choice review status reply was incomplete or did not match its field and option.');
     }
     return result;
@@ -10480,7 +10491,8 @@ async function choiceReviewStatus(key, receipt) {
     if (error.httpStatus === 400 && ['Control visual review not found',
       'The selected value check belongs to a different field or review',
       'The choice check belongs to a different field or review',
-      'The option check belongs to a different option, field or review'].includes(error.message)) {
+      'The option check belongs to a different option, field or review',
+      'The radio check belongs to a different group, option or review'].includes(error.message)) {
       clearChoiceReview(key, receipt);
     }
     throw error;

@@ -4280,13 +4280,25 @@ fn serve_request(
             let field = body.get("field_selector");
             let option =
                 body.get("option_selector").is_some() || body.get("option_label").is_some();
-            let mut result = match (selected, field, option) {
-                (None, None, true) => {
+            let radio = body.get("radio_selector").is_some() || body.get("radio_option").is_some();
+            let mut result = match (selected, field, option, radio) {
+                (None, None, false, true) => {
+                    let (review, selector, label) = if body.get("radio_option").is_some() {
+                        let (review, selector, label) =
+                            choice_option_scope(&body, "radio_selector", "radio_option")?;
+                        (review, selector, Some(label))
+                    } else {
+                        let (review, selector) = choice_field_scope(&body, "radio_selector")?;
+                        (review, selector, None)
+                    };
+                    control_vision::poll_radio(id, review, selector, label)?
+                }
+                (None, None, true, false) => {
                     let (review, selector, label) =
                         choice_option_scope(&body, "option_selector", "option_label")?;
                     control_vision::poll_option(id, review, selector, label)?
                 }
-                (Some(selector), None, false) => {
+                (Some(selector), None, false, false) => {
                     let selector = selector
                         .as_str()
                         .filter(|value| !value.trim().is_empty() && value.len() <= 4096)
@@ -4297,11 +4309,11 @@ fn serve_request(
                         .ok_or("The selected value check needs its review session")?;
                     control_vision::poll_selected(id, review, selector)?
                 }
-                (None, Some(_), false) => {
+                (None, Some(_), false, false) => {
                     let (review, selector) = choice_field_scope(&body, "field_selector")?;
                     control_vision::poll_field(id, review, selector)?
                 }
-                (None, None, false) => control_vision::poll(id)?,
+                (None, None, false, false) => control_vision::poll(id)?,
                 _ => return Err("Choose a single visual check scope".into()),
             };
             if matches!(result["status"].as_str(), Some("running" | "complete")) {
