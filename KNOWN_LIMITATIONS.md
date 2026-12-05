@@ -1,5 +1,14 @@
 # Known limitations register (T050)
 
+Stable CPU conversion publication preserves the saved PDF and exact
+receipt across local workspace reopen. The browser's small receipt
+is scoped to its tab and origin; if it is lost, inspect the saved
+PDF in Documents before starting again. An unpublished conversion
+cannot resume its in-memory worker after process exit. The schema
+75 CPU migration and cold-restore evidence are Linux results;
+the final installed Windows qualification remains open.
+[Conversion evidence](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-and-recovering-the-exact-converted-pdf)
+
 The frozen December form intake contains 84 held-out cases. Native scoring
 on this intake is still at zero. The CPU results cover fixture behavior,
 workspace recovery and installed tooling at their recorded revisions. The

@@ -189,11 +189,11 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `550a793f` covers 960 first-party files, 305,282
-physical lines and 14,800 function and callback ranges. The parser
+The structural map at `f776f391` covers 962 first-party files, 305,878
+physical lines and 14,850 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 208 explicit browser route and method pairs and
-257 explicit calls. Two radio starts now use the existing visual review
+256 explicit calls. Two radio starts now use the existing visual review
 collector. The contextual review resolved 41 indirect requests, classified
 one non-request literal and checked three fixed snapshot POST variants.
 Both listing queue branches now use explicit admission and collection
@@ -203,9 +203,9 @@ requests reach 36 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `697f682e9a0a3ae80ed833084f79e77c7738d19ea475fc03ddea7a9c51601aab` |
-| HTTP method ledger | `daab06b670847c0fc489ed47164e82dc50e87e363efbe3bd7bd96c3dbd06fe75` |
-| Contextual request trace | `003f210eef943198d4821600722ada2f6267bb6bb5f562d31163411f9abebb27` |
+| Structural map | `47a92a079b01bb8cc08052ac59be6531817e5fd7b69d9727972c19e1c62ec436` |
+| HTTP method ledger | `02f511f13915b570f0f6cfc2042ca58a5cefe1cf0c9aacb5b66e052c7778be53` |
+| Contextual request trace | `8c614e869abe61664e701b0e08d50cb42129855c270d796c958e282dc465798b` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -402,6 +402,12 @@ branches and four route-only scope/admission decoders. The CPU
 document-read and reviewed-edit owners remain separate. The central
 dispatcher has 2,425 lines and 330 branches.
 [Document model route qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#separating-the-document-model-http-owner)
+
+The conversion owner now publishes the exact source-bound PDF with
+a durable receipt in one workspace transaction. Stable replay checks
+scope before source lookup or publication; the saved result is verified
+after reopen. Legacy and failed receipts remain bounded in memory.
+[Durable conversion qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-and-recovering-the-exact-converted-pdf)
 
 ### Native form geometry, readback and frame contracts
 

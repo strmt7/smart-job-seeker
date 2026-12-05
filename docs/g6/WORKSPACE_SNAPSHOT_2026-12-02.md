@@ -7464,3 +7464,102 @@ Windows zero-warning Clippy.
 | document-review before browser checks | `b7f7e0a0241df7c1186c617810cb4ebb2adf8c4206527d5100749820d938c0aa` |
 | document-review after HTTP checks | `608e9cfc09931362b29695c610773774b1998c762f520418cd87a693b92384ca` |
 | document-review after browser checks | `be56ac50cc2490484b9cd13f3eddb88d1b9f801a220511749e58f21f657df578` |
+
+## Publishing and recovering the exact converted PDF
+
+5 December 2026 · R06, R12 · [Source](https://github.com/strmt7/smart-job-seeker/commit/f776f391ceb9d3899b541aad98b5c5b8c5af0985)
+
+Schema 75 adds a conversion publication receipt tied to the original
+source ID and newly saved PDF. The task reserves a stable browser ID
+and original source hash before the CPU worker starts. Replaying the
+same request checks active, retained or published evidence before
+reading the original file or starting conversion. Status checks source
+scope before collecting or saving. A stable successful result saves
+the PDF and its typed receipt in one existing workspace transaction;
+a failed publication retains the rendered bytes for explicit retry.
+The receipt stores source and output identity/digests and text
+comparison, not duplicate source text. Published stable results
+are recovered from the database after reopen and verify the saved
+PDF bytes. Legacy task-only results and failures retain the previous
+eight-result process-local limit.
+
+The browser saves a small reference before POST, uses an in-memory
+fallback when tab storage is unavailable, and validates exact source
+and output identity before clearing the reference or offering preview.
+A saved receipt takes precedence over server pending discovery.
+Startup offers an explicit Resume pending PDF conversion control;
+it does not automatically collect/save. Foreground returns control
+after 240 reads or four monotonic minutes. The original source
+comparison, accepted DOCX revision view and manual layout guidance
+remain visible. If a tab receipt is lost, previously saved PDFs remain
+in Documents; an unrecoverable task is not automatically repeated.
+
+Both actual fictional CPU conversions preserved the blue source
+marker rather than a second green file. The earlier executable
+lost its task after process reopen; the new one recovered the
+identical result, text comparison and saved PDF ID without another
+worker or extra PDF. Wrong source status was refused before saving.
+The compiled previous schema workspace retained three original
+documents during upgrade, saved one new conversion, then recovered
+all four and the exact new receipt from a cold backup restored to
+a different directory. The earlier PDF also remained readable.
+
+Thirty paired compiled controlled-reply trials (1,280 and 412 pixels)
+recovered six uncertain starts instead of four, prevented ten unrelated
+PDF displays, and kept ten malformed or mismatched receipts available
+for retry. Both running trials returned control at 240 reads and
+settled after six further reads. Four stable/legacy saved receipts
+took precedence over global discovery; two matching pending trials
+required an explicit gesture. Two malformed pending replies were
+refused. Two missing tasks did not launch additional conversions.
+
+Six paired real LibreOffice/browser trials saved four PDFs before
+and six after: both foreign start acknowledgements previously left
+the actual conversion uncollected, while all six new trials saved
+exactly one output each. Both lost-save-response trials recovered
+one original PDF in each build. The actual restored PDF source
+marker and text comparison were checked. No native model ran.
+
+Three new CPU tests qualify schema migration, atomic rollback and
+scoped publication/reopen. All 1,617 Linux workspace tests (332 ignored),
+418 JavaScript tests, six CRLF checks, 358 compiled layout/zoom cases
+and 36 earlier PDF transcription browser trials passed. Linux Clippy
+reported existing platform-specific unused warnings only.
+
+[SQLite atomic commit](https://www.sqlite.org/atomiccommit.html)
+explains that all changes in a transaction occur or none occur
+(its specific implementation description is rollback-journal mode).
+[Azure API Guidelines](https://github.com/microsoft/api-guidelines/blob/vNext/azure/Guidelines.md)
+describe client operation identifiers and matching retries.
+[MDN sessionStorage](https://developer.mozilla.org/en-US/docs/Web/API/Window/sessionStorage)
+documents tab/origin scope. These existing native captures were
+rechecked on 5 December 2026. The local database receipt and browser
+pointer have distinct lifetimes; a changed tab or origin may lose
+the pointer but does not delete the saved PDF. This is not native
+model or final Windows package qualification.
+
+The earlier visual-review checkpoint passed hosted Windows coverage
+(1,740 tests, 468 ignored), all five CI jobs and zero-warning Clippy.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47527477697)
+· [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47527477689).
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `6673918a5db56d5d8a737641258846e0fa36aaf9d3f0cbdfe2482b49abf5e880` |
+| Previous optimized candidate | `4019e5a045f9495251af22527fe760adeac7c69a60f28a65a53d7afb98755d08` |
+| Earlier actual conversion and reopen | `564b10d73a77d981e323e88daf89ae6fd816b8f1d8ff973b5e3fe5ffdc585423` |
+| Durable actual conversion and reopen | `382cd296c2b02c4269659b368ae6d229320dc92b7c6308f4dd3210d86ff50497` |
+| Earlier compiled controlled-reply trials | `a7f64ae2aa4508ae328725a5b9d8490da9f0390dfedd70f0c5c908f9566d85a9` |
+| Durable compiled controlled-reply trials | `0a76a77e69d00ae1699ba16b16f1e9e16f506f105963c4022eaabcfc2ae6ae57` |
+| Earlier real CPU browser trials | `1b2530ddb9c98ca5d1eef0d36ab1e72c3556f4eef77b4e3983d0fc93cd68d562` |
+| Durable real CPU browser trials | `2af15db9369110312a083ef6486727b788046af29d95189044e70a4d511eccd6` |
+| Previous schema upgrade and restored conversion receipt | `acbbfe47b9ef801bfd98b0f7682b2917c3cc276d7e32e0dd3e35330f7b17d61f` |
+| JavaScript suite | `6796a1d6e41536e1ec537f7d918d742b81f7d3ab7d392fc3e66cfe0b22293234` |
+| CRLF checks | `c4966953daa61605d94da81211180c48647c683bee3c4fdf63b2f7affd90a6a3` |
+| Linux workspace suite | `d02f9c7b9f12c46789fe957a27be8780f3fb071c6a8920724d0c41871ad82ee9` |
+| Linux Clippy analysis | `d06a4c2bb5812169beacc09a8096cc9099ffc2de8df39358c2e4dabb52e53016` |
+| Compiled layout and zoom | `f728a9f29c18ff0d45473d072b9bce17897de22be1d631bbaad5ca000478f718` |
+| Earlier PDF transcription compiled regression | `65c86369f034fad50efbcc35975b3eec0029859927036e79be4e59ec06fa507d` |
+| SQLite atomic commit reference | `c5dabacd5cbdb9d6d5bd055e906501e2787c7cfca4ce0512a67dfd39be018c0a` |
+| MDN tab storage reference | `22e5459ebc9bbfc0c7bb68837e93b583dfa4b4f5511e304a3ace3c426fc500ea` |
+| Azure operation monitor reference | `10083c22956c54bb9eda11b95142bbcbda3354f68ee02e4bfb3e380f6d9999e1` |

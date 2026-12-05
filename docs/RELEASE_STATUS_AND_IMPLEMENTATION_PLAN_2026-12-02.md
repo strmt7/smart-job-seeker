@@ -40,10 +40,10 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `550a793f` covers 305,282 physical lines across
-960 first-party source, test and configuration files. It maps 14,800
+The December source map for `f776f391` covers 305,878 physical lines across
+962 first-party source, test and configuration files. It maps 14,850
 function and callback spans. The route inventory includes 245 server
-addresses and 257 explicit browser calls. Eight inspection and navigation
+addresses and 256 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
 one request function. The current contextual pass traced 41 indirect
 requests and three fixed snapshot POST variants. Together they map
@@ -59,6 +59,12 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `f776f391`, stable PDF conversions publish the saved PDF and its
+source-bound receipt atomically. A real previous schema workspace
+upgraded and restored the exact receipt from a cold backup. Paired
+controlled-reply and real CPU browser trials verified explicit
+recovery. [Durable conversion qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-and-recovering-the-exact-converted-pdf)
 
 At `550a793f`, the 13 advisory document-model HTTP routes have one
 dedicated owner. Ninety-five paired direct checks were identical,
@@ -837,7 +843,7 @@ competing export and the committed WAL row fixture.
 | What should an independent evaluator inspect? | Keep truth outside the model input. Score the actual native output, exact field and artifact evidence. Explicitly count interruptions and missing receipts. A synthetic fit case with a numerically correct score and an opposing reviewer verdict reproduced a false pass in the previous grader. | [Inspect scorers](https://inspect.aisi.org.uk/scorers.html) · [Evaluation logs](https://inspect.aisi.org.uk/eval-logs.html) |
 | How should we measure prompt efficiency? | Follow the rendered template and measure the runtime's prompt and completion counters. Evaluate cold runs and common-prefix reuse separately. Record whether valid output still cites the same evidence and reaches the intended review state. | [llama.cpp server usage and cache behavior](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) · [Native usage validation](../crates/waypoint_inference/src/llama_cpp.rs) |
 | How should a growing document library handle browser rendering and keyboard focus? | Bound rendered card count independently of metadata size. Keep the chosen filters, announcement, page order and open preview working when focus moves between controls. Measure the affected part of the DOM with the same saved input. | [Chrome DOM size guidance](https://developer.chrome.com/docs/performance/insights/dom-size) · [W3C focus order](https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html) |
-| How should a document conversion recover an interrupted start? | A fetch can lose its response after the server accepts a conversion. Check the pending task against the exact original file ID, then collect that task. Preserve ordinary HTTP refusals. | [Fetch response and error handling](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch) · [Conversion recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-conversion-for-the-selected-source-document) |
+| How should a document conversion recover an interrupted start? | Reserve the exact source and browser operation before POST; match scope before publication and recover a durable saved PDF after reopen. Keep explicit pending recovery and unchanged source comparison. | [Azure operation identifiers](https://github.com/microsoft/api-guidelines/blob/vNext/azure/Guidelines.md) · [SQLite atomic commit](https://www.sqlite.org/atomiccommit.html) · [Durable conversion qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-and-recovering-the-exact-converted-pdf) |
 | How should the workspace respond to an unreadable document row? | Keep the readable records and report an exact count of unavailable metadata. Expose it as a status message when a newer library response applies. Preserve the error when the database query fails. | [SQLite data types](https://www.sqlite.org/datatype3.html) · [W3C status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html) |
 | What can a template archive retry safely recreate? | The archive claims one directory using the edit ID. Rust's exclusive directory creation leaves an existing attempt in place. The Documents status reports which phase completed without requiring focus. | [Rust directory creation](https://doc.rust-lang.org/std/fs/fn.create_dir.html) · [W3C status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html) |
 | Which edit data must survive an interrupted archive write? | Commit the edited files and the retry receipt in one SQLite transaction. Reopen the exact receipt and confirm an existing archive before acknowledging it. | [SQLite atomic commit](https://www.sqlite.org/atomiccommit.html) · [Template edit receipt](../crates/waypoint_store/src/template_edit_receipts.rs) |
@@ -1285,17 +1291,17 @@ to a correct packet and count incorrect ready states.
    before choosing a narrower change.
    [Compiled library evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-a-large-document-library) · [Compiled profile evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-profile-template-choices-across-refreshes)
 9. Verify conversion recovery with the final installed tools. Upload two
-   documents with the same filename and different selectable text. Lose the
-   first conversion acknowledgement after the worker admits the task. Ensure
-   the pending source ID matches the selected document, then collect the
-   task, replay its receipt and compare the PDF text and bytes. Simulate a
-   failed start while the other document is pending. Check that it keeps its
-   own task and result and that an explicit HTTP refusal retains its error.
-   Then finish a second conversion before replaying the first result. Check
-   both receipts and verify exactly two saved PDFs. The running app retains
-   eight terminal receipts. Verify the oldest expires at that bound. Include
-   the same-app and preceding-program restore paths.
-   [Linux browser and package-layout evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-conversion-for-the-selected-source-document) · [Two-conversion replay evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-conversion-receipt-after-another-save)
+   documents with the same filename and different selectable text. Lose
+   the first start and final save acknowledgements in separate trials.
+   Check original source and task scope before collection, match the
+   saved PDF text and bytes, and ensure exactly one file was saved.
+   Send a mismatched source and verify no PDF publication. Reopen
+   the original stable receipt after app restart and cold backup
+   restore. Test another successful conversion before replaying the
+   first. Legacy task-only receipts and failures retain the eight-result
+   limit. Repeat the schema 74-to-75 and same-version restore paths
+   with the final installed Windows tools.
+   [Durable Linux qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-and-recovering-the-exact-converted-pdf) · [Earlier two-conversion replay evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-conversion-receipt-after-another-save)
 10. Qualify degraded metadata on the final Windows candidate with a disposable
     workspace. Introduce one unreadable filename in a two-document library.
     Check the scoped and dashboard response counts, saved role access, exact
@@ -2383,28 +2389,34 @@ child's exit before completing shutdown.
    unchanged across 95 paired direct and 126 paired browser cases.
    [Document model route qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#separating-the-document-model-http-owner)
 
-   Next, qualify the remaining CPU document tools in this order:
-   PDF conversion (side effect of saving a file), extraction and
-   preview (read-only but potentially long-running), reviewed template
-   editing (saved files plus archive). Reserve exact original source
-   identity before operation admission; for extraction also bind the
-   mode, and for preview bind the page. For conversion, evaluate a
-   durable source-bound publication receipt in the existing document
-   store: atomically commit the converted PDF and typed receipt,
-   preserve the source identity/digest, output identity and text
-   comparison without duplicating source text, and recover after
-   process restart. Reuse existing receipt encoding and migration
-   conventions. Verify rollback, old workspace migration, reopen,
-   exact source matching and existing file preservation. If an
-   operation was never published, require explicit user recovery rather
-   than silently launch another worker. Match scope before collection
-   or saving, preserve legacy readers and already saved files, and
-   bound foreground polling while retaining explicit retry. Verify
-   image/text shape and view ownership. For reviewed edits, preserve
-   the exact queue, job, suggestion evidence, review gesture and
-   durable archive recovery; do not repeat a file save simply because
-   its response was interrupted. Use prepared fixtures and actual
-   fictional CPU document tools, not native inference.
+   PDF conversion now reserves the selected source before admission,
+   matches scope before saving, and saves the result and typed
+   receipt together in schema 75. Exact recovered output remains
+   available after reopen and cold backup restore. The browser
+   keeps bounded, explicit recovery and original source precedence.
+   [Durable conversion qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-and-recovering-the-exact-converted-pdf)
+
+   Next, scope the CPU text extraction and PDF preview workers
+   independently (R06, R12). Bind the exact saved document and
+   normalized extraction mode, or document and zero-based page,
+   to a preallocated request. Replay before reading source bytes,
+   check scope before terminal collection, and preserve existing
+   worker limits, uncollected expiry and legacy status shapes.
+   Verify inner page/image bounds or extracted text/coverage
+   before presenting data. Keep a small browser pointer before
+   starting, bounded shared collection, and current-view ownership;
+   a second unavailable extraction must not replace the accepted
+   original view. Test lost/empty/foreign admission, changed
+   document/mode/page, malformed result, storage fallback,
+   detached preview, explicit retry and actual fictional CPU
+   extraction/rendering. Keep synchronous legacy extraction.
+
+   Then scope reviewed template editing (saved files plus archive)
+   to the exact original, ordered reviewed queue, job and suggestion
+   binding. Preserve the user's explicit review, durable file/record
+   recovery and immutable source. Do not repeat a save simply
+   because its acknowledgement was interrupted. Use prepared
+   fixtures and actual fictional CPU tools, not native inference.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

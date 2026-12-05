@@ -210,6 +210,14 @@ suggestion** or **Resume template advice** in the original document and job.
 An interrupted batch retains its earlier reviewed suggestions; after reload,
 a pending passage can be recovered without starting the rest of the batch.
 
+If **Convert to PDF** is interrupted, choose **Resume pending PDF
+conversion** in Documents. The saved result can be recovered by the
+original request even after reopening the local workspace. If the
+tab no longer has that request, check Documents for any saved PDF
+before starting another conversion. Review the source comparison and
+every page of the new PDF.
+[Conversion recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-and-recovering-the-exact-converted-pdf)
+
 If PDF transcription is interrupted, reopen the original PDF page,
 choose the same **Transcription area**, and use **Transcribe selected
 area locally** again. Review the image and unverified text before
