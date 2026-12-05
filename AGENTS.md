@@ -56,8 +56,10 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
 - Read the active plan by exact task ID and the needed acceptance or dependency fields. The
   [historical CPU verification archive](docs/g6/CPU_VERIFICATION_ARCHIVE_2026-12-05.json)
   retains older measured records under their original keys; load a record only when relevant.
-  Keep the most recent twelve verification records in the active plan. When rotating older
-  entries, preserve their keys and values in the archive and update its record count and hash.
+  Use `python tools/plan_verification.py show KEY` for a compact exact lookup and
+  `python tools/plan_verification.py verify` for the archive count and digest. Keep the most
+  recent twelve verification records in the active plan; after adding a checkpoint, run
+  `python tools/plan_verification.py rotate` to preserve older keys and values in the archive.
 - Batch independent reads and checks, inspect every result, and sequence dependent work and
   resource-heavy operations. Reuse running handles after an observation timeout. Choose bounded
   lines and fields before reading. Parse large native JSON for relevant fields. Keep full

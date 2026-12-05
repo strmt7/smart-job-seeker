@@ -328,6 +328,30 @@ the generated file and `WAYPOINT_INERT_FIXTURE_SHA256` to its SHA-256, then run
 `cargo test -p waypoint_browser --test cdp_live inert_private_form_structure_qualification -- --ignored --exact`.
 The test is excluded from CI because the private fixture is not in the repo.
 
+## Active plan verification history
+
+The active development plan retains the twelve most recent CPU verification
+records. The [historical archive](g6/CPU_VERIFICATION_ARCHIVE_2026-12-05.json)
+retains older records under their original keys. Keep task requirements and
+measured history separate; use the standard-library maintenance helper rather
+than loading the full archive into an agent context.
+
+```powershell
+python tools/plan_verification.py verify
+python tools/plan_verification.py show template_context_snapshot
+python tools/plan_verification.py rotate
+```
+
+`verify` checks the archive schema, count, SHA-256, key overlap and recent
+record limit. `show` prints exactly one keyed record without changing files.
+After inserting a newer record at the front of `latest_cpu_verification`,
+`rotate` moves the excess oldest records to the archive, preserving the
+combined original order, values and unrelated plan fields. It validates
+the existing archive first and restores the old archive if the second
+document write fails. Both files use tracked LF line endings so the
+archive digest is stable on Windows and Linux. A validation failure
+requires checking the original tracked records before another rotation.
+
 ## Coverage
 
 The coverage workflow runs Rust workspace tests under `cargo-llvm-cov` on a
