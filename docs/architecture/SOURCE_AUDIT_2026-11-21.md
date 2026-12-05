@@ -2587,6 +2587,14 @@ proof. The browser requires a current observation for the expected
 value before it shows confirmation.
 [Selected-value trials](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#verifying-the-selected-value-on-the-exact-field)
 
+Rendered option review shares the scoped browser collector with
+selected-value review. Its proof also identifies the exact displayed
+option. The backend carries the option identity with the retained
+task and verifies it before status collection or scoped selection
+approval. The workflow retains the reviewed destination, one-use
+evidence and live readback checks.
+[Option review trials](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-exact-rendered-option-review)
+
 The structural map includes 276,561 physical lines, 12,677 spans and 909
 first-party files. Its SHA-256 was
 `6ab094965a591ac2762168ba5538523125666fad2bf0632d33bf6bbf3f95aa31`.

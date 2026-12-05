@@ -5204,3 +5204,50 @@ passed, including 145 browser tests with four filtered and 358
 compiled layout and zoom cases. The workspace restore recovered 14
 files, five PDFs and nine verified packet files.
 [Hosted Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47449295067) · [Hosted coverage artifact run](https://github.com/strmt7/smart-job-seeker/actions/runs/47449294990/job/145446662952)
+
+## Recovering the exact rendered option review
+
+5 December 2026 · R04
+
+The option review and subsequent selection approval now identify
+the review, field and exact rendered option. The status owner checks
+all three and the review kind before collecting a result. The
+browser can recover that check from its pending owner after an
+interrupted start. It keeps the receipt through incomplete status.
+A new check clears the earlier selection control until the current
+option has saved, current evidence.
+[Source checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a0d2b7d6d159649eaeb57fe4c4eee5b489b457d0) · [W3C combobox pattern](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/)
+
+Three baseline trials reproduced an unnecessary restart after a
+recoverable option check, a second start after malformed status and
+an earlier Select button remaining visible after a failed recheck.
+Sixteen updated trials at 1,280 and 412 pixels covered those cases
+along with a foreign field with the same option text, interrupted
+and empty starts, a restored receipt and stale evidence. The
+compiled browser retried matching status, rejected foreign evidence
+and withheld selection while evidence was incomplete or stale.
+All listeners closed with zero inference calls, external requests
+and field actions in those browser trials.
+
+The same executable passed 14 selected-value regression trials,
+seven real HTTP requests and 358 layout and zoom checks. Linux
+passed 302 JavaScript tests, 37 focused CRLF-source checks and
+993 Rust app tests with 166 ignored. Two headless Chromium
+fixtures confirmed scoped review and approval, refused a different
+field or option, then used the correct evidence once on a fictional
+form. Both used preloaded transcriptions.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `96be0499c4a2fbcb096ee6ce0fd1c6ad76aabef28f6845ac3d223f05f5af8038` |
+| Baseline browser trials | `16a706bd766860cabb5e3d799d4eb9a2a00496c3fd4be1a4a4cb0529b68beb9c` |
+| Candidate browser trials | `3b2bbe64bbc2a87c5b53e69f452e98efef8f87df45139d564b9b6af6a7051a72` |
+| Selected-value regression | `b136e29a2c84a74cf146da90c5fd85171ced76ada64e2e16ee2e9d3b568127f6` |
+| Compiled HTTP checks | `171a005b8616d7a9a5bad3f94a877607903e16e4fcb4688e80cd79c3057d6472` |
+| JavaScript suite | `7f1b50e54be9077a3704d5d64f1816d3c1cc759355f1d791ce98b4663cdb499e` |
+| CRLF-source tests | `e471dbc35ff749d3bbda9e621166b5e30b6e05bdd2fe3c7c5bc9a64327bc6d7f` |
+| Optimized Rust test executable | `3f0988d66f23e3f6f571277392083bdbb6bdb883f97b41998864d28abefa5e9f` |
+| Focused Rust tests | `50c6101d7be85dcc852a2c69d4ba00d9db48d2bddd5a635dd0e86eb5c9aa5cb6` |
+| Rust app suite | `6360aa742949ab4ed607840b11a7f1e2c55da27bf7e00d5629fc379024d6e27c` |
+| Native Chromium fixtures | `4aa04f756e8e6f5352ab80107d06903e3ea20059c869c2e1e0825b71eda647b2` |
+| Layout and zoom | `34cdc02bc42702666c0723b86323dacbb6de23318337124cd5022b4e14abeb52` |

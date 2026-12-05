@@ -21,6 +21,21 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "form_exact_rendered_option_recovery": {
+      "source": "a0d2b7d6d159649eaeb57fe4c4eee5b489b457d0", "baseline_trials": 3, "candidate_trials": 16,
+      "browser_widths_px": [1280, 412], "candidate_starts": 12, "exact_status_reads": 20,
+      "selected_value_regression_trials": 14, "real_http_checks": 7,
+      "compiled_layout_cases": 358, "javascript_tests": 302, "crlf_checks": 37,
+      "rust_focus_tests": 7, "rust_app_tests": 993, "rust_app_ignored": 166,
+      "native_chromium_choice_fixtures": 2, "model_starts": 0,
+      "linux_executable_sha256": "96be0499c4a2fbcb096ee6ce0fd1c6ad76aabef28f6845ac3d223f05f5af8038", "baseline_sha256": "16a706bd766860cabb5e3d799d4eb9a2a00496c3fd4be1a4a4cb0529b68beb9c",
+      "candidate_sha256": "3b2bbe64bbc2a87c5b53e69f452e98efef8f87df45139d564b9b6af6a7051a72", "selected_value_regression_sha256": "b136e29a2c84a74cf146da90c5fd85171ced76ada64e2e16ee2e9d3b568127f6",
+      "real_http_sha256": "171a005b8616d7a9a5bad3f94a877607903e16e4fcb4688e80cd79c3057d6472", "javascript_log_sha256": "7f1b50e54be9077a3704d5d64f1816d3c1cc759355f1d791ce98b4663cdb499e",
+      "crlf_log_sha256": "e471dbc35ff749d3bbda9e621166b5e30b6e05bdd2fe3c7c5bc9a64327bc6d7f", "compiled_layout_sha256": "34cdc02bc42702666c0723b86323dacbb6de23318337124cd5022b4e14abeb52",
+      "rust_executable_sha256": "3f0988d66f23e3f6f571277392083bdbb6bdb883f97b41998864d28abefa5e9f", "rust_focus_log_sha256": "50c6101d7be85dcc852a2c69d4ba00d9db48d2bddd5a635dd0e86eb5c9aa5cb6",
+      "rust_app_log_sha256": "6360aa742949ab4ed607840b11a7f1e2c55da27bf7e00d5629fc379024d6e27c", "native_choice_log_sha256": "4aa04f756e8e6f5352ab80107d06903e3ea20059c869c2e1e0825b71eda647b2",
+      "w3c_combobox_capture_sha256": "a613ae0aeb14ce8db50522728b532601c9c8106e28adea73f5e7f82bec689e8b"
+    },
     "form_exact_selected_value_recovery": {
       "source": "bb8578e863380e87d067779b54f574e01c2a3951", "baseline_source": "6611773feaec2b8cfaa1ae2c7da9079ead2b78a3",
       "baseline_trials": 3, "candidate_trials": 14, "widths_px": [1280, 412],

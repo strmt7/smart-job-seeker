@@ -54,6 +54,12 @@ semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
+At `a0d2b7d6`, option review and selection approval use the exact
+field and displayed option. Sixteen compiled browser trials and two
+headless Chromium fixtures passed. Recovery preserves the same
+task and clears an earlier Select button during recheck.
+[Rendered option recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-exact-rendered-option-review)
+
 At `bb8578e8`, selected-value status checks the exact review and
 field on the active or retained visual task. A changed capture clears
 saved proof. Fourteen browser trials and two native Chromium fixtures
@@ -1945,11 +1951,13 @@ child's exit before completing shutdown.
    an obsolete crop leaves the case in manual review.
    [Selected-value trials](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#verifying-the-selected-value-on-the-exact-field)
 
-   Next, trace the option review used before a selected value changes.
-   Compare the request's field and option with the resulting proof in
-   each entry point. Qualify duplicate visible option text, a changed
-   page and interrupted status. Preserve the existing confirmation,
-   one-use evidence and live field readback in each case.
+   Rendered option review and approval now verify the exact field and
+   option. Repeat the duplicate text, interrupted status and stale
+   evidence cases on the installed Windows app. Verify that the user
+   can find the status by keyboard and that stale evidence leaves
+   no selection control. Keep the destination confirmation, one-use
+   evidence and live field readback in the checks.
+   [Rendered option trials](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-exact-rendered-option-review)
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered
