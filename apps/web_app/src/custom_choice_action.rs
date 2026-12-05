@@ -682,17 +682,29 @@ mod tests {
             request(&mut ws, &mut session, "/api/form/custom-choice-advice-start", json!({"session_id":"choice-session","selector":selector,"snapshot_digest":digest,"answer":"I prefer Berlin"})).unwrap()["task_id"].as_str().unwrap().to_owned()
         } else {
             crate::choice_advice::set_fixture("choice-advice", "choice-session", &digest);
+            crate::choice_advice::scope_fixture(&selector, "I prefer Berlin");
             "choice-advice".to_owned()
         };
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
-        let advice = loop {
-            let value = request(
+        let advice_route = "/api/form/custom-choice-advice-status";
+        let answer = Sha256Digest::of("I prefer Berlin");
+        let other_answer = Sha256Digest::of("I prefer Lisbon");
+        for (field, radio, digest) in [
+            ("#unrelated-choice", false, answer.as_str()),
+            (selector.as_str(), true, answer.as_str()),
+            (selector.as_str(), false, other_answer.as_str()),
+        ] {
+            let error = request(
                 &mut ws,
                 &mut session,
-                "/api/form/custom-choice-advice-status",
-                json!({"task_id":advice_task}),
-            )
-            .unwrap();
+                advice_route,
+                json!({"task_id":advice_task,"session_id":"choice-session","selector":field,"radio":radio,"answer_sha256":digest}),
+            ).unwrap_err();
+            assert!(error.contains("belongs to a different field, answer or review"));
+        }
+        let advice_scope = json!({"task_id":advice_task,"session_id":"choice-session","selector":selector,"radio":false,"answer_sha256":answer.as_str()});
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        let advice = loop {
+            let value = request(&mut ws, &mut session, advice_route, advice_scope.clone()).unwrap();
             if value["status"] != "running" {
                 break value;
             }
@@ -700,6 +712,18 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(100));
         };
         assert_eq!(advice["advice"]["option"], "Berlin", "{advice}");
+        assert!(advice.get("answer_sha256").is_none());
+        let wrong_replay = request(
+            &mut ws,
+            &mut session,
+            advice_route,
+            json!({"task_id":advice_task,"session_id":"choice-session","selector":selector,"radio":false,"answer_sha256":other_answer.as_str()}),
+        ).unwrap_err();
+        assert!(wrong_replay.contains("belongs to a different field, answer or review"));
+        assert_eq!(
+            request(&mut ws, &mut session, advice_route, advice_scope).unwrap(),
+            advice
+        );
         crate::choice_advice::set_fixture("choice-advice-stale", "choice-session", "stale");
         let stale = request(
             &mut ws,

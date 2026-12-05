@@ -8119,12 +8119,11 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
      suggest.addEventListener('click',async()=>{
       const requested=answer.value || '';if(!requested.trim()){advice.replaceChildren(element('p','Enter your answer first.'));return;}suggest.disabled=true;advice.replaceChildren(element('p','Checking the visible options locally…'));
       try{
-       let pending;try{pending=JSON.parse(sessionStorage.getItem('waypoint-choice-advice')||'null');}catch(_){}
-       let response,recovered=!!pending;
-       if(!pending){const active=await api('/api/form/custom-choice-advice-pending',{});if(active.active){pending={task:active.task_id,session:active.session_id};recovered=true;}else{const started=await api('/api/form/custom-choice-advice-start',{session_id:result.session_id,selector:choice.selector,snapshot_digest:inventory.snapshot_digest,answer:requested});if(started.status==='complete')response=started;else pending={task:started.task_id,session:result.session_id};}if(pending)sessionStorage.setItem('waypoint-choice-advice',JSON.stringify(pending));}
-       if(!response){for(let attempt=0;attempt<180;attempt++){response=await api('/api/form/custom-choice-advice-status',{task_id:pending.task});if(response.status!=='running')break;await new Promise(resolve=>setTimeout(resolve,700));}if(response?.status==='running')throw new Error('The suggestion is still running; retry to recover it');sessionStorage.removeItem('waypoint-choice-advice');}
-       if(recovered)throw new Error('A previous advice request was recovered; request advice again for the current answer');
-       if(answer.value!==requested)throw new Error('Your answer changed; request advice again');
+       const response = await collectChoiceAdvice({
+        session: result.session_id, selector: choice.selector, radio: false,
+        answer: requested, snapshot: inventory.snapshot_digest
+       }, () => suggest.isConnected && activeReviewSession === result.session_id && answer.value === requested);
+       if (!response) return;
        if(response?.status!=='complete' || response.session_id!==result.session_id || response.radio!==false)throw new Error(response?.error || 'Choice advice is unavailable');
        const option=response.advice?.option;if(option===null){advice.replaceChildren(element('p',choiceAdviceAbstentionMessage(response.advice?.abstention_reason)));return;}
        if(typeof option!=='string' || !choice.options.includes(option) || typeof response.advice?.evidence!=='string' || !response.advice.evidence.trim() || !requested.includes(response.advice.evidence))throw new Error('Invalid option advice');
@@ -8175,11 +8174,11 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
     suggest.addEventListener('click',async()=>{
      const requested=answer.value || '';if(!requested.trim()){advice.replaceChildren(element('p','Enter your answer first.'));return;}suggest.disabled=true;advice.replaceChildren(element('p','Checking the available options locally…'));
      try{
-      let pending,response;try{pending=JSON.parse(sessionStorage.getItem('waypoint-choice-advice')||'null');}catch{pending=null;}let recovered=!!pending;
-      if(!pending){const active=await api('/api/form/custom-choice-advice-pending',{});if(active.active){pending={task:active.task_id,session:active.session_id};recovered=true;}else{const started=await api('/api/form/custom-radio-advice-start',{session_id:result.session_id,selector:group.selector,snapshot_digest:inventory.snapshot_digest,answer:requested});if(started.status==='complete')response=started;else pending={task:started.task_id,session:result.session_id};}if(pending)sessionStorage.setItem('waypoint-choice-advice',JSON.stringify(pending));}
-      if(!response){for(let attempt=0;attempt<180;attempt++){response=await api('/api/form/custom-choice-advice-status',{task_id:pending.task});if(response.status!=='running')break;await new Promise(resolve=>setTimeout(resolve,700));}if(response?.status==='running')throw new Error('The suggestion is still running; retry to recover it');sessionStorage.removeItem('waypoint-choice-advice');}
-      if(recovered)throw new Error('A previous request was recovered; request advice again for the current answer');
-      if(answer.value!==requested)throw new Error('Your answer changed; request advice again');
+      const response = await collectChoiceAdvice({
+       session: result.session_id, selector: group.selector, radio: true,
+       answer: requested, snapshot: inventory.snapshot_digest
+      }, () => suggest.isConnected && activeReviewSession === result.session_id && answer.value === requested);
+      if (!response) return;
       if(response?.status!=='complete'||response.session_id!==result.session_id||response.radio!==true)throw new Error(response?.error||'Radio advice is unavailable');
       const option=response.advice?.option;if(option===null){advice.replaceChildren(element('p',choiceAdviceAbstentionMessage(response.advice?.abstention_reason)));return;}
       if(typeof option!=='string'||!group.options.some(item=>item.label===option&&!item.disabled)||typeof response.advice?.evidence!=='string'||!response.advice.evidence.trim()||!requested.includes(response.advice.evidence))throw new Error('Invalid option advice');
@@ -10673,6 +10672,142 @@ async function collectReviewedChoiceAction(binding, visualTask, stillVisible) {
     return null;
   } finally {
     choiceActionFollowing = false;
+  }
+}
+
+const choiceAdviceKey = 'waypoint-choice-advice';
+let choiceAdviceFollowing = false;
+
+/** @returns {{task: string, session: string, selector: string, radio: boolean, answerDigest: string}|null} A scoped advice receipt. */
+function savedChoiceAdvice() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(choiceAdviceKey) || 'null');
+    if ([saved?.task, saved?.session, saved?.selector].every(value => typeof value === 'string' && value.trim())
+      && typeof saved.radio === 'boolean' && typeof saved.answerDigest === 'string'
+      && /^[a-f0-9]{64}$/.test(saved.answerDigest)) return saved;
+  } catch (_) {}
+  sessionStorage.removeItem(choiceAdviceKey);
+  return null;
+}
+
+/**
+ * Compares the user input and field referenced by two advice receipts.
+ * @param {object|null} receipt Saved receipt.
+ * @param {object} binding Expected review, field, control kind and answer digest.
+ * @returns {boolean} Whether the same answer was requested for the same field.
+ */
+function sameChoiceAdvice(receipt, binding) {
+  return receipt?.session === binding.session && receipt.selector === binding.selector
+    && receipt.radio === binding.radio && receipt.answerDigest === binding.answerDigest;
+}
+
+/**
+ * Retires the saved receipt while it belongs to the completed or missing task.
+ * @param {object} receipt Exact task and bound answer.
+ * @returns {void}
+ */
+function clearChoiceAdvice(receipt) {
+  const saved = savedChoiceAdvice();
+  if (saved?.task === receipt.task && sameChoiceAdvice(saved, receipt)) {
+    sessionStorage.removeItem(choiceAdviceKey);
+  }
+}
+
+/**
+ * Checks the task against the review, field and answer before retrieving advice.
+ * @param {object} receipt Exact task and bound answer.
+ * @returns {Promise<object>} Scoped status response.
+ */
+async function choiceAdviceStatus(receipt) {
+  try {
+    const outcome = await api('/api/form/custom-choice-advice-status', {
+      task_id: receipt.task, session_id: receipt.session, selector: receipt.selector,
+      radio: receipt.radio, answer_sha256: receipt.answerDigest
+    });
+    if (outcome?.session_id !== receipt.session || !['running', 'complete', 'failed'].includes(outcome.status)
+      || (outcome.status === 'complete' && outcome.radio !== receipt.radio)) {
+      throw new Error('The advice status reply was incomplete or did not match this request.');
+    }
+    return outcome;
+  } catch (error) {
+    if (error.httpStatus === 400 && ['Choice advice not found',
+      'The advice belongs to a different field, answer or review'].includes(error.message)) clearChoiceAdvice(receipt);
+    throw error;
+  }
+}
+
+/**
+ * Starts or recovers option advice for the exact answer on the current field.
+ * @param {{session: string, selector: string, radio: boolean, answer: string, snapshot: string}} input Reviewed request.
+ * @param {() => boolean} stillVisible Whether the same answer still has a live review destination.
+ * @returns {Promise<object|null>} Matching advice or null if the view closes.
+ */
+async function collectChoiceAdvice(input, stillVisible) {
+  if (choiceAdviceFollowing) throw new Error('Choice advice is already being followed.');
+  const {session, selector, radio, answer, snapshot} = input;
+  choiceAdviceFollowing = true;
+  try {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(answer));
+    const answerDigest = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+    const binding = {session, selector, radio, answerDigest};
+    if (!stillVisible()) return null;
+    let receipt = savedChoiceAdvice();
+    if (receipt && !sameChoiceAdvice(receipt, binding)) {
+      try {
+        if ((await choiceAdviceStatus(receipt)).status === 'running') {
+          throw new Error('An earlier advice request is still finishing.');
+        }
+      } catch (error) {
+        if (error.httpStatus !== 400 || error.message !== 'Choice advice not found') throw error;
+      }
+      clearChoiceAdvice(receipt);
+      receipt = null;
+    }
+    const existingTask = async () => {
+      const active = await api('/api/form/custom-choice-advice-pending', {});
+      if (active?.active === false) return null;
+      if (active?.active !== true || typeof active.task_id !== 'string' || !active.task_id.trim()) {
+        throw new Error('The app could not confirm who owns the advice request.');
+      }
+      if (active.session_id !== session) throw new Error('Another review has advice pending.');
+      return {task: active.task_id, ...binding};
+    };
+    if (!receipt) receipt = await existingTask();
+    if (!stillVisible()) return null;
+    if (!receipt) {
+      const route = radio ? '/api/form/custom-radio-advice-start' : '/api/form/custom-choice-advice-start';
+      try {
+        const started = await api(route, {session_id: session, selector, snapshot_digest: snapshot, answer});
+        if (started?.status === 'complete') {
+          if (started.session_id !== session || started.radio !== radio) {
+            throw new Error('The exact choice result did not match this request.');
+          }
+          return stillVisible() ? started : null;
+        }
+        if (typeof started?.task_id !== 'string' || !started.task_id.trim()) {
+          throw new Error('The advice start reply was incomplete.');
+        }
+        receipt = {task: started.task_id, ...binding};
+      } catch (error) {
+        if (error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408) throw error;
+        receipt = await existingTask();
+        if (!receipt) throw error;
+      }
+    }
+    sessionStorage.setItem(choiceAdviceKey, JSON.stringify(receipt));
+    for (let attempt = 0; attempt < 180 && stillVisible(); attempt++) {
+      const outcome = await choiceAdviceStatus(receipt);
+      if (!stillVisible()) return null;
+      if (outcome.status !== 'running') {
+        clearChoiceAdvice(receipt);
+        return outcome;
+      }
+      await new Promise(resolve => setTimeout(resolve, 700));
+    }
+    if (!stillVisible()) return null;
+    throw new Error('The suggestion is still running. Retry to check its status.');
+  } finally {
+    choiceAdviceFollowing = false;
   }
 }
 

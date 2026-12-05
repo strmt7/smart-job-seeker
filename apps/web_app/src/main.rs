@@ -3348,6 +3348,7 @@ fn serve_request(
             choice_advice::start(choice_advice::Request {
                 id: task_id.clone(),
                 session: current.id.clone(),
+                selector: selector.to_owned(),
                 digest,
                 model,
                 question: matches[0].label.clone(),
@@ -3417,6 +3418,7 @@ fn serve_request(
             choice_advice::start(choice_advice::Request {
                 id: task_id.clone(),
                 session: current.id.clone(),
+                selector: selector.to_owned(),
                 digest,
                 model,
                 question: groups[0].label.clone(),
@@ -3429,7 +3431,34 @@ fn serve_request(
         }
         "/api/form/custom-choice-advice-status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
-            let mut result = choice_advice::poll(id)?;
+            let answer_digest = body
+                .get("answer_sha256")
+                .map(|value| {
+                    let hash = value.as_str().ok_or("Invalid choice answer digest")?;
+                    Sha256Digest::new(hash).map_err(|_| "Invalid choice answer digest")
+                })
+                .transpose()?;
+            let scope = if body.get("selector").is_some()
+                || body.get("radio").is_some()
+                || answer_digest.is_some()
+            {
+                let (session, selector) = choice_field_scope(&body, "selector")?;
+                let radio = body["radio"]
+                    .as_bool()
+                    .ok_or("Missing choice advice kind")?;
+                let answer_digest = answer_digest
+                    .as_ref()
+                    .ok_or("Missing choice answer digest")?;
+                Some(choice_advice::Scope {
+                    session,
+                    selector,
+                    radio,
+                    answer_digest,
+                })
+            } else {
+                None
+            };
+            let mut result = choice_advice::poll(id, scope)?;
             if matches!(result["status"].as_str(), Some("running" | "complete")) {
                 if let Some(current) = session.as_mut().filter(|s| {
                     Some(s.id.as_str()) == result["session_id"].as_str()

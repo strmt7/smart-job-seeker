@@ -3,6 +3,7 @@ use crate::model_preferences::ModelSelection;
 use crate::review_inference::{Lifetime, ENDED};
 use serde_json::{json, Value};
 use std::sync::Mutex;
+use waypoint_domain::Sha256Digest;
 use waypoint_inference::Inference;
 
 struct Advice {
@@ -10,25 +11,80 @@ struct Advice {
     inference: Option<Value>,
 }
 
+pub(crate) struct Scope<'a> {
+    pub(crate) session: &'a str,
+    pub(crate) selector: &'a str,
+    pub(crate) radio: bool,
+    pub(crate) answer_digest: &'a Sha256Digest,
+}
+
+#[derive(Clone)]
+struct Binding {
+    session: String,
+    selector: String,
+    radio: bool,
+    answer_digest: Sha256Digest,
+}
+
+impl Binding {
+    fn check(&self, scope: Option<Scope<'_>>) -> Result<(), String> {
+        if scope.is_some_and(|scope| {
+            self.session != scope.session
+                || self.selector != scope.selector
+                || self.radio != scope.radio
+                || &self.answer_digest != scope.answer_digest
+        }) {
+            return Err("The advice belongs to a different field, answer or review".into());
+        }
+        Ok(())
+    }
+}
+
 struct Task {
     id: String,
-    session: String,
+    binding: Binding,
     digest: String,
-    radio: bool,
     result: Option<Result<Advice, String>>,
     finished: Option<std::time::Instant>,
     lifetime: Lifetime,
 }
+
+struct Completed {
+    id: String,
+    binding: Binding,
+    value: Value,
+    at: std::time::Instant,
+}
+
+impl Completed {
+    fn from_task(task: &Task, value: Value) -> Self {
+        Self {
+            id: task.id.clone(),
+            binding: task.binding.clone(),
+            value,
+            at: std::time::Instant::now(),
+        }
+    }
+
+    fn is_current(&self) -> bool {
+        self.at.elapsed() <= std::time::Duration::from_secs(600)
+    }
+}
+
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
-static COMPLETED: Mutex<Option<(String, Value, std::time::Instant)>> = Mutex::new(None);
+static COMPLETED: Mutex<Option<Completed>> = Mutex::new(None);
 
 #[cfg(test)]
 pub(crate) fn set_fixture(id: &str, session: &str, digest: &str) {
     *TASK.lock().unwrap() = Some(Task {
         id: id.into(),
-        session: session.into(),
+        binding: Binding {
+            session: session.into(),
+            selector: String::new(),
+            radio: false,
+            answer_digest: Sha256Digest::of(""),
+        },
         digest: digest.into(),
-        radio: false,
         result: Some(Ok(Advice {
             option: json!({"option":"Berlin","evidence":"Berlin"}),
             inference: None,
@@ -42,12 +98,20 @@ pub(crate) fn set_fixture(id: &str, session: &str, digest: &str) {
 pub(crate) fn set_radio_fixture(id: &str, session: &str, digest: &str) {
     set_fixture(id, session, digest);
     if let Some(task) = TASK.lock().unwrap().as_mut() {
-        task.radio = true;
+        task.binding.radio = true;
         task.result = Some(Ok(Advice {
             option: json!({"option":"Remote","evidence":"Remote"}),
             inference: None,
         }));
     }
+}
+
+#[cfg(test)]
+pub(crate) fn scope_fixture(selector: &str, answer: &str) {
+    let mut task = TASK.lock().unwrap();
+    let fixture = task.as_mut().expect("choice advice fixture");
+    fixture.binding.selector = selector.into();
+    fixture.binding.answer_digest = Sha256Digest::of(answer);
 }
 
 /// Resolve only a unique, complete option label supplied directly by the user.
@@ -187,6 +251,7 @@ fn suggest(
 pub struct Request {
     pub id: String,
     pub session: String,
+    pub selector: String,
     pub digest: String,
     pub model: ModelSelection,
     pub question: String,
@@ -199,6 +264,7 @@ pub fn start(request: Request) -> Result<(), String> {
     let Request {
         id,
         session,
+        selector,
         digest,
         model,
         question,
@@ -221,9 +287,13 @@ pub fn start(request: Request) -> Result<(), String> {
     let lifetime = Lifetime::default();
     *task = Some(Task {
         id: id.clone(),
-        session,
+        binding: Binding {
+            session,
+            selector,
+            radio,
+            answer_digest: Sha256Digest::of(&answer),
+        },
         digest,
-        radio,
         result: None,
         finished: None,
         lifetime: lifetime.clone(),
@@ -259,19 +329,20 @@ pub fn pending() -> Result<Value, String> {
         *task = None;
     }
     let mut completed = COMPLETED.lock().map_err(|_| "Choice advice unavailable")?;
-    if completed
-        .as_ref()
-        .is_some_and(|(_, _, at)| at.elapsed() > std::time::Duration::from_secs(600))
-    {
+    if completed.as_ref().is_some_and(|entry| !entry.is_current()) {
         *completed = None;
     }
     Ok(task.as_ref().map_or_else(
         || json!({"active":false}),
-        |task| json!({"active":true,"task_id":task.id,"session_id":task.session}),
+        |task| json!({"active":true,"task_id":task.id,"session_id":task.binding.session}),
     ))
 }
 
-pub fn poll(id: &str) -> Result<Value, String> {
+/// Reads advice for a retained task or the exact caller-supplied answer scope.
+///
+/// # Errors
+/// Refuses mismatched fields, answers, reviews and unavailable tasks.
+pub(crate) fn poll(id: &str, scope: Option<Scope<'_>>) -> Result<Value, String> {
     let mut task = TASK.lock().map_err(|_| "Choice advice unavailable")?;
     if task
         .as_ref()
@@ -281,44 +352,44 @@ pub fn poll(id: &str) -> Result<Value, String> {
         *task = None;
     }
     let Some(task) = task.as_ref().filter(|task| task.id == id) else {
-        return COMPLETED
-            .lock()
-            .map_err(|_| "Choice advice unavailable")?
+        let completed = COMPLETED.lock().map_err(|_| "Choice advice unavailable")?;
+        let entry = completed
             .as_ref()
-            .filter(|(key, _, at)| key == id && at.elapsed() <= std::time::Duration::from_secs(600))
-            .map(|(_, value, _)| value.clone())
-            .ok_or_else(|| "Choice advice not found".into());
+            .filter(|entry| entry.id == id && entry.is_current())
+            .ok_or("Choice advice not found")?;
+        entry.binding.check(scope)?;
+        return Ok(entry.value.clone());
     };
+    task.binding.check(scope)?;
     Ok(match &task.result {
-        None => json!({"status":"running","session_id":task.session}),
+        None => json!({"status":"running","session_id":task.binding.session}),
         Some(_) if task.lifetime.ended() => {
-            json!({"status":"failed","session_id":task.session,"error":ENDED})
+            json!({"status":"failed","session_id":task.binding.session,"error":ENDED})
         }
         Some(Ok(advice)) => {
-            json!({"status":"complete","session_id":task.session,"snapshot_digest":task.digest,"radio":task.radio,"advice":advice.option,"inference":advice.inference})
+            json!({"status":"complete","session_id":task.binding.session,"snapshot_digest":task.digest,"radio":task.binding.radio,"advice":advice.option,"inference":advice.inference})
         }
-        Some(Err(error)) => json!({"status":"failed","session_id":task.session,"error":error}),
+        Some(Err(error)) => {
+            json!({"status":"failed","session_id":task.binding.session,"error":error})
+        }
     })
 }
 
 pub fn complete(id: &str, result: Value) -> Result<(), String> {
     let mut task = TASK.lock().map_err(|_| "Choice advice unavailable")?;
     let mut completed = COMPLETED.lock().map_err(|_| "Choice advice unavailable")?;
-    if task
-        .as_ref()
-        .is_some_and(|task| task.id == id && task.result.is_some())
+    if let Some(task) = task.take_if(|entry| entry.id == id && entry.result.is_some()) {
+        *completed = Some(Completed::from_task(&task, result));
+    } else if let Some(entry) = completed
+        .as_mut()
+        .filter(|entry| entry.id == id && entry.is_current())
     {
-        *completed = Some((id.into(), result, std::time::Instant::now()));
-        *task = None;
-        Ok(())
-    } else if completed.as_ref().is_some_and(|(key, _, at)| {
-        key == id && at.elapsed() <= std::time::Duration::from_secs(600)
-    }) {
-        *completed = Some((id.into(), result, std::time::Instant::now()));
-        Ok(())
+        entry.value = result;
+        entry.at = std::time::Instant::now();
     } else {
-        Err("Choice advice not found".into())
+        return Err("Choice advice not found".into());
     }
+    Ok(())
 }
 
 pub fn collect_orphaned(active: Option<&str>) -> Result<(), String> {
@@ -332,25 +403,20 @@ pub fn collect_orphaned(active: Option<&str>) -> Result<(), String> {
     }
     {
         let mut completed = COMPLETED.lock().map_err(|_| "Choice advice unavailable")?;
-        if completed
-            .as_ref()
-            .is_some_and(|(_, _, at)| at.elapsed() > std::time::Duration::from_secs(600))
-        {
+        if completed.as_ref().is_some_and(|entry| !entry.is_current()) {
             *completed = None;
         }
     }
     if let Some(orphan) = task
         .as_ref()
-        .filter(|task| task.lifetime.end_if_orphaned(&task.session, active))
+        .filter(|task| task.lifetime.end_if_orphaned(&task.binding.session, active))
     {
         if orphan.result.is_none() {
             return Ok(());
         }
-        *COMPLETED.lock().map_err(|_| "Choice advice unavailable")? = Some((
-            orphan.id.clone(),
-            json!({"status":"failed","session_id":orphan.session,"error":ENDED}),
-            std::time::Instant::now(),
-        ));
+        let result = json!({"status":"failed","session_id":orphan.binding.session,"error":ENDED});
+        *COMPLETED.lock().map_err(|_| "Choice advice unavailable")? =
+            Some(Completed::from_task(orphan, result));
         *task = None;
     }
     Ok(())

@@ -1,3 +1,4 @@
+const {createHash, webcrypto} = require('node:crypto');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
@@ -25,7 +26,11 @@ const api = async (path, body) => {
   if(path==='/api/form/control-vision-pending')return {active:false};
   if(path==='/api/form/custom-choice-advice-pending')return {active:false};
   if(path==='/api/form/custom-choice-advice-start'){if(body.answer==='Berlin')return {status:'complete',session_id:'session',radio:false,method:'exact',advice:{option:'Berlin',evidence:'Berlin'}};assert.equal(body.answer,'I prefer Berlin');return {task_id:'advice'};}
-  if(path==='/api/form/custom-choice-advice-status')return {status:'complete',session_id:'session',radio:false,advice:{option:'Berlin',evidence:'Berlin'}};
+  if(path==='/api/form/custom-choice-advice-status'){
+    assert.equal(body.session_id,'session');assert.equal(body.selector,'#location');assert.equal(body.radio,false);
+    assert.equal(body.answer_sha256,createHash('sha256').update('I prefer Berlin').digest('hex'));
+    return {status:'complete',session_id:'session',radio:false,advice:{option:'Berlin',evidence:'Berlin'}};
+  }
   if(path==='/api/form/custom-choice-option-vision-start'){assert.equal(body.selector,'#location');assert.equal(body.option,'Berlin');return {task_id:'option-vision'};}
   if(path==='/api/form/custom-choice-vision-start'){assert.equal(body.selector,'#location');assert.equal(body.snapshot_digest,inventory.snapshot_digest);return {task_id:'vision'};}
   if(path==='/api/form/control-vision-status')return body.task_id==='option-vision'?{status:'complete',rank_task_id:'custom-choice-option',session_id:'session',label:'Berlin',comparison:'label_observed',capture_saved:true,result_saved:true}:{status:'complete',choice:true,rank_task_id:'custom-choice',session_id:'session',label:'Job location',comparison:'label_observed',capture_saved:true,result_saved:true};
@@ -34,7 +39,7 @@ const api = async (path, body) => {
 const stored = new Map();
 const sessionStorage={getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value),removeItem:key=>stored.delete(key)};
 const document={createElement:tag=>new Node(tag),createTextNode:text=>new Node('text',text)};
-const run = vm.runInNewContext(`(function(panel,result,element,api){const activeReviewSession=result.session_id; ${source.slice(selectedStart,selectedEnd)} ${source.slice(start,end)};return {choicesButton,choicesPanel};})`,{sessionStorage,setTimeout:fn=>fn(),document});
+const run = vm.runInNewContext(`(function(panel,result,element,api){const activeReviewSession=result.session_id; ${source.slice(selectedStart,selectedEnd)} ${source.slice(start,end)};return {choicesButton,choicesPanel};})`,{sessionStorage,setTimeout:fn=>fn(),document,crypto:webcrypto,TextEncoder});
 const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,api);
 (async()=>{
   await choicesButton.listeners.click();
@@ -60,6 +65,33 @@ const {choicesButton, choicesPanel} = run(panel,{session_id:'session'},element,a
   assert.match(advice.children[1].text,/I prefer Berlin/);await advice.children[3].listeners.click();assert.match(optionRow.children[1].textContent,/observed this option/);
   const beforeExact=calls.filter(path=>path==='/api/form/custom-choice-advice-status').length;answer.value='Berlin';await suggest.listeners.click();assert.match(advice.children[0].text,/Berlin/);assert.equal(calls.filter(path=>path==='/api/form/custom-choice-advice-status').length,beforeExact);assert.equal(stored.size,0);
   answer.value='I prefer Lisbon';answer.listeners.input();assert.equal(advice.children.length,0);
+  const adviceCalls=[];
+  let recoveredAdviceReads = 0;
+  const recoveringAdviceApi=async(path,body)=>{
+    adviceCalls.push(path);
+    if(path==='/api/form/custom-choices')return inventory;
+    if(path==='/api/form/custom-choice-advice-pending')return {active:true,task_id:'earlier-advice',session_id:'session'};
+    if(path==='/api/form/custom-choice-advice-status'){
+      assert.equal(body.task_id,'earlier-advice');
+      assert.equal(body.selector,'#location');assert.equal(body.radio,false);
+      assert.equal(body.answer_sha256,createHash('sha256').update('I prefer Berlin').digest('hex'));
+      if(recoveredAdviceReads++===0)return {};
+      return {status:'complete',session_id:'session',radio:false,advice:{option:'Berlin',evidence:'Berlin'}};
+    }
+    throw Error(path);
+  };
+  const earlier=run(new Node('panel'),{session_id:'session'},element,recoveringAdviceApi);
+  await earlier.choicesButton.listeners.click();
+  const earlierChoice=earlier.choicesPanel.children[0];
+  earlierChoice.children[5].children[0].value='I prefer Berlin';
+  await earlierChoice.children[6].listeners.click();
+  assert.match(earlierChoice.children[7].children[0].text,/incomplete/);
+  assert.equal(JSON.parse(stored.get('waypoint-choice-advice')).task,'earlier-advice');
+  assert.ok(!stored.get('waypoint-choice-advice').includes('I prefer Berlin'));
+  await earlierChoice.children[6].listeners.click();
+  assert.match(earlierChoice.children[7].children[0].text,/Suggested visible option: Berlin/);
+  assert.deepEqual(adviceCalls,['/api/form/custom-choices','/api/form/custom-choice-advice-pending','/api/form/custom-choice-advice-status','/api/form/custom-choice-advice-status']);
+  assert.equal(stored.size,0);
   const actionCalls=[];
   const closed={choices:[{label:'Job location',selector:'#location',expanded:false,options:[]}],incomplete:false,snapshot_digest:'b'.repeat(64),can_open:true};
   const actionApi=async(path,body)=>{
