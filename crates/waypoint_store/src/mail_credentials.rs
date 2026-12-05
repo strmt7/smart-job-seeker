@@ -8,6 +8,8 @@ fn failure(error: impl std::error::Error + Send + Sync + 'static) -> StoreError 
 }
 
 impl Store {
+    /// Returns whether the configured sealer supports the required protected Gmail credential
+    /// storage. Does not establish provider connection state.
     pub fn can_store_gmail_credentials(&self) -> bool {
         self.sealer
             .as_ref()
@@ -25,6 +27,10 @@ impl Store {
         Ok(())
     }
 
+    /// Returns the retained unsealed Gmail credential bytes, or None if absent. Does not perform
+    /// provider authentication.
+    /// # Errors
+    /// Reports missing protection, unsealing or database read failure.
     pub fn gmail_credentials(&self) -> Result<Option<Vec<u8>>, StoreError> {
         let data: Option<Vec<u8>> = self
             .conn
@@ -45,6 +51,10 @@ impl Store {
         .transpose()
     }
 
+    /// Deletes the local Gmail credential entry; absence is success. Does not revoke a provider
+    /// credential.
+    /// # Errors
+    /// Reports a database write or transaction failure.
     pub fn clear_gmail_credentials(&self) -> Result<(), StoreError> {
         self.conn
             .execute("DELETE FROM mail_credentials WHERE provider='gmail'", [])?;

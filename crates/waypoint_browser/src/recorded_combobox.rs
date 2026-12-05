@@ -8,6 +8,8 @@ use std::{
 };
 use waypoint_applications::driver::SelectSnapshot;
 
+/// Returns whether the static tag and attributes describe an explicitly named button-based
+/// combobox. Does not verify its rendered list or selection.
 pub(super) fn select_only_combobox(tag: &str, attrs: &HashMap<String, String>) -> bool {
     let attr_eq = |key, value: &str| {
         attrs
@@ -45,6 +47,7 @@ pub(super) struct RecordedComboboxSelection {
 }
 
 impl RecordedComboboxSelection {
+    /// Returns whether the stored selection proof includes a backing field identity.
     pub(super) fn has_backing(&self) -> bool {
         self.backing_name.is_some()
     }
@@ -80,10 +83,13 @@ struct RecordedComboboxOption {
 }
 
 impl RecordedCombobox {
+    /// Returns whether the observed dropdown is closed, has no visible list and contains no
+    /// observed options.
     pub(super) fn needs_options(&self) -> bool {
         !self.expanded && !self.list_visible && self.options.is_empty()
     }
 
+    /// Returns enabled option labels in observation order; does not open the list.
     pub(super) fn labels(&self) -> Vec<String> {
         self.options
             .iter()
@@ -92,6 +98,8 @@ impl RecordedCombobox {
             .collect()
     }
 
+    /// Borrows the uniquely selected enabled option of a closed dropdown only when its label
+    /// matches the display and any observed backing value agrees.
     pub(super) fn selected(&self) -> Option<&SelectSnapshot> {
         if self.expanded {
             return None;
@@ -109,6 +117,7 @@ impl RecordedCombobox {
     }
 }
 
+/// Returns the shared manual-review error for an unverified recorded dropdown or selection.
 pub(super) fn review_combobox() -> DriverError {
     DriverError(
         "The saved dropdown or its selection could not be verified; review it manually".into(),
@@ -116,6 +125,10 @@ pub(super) fn review_combobox() -> DriverError {
 }
 
 impl CdpDriver {
+    /// Reads the bounded native observation for `node`, returning None when the element or list
+    /// relationship does not qualify. Does not change a field.
+    /// # Errors
+    /// Reports native protocol, missing observation or decoding failure.
     pub(super) fn read_recorded_combobox(
         &mut self,
         node: u64,
@@ -194,6 +207,10 @@ impl CdpDriver {
         serde_json::from_value(value.clone()).map_err(|_| review_combobox())
     }
 
+    /// Resolves the supplied selector and reads its native recorded dropdown observation. None
+    /// means the rendered observation did not qualify.
+    /// # Errors
+    /// Reports missing selector, native protocol or decoding failure.
     pub(super) fn recorded_combobox_at(
         &mut self,
         selector: &str,
@@ -203,6 +220,12 @@ impl CdpDriver {
     }
 
     #[cfg(windows)]
+    /// Reads options through the existing guarded toggle in an owned recorded form. Returns
+    /// enabled labels and whether the list stays open; `stable` checks page stability during the
+    /// operation.
+    /// # Errors
+    /// Refuses changed identity/state, an unqualified recorded form, failed guarded toggle,
+    /// unstable observation or load timeout. May leave the list open on failure.
     pub(super) fn load_recorded_combobox_options(
         &mut self,
         selector: &str,
@@ -291,6 +314,12 @@ impl CdpDriver {
         Ok((closed.labels(), false))
     }
 
+    /// Selects the exact enabled label in the retained original observation through the existing
+    /// recorded-form checks, returning its native selection proof. The callback checks ongoing
+    /// form state.
+    /// # Errors
+    /// Refuses changed, ambiguous or unsupported selection/state, failed guarded action or
+    /// readback timeout. An error does not establish that no selection occurred.
     pub(super) fn enter_recorded_combobox(
         &mut self,
         selector: &str,
@@ -390,6 +419,10 @@ impl CdpDriver {
         }
     }
 
+    /// Checks current selector identity, visibility and selection against the supplied proof. Does
+    /// not reselect the option.
+    /// # Errors
+    /// Rejects missing, changed or unverified current selection or native read failure.
     pub(super) fn require_recorded_combobox_selection(
         &mut self,
         selector: &str,

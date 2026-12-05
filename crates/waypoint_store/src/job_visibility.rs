@@ -32,6 +32,10 @@ impl JobVisibility {
 }
 
 impl Store {
+    /// Returns the retained archive flag and revision for the job, or None if no visibility row
+    /// exists.
+    /// # Errors
+    /// Reports a database query or stored-row decoding failure.
     pub fn job_visibility(&self, job: &JobIdentityId) -> Result<Option<JobVisibility>, StoreError> {
         self.conn
             .query_row(

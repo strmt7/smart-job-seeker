@@ -40,6 +40,8 @@ pub(super) struct RecordedEmbeddedDocument {
 }
 
 impl RecordedEmbeddedDocument {
+    /// Returns the embedded document identity derived from its retained inline scope and
+    /// container, or None if the container request identity cannot be formed.
     pub(super) fn new(container: &RecordedDocument, scope: &InlineRecordedScope) -> Option<Self> {
         let (_, container_url_sha256) = request_digest(&container.url)?;
         Some(Self {
@@ -67,10 +69,14 @@ fn document_identity(document: &RecordedDocument) -> String {
 }
 
 impl RecordedDocumentTransition {
+    /// Returns whether the supplied document identity equals this retained transition destination;
+    /// does not re-read the document.
     pub(super) fn matches_destination(&self, document: &RecordedDocument) -> bool {
         self.to_document == document_identity(document)
     }
 
+    /// When appropriate, retains the embedded destination identity and checks it against the
+    /// supplied view. Returns whether the resulting destination matches.
     pub(super) fn bind_view_destination(&mut self, document: &RecordedViewDocument) -> bool {
         if let Some(scope) = document
             .inline
@@ -85,6 +91,8 @@ impl RecordedDocumentTransition {
         self.matches_view_destination(&document.container, document.inline.as_ref())
     }
 
+    /// Checks the bound root or inline destination against the supplied view identities. A
+    /// required embedded destination cannot match a root-only view.
     pub(super) fn matches_view_destination(
         &self,
         container: &RecordedDocument,
@@ -108,6 +116,9 @@ impl RecordedDocumentTransition {
         })
     }
 
+    /// Returns whether the retained ordered transition history connects the supplied source and
+    /// destination identities with the specified inline state. Does not establish a fresh
+    /// transition.
     pub(super) fn connects(
         from: &RecordedDocument,
         from_inline: Option<u64>,
@@ -286,6 +297,11 @@ fn transition(
 }
 
 impl CdpDriver {
+    /// Returns the recorded transition proof from the supplied prior and active documents, replay
+    /// checkpoint and observed events, optionally binding the embedded source. None means the
+    /// retained evidence is insufficient.
+    /// # Errors
+    /// Reports failure to read the replay report.
     pub(super) fn recorded_archive_transition(
         &mut self,
         before: &RecordedDocument,

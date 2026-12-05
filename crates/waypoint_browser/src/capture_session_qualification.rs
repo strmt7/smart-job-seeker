@@ -786,6 +786,10 @@ fn inspector_stylesheet_request_context_is_observed_without_entry() {
             && r["reason"] == "origin_variant_not_recorded"));
 }
 
+/// Returns the explicitly configured local qualification settings, their parent directory and
+/// Python path after verifying the bounded config file digest.
+/// # Panics
+/// Panics if the explicit test configuration, path, digest or decoding fails.
 pub(crate) fn qualification_config() -> (RehearsalConfig, PathBuf, PathBuf) {
     let target =
         std::fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")).unwrap();

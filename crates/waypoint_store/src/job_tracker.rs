@@ -18,6 +18,10 @@ pub struct TrackerJob {
 }
 
 impl Store {
+    /// Visits saved tracker rows in ascending identity order, including archived rows. Stops on
+    /// the first visitor error.
+    /// # Errors
+    /// Propagates database, row decoding or visitor failure.
     pub fn visit_tracker_jobs<E: From<StoreError>>(
         &self,
         mut visit: impl FnMut(TrackerJob) -> Result<(), E>,

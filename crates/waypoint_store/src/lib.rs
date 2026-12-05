@@ -15,6 +15,7 @@ use waypoint_seal::{SealError, Sealer, SealerKind};
 /// storage engine directly (keeps the persistence choice swappable).
 pub use rusqlite::Error as StoreError;
 
+/// Returns whether the error is SQLite busy or locked, rather than another store failure.
 pub fn is_database_busy(error: &StoreError) -> bool {
     matches!(error, rusqlite::Error::SqliteFailure(code, _) if
         matches!(code.code, rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked))
@@ -709,6 +710,10 @@ impl Store {
         Ok(ReviewedDescriptionResult::Updated)
     }
 
+    /// Inserts or replaces the job description with the supplied text or NULL. Does not perform
+    /// the reviewed replacement lifecycle.
+    /// # Errors
+    /// Reports a database write or constraint failure.
     pub fn set_job_description(
         &self,
         id: &JobIdentityId,
@@ -741,6 +746,10 @@ impl Store {
         Ok(())
     }
 
+    /// Returns the saved description for the job, distinguishing present-empty text from
+    /// absent/NULL.
+    /// # Errors
+    /// Reports a database query or stored-row decoding failure.
     pub fn job_description(&self, id: &JobIdentityId) -> Result<Option<String>, StoreError> {
         use rusqlite::OptionalExtension;
         Ok(self
@@ -792,6 +801,10 @@ impl Store {
         rows.collect()
     }
 
+    /// Returns the total number of retained submission journal rows, not the number of distinct
+    /// jobs or confirmed deliveries.
+    /// # Errors
+    /// Reports a database query or stored-row decoding failure.
     pub fn journal_count(&self) -> Result<u64, StoreError> {
         let n: i64 = self
             .conn
@@ -848,6 +861,9 @@ impl Store {
         Self::migrate(Connection::open(path)?)
     }
 
+    /// Creates and migrates an empty in-memory store, without persistent file storage.
+    /// # Errors
+    /// Reports connection or schema migration failure.
     pub fn in_memory() -> Result<Self, rusqlite::Error> {
         Self::migrate(Connection::open_in_memory()?)
     }
@@ -880,6 +896,10 @@ impl Store {
         Self::existing_read_only_connection(path, sealer, None)
     }
 
+    /// Opens the existing current-schema store read-only with zero SQLite busy wait. Does not
+    /// create or migrate the database.
+    /// # Errors
+    /// Reports unavailable file, incompatible schema, contention or connection failure.
     pub fn open_existing_read_only_nowait(
         path: &std::path::Path,
         sealer: Option<Arc<dyn Sealer>>,
@@ -1213,6 +1233,11 @@ impl Store {
         transaction.commit()
     }
 
+    /// Writes the supplied stored job row by identity. On conflict retains first_seen while
+    /// replacing the other listed row fields, including state. Does not perform the workspace
+    /// transition lifecycle.
+    /// # Errors
+    /// Reports a database write or constraint failure.
     pub fn upsert_job(&mut self, job: &StoredJob) -> Result<(), rusqlite::Error> {
         Self::write_job_row(&self.conn, job)
     }
@@ -1313,6 +1338,10 @@ impl Store {
         Ok(())
     }
 
+    /// Returns saved application URLs keyed by job identity only when source and canonical listing
+    /// URL still match.
+    /// # Errors
+    /// Reports a database query or stored-row decoding failure.
     pub fn job_application_routes(
         &self,
     ) -> Result<std::collections::HashMap<String, String>, rusqlite::Error> {
@@ -1321,6 +1350,10 @@ impl Store {
         rows.collect()
     }
 
+    /// Returns the application URL bound to the current saved listing, or None if no binding
+    /// matches.
+    /// # Errors
+    /// Reports a database query or stored-row decoding failure.
     pub fn job_application_route(
         &self,
         id: &JobIdentityId,
@@ -1401,6 +1434,10 @@ impl Store {
         ).optional().map(|value| value.map(|value| value != 0))
     }
 
+    /// Visits jobs with owned optional descriptions and current non-review remote evidence,
+    /// ordered by descending last_seen text then identity. Missing evidence stays None.
+    /// # Errors
+    /// Reports a database query or stored-row decoding failure.
     pub fn visit_jobs_with_descriptions_and_remote(
         &self,
         mut visit: impl FnMut(StoredJob, Option<String>, Option<bool>),
@@ -1429,6 +1466,10 @@ impl Store {
         self.visit_jobs_with_remote(Self::JOBS_WITH_RANKING_EVIDENCE, [], visit)
     }
 
+    /// Visits the exact saved ranking candidate when present, with borrowed optional description
+    /// and current remote evidence. A missing job produces no callback.
+    /// # Errors
+    /// Reports a database query or stored-row decoding failure.
     pub fn visit_rank_candidate(
         &self,
         id: &JobIdentityId,
@@ -1489,6 +1530,10 @@ impl Store {
         ).optional()
     }
 
+    /// Returns the saved job identity bound to the exact board and numeric posting ID, or None if
+    /// absent.
+    /// # Errors
+    /// Reports a database query or stored-row decoding failure.
     pub fn greenhouse_manual_posting(
         &self,
         board: &str,
@@ -1503,6 +1548,9 @@ impl Store {
             .optional()
     }
 
+    /// Inserts the exact board/posting-to-job binding. Does not replace an existing binding.
+    /// # Errors
+    /// Reports a database write or constraint failure.
     pub fn bind_greenhouse_manual_posting(
         &self,
         board: &str,
@@ -1585,6 +1633,10 @@ impl Store {
         Ok(serde_json::from_str(&state_json).unwrap_or(ApplicationState::Prepared))
     }
 
+    /// Records the supplied exact alias URL and canonical job identity using the existing
+    /// idempotent insert. Does not fetch or verify an alias.
+    /// # Errors
+    /// Reports a database write or constraint failure.
     pub fn add_alias(
         &mut self,
         canonical: &JobIdentityId,
@@ -1610,6 +1662,9 @@ impl Store {
             .optional()
     }
 
+    /// Removes the exact alias URL and returns whether any row was deleted.
+    /// # Errors
+    /// Reports a database write or constraint failure.
     pub fn remove_alias(&mut self, url: &str) -> Result<bool, rusqlite::Error> {
         Ok(self
             .conn
@@ -1617,6 +1672,10 @@ impl Store {
             > 0)
     }
 
+    /// Inserts the supplied job, observation timestamp, method, state and hash under existing
+    /// idempotency constraints. Does not establish live availability.
+    /// # Errors
+    /// Reports a database write or constraint failure.
     pub fn record_observation(
         &mut self,
         job_id: &JobIdentityId,
@@ -1641,6 +1700,9 @@ impl Store {
         Ok(())
     }
 
+    /// Returns the count of all saved job rows, including archived jobs.
+    /// # Errors
+    /// Reports a database query or stored-row decoding failure.
     pub fn job_count(&self) -> Result<u64, rusqlite::Error> {
         self.conn
             .query_row("SELECT COUNT(*) FROM jobs", [], |r| r.get(0))

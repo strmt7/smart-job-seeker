@@ -21,6 +21,8 @@ pub(crate) const RENDER_SCRIPT: &str = concat!(
 #[cfg(test)]
 pub(crate) static TEST_WORKER_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// Builds the command for the supplied PDF interpreter with the existing isolated import settings.
+/// Does not start a process.
 pub(crate) fn python_worker_command(python: &Path) -> Command {
     let mut command = Command::new(python);
     // Imported modules can live in the verified, app-local installation.
@@ -108,6 +110,8 @@ fn path_pythons() -> Vec<PathBuf> {
     paths
 }
 
+/// Returns the configured interpreter or first discovered PATH interpreter, if available. Does not
+/// verify its PDF dependencies.
 pub fn python_path() -> Option<PathBuf> {
     configured_python().or_else(|| path_pythons().into_iter().next())
 }
@@ -242,6 +246,10 @@ impl Drop for PdfLease {
         PDF_BUSY.store(false, std::sync::atomic::Ordering::Release);
     }
 }
+/// Acquires the single local PDF-operation lease; dropping it releases admission. Does not start a
+/// worker.
+/// # Errors
+/// Reports an already active PDF operation.
 pub(crate) fn acquire() -> Result<PdfLease, String> {
     PDF_BUSY
         .compare_exchange(
@@ -382,6 +390,10 @@ pub(crate) fn scan_coverage(bytes: &[u8]) -> Result<(String, serde_json::Value),
     scan_coverage_with_pages(bytes).map(|(text, coverage, _)| (text, coverage))
 }
 
+/// Returns bounded extracted text, coverage metadata and per-page text for the supplied PDF,
+/// permitting an empty text layer for review.
+/// # Errors
+/// Reports invalid/oversized PDF, worker failure or inconsistent extracted coverage.
 pub(crate) fn scan_coverage_with_pages(
     bytes: &[u8],
 ) -> Result<(String, serde_json::Value, Vec<String>), String> {
@@ -531,15 +543,27 @@ pub fn extract_checked_with_coverage(bytes: &[u8]) -> Result<(String, serde_json
     }
     Ok((text, coverage))
 }
+/// Returns checked selectable text from the supplied PDF; insufficient text coverage is refused.
+/// # Errors
+/// Reports invalid/oversized PDF, unavailable runtime, extraction or coverage failure.
 pub fn extract(bytes: &[u8]) -> Result<String, String> {
     extract_checked_with_coverage(bytes).map(|(text, _)| text)
 }
+/// Returns the bounded full-page render of the supplied zero-based PDF page.
+/// # Errors
+/// Reports invalid page/document, runtime or render/decoding failure.
 pub fn render_page(bytes: &[u8], page: usize) -> Result<serde_json::Value, String> {
     render_page_inner(bytes, page, "full")
 }
+/// Returns the bounded render plus review geometry for the supplied zero-based PDF page.
+/// # Errors
+/// Reports invalid page/document, runtime or render/decoding failure.
 pub fn render_page_for_review(bytes: &[u8], page: usize) -> Result<serde_json::Value, String> {
     render_page_inner(bytes, page, "geometry")
 }
+/// Returns a bounded render of the requested supported region of a zero-based PDF page.
+/// # Errors
+/// Rejects invalid region/page/document or failed render/decoding.
 pub fn render_page_region(
     bytes: &[u8],
     page: usize,
@@ -570,6 +594,10 @@ fn render_page_inner(bytes: &[u8], page: usize, region: &str) -> Result<serde_js
     )?;
     serde_json::from_slice(&data).map_err(|_| "PDF renderer returned invalid data".into())
 }
+/// Runs the existing bounded exact-passage PDF edit on the supplied bytes and replacement,
+/// returning the resulting PDF bytes. Does not replace the original file.
+/// # Errors
+/// Rejects invalid passage/document, unsupported edit/readback or worker failure.
 pub fn edit(bytes: &[u8], before: &str, after: &str) -> Result<Vec<u8>, String> {
     use base64::Engine;
     if before.is_empty()
@@ -602,6 +630,10 @@ pub fn edit(bytes: &[u8], before: &str, after: &str) -> Result<Vec<u8>, String> 
     )
 }
 
+/// Converts the supplied image bytes through the bounded local worker, returning a PDF byte
+/// vector. Does not save a document to the workspace.
+/// # Errors
+/// Reports invalid/oversized image, unavailable runtime or conversion failure.
 pub fn image_to_pdf(bytes: &[u8]) -> Result<Vec<u8>, String> {
     run(
         bytes,

@@ -31,6 +31,8 @@ pub struct PublicFormOutline {
     omitted_texts: usize,
 }
 impl PublicFormOutline {
+    /// Returns whether the retained public form outline satisfies its version, scope, bounds and
+    /// completeness contract. Does not establish live form completeness.
     pub fn valid(&self) -> bool {
         let text = |value: &str, limit| {
             !value.is_empty() && value.len() <= limit && !value.chars().any(char::is_control)
@@ -124,6 +126,8 @@ pub enum AssetKind {
     Manifest,
 }
 impl AssetKind {
+    /// Checks whether the supplied concrete MIME token is accepted for this asset kind. Does not
+    /// read or verify the response bytes.
     pub(crate) fn accepts_mime(self, mime: &str) -> bool {
         let Some((major, minor)) = mime.split_once('/') else {
             return false;
@@ -218,6 +222,8 @@ pub(crate) struct Probe {
 }
 #[cfg(any(windows, test))]
 impl Probe {
+    /// Returns the number of proposed URL requests, including additional observed variants, using
+    /// saturating arithmetic.
     pub fn proposed_requests(&self) -> usize {
         self.asset_request_variants
             .values()
@@ -225,11 +231,15 @@ impl Probe {
                 total.saturating_add(v.len().saturating_sub(1))
             })
     }
+    /// Returns the aggregate unsupported target and unmanaged child-session count, using
+    /// saturating arithmetic.
     pub fn unsupported(&self) -> u64 {
         self.unsupported_targets
             .values()
             .fold(self.unmanaged_child_sessions, |a, b| a.saturating_add(*b))
     }
+    /// Returns whether the retained probe satisfies its versioned structural and resource bounds.
+    /// Does not fetch or independently verify a remote resource.
     pub(crate) fn valid(&self) -> bool {
         matches!(self.schema, 1..=3)
             && (self.schema >= 2 || self.asset_request_variants.is_empty())
@@ -337,6 +347,10 @@ impl Probe {
 }
 
 #[cfg(windows)]
+/// Observes the owned scriptless sentinel navigation’s Accept preference and retains its local
+/// receipt. Does not fetch a public URL for this observation.
+/// # Errors
+/// Reports unavailable or incomplete sentinel observation, qualification or receipt failure.
 pub fn document_request_accept(
     python: &std::path::Path,
     config: crate::rehearsal::RehearsalConfig,
@@ -385,6 +399,12 @@ pub fn document_request_accept(
 }
 
 #[cfg(windows)]
+/// Consumes a retained snapshot and its renderer configuration, collecting a bounded discovery
+/// observation for the given settling time in milliseconds. Returns a probe only after the owned
+/// renderer closes.
+/// # Errors
+/// Rejects invalid settling budget, failed rendering or observation validation, or cleanup
+/// failure.
 pub(crate) fn render(
     python: &std::path::Path,
     mut config: crate::rehearsal::RehearsalConfig,

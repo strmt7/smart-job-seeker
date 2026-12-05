@@ -72,6 +72,10 @@ impl Fetcher for LiveFetcher {
 }
 
 impl LiveFetcher {
+    /// Reads the supplied URL with this fetcher’s timeout in milliseconds and response byte limit.
+    /// Returns text for successful HTTP status.
+    /// # Errors
+    /// Reports access denial (401/403/404), transport or other non-success status.
     pub fn get_with_limit(&self, url: &str, max_bytes: usize) -> Result<String, FetchFailure> {
         let response = match public_discovery::get_board(url, self.timeout_ms, max_bytes) {
             Some(response) => response?,
@@ -98,11 +102,15 @@ pub struct StaticFetcher {
 }
 
 impl StaticFetcher {
+    /// Consumes the fixture fetcher, inserting or replacing the body for the exact URL, and
+    /// returns it.
     pub fn route(mut self, url: &str, body: &str) -> Self {
         self.routes.insert(url.to_string(), body.to_string());
         self
     }
 
+    /// Consumes the fixture fetcher, recording the failure for the exact URL, and returns it. This
+    /// takes precedence over a fixture body.
     pub fn failing(mut self, url: &str, failure: FetchFailure) -> Self {
         self.failures.insert(url.to_string(), failure);
         self
@@ -129,6 +137,8 @@ pub struct DiscoveryTarget {
 }
 
 impl DiscoveryTarget {
+    /// Creates a discovery target by copying the supplied source and board identifiers. Does not
+    /// consult permissions or fetch.
     pub fn new(source: &str, board: &str) -> Self {
         Self {
             source: source.to_string(),
@@ -136,6 +146,8 @@ impl DiscoveryTarget {
         }
     }
 
+    /// Returns the recognized board target for the saved listing source and address, or None when
+    /// unsupported. Does not fetch.
     pub fn for_listing(job: &StoredJob) -> Option<Self> {
         let (source, board) = board_for_listing(&job.source, job.canonical_url.as_deref()?)?;
         Some(Self::new(source, &board))
@@ -354,6 +366,10 @@ pub struct DuplicateIndexer {
 }
 
 impl DuplicateIndexer {
+    /// Advances one bounded duplicate-indexing step after the supplied cursor and returns its
+    /// cursor, if any.
+    /// # Errors
+    /// Reports database contention distinctly from other indexing failures.
     pub fn index_next(&self, after: &str) -> Result<Option<String>, WorkspaceError> {
         self.store.index_next_duplicate_job(after).map_err(|e| {
             if Store::duplicate_index_is_busy(&e) {
@@ -364,6 +380,9 @@ impl DuplicateIndexer {
         })
     }
 
+    /// Advances one atomic bounded duplicate-indexing step and returns its cursor and progress.
+    /// # Errors
+    /// Reports database contention distinctly from other indexing failures.
     pub fn index_next_step(
         &self,
         after: &str,
@@ -386,18 +405,30 @@ pub struct WebSearchWriter {
 }
 
 impl WebSearchWriter {
+    /// Appends a sealed page to this writer’s exact task at the supplied previous committed-page
+    /// count, advancing by one.
+    /// # Errors
+    /// Rejects changed or finished cursor, exhausted storage budget or failed seal/write.
     pub fn append(&self, previous: usize, content: &[u8]) -> Result<(), WorkspaceError> {
         Ok(self
             .store
             .append_web_search_page(&self.task_id, previous, content)?)
     }
 
+    /// Publishes the sealed terminal outcome for the writer’s exact task and processed count.
+    /// Committed pages remain available.
+    /// # Errors
+    /// Rejects stale/finished cursor, exhausted budget or failed seal/write.
     pub fn finish(&self, processed: usize, content: &[u8]) -> Result<(), WorkspaceError> {
         Ok(self
             .store
             .finish_web_search_run(&self.task_id, processed, content)?)
     }
 
+    /// Retains a provider retry observation for the exact key, extending a still-active pause and
+    /// removing expired pauses at `now` Unix seconds.
+    /// # Errors
+    /// Rejects invalid key/status/time or persistence failure.
     pub fn save_provider_pause(
         &self,
         key: &str,
@@ -1103,6 +1134,10 @@ impl Workspace {
         Ok(self.store.save_latest_web_search(id, content)?)
     }
 
+    /// Atomically stores the serialized discovery checkpoint with an optional Jobicy reservation
+    /// at the supplied Unix time. False means the reservation was refused.
+    /// # Errors
+    /// Rejects invalid checkpoint or database transaction failure.
     pub fn begin_board_discovery_checkpoint(
         &mut self,
         content: &str,
@@ -1113,10 +1148,17 @@ impl Workspace {
             .begin_board_discovery_checkpoint(content, jobicy_at)?)
     }
 
+    /// Stores bounded serialized discovery progress as the latest checkpoint.
+    /// # Errors
+    /// Rejects invalid checkpoint size or database write failure.
     pub fn save_board_discovery_checkpoint(&self, content: &str) -> Result<(), WorkspaceError> {
         Ok(self.store.save_board_discovery_checkpoint(content)?)
     }
 
+    /// Returns the latest saved discovery checkpoint text, or None if absent; does not decode its
+    /// content.
+    /// # Errors
+    /// Reports invalid stored type/size or database read failure.
     pub fn latest_board_discovery_checkpoint(&self) -> Result<Option<String>, WorkspaceError> {
         Ok(self.store.latest_board_discovery_checkpoint()?)
     }
@@ -1391,12 +1433,20 @@ impl Workspace {
             .set_job_visibility(id, archived, observed_revision)?)
     }
 
+    /// Returns saved application URLs keyed by job identity only while their listing source and
+    /// URL still match.
+    /// # Errors
+    /// Reports a workspace read or stored-row decoding failure.
     pub fn job_application_routes(
         &self,
     ) -> Result<std::collections::HashMap<String, String>, WorkspaceError> {
         Ok(self.store.job_application_routes()?)
     }
 
+    /// Returns the saved application URL for this job only while its listing binding matches,
+    /// otherwise None.
+    /// # Errors
+    /// Reports a workspace read or stored-row decoding failure.
     pub fn job_application_route(
         &self,
         id: &JobIdentityId,
@@ -1404,6 +1454,10 @@ impl Workspace {
         Ok(self.store.job_application_route(id)?)
     }
 
+    /// Returns the retained published salary observation only while the job’s source, listing URL
+    /// and content hash match; None means no matching observation.
+    /// # Errors
+    /// Reports a workspace read or stored-row decoding failure.
     pub fn published_salary(
         &self,
         id: &JobIdentityId,
@@ -1411,6 +1465,10 @@ impl Workspace {
         Ok(self.store.published_salary(id)?)
     }
 
+    /// Returns retained published compensation tiers only while the saved source, listing URL and
+    /// content hash match; otherwise None.
+    /// # Errors
+    /// Reports a workspace read or stored-row decoding failure.
     pub fn published_compensation(
         &self,
         id: &JobIdentityId,
@@ -1426,6 +1484,11 @@ impl Workspace {
         Ok(self.store.job_description(id)?)
     }
 
+    /// Atomically replaces the expected saved description when still editable, returning the
+    /// explicit updated/unchanged/stale/missing/stage outcome. An update invalidates prior packets
+    /// and grants and returns approved jobs to prepared.
+    /// # Errors
+    /// Reports description, duplicate indexing or transaction failure.
     pub fn replace_reviewed_description(
         &self,
         id: &JobIdentityId,
@@ -1438,6 +1501,10 @@ impl Workspace {
             .replace_reviewed_description(id, expected, replacement, at)?)
     }
 
+    /// Stores the first bounded sealed listing metadata and ordered image segments for the job.
+    /// False means a first capture already exists.
+    /// # Errors
+    /// Rejects invalid capture payload, unavailable protected storage or persistence failure.
     pub fn save_job_capture(
         &self,
         id: &JobIdentityId,
@@ -1449,6 +1516,10 @@ impl Workspace {
             .save_job_capture(id.as_str(), metadata, segments)?)
     }
 
+    /// Returns the retained first metadata and image sequence, or None if absent. This is
+    /// historical evidence, not a live-page check.
+    /// # Errors
+    /// Reports database read or unsealing failure.
     pub fn job_capture(
         &self,
         id: &JobIdentityId,
@@ -1456,6 +1527,12 @@ impl Workspace {
         Ok(self.store.job_capture(id.as_str())?)
     }
 
+    /// Stores one complete sealed follow-up for the same listing addresses as the retained
+    /// incomplete first capture. False means no qualifying first/follow-up binding or an existing
+    /// follow-up.
+    /// # Errors
+    /// Rejects invalid payload, malformed stored metadata, unavailable protection or persistence
+    /// failure.
     pub fn save_job_capture_followup(
         &self,
         id: &JobIdentityId,
@@ -1467,6 +1544,10 @@ impl Workspace {
             .save_job_capture_followup(id.as_str(), metadata, segments)?)
     }
 
+    /// Returns the retained follow-up metadata and image sequence, or None if absent. Does not
+    /// replace or recheck the first observation.
+    /// # Errors
+    /// Reports database read or unsealing failure.
     pub fn job_capture_followup(
         &self,
         id: &JobIdentityId,
@@ -1474,6 +1555,10 @@ impl Workspace {
         Ok(self.store.job_capture_followup(id.as_str())?)
     }
 
+    /// Returns only the retained first capture metadata bytes, or None if absent; no image
+    /// segments are read.
+    /// # Errors
+    /// Reports database read or unsealing failure.
     pub fn job_capture_metadata(
         &self,
         id: &JobIdentityId,
@@ -1481,6 +1566,9 @@ impl Workspace {
         Ok(self.store.job_capture_metadata(id.as_str())?)
     }
 
+    /// Returns only the retained follow-up metadata bytes, or None if absent; no images are read.
+    /// # Errors
+    /// Reports database read or unsealing failure.
     pub fn job_capture_followup_metadata(
         &self,
         id: &JobIdentityId,
@@ -1488,6 +1576,10 @@ impl Workspace {
         Ok(self.store.job_capture_followup_metadata(id.as_str())?)
     }
 
+    /// Stores bounded sealed source-only metadata when no first capture or prior source-only row
+    /// exists. Returns whether a row was inserted.
+    /// # Errors
+    /// Rejects invalid metadata, unavailable protection or persistence failure.
     pub fn save_job_source_only(
         &self,
         id: &JobIdentityId,
@@ -1496,22 +1588,39 @@ impl Workspace {
         Ok(self.store.save_job_source_only(id.as_str(), metadata)?)
     }
 
+    /// Returns the retained source-only metadata bytes, or None if absent.
+    /// # Errors
+    /// Reports database read or unsealing failure.
     pub fn job_source_only(&self, id: &JobIdentityId) -> Result<Option<Vec<u8>>, WorkspaceError> {
         Ok(self.store.job_source_only(id.as_str())?)
     }
 
+    /// Replaces the saved Gmail credential bytes using the existing protected storage. Does not
+    /// connect to the provider.
+    /// # Errors
+    /// Reports unavailable protection, seal or database write failure.
     pub fn save_gmail_credentials(&self, value: &[u8]) -> Result<(), WorkspaceError> {
         Ok(self.store.save_gmail_credentials(value)?)
     }
 
+    /// Returns whether the configured store supports the required protected Gmail credential
+    /// storage. Does not establish connection state.
     pub fn can_store_gmail_credentials(&self) -> bool {
         self.store.can_store_gmail_credentials()
     }
 
+    /// Returns the saved protected Gmail credential bytes, or None if absent. Does not test a
+    /// provider connection.
+    /// # Errors
+    /// Reports unavailable protection, unsealing or database read failure.
     pub fn gmail_credentials(&self) -> Result<Option<Vec<u8>>, WorkspaceError> {
         Ok(self.store.gmail_credentials()?)
     }
 
+    /// Removes the saved Gmail credential entry; absence is also success. Does not revoke
+    /// provider-side credentials.
+    /// # Errors
+    /// Reports a workspace persistence failure.
     pub fn clear_gmail_credentials(&self) -> Result<(), WorkspaceError> {
         Ok(self.store.clear_gmail_credentials()?)
     }
@@ -1540,6 +1649,10 @@ impl Workspace {
         Ok(self.store.job_count()?)
     }
 
+    /// Visits saved tracker projections in ascending job identity order, including archived
+    /// entries. Stops on the first callback error.
+    /// # Errors
+    /// Propagates database/decoding or visitor failure.
     pub fn visit_tracker_jobs<E: From<StoreError>>(
         &self,
         visit: impl FnMut(waypoint_store::job_tracker::TrackerJob) -> Result<(), E>,
@@ -1587,12 +1700,20 @@ impl Workspace {
             .refresh_job_observation(job, description, observed_at)?)
     }
 
+    /// Returns retained possible duplicate pairs other than those decided different, ordered by
+    /// pair identity. Does not assert that the jobs are identical.
+    /// # Errors
+    /// Reports a workspace read or stored-row decoding failure.
     pub fn possible_duplicates(
         &self,
     ) -> Result<Vec<waypoint_store::duplicates::PossibleDuplicate>, WorkspaceError> {
         Ok(self.store.possible_duplicates()?)
     }
 
+    /// Returns a bounded page of retained review pairs for the supplied job and counterpart
+    /// cursor, with the current total.
+    /// # Errors
+    /// Reports a workspace read or stored-row decoding failure.
     pub fn duplicate_review_page(
         &self,
         job: &JobIdentityId,
@@ -1606,10 +1727,17 @@ impl Workspace {
         Ok(self.store.add_requisition_and_refresh(job)?)
     }
 
+    /// Advances one bounded duplicate-indexing step and returns its cursor, if any.
+    /// # Errors
+    /// Reports a workspace persistence failure.
     pub fn index_next_duplicate_job(&self, after: &str) -> Result<Option<String>, WorkspaceError> {
         Ok(self.store.index_next_duplicate_job(after)?)
     }
 
+    /// Advances one atomic bounded duplicate-indexing step, returning its cursor and reported
+    /// progress.
+    /// # Errors
+    /// Reports a workspace persistence failure.
     pub fn index_next_duplicate_step(
         &self,
         after: &str,
@@ -1617,14 +1745,26 @@ impl Workspace {
         Ok(self.store.index_next_duplicate_step(after)?)
     }
 
+    /// Returns whether a saved indexing marker or legacy comparison cursor still requires work.
+    /// Does not prove complete duplicate detection.
+    /// # Errors
+    /// Reports a workspace read or stored-row decoding failure.
     pub fn duplicate_index_pending(&self) -> Result<bool, WorkspaceError> {
         Ok(self.store.duplicate_index_pending()?)
     }
 
+    /// Returns counts of total jobs, pending index work, bounded comparisons and missing employer
+    /// evidence, in that order. These are work measurements, not proof of deduplication.
+    /// # Errors
+    /// Reports a workspace read or stored-row decoding failure.
     pub fn duplicate_coverage_counts(&self) -> Result<(u64, u64, u64, u64), WorkspaceError> {
         Ok(self.store.duplicate_coverage_counts()?)
     }
 
+    /// Returns bounded undecided employer/requisition neighbor candidates for the job with a
+    /// truncation flag. The candidates are not duplicate decisions.
+    /// # Errors
+    /// Reports a workspace read or stored-row decoding failure.
     pub fn duplicate_neighbors(
         &self,
         id: &JobIdentityId,
@@ -1632,6 +1772,10 @@ impl Workspace {
         Ok(self.store.duplicate_neighbors(id.as_str())?)
     }
 
+    /// Returns a bounded page of undecided neighbor candidates for the job after the supplied
+    /// cursor, with the next cursor if any.
+    /// # Errors
+    /// Reports a workspace read or stored-row decoding failure.
     pub fn duplicate_neighbors_page(
         &self,
         id: &JobIdentityId,
@@ -1640,6 +1784,10 @@ impl Workspace {
         Ok(self.store.duplicate_neighbors_page(id.as_str(), after)?)
     }
 
+    /// Returns a primary-key page of other saved jobs after the cursor, plus the next cursor if
+    /// any; no similarity claim is made.
+    /// # Errors
+    /// Reports a workspace read or stored-row decoding failure.
     pub fn duplicate_all_jobs_page(
         &self,
         id: &JobIdentityId,
@@ -1648,6 +1796,10 @@ impl Workspace {
         Ok(self.store.duplicate_all_jobs_page(id.as_str(), after)?)
     }
 
+    /// Atomically records the supplied counterpart IDs and reasons as candidate pairs (excluding
+    /// self), returning the number inserted. Does not decide equivalence.
+    /// # Errors
+    /// Reports a workspace persistence failure.
     pub fn add_ai_duplicates(
         &self,
         first: &JobIdentityId,
@@ -1656,6 +1808,10 @@ impl Workspace {
         Ok(self.store.add_ai_duplicates(first.as_str(), matches)?)
     }
 
+    /// Opens the user-selected saved pair for review and returns its decision record, or None if
+    /// unavailable.
+    /// # Errors
+    /// Reports lookup or review-state persistence failure.
     pub fn select_duplicate_pair(
         &self,
         first: &JobIdentityId,
@@ -1666,6 +1822,10 @@ impl Workspace {
             .select_duplicate_pair(first.as_str(), second.as_str())?)
     }
 
+    /// Opens the selected saved pair and returns the review record and counterpart listing in one
+    /// transaction, or None if unavailable.
+    /// # Errors
+    /// Reports lookup or review-state persistence failure.
     pub fn select_duplicate_pair_with_listing(
         &self,
         first: &JobIdentityId,
@@ -1677,6 +1837,10 @@ impl Workspace {
             .select_duplicate_pair_with_listing(first.as_str(), second.as_str())?)
     }
 
+    /// Opens a qualifying related Greenhouse pair and returns its review record and counterpart
+    /// listing, or None when unsupported.
+    /// # Errors
+    /// Reports lookup or review-state persistence failure.
     pub fn select_related_greenhouse_pair(
         &self,
         first: &JobIdentityId,
@@ -1688,6 +1852,10 @@ impl Workspace {
             .select_related_greenhouse_pair(first.as_str(), second.as_str())?)
     }
 
+    /// Returns the bounded related Greenhouse listing observations for the saved job after the
+    /// cursor; these are review candidates.
+    /// # Errors
+    /// Reports a workspace read or stored-row decoding failure.
     pub fn greenhouse_related_postings(
         &self,
         job: &JobIdentityId,
@@ -1696,10 +1864,17 @@ impl Workspace {
         Ok(self.store.greenhouse_related_postings(job, after)?)
     }
 
+    /// Returns whether unresolved or non-preferred same-role review evidence currently holds the
+    /// job.
+    /// # Errors
+    /// Reports a workspace read or stored-row decoding failure.
     pub fn has_duplicate_hold(&self, id: &JobIdentityId) -> Result<bool, WorkspaceError> {
         Ok(self.store.has_duplicate_hold(id.as_str())?)
     }
 
+    /// Returns whether the exact pair still has a pending review revision.
+    /// # Errors
+    /// Reports a workspace read or stored-row decoding failure.
     pub fn pending_duplicate_pair(
         &self,
         a: &JobIdentityId,
@@ -1722,6 +1897,10 @@ impl Workspace {
             .pending_duplicate_pair_revision(a.as_str(), b.as_str())?)
     }
 
+    /// Records same/different for the pending pair only at the supplied review revision,
+    /// preferring `a` if same. False means no matching update.
+    /// # Errors
+    /// Reports a workspace persistence failure.
     pub fn decide_duplicate_at_revision(
         &self,
         a: &JobIdentityId,
@@ -1734,6 +1913,10 @@ impl Workspace {
             .decide_duplicate_at_revision(a.as_str(), b.as_str(), same, revision)?)
     }
 
+    /// Updates the existing pair decision without a revision precondition, preferring `a` if same.
+    /// Returns whether a saved pair was updated.
+    /// # Errors
+    /// Reports a workspace persistence failure.
     pub fn decide_duplicate(
         &self,
         a: &JobIdentityId,
@@ -2256,6 +2439,10 @@ fn latest_seen(previous: Option<&str>, observed_at: i64) -> Option<String> {
     }
 }
 
+/// Parses the supplied board response text with the selected source adapter and returns raw
+/// posting observations. Does not fetch or import.
+/// # Errors
+/// Rejects unsupported source or adapter parse failure.
 pub fn parse_discovery_payload(
     source: &str,
     board: &str,

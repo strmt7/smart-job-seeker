@@ -21,6 +21,10 @@ fn conversion(error: impl std::error::Error + Send + Sync + 'static) -> StoreErr
 }
 
 impl Store {
+    /// Inserts the supplied document IDs, names, bytes and creation times in one transaction. A
+    /// failure rolls back the batch.
+    /// # Errors
+    /// Reports seal, duplicate identity or database write failure.
     pub fn add_documents_atomic(
         &self,
         documents: &[(&str, &str, &[u8], i64)],
@@ -32,6 +36,10 @@ impl Store {
         transaction.commit()?;
         Ok(())
     }
+    /// Inserts a new document with its exact name, content and creation time in Unix seconds. Uses
+    /// configured sealing when available; does not replace an existing ID.
+    /// # Errors
+    /// Reports seal, duplicate identity or database write failure.
     pub fn add_document(
         &self,
         id: &str,
@@ -64,6 +72,10 @@ impl Store {
         String::from_utf8(raw).map_err(conversion)
     }
 
+    /// Returns the saved document metadata for the exact ID, or None if absent. Does not read the
+    /// content bytes.
+    /// # Errors
+    /// Reports database read, unsealing or metadata decoding failure.
     pub fn document_info(&self, id: &str) -> Result<Option<DocumentInfo>, StoreError> {
         let row: Option<(String, Vec<u8>, bool, i64, i64)> = self
             .conn
@@ -135,6 +147,9 @@ impl Store {
         })
     }
 
+    /// Returns the original document bytes for the exact saved ID, or None if absent.
+    /// # Errors
+    /// Reports missing protection, unsealing or database read failure.
     pub fn document_content(&self, id: &str) -> Result<Option<Vec<u8>>, StoreError> {
         let row: Option<(Vec<u8>, bool)> = self
             .conn

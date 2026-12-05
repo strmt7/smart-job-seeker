@@ -98,6 +98,10 @@ pub enum DocumentRolePage {
 }
 
 impl Store {
+    /// Returns the role page for the supplied search after normalization, optional cursor and
+    /// selected job, across all archive states. A Changed result means the cursor is stale.
+    /// # Errors
+    /// Reports a database query or stored-row decoding failure.
     pub fn document_roles(
         &self,
         query: &str,
@@ -107,6 +111,11 @@ impl Store {
         self.filtered_document_roles(query, cursor, selected, DocumentRoleArchive::All)
     }
 
+    /// Reads a consistent role page for the search and archive filter, with optional selected job
+    /// projection. Returns Changed for a mismatched revision, search, filter or missing cursor
+    /// row.
+    /// # Errors
+    /// Reports a database query or stored-row decoding failure.
     pub fn filtered_document_roles(
         &self,
         query: &str,

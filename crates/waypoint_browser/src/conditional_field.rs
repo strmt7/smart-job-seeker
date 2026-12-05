@@ -36,6 +36,8 @@ pub(super) struct RequiredChoiceProgress {
 
 #[cfg(windows)]
 impl RecordedChoiceState<'_> {
+    /// Iterates required fields whose exact selectors occur in the retained empty-choice
+    /// observation, in form order.
     pub(super) fn watched_required_choices<'a>(
         &'a self,
         form: &'a LiveForm,
@@ -48,6 +50,10 @@ impl RecordedChoiceState<'_> {
 
 impl CdpDriver {
     #[cfg(windows)]
+    /// Compares prior and current schemas and rechecks the watched empty dropdowns, returning
+    /// refresh and replacement-readback progress flags.
+    /// # Errors
+    /// Reports an answer appearing unexpectedly or unavailable native empty-selection readback.
     pub(super) fn recorded_required_choice_progress(
         &mut self,
         before: &LiveForm,
@@ -79,6 +85,10 @@ impl CdpDriver {
     }
 
     #[cfg(windows)]
+    /// Returns the current observed loading indicator state for the given native control. Does not
+    /// change the field.
+    /// # Errors
+    /// Reports missing control, protocol failure or unavailable loading observation.
     pub(super) fn recorded_choice_loading(&mut self, backend: u64) -> Result<bool, DriverError> {
         let resolved = self
             .cdp
@@ -116,6 +126,9 @@ impl CdpDriver {
             })
     }
 
+    /// Resolves the exact field selector and returns its current positive backend node identity.
+    /// # Errors
+    /// Reports missing field or unavailable native identity.
     pub(super) fn recorded_field_backend(&mut self, selector: &str) -> Result<u64, DriverError> {
         let node = self
             .node_id(selector)?
@@ -123,6 +136,9 @@ impl CdpDriver {
         self.backend_node_id(node)
     }
 
+    /// Returns the positive backend node identity for the current native node.
+    /// # Errors
+    /// Reports protocol or unavailable identity failure.
     pub(super) fn backend_node_id(&mut self, node: u64) -> Result<u64, DriverError> {
         let described = self
             .cdp
@@ -135,6 +151,8 @@ impl CdpDriver {
             .ok_or_else(|| DriverError("The control's native identity is unavailable".into()))
     }
 
+    /// Collects the current empty dropdown and optional text observations for the supplied form,
+    /// excluding sensitive fields and the changing selector. Unavailable reads are omitted.
     pub(super) fn recorded_choice_state<'a>(
         &mut self,
         form: &'a LiveForm,
@@ -207,6 +225,9 @@ impl CdpDriver {
         }
     }
 
+    /// Returns whether the new form satisfies the retained conditional-change contract against
+    /// prior scope and empty-field observations, including the separately verified backed dropdown
+    /// when supplied. Does not perform the edit.
     pub(super) fn recorded_conditional_form(
         &mut self,
         before: &LiveForm,

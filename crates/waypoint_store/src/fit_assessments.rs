@@ -42,6 +42,9 @@ impl Store {
         Ok(())
     }
 
+    /// Returns the persisted fit assessment revision, defaulting to zero when absent.
+    /// # Errors
+    /// Reports a database query or stored-row decoding failure.
     pub fn fit_assessment_revision(&self) -> Result<u64, StoreError> {
         self.conn.query_row(
             "SELECT COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key='fit_assessment_revision'),0)",
@@ -49,6 +52,10 @@ impl Store {
             |row| row.get(0),
         )
     }
+    /// Returns the retained sealed fit assessment bytes for the job, or None if absent. Does not
+    /// establish current assessment freshness.
+    /// # Errors
+    /// Reports missing protection, unsealing or database read failure.
     pub fn fit_assessment(&self, job_id: &str) -> Result<Option<Vec<u8>>, StoreError> {
         let data: Option<Vec<u8>> = self
             .conn

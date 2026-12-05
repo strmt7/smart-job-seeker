@@ -7,6 +7,10 @@ fn conversion(error: impl std::error::Error + Send + Sync + 'static) -> StoreErr
 }
 
 impl Store {
+    /// Inserts or replaces the candidate profile text in the single profile slot. Uses configured
+    /// sealing when present; unsealed stores retain bytes directly.
+    /// # Errors
+    /// Reports seal or database write failure.
     pub fn save_candidate_profile(&self, content: &str) -> Result<(), StoreError> {
         let (data, sealed) = match &self.sealer {
             Some(sealer) => (sealer.seal(content.as_bytes()).map_err(conversion)?, true),
@@ -34,6 +38,10 @@ impl Store {
         Ok(true)
     }
 
+    /// Returns the saved profile text, or None when the slot is absent. Unseals the stored bytes
+    /// when required.
+    /// # Errors
+    /// Reports missing protection, unsealing, UTF-8 decoding or database read failure.
     pub fn candidate_profile(&self) -> Result<Option<String>, StoreError> {
         let row: Option<(Vec<u8>, bool)> = self
             .conn

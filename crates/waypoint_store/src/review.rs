@@ -27,6 +27,9 @@ impl Store {
                 (SELECT COUNT(*) FROM manual_review_reasons WHERE job_id=m.job_id)
          FROM manual_reviews m";
 
+    /// Returns the retained manual-review projection for the exact job, or None if absent.
+    /// # Errors
+    /// Reports a database query or stored-row decoding failure.
     pub fn manual_review(&self, job_id: &str) -> Result<Option<ManualReview>, StoreError> {
         self.conn
             .query_row(
@@ -37,6 +40,10 @@ impl Store {
             .optional()
     }
 
+    /// Creates or replaces the job’s primary manual-review reason and timestamp, advancing the
+    /// report generation when replacing a row.
+    /// # Errors
+    /// Reports a database write or transaction failure.
     pub fn mark_manual_review(
         &self,
         job_id: &str,
@@ -46,6 +53,10 @@ impl Store {
         self.conn.execute("INSERT INTO manual_reviews(job_id,reason,updated_at) VALUES(?1,?2,?3) ON CONFLICT(job_id) DO UPDATE SET reason=excluded.reason, updated_at=excluded.updated_at, report_generation=manual_reviews.report_generation+1", params![job_id, reason, timestamp])?;
         Ok(())
     }
+    /// Returns all retained manual-review rows ordered by descending update time then job
+    /// identity.
+    /// # Errors
+    /// Reports a database query or stored-row decoding failure.
     pub fn manual_reviews(&self) -> Result<Vec<ManualReview>, StoreError> {
         let mut stmt = self.conn.prepare(&format!(
             "{} ORDER BY m.updated_at DESC,m.job_id",
@@ -54,6 +65,10 @@ impl Store {
         let rows = stmt.query_map([], read_manual_review)?;
         rows.collect()
     }
+    /// Returns up to 20 retained reason/revision pairs for the job, ordered by descending update
+    /// time then reason.
+    /// # Errors
+    /// Reports a database query or stored-row decoding failure.
     pub fn manual_review_reasons(&self, job_id: &str) -> Result<Vec<ReviewReason>, StoreError> {
         let mut stmt = self.conn.prepare("SELECT reason,revision FROM manual_review_reasons WHERE job_id=?1 ORDER BY updated_at DESC, reason LIMIT 20")?;
         let rows = stmt.query_map([job_id], |row| {
@@ -108,6 +123,9 @@ impl Store {
         Ok(count > 0)
     }
 
+    /// Removes the primary manual-review row for the exact job. Absence is success.
+    /// # Errors
+    /// Reports a database write or transaction failure.
     pub fn clear_manual_review(&self, job_id: &str) -> Result<(), StoreError> {
         self.conn
             .execute("DELETE FROM manual_reviews WHERE job_id=?1", [job_id])?;

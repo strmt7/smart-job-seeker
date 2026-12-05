@@ -24,6 +24,10 @@ pub struct PublicReader {
 }
 
 impl PublicReader {
+    /// Creates an anonymous reader for the supplied entry, directory, registry, capture budget and
+    /// cancellation flag. Verifies the initial read permission but does not fetch yet.
+    /// # Errors
+    /// Rejects unsupported public address, refused permission or session creation failure.
     pub fn start(
         directory: &Path,
         entry: &str,
@@ -148,6 +152,8 @@ impl PublicReader {
         Err(CaptureGap::RedirectLimit)
     }
 
+    /// Returns the retained anonymous response receipts, request and byte counts, robots
+    /// observations and elapsed milliseconds. Does not perform a read.
     pub fn report(&self) -> serde_json::Value {
         serde_json::json!({"scope":"anonymous_public_research_gets","responses":self.receipts,
             "requests":self.session.requests,"received_body_bytes":self.session.received,

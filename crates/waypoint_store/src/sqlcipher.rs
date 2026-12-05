@@ -11,12 +11,20 @@ fn key_text(key: &[u8; 32]) -> Zeroizing<String> {
 }
 
 impl Store {
+    /// Opens or creates an encrypted store using the supplied 32-byte key and applies schema
+    /// migrations.
+    /// # Errors
+    /// Reports connection, encryption or migration failure.
     pub fn open_encrypted(path: &Path, key: &[u8; 32]) -> rusqlite::Result<Self> {
         let conn = Connection::open(path)?;
         Self::apply_encryption_key(&conn, key)?;
         Self::migrate(conn)
     }
 
+    /// Opens an existing encrypted current-schema store for read/write with the supplied key and
+    /// sealer. Does not create or migrate.
+    /// # Errors
+    /// Reports connection, encryption key or schema validation failure.
     pub fn open_existing_encrypted(
         path: &Path,
         key: &[u8; 32],
@@ -46,6 +54,10 @@ impl Store {
         )
     }
 
+    /// Opens an existing encrypted current-schema store read-only with the supplied key and
+    /// sealer. Does not create or migrate.
+    /// # Errors
+    /// Reports connection, encryption key or schema validation failure.
     pub fn open_existing_encrypted_read_only(
         path: &Path,
         key: &[u8; 32],
@@ -60,6 +72,10 @@ impl Store {
         )
     }
 
+    /// Opens an existing encrypted current-schema store read-only with zero SQLite busy wait. Does
+    /// not create or migrate.
+    /// # Errors
+    /// Reports connection, key/schema validation or contention failure.
     pub fn open_existing_encrypted_read_only_nowait(
         path: &Path,
         key: &[u8; 32],

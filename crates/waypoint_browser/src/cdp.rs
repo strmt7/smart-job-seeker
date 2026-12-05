@@ -745,6 +745,10 @@ impl BrowserProcess {
         Self::launch_with_mode(timeout, false)
     }
 
+    /// Launches a discovered browser in the requested visible or hidden mode under the supplied
+    /// timeout, returning its owned runtime.
+    /// # Errors
+    /// Reports unavailable browser or failed startup.
     pub fn launch_with_mode(timeout: Duration, visible: bool) -> Result<Self, CdpError> {
         let binaries = Self::discover_binaries();
         Self::launch_candidates(&binaries, timeout, visible)
@@ -938,6 +942,10 @@ impl BrowserProcess {
         Ok(())
     }
 
+    /// Opens the protocol connection for this owned browser with message bounds and a best-effort
+    /// plain-stream read timeout.
+    /// # Errors
+    /// Reports connection establishment failure.
     pub fn connect(&self) -> Result<Ws, CdpError> {
         let (mut ws, _resp) = tungstenite::connect(self.ws_url.as_str())
             .map_err(|e| CdpError(format!("websocket connect: {e}")))?;
@@ -1219,11 +1227,17 @@ fn retain_event(events: &mut Vec<(String, Value)>, value: Value, raw_len: usize)
 }
 
 impl Cdp {
+    /// Consumes the supplied browser connection and initializes its blank page protocol session.
+    /// # Errors
+    /// Reports protocol or page initialization failure.
     pub fn new(ws: Ws) -> Result<Self, CdpError> {
         Self::from_transport(ProtocolTransport::WebSocket(Box::new(ws)))
     }
 
     #[cfg(windows)]
+    /// Consumes the owned rehearsal transport and initializes its blank page protocol session.
+    /// # Errors
+    /// Reports protocol or page initialization failure.
     pub(crate) fn new_rehearsal(pipe: crate::rehearsal::PipeTransport) -> Result<Self, CdpError> {
         Self::from_transport(ProtocolTransport::Rehearsal(pipe))
     }
@@ -1282,11 +1296,13 @@ impl Cdp {
     }
 
     #[cfg(windows)]
+    /// Starts a fresh local protocol-call timing collection, replacing any prior collection.
     pub(crate) fn begin_call_timing(&mut self) {
         self.call_timings = Some(CallTimings::default());
     }
 
     #[cfg(windows)]
+    /// Returns and clears the current timing collection, or None when none was started.
     pub(crate) fn take_call_timing(&mut self) -> Option<CallTimings> {
         self.call_timings.take()
     }
@@ -1394,6 +1410,8 @@ impl Cdp {
         Ok(())
     }
 
+    /// Returns and clears buffered ordinary events, retaining pending request events with the
+    /// protocol owner.
     pub fn take_events(&mut self) -> Vec<(String, Value)> {
         let (paused, other): (Vec<_>, Vec<_>) = std::mem::take(&mut self.events)
             .into_iter()
@@ -1502,10 +1520,13 @@ impl Cdp {
         })
     }
 
+    /// Returns the accumulated observed non-read request count. This is not delivery evidence.
     pub fn observed_non_read_requests(&self) -> u64 {
         self.observed_non_read_requests
     }
 
+    /// Returns whether an event with the supplied name is currently retained. Does not establish
+    /// current document identity.
     pub fn saw_event(&self, name: &str) -> bool {
         self.events.iter().any(|(e, _)| e == name)
     }

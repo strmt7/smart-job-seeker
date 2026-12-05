@@ -1564,8 +1564,10 @@ impl CdpDriver {
         ))
     }
 
-    /// Move one bounded wheel step within a uniquely identified open list.
-    /// This does not click an option; page scroll handlers can still run.
+    /// Returns whether the current uniquely identified open list can scroll
+    /// in the requested direction. Does not move or select an option.
+    /// # Errors
+    /// Reports unavailable native list or scroll geometry.
     pub fn custom_choice_scroll_available(
         &mut self,
         selector: &str,
@@ -1579,6 +1581,11 @@ impl CdpDriver {
         })
     }
 
+    /// Moves one bounded wheel step in the uniquely identified open choice list and returns its
+    /// refreshed observation; does not select an option. Page scroll handlers may run.
+    /// # Errors
+    /// Rejects unavailable, changed or boundary-limited control/geometry, failed native movement
+    /// or readback.
     pub fn scroll_custom_choice_options(
         &mut self,
         selector: &str,
@@ -1918,10 +1925,17 @@ impl CdpDriver {
         }
         Ok(())
     }
+    /// Starts an owned hidden browser with the supplied allowed upload directories.
+    /// # Errors
+    /// Reports unavailable runtime, connection or page initialization failure.
     pub fn launch(upload_dirs: Vec<PathBuf>) -> Result<Self, DriverError> {
         Self::launch_with_mode(upload_dirs, false)
     }
 
+    /// Starts an owned browser in the requested visibility mode using the supplied allowed upload
+    /// directories.
+    /// # Errors
+    /// Reports unavailable runtime, connection or page initialization failure.
     pub fn launch_with_mode(upload_dirs: Vec<PathBuf>, visible: bool) -> Result<Self, DriverError> {
         let browser =
             BrowserProcess::launch_with_mode(Duration::from_secs(20), visible).map_err(derr)?;
@@ -2039,6 +2053,9 @@ impl CdpDriver {
         Ok(driver)
     }
 
+    /// Returns the observed browser product/version string, or an empty string when absent.
+    /// # Errors
+    /// Reports protocol request failure.
     pub fn browser_version(&mut self) -> Result<String, DriverError> {
         let v = self
             .cdp
@@ -2916,6 +2933,11 @@ impl CdpDriver {
         self.verify_local_files(selector, &[path.to_owned()])
     }
 
+    /// Reads the supplied local files’ expectations and compares them with the current file input
+    /// for the exact selector, including its accepted file types. Does not attach or send a file.
+    /// # Errors
+    /// Rejects invalid file set, unreadable local file, missing field or mismatched native
+    /// file/type readback.
     pub fn verify_local_files(
         &mut self,
         selector: &str,

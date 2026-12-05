@@ -69,6 +69,8 @@ fn mailto_address(href: &str) -> Option<String> {
     Some(address.to_owned())
 }
 
+/// Projects up to eight distinct observed email links with bounded labels, omission counts and
+/// link-limit evidence. Does not establish that a contact accepts applications.
 pub(crate) fn email_link_candidates(links: &[waypoint_applications::driver::PageLink]) -> Value {
     let mut contacts: Vec<Value> = Vec::new();
     let mut omitted = 0usize;
@@ -211,6 +213,8 @@ fn add_contacts_from_text(email: &mut Value, text: &str, source: &str, truncated
     email["omitted"] = json!(omitted);
 }
 
+/// Returns the bounded validated contact projection from retained capture metadata, or None when
+/// the source field is absent. Unavailable capture remains explicit.
 pub fn captured_email_links(capture: &Value) -> Option<Value> {
     let source = capture["email_links"].as_object()?;
     if source.get("status").and_then(Value::as_str) != Some("captured") {
@@ -605,6 +609,8 @@ fn attach_search_context(capture: &mut ListingCapture, context: Value) {
     }
 }
 
+/// Projects retained structured/local extraction provenance and its digest comparison with the
+/// supplied current listing. Returns None for unsupported or absent provenance.
 pub fn extraction_provenance(capture: &Value, current: &Value) -> Option<Value> {
     let saved = capture["extraction_provenance"].as_object()?;
     let kind = saved
@@ -667,6 +673,9 @@ pub(crate) enum Purpose {
     Queue,
 }
 impl Purpose {
+    /// Parses the supported listing inspection purpose label.
+    /// # Errors
+    /// Rejects unknown purpose.
     pub(crate) fn parse(value: &str) -> Result<Self, String> {
         match value {
             "standalone" => Ok(Self::Standalone),
@@ -675,6 +684,7 @@ impl Purpose {
             _ => Err("Invalid listing inspection purpose".into()),
         }
     }
+    /// Returns the stable listing inspection purpose label.
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Standalone => "standalone",
@@ -790,6 +800,7 @@ const MISSING_STRUCTURED_IDENTITY: &str = "Job title or employer is missing; rev
 const UNVERIFIED_STRUCTURED_URL: &str =
     "The structured posting URL could not be matched to the inspected page. Review the original listing.";
 
+/// Returns whether a listing inspection is active; unavailable state is conservatively busy.
 pub fn busy() -> bool {
     STATE
         .lock()
@@ -820,6 +831,10 @@ pub fn pending() -> Result<Option<(String, String)>, String> {
         .map(|task| (task.id.clone(), task.url.clone())))
 }
 
+/// Discards an already collected listing inspection result and retains the failed outcome. Does
+/// not cancel a running worker.
+/// # Errors
+/// Rejects unknown or running task or failed completion publication.
 pub fn discard(id: &str) -> Result<(), String> {
     if poll(id)?.is_none() {
         return Err("Listing inspection is still running; wait until it finishes".into());
@@ -2247,6 +2262,8 @@ fn inspection_error_with_page_samples(
     }
 }
 
+/// Returns the retained same-origin changed-path destination when both observed addresses qualify,
+/// or None. Does not navigate.
 pub(crate) fn redirect_review_destination(metadata: &Value) -> Option<String> {
     let original = url::Url::parse(metadata["requested_url"].as_str()?).ok()?;
     let reached = url::Url::parse(metadata["source_url"].as_str()?).ok()?;
@@ -2547,6 +2564,10 @@ fn inspect_listing(
     Ok(InspectedListing { job, capture })
 }
 
+/// Reads or collects the exact active listing inspection result. Returns None while the worker is
+/// still running. Retains worker failure as a result.
+/// # Errors
+/// Reports unknown task or unavailable state.
 pub fn poll(id: &str) -> Result<Option<Result<Arc<InspectedListing>, String>>, String> {
     let mut state = STATE.lock().map_err(|_| "Listing inspection unavailable")?;
     let task = state
@@ -2572,6 +2593,9 @@ pub fn poll(id: &str) -> Result<Option<Result<Arc<InspectedListing>, String>>, S
     }
 }
 
+/// Returns the retained completed response for the exact task, or None if absent.
+/// # Errors
+/// Reports unavailable task state.
 pub fn completed(id: &str) -> Result<Option<Value>, String> {
     let state = STATE.lock().map_err(|_| "Listing inspection unavailable")?;
     Ok(state
@@ -2581,6 +2605,10 @@ pub fn completed(id: &str) -> Result<Option<Value>, String> {
         .map(|task| task.value.clone()))
 }
 
+/// Retires the exact active task only after its result has been collected, retaining the supplied
+/// response and original admission binding.
+/// # Errors
+/// Rejects unknown/uncollected task or unavailable state.
 pub fn complete(id: &str, value: Value) -> Result<(), String> {
     let mut state = STATE.lock().map_err(|_| "Listing inspection unavailable")?;
     let task = state

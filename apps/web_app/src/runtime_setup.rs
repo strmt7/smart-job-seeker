@@ -123,10 +123,13 @@ fn managed_at(control: &Path, tool: Tool) -> Option<PathBuf> {
     let root = control.join("runtime-tools").join(id);
     validated_binary(&root, tool)
 }
+/// Returns the validated path to the app-private managed tool when available. Does not install it.
 pub(crate) fn managed(tool: Tool) -> Option<PathBuf> {
     managed_at(&crate::storage_settings::control_dir().ok()?, tool)
 }
 #[cfg(windows)]
+/// Returns the bundled native inference binary path when the expected file exists. This is not
+/// model readiness proof.
 pub(crate) fn bundled_llama_cpp() -> Option<PathBuf> {
     let app = std::env::current_exe().ok()?;
     let binary = app
@@ -134,6 +137,8 @@ pub(crate) fn bundled_llama_cpp() -> Option<PathBuf> {
         .join(Tool::LlamaCpp.relative().trim_start_matches("app/"));
     binary.is_file().then_some(binary)
 }
+/// Returns the preferred available managed or discovered browser binary path, respecting the
+/// explicit override. Does not launch it.
 pub(crate) fn browser_path() -> Option<PathBuf> {
     if std::env::var_os("WAYPOINT_BROWSER").is_none() {
         if let Some(path) = managed(Tool::Browser) {
@@ -144,6 +149,10 @@ pub(crate) fn browser_path() -> Option<PathBuf> {
         .into_iter()
         .next()
 }
+/// Launches the owned browser with the supplied allowed upload directories and visibility,
+/// preferring the managed runtime when appropriate. May prepare missing private tools on Windows.
+/// # Errors
+/// Reports unavailable runtime, setup or browser initialization failure.
 pub(crate) fn launch_browser(
     upload_dirs: Vec<PathBuf>,
     visible: bool,
@@ -178,6 +187,10 @@ fn activate(control: &Path, tool: Tool, id: &str) -> Result<(), String> {
 }
 
 #[cfg(windows)]
+/// Samples current host memory and checks the existing setup-admission threshold. Does not reserve
+/// memory or start setup.
+/// # Errors
+/// Reports unavailable/invalid sample or insufficient available memory.
 pub(crate) fn check_setup_memory() -> Result<(), String> {
     let mut system = sysinfo::System::new()
         .map_err(|_| "System memory could not be sampled; tool setup paused")?;
@@ -306,6 +319,10 @@ fn install(control: &Path, tool: Tool, python: &Path) -> Result<Value, String> {
 }
 
 #[cfg(windows)]
+/// Returns an available qualified tool path, preparing the app-private runtime when needed on the
+/// supported path. Ordinary tests never install missing tools implicitly.
+/// # Errors
+/// Reports unavailable runtime, overlapping setup, installation or qualification failure.
 pub(crate) fn ensure(tool: Tool) -> Result<PathBuf, String> {
     let installed = match tool {
         Tool::LlamaCpp => crate::llama_cpp_runtime::verified_runtime()
@@ -333,6 +350,10 @@ pub(crate) fn ensure(tool: Tool) -> Result<PathBuf, String> {
     }
 }
 #[cfg(windows)]
+/// Prepares or reuses the private PDF interpreter required for supported Windows setup. Ordinary
+/// tests refuse implicit installation.
+/// # Errors
+/// Reports overlapping setup or interpreter preparation failure.
 pub(crate) fn ensure_pdf_tools() -> Result<PathBuf, String> {
     #[cfg(test)]
     {
@@ -360,6 +381,9 @@ fn available(tool: Tool) -> bool {
         Tool::LlamaCpp => crate::llama_cpp_runtime::verified_runtime().is_ok(),
     }
 }
+/// Returns the registered setup task identity, or None when no task is retained.
+/// # Errors
+/// Reports unavailable task state.
 pub fn active() -> Result<Option<String>, String> {
     Ok(TASK
         .lock()
@@ -367,6 +391,10 @@ pub fn active() -> Result<Option<String>, String> {
         .as_ref()
         .map(|task| task.id.clone()))
 }
+/// Registers and starts private runtime setup for the supplied tool choice, or the missing-tools
+/// selection. Does not wait for installation.
+/// # Errors
+/// Rejects invalid choice, shutdown, busy state or worker startup failure.
 pub fn start(id: String, choice: &str) -> Result<(), String> {
     crate::runtime_start::check_shutting_down()?;
     if !checked_id(&id) {
@@ -395,6 +423,10 @@ pub fn start(id: String, choice: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Takes the registered setup task and waits for its worker within the supplied deadline, if
+/// present.
+/// # Errors
+/// Reports unavailable state or unconfirmed/failed worker exit.
 pub(crate) fn shutdown(deadline: Instant) -> Result<(), String> {
     let task = TASK.lock().map_err(|_| "Tool setup unavailable")?.take();
     task.map_or(Ok(()), |task| {
@@ -434,6 +466,10 @@ fn setup(id: &str, tools: Vec<Tool>, missing_only: bool) -> Result<Value, String
 fn setup(_id: &str, _tools: Vec<Tool>, _missing_only: bool) -> Result<Value, String> {
     Err("Automatic runtime setup supports Windows x64 only".into())
 }
+/// Returns the exact setup task’s running phase or retained completion. Joins the finished worker
+/// and caches its terminal result.
+/// # Errors
+/// Reports unknown task or unavailable task/result state.
 pub fn poll(id: &str) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Tool setup unavailable")?;
     let mut completed = COMPLETED.lock().map_err(|_| "Tool setup unavailable")?;

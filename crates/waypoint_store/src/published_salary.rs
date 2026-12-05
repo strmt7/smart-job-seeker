@@ -52,6 +52,10 @@ impl Store {
         Ok(())
     }
 
+    /// Returns the published salary range only for a matching current saved source, listing URL
+    /// and content hash. None means no matching observation.
+    /// # Errors
+    /// Reports a database query or stored-row decoding failure.
     pub fn published_salary(
         &self,
         id: &JobIdentityId,
@@ -79,6 +83,10 @@ impl Store {
             .optional()
     }
 
+    /// Sets or removes compensation tiers only when the supplied exact source, URL and hash still
+    /// match. A nonpositive observation time is stored as absent; stale binding is a no-op.
+    /// # Errors
+    /// Reports serialization or database write failure.
     pub fn set_published_compensation(
         &self,
         id: &JobIdentityId,
@@ -109,6 +117,10 @@ impl Store {
         Ok(())
     }
 
+    /// Returns the retained compensation tiers only for a matching current saved source, listing
+    /// URL and content hash, or None.
+    /// # Errors
+    /// Reports a database query or stored-row decoding failure.
     pub fn published_compensation(
         &self,
         id: &JobIdentityId,

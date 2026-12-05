@@ -534,6 +534,11 @@ impl Store {
         Ok(true)
     }
 
+    /// Compares the supplied job against bounded employer, title and requisition candidates and
+    /// records the resulting possible-pair/index evidence. Returns possible duplicates, not
+    /// identity decisions.
+    /// # Errors
+    /// Reports lookup, comparison-state or persistence failure.
     pub fn find_possible_duplicates(
         &self,
         job: &StoredJob,
@@ -882,6 +887,7 @@ impl Store {
         self.set_busy_timeout(std::time::Duration::ZERO)
     }
 
+    /// Returns whether the supplied database error represents busy/locked contention.
     pub fn duplicate_index_is_busy(error: &rusqlite::Error) -> bool {
         crate::is_database_busy(error)
     }
@@ -891,6 +897,10 @@ impl Store {
         Ok(self.index_next_duplicate_step(after)?.cursor)
     }
 
+    /// Atomically indexes one job or advances one bounded legacy-recheck page after the cursor.
+    /// Returns next cursor, comparison and pending-work flags.
+    /// # Errors
+    /// Reports lookup, comparison-state or transaction failure.
     pub fn index_next_duplicate_step(&self, after: &str) -> rusqlite::Result<DuplicateIndexStep> {
         // One idle indexing step is atomic: partial pair updates and index
         // markers roll back together if any comparison or write fails.
@@ -1029,6 +1039,9 @@ impl Store {
         })
     }
 
+    /// Returns whether any saved indexing marker is missing or a legacy comparison cursor remains.
+    /// # Errors
+    /// Reports a database query or row decoding failure.
     pub fn duplicate_index_pending(&self) -> rusqlite::Result<bool> {
         self.conn.query_row("SELECT 1 WHERE EXISTS (SELECT 1 FROM meta WHERE key IN ('duplicate_cross_employer_cursor','duplicate_title_level_cursor','duplicate_unicode_location_cursor')) OR EXISTS (SELECT 1 FROM jobs j WHERE NOT EXISTS (SELECT 1 FROM job_employer_indexed i WHERE i.job_id=j.id))", [], |_| Ok(())).optional().map(|v| v.is_some())
     }
@@ -1048,6 +1061,9 @@ impl Store {
             })
         })
     }
+    /// Returns the persisted revision for duplicate comparison coverage.
+    /// # Errors
+    /// Reports a database query or row decoding failure.
     pub fn duplicate_coverage_revision(&self) -> rusqlite::Result<i64> {
         self.conn.query_row(
             "SELECT CAST(value AS INTEGER) FROM meta WHERE key='duplicate_coverage_revision'",
@@ -1229,6 +1245,10 @@ impl Store {
         Ok((jobs, if more { last } else { None }))
     }
 
+    /// Atomically attempts to add the supplied counterpart IDs and reasons as possible pairs,
+    /// excluding self. Returns the number inserted, not decisions.
+    /// # Errors
+    /// Reports a database write or transaction failure.
     pub fn add_ai_duplicates(
         &self,
         first: &str,
@@ -1265,6 +1285,10 @@ impl Store {
         self.open_duplicate_pair(first, second, false)
     }
 
+    /// Opens a qualifying related Greenhouse pair for review, returning the review record and
+    /// counterpart listing together, or None if unavailable.
+    /// # Errors
+    /// Reports lookup or review-state persistence failure.
     pub fn select_related_greenhouse_pair(
         &self,
         first: &str,
@@ -1319,6 +1343,10 @@ impl Store {
         Ok(pair)
     }
 
+    /// Returns a bounded page of related saved Greenhouse postings without an existing pair, after
+    /// the counterpart cursor. Includes a next cursor when more remain.
+    /// # Errors
+    /// Reports a database query or row decoding failure.
     pub fn greenhouse_related_postings(
         &self,
         job: &JobIdentityId,
@@ -1355,6 +1383,9 @@ impl Store {
         self.conn.query_row("SELECT previous_status,previous_preferred,changed_job,change_kind,recorded_at FROM duplicate_reopen_log WHERE job_a=?1 AND job_b=?2 ORDER BY id DESC LIMIT 1", params![a,b], |row| Ok(PreviousDuplicateDecision {status:row.get(0)?, preferred_job:row.get(1)?, changed_job:row.get(2)?, change_kind:row.get(3)?, recorded_at:row.get(4)?})).optional()
     }
 
+    /// Returns retained possible pairs except those decided different, ordered by pair identity.
+    /// # Errors
+    /// Reports a database query or row decoding failure.
     pub fn possible_duplicates(&self) -> rusqlite::Result<Vec<PossibleDuplicate>> {
         self.read_review_pairs(
             "possible_duplicates d",
@@ -1363,6 +1394,10 @@ impl Store {
         )
     }
 
+    /// Returns a bounded page of the job’s not-different pairs ordered by counterpart, with the
+    /// total and optional next cursor.
+    /// # Errors
+    /// Reports a database query or row decoding failure.
     pub fn duplicate_review_page(
         &self,
         job: &str,
@@ -1490,6 +1525,9 @@ impl Store {
         Ok(result)
     }
 
+    /// Returns whether unresolved or non-preferred same-role evidence currently holds this job.
+    /// # Errors
+    /// Reports a database query or row decoding failure.
     pub fn has_duplicate_hold(&self, id: &str) -> rusqlite::Result<bool> {
         self.conn.query_row("SELECT 1 FROM possible_duplicates WHERE (job_a=?1 OR job_b=?1) AND status<>'different' AND (status<>'same' OR preferred_job IS NULL OR preferred_job<>?1) LIMIT 1", [id], |_| Ok(())).optional().map(|v|v.is_some())
     }
@@ -1518,6 +1556,11 @@ impl Store {
         self.conn.query_row("SELECT revision FROM possible_duplicates WHERE job_a=?1 AND job_b=?2 AND (status='pending' OR (status='same' AND (preferred_job IS NULL OR preferred_job NOT IN (job_a,job_b))) OR status NOT IN ('pending','same','different'))", params![a,b], |row| row.get(0)).optional()
     }
 
+    /// Updates an unresolved or recovery-needed pair at the exact review revision. When same is
+    /// true, stores the first supplied job as preferred. Returns false when no matching row was
+    /// updated.
+    /// # Errors
+    /// Reports a database write or transaction failure.
     pub fn decide_duplicate_at_revision(
         &self,
         a: &str,
@@ -1530,6 +1573,10 @@ impl Store {
         Ok(self.conn.execute("UPDATE possible_duplicates SET status=?3,preferred_job=?4 WHERE job_a=?1 AND job_b=?2 AND revision=?5 AND (status='pending' OR (status='same' AND (preferred_job IS NULL OR preferred_job NOT IN (job_a,job_b))) OR status NOT IN ('pending','same','different'))", params![a,b,if same {"same"} else {"different"},if same {Some(preferred)} else {None},revision])? == 1)
     }
 
+    /// Updates an existing pair decision without checking a review revision. When same is true,
+    /// stores the first supplied job as preferred. Returns whether a row was updated.
+    /// # Errors
+    /// Reports a database write or transaction failure.
     pub fn decide_duplicate(&self, a: &str, b: &str, same: bool) -> rusqlite::Result<bool> {
         let preferred = a;
         let (a, b) = if a < b { (a, b) } else { (b, a) };

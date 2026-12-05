@@ -11,6 +11,10 @@ const REQUEST_GAP: Duration = Duration::from_secs(1);
 static GLOBAL_REQUEST: Mutex<Option<Instant>> = Mutex::new(None);
 static EUROPEAN_REQUEST: Mutex<Option<Instant>> = Mutex::new(None);
 
+/// Handles the recognized public Lever feed URL under the supplied millisecond deadline and byte
+/// cap. Returns None for a URL outside these feed adapters.
+/// # Errors
+/// Reports concurrent feed work, unavailable/denied robots policy, timeout or transport failure.
 pub(super) fn get_board(
     url: &str,
     timeout_ms: u64,
@@ -62,6 +66,10 @@ fn get(
     response.map_err(|error| FetchFailure::Network(error.to_string()))
 }
 
+/// Reads the planned public Greenhouse compensation response under its bounded request and robots
+/// checks. Returns response bytes, not a parsed salary.
+/// # Errors
+/// Reports refused or unavailable public response.
 pub(super) fn get_greenhouse_pay(url: &str) -> Result<Vec<u8>, String> {
     let deadline = Instant::now() + Duration::from_secs(15);
     let fetch = |address, bytes| {
@@ -89,6 +97,10 @@ pub(super) fn get_greenhouse_pay(url: &str) -> Result<Vec<u8>, String> {
     }
 }
 
+/// Reads the planned public Jobicy status response under its bounded request and robots checks.
+/// Does not record a workspace observation.
+/// # Errors
+/// Reports failed or unavailable response, retaining provider retry advice when present.
 pub(super) fn get_jobicy_status(url: &str) -> Result<HttpResponse, JobicyResponseError> {
     let deadline = Instant::now() + Duration::from_secs(15);
     let fetch = |url, bytes| {
@@ -120,6 +132,7 @@ pub struct JobicyResponseError {
 }
 
 impl JobicyResponseError {
+    /// Creates a public status error from the supplied message with no retry advice.
     pub(super) fn new(message: &'static str) -> Self {
         Self {
             message,

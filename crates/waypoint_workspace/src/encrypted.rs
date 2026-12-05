@@ -42,6 +42,10 @@ fn create_key(
 }
 
 impl Workspace {
+    /// Opens the existing encrypted workspace for archive reads using its protected key. When
+    /// `nowait` is true, uses the non-waiting reader.
+    /// # Errors
+    /// Reports missing/unavailable protected key, unsupported sealer or database open failure.
     pub(super) fn read_archive_encrypted(
         path: &Path,
         sealer: Option<Arc<dyn Sealer>>,
@@ -63,6 +67,10 @@ impl Workspace {
         }
     }
 
+    /// Opens the existing protected workspace for the background owner using the supplied or
+    /// platform sealer. Does not create a new database.
+    /// # Errors
+    /// Reports unavailable protection, key read or database open failure.
     pub(super) fn encrypted_background_store(
         path: &Path,
         sealer: Option<Arc<dyn Sealer>>,
@@ -125,6 +133,10 @@ impl Workspace {
 }
 
 impl SourceRunAccess {
+    /// Opens the existing encrypted store bound to this workspace access using its retained path
+    /// and supplied sealer.
+    /// # Errors
+    /// Reports key read/unsealing or database open failure.
     pub(super) fn open_encrypted_store(
         &self,
         sealer: Arc<dyn Sealer>,

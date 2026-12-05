@@ -34,6 +34,8 @@ pub struct CompletedNavigation {
 }
 
 impl CompletedNavigation {
+    /// Checks the bound observed URL, live schema, origin and reviewable walls before and after a
+    /// native read. With no observed URL binding, returns true without a read.
     pub(crate) fn page_is_current(&mut self) -> bool {
         self.observed_url.as_ref().is_none_or(|expected| {
             let preview = &self.session.preview;
@@ -59,10 +61,15 @@ pub struct NavigationFailure {
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 static COMPLETED_FAILURE: Mutex<Option<(String, NavigationFailure)>> = Mutex::new(None);
 
+/// Returns the exact task-specific pending navigation reason.
 pub fn pending_reason(task_id: &str) -> String {
     format!("Application navigation pending: {task_id}")
 }
 
+/// Records the pending navigation reason for the saved job at the supplied time, returning its
+/// retained revision.
+/// # Errors
+/// Reports failed write or missing/unreadable reason.
 pub fn begin_pending(
     ws: &waypoint_workspace::Workspace,
     job: &waypoint_domain::JobIdentityId,
@@ -80,6 +87,10 @@ pub fn begin_pending(
         .ok_or_else(|| "Pending navigation was not found after saving".into())
 }
 
+/// Clears the task-specific navigation reason at the supplied saved revision, returning whether it
+/// was removed.
+/// # Errors
+/// Reports workspace update failure.
 pub fn finish_pending(
     ws: &waypoint_workspace::Workspace,
     job: &waypoint_domain::JobIdentityId,
@@ -90,6 +101,7 @@ pub fn finish_pending(
         .map_err(|e| format!("Could not clear pending navigation: {e}"))
 }
 
+/// Returns whether navigation work is registered; unavailable task state is conservatively busy.
 pub fn busy() -> bool {
     TASK.lock().map(|task| task.is_some()).unwrap_or(true)
 }
@@ -104,6 +116,10 @@ pub fn pending() -> Result<Option<(String, String)>, String> {
         .map(|task| (task.id.clone(), task.job_id.as_str().to_owned())))
 }
 
+/// Returns the registered navigation and inspection pending reasons for the exact job, or an empty
+/// list when none match.
+/// # Errors
+/// Reports unavailable task state.
 pub(crate) fn protected_reasons(
     job: &waypoint_domain::JobIdentityId,
 ) -> Result<Vec<String>, String> {
@@ -133,11 +149,19 @@ fn permitted(url: &url::Url, operation: Operation) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Parses the supplied destination and checks the existing operation-specific policy. Does not
+/// navigate.
+/// # Errors
+/// Rejects invalid or unsupported destination or refused permission.
 pub fn check_destination(origin: &str, operation: Operation) -> Result<(), String> {
     let parsed = url::Url::parse(origin).map_err(|_| "Invalid destination")?;
     permitted(&parsed, operation)
 }
 
+/// Checks the saved source’s permission and, for HTTPS origins, the destination’s operation
+/// permission. Non-HTTPS arguments use the existing source-only review policy.
+/// # Errors
+/// Rejects invalid destination or refused source/destination operation.
 pub fn check_job_and_destination(
     source: &str,
     origin: &str,
@@ -162,6 +186,10 @@ pub fn check_job_and_destination(
     permitted(&destination, operation)
 }
 
+/// Returns the observed supported application-link URLs from the supplied browser without
+/// navigation.
+/// # Errors
+/// Reports native link observation failure.
 pub fn candidates(driver: &mut dyn BrowserDriver) -> Result<Vec<String>, String> {
     Ok(filtered_candidates(driver, false)?
         .into_iter()
@@ -169,6 +197,10 @@ pub fn candidates(driver: &mut dyn BrowserDriver) -> Result<Vec<String>, String>
         .collect())
 }
 
+/// Returns the additional observed eligible page-link candidates, preserving their labels and URL
+/// evidence. Does not navigate.
+/// # Errors
+/// Reports native link observation failure.
 pub fn other_candidates(
     driver: &mut dyn BrowserDriver,
 ) -> Result<Vec<waypoint_applications::driver::PageLink>, String> {
@@ -607,6 +639,10 @@ fn review_prior_section(
     }
 }
 
+/// Transfers the reviewed session to the navigation worker for the supplied target, scope and
+/// candidate/profile context. Returns the original session with the error if admission fails.
+/// # Errors
+/// Rejects changed or unqualified reviewed state, invalid destination or unavailable worker.
 pub fn start(
     id: String,
     session: ReviewSession,
@@ -936,6 +972,10 @@ impl Task {
 
 pub type NavigationOutcome = Result<CompletedNavigation, NavigationFailure>;
 
+/// Collects the ready navigation outcome once, or returns a retained failure. None means no result
+/// is collectible yet.
+/// # Errors
+/// Reports unknown task or unavailable task/delivery state.
 pub fn poll(id: &str) -> Result<Option<NavigationOutcome>, String> {
     let mut tasks = TASK.lock().map_err(|_| "Navigation unavailable")?;
     let Some(task) = tasks.as_mut().filter(|task| task.id == id) else {
@@ -964,6 +1004,10 @@ pub fn poll(id: &str) -> Result<Option<NavigationOutcome>, String> {
     Ok(task.settled_failure()?.map(Err))
 }
 
+/// Returns the exact registered task ID and settled failure, joining its finished worker when
+/// needed. Does not acknowledge it.
+/// # Errors
+/// Reports unavailable task or delivery state.
 pub fn pending_failure() -> Result<Option<(String, NavigationFailure)>, String> {
     let mut tasks = TASK.lock().map_err(|_| "Navigation unavailable")?;
     let Some(task) = tasks.as_mut() else {
@@ -974,6 +1018,10 @@ pub fn pending_failure() -> Result<Option<(String, NavigationFailure)>, String> 
         .map(|failure| (task.id.clone(), failure)))
 }
 
+/// Requests stop and joins the registered navigation worker when present. Retains failure for
+/// later review.
+/// # Errors
+/// Reports unavailable state or worker panic.
 pub fn shutdown() -> Result<(), String> {
     let mut tasks = TASK.lock().map_err(|_| "Navigation unavailable")?;
     if let Some(task) = tasks.as_mut() {

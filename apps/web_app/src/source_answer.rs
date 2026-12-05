@@ -29,6 +29,10 @@ fn read_record(path: &Path) -> Result<Value, String> {
     serde_json::from_slice(&bytes).map_err(|_| "Invalid saved question record".into())
 }
 
+/// Returns the exact saved job when shortlisted or prepared and not held by duplicate review. Does
+/// not change the stage.
+/// # Errors
+/// Reports missing/ineligible job, unresolved duplicate hold or workspace read failure.
 pub(crate) fn shortlisted_job(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -50,6 +54,10 @@ pub(crate) fn shortlisted_job(
 }
 
 #[cfg(any(test, not(windows)))]
+/// Reads the saved page report and builds the advisory input for its exact job, attempt and
+/// observed control number.
+/// # Errors
+/// Rejects unavailable/stale saved evidence or invalid question/admission context.
 pub fn inputs(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -190,6 +198,10 @@ struct DraftEntry {
     answer: Value,
 }
 
+/// Returns matching retained drafts for the exact attempt and control number, with a partial flag
+/// if the directory or draft bounds are reached.
+/// # Errors
+/// Reports archive directory or draft read failure.
 pub(crate) fn read_drafts(
     root: &Path,
     attempt: &str,
@@ -231,6 +243,8 @@ pub(crate) fn read_drafts(
     Ok(DraftHistory { drafts, partial })
 }
 
+/// Consumes the retained history and returns the question, current context digest and draft
+/// projections marked current or historical. Does not write or start inference.
 pub(crate) fn project_context(input: &crate::answer_task::Inputs, history: DraftHistory) -> Value {
     let drafts: Vec<_> = history
         .drafts
@@ -274,6 +288,10 @@ pub(crate) fn start(
 }
 
 #[cfg(any(test, not(windows)))]
+/// Returns the current question context with its matching retained draft history for the saved
+/// attempt.
+/// # Errors
+/// Reports unavailable archive or draft read failure.
 pub fn context(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -285,6 +303,10 @@ pub fn context(
     Ok(project_context(input, read_drafts(&root, attempt, number)?))
 }
 
+/// Reads the exact saved-question advisory task scoped to job, attempt and control number. Does
+/// not persist a new draft.
+/// # Errors
+/// Reports mismatched or unavailable task.
 pub(crate) fn poll(
     job: &JobIdentityId,
     attempt: &str,
@@ -322,6 +344,10 @@ pub(crate) struct DraftFile {
     value: Value,
 }
 
+/// Returns an immediate running/failure outcome or prepares the immutable draft from the completed
+/// task and current saved question context. A stale digest becomes a failed completion.
+/// # Errors
+/// Reports unavailable task or invalid draft identity.
 pub(crate) fn prepare_result(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -368,10 +394,15 @@ impl DraftFile {
     }
 
     #[cfg(windows)]
+    /// Returns the digest of the serialized retained draft value; does not read the archive.
     pub(crate) fn digest(&self) -> Sha256Digest {
         Sha256Digest::of(&self.value.to_string())
     }
 
+    /// Publishes the immutable draft under the supplied attempt root, or accepts identical
+    /// retained content during recovery.
+    /// # Errors
+    /// Rejects invalid draft identity, changed retained record or archive write failure.
     pub(crate) fn save(&self, root: &Path) -> Result<(), String> {
         use std::io::{ErrorKind, Write};
         let destination = root.join(self.filename()?);
@@ -406,6 +437,10 @@ impl DraftFile {
 }
 
 impl PreparedAnswer {
+    /// Consumes the prepared answer, attaches its retained file/question metadata and completes
+    /// the exact advisory task. The caller must save the draft first.
+    /// # Errors
+    /// Reports invalid draft identity or failed completion publication.
     pub(crate) fn saved(mut self) -> Result<Value, String> {
         self.result["saved_file"] = json!(self.draft.filename()?);
         self.result["question"] = self.draft.value["question"].clone();
@@ -414,6 +449,10 @@ impl PreparedAnswer {
 }
 
 #[cfg(any(test, not(windows)))]
+/// Collects the exact advisory result, checks the saved context, preserves the prepared draft and
+/// publishes completion when ready. Does not fill or submit a form.
+/// # Errors
+/// Reports unavailable task, invalid record or failed draft/completion persistence.
 pub fn finish(
     ws: &Workspace,
     job: &JobIdentityId,

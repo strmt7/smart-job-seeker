@@ -68,6 +68,10 @@ pub fn record_email_outcome(
     )
 }
 
+/// Retains the user-reported mailbox decision and timestamp for the exact handoff attempt. Does
+/// not independently establish delivery or send a message.
+/// # Errors
+/// Rejects unsupported decision or failed receipt persistence.
 pub fn record_email_reconciliation(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -97,6 +101,11 @@ fn record_email_file(
     record_email_file_at(archive_root(ws)?, job, attempt, filename, value)
 }
 
+/// Writes the supplied JSON receipt within the exact saved job/attempt under the supplied
+/// workspace root, preserving any identical prior receipt.
+/// # Errors
+/// Rejects invalid attempt or file component, missing record, encoding failure or
+/// changed/unwritable receipt.
 pub(crate) fn record_email_file_at(
     root: &Path,
     job: &JobIdentityId,
@@ -122,6 +131,10 @@ pub(crate) fn record_email_file_at(
         .map_err(|error| format!("Cannot save email record. {error}"))
 }
 
+/// Publishes new receipt bytes without replacing an existing file, or verifies an exact match with
+/// the retained receipt.
+/// # Errors
+/// Reports unavailable directory, staging/publish/read failure or different retained bytes.
 pub(crate) fn preserve_attempt_receipt(
     dir: &Path,
     filename: &str,
@@ -162,6 +175,10 @@ pub fn gmail_review(ws: &Workspace, job: &JobIdentityId, attempt: &str) -> Resul
     finish_gmail_review(ws, job, value)
 }
 
+/// Reads the exact saved Gmail review and projects the visual review status of each retained
+/// attachment against the supplied current visual digest. Does not send.
+/// # Errors
+/// Reports unavailable or invalid saved packet or workspace root.
 pub(crate) fn read_gmail_review(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -225,6 +242,10 @@ pub(crate) fn read_gmail_review(
     Ok(value)
 }
 
+/// Adds the current review context digest and duplicate coverage to the supplied projection. Does
+/// not update its saved packet or grant approval.
+/// # Errors
+/// Reports unavailable current review context.
 pub(crate) fn finish_gmail_review(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -237,6 +258,10 @@ pub(crate) fn finish_gmail_review(
     Ok(value)
 }
 
+/// Returns the retained Gmail review and reconstructed prepared packet for the exact saved job and
+/// attempt. Does not contact Gmail.
+/// # Errors
+/// Reports missing, invalid or unreadable saved attempt evidence.
 pub fn load_gmail_review(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -251,6 +276,10 @@ pub fn load_gmail_review(
     load_gmail_review_at(archive_root(ws)?, job, attempt)
 }
 
+/// Returns the retained review and reconstructed prepared packet under the supplied workspace
+/// root, verifying their saved material bindings.
+/// # Errors
+/// Reports missing, invalid or unreadable saved attempt evidence.
 pub(crate) fn load_gmail_review_at(
     root: &Path,
     job: &JobIdentityId,
@@ -485,6 +514,10 @@ pub(crate) struct GeneratedEvidenceIndex {
     incomplete: bool,
 }
 
+/// Returns the retained document-export attempt identities for this job and an incomplete flag for
+/// bounded or unreadable evidence. Does not read draft contents.
+/// # Errors
+/// Reports missing, invalid or unreadable saved attempt evidence.
 pub(crate) fn generated_evidence_index(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -501,6 +534,12 @@ pub(crate) fn generated_evidence_index(
     })
 }
 
+/// Matches the exact document ID and PDF bytes against the supplied attempt index, returning
+/// retained evidence and an incomplete flag. Ambiguous matches are not returned as unique
+/// evidence.
+/// # Errors
+/// Reports unavailable workspace root; unreadable or ambiguous candidates contribute to incomplete
+/// coverage.
 pub(crate) fn matching_generated_evidence_in_index(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -680,6 +719,7 @@ pub struct AttemptRecord {
 
 #[cfg(test)]
 impl AttemptRecord {
+    /// Borrows the local attempt record directory for tests.
     pub(crate) fn test_directory(&self) -> &std::path::Path {
         &self.dir
     }
@@ -1190,6 +1230,10 @@ pub(crate) struct SourcePage {
 }
 
 impl SourcePage {
+    /// Selects the exact saved job and attempt with its retained source run when present. Does not
+    /// read archive contents yet.
+    /// # Errors
+    /// Rejects invalid attempt identity, mismatched run/job or stored run read failure.
     pub(crate) fn select(
         ws: &Workspace,
         job: &JobIdentityId,
@@ -1209,6 +1253,8 @@ impl SourcePage {
         })
     }
 
+    /// Builds a page-result selection from the supplied retained source run and its exact job/task
+    /// identities. Does not revalidate the receipt yet.
     pub(crate) fn committed(run: &waypoint_store::source_runs::SourceRun) -> Self {
         Self {
             job: run.job_id.clone(),
@@ -1217,6 +1263,11 @@ impl SourcePage {
         }
     }
 
+    /// Returns the exact attempt directory and retained page report, verifying the run receipt
+    /// when present and projecting verified rehearsal/image evidence separately from unverified
+    /// history.
+    /// # Errors
+    /// Reports missing, invalid or unreadable saved attempt evidence.
     pub(crate) fn read(&self, workspace: &Path) -> Result<(PathBuf, Value), String> {
         crate::recorded_preview::directory(&workspace.join("application-records"))?;
         let root = attempt_directory_at(workspace, &self.job, &self.attempt)?;
@@ -1288,6 +1339,10 @@ impl SourcePage {
 }
 
 #[cfg(any(test, not(windows)))]
+/// Returns the retained selected page-copy report for the exact saved job and attempt in a disk
+/// workspace.
+/// # Errors
+/// Reports missing, invalid or unreadable saved attempt evidence.
 pub(crate) fn source_page_report(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -1314,6 +1369,9 @@ pub fn source_page_details(
     Ok(source_page_projection(ws, job, attempt, value))
 }
 
+/// Projects the supplied retained report against current candidate facts and profile, preserving
+/// the supplied job and attempt identity. Missing current evidence remains unavailable; no archive
+/// write occurs.
 pub(crate) fn source_page_projection(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -1388,6 +1446,8 @@ pub(crate) struct HistoryContext {
 }
 
 impl HistoryContext {
+    /// Collects the available current job, description, profile and active-fact context for
+    /// history review. Read failures are represented as absent context.
     pub(crate) fn load(ws: &Workspace, id: &JobIdentityId) -> Self {
         Self {
             profile: ws
@@ -1401,6 +1461,8 @@ impl HistoryContext {
         }
     }
 
+    /// Returns a digest of the retained history context, including the optional description
+    /// digest. Does not refresh current state.
     pub(crate) fn digest(&self) -> Sha256Digest {
         Sha256Digest::of(
             &json!([
@@ -1414,6 +1476,9 @@ impl HistoryContext {
     }
 }
 
+/// Resolves the exact saved job/attempt directory under this disk workspace.
+/// # Errors
+/// Reports missing, invalid or unreadable saved attempt evidence.
 pub(crate) fn attempt_directory(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -1422,6 +1487,9 @@ pub(crate) fn attempt_directory(
     attempt_directory_at(archive_root(ws)?, job, attempt)
 }
 
+/// Borrows the parent directory of the disk workspace database. Does not create a directory.
+/// # Errors
+/// Reports unavailable disk workspace root.
 pub(crate) fn archive_root(ws: &Workspace) -> Result<&Path, String> {
     ws.db_path
         .as_ref()
@@ -1429,6 +1497,9 @@ pub(crate) fn archive_root(ws: &Workspace) -> Result<&Path, String> {
         .ok_or_else(|| "Attempt records require a disk-backed workspace".to_owned())
 }
 
+/// Resolves the validated job/attempt directory under the supplied archive root.
+/// # Errors
+/// Reports missing, invalid or unreadable saved attempt evidence.
 pub(crate) fn attempt_directory_at(
     root: &Path,
     job: &JobIdentityId,
@@ -1475,6 +1546,10 @@ pub fn review_summary(root: &Path, job: &JobIdentityId, attempt: &str) -> Result
     Ok(summary)
 }
 
+/// Returns the saved unsent MIME packet bytes from the exact attempt archive and metadata binding.
+/// Does not send the message.
+/// # Errors
+/// Reports missing, invalid or unreadable saved attempt evidence.
 pub(crate) fn email_draft_at(
     root: &Path,
     job: &JobIdentityId,
@@ -1500,6 +1575,8 @@ pub fn answer_history(
     .map(|(history, _)| history)
 }
 
+/// Returns the digest of the serialized optional profile text, distinguishing None from an empty
+/// profile.
 pub(crate) fn answer_profile_revision(profile: Option<&str>) -> Sha256Digest {
     Sha256Digest::of(&json!(profile).to_string())
 }
@@ -1742,6 +1819,8 @@ pub(crate) fn answer_history_at(
     Ok((history, profile_revision))
 }
 
+/// Parses a positive canonical numbered PNG filename, returning None for other names. Does not
+/// read an image.
 pub(crate) fn screenshot_number(name: &str) -> Option<u32> {
     let digits = name.strip_suffix(".png")?;
     if digits.is_empty() || digits.len() > 10 || !digits.bytes().all(|b| b.is_ascii_digit()) {
@@ -2044,6 +2123,10 @@ pub fn screenshot_index(
     )
 }
 
+/// Returns the bounded retained screenshot bytes in base64, their digest and the canonical
+/// filename for the exact attempt. Checks PNG signature, not full image integrity.
+/// # Errors
+/// Reports missing, invalid or unreadable saved attempt evidence.
 pub fn screenshot_image(
     root: &Path,
     job: &JobIdentityId,
@@ -2252,9 +2335,14 @@ pub fn attachment_viewport(
 }
 
 impl AttemptRecord {
+    /// Returns the source-page path within this attempt directory. Does not create or read it.
     pub(crate) fn source_capture_directory(&self) -> PathBuf {
         self.dir.join("source-page")
     }
+    /// Preserves the bounded serialized page-copy summary and returns its exact byte length and
+    /// digest receipt. Recovery accepts only identical retained bytes.
+    /// # Errors
+    /// Rejects oversized/invalid summary or failed immutable receipt publication.
     pub(crate) fn source_capture_result(&self, value: &Value) -> Result<SourceRunReceipt, String> {
         let report = serde_json::to_string(value).map_err(|_| "Cannot encode page-copy summary")?;
         if report.len() > crate::job_capture::SOURCE_SUMMARY_BYTES {
@@ -2269,6 +2357,10 @@ impl AttemptRecord {
             bytes: report.len(),
         })
     }
+    /// Creates an incomplete local attempt record with retained materials when available. Returns
+    /// None for an unsaved workspace.
+    /// # Errors
+    /// Reports invalid record identity or archive creation failure.
     pub fn start(
         ws: &Workspace,
         id: &JobIdentityId,
@@ -2277,6 +2369,10 @@ impl AttemptRecord {
     ) -> Result<Option<Self>, String> {
         Self::start_with_materials(ws, id, attempt_id, timestamp, true)
     }
+    /// Creates an incomplete local attempt record for the exact job and attempt, optionally
+    /// retaining materials. Returns None for an unsaved workspace.
+    /// # Errors
+    /// Reports invalid record identity or archive creation failure.
     pub(crate) fn start_with_materials(
         ws: &Workspace,
         id: &JobIdentityId,
@@ -2294,6 +2390,10 @@ impl AttemptRecord {
         )
     }
 
+    /// Creates the incomplete local email draft archive with retained materials for the exact job
+    /// and attempt. No message is sent.
+    /// # Errors
+    /// Rejects unsaved workspace, invalid record identity or archive creation failure.
     pub(crate) fn start_email_draft(
         ws: &Workspace,
         id: &JobIdentityId,
@@ -2525,6 +2625,10 @@ impl AttemptRecord {
         }
         Ok(Some(record))
     }
+    /// Appends and flushes the supplied JSON event as one newline-delimited archive entry. Does
+    /// not establish external action success.
+    /// # Errors
+    /// Reports serialization or archive write failure.
     pub fn event(&mut self, value: Value) -> Result<(), String> {
         let mut f = fs::OpenOptions::new()
             .create(true)
@@ -2623,10 +2727,18 @@ impl AttemptRecord {
             Ok(false)
         }
     }
+    /// Updates the retained attempt metadata to the supplied supported status and timestamp. Does
+    /// not change the saved job state.
+    /// # Errors
+    /// Rejects unsupported status or failed metadata read/write.
     pub fn status(&mut self, status: &str, timestamp: i64) -> Result<(), String> {
         self.update_status(status, timestamp, false, None)
     }
 
+    /// Updates the retained draft attempt metadata with the supplied packet fingerprint, status
+    /// and timestamp; does not send.
+    /// # Errors
+    /// Rejects unsupported status or failed metadata read/write.
     pub(crate) fn complete_email_draft(
         &mut self,
         status: &str,
@@ -2685,6 +2797,10 @@ impl AttemptRecord {
         tmp.persist(path).map_err(|e| e.to_string())?;
         Ok(())
     }
+    /// Retains the optional screenshot and inspection event with the source origin and review
+    /// reasons, then updates the record status. Does not perform inspection.
+    /// # Errors
+    /// Reports serialization or archive write failure.
     pub fn inspection(
         &mut self,
         origin: &str,
@@ -2706,6 +2822,10 @@ impl AttemptRecord {
         )
     }
 
+    /// Records the source-reported starting route and observation time for this attempt. Does not
+    /// open or validate a usable form.
+    /// # Errors
+    /// Rejects unsupported source or route shape or archive write failure.
     pub fn source_application_route(
         &mut self,
         source: &str,
@@ -2728,9 +2848,17 @@ impl AttemptRecord {
         }
         self.event(json!({"type":"source_application_route","time":timestamp,"source":source,"url":route,"note":"Source-reported starting route; this does not establish a usable form or submission."}))
     }
+    /// Preserves the supplied unsent MIME bytes as a new packet file. Does not replace an existing
+    /// draft or send it.
+    /// # Errors
+    /// Reports serialization or archive write failure.
     pub fn email_draft(&mut self, bytes: &[u8]) -> Result<(), String> {
         self.save_packet_file("email-draft.eml", bytes)
     }
+    /// Saves the bounded serialized review as a new archive packet file. Does not replace an
+    /// existing review or send.
+    /// # Errors
+    /// Reports serialization or archive write failure.
     pub fn gmail_review(&mut self, review: &GmailReview) -> Result<(), String> {
         let bytes = serde_json::to_vec_pretty(review).map_err(|e| e.to_string())?;
         if bytes.len() > 65536 {
@@ -2747,6 +2875,9 @@ impl AttemptRecord {
             .map_err(|e| e.to_string())?;
         Ok(())
     }
+    /// Preserves the bounded export receipt; accepts an existing file only when its bytes match.
+    /// # Errors
+    /// Reports serialization or archive write failure.
     pub fn document_export_receipt(&mut self, receipt: &Value) -> Result<(), String> {
         let bytes = serde_json::to_vec_pretty(receipt).map_err(|e| e.to_string())?;
         if bytes.len() > 65536 {
@@ -2755,6 +2886,10 @@ impl AttemptRecord {
         preserve_attempt_receipt(&self.dir, "document-export.json", &bytes)
             .map_err(|error| format!("Cannot save document export receipt. {error}"))
     }
+    /// Retains bounded visual-review evidence with the supplied source attempt identity and
+    /// returns its newly allocated archive filename.
+    /// # Errors
+    /// Rejects invalid source identity, oversized evidence or archive write failure.
     pub fn document_visual_evidence(
         &mut self,
         source_attempt: &str,
@@ -2778,6 +2913,10 @@ impl AttemptRecord {
             .map_err(|e| e.to_string())?;
         Ok(name)
     }
+    /// Writes the bounded document visual review report as a new archive file without replacing an
+    /// existing one.
+    /// # Errors
+    /// Reports serialization or archive write failure.
     pub fn document_visual_report(&mut self, value: &Value) -> Result<(), String> {
         let bytes = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
         if bytes.len() > document_reviews::REPORT_BYTES {
@@ -2790,12 +2929,20 @@ impl AttemptRecord {
             .map_err(|e| e.to_string())?;
         Ok(())
     }
+    /// Returns the attempt-local visual result path for the supplied valid task identity; does not
+    /// read or create the file.
+    /// # Errors
+    /// Rejects invalid task identity.
     pub fn visual_result_path(&self, task_id: &str) -> Result<PathBuf, String> {
         if !crate::visual_review::valid_task_id(task_id) {
             return Err("Invalid visual task identity".into());
         }
         Ok(self.dir.join(format!("visual-result-{task_id}.json")))
     }
+    /// Decodes the bounded base64 PNG observation into a new numbered screenshot file and returns
+    /// its filename. Does not verify visual content.
+    /// # Errors
+    /// Rejects invalid or oversized data, exhausted sequence or archive write failure.
     pub fn screenshot_with_name(&mut self, data: &str) -> Result<String, String> {
         const MAX_SCREENSHOT_BYTES: usize = 6 * 1024 * 1024;
         // Reject oversized input before base64 decoding allocates another buffer.
@@ -2823,6 +2970,11 @@ impl AttemptRecord {
             .map_err(|e| e.to_string())?;
         Ok(name)
     }
+    /// Saves the supplied material bytes under a portable numbered name, appends its original-name
+    /// and digest manifest entry, and returns the stored filename.
+    /// # Errors
+    /// Reports sequence or archive write/manifest failure. A saved file can remain after a partial
+    /// manifest failure.
     pub fn material(&mut self, name: &str, bytes: &[u8]) -> Result<String, String> {
         // Reserve space for our sequence and a short extension even when the
         // original upload already uses the filesystem's component limit.

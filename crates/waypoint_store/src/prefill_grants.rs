@@ -27,6 +27,10 @@ impl Store {
         Ok(())
     }
 
+    /// Returns the retained consumed flag for the exact grant, or None if absent. Does not spend
+    /// the grant or validate its present eligibility.
+    /// # Errors
+    /// Reports a database query or stored-row decoding failure.
     pub fn prefill_grant_consumed(&self, id: &str) -> Result<Option<bool>, StoreError> {
         use rusqlite::OptionalExtension;
         self.conn

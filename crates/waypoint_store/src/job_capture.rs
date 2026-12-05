@@ -33,6 +33,9 @@ impl Store {
         Ok(added == 1)
     }
 
+    /// Returns only retained source metadata bytes for the job, or None if absent.
+    /// # Errors
+    /// Reports missing protection, unsealing or database read failure.
     pub fn job_source_only(&self, id: &str) -> Result<Option<Vec<u8>>, StoreError> {
         self.read_capture_metadata(
             id,
@@ -40,6 +43,10 @@ impl Store {
         )
     }
 
+    /// Atomically inserts the first bounded protected capture metadata and ordered PNG segments.
+    /// Returns false if a first capture already exists.
+    /// # Errors
+    /// Rejects invalid payload, unavailable protection or persistence failure.
     pub fn save_job_capture(
         &self,
         id: &str,
@@ -130,6 +137,10 @@ impl Store {
         Ok(added == 1)
     }
 
+    /// Returns the retained follow-up metadata and ordered image bytes, or None if absent. Does
+    /// not refresh the page.
+    /// # Errors
+    /// Reports missing protection, unsealing or database read failure.
     pub fn job_capture_followup(&self, id: &str) -> Result<Option<JobCapture>, StoreError> {
         let Some(metadata) = self.job_capture_followup_metadata(id)? else {
             return Ok(None);
@@ -156,6 +167,9 @@ impl Store {
         )
     }
 
+    /// Returns the retained follow-up metadata only, or None if absent.
+    /// # Errors
+    /// Reports missing protection, unsealing or database read failure.
     pub fn job_capture_followup_metadata(&self, id: &str) -> Result<Option<Vec<u8>>, StoreError> {
         self.read_capture_metadata(
             id,
@@ -177,6 +191,10 @@ impl Store {
         Ok(Some(sealer.unseal(&metadata).map_err(failure)?))
     }
 
+    /// Returns the first retained metadata and ordered image bytes, or None if absent. Does not
+    /// establish current page state.
+    /// # Errors
+    /// Reports missing protection, unsealing or database read failure.
     pub fn job_capture(&self, id: &str) -> Result<Option<JobCapture>, StoreError> {
         let Some(metadata) = self.job_capture_metadata(id)? else {
             return Ok(None);

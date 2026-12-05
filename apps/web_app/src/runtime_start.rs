@@ -36,6 +36,9 @@ static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
 
 static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 
+/// Checks the process-wide shutdown flag before admitting additional runtime work.
+/// # Errors
+/// Reports that shutdown has been requested.
 pub(crate) fn check_shutting_down() -> Result<(), String> {
     if SHUTTING_DOWN.load(Ordering::Acquire) {
         return Err("Smart Jobseeker is closing".into());
@@ -43,10 +46,15 @@ pub(crate) fn check_shutting_down() -> Result<(), String> {
     Ok(())
 }
 
+/// Sets the process-wide shutdown flag; does not itself stop or join workers.
 pub(crate) fn request_shutdown() {
     SHUTTING_DOWN.store(true, Ordering::Release);
 }
 
+/// Waits until the worker exits or the supplied deadline is reached, then joins a finished worker.
+/// A returned worker error is logged during shutdown; this does not establish operation success.
+/// # Errors
+/// Reports unconfirmed worker exit or worker panic.
 pub(crate) fn join_worker<T>(
     worker: JoinHandle<Result<T, String>>,
     deadline: Instant,
@@ -68,6 +76,10 @@ pub(crate) fn join_worker<T>(
     }
 }
 
+/// Takes the registered runtime startup task and waits for its worker within the supplied
+/// deadline, if present.
+/// # Errors
+/// Reports unavailable state or unconfirmed/failed worker exit.
 pub(crate) fn shutdown(deadline: Instant) -> Result<(), String> {
     let task = TASK
         .lock()
@@ -87,6 +99,10 @@ pub(crate) enum Action {
 }
 
 impl Action {
+    /// Parses and validates the candidate native model settings and expected workspace revision
+    /// for a selection operation. Does not start the check.
+    /// # Errors
+    /// Rejects unsupported platform, invalid configuration or stale settings revision.
     pub(crate) fn select(ws: &Workspace, value: &Value) -> Result<Self, String> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -161,6 +177,10 @@ fn native_guard(stop: Arc<AtomicBool>) -> crate::visual_review::RequestGuard {
     })
 }
 
+/// Registers the exact runtime action and workspace binding, reserving the existing inference
+/// lease and starting the worker. Does not publish a check yet.
+/// # Errors
+/// Rejects shutdown, active task, unavailable lease/state or worker startup failure.
 pub(crate) fn start(id: String, ws: &Workspace, action: Action) -> Result<(), String> {
     check_shutting_down()?;
     let mut task = TASK.lock().map_err(|_| "Runtime startup unavailable")?;
@@ -185,6 +205,9 @@ pub(crate) fn start(id: String, ws: &Workspace, action: Action) -> Result<(), St
     });
     Ok(())
 }
+/// Returns the registered runtime startup task identity, or None if absent.
+/// # Errors
+/// Reports unavailable task state.
 pub fn active() -> Result<Option<String>, String> {
     Ok(TASK
         .lock()
@@ -193,6 +216,9 @@ pub fn active() -> Result<Option<String>, String> {
         .map(|task| task.id.clone()))
 }
 
+/// Returns whether a startup task is retained for the supplied workspace path.
+/// # Errors
+/// Reports unavailable task state.
 pub(crate) fn native_check_pending(ws: &Workspace) -> Result<bool, String> {
     Ok(TASK
         .lock()
@@ -200,6 +226,10 @@ pub(crate) fn native_check_pending(ws: &Workspace) -> Result<bool, String> {
         .as_ref()
         .is_some_and(|task| task.workspace == ws.db_path))
 }
+/// Sets the cancellation flag for the exact registered native check. Does not join or establish
+/// cleanup.
+/// # Errors
+/// Reports unknown task or unavailable state.
 pub fn cancel(id: &str) -> Result<(), String> {
     let tasks = TASK.lock().map_err(|_| "Runtime startup unavailable")?;
     let stop = tasks
@@ -211,6 +241,11 @@ pub fn cancel(id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Returns running status or collects the exact completed runtime check for the workspace.
+/// Publishes a current or candidate receipt only after the existing cancellation and settings
+/// checks, and caches the outcome.
+/// # Errors
+/// Reports unavailable task/result state; worker and receipt failures become a failed outcome.
 pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Runtime startup unavailable")?;
     let Some(task) = tasks

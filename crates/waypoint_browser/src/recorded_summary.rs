@@ -13,6 +13,8 @@ pub struct SummaryKey {
 }
 
 impl SummaryKey {
+    /// Returns the summary identity derived from the field’s ordered section labels and leaf
+    /// label, without selector or value.
     pub fn from_field(field: &FormField) -> Self {
         Self {
             sections: field
@@ -98,6 +100,8 @@ pub struct RecordedAttachmentWitness {
 }
 
 impl RecordedAttachmentWitness {
+    /// Returns whether the supplied summary key, filename and digest match the retained attachment
+    /// witness. Does not read the current file or page.
     pub fn matches_prepared(&self, key: &SummaryKey, filename: &str, sha256: &str) -> bool {
         self.key == *key && self.prepared.name == filename && self.prepared.sha256 == sha256
     }
@@ -140,6 +144,8 @@ impl RecordedSummaryCapture {
             .map_or(&self.document, |scope| &scope.navigation)
     }
 
+    /// Iterates captured answers in native observation order. The flag is true only when the
+    /// expected section, label and value bounds are all present in the image.
     pub fn answers(&self) -> impl Iterator<Item = (&SummaryAnswer, bool)> {
         self.native.rows.iter().map(|row| {
             let in_image = row.bounds.as_ref().is_some_and(|bounds| {
@@ -150,10 +156,13 @@ impl RecordedSummaryCapture {
         })
     }
 
+    /// Returns whether the native captured summary reported an incomplete inventory.
     pub fn incomplete(&self) -> bool {
         self.native.incomplete
     }
 
+    /// Borrows the digest of the retained document, inline scope, root and native summary
+    /// observation; does not refresh them.
     pub fn digest(&self) -> &str {
         &self.digest
     }
@@ -802,6 +811,10 @@ impl CdpDriver {
             .ok_or_else(summary_changed)
     }
 
+    /// Reads the exact owned document and optional inline summary before image capture and binds
+    /// its native observation to a digest. Does not capture an image yet.
+    /// # Errors
+    /// Reports unqualified replay, native summary read or serialization failure.
     pub(super) fn recorded_summary_before_image(
         &mut self,
         document: &RecordedDocument,
@@ -825,6 +838,11 @@ impl CdpDriver {
         })
     }
 
+    /// Returns an image of the captured inline viewport, or None for a root-document summary. If
+    /// full bounds cannot be captured, uses a bounded projection containing the observed visible
+    /// answer fragments and headings.
+    /// # Errors
+    /// Reports unavailable or invalid capture geometry or screenshot failure.
     pub(super) fn recorded_summary_inline_overview(
         &mut self,
         capture: &RecordedSummaryCapture,
@@ -852,6 +870,11 @@ impl CdpDriver {
         }
     }
 
+    /// Re-reads the bound summary and compares root, viewport, heading extent, row count,
+    /// completeness, answers and text bounds to the retained observation. Does not change the
+    /// page.
+    /// # Errors
+    /// Rejects changed native observation or unavailable readback.
     pub(super) fn verify_recorded_summary_native(
         &mut self,
         capture: &RecordedSummaryCapture,

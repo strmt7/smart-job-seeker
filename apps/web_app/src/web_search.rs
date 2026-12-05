@@ -51,6 +51,10 @@ impl Admission {
         json!({"task_id":id,"provider":self.provider,"query":self.query,
             "prefer_fresh":self.prefer_fresh,"plan_digest":self.plan_digest})
     }
+    /// Adds the retained request receipt to an admission-scoped result; ordinary task IDs return
+    /// the result unchanged.
+    /// # Panics
+    /// Panics if an admission-scoped result is not an object.
     pub(crate) fn scoped_result(&self, id: &str, mut result: Value) -> Value {
         if id.starts_with(ADMISSION_PREFIX) {
             result
@@ -142,6 +146,10 @@ pub(crate) fn replay_admission(id: &str, admission: &Admission) -> Result<Option
     Ok(None)
 }
 
+/// Builds the supported provider request URL from the supplied instance and query, including
+/// operation-specific provider selection. Does not fetch.
+/// # Errors
+/// Rejects invalid query, unsupported URL shape or denied provider route.
 pub(crate) fn request_url(instance: &str, query: &str) -> Result<Url, String> {
     if query.trim().is_empty() || query.len() > 500 || query.chars().any(char::is_control) {
         return Err("Enter a search query of at most 500 bytes".into());
@@ -188,6 +196,10 @@ pub(crate) fn request_url(instance: &str, query: &str) -> Result<Url, String> {
     Ok(search)
 }
 
+/// Builds the provider request and adds the supported freshness preference when requested. Does
+/// not fetch.
+/// # Errors
+/// Rejects invalid request or unsupported freshness option.
 pub(crate) fn request_url_with_freshness(
     instance: &str,
     query: &str,
@@ -267,6 +279,7 @@ fn is_wiby_request(url: &Url) -> bool {
         && url.path() == "/json/"
 }
 
+/// Returns the page parameter name for the supplied provider request.
 pub(crate) fn page_parameter(url: &Url) -> &'static str {
     if is_wiby_request(url) {
         "p"
@@ -275,6 +288,8 @@ pub(crate) fn page_parameter(url: &Url) -> &'static str {
     }
 }
 
+/// Returns a cloned request URL with its provider-specific page or offset parameter appended. Does
+/// not fetch.
 pub(crate) fn page_url(url: &Url, page: u8) -> Url {
     let mut result = url.clone();
     if is_local_openserp_request(url) {
@@ -295,6 +310,10 @@ pub(crate) fn page_url(url: &Url, page: u8) -> Url {
     result
 }
 
+/// Parses the supplied provider response for the request URL, normalizing supported results and
+/// applying the excluded-URL set. Does not fetch or import.
+/// # Errors
+/// Rejects invalid response, missing results or unqualified provider provenance.
 pub(crate) fn parse_provider(
     payload: &str,
     url: &Url,
@@ -396,6 +415,7 @@ pub(crate) struct FetchError {
 }
 
 impl FetchError {
+    /// Creates a search failure that stops the current batch, with no provider retry receipt.
     pub(crate) fn unusable_response(message: String) -> Self {
         Self {
             message,
@@ -418,6 +438,8 @@ pub(crate) enum SearchStart {
 }
 
 impl SearchStart {
+    /// Consumes the admission outcome and returns the started task receipt or deferred provider
+    /// pause. Includes checkpoint status when supplied.
     pub fn response(self, id: String) -> Value {
         match self {
             Self::Started { checkpoint_saved } => {
@@ -444,6 +466,10 @@ fn provider_key(url: &Url) -> String {
         .collect()
 }
 
+/// Reads the currently applicable persisted retry pause for the request’s provider, or None
+/// without a workspace or active pause.
+/// # Errors
+/// Reports unavailable saved retry schedule.
 pub(crate) fn provider_pause(
     ws: Option<&Workspace>,
     url: &Url,
@@ -460,6 +486,10 @@ pub(crate) fn provider_pause(
         })
 }
 
+/// Records the provider retry advice when both a writer and pause are supplied. Otherwise performs
+/// no write.
+/// # Errors
+/// Reports failed retry schedule persistence.
 pub(crate) fn save_provider_pause(
     writer: Option<&WebSearchWriter>,
     url: &Url,
@@ -473,6 +503,8 @@ pub(crate) fn save_provider_pause(
     Ok(())
 }
 
+/// Converts absolute or relative retry advice to Unix seconds, using the default delay when absent
+/// and rounding a positive relative delay up to avoid early retry.
 pub(crate) fn retry_deadline(advice: Option<RetryAfter>, now: SystemTime) -> i64 {
     match advice.unwrap_or(RetryAfter::DelaySeconds(DEFAULT_RETRY_DELAY_SECONDS)) {
         RetryAfter::Date(date) => unix_seconds(date),
@@ -499,6 +531,10 @@ impl From<String> for FetchError {
     }
 }
 
+/// Performs the bounded read for the previously planned local or public provider URL, returning
+/// classified response text.
+/// # Errors
+/// Reports unavailable transport, non-success response or provider stop/retry advice.
 pub(crate) fn fetch(url: &Url) -> Result<String, FetchError> {
     let response = if url.scheme() == "http" {
         let port = url
@@ -616,6 +652,10 @@ fn merge_result_provenance(
     }
 }
 
+/// Parses the supplied JSON result payload and applies the excluded-URL set. Does not perform a
+/// fetch.
+/// # Errors
+/// Rejects HTML, invalid JSON or unsupported result shape.
 pub(crate) fn parse_excluding(
     payload: &str,
     excluded: &std::collections::HashSet<String>,
@@ -970,6 +1010,7 @@ pub(crate) fn start_with_freshness(
     })
 }
 
+/// Returns whether a search task is active; unavailable task state is conservatively busy.
 pub fn busy() -> bool {
     STATE
         .lock()
@@ -1068,6 +1109,10 @@ fn poll_task(id: &str, client: bool, scope: Option<&Admission>) -> Result<Value,
     Ok(scoped)
 }
 
+/// Collects a finished active search into its retained outcome without acknowledging the result.
+/// Does nothing while the worker is still running.
+/// # Errors
+/// Reports unavailable task or result state.
 pub fn collect_background() -> Result<(), String> {
     let id = STATE
         .lock()
@@ -1082,6 +1127,10 @@ pub fn collect_background() -> Result<(), String> {
     Ok(())
 }
 
+/// Takes the active search task, drops its result receiver and joins the worker. Does not start a
+/// new search.
+/// # Errors
+/// Reports unavailable state or worker panic.
 pub fn shutdown() -> Result<(), String> {
     let task = STATE
         .lock()

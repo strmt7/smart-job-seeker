@@ -144,6 +144,10 @@ pub(crate) struct InlineRecordedAddress {
 
 #[cfg(windows)]
 impl InlineRecordedAddress {
+    /// Parses the recorded inline frame address from the selector prefixes. Returns None when no
+    /// frame prefix occurs; parsing does not establish native identity.
+    /// # Errors
+    /// Rejects malformed owner/document identity or missing inner selector.
     pub(crate) fn from_selector(selector: &str) -> Result<Option<Self>, DriverError> {
         let mut inner = selector;
         let mut frames = Vec::new();
@@ -205,6 +209,7 @@ pub(crate) struct InlineRecordedScope {
 
 #[cfg(windows)]
 impl InlineRecordedScope {
+    /// Borrows the final native frame ID of the bound inline scope.
     pub(crate) fn frame(&self) -> &str {
         &self.frames.last().expect("bound inline frame").0
     }
@@ -585,6 +590,10 @@ impl FrameInspectionIdentity {
         })
     }
 
+    /// Returns the digest of the serialized frame inspection census. Does not re-read the
+    /// document.
+    /// # Errors
+    /// Reports census serialization failure.
     pub(crate) fn digest(&self) -> Result<String, DriverError> {
         let bytes =
             serde_json::to_vec(self).map_err(|_| DriverError(FRAME_IDENTITY_REVIEW.into()))?;
@@ -594,6 +603,10 @@ impl FrameInspectionIdentity {
 
 impl CdpDriver {
     #[cfg(windows)]
+    /// Reads the current frame census and binds the parsed inline address under the supplied main
+    /// frame. Returns the verified current scope.
+    /// # Errors
+    /// Rejects missing/mismatched native owner, document or census evidence.
     pub(crate) fn bind_recorded_inline_scope(
         &mut self,
         main_frame: &str,
@@ -605,6 +618,10 @@ impl CdpDriver {
     }
 
     #[cfg(windows)]
+    /// Returns a newly verified scope for a changed inline document when the owner chain and prior
+    /// binding remain valid; None means the census is unchanged.
+    /// # Errors
+    /// Rejects changes that cannot be bound to the original inline owner or native read failure.
     pub(crate) fn rebound_recorded_inline_scope(
         &mut self,
         main_frame: &str,
@@ -616,6 +633,10 @@ impl CdpDriver {
     }
 
     #[cfg(windows)]
+    /// Returns the native document subtree matching the supplied scope after verifying its current
+    /// census digest.
+    /// # Errors
+    /// Rejects changed census, missing bound document or native read failure.
     pub(crate) fn recorded_inline_root(
         &mut self,
         scope: &InlineRecordedScope,
@@ -643,6 +664,11 @@ impl CdpDriver {
         Err(inline_recorded_review())
     }
 
+    /// Reads native frame tree, lease and owner observations against the supplied document root,
+    /// returning the bound census.
+    /// # Errors
+    /// Reports inconsistent identity, exceeded native observation budget or unavailable required
+    /// protocol observations.
     pub(crate) fn frame_inspection_identity(
         &mut self,
         root: &Value,

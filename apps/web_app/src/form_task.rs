@@ -17,6 +17,8 @@ use waypoint_workspace::form_experience::ExperienceMatch;
 
 // A narrow advisory for explicit instructions in untrusted page text. This is
 // not a comprehensive policy classifier and DOM text may include hidden text.
+/// Returns whether the supplied text contains one of the narrow explicit no-AI phrases. Advisory
+/// only; not a policy classifier, and DOM text can include hidden content.
 pub(crate) fn possible_no_ai_instruction(text: &str) -> bool {
     let lower = text.to_lowercase();
     let words: Vec<_> = lower
@@ -93,6 +95,7 @@ pub(crate) fn cross_origin_form_fixture() -> CrossOriginFixture {
     }
 }
 
+/// Returns whether the supplied mapped fields include a file input.
 pub(crate) fn has_upload_control(
     fields: &[waypoint_applications::form_mapping::FormField],
 ) -> bool {
@@ -130,6 +133,8 @@ fn has_required_data_entry_form(fields: &[waypoint_applications::form_mapping::F
         >= 2
 }
 
+/// Returns whether the form has observed main fields and an unresolved shadow or frame review
+/// barrier.
 pub(crate) fn has_main_fields_and_embedded_content(
     live: &waypoint_applications::driver::LiveForm,
 ) -> bool {
@@ -272,6 +277,9 @@ impl<T> Default for Delivery<T> {
 }
 
 impl<T> Delivery<T> {
+    /// Publishes the worker outcome for collection until its TTL expires. On rejection, stop or
+    /// expiry, retains ownership for the supplied close callback and records the resulting failure
+    /// reason. Blocks the publishing worker during the delivery window.
     pub(crate) fn publish(
         &self,
         result: Result<T, String>,
@@ -321,12 +329,18 @@ impl<T> Delivery<T> {
             DeliveryState::Failed(reason);
     }
 
+    /// Sets the cancellation flag under the delivery lock and wakes the waiting publisher. Does
+    /// not join or establish cleanup.
     pub(crate) fn request_stop(&self, cancelled: &AtomicBool) {
         let _state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         cancelled.store(true, Ordering::Release);
         self.changed.notify_one();
     }
 
+    /// Transfers a ready unexpired result once when not cancelled; returns None while no
+    /// collectible result exists. Does not join the worker.
+    /// # Errors
+    /// Reports unavailable delivery state.
     pub(crate) fn collect(&self, cancelled: &AtomicBool) -> Result<Option<Box<T>>, String> {
         self.collect_for_review(cancelled, |_| Ok(None))
     }
@@ -365,6 +379,10 @@ impl<T> Delivery<T> {
         Ok(accepted)
     }
 
+    /// Returns None while the worker is running. Joins a finished worker and returns its retained
+    /// failure, or synthesizes the supplied unexpected error if it panicked or left pending state.
+    /// # Errors
+    /// Reports unavailable delivery state.
     pub(crate) fn settled_failure(
         &self,
         worker: &mut Option<JoinHandle<()>>,
@@ -463,10 +481,15 @@ static TASK: Mutex<Option<Task>> = Mutex::new(None);
 pub(crate) use crate::email_worker::TEST_LOCK;
 static COMPLETED_FAILURE: Mutex<Option<(String, String)>> = Mutex::new(None);
 
+/// Returns the retained pending-review reason for the exact task identity.
 pub(crate) fn pending_reason(task_id: &str) -> String {
     format!("Application review in progress or interrupted: {task_id}")
 }
 
+/// Records the task-specific manual-review reason for the saved job at the supplied time and
+/// returns its retained reason revision.
+/// # Errors
+/// Reports failed record or missing/unreadable persisted reason.
 pub fn begin_pending(
     ws: &waypoint_workspace::Workspace,
     job: &JobIdentityId,
@@ -484,6 +507,10 @@ pub fn begin_pending(
         .ok_or_else(|| "Pending inspection was not found after saving".into())
 }
 
+/// Clears only the task-specific pending reason at the supplied saved revision. Returns false when
+/// no matching reason was cleared.
+/// # Errors
+/// Reports workspace update failure.
 pub fn finish_pending(
     ws: &waypoint_workspace::Workspace,
     job: &JobIdentityId,
@@ -494,6 +521,8 @@ pub fn finish_pending(
         .map_err(|e| format!("Could not clear pending inspection: {e}"))
 }
 
+/// Returns whether an inspection is registered; unavailable task state is conservatively treated
+/// as busy.
 pub fn busy() -> bool {
     TASK.lock().map(|task| task.is_some()).unwrap_or(true)
 }
@@ -577,6 +606,11 @@ fn schema_change_summary(
     format!("Inspection field changes: added {added}, removed {removed}, modified {changed}; order {}, step structure {}. No entered values are included.", if order_changed { "changed" } else { "unchanged" }, if structure_changed { "changed" } else { "unchanged" })
 }
 
+/// Compares the fresh native form with the pending preview. Returns true when a changed schema
+/// replaces suggestions with an informational review; otherwise merges new walls and returns
+/// false.
+/// # Errors
+/// Rejects changed origin or failure to build the replacement preview.
 pub(crate) fn merge_final_inspection(
     preview: &mut form_preview::FormPreview,
     fresh: &waypoint_applications::driver::LiveForm,
@@ -619,6 +653,9 @@ pub(crate) fn merge_final_inspection(
     Ok(false)
 }
 
+/// Selects usable reviewed experience hints for the supplied schema’s nonsensitive control types,
+/// preferring entry-stage and applicable platform context. Returns retained matching identities,
+/// not new facts.
 pub(crate) fn relevant_experiences(
     schema: &waypoint_applications::form_mapping::FormSchema,
     experiences: &[ExperienceMatch],
@@ -828,6 +865,9 @@ pub(crate) enum ModelSource {
     ReadinessFixture(std::net::SocketAddr),
 }
 
+/// Checks the supplied cancellation flag.
+/// # Errors
+/// Reports a requested stop.
 pub(crate) fn check_cancel(cancelled: &AtomicBool) -> Result<(), String> {
     if cancelled.load(Ordering::Acquire) {
         Err("Form inspection was stopped".into())
@@ -869,6 +909,11 @@ fn suggest_with_lessons(
     })
 }
 
+/// Returns the prepared review mapping for the supplied model source, live form, profile and
+/// reviewed lessons under the cancellation flag. Uses the existing deterministic fallback when
+/// model admission is unavailable.
+/// # Errors
+/// Reports cancellation, mapping or model cleanup failure.
 pub(crate) fn prepare_mapping(
     source: ModelSource,
     live: LiveForm,
@@ -1113,6 +1158,10 @@ pub(crate) fn start_with_source(
     }
 }
 
+/// Returns the running/stopping phase of the registered exact inspection task; does not collect
+/// its outcome.
+/// # Errors
+/// Reports unknown task or unavailable state.
 pub fn progress(id: &str) -> Result<serde_json::Value, String> {
     let tasks = TASK.lock().map_err(|_| "Form inspection unavailable")?;
     let task = tasks
@@ -1140,6 +1189,10 @@ pub fn progress(id: &str) -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({"status":"running","phase":phase}))
 }
 
+/// Requests cancellation of the exact registered task, returning stopping or finished when already
+/// settled. Does not establish browser closure.
+/// # Errors
+/// Reports unknown task or unavailable state.
 pub fn cancel(id: &str) -> Result<serde_json::Value, String> {
     if completed_failure(id)?.is_some() {
         return Ok(serde_json::json!({"status":"finished"}));
@@ -1156,6 +1209,10 @@ pub fn cancel(id: &str) -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({"status":"stopping"}))
 }
 
+/// Takes the registered inspection, requests stop and joins its worker when present. Does not
+/// independently certify native cleanup.
+/// # Errors
+/// Reports unavailable task state or worker panic.
 pub fn shutdown() -> Result<(), String> {
     let task = TASK
         .lock()
@@ -1177,6 +1234,10 @@ pub fn poll(id: &str) -> Result<Option<Finished>, String> {
     poll_for_review(id, |_| Ok(None))
 }
 
+/// Attempts to collect the exact ready result once, subject to the supplied rejection check.
+/// Returns the finished inspection or settled failure when available, otherwise None.
+/// # Errors
+/// Reports unknown task, unavailable state or rejection-check failure.
 pub(crate) fn poll_for_review(
     id: &str,
     rejection_reason: impl FnOnce(&Finished) -> Result<Option<String>, String>,
@@ -1218,6 +1279,10 @@ pub struct InspectionFailure {
     pub error: String,
 }
 
+/// Returns the exact task/job/revision and error for a settled registered failure, joining the
+/// finished worker if necessary. Does not acknowledge it.
+/// # Errors
+/// Reports unavailable task or delivery state.
 pub fn pending_failure() -> Result<Option<InspectionFailure>, String> {
     let mut tasks = TASK.lock().map_err(|_| "Form inspection unavailable")?;
     let Some(task) = tasks.as_mut() else {
@@ -1231,6 +1296,9 @@ pub fn pending_failure() -> Result<Option<InspectionFailure>, String> {
     }))
 }
 
+/// Returns the retained acknowledged error for the exact task, or None when it is not retained.
+/// # Errors
+/// Reports unavailable failure state.
 pub fn completed_failure(id: &str) -> Result<Option<String>, String> {
     let completed = COMPLETED_FAILURE
         .lock()
@@ -1241,6 +1309,10 @@ pub fn completed_failure(id: &str) -> Result<Option<String>, String> {
         .map(|(_, error)| error.clone()))
 }
 
+/// Retires the exact registered settled failure and retains the supplied error for later status
+/// recovery.
+/// # Errors
+/// Rejects unknown or unsettled failure or unavailable state.
 pub fn acknowledge_failure(id: &str, error: String) -> Result<(), String> {
     let mut tasks = TASK.lock().map_err(|_| "Form inspection unavailable")?;
     let task = tasks

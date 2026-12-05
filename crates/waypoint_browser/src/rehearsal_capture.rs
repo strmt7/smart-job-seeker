@@ -53,6 +53,8 @@ fn canonical(raw: &str, entry: bool) -> Result<String, String> {
     Ok(url.to_string())
 }
 
+/// Returns the origin and digest of the normalized public document request identity, or None for
+/// unsupported input. Does not fetch the document.
 pub(crate) fn document_request_digest(raw: &str) -> Option<(url::Origin, String)> {
     if raw.len() > 8192 || raw.chars().any(char::is_control) {
         return None;
@@ -96,6 +98,8 @@ pub(super) enum SnapshotScope {
     OriginAbsentAsset(AssetKind),
 }
 impl SnapshotScope {
+    /// Returns the asset kind associated with this retained anonymous scope, or None for ordinary
+    /// scope.
     pub(super) fn anonymous_asset(self) -> Option<AssetKind> {
         match self {
             Self::Ordinary => None,
@@ -106,6 +110,8 @@ impl SnapshotScope {
         }
     }
 
+    /// Checks the supplied asset kind, response media type and applicable recorded byte signature
+    /// against this scope. Does not establish file integrity or full decodability.
     pub(super) fn accepts_asset(self, kind: AssetKind, mime: &str, body: &[u8]) -> bool {
         kind.accepts_mime(mime)
             || (kind == AssetKind::Image
@@ -137,6 +143,10 @@ fn has_raster_image_signature(body: &[u8]) -> bool {
 fn snapshot_origin_binding(response: &CapturedResponse) -> Result<SnapshotRequestBinding, String> {
     snapshot_binding_scoped(response, SnapshotScope::Ordinary)
 }
+/// Returns the request observation binding for the captured response under its declared scope.
+/// Does not publish or fetch a resource.
+/// # Errors
+/// Rejects unsupported, ambiguous or incomplete request context.
 pub(super) fn snapshot_binding_scoped(
     response: &CapturedResponse,
     scope: SnapshotScope,
@@ -320,6 +330,10 @@ pub(super) fn snapshot_binding_scoped(
     }
     Ok(binding)
 }
+/// Creates a new caller-owned snapshot file under the supplied root, writes and synchronizes its
+/// bytes, then returns their digest. Does not replace an existing file.
+/// # Errors
+/// Reports creation or write/synchronization failure; a failed write can leave an incomplete file.
 pub(super) fn write_new(root: &Path, name: &str, bytes: &[u8]) -> Result<String, String> {
     let mut file = fs::OpenOptions::new()
         .write(true)
@@ -406,6 +420,10 @@ impl SnapshotBuilder {
         self.entry_url = canonical(entry_url, true)?;
         Ok(())
     }
+    /// Validates the entry identity and creates a new snapshot directory with its started receipt.
+    /// Returns an incomplete builder; no capture is performed.
+    /// # Errors
+    /// Rejects unsupported entry address, existing destination or receipt creation failure.
     pub fn start(root: &Path, entry_url: &str) -> Result<Self, String> {
         let entry_url = canonical(entry_url, true)?;
         fs::create_dir(root).map_err(|_| "Snapshot requires a new destination directory")?;
@@ -432,6 +450,10 @@ impl SnapshotBuilder {
     pub fn add(&mut self, resource_url: &str, response: CapturedResponse) -> Result<(), String> {
         self.add_scoped(resource_url, response, SnapshotScope::Ordinary)
     }
+    /// Adds the supplied response under its declared capture scope to this builder. A failed
+    /// addition marks the builder incomplete.
+    /// # Errors
+    /// Rejects previously failed builder, unsupported response or persistence failure.
     pub(super) fn add_scoped(
         &mut self,
         resource_url: &str,
@@ -646,6 +668,12 @@ impl SnapshotBuilder {
         }
         Ok(())
     }
+    /// Consumes the builder and writes the bounded replay manifest and completion receipt,
+    /// returning its snapshot file identities. Does not validate server behavior or source
+    /// permission.
+    /// # Errors
+    /// Rejects a failed or missing-entry snapshot, exceeded archive bounds, or manifest/report
+    /// write failure.
     pub fn finish(mut self) -> Result<Snapshot, String> {
         if self.failed {
             return Err("Failed snapshot cannot be activated".into());

@@ -174,6 +174,10 @@ fn native_paths(
     validate_pair_paths(weights, projector)
 }
 
+/// Checks that the two supplied model paths are distinct and meet the local absolute-path shape
+/// contract. Does not open or fingerprint the files.
+/// # Errors
+/// Rejects invalid or unsupported path shape.
 pub(crate) fn validate_pair_paths(weights: &Path, projector: &Path) -> Result<(), String> {
     if weights == projector {
         return Err("Choose separate GGUF weights and vision projector files".into());
@@ -197,6 +201,10 @@ pub(crate) fn validate_pair_paths(weights: &Path, projector: &Path) -> Result<()
 }
 
 impl NativeCandidate {
+    /// Checks the candidate model name, requested context and two local artifact paths. Does not
+    /// load the model.
+    /// # Errors
+    /// Rejects invalid configuration values.
     pub(crate) fn validate(&self) -> Result<(), String> {
         native_paths(
             &self.name,
@@ -208,6 +216,10 @@ impl NativeCandidate {
 }
 
 impl NativeChoice {
+    /// Checks the retained native choice’s name, context, paths, artifact size bounds and digest
+    /// syntax. Does not re-read artifact bytes.
+    /// # Errors
+    /// Rejects invalid configuration or fingerprint metadata.
     pub(crate) fn validate(&self) -> Result<(), String> {
         native_paths(
             &self.name,
@@ -231,6 +243,10 @@ impl NativeChoice {
     }
 }
 
+/// Returns the retained native settings revision and optional decoded/validated choice. Does not
+/// load the model.
+/// # Errors
+/// Reports saved setting read or validation failure.
 pub(crate) fn native_preferences(
     ws: &Workspace,
 ) -> Result<(u64, Option<NativeChoice>), RequestError> {
@@ -246,6 +262,10 @@ pub(crate) fn native_preferences(
     Ok((revision, choice))
 }
 
+/// Returns the current native selection revision, optional choice and whether a previous legacy
+/// selection requires review. Does not run inference.
+/// # Errors
+/// Reports unavailable or invalid saved settings.
 pub(crate) fn native_status(ws: &Workspace) -> Result<Value, RequestError> {
     let (revision, choice) = native_preferences(ws)?;
     let needs_native_choice = revision == 0
@@ -255,6 +275,10 @@ pub(crate) fn native_status(ws: &Workspace) -> Result<Value, RequestError> {
     Ok(json!({"revision":revision,"choice":choice,"needs_native_choice":needs_native_choice}))
 }
 
+/// Saves or clears the validated native choice at the expected settings revision, returning the
+/// new revision.
+/// # Errors
+/// Rejects invalid choice, stale revision or persistence failure.
 pub(crate) fn save_native(
     ws: &Workspace,
     revision: u64,
@@ -273,10 +297,18 @@ pub(crate) fn save_native(
         })
 }
 
+/// Returns the optional current native model selection using the retained settings binding. Does
+/// not load the model.
+/// # Errors
+/// Reports unavailable or invalid saved settings.
 pub(crate) fn for_native(ws: &Workspace) -> Result<Option<NativeSelection>, String> {
     Ok(current_native(ws)?.selection)
 }
 
+/// Returns the current settings binding and optional native selection, retaining an unacknowledged
+/// earlier model choice when applicable.
+/// # Errors
+/// Reports unavailable or invalid saved settings.
 pub(crate) fn current_native(ws: &Workspace) -> Result<NativeConfiguration, String> {
     let (revision, choice) = native_preferences(ws)?;
     let mut binding = NativeBinding {
@@ -296,6 +328,10 @@ pub(crate) fn current_native(ws: &Workspace) -> Result<NativeConfiguration, Stri
     Ok(NativeConfiguration { binding, selection })
 }
 
+/// Returns the native runtime status projection for the current configuration, including its last
+/// matching verified check and caller-supplied checking flag. Does not run a check.
+/// # Errors
+/// Reports unavailable/invalid settings or unreadable verification receipt.
 pub(crate) fn runtime_status(ws: &Workspace, checking: bool) -> Result<Value, String> {
     let configuration = current_native(ws)?;
     let last_check = ws
@@ -350,6 +386,10 @@ fn check_record(
     .map_err(|_| "Cannot encode the native model check".into())
 }
 
+/// Stores the verified model check receipt for the still-current configuration at the supplied
+/// check time.
+/// # Errors
+/// Rejects changed settings binding, invalid receipt or persistence failure.
 pub(crate) fn record_check(
     ws: &Workspace,
     previous: &NativeConfiguration,
@@ -366,6 +406,10 @@ pub(crate) fn record_check(
         .map_err(|error| error.to_string())
 }
 
+/// Atomically publishes the validated native choice and matching check receipt at the expected
+/// revision, returning its new revision.
+/// # Errors
+/// Rejects invalid choice or receipt, exhausted or stale revision, or persistence failure.
 pub(crate) fn save_checked_native(
     ws: &Workspace,
     revision: u64,
@@ -396,10 +440,18 @@ pub(crate) fn save_checked_native(
 pub(crate) struct ModelSelection(pub(crate) Option<NativeSelection>);
 
 impl ModelSelection {
+    /// Returns the current model selection wrapper for the supplied workspace, without loading a
+    /// runtime.
+    /// # Errors
+    /// Reports unavailable or invalid saved configuration.
     pub(crate) fn configured(ws: &Workspace) -> Result<Self, String> {
         Ok(Self(for_native(ws)?))
     }
 
+    /// Consumes this selection and runs the supplied guarded advisory operation in the native
+    /// runtime. Returns its value and runtime receipt on Windows.
+    /// # Errors
+    /// Reports unavailable platform/runtime, guard, operation or cleanup failure.
     pub(crate) fn run_advisory<T>(
         self,
         check: crate::visual_review::RequestGuard,
@@ -418,6 +470,7 @@ impl ModelSelection {
         }
     }
 
+    /// Borrows the selected model name or the reviewed default name when no selection is retained.
     pub(crate) fn name(&self) -> &str {
         self.0.as_ref().map_or(
             waypoint_inference::generation_profile::DEFAULT_MODEL,
@@ -430,6 +483,10 @@ impl ModelSelection {
 }
 
 impl Choice {
+    /// Checks the retained earlier model selection’s name, digest, size and optional local
+    /// directory shape. Does not verify installed model files.
+    /// # Errors
+    /// Rejects invalid saved setting values.
     pub(crate) fn validate(&self) -> Result<(), String> {
         let safe_parts = self.name.rsplit_once(':').is_some_and(|(name, tag)| {
             !tag.is_empty()
@@ -468,6 +525,10 @@ impl Choice {
     }
 }
 
+/// Returns the earlier saved model settings revision and optional validated choice. Does not load
+/// the model.
+/// # Errors
+/// Reports workspace read, decoding or validation failure.
 pub(crate) fn read(ws: &Workspace) -> Result<(u64, Option<Choice>), String> {
     let (revision, content) = ws.model_preferences().map_err(|e| e.to_string())?;
     let choice = content

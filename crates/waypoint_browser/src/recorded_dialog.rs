@@ -38,6 +38,8 @@ pub struct RecordedDialog {
     scene: Scene,
 }
 impl RecordedDialog {
+    /// Returns the captured dialog title, text and ordered control descriptions with observation-
+    /// local IDs; does not read the current dialog.
     pub fn description(&self) -> DialogDescription {
         DialogDescription {
             title: self.scene.title.clone(),
@@ -66,9 +68,11 @@ pub struct RecordedDialogCapture {
     non_read: u64,
 }
 impl RecordedDialogCapture {
+    /// Borrows the retained form observation after the recorded dialog closed.
     pub fn form(&self) -> &LiveForm {
         &self.form
     }
+    /// Borrows the retained image of that form observation.
     pub fn image(&self) -> &str {
         &self.image
     }
@@ -135,6 +139,10 @@ impl CdpDriver {
         Ok(Some(scene))
     }
 
+    /// Rechecks the captured closed-dialog document, form, value digest and replay counters
+    /// without interacting with the page.
+    /// # Errors
+    /// Rejects changed document, dialog, values or replay observation, or native read failure.
     pub fn verify_recorded_dialog_closed(
         &mut self,
         capture: &RecordedDialogCapture,
@@ -162,6 +170,10 @@ impl CdpDriver {
         Ok(())
     }
 
+    /// Returns the current qualifying recorded dialog bound to the supplied form, or None for no
+    /// observed dialog. Verifies the form and document before and after the read.
+    /// # Errors
+    /// Rejects changed or unqualified recorded scope or native observation failure.
     pub fn recorded_dialog(
         &mut self,
         form: &LiveForm,

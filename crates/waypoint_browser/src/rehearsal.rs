@@ -99,6 +99,10 @@ struct ReplayIsolationRecheck {
 }
 
 impl RehearsalReady {
+    /// Checks the retained rehearsal readiness receipt against its declared contract. Does not
+    /// start a browser.
+    /// # Errors
+    /// Rejects incomplete or invalid readiness evidence.
     pub fn validate(&self) -> Result<(), super::cdp::CdpError> {
         let name = self.profile_name.strip_prefix("SmartJobseeker.Rehearsal.");
         if self.kind != "ready"
@@ -368,6 +372,11 @@ mod windows {
     }
 
     impl RehearsalOwner {
+        /// Starts the owned rehearsal runtime with the supplied configuration and Python runtime.
+        /// Returns its owner, protocol transport and readiness receipt.
+        /// # Errors
+        /// Reports invalid configuration, unavailable runtime or unqualified startup/cleanup
+        /// evidence.
         pub fn start(
             python: &std::path::Path,
             config: RehearsalConfig,
@@ -732,6 +741,10 @@ mod windows {
             ))
         }
 
+        /// Checks the supplied replay report against the retained admission and prior isolation
+        /// sample, updating that sample after a successful check.
+        /// # Errors
+        /// Rejects unavailable or inconsistent replay isolation evidence.
         pub(crate) fn verify_replay_report(
             &mut self,
             report: &serde_json::Value,
@@ -743,6 +756,10 @@ mod windows {
             Ok(())
         }
 
+        /// Requests the owned runtime to stop and waits for its cleanup acknowledgement. Returns
+        /// without a new request if the command channel was already taken.
+        /// # Errors
+        /// Reports unavailable owner or absent/failed cleanup acknowledgement.
         pub fn shutdown(&mut self) -> Result<(), CdpError> {
             let Some(commands) = self.commands.take() else {
                 return Ok(());
@@ -777,6 +794,11 @@ mod windows {
                 Err(_) => Err(CdpError("Rehearsal state unavailable".into())),
             }
         }
+        /// Queues a bounded protocol message to the owned runtime and waits for delivery to its
+        /// transport to be acknowledged.
+        /// # Errors
+        /// Rejects failed owner state, oversized message, unavailable queue or absent/failed
+        /// acknowledgement.
         pub fn send(&mut self, message: String) -> Result<(), CdpError> {
             self.check()?;
             if message.len() > MAX_FRAME {
@@ -791,6 +813,10 @@ mod windows {
                 .map_err(|_| CdpError("Rehearsal command was not acknowledged".into()))?
                 .map_err(CdpError)
         }
+        /// Receives one queued protocol message within the supplied duration. None indicates a
+        /// timeout, not closure.
+        /// # Errors
+        /// Reports failed owner state or closed protocol transport.
         pub fn receive(&mut self, timeout: Duration) -> Result<Option<String>, CdpError> {
             self.check()?;
             match self.events.recv_timeout(timeout) {

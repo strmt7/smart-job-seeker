@@ -39,6 +39,10 @@ pub(crate) struct SourceProof {
 }
 
 impl SourceProof {
+    /// Returns the retained source summary and inventory digests for the exact attempt directory.
+    /// Does not render the archive.
+    /// # Errors
+    /// Reports invalid/missing attempt, summary or inventory evidence.
     pub(crate) fn read(attempt: &Path) -> Result<Self, String> {
         directory(attempt.parent().ok_or("Saved page parent is unavailable")?)?;
         directory(attempt)?;
@@ -53,6 +57,10 @@ impl SourceProof {
     }
 }
 
+/// Returns the retained inventory digest after checking its shape and matching archive manifest.
+/// Does not establish every resource’s current content.
+/// # Errors
+/// Reports missing, invalid or changed inventory/manifest.
 pub(crate) fn inventory_digest(capture: &Path) -> Result<String, String> {
     directory(capture)?;
     let bytes = read(&capture.join("inventory.json"), ARCHIVE_INVENTORY_BYTES)?;
@@ -71,6 +79,8 @@ pub(crate) fn inventory_digest(capture: &Path) -> Result<String, String> {
     Ok(waypoint_domain::sha256_hex(&bytes))
 }
 
+/// Returns whether the supplied filesystem metadata identifies a linked or reparse entry under the
+/// current platform’s check.
 pub(crate) fn linked(metadata: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
@@ -81,6 +91,10 @@ pub(crate) fn linked(metadata: &fs::Metadata) -> bool {
     metadata.file_type().is_symlink()
 }
 
+/// Checks that the supplied retained directory exists and is an ordinary directory under the
+/// existing link checks.
+/// # Errors
+/// Reports invalid or unavailable directory.
 pub(crate) fn directory(path: &Path) -> Result<(), String> {
     let meta = fs::symlink_metadata(path).map_err(|_| "Saved page directory is unavailable")?;
     if !meta.is_dir() || linked(&meta) {
@@ -89,6 +103,10 @@ pub(crate) fn directory(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Opens a qualifying regular evidence file with a reader bounded to one byte past the supplied
+/// maximum. The caller checks the actual consumed size.
+/// # Errors
+/// Reports unavailable/invalid file or failed open.
 pub(crate) fn open_bounded(path: &Path, max: usize) -> Result<impl Read, String> {
     let meta = fs::symlink_metadata(path).map_err(|_| "Saved page evidence is unavailable")?;
     if !meta.is_file() || linked(&meta) || meta.len() > max as u64 {
@@ -99,6 +117,10 @@ pub(crate) fn open_bounded(path: &Path, max: usize) -> Result<impl Read, String>
         .map_err(|_| "Cannot read saved page evidence".into())
 }
 
+/// Returns the retained evidence bytes within the supplied maximum, rejecting additional bytes
+/// observed after opening.
+/// # Errors
+/// Reports invalid/unavailable file, exceeded size or read failure.
 pub(crate) fn read(path: &Path, max: usize) -> Result<Vec<u8>, String> {
     let mut data = Vec::new();
     open_bounded(path, max)?
@@ -110,6 +132,10 @@ pub(crate) fn read(path: &Path, max: usize) -> Result<Vec<u8>, String> {
     Ok(data)
 }
 
+/// Streams the bounded retained file and returns its digest and byte count. Does not allocate the
+/// entire file.
+/// # Errors
+/// Reports invalid/unavailable file, exceeded size or read failure.
 pub(crate) fn fingerprint_file(path: &Path, max: usize) -> Result<(String, usize), String> {
     let (digest, bytes) = waypoint_domain::sha256_stream(open_bounded(path, max)?)
         .map_err(|_| "Cannot read saved page evidence")?;
@@ -120,6 +146,10 @@ pub(crate) fn fingerprint_file(path: &Path, max: usize) -> Result<(String, usize
 }
 
 impl Source {
+    /// Returns the digest of the retained preview source binding after its archive and
+    /// candidate/research context checks. Does not render or start inference.
+    /// # Errors
+    /// Rejects malformed or unavailable source binding or invalid offline-rehearsal options.
     pub(crate) fn source_digest(&self) -> Result<String, String> {
         if let Some(digest) = &self.candidate_snapshot_sha256 {
             if !self.rehearse
@@ -198,6 +228,11 @@ impl Inventory {
 }
 
 #[cfg(windows)]
+/// Renders the selected saved archive with its owned offline preview configuration and optional
+/// admitted rehearsal model. Returns retained review observations; unavailable model admission can
+/// use the existing manual path.
+/// # Errors
+/// Reports invalid archive, unavailable runtime, failed native preview or unconfirmed cleanup.
 pub(crate) fn render(
     source: &Source,
     url: &str,
@@ -2580,6 +2615,7 @@ fn capture_view(
     Ok((view, image))
 }
 
+/// Returns at most 160 non-control characters from the supplied text, preserving order.
 pub(crate) fn bounded_text(text: &str) -> String {
     text.chars()
         .filter(|character| !character.is_control())

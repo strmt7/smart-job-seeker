@@ -257,6 +257,7 @@ static TASK: Mutex<Option<Work>> = Mutex::new(None);
 fn checked_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
+/// Returns whether page-copy work is registered; unavailable task state is conservatively busy.
 pub fn busy() -> bool {
     TASK.lock().map(|t| t.is_some()).unwrap_or(true)
 }
@@ -336,6 +337,11 @@ pub(crate) struct StartCommand {
 }
 
 impl StartCommand {
+    /// Consumes the decoded request and validates its job identity, copy/preview mode and selected
+    /// input shape. Does not reserve or open a page.
+    /// # Errors
+    /// Rejects malformed request, mismatched mode, invalid operation key or unsupported rehearsal
+    /// options.
     pub(crate) fn parse(value: Value, preview: bool) -> Result<Self, String> {
         let command: Self =
             serde_json::from_value(value).map_err(|_| "Invalid page-copy options")?;
@@ -412,6 +418,10 @@ impl StartCommand {
         })
     }
 
+    /// Returns the retained task ID for this exact operation key and command digest, or None when
+    /// no key is retained.
+    /// # Errors
+    /// Rejects a different command using the same key or a stored-run read failure.
     pub(crate) fn existing(&self, ws: &Workspace) -> Result<Option<String>, String> {
         let Some(key) = self.operation_key.as_deref() else {
             return Ok(None);
@@ -426,6 +436,11 @@ impl StartCommand {
     }
 }
 
+/// Admits or recovers the exact page-copy command. Returns its retained task identity, reserving
+/// the saved run before starting new work.
+/// # Errors
+/// Rejects busy/recovery state, unsaved or missing job, conflicting reservation or worker
+/// admission failure.
 pub(crate) fn start(ws: &Workspace, command: &StartCommand) -> Result<String, String> {
     let mut active = TASK.lock().map_err(|_| "Page capture unavailable")?;
     if let Some(id) = command.existing(ws)? {
@@ -1020,6 +1035,10 @@ pub(crate) enum StatusQuery<'a> {
 }
 
 impl<'a> StatusQuery<'a> {
+    /// Parses a pending, job-based or task-based status query from the supplied path and JSON.
+    /// Does not collect a result.
+    /// # Errors
+    /// Rejects malformed or conflicting query identities/options.
     pub(crate) fn parse(path: &str, body: &'a Value) -> Result<Self, String> {
         if path == "/api/job-source/pending" {
             let include_last = body
@@ -1211,6 +1230,10 @@ fn reconcile_runtime(access: SourceRunAccess, run: SourceRun) -> Result<(), Stri
     Ok(())
 }
 
+/// Requests cancellation for the exact page-copy task and returns its status outcome. Does not
+/// itself establish native cleanup.
+/// # Errors
+/// Reports unavailable or invalid task or cancellation failure.
 pub fn cancel(ws: &Workspace, id: &str) -> Result<Value, String> {
     let active = TASK.lock().map_err(|_| "Page capture unavailable")?;
     let task = match active.as_ref() {
@@ -1229,6 +1252,10 @@ pub fn cancel(ws: &Workspace, id: &str) -> Result<Value, String> {
     Ok(json!({"ok":true,"stop_state":"requested"}))
 }
 
+/// Advances registered page-copy worker collection and cleanup/recovery state using the saved
+/// workspace.
+/// # Errors
+/// Reports unavailable task state or failed retained-state update.
 pub(crate) fn collect_background(ws: &Workspace) -> Result<(), String> {
     let mut active = TASK.lock().map_err(|_| "Page capture unavailable")?;
     if !active
@@ -1262,6 +1289,10 @@ pub(crate) fn collect_background(ws: &Workspace) -> Result<(), String> {
     Ok(())
 }
 
+/// Requests page-copy shutdown and drives bounded background collection. Does not claim cleanup
+/// when it cannot be confirmed.
+/// # Errors
+/// Reports unavailable owner, failed collection or unconfirmed cleanup.
 pub(crate) fn shutdown(ws: &Workspace) -> Result<(), String> {
     // Allow the owned process shutdown, bounded profile recovery and terminal write.
     #[cfg(windows)]
@@ -1329,6 +1360,10 @@ fn read_progress_line(line: &str, task_id: &str) -> Option<&'static str> {
     .find(|phase| *phase == notice.phase)
 }
 #[cfg(any(not(windows), test))]
+/// Collects the decoded status query and reads the committed selected report when necessary,
+/// returning the projected outcome.
+/// # Errors
+/// Reports unavailable task/receipt, invalid report or workspace read failure.
 pub(crate) fn status_from_disk(
     ws: &Workspace,
     query: StatusQuery<'_>,
@@ -1501,6 +1536,8 @@ fn with_current_source(ws: &Workspace, mut value: Value) -> Value {
     value["current_source"] = json!(matches);
     with_current_candidate(ws, value)
 }
+/// Returns whether the recorded candidate source declares contacts, history or facts bound to
+/// profile context.
 pub(crate) fn candidate_profile_bound(source: &Value) -> bool {
     source["scope"] == "saved_candidate_contacts"
         || (source["scope"] == "saved_candidate_materials"
@@ -1508,6 +1545,8 @@ pub(crate) fn candidate_profile_bound(source: &Value) -> bool {
                 || source["history_selected"] == true
                 || source["facts_selected"] == true))
 }
+/// Compares a valid retained source-profile digest to the supplied current digest. Returns None
+/// when the retained digest is invalid or either digest is absent.
 pub(crate) fn candidate_profile_match(source: &Value, current: Option<&str>) -> Option<bool> {
     let expected = source["source_profile_sha256"]
         .as_str()
@@ -1542,6 +1581,8 @@ fn with_current_candidate(ws: &Workspace, mut value: Value) -> Value {
     value
 }
 
+/// Compares a valid retained source-facts digest to the supplied current digest. Returns None when
+/// the retained digest is invalid or either digest is absent.
 pub(crate) fn candidate_facts_match(source: &Value, current: Option<&str>) -> Option<bool> {
     let expected = source["source_facts_sha256"]
         .as_str()
@@ -1906,6 +1947,10 @@ fn phase(request: &Request, name: &str) -> Result<(), String> {
     .map_err(|_| "Cannot save capture progress".into())
 }
 #[cfg(windows)]
+/// Returns the bounded retained file inventory with its content digests for the supplied owned
+/// capture root. Does not modify files.
+/// # Errors
+/// Reports unavailable or invalid archive contents, exceeded bounds or file read failure.
 pub(crate) fn inventory(root: &Path) -> Result<std::collections::BTreeMap<String, String>, String> {
     use sha2::{Digest, Sha256};
     use std::io::Read;
@@ -2121,6 +2166,8 @@ fn worker(request: Request) -> Result<Value, String> {
         json!({"task_id":request.task_id,"needs_review":needs_review,"archive_written":frozen.is_ok(),"archive_inventory_sha256":archive_inventory_sha256,"report":report}),
     )
 }
+/// Runs the existing bounded worker entry using its admitted request and prints the resulting
+/// receipt or failure. Returns a process status code; unsupported platforms refuse the work.
 pub fn worker_main() -> i32 {
     use std::io::Read;
     let mut bytes = Vec::new();

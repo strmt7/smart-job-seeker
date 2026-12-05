@@ -188,6 +188,12 @@ impl Store {
         self.approve_email_handoff_at_revision(approval, None)
     }
 
+    /// Records the supplied explicitly reviewed handoff approval with the optional expected
+    /// coverage revision, retaining the existing job/duplicate admission checks. Does not send a
+    /// message.
+    /// # Errors
+    /// Rejects invalid consent or identity, ineligible job, pending, unacknowledged incomplete or
+    /// changed coverage, conflicting handoff or persistence failure.
     pub fn approve_email_handoff_at_revision(
         &mut self,
         approval: &EmailHandoffApproval<'_>,

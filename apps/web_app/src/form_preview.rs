@@ -69,6 +69,7 @@ fn proposed_phone_selectors(preview: &FormPreview) -> Vec<String> {
         .collect()
 }
 
+/// Returns whether the pending preview contains a proposed phone field mapping.
 pub(crate) fn has_phone_mapping(preview: &FormPreview) -> bool {
     !proposed_phone_selectors(preview).is_empty()
 }
@@ -164,6 +165,8 @@ impl FormPreview {
 }
 
 // Unsupported custom questions remain review obligations; other walls block.
+/// Returns whether the supplied reason belongs to the existing custom-control, embedded-scope or
+/// related review categories. Does not clear the reason.
 pub(crate) fn is_custom_review(reason: &str) -> bool {
     reason == waypoint_browser::UNINSPECTED_FRAME_REVIEW
         || reason == waypoint_browser::INACCESSIBLE_FRAME_FORM_REVIEW
@@ -187,6 +190,8 @@ pub const CHANGED_INFORMATIONAL_PREVIEW: &str = "The application changed during 
 const UNRESOLVED_BUTTON_REVIEW: &str =
     "a button has an unresolved accessible name; manual review is needed";
 
+/// Returns whether the fresh reviewable walls match the pending preview’s current eligible wall
+/// set. Blocking or changed preview state remains ineligible.
 pub fn same_reviewable_walls(preview: &FormPreview, fresh_walls: &[String]) -> bool {
     same_walls_for_operation(preview, fresh_walls, false)
 }
@@ -424,6 +429,8 @@ pub struct FillContext<'a> {
 
 pub type ReviewedReplacements = std::collections::BTreeMap<String, String>;
 
+/// Returns the digest binding the supplied selection snapshot to its exact scope and selector.
+/// Does not establish current readback.
 pub fn selection_snapshot_digest(
     scope: &str,
     selector: &str,
@@ -436,6 +443,8 @@ pub fn selection_snapshot_digest(
     .to_owned()
 }
 
+/// Returns the digest binding the supplied text snapshot to its exact scope and selector. Does not
+/// establish current readback.
 pub fn text_snapshot_digest(
     scope: &str,
     selector: &str,
@@ -448,6 +457,8 @@ pub fn text_snapshot_digest(
     .to_owned()
 }
 
+/// Returns the digest binding the supplied choice snapshot to its exact scope and selector. Does
+/// not establish current readback.
 pub fn choice_snapshot_digest(
     scope: &str,
     selector: &str,
@@ -460,6 +471,10 @@ pub fn choice_snapshot_digest(
     .to_owned()
 }
 
+/// Returns the digest of the pending suggestions and any reviewed replacements, preserving the
+/// original suggestions-only form when no replacements exist.
+/// # Errors
+/// Reports serialization failure.
 pub fn fill_payload_digest(
     preview: &FormPreview,
     replacements: &ReviewedReplacements,
@@ -1125,6 +1140,8 @@ pub fn suggest_without_model(
     build_preview(live, None, profile, reason, None).map(|(preview, _)| preview)
 }
 
+/// Returns whether the observed form is empty or has a wall outside the existing reviewable
+/// mapping categories. This is not fill or submission authorization.
 pub(crate) fn mapping_blocked(live: &waypoint_applications::driver::LiveForm) -> bool {
     live.schema.fields.is_empty()
         || live.walls.iter().any(|wall| {
@@ -1273,6 +1290,8 @@ fn build_preview(
     Ok((preview, candidate_decisions))
 }
 
+/// Recomputes required-field review warnings from the pending schema and valid reviewed mappings,
+/// without live readback.
 pub fn refresh_required_review(preview: &mut FormPreview) {
     refresh_required_review_with_verified(preview, &HashSet::new());
 }

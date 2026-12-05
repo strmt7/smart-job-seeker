@@ -711,6 +711,10 @@ impl CaptureSession {
         }
         outcome
     }
+    /// Creates a new public capture session for the supplied entry, declared origin sources,
+    /// permission registry, resource budget and cancellation flag. Does not fetch the entry yet.
+    /// # Errors
+    /// Rejects invalid admission inputs or snapshot creation failure.
     pub fn start(
         root: &Path,
         entry: &str,
@@ -1078,6 +1082,8 @@ impl CaptureSession {
         }
         Ok(CaptureOutcome::Recorded { status, body_bytes })
     }
+    /// Attempts the scoped public read for the supplied URL under the current capture budget and
+    /// returns its capture outcome. Retains the observed result where capacity permits.
     pub fn capture(&mut self, url: &str) -> CaptureOutcome {
         self.capture_scoped(url, None)
     }
@@ -1105,9 +1111,13 @@ impl CaptureSession {
         });
         outcome
     }
+    /// Attempts capture of the session’s retained entry address and returns the same outcome as a
+    /// capture request.
     pub fn capture_entry(&mut self) -> CaptureOutcome {
         self.capture(&self.entry.clone())
     }
+    /// Returns the current bounded capture receipt, counts, elapsed milliseconds and recorded
+    /// resource observations. Does not assess complete workflow coverage or server behavior.
     pub fn report(&self) -> CaptureReport {
         CaptureReport {
             schema: 1,

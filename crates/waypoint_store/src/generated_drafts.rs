@@ -12,6 +12,10 @@ fn metadata(row: &rusqlite::Row<'_>) -> rusqlite::Result<(String, String, i64)> 
 }
 
 impl Store {
+    /// Stores a bounded sealed draft for the supplied identity, job, document kind and creation
+    /// time. Repeating the exact job/kind/content is idempotent; conflicting identity is refused.
+    /// # Errors
+    /// Rejects invalid input, unavailable protection, identity conflict or persistence failure.
     pub fn save_generated_draft(
         &self,
         id: &str,
@@ -63,6 +67,10 @@ impl Store {
         self.conn.execute("INSERT INTO generated_drafts(id,job_id,kind,created_at,sealed_content) VALUES(?1,?2,?3,?4,?5)", params![id,job_id,kind,created_at,sealed])?;
         Ok(())
     }
+    /// Returns retained draft bytes only for the exact draft and job binding, or None when
+    /// unavailable.
+    /// # Errors
+    /// Reports missing protection, unsealing or database read failure.
     pub fn generated_draft(&self, id: &str, job_id: &str) -> Result<Option<Vec<u8>>, StoreError> {
         let data: Option<Vec<u8>> = self
             .conn
@@ -82,6 +90,10 @@ impl Store {
         })
         .transpose()
     }
+    /// Returns up to 51 retained draft identities, kinds and creation times for the job, newest
+    /// first. Does not read draft content.
+    /// # Errors
+    /// Reports a database query or stored-row decoding failure.
     pub fn generated_drafts(&self, job_id: &str) -> Result<Vec<(String, String, i64)>, StoreError> {
         let mut statement = self.conn.prepare("SELECT id,kind,created_at FROM generated_drafts WHERE job_id=?1 ORDER BY created_at DESC,id DESC LIMIT 51")?;
         let rows =
