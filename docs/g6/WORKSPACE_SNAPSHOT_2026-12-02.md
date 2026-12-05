@@ -9178,3 +9178,12 @@ existing platform-dependent warnings and no Clippy diagnostic.
 | Rust Book ownership/move reference | `791ca420f800b3ba8d93af28c9f337fc79aa14f0c35cac60244c1d1ecab009e6` |
 | Initial marker-mismatch capture | `40449c91e3d45b13769ad7641d507b74855b51ec3902b80b311e4e82f63c28df` |
 | Initial research CLI invocation failure | `f9936f458dd79efb27be5a34a32818d2cd0b6cd1d98c1433186ae30645b07e95` |
+
+The preceding domain/materials/inference contract checkpoint `a2ddde7f`
+passed hosted Windows coverage (1,760 tests, 469 ignored; 28 result rows)
+and all five CI jobs. The separate CI build job reported 1,763 passed and
+469 ignored across 45 result rows, with zero-warning Clippy. These are
+separate runs on that exact checkpoint, not qualification of the
+subsequent route/native source.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47559466283) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47559466359).
