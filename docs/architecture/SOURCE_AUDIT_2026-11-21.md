@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `81dbc825` covers 942 first-party files, 296,758
-physical lines and 13,894 function and callback ranges. The parser
+The structural map at `a98c74fd` covers 943 first-party files, 297,105
+physical lines and 13,915 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 265 explicit calls. Two radio starts now use the existing visual review
@@ -200,9 +200,9 @@ traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `7920f794848c55be51876950988ce33749e8171830321cf4333a0ff58969939b` |
-| HTTP method ledger | `af156a776302e4627086a2e42f1017bab883f4439b12324f1c81740aa3b30a79` |
-| Contextual request trace | `c04d2af99385c2bce2b1323763df30c72067e39f3e84c6ca377e640512852a9c` |
+| Structural map | `3ec5ac9103c729a01f3d9f2214a40082adccf79b6025604649ab4f4951d2ecb0` |
+| HTTP method ledger | `3699b2762a1792d70f58b125132a78190b6127f96e9d96089fbb5961b6abc2f7` |
+| Contextual request trace | `1ecba041c14e9cfc93791f8557478eca87d77d5fcb2e0e3dd467be5d8a4b4f2c` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -285,6 +285,12 @@ preallocated ID before the first send and does not need to rediscover
 the pending owner after uncertain admission. New prefixed status IDs
 require the saved review; the legacy status contract remains.
 [Control admission qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-the-control-ranking-admission)
+
+Choice advice admission stores the review, control, answer hash and
+snapshot binding under one state lock. Direct exact results have a
+separate retained slot from model-backed results. Both use the
+preallocated request ID for uncertain admission and live qualification.
+[Choice admission qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-choice-advice-including-exact-answers)
 
 ### Native form geometry, readback and frame contracts
 

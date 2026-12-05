@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `81dbc825` covers 296,758 physical lines across
-942 first-party source, test and configuration files. It maps 13,894
+The December source map for `a98c74fd` covers 297,105 physical lines across
+943 first-party source, test and configuration files. It maps 13,915
 function and callback spans. The route inventory includes 245 server
 addresses and 265 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -59,6 +59,13 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `a98c74fd`, dropdown and radio advice preallocate their exact
+admission, including direct exact responses that require no model.
+Forty-four compiled browser trials recovered all eight previously
+lost exact responses. Six native fixtures and the full Linux suite
+passed.
+[Choice admission qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-choice-advice-including-exact-answers)
 
 At `81dbc825`, board discovery preallocates a request identity and
 durably binds it to the ordered source targets. Sixteen paired browser
@@ -2161,13 +2168,22 @@ child's exit before completing shutdown.
    new version-three receipts.
    [Board admission qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-board-discovery-to-its-durable-request)
 
-   Next, compare choice advice admission with the preallocated control
-   ranking model. Preserve direct exact answers without occupying the
-   advisory worker, and bind any model-backed replay to the exact
-   review, field or radio group, answer digest and page snapshot.
-   Verify missing acknowledgements, mismatched inputs, direct-answer
-   recovery, retained results and a changed live page before changing
-   the remaining visual and reviewed-action admissions.
+   Choice advice now preallocates its admission for model-backed and
+   direct exact results, retaining the two kinds independently.
+   Replay requires the original review, field or group, answer hash
+   and snapshot. Repeat both direct and model-backed receipt recovery
+   on the installed Windows app.
+   [Choice admission qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-choice-advice-including-exact-answers)
+
+   Next, preallocate the six focused and choice visual admission IDs.
+   Bind the exact original review, ranked control or field and snapshot
+   request to its receipt. An identical admission replay must return
+   the original capture without taking or recording another image,
+   reserving another pending review or configuring another model.
+   Status retains the original image hash and rechecks the live crop;
+   changed requests cannot reuse the ID. Preserve scoped and legacy
+   status, and qualify stale or altered crops before changing reviewed
+   action admission.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

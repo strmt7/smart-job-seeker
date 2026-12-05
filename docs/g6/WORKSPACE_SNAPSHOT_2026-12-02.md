@@ -6138,3 +6138,74 @@ ignored.
 | Discovery lifecycle fixtures | `14763e9d22fe6ed78b125e533f710ac840010589e6fed85bb244790a628300fb` |
 | Linux workspace suite | `e3a74386b5bc8d78f50d438ef7e4d1428d8e4b763889e51225c5b28c124d3d01` |
 | Layout and zoom | `89d05316f7c4cbb5bd545046df5a5c522112e348d75fc83e623647d522a99aa6` |
+
+## Preallocating choice advice including exact answers
+
+5 December 2026 · R04 · [Source](https://github.com/strmt7/smart-job-seeker/commit/a98c74fdbb25ba00910f0f4823519fbb15a28ba3)
+
+Dropdown and radio advice save their original request ID before
+sending. Model-backed and deterministic exact advice can both be
+recovered by their exact scope after a missing acknowledgement. The
+model worker's active and retained result and the separately retained
+direct exact result share one state lock. The immutable binding covers
+the review, field or group, exact answer hash, control kind and live
+snapshot. Identical admission replays neither reserve another worker
+nor resolve model settings again. Known refusals clear only the exact
+receipt. New prefixed IDs require the full scope on status; legacy
+task-only collection and direct exact replies remain compatible.
+
+The exact-label path still returns its existing direct result and
+does not occupy the model slot. Its retained result is independently
+rechecked against the live review and snapshot, even if it originally
+required no inference. This owner retains one model result and one
+direct exact result for the existing ten-minute replay window; it
+does not claim indefinite history.
+
+Fifteen direct HTTP cases passed on each executable. Twenty baseline
+browser trials and 44 candidate trials exercised both dropdown and
+radio collectors at 1,280 and 412 pixels. The earlier build could not
+recover eight lost or empty direct exact responses. The updated build
+recovered all eight. Twenty uncertain admission trials each had one
+initial start and no post-start pending rediscovery. The earlier
+paired cases made 16 post-start pending lookups. The candidate's
+16 known-owner, scope-mismatch and restored cases preserved their
+previous status-only behavior.
+
+The native fixture initially reused one nonce between two different
+fictional pages and incorrectly assumed a selection always changed its
+option inventory. The corrected fixtures derive distinct test identities,
+check an ended original review and explicitly change the radio page's
+URL before testing its stale snapshot. Only test modules changed
+between the two builds; their production prefixes matched, but the
+rebuilt optimized executable had a different identity. All compiled
+HTTP, browser and layout cases were therefore rerun on that final
+executable. The six native fixtures then passed, including
+direct replay without a worker, active and retained model-result replay
+with prepared results, a changed answer, an ended review and a changed
+page. Sixteen board admission regression trials, 316 JavaScript tests,
+55 CRLF checks, 358 compiled layout cases and 1,600 Rust workspace tests
+passed (332 ignored). No native inference or external actions occurred.
+
+The previous `f60caa6d` Windows CI and coverage passed. CI had 145
+browser tests, 358 layout cases and restoration of 14 files, five
+PDFs and nine verified packet files. Coverage passed 1,725 tests with
+468 ignored.
+[Hosted CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47498830576) · [Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47498830572)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Initial optimized executable | `5e05db52d6191b01f5134ed38a0ef75b8d3b796c05032125d1e10f2e875a9954` |
+| Optimized build after fixture correction | `b1967ec75d0a92e0378bd2dc47a2500732ec4f4c529a0887dd89341656facae8` |
+| Unchanged production source prefixes | `09491adf1607f76103d2816fc8682c5c037415969a709d0465b5abf1fdec93d5` |
+| Earlier HTTP contract | `ffe6cbc355fce75d12b0867f3cda07dfbc9ad5cd4d72562638f06aad02996dc4` |
+| Preallocated advice HTTP contract | `7c92ce0757a9469160e4f1abb0a940b98a15939f552542bd02ca4211b6ed3ef2` |
+| Earlier advice admission browser trials | `6ab7669dfe185a81504c01a1af5694f8835b38f8f09adeab270afe2b466c4126` |
+| Exact advice admission browser trials | `d3f6453b4981c7196d18845794820ab060d93ba89792a0814076959d678a4d2e` |
+| Board admission recovery regression | `b610f84f0e13862071860d3f8cc69d1a0b922b517f87b3360b7e2cb708455753` |
+| JavaScript suite | `5df3e2c2a6c0c4207d2502f5021816b4544c00916d9b77b04e43010352648bda` |
+| CRLF source checks | `d76b2291e12c583f77ee8aeaae882eace78b4320abac93d457c7b1fb892384f0` |
+| Earlier native fixture assertion failures | `16623bbf9e2f9f1f0fed4ea9efd8fe7faccf26dff32867d0520e2289c1698986` |
+| Native choice action fixtures | `62f2f52bea94ce2cf3633a097d1891a8f11f4362be08fb0192cdc53fcb5a063a` |
+| Native form fixtures | `c067a9ebf388c66e9c2937180c71afa1d97ed601c399ead648d61555dbe015bc` |
+| Linux workspace suite | `0ed6344b1818f4c423ec65ba2835f7afeacd3cfc927bf08294c7a02e5db8e272` |
+| Layout and zoom | `af55c82259d10bfa3038b271c8c6fdf13d9ba8106cc3f64bd434ce4e6ab1b27a` |
