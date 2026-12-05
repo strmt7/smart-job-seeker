@@ -9571,3 +9571,11 @@ native model, external provider or installed final bundle was tested.
 | Compiled layout and zoom | `6cd871ed813c3cde95ef47334c3a10b8616a7dab0f005cddd7cddf31d419e53d` |
 | Optimized candidate | `218f781359ab0dcf9296141167a385e75cc21773bfc7c5c0f1a8ea30d7329a66` |
 | Visible function inventory | `eaffc02bc8cab7cc8af16eee5dc67646da565e0613584a867393a90902facad6` |
+
+The preceding native label/section and archive-sequence checkpoint `252abffc`
+passed hosted Windows coverage (1,766 tests, 470 ignored, 28 result
+rows) and all five CI jobs. The separate CI build job passed 1,769
+tests, 470 ignored across 45 result rows, with zero-warning Clippy.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47569000486) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47569000435).
+This records the earlier exact source, not subsequent worker changes.
