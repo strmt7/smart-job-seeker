@@ -9304,3 +9304,11 @@ inferred from the Linux comparison.
 | Exact oracle fixture names | `4ce6dddbfb7cca8516ee3260e40746f5ee1bf9c158947cd35f804ca79387ca3c` |
 | Retained W3C November 2026 draft capture | `fb2e54df0873f6f92411bf655f7ffdb5e590b7f50e1d82c0ebacda71dea7c866` |
 | Retained Chrome DOM protocol capture | `7931d72e80046cefaa73e1d9d6c1353bb2a83b55de114c7bcb8b2184e0e51b03` |
+
+The preceding direct-route and small-library contract checkpoint
+`760634c5` passed hosted Windows coverage (1,761 tests, 470 ignored,
+28 result rows) and all five CI jobs. The separate CI build job passed
+1,764 tests, 470 ignored across 45 result rows, with zero-warning Clippy.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47562909521) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47562909549).
+This records the exact earlier source, not the subsequent native changes.
