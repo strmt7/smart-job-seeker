@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `778fae30` covers 940 first-party files, 295,736
-physical lines and 13,857 function and callback ranges. The parser
+The structural map at `b0a4402a` covers 941 first-party files, 295,781
+physical lines and 13,860 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 265 explicit calls. Two radio starts now use the existing visual review
@@ -199,9 +199,9 @@ traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `85bf0fc48e3703e37c80e88d96f5227ad5e37beb19b8475a7d1364fba9ec17df` |
-| HTTP method ledger | `1f76d519ee171c8bdf0aa547c99099c201a4696370719a00b68448e2c92df698` |
-| Contextual request trace | `5e55f71f173aba421140db6a809015f3f73218d7a94b8ae2165ec7bad209baa1` |
+| Structural map | `812ca35d7d323cc157e0d0ffb363c95e337798d863805470b6038efd8365eea1` |
+| HTTP method ledger | `ca87aae4ee931f6b5936edaea737f804a8a154fef56f840122f3759e4abf9cc0` |
+| Contextual request trace | `3d7c9a906a5a3f9aed4df99ce264399b9f3851d9da186ea6dbc9d10aaa61f8f7` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -244,6 +244,13 @@ option matching and model admission path. Their inventory observations
 retain the control-specific requirements. The scoped status and prompt
 worker keep their existing behavior.
 [Advice owner qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sharing-radio-and-dropdown-advice-admission)
+
+The visual, advice and reviewed choice action routes now have dedicated
+owners. The span of the main Rust dispatcher decreased from 4,210 lines
+at `2322163c` to 3,099 at `b0a4402a`. Its branch count decreased from
+537 to 410 as the logic moved to the route owners. The 245 server
+addresses remain accounted for.
+[Choice action owner qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#owning-the-reviewed-choice-action-lifecycle)
 
 ### Native form geometry, readback and frame contracts
 

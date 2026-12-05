@@ -5740,3 +5740,39 @@ filtered out. The build passed 358 layout and zoom checks and recovered
 14 files, five PDFs and nine verified packet files. The separate
 coverage run passed 1,725 tests with 468 ignored.
 [Hosted CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47490826051) · [Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47490826064)
+
+## Owning the reviewed choice action lifecycle
+
+5 December 2026 · R13
+
+Opening, scrolling, selection, pending status and action status use
+one HTTP owner. The normalized Rust comparison matched the admission
+and status logic. The owner preserves explicit review, page and
+attachment checks, the one-use visual result, pending recording and
+session restoration.
+[Source checkpoint](https://github.com/strmt7/smart-job-seeker/commit/b0a4402a32d75a16272a2b695915e346dd769055) · [Choice action owner](../../apps/web_app/src/custom_choice_action_routes.rs)
+
+The optimized Linux executable matched 41 earlier HTTP replies.
+Sixteen opening and scrolling trials, 12 confirmed-selection trials,
+three native choice fixtures and 358 layout and zoom checks passed.
+The native tests exercised approved actions only on fictional forms.
+Linux passed 1,599 Rust workspace tests with 332 ignored.
+
+Across the visual, advice and choice-action owner changes, the
+structural range of `serve_request` fell from 4,210 lines at
+`2322163c` to 3,099 lines. The branch count within that function
+fell from 537 to 410. The route inventory still has the same 245 server
+addresses. The separate modules carry the extracted logic.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `afa8d31bc6f12cef459fb8b8af35cec572b9c4aabb8cc2fa81a1fcda25a71241` |
+| Baseline HTTP responses | `2364175ca2d6ac74902663ba37ee624b573a8b211993ee34285b565828d2d90c` |
+| Candidate HTTP responses | `bf1ce8e08766ffe3d2ae02c56be844d552aa1f5301a6900fb7b53944a82ded14` |
+| Normalized Rust route comparison | `d81db13cc8e896101803c1b74a6650bc13e8af24f05a59a450f9a068d3520404` |
+| Opening and scrolling trials | `26ddfbb93d0277b3d8bffda368778c89010d544c0a98b33956ebea23daab6e3a` |
+| Selection recovery trials | `717e0846fc276f032dba37afdec5f6ffb9390cda2bd93978461dffa091ac04e1` |
+| Rust test executable | `19920afd1eb14fb6efaf5c7528112dd742ae4d40bbcbca308cfa49e928c98bbd` |
+| Native choice fixtures | `cd36133f4610eb6156656d9da7714789310ecbe2aad3b4e1db3a14db8846e66e` |
+| Rust workspace suite | `c78bcacce092d19d637411972aadc03977afdc5532fe484da244109f7bb1b258` |
+| Layout and zoom | `e78bb078afb40af1abfe603b27c59b80129115a062be6cd5d10cb071a60acd5b` |
