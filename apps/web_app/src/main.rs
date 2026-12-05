@@ -101,6 +101,7 @@ mod history_record_choice;
 mod http_server;
 mod inventory_read;
 mod job_capture;
+mod job_mutation_routes;
 mod jobicy_status_task;
 mod letter_export;
 mod letter_export_routes;
@@ -2234,6 +2235,9 @@ fn serve_request(
     {
         return result;
     }
+    if let Some(result) = job_mutation_routes::reply(stream, ws, session, &path, &body) {
+        return result;
+    }
     match path.as_str() {
         "/api/runtime-start/start" => {
             let action = match body.get("engine") {
@@ -2289,37 +2293,6 @@ fn serve_request(
             let id = body["task_id"].as_str().ok_or("missing task id")?;
             model_install::cancel(id)?;
             json_reply(stream, "200 OK", json!({"cancel_requested":true}));
-        }
-        "/api/jobs/add" => {
-            let result = manual_job::add(ws, &body, now())?;
-            json_reply(stream, "200 OK", result);
-        }
-        "/api/jobs/visibility" => {
-            use waypoint_store::job_visibility::{JobVisibilityUpdate, MAX_ARCHIVE_REVISION};
-
-            let job = JobIdentityId::new(body["id"].as_str().ok_or("Missing job ID")?)
-                .map_err(|error| error.to_string())?;
-            let archived = body["archived"].as_bool().ok_or("Missing archive choice")?;
-            let revision = body["archive_revision"]
-                .as_u64()
-                .filter(|revision| *revision <= MAX_ARCHIVE_REVISION)
-                .ok_or("Invalid archive revision")?;
-            match ws.set_job_visibility(&job, archived, revision)? {
-                JobVisibilityUpdate::Saved(visibility) => {
-                    json_reply(stream, "200 OK", json!(visibility));
-                }
-                JobVisibilityUpdate::Missing => return Err("Job not found".into()),
-                JobVisibilityUpdate::Stale => json_reply(
-                    stream,
-                    "409 Conflict",
-                    json!({"error":"Saved job visibility changed. Refresh saved jobs and try again."}),
-                ),
-                JobVisibilityUpdate::RevisionLimit => json_reply(
-                    stream,
-                    "409 Conflict",
-                    json!({"error":"This job has reached its visibility revision limit."}),
-                ),
-            }
         }
         "/api/storage/status" => {
             let control = storage_settings::control_dir()?;
@@ -2512,61 +2485,6 @@ fn serve_request(
         "/api/email-answer/status" => {
             json_reply(stream, "200 OK", email_answer::status(ws, &body)?);
         }
-        "/api/shortlist" => {
-            use waypoint_workspace::ShortlistStatus;
-            let id = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)
-                .map_err(|e| e.to_string())?;
-            let outcome = ws
-                .shortlist_selection(&[id])?
-                .pop()
-                .ok_or("Shortlist result unavailable")?;
-            match outcome {
-                ShortlistStatus::Shortlisted | ShortlistStatus::AlreadyShortlisted => {
-                    json_reply(stream, "200 OK", json!({"ok":true}));
-                }
-                ShortlistStatus::Archived | ShortlistStatus::Unavailable => {
-                    let error = if outcome == ShortlistStatus::Archived {
-                        "Restore the archived job before shortlisting it."
-                    } else {
-                        "Check the closed or unverified posting before shortlisting it."
-                    };
-                    json_reply(
-                        stream,
-                        "409 Conflict",
-                        json!({"code":"shortlist_inactive","error":error}),
-                    );
-                }
-                ShortlistStatus::Missing => return Err("Job not found".into()),
-                ShortlistStatus::OtherStage => {
-                    return Err("Only discovered jobs can be shortlisted".into())
-                }
-            }
-        }
-        "/api/jobs/shortlist-selection" => {
-            let requested = body["ids"].as_array().ok_or("Missing selected job IDs")?;
-            if !(1..=50).contains(&requested.len()) {
-                return Err("Choose between 1 and 50 saved jobs per shortlist request".into());
-            }
-            let mut ids = Vec::with_capacity(requested.len());
-            let mut seen = std::collections::HashSet::with_capacity(requested.len());
-            for value in requested {
-                let id = value
-                    .as_str()
-                    .filter(|id| id.encode_utf16().count() <= 200)
-                    .ok_or("Invalid selected job ID")?;
-                if !seen.insert(id) {
-                    return Err("Selected job IDs must be distinct".into());
-                }
-                ids.push(JobIdentityId::new(id).map_err(|error| error.to_string())?);
-            }
-            let statuses = ws.shortlist_selection(&ids)?;
-            let jobs: Vec<_> = ids
-                .into_iter()
-                .zip(statuses)
-                .map(|(id, status)| json!({"id":id,"status":status}))
-                .collect();
-            json_reply(stream, "200 OK", json!({"jobs":jobs}));
-        }
         #[cfg(any(test, not(windows)))]
         "/api/attempts/source-page-details" => {
             let job = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
@@ -2615,55 +2533,6 @@ fn serve_request(
                 "200 OK",
                 json!({"ok":true,"record_saved":record_saved,"email_sent_by_action":false}),
             );
-        }
-        "/api/review" => {
-            let id = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)
-                .map_err(|e| e.to_string())?;
-            let required = body["required"].as_bool().ok_or("missing review status")?;
-            let changed = if required {
-                ws.mark_manual_review(&id, "Manual review requested", now())
-                    .map_err(|e| e.to_string())?;
-                true
-            } else {
-                let revision = body["revision"]
-                    .as_i64()
-                    .filter(|value| *value >= 0)
-                    .ok_or("missing or invalid review revision")?;
-                if !active_form_review_reasons(&id, session)?.is_empty() {
-                    return Err("Finish or close the active application review before clearing all review reasons".into());
-                }
-                ws.clear_manual_review_if_current(&id, revision)
-                    .map_err(|e| e.to_string())?
-            };
-            json_reply(stream, "200 OK", json!({"ok":true,"changed":changed}));
-        }
-        "/api/review/reasons" => {
-            let id = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)
-                .map_err(|e| e.to_string())?;
-            let reasons = ws.manual_review_reasons(&id).map_err(|e| e.to_string())?;
-            json_reply(stream, "200 OK", json!({"reasons": reasons}));
-        }
-        "/api/review/resolve" => {
-            let id = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)
-                .map_err(|e| e.to_string())?;
-            let reason = body["reason"]
-                .as_str()
-                .filter(|v| !v.is_empty())
-                .ok_or("missing review reason")?;
-            let revision = body["revision"]
-                .as_i64()
-                .filter(|value| *value >= 0)
-                .ok_or("missing or invalid review revision")?;
-            if active_form_review_reasons(&id, session)?
-                .iter()
-                .any(|active| active == reason)
-            {
-                return Err("Finish or close the active application review before clearing its pending reason".into());
-            }
-            let removed = ws
-                .clear_manual_review_reason(&id, reason, revision)
-                .map_err(|e| e.to_string())?;
-            json_reply(stream, "200 OK", json!({"removed": removed}));
         }
         "/api/form/custom-choices" => {
             let id = body["session_id"].as_str().ok_or("missing session")?;
