@@ -7797,6 +7797,11 @@ step is to combine related saved template context reads in one snapshot
 without nesting transactions, while preserving existing prompt and
 digest evidence.
 
+The reviewed edit checkpoint passed hosted Windows coverage
+(1,747 tests, 468 ignored), all five CI jobs and zero-warning Clippy.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47534729099)
+· [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47534729047).
+
 | Evidence | SHA-256 |
 | --- | --- |
 | Optimized candidate | `37a01ee4317ef5cf59448b3fca08d1bc7b8bfe2846e147cfdcb157fc4c4c74a2` |
