@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `89f5d0e8` covers 313,563 physical lines across
-988 first-party source, test and configuration files. It maps 15,152
+The December source map for `e2d9e988` covers 314,264 physical lines across
+990 first-party source, test and configuration files. It maps 15,165
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -76,6 +76,13 @@ including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 This does not qualify the subsequently changed code or the final bundle.
+
+At `e2d9e988`, all 1,943 visible Rust functions have documented
+contracts under the presence inventory. Validation-message and
+required-marker observation have one bounded owner; six detached-task
+admissions now return launch errors and restore their previous slot.
+The five new regressions and exact native oracle passed.
+[Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#visible-function-contracts-validation-and-worker-launch)
 
 At `89f5d0e8`, the final label and section context phases have narrow
 owners with preserved review budgets and exact fixture parity. Visual
@@ -2710,16 +2717,21 @@ child's exit before completing shutdown.
    original timing boundaries are retained.
    [Field context qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#native-field-reference-and-selector-context)
 
-   All visible library contracts and 444 app contracts from the last
-   two passes are complete under the presence inventory. Finish the
-   105 outstanding app functions with actual input/return, mutation,
-   authority and error descriptions, then review existing contracts for
-   correctness rather than treating presence as semantic completion.
-   The label and section context resolvers preserve their native
-   budgets and matched oracle evidence. Later isolate remaining field
-   projection phases only where a distinct authority or test benefit
-   exists. Keep current readback and conservative refusal rules.
-   [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#native-label-section-context-and-application-contracts)
+   The visible Rust function contract presence inventory is complete
+   (1,943/1,943). Continue semantic review of existing contracts,
+   private helpers, platform configurations and caller invariants rather
+   than rewriting accurate comments for count alone. The validation
+   context and six detached-task owners now have focused regressions.
+   [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#visible-function-contracts-validation-and-worker-launch)
+
+   Next CPU steps: convert remaining detached admissions in cohesive
+   owner groups. Keep retained receipts on launch failure and distinguish
+   task reservations from persistent review/approval side effects.
+   Test injected launch refusal and normal admission/collection, then
+   integrate with the existing workspace and compiled browser gates.
+   Later isolate remaining radio projection or UI preview phases only
+   when the resulting owner reduces coupling and preserves exact
+   schema, review walls, visible semantics and resource budgets.
 
    In parallel with subsequent single-worker local development,
    run the existing hosted Windows CPU installation qualification

@@ -9502,3 +9502,72 @@ and all five CI jobs. The separate CI build job passed 1,766 tests,
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47566924377) ·
 [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47566924392).
 This records that earlier exact source, not the subsequent native owners.
+
+## Visible function contracts, validation and worker launch
+
+5 December 2026 · R06, R09, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/e2d9e988f3292cf7d921f3d61ed8021c81e67d3b) · [Contract-only source](https://github.com/strmt7/smart-job-seeker/commit/3f0a43c0b76d0fa4d6d6940f670629d08be120af)
+
+This pass completes the remaining 105 visible app function contracts
+and corrects two earlier descriptions (same-origin destination
+selection and returned password-connection admission errors). All
+55 contract-only files have identical exact non-comment lines. The
+structural inventory now documents all 1,943 visible non-test
+Rust function items under its definition, including all
+1,384 Result-returning items; 965
+have explicit Errors headings. This is documentation presence, not
+a claim every private helper, trait method, existing description
+or semantic path is complete.
+
+The field validation-context owner preserves the separate native
+error-message cache and required-marker observation budget. The
+original 75-line phase matches after the recorded callback and context
+substitutions; the remaining field mapping is byte-identical. Two pure
+regressions check cached error text after the native-read deadline,
+missing error details, required attribute and group precedence, the
+24-marker budget and review walls. The native inspection method now
+spans 503 lines and 45 branches (before:
+561 and 58).
+
+A shared fallible detached-task launch owner replaces infallible
+thread creation in six admission paths: contact advice, CV check,
+answer drafting, PDF preview, extraction and conversion. These
+callers hold their existing slot locks while admitting the new
+reservation. An OS thread launch error restores the preceding slot
+entry, including a retained result where replacement was permitted.
+Worker bodies match except formatting; normal admission, collection
+and model/evidence guards remain unchanged. Three isolated regressions
+cover empty and retained rollback, successful replacement, and
+admission visibility before worker publication. The failure path uses
+a deterministic injected launcher error rather than exhausting the
+host. The retained [Rust thread Builder documentation](https://doc.rust-lang.org/std/thread/struct.Builder.html)
+establishes its fallible creation contract; no native model or
+provider operation was needed.
+
+The prior label/section candidate supplies the exact baseline for
+18 local read-only native checks and 17 complete schema oracle cases.
+All candidate cases passed (67 fields, nine walls); ordered fields,
+walls, entry barriers and reinspection evidence match. All 1,646
+CPU workspace tests (334 ignored), 427 JavaScript tests and 358
+compiled layout/zoom checks passed. Strict Rustdoc and Clippy passed,
+with existing platform-dependent app warnings. No live employer,
+native model, external provider or installed final bundle was tested.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Linux workspace suite | `1c5057de23ae164da4e3d002dce2ad1d2e74208bb2f95b9179238a9ed864becd` |
+| Strict browser and app Rustdoc | `20abeba6428218ef2d077c489125d236cf98960ebb105bfa9cbfc6b6647c87bc` |
+| Browser and app Clippy | `558758bd87112e2752c82690188cccffaa331c7e00fa51d7c5566eaf28058c41` |
+| Adjusted validation and detached worker body comparison | `712a184374f322af63cfaed9cc4f3b4cc6461e74c08f13fb1d5f989eb992c54d` |
+| Exact comment-only source files | `5091a858b014b3c0842381257e970c0a528fc7977eb55838a4a4c03761d4fa10` |
+| Prior native read-only cases | `0ca8a2687417d27124fe65f30f01d1ac2b91cdc0d1b7cda235453ff59cc835af` |
+| Candidate native read-only cases | `1bdb7a40d82c347569cf090f6d48dbec071e697ec9e70d423e969340ae018a09` |
+| Prior exact native schema oracle | `9a2b68e8570b223e9cd37bce7018496ca15ead28183a58f6830143354338ad4b` |
+| Candidate exact native schema oracle | `9a2b68e8570b223e9cd37bce7018496ca15ead28183a58f6830143354338ad4b` |
+| Matched feature artifact link | `5f3be2d45109ae811fdcdaece51dcc1c1b228e364d48262966b97b7e5f28cbd9` |
+| Exact oracle fixture list | `4ce6dddbfb7cca8516ee3260e40746f5ee1bf9c158947cd35f804ca79387ca3c` |
+| Exact native fixture list | `63494ad9b4ae8288038cae4e31b8fec24810ea8935cd0b42b0dc4bfb2f5df33c` |
+| JavaScript suite | `d78304d837d198bee21d5d0740ff0c6d451572ad049ca7e0e54b43b9af05a47e` |
+| Retained Rust thread builder reference | `472ba33b976a19df2be1862747d811a1e03254f18c116dd6a619dddb948f464e` |
+| Compiled layout and zoom | `6cd871ed813c3cde95ef47334c3a10b8616a7dab0f005cddd7cddf31d419e53d` |
+| Optimized candidate | `218f781359ab0dcf9296141167a385e75cc21773bfc7c5c0f1a8ea30d7329a66` |
+| Visible function inventory | `eaffc02bc8cab7cc8af16eee5dc67646da565e0613584a867393a90902facad6` |

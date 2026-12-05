@@ -193,8 +193,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `89f5d0e8` covers 988 first-party files, 313,563
-physical lines and 15,152 function and callback ranges. The parser
+The structural map at `e2d9e988` covers 990 first-party files, 314,264
+physical lines and 15,165 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 204 explicit browser route and method pairs and
 252 explicit calls. Two radio starts now use the existing visual review
@@ -208,9 +208,9 @@ requests reach 40 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `a684dc114b78297ce74aaa36c7b5884389d29b38ff529ed4e49bb9e91e3a7e37` |
-| HTTP method ledger | `36ce3d1d292f5eb2d6d1354a5ee1c95f90735a625ef32ba977153eb2e8f5dbe8` |
-| Contextual request trace | `ca17c8265ad75d45bdee3b46aef6080032b5ae10da0f5011bde90395db69f389` |
+| Structural map | `ff95bfd67368008f3be731c437b56ea19e545373d79b04d7ae32aa406978b1f8` |
+| HTTP method ledger | `94f68800b846304a201b2ecdb953d5263cfe2678ea55d8804b5140183a34282f` |
+| Contextual request trace | `53f9b9f1104e42a06da3d5c2910ae085d34403850aef13b34b5dff82f74b92d0` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -532,6 +532,12 @@ The bounded field-label and section-context owners retain the native
 observation order, shared budgets and remaining mapping. Three new
 regressions include visual evidence sequence exhaustion.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#native-label-section-context-and-application-contracts)
+
+The validation message and required marker phase has a narrow owner with
+separate original deadlines and cache; exact native mapping parity and
+new focused checks passed. Six detached task admissions also use
+fallible reservation and startup handling.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#visible-function-contracts-validation-and-worker-launch)
 
 ### Native form geometry, readback and frame contracts
 
@@ -3844,3 +3850,11 @@ At `89f5d0e8`, 222 further visible app functions have contracts with
 exact non-comment source preserved in 39 files. The inventory now
 documents 1,833 of 1,938 items; 105 app items remain.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#native-label-section-context-and-application-contracts)
+
+### Visible function contract inventory completion
+
+At `e2d9e988`, all 1,943 visible Rust function items have documentation
+under the structural inventory; no missing item remains. This is
+presence only, not full semantic review or private/trait coverage.
+The last 55 comment-only files retained exact non-comment lines.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#visible-function-contracts-validation-and-worker-launch)
