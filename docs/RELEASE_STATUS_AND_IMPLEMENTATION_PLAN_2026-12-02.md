@@ -77,6 +77,18 @@ repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 This does not qualify the subsequently changed code or the final bundle.
 
+**Latest hosted qualification:** `458164f3` (production source
+`57deaad3`) passed all five Windows CI jobs, zero-warning Clippy,
+formatting, CodeQL and coverage. CI recorded 1,786 passes / 470 ignored
+in 45 result rows; coverage recorded 1,783 passes / 470 ignored in 28
+rows. The dedicated installed standard-user CPU qualification
+is still in progress as of 23:43 UTC on 5 December, with live checks
+explicitly disabled. No release has been created.
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47579884082) ·
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47579884065) ·
+[Installed qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47579884226) ·
+[CodeQL](https://github.com/strmt7/smart-job-seeker/actions/runs/47579884659)
+
 At `57deaad3`, repeated native radio-requirement observation has an
 independent 50,000-node budget. Exhaustion rejects incomplete requirement
 evidence before schema creation; the existing section budget remains
@@ -88,9 +100,9 @@ cases passed.
 The hosted Windows checkpoint `b2734933` passed all five CI jobs
 (1,785 passed / 470 ignored across 45 result rows), zero-warning Clippy,
 formatting, CodeQL and coverage (1,782 passed / 470 ignored).
-This confirms the Windows-only formatting correction; the later
-Python/PowerShell and bounded radio source checkpoints need their own
-hosted results.
+This confirms the Windows-only formatting correction. The later
+Python/PowerShell and bounded radio checkpoints have now also passed
+ordinary Windows CI and coverage.
 [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47576276469) ·
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47576276405)
 
@@ -98,7 +110,8 @@ At `3f724093`, the measured named function presence inventories are
 complete across Rust, production JS, public Python and production
 PowerShell (1,948; 762; 542; 28 respectively). The exact documented
 Python and PowerShell source changes preserve executable ASTs or
-original non-help bytes; Windows help execution remains pending.
+original non-help bytes. Ordinary Windows CI and coverage passed
+at `ae545eb7`; installation execution is a separate qualification.
 [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#complete-measured-named-function-contracts)
 
 At `2cd791a0`, static section and radio-group observation is a distinct

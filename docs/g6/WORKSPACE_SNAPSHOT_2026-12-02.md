@@ -10051,3 +10051,32 @@ still requires hosted Windows and final native-model gates.
 | indirect review sha256 | `f4193eb0f052af260e89579e2d54416e7f479b31c19ff3de2f335f08cec067b9` |
 | Earlier Windows CI log | `76fa371c1a851b4d72e7d759d1ee98482badc57cc4d05c03ff7a2f92bb3a83eb` |
 | Earlier Windows coverage log | `2e9fb09b6471d0ab26a75f32e736cf42368e00772e198669c6f20311c602ad56` |
+
+### Hosted qualification of the documentation and bounded radio checkpoints
+
+The documentation-only source `ae545eb7` passed all five jobs
+([CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47578262423):
+1,785 passes / 470 ignored across 45 result rows), [coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47578262409)
+(1,782 passes / 470 ignored, 28 rows, artifact 15957911325,
+999,952 bytes) and [CodeQL](https://github.com/strmt7/smart-job-seeker/actions/runs/47578261815).
+
+The next complete candidate `458164f3` with production source
+`57deaad3` passed all five [CI jobs](https://github.com/strmt7/smart-job-seeker/actions/runs/47579884082)
+(including zero-warning Clippy, format and 1,786 passed / 470 ignored
+in 45 result rows), [coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47579884065)
+(1,783 passed / 470 ignored in 28 rows; artifact 15958717967,
+999,732 bytes), and [CodeQL](https://github.com/strmt7/smart-job-seeker/actions/runs/47579884659).
+[Dedicated installed qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47579884226)
+began on the exact same candidate at 22:58 UTC with installed
+workspace, standard-user install, reviewed form, previous workspace
+and previous installation upgrade enabled. Both live-provider
+options were false. At 23:43 UTC, five ordinary CI checks had passed;
+the extended installation job was still in the previous-schema
+upgrade step after the reviewed-form and encrypted restore steps.
+
+| Hosted job log | SHA-256 |
+| --- | --- |
+| Documentation CI | `8e8b3436259fc7ee1717c7ad1149a88f14a52f8add0e3ba11aa647d03e0bae0d` |
+| Documentation coverage | `caeaa83665037ff58217c511145b364656b64b85ae5b2b28517627c1d6b0432c` |
+| Final source CI | `adad4d470adb867ede8e751c26dec151bbe78aeb53d0bc376768d227278c1ed3` |
+| Final source coverage | `d3c67599cb0b9c7ff057cc04fe1504065535c9d681109651fa9cee4426711d79` |
