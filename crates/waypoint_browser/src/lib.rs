@@ -24,6 +24,7 @@ mod captured_frame;
 mod document_field;
 mod file_readback;
 mod form_field_context;
+mod form_group_scan;
 mod form_label_context;
 mod form_radio_projection;
 mod form_section_context;

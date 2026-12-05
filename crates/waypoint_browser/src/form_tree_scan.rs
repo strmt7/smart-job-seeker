@@ -3,8 +3,7 @@ use super::{
     add_hidden_selectors, attributes, collect_text, document_has_form_controls,
     leading_empty_select_option, native_datalist_options, option_caption, options_of,
     possible_next_label, recorded_combobox, static_datalists, supported_editing_host, walk,
-    walk_group_bounded, walk_with_visibility, Control, SHADOW_FORM_REVIEW,
-    UNINSPECTED_FRAME_REVIEW,
+    walk_with_visibility, Control, SHADOW_FORM_REVIEW, UNINSPECTED_FRAME_REVIEW,
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -72,12 +71,7 @@ pub(super) fn scan(root: &Value, owned_rehearsal: bool) -> FormTreeScan {
     let mut wrapping_labels: HashMap<u64, String> = HashMap::new();
     let mut label_nodes: HashMap<String, u64> = HashMap::new();
     let mut wrapping_label_nodes: HashMap<u64, u64> = HashMap::new();
-    let mut radio_containers: HashMap<u64, (u64, String, Option<String>)> = HashMap::new();
-    let mut radio_group_required: HashMap<u64, bool> = HashMap::new();
-    let mut field_containers: HashMap<u64, Vec<GroupContext>> = HashMap::new();
-    let mut missing_section_identity = false;
-    let mut group_scan_budget = 50_000usize;
-    let mut group_scan_incomplete = false;
+    let mut groups = super::form_group_scan::GroupScan::new();
     let mut wall_flags: Vec<String> = vec![];
     let mut reviews = Vec::new();
     let mut custom_nodes = Vec::new();
@@ -428,189 +422,7 @@ pub(super) fn scan(root: &Value, owned_rehearsal: bool) -> FormTreeScan {
                 });
             }
         }
-        // A plain container with one direct heading can describe a form
-        // section even without a semantic section/fieldset element. The
-        // heading is still checked for rendered visibility below.
-        let headed_div = tag == "div"
-            && attrs.get("role").is_none_or(|role| {
-                role.eq_ignore_ascii_case("group") || role.eq_ignore_ascii_case("region")
-            })
-            && node
-                .get("children")
-                .and_then(Value::as_array)
-                .is_some_and(|children| {
-                    children
-                        .iter()
-                        .filter(|child| {
-                            child
-                                .get("nodeName")
-                                .and_then(Value::as_str)
-                                .is_some_and(|name| {
-                                    matches!(
-                                        name.to_ascii_lowercase().as_str(),
-                                        "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
-                                    )
-                                })
-                        })
-                        .take(2)
-                        .count()
-                        == 1
-                });
-        let named_field_group = headed_div
-            || tag == "fieldset"
-            || (tag == "section"
-                && attrs
-                    .get("role")
-                    .is_none_or(|role| role.eq_ignore_ascii_case("region")))
-            || attrs.get("role").is_some_and(|role| {
-                role.eq_ignore_ascii_case("group") || role.eq_ignore_ascii_case("region")
-            });
-        let radio_group = attrs
-            .get("role")
-            .is_some_and(|role| role.eq_ignore_ascii_case("radiogroup"));
-        if radio_group {
-            let required = attrs
-                .get("aria-required")
-                .is_some_and(|value| value.eq_ignore_ascii_case("true"));
-            // Outer groups are visited before inner ones, so the nearest
-            // radiogroup determines the requirement for nested controls.
-            walk(node, false, &mut |child, _| {
-                let child_attrs = attributes(child);
-                if child
-                    .get("nodeName")
-                    .and_then(Value::as_str)
-                    .is_some_and(|tag| tag.eq_ignore_ascii_case("input"))
-                    && child_attrs
-                        .get("type")
-                        .is_some_and(|kind| kind.eq_ignore_ascii_case("radio"))
-                {
-                    if let Some(id) = child.get("nodeId").and_then(Value::as_u64) {
-                        radio_group_required.insert(id, required);
-                    }
-                }
-                true
-            });
-        }
-        if named_field_group || radio_group {
-            let mut implicit_heading = None;
-            let mut ambiguous_heading = false;
-            let mut legend = if tag == "fieldset" {
-                attrs
-                    .get("aria-label")
-                    .filter(|label| !label.trim().is_empty())
-                    .cloned()
-                    .or_else(|| {
-                        node.get("children")
-                            .and_then(Value::as_array)
-                            .and_then(|children| {
-                                children.iter().find(|child| {
-                                    child
-                                        .get("nodeName")
-                                        .and_then(Value::as_str)
-                                        .is_some_and(|name| name.eq_ignore_ascii_case("legend"))
-                                })
-                            })
-                            .map(|node| {
-                                let mut value = String::new();
-                                collect_text(node, false, &mut value);
-                                value.split_whitespace().collect::<Vec<_>>().join(" ")
-                            })
-                    })
-                    .unwrap_or_default()
-            } else {
-                attrs.get("aria-label").cloned().unwrap_or_default()
-            };
-            let group_ref = attrs.get("aria-labelledby").cloned();
-            if (tag == "section" || headed_div) && legend.trim().is_empty() && group_ref.is_none() {
-                let headings: Vec<_> = node
-                    .get("children")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter(|child| {
-                        child
-                            .get("nodeName")
-                            .and_then(Value::as_str)
-                            .is_some_and(|name| {
-                                matches!(
-                                    name.to_ascii_lowercase().as_str(),
-                                    "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
-                                )
-                            })
-                    })
-                    .take(2)
-                    .collect();
-                if let [heading] = headings.as_slice() {
-                    let mut text = String::new();
-                    collect_text(heading, false, &mut text);
-                    legend = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                    implicit_heading = heading.get("nodeId").and_then(Value::as_u64);
-                    ambiguous_heading = implicit_heading.is_none() || legend.trim().is_empty();
-                } else if headings.len() > 1 {
-                    ambiguous_heading = true;
-                }
-            }
-            if let Some(fieldset_id) = node
-                .get("nodeId")
-                .and_then(Value::as_u64)
-                .filter(|_| !legend.is_empty() || group_ref.is_some() || ambiguous_heading)
-            {
-                // Frontend node IDs change on getDocument; backend IDs name
-                // the same live node across inspections and change on replacement.
-                let section_backend = node
-                    .get("backendNodeId")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0);
-                missing_section_identity |= section_backend == 0;
-                let completed = walk_group_bounded(node, &mut group_scan_budget, &mut |child| {
-                    let child_tag = child
-                        .get("nodeName")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_ascii_lowercase();
-                    if matches!(
-                        child_tag.as_str(),
-                        "script" | "style" | "noscript" | "template"
-                    ) {
-                        return false;
-                    }
-                    if named_field_group
-                        && (matches!(child_tag.as_str(), "input" | "textarea" | "select")
-                            || supported_editing_host(&child_tag, &attributes(child))
-                            || (owned_rehearsal
-                                && (attributes(child)
-                                    .get("role")
-                                    .is_some_and(|role| role.eq_ignore_ascii_case("radiogroup"))
-                                    || recorded_combobox::select_only_combobox(
-                                        &child_tag,
-                                        &attributes(child),
-                                    ))))
-                    {
-                        if let Some(id) = child.get("nodeId").and_then(Value::as_u64) {
-                            let groups = field_containers.entry(id).or_default();
-                            if groups.len() < 9 {
-                                groups.push((
-                                    section_backend,
-                                    legend.clone(),
-                                    group_ref.clone(),
-                                    implicit_heading,
-                                    ambiguous_heading,
-                                    headed_div && implicit_heading.is_some(),
-                                ));
-                            }
-                        }
-                    }
-                    if child_tag == "input" && (tag == "fieldset" || radio_group) {
-                        if let Some(id) = child.get("nodeId").and_then(Value::as_u64) {
-                            radio_containers
-                                .insert(id, (fieldset_id, legend.clone(), group_ref.clone()));
-                        }
-                    }
-                    true
-                });
-                group_scan_incomplete |= !completed;
-            }
-        }
+        groups.observe(node, &tag, &attrs, owned_rehearsal);
         if matches!(tag.as_str(), "script" | "style" | "noscript" | "template") {
             return false; // skip this subtree for text collection
         }
@@ -686,11 +498,11 @@ pub(super) fn scan(root: &Value, owned_rehearsal: bool) -> FormTreeScan {
         wrapping_labels,
         label_nodes,
         wrapping_label_nodes,
-        radio_containers,
-        radio_group_required,
-        field_containers,
-        missing_section_identity,
-        group_scan_incomplete,
+        radio_containers: groups.radio_containers,
+        radio_group_required: groups.radio_group_required,
+        field_containers: groups.field_containers,
+        missing_section_identity: groups.missing_section_identity,
+        group_scan_incomplete: groups.group_scan_incomplete,
         wall_flags,
         reviews,
         custom_nodes,
