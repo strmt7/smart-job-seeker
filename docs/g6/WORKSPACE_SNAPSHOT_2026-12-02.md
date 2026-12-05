@@ -9424,3 +9424,11 @@ change.
 | Clippy for affected libraries/tests | `f88f6eee87dc2382263bc3ddd96b9e580bda70d27a2660a33e0658e3c0732982` |
 | App Clippy and test targets | `4d24a05001482ad9e778b440ab1e08acb765a28268476ea3c3b6b1d111fad77f` |
 | Rust API guidelines reference | `e252f90b3e48a0fc001c71ca9fb080b1a7df3c4813c3724234d17c71a7d4d322` |
+
+The preceding rendered native inventory checkpoint `0afa29a9` passed hosted
+Windows coverage (1,761 tests, 470 ignored, 28 result rows) and all five CI
+jobs. The separate CI build job passed 1,764 tests, 470 ignored across 45
+result rows, with zero-warning Clippy.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47564951392) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47564951343).
+The record is for that earlier exact source, not the later field-context changes.
