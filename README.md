@@ -77,6 +77,10 @@ Use **Recover search results** after an interrupted web search. The
 app checks the original provider and query instead of issuing another
 request. A refused or deferred search retains the earlier saved result.
 
+For paged search, **Resume search progress** reconnects to the original
+ordered request and keeps already collected pages. It does not issue a
+new provider request. Restart recovery still depends on the saved checkpoint.
+
 [Saved-job comparison](docs/g1/CPU_DUPLICATE_REVIEW_2026-12-02.md) · [Workspace backup and restore](docs/RUNTIME_SETUP.md#back-up-and-restore-a-closed-workspace) · [Verified workflows](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
 
 ## Use local model assistance

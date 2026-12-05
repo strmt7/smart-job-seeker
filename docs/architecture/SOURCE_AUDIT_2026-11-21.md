@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `fff06c50` covers 952 first-party files, 301,328
-physical lines and 14,306 function and callback ranges. The parser
+The structural map at `004df04b` covers 953 first-party files, 302,352
+physical lines and 14,399 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 260 explicit calls. Two radio starts now use the existing visual review
@@ -202,9 +202,9 @@ pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `6bbcbf593211cb09426cce25d821a47e9aa8268d6cb3208f5e3694e17e5a429e` |
-| HTTP method ledger | `1aab4e7187a9f93455ac6b6a2ebb93653619c53718f3d2dfaccaf569162a6064` |
-| Contextual request trace | `b505836f7b5bdbe7d1919d09358b2c69799b2d8b54fdf7424239e3d4c3557e9e` |
+| Structural map | `c8f98b1421e5b199203f3c19dabcfbf6d24a70b9ec17f8c964630fe917df505b` |
+| HTTP method ledger | `9836fb5c5b138763a30269558e654347e8315a54bb50df1048dc4f5fc9580b19` |
+| Contextual request trace | `b5e7f230a317f6e80633a994f25e0e293a96abc408beb594c728ad92b95d8b7a` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -357,6 +357,13 @@ freshness and plan attachment bind status before consuming results.
 The browser preserves an earlier settled reference when admission
 never fetches; the provider pause and worker deadlines stay unchanged.
 [Quick-search qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-quick-search-to-the-original-query-and-provider)
+
+Paged search independently binds the ordered plan on browser, route
+and worker boundaries. The sealed header scope is checked before
+full saved history is read; acknowledgement and cancellation check the
+same small digest. Old run headers still deserialize. Foreground
+recovery keeps exact delivered page counts and deferrals do not replace
+the last actual result. [Paged-search qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-paged-search-admission-to-the-ordered-plan)
 
 ### Native form geometry, readback and frame contracts
 

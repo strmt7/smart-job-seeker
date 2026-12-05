@@ -6884,3 +6884,88 @@ including 145 browser tests with four filtered.
 | Final Linux workspace suite | `acc89fd381cd9021b08282e7331876eefce1d461af51c27ee2345ba567a3e654` |
 | Compiled layout and zoom | `c6c80db9927efa226a343e2c40590af3b98cc8981f483016d97bf53bcfa41388` |
 | MDN Retry-After primary reference | `b8fde0dd7dd74a89c2aae5bf1a811c9b56b62b83e4ac4f56d36c3b8d03b6cb05` |
+
+## Binding paged search admission to the ordered plan
+
+5 December 2026 · R07, R10, R12 · [Source](https://github.com/strmt7/smart-job-seeker/commit/004df04bac428105a99f39c1e30b259601274bc3)
+
+A preallocated receipt binds the normalized provider URL, ordered
+query/page pairs, freshness preference, optional generated-plan digest
+and prior retry source. The browser and server independently compute
+SHA-256 on the same versioned UTF-8 JSON array. The worker verifies its
+constructed plan as well. Status and cancellation carry only the task
+and small digest, not the full input repeatedly. Scope is checked
+before acknowledging pages or changing cancellation. The active task,
+last actual result and last provider deferral share a single owner;
+deferral does not displace the last actual result.
+
+The existing sealed run header accepts optional request and generated
+plan digests; old headers still deserialize. Exact replay checks the
+matching stored header without opening unrelated records or reading
+all pages, then reconstructs only matching history for collection.
+The worker budget, provider pause policy and explicit selected-page
+retry remain unchanged. The browser stores the exact reference before
+POST, validates status and delivered page order before acknowledgement,
+and returns control after 240 reads or four monotonic minutes. A
+separate explicit resume preserves the delivered cursor. An unrelated
+pending receipt cannot substitute for the saved one. Terminal
+settlement and an exact provider pause retire only their own pointer.
+
+Nineteen HTTP checks passed per executable. Forty-four paired compiled
+trials covered both widths (1,280 and 412 pixels), ordinary and
+freshness-preferred search, and restart. All 12 lost, empty and foreign
+start acknowledgements collected the original two pages, with
+acknowledgements 0 then 1; none recovered the original result before.
+Four foreign results were displayed before and none after. Eight
+wrong-scope or incomplete terminal replies previously displayed partial
+or unrelated history and cleared recovery; the new clients refused
+those replies and kept the receipt. Four long-running trials returned
+control at 240 reads and settled after six further reads. Four lost
+deferral acknowledgements recovered the provider pause (zero before);
+the earlier actual result remained visible. Four matching restart
+cases reused the delivered page without rereading it (acknowledgement
+1 instead of 0); four unrelated pending replies did not advance the
+saved cursor. No provider was contacted in these compiled trials.
+
+Twenty-two enabled focused native batch tests passed (three ignored).
+Mixed-language digest parity, exact active/retained/deferred replay,
+wrong-scope acknowledgement and cancellation and backward-compatible
+header validation are covered by the native suite. The final Linux
+workspace suite passed 1,607 tests (332 ignored), all 382 JavaScript
+tests, 21 CRLF checks and 358 compiled layout cases passed. The 48 earlier quick-search
+compiled trials also passed unchanged on this candidate. The
+Windows-only existing interrupted sealed-run and selected-page retry
+fixture now verifies exact stable replay after reopen. Its updated
+DPAPI behavior awaits hosted Windows qualification; Linux does not
+establish it.
+
+[MDN SubtleCrypto digest](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/digest)
+(updated 28 December 2025; read 5 December 2026) describes whole-buffer
+digest input. The existing bounded ordered plan is small enough for
+that API; the versioned array preserves query order without repeating
+the plan on each read. [MDN setTimeout](https://developer.mozilla.org/en-US/docs/Web/API/Window/setTimeout)
+(updated 26 October 2026; read 5 December 2026) documents background
+timer throttling and delayed execution. Elapsed and read bounds return
+control when the view is scheduled; they do not claim a suspended tab
+or an in-flight call settles exactly on the foreground deadline.
+
+The prior listing-inspection checkpoint passed hosted Windows coverage
+(1,730 tests, 468 ignored) and all five CI jobs.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47513589986) ·
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47513589959)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized candidate | `9dee984fdd9eba9bc798706c8650f4891c603a47d8e7e81b309f7acdbd01c328` |
+| Earlier HTTP contract | `65ddf4b4b936f27f0fb18e948ed22d42e60c93f7ec82f845c999dee1c8e951f8` |
+| Exact HTTP contract | `d66147f22a15297259b4896ccf48c1265b9249dbe4b59647a3aa427ed99821c9` |
+| Earlier compiled browser trials | `56a64043e4a7818459a662b7b28430994deaff4ad5b8b1cd5a0d75dd561029fb` |
+| Exact compiled browser trials | `42ce54aba2aed6e5de2b16ec4277663a42cfed37ce8dd4e1de79cdb6827a434c` |
+| JavaScript suite | `f75e5305b701fa4d3d93b2ca2be9629f93f4d6581a1c678a47cc255cc2433311` |
+| CRLF checks | `62e24d96f209d708816ad12d4ea8c3700a4dce0766719340971bcb8e0405683d` |
+| Focused native batch tests | `be965c53a6f73be74e945ab20a7ebddad1540f062b6e5c4895c09f184e2f622f` |
+| Final Linux workspace suite | `7693a1bbeba115c9a6c0142947a95f5fcc14f4c6e7e9453932f9ed9124a42b70` |
+| Compiled layout and zoom | `0068b295deed235b7f90c81772d8a194b0f7e6fa6db84fc605b367ce4f48547d` |
+| MDN SubtleCrypto digest reference | `551d6f697d8dffc50726d494b3a10f47b903c22cc1eb1759d7db75e4e485a05a` |
+| MDN timeout scheduling reference | `bbd3e85c06bb1f082d56686cb9254a87def4215ef25405ba26811ca1e61ebec7` |
+| Quick-search compiled regression | `04f3d1fa5ea8cb85cbcc2e4dd760ce70619a22f40d147a9790dc20bcc1fa4bc8` |
