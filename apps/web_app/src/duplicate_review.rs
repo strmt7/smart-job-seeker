@@ -1,5 +1,8 @@
 //! Duplicate-review commands and their bindings to current saved listings.
-use crate::{answer_task, duplicate_compare, duplicate_search, model_preferences, random_id};
+use crate::{
+    answer_task, duplicate_compare, duplicate_search, form_admission_id, model_preferences,
+    random_id,
+};
 use serde::Serialize;
 use serde_json::{json, Value};
 use waypoint_domain::{JobIdentityId, Sha256Digest};
@@ -43,18 +46,7 @@ impl Route {
             }
             Self::SearchStart => start_search(ws, body),
             Self::SearchStatus => search_status(ws, body),
-            Self::CompareStart => {
-                let first = JobIdentityId::new(body["first"].as_str().ok_or("missing first job")?)
-                    .map_err(|e| e.to_string())?;
-                let second =
-                    JobIdentityId::new(body["second"].as_str().ok_or("missing second job")?)
-                        .map_err(|e| e.to_string())?;
-                let input = compare_inputs(ws, &first, &second)?;
-                let model = model_preferences::ModelSelection::configured(ws)?;
-                let task_id = random_id()?;
-                duplicate_compare::start(task_id.clone(), model, input)?;
-                Ok(json!({"task_id":task_id}))
-            }
+            Self::CompareStart => start_comparison(ws, body),
             Self::CompareStatus => compare_status(ws, body),
             Self::SelectPair => {
                 let first = JobIdentityId::new(body["id"].as_str().ok_or("Missing saved job")?)
@@ -104,6 +96,10 @@ pub(crate) struct Counterpart {
     location: String,
     requisition_id: Option<String>,
     canonical_url: Option<String>,
+    source: String,
+    posted_at: Option<String>,
+    first_seen: Option<String>,
+    last_seen: Option<String>,
 }
 
 impl From<StoredJob> for Counterpart {
@@ -115,6 +111,10 @@ impl From<StoredJob> for Counterpart {
             location: job.location,
             requisition_id: job.requisition_id,
             canonical_url: job.canonical_url,
+            source: job.source,
+            posted_at: job.posted_at,
+            first_seen: job.first_seen,
+            last_seen: job.last_seen,
         }
     }
 }
@@ -228,9 +228,84 @@ fn search_status(ws: &mut Workspace, body: &Value) -> Result<Value, String> {
     Ok(result)
 }
 
+/// Decodes the ordered saved job pair and optional review revision from `body`.
+/// A stable admission or status requires the revision as well as both jobs.
+/// # Errors
+/// Rejects missing or invalid pair identities and revisions.
+fn comparison_scope(
+    body: &Value,
+    required: bool,
+) -> Result<Option<duplicate_compare::Scope<'_>>, String> {
+    if !required
+        && ["first", "second", "revision"]
+            .iter()
+            .all(|key| body.get(*key).is_none())
+    {
+        return Ok(None);
+    }
+    let first = body["first"].as_str().ok_or("missing first job")?;
+    let second = body["second"].as_str().ok_or("missing second job")?;
+    JobIdentityId::new(first).map_err(|e| e.to_string())?;
+    JobIdentityId::new(second).map_err(|e| e.to_string())?;
+    if first == second {
+        return Err("Choose two different listings".into());
+    }
+    let revision = match body.get("revision") {
+        Some(value) => Some(
+            value
+                .as_i64()
+                .filter(|revision| *revision > 0)
+                .ok_or("Refresh the duplicate pair before comparing")?,
+        ),
+        None if required => return Err("Refresh the duplicate pair before comparing".into()),
+        None => None,
+    };
+    Ok(Some(duplicate_compare::Scope {
+        first,
+        second,
+        revision,
+    }))
+}
+
+/// Starts or replays the ordered comparison in `body` for the current pair in
+/// `ws`. Returns a receipt without performing another inference on exact replay.
+/// # Errors
+/// Rejects stale revisions, changed request identity and unavailable worker state.
+fn start_comparison(ws: &Workspace, body: &Value) -> Result<Value, String> {
+    let stable = body.get("request_id").is_some();
+    let scope = comparison_scope(body, stable)?.ok_or("missing first job")?;
+    let task_id = form_admission_id(
+        body,
+        duplicate_compare::ADMISSION_PREFIX,
+        "Invalid duplicate comparison request ID",
+    )?;
+    if stable {
+        if let Some(receipt) = duplicate_compare::replay_admission(&task_id, &scope)? {
+            return Ok(receipt);
+        }
+    }
+    let first = JobIdentityId::new(scope.first).map_err(|e| e.to_string())?;
+    let second = JobIdentityId::new(scope.second).map_err(|e| e.to_string())?;
+    let input = compare_inputs(ws, &first, &second)?;
+    if scope
+        .revision
+        .is_some_and(|revision| revision != input.pair_revision)
+    {
+        return Err("Duplicate pair changed; refresh and compare again".into());
+    }
+    let model = model_preferences::ModelSelection::configured(ws)?;
+    duplicate_compare::start(task_id.clone(), model, input)?;
+    Ok(json!({"task_id":task_id}))
+}
+
+/// Collects the comparison in `body` after matching its original scope and
+/// rechecking the full saved listing digest and review revision in `ws`.
+/// # Errors
+/// Rejects unknown or mismatched receipts; changed inputs become a failed result.
 fn compare_status(ws: &Workspace, body: &Value) -> Result<Value, String> {
     let id = body["task_id"].as_str().ok_or("missing task id")?;
-    let mut result = duplicate_compare::poll(id)?;
+    let scope = comparison_scope(body, id.starts_with(duplicate_compare::ADMISSION_PREFIX))?;
+    let mut result = duplicate_compare::poll_scoped(id, scope)?;
     if result["status"] == "complete" {
         let first = result["first_id"]
             .as_str()
@@ -242,7 +317,7 @@ fn compare_status(ws: &Workspace, body: &Value) -> Result<Value, String> {
             .zip(second)
             .and_then(|(first, second)| compare_inputs(ws, &first, &second).ok());
         if current.as_ref().map(|input| input.digest.as_str()) != result["digest"].as_str() {
-            result = json!({"status":"failed","error":"The listings or duplicate decision changed; compare again"});
+            result = json!({"status":"failed","error":"The listings or duplicate decision changed; compare again","first_id":result["first_id"],"second_id":result["second_id"],"pair_revision":result["pair_revision"]});
         }
     }
     if result["status"] != "running" {
@@ -280,12 +355,10 @@ pub(super) fn compare_inputs(
     if first == second {
         return Err("Choose two different listings".into());
     }
-    if !ws
-        .pending_duplicate_pair(first, second)
+    let pair_revision = ws
+        .pending_duplicate_pair_revision(first, second)
         .map_err(|e| e.to_string())?
-    {
-        return Err("This pair is no longer awaiting duplicate review".into());
-    }
+        .ok_or("This pair is no longer awaiting duplicate review")?;
     let listing = |id: &JobIdentityId| -> Result<(String, String, bool), String> {
         let job = ws
             .job(id)
@@ -305,7 +378,8 @@ pub(super) fn compare_inputs(
             description
         );
         let full_digest = Sha256Digest::of(
-            &json!({"text":full,"url":job.canonical_url,"remote":job.remote}).to_string(),
+            &json!({"text":full,"url":job.canonical_url,"remote":job.remote,"source":job.source})
+                .to_string(),
         )
         .as_str()
         .to_owned();
@@ -317,11 +391,14 @@ pub(super) fn compare_inputs(
     };
     let (first_text, first_digest, first_truncated) = listing(first)?;
     let (second_text, second_digest, second_truncated) = listing(second)?;
-    let digest =
-        Sha256Digest::of(&json!({"first":first_digest,"second":second_digest}).to_string())
-            .as_str()
-            .to_owned();
+    let digest = Sha256Digest::of(
+        &json!({"first":first_digest,"second":second_digest,"pair_revision":pair_revision})
+            .to_string(),
+    )
+    .as_str()
+    .to_owned();
     Ok(duplicate_compare::Inputs {
+        pair_revision,
         first_id: first.as_str().to_owned(),
         second_id: second.as_str().to_owned(),
         first: first_text,
@@ -428,4 +505,153 @@ pub(super) fn search_inputs_scope(
         page_after: after.map(str::to_owned),
         next_cursor,
     })
+}
+
+#[cfg(test)]
+mod pair_evidence_tests {
+    use super::*;
+    use waypoint_domain::ApplicationState;
+
+    #[test]
+    fn recycled_and_syndicated_pair_dates_remain_review_evidence_after_reopen() {
+        // The relationship labels are authored inputs, not classifications
+        // inferred from the product's duplicate proposal or date fields.
+        let cases = [
+            (
+                "recycled",
+                false,
+                "ashby",
+                "ashby",
+                "SAME-REQ",
+                "SAME-REQ",
+                "1704067200",
+                "1711929600",
+            ),
+            (
+                "syndicated",
+                true,
+                "ashby",
+                "lever",
+                "ASHBY-REQ",
+                "LEVER-REQ",
+                "1704067200",
+                "1704153600",
+            ),
+            (
+                "cross-board-collision",
+                false,
+                "jobicy",
+                "ashby",
+                "SHARED-REQ",
+                "SHARED-REQ",
+                "1704067200",
+                "1704067200",
+            ),
+            (
+                "date-correction",
+                true,
+                "lever",
+                "lever",
+                "SAME-REQ",
+                "SAME-REQ",
+                "1704067200",
+                "1704153600",
+            ),
+        ];
+        let directory = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open(directory.path()).unwrap();
+        let mut decisions = Vec::new();
+        for (
+            case,
+            same,
+            first_source,
+            second_source,
+            first_req,
+            second_req,
+            first_posted,
+            second_posted,
+        ) in cases
+        {
+            let first = JobIdentityId::new(format!("{case}-first")).unwrap();
+            let second = JobIdentityId::new(format!("{case}-second")).unwrap();
+            for (id, source, req, posted, suffix) in [
+                (&first, first_source, first_req, first_posted, "first"),
+                (&second, second_source, second_req, second_posted, "second"),
+            ] {
+                ws.import_job(StoredJob {
+                    id: id.clone(),
+                    title: "Fictional calibration engineer".into(),
+                    employer: match case {
+                        "recycled" => "Asterfield",
+                        "syndicated" => "Birchvale",
+                        "cross-board-collision" => "Cedarworks",
+                        _ => "Dunewood",
+                    }
+                    .into(),
+                    location: "Fixture city".into(),
+                    state: ApplicationState::Shortlisted,
+                    canonical_url: Some(format!("https://example.invalid/{case}/{suffix}")),
+                    content_hash: None,
+                    first_seen: Some("1714521600".into()),
+                    last_seen: Some("1714608000".into()),
+                    remote: false,
+                    source: source.into(),
+                    requisition_id: Some(req.into()),
+                    posted_at: Some(posted.into()),
+                })
+                .unwrap();
+            }
+            let selected = Route::SelectPair
+                .execute(
+                    &mut ws,
+                    &json!({"id":first.as_str(),"other":second.as_str()}),
+                )
+                .unwrap();
+            assert_eq!(selected["pair"]["status"], "pending");
+            let revision = selected["pair"]["revision"].as_i64().unwrap();
+            let other = &selected["pair"]["other"];
+            assert_eq!(other["source"], second_source);
+            assert_eq!(other["posted_at"], second_posted);
+            assert_eq!(other["first_seen"], "1714521600");
+            assert_eq!(other["last_seen"], "1714608000");
+            let reversed = Route::SelectPair
+                .execute(
+                    &mut ws,
+                    &json!({"id":second.as_str(),"other":first.as_str()}),
+                )
+                .unwrap();
+            assert_eq!(reversed["pair"]["revision"], revision);
+            assert_eq!(reversed["pair"]["other"]["posted_at"], first_posted);
+            assert_eq!(
+                ws.pending_duplicate_pair_revision(&first, &second).unwrap(),
+                Some(revision)
+            );
+            Route::Decide.execute(&mut ws,&json!({"keep_or_first":first.as_str(),"other":second.as_str(),"same":same,"revision":revision})).unwrap();
+            assert_eq!(
+                ws.pending_duplicate_pair_revision(&first, &second).unwrap(),
+                None
+            );
+            assert!(!ws.has_duplicate_hold(&first).unwrap());
+            assert_eq!(ws.has_duplicate_hold(&second).unwrap(), same);
+            decisions.push((first, second, same, second_source, second_posted));
+        }
+        drop(ws);
+        let mut ws = Workspace::open(directory.path()).unwrap();
+        for (first, second, same, source, posted) in decisions {
+            let restored = Route::SelectPair
+                .execute(
+                    &mut ws,
+                    &json!({"id":first.as_str(),"other":second.as_str()}),
+                )
+                .unwrap();
+            assert_eq!(
+                restored["pair"]["status"],
+                if same { "same" } else { "different" }
+            );
+            assert_eq!(restored["pair"]["other"]["source"], source);
+            assert_eq!(restored["pair"]["other"]["posted_at"], posted);
+            assert!(!ws.has_duplicate_hold(&first).unwrap());
+            assert_eq!(ws.has_duplicate_hold(&second).unwrap(), same);
+        }
+    }
 }

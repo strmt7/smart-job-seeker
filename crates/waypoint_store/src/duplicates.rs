@@ -1494,13 +1494,28 @@ impl Store {
         self.conn.query_row("SELECT 1 FROM possible_duplicates WHERE (job_a=?1 OR job_b=?1) AND status<>'different' AND (status<>'same' OR preferred_job IS NULL OR preferred_job<>?1) LIMIT 1", [id], |_| Ok(())).optional().map(|v|v.is_some())
     }
 
+    /// Returns whether the saved pair `first` and `second` still needs review.
     pub fn pending_duplicate_pair(&self, first: &str, second: &str) -> rusqlite::Result<bool> {
+        Ok(self
+            .pending_duplicate_pair_revision(first, second)?
+            .is_some())
+    }
+
+    /// Returns the current review revision for the pair, independent of input
+    /// order. A missing or already resolved pair returns `None`.
+    /// # Errors
+    /// Propagates a database read failure.
+    pub fn pending_duplicate_pair_revision(
+        &self,
+        first: &str,
+        second: &str,
+    ) -> rusqlite::Result<Option<i64>> {
         let (a, b) = if first < second {
             (first, second)
         } else {
             (second, first)
         };
-        self.conn.query_row("SELECT 1 FROM possible_duplicates WHERE job_a=?1 AND job_b=?2 AND (status='pending' OR (status='same' AND (preferred_job IS NULL OR preferred_job NOT IN (job_a,job_b))) OR status NOT IN ('pending','same','different'))", params![a,b], |_| Ok(())).optional().map(|v|v.is_some())
+        self.conn.query_row("SELECT revision FROM possible_duplicates WHERE job_a=?1 AND job_b=?2 AND (status='pending' OR (status='same' AND (preferred_job IS NULL OR preferred_job NOT IN (job_a,job_b))) OR status NOT IN ('pending','same','different'))", params![a,b], |row| row.get(0)).optional()
     }
 
     pub fn decide_duplicate_at_revision(

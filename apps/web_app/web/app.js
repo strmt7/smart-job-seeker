@@ -1750,58 +1750,163 @@ function relatedGreenhouseReview(job, showPair) {
  return {section, load: () => load(0), hide() { request++; section.hidden = true; }};
 }
 
-function duplicateComparison(job, other) {
- const compare = element('button', 'Compare with local AI');
- const resultBox = element('div', '', 'duplicate-comparison');
- const key = 'waypoint-duplicate-comparison';
- let saved;
- try { saved = JSON.parse(sessionStorage.getItem(key) || 'null'); } catch (_) {}
- let task = saved?.first === job.id && saved?.second === other.id && typeof saved.task === 'string' ? saved.task : null;
- compare.type = 'button';
- if (task) compare.textContent = 'Resume comparison';
+let duplicateComparisonFollowing = false;
 
- function clearTask() {
-  try {
-   if (JSON.parse(sessionStorage.getItem(key) || 'null')?.task === task) sessionStorage.removeItem(key);
-  } catch (_) {}
-  task = null;
- }
+/**
+ * Builds the ordered pair's advisory comparison and exact receipt recovery.
+ * @param {object} job First saved listing.
+ * @param {object} other Second saved listing.
+ * @param {number} revision Current duplicate review revision.
+ * @returns {{compare: HTMLButtonElement, resultBox: HTMLElement}} Controls and output.
+ */
+function duplicateComparison(job, other, revision) {
+  const compare = element('button', 'Compare with local AI');
+  const resultBox = element('div', '', 'duplicate-comparison');
+  const key = 'waypoint-duplicate-comparison';
+  const samePair = receipt => receipt?.first === job.id && receipt.second === other.id;
+  compare.type = 'button';
 
- compare.addEventListener('click', async () => {
-  compare.disabled = true;
-  resultBox.replaceChildren(element('p', 'Comparing the listings locally…'));
-  try {
-   if (!task) {
-    const started = await api('/api/duplicates/compare-start', { first: job.id, second: other.id });
-    task = started.task_id;
-    sessionStorage.setItem(key, JSON.stringify({ task, first: job.id, second: other.id }));
-   }
-   let result;
-   do {
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    result = await api('/api/duplicates/compare-status', { task_id: task });
-   } while (result.status === 'running');
-   clearTask();
-   if (result.status !== 'complete') throw new Error(result.error || 'Comparison failed');
-   const assessment = result.assessment;
-   const labels = { possibly_same: 'May be the same position', possibly_different: 'May be different positions', uncertain: 'Insufficient evidence' };
-   resultBox.replaceChildren(
-    element('p', `${labels[assessment.verdict] || 'Needs review'}: ${assessment.reason}`),
-    element('p', 'Review the original listings before deciding. The model can draw the wrong conclusion from exact quotes.', 'footnote'),
-   );
-   if (assessment.evidence_incomplete) resultBox.append(element('p', 'The model did not cite both listings. The comparison remains uncertain.', 'review-label'));
-   if (result.first_truncated || result.second_truncated) resultBox.append(element('p', 'The model saw only part of one or both listings. Review the complete listings before deciding.', 'review-label'));
-   if (assessment.first_excerpt) resultBox.append(element('p', `This listing: ${assessment.first_excerpt}`, 'footnote'));
-   if (assessment.second_excerpt) resultBox.append(element('p', `Other listing: ${assessment.second_excerpt}`, 'footnote'));
-  } catch (error) {
-   if (error.message === 'Duplicate comparison not found') clearTask();
-   resultBox.replaceChildren(element('p', `${error.message}${task ? ' Retry to recover the comparison.' : ''}`, 'review-label'));
-  } finally {
-   compare.textContent = task ? 'Retry comparison' : 'Compare with local AI';
-   compare.disabled = false;
+  function savedReceipt() {
+    try {
+      const receipt = JSON.parse(sessionStorage.getItem(key) || 'null');
+      if ([receipt?.task,receipt?.first,receipt?.second].every(value=>typeof value==='string' && value.trim())
+        && (receipt.revision === undefined || (Number.isSafeInteger(receipt.revision) && receipt.revision > 0))
+        && (!receipt.task.startsWith('duplicate-compare-') || receipt.revision !== undefined)) return receipt;
+    } catch (_) {}
+    sessionStorage.removeItem(key);
+    return null;
   }
- });
- return {compare, resultBox};
+  const sameReceipt = (saved,receipt) => saved?.task===receipt.task && saved.first===receipt.first && saved.second===receipt.second && saved.revision===receipt.revision;
+  function clearReceipt(receipt) {
+    if(sameReceipt(savedReceipt(),receipt))sessionStorage.removeItem(key);
+  }
+  if (samePair(savedReceipt())) compare.textContent = 'Resume comparison';
+
+  function offerEarlierRecovery(expected) {
+    const recover=element('button','Check earlier comparison status');
+    recover.type='button';
+    recover.addEventListener('click',()=>follow(expected));
+    resultBox.append(recover);
+  }
+
+  async function follow(expectedEarlier=null) {
+    if (compare.disabled || duplicateComparisonFollowing) return;
+    compare.disabled = true;
+    duplicateComparisonFollowing = true;
+    resultBox.replaceChildren(element('p','Comparing the listings locally…'));
+    let receipt = savedReceipt(), startError;
+    const earlier=receipt && !samePair(receipt);
+    const stillVisible = () => resultBox.isConnected;
+    try {
+      if(expectedEarlier && (!earlier || !sameReceipt(receipt,expectedEarlier)))throw new Error('The earlier comparison receipt changed. Check the current pair before starting again.');
+      if(earlier && !expectedEarlier) {
+        resultBox.replaceChildren(element('p','Another comparison is pending. Return to the original pair, or check whether the earlier comparison ended without displaying its advice here.','review-label'));
+        offerEarlierRecovery(receipt);
+        return;
+      }
+      if (!receipt) {
+        if (!Number.isSafeInteger(revision) || revision < 1) throw new Error('Refresh the duplicate pair before comparing.');
+        const requestId = newDraftRequestId();
+        receipt = {task:`duplicate-compare-${requestId}`,first:job.id,second:other.id,revision};
+        sessionStorage.setItem(key,JSON.stringify(receipt));
+        try {
+          const started = await api('/api/duplicates/compare-start',{first:receipt.first,second:receipt.second,revision,request_id:requestId});
+          if(started?.task_id!==receipt.task)throw new Error('The comparison start reply did not match its request.');
+        } catch(error) {
+          if(error.httpStatus>=400 && error.httpStatus<500 && error.httpStatus!==408) {
+            clearReceipt(receipt);
+            throw error;
+          }
+          startError=error;
+        }
+      }
+      const scope = {task_id:receipt.task,first:receipt.first,second:receipt.second,...(receipt.revision===undefined?{}:{revision:receipt.revision})};
+      const deadline = performance.now()+240000;
+      for(let attempt=0;attempt<240 && stillVisible();attempt++) {
+        const remaining=deadline-performance.now();
+        if(remaining<=0)break;
+        await new Promise(resolve=>setTimeout(resolve,Math.min(1000,remaining)));
+        if(!stillVisible())return;
+        if(performance.now()>=deadline)break;
+        let result;
+        try {
+          result=await api('/api/duplicates/compare-status',scope);
+        } catch(error) {
+          if(error.httpStatus===400 && ['Duplicate comparison not found','Duplicate comparison belongs to a different pair or revision'].includes(error.message)) {
+            clearReceipt(receipt);
+            if(error.message==='Duplicate comparison not found')throw startError||error;
+          }
+          throw error;
+        }
+        if(!stillVisible())return;
+        if(result?.first_id!==receipt.first || result.second_id!==receipt.second
+          || (receipt.revision!==undefined && result.pair_revision!==receipt.revision)
+          || !['running','complete','failed'].includes(result.status)
+          || (result.status==='complete' && (!['possibly_same','possibly_different','uncertain'].includes(result.assessment?.verdict)
+            || typeof result.assessment.reason!=='string'))) {
+          throw new Error('The comparison status was incomplete or did not match the original pair.');
+        }
+        if(result.status==='running')continue;
+        clearReceipt(receipt);
+        if(earlier) {
+          resultBox.replaceChildren(element('p',result.status==='complete'
+            ? 'The earlier comparison finished. Its advice belongs to the original pair. You can compare this pair now.'
+            : `The earlier comparison ended: ${result.error||'Comparison failed'}. You can compare this pair now.`,'review-label'));
+          return;
+        }
+        if(result.status!=='complete')throw new Error(result.error||'Comparison failed');
+        if(receipt.revision!==undefined && receipt.revision!==revision)throw new Error('The duplicate pair changed; refresh and compare again.');
+        const assessment=result.assessment;
+        const labels={possibly_same:'May be the same position',possibly_different:'May be different positions',uncertain:'Insufficient evidence'};
+        resultBox.replaceChildren(
+          element('p',`${labels[assessment.verdict]}: ${assessment.reason}`),
+          element('p','Review the original listings before deciding. The model can draw the wrong conclusion from exact quotes.','footnote')
+        );
+        if(assessment.evidence_incomplete)resultBox.append(element('p','The model did not cite both listings. The comparison remains uncertain.','review-label'));
+        if(result.first_truncated || result.second_truncated)resultBox.append(element('p','The model saw only part of one or both listings. Review the complete listings before deciding.','review-label'));
+        if(assessment.first_excerpt)resultBox.append(element('p',`This listing: ${assessment.first_excerpt}`,'footnote'));
+        if(assessment.second_excerpt)resultBox.append(element('p',`Other listing: ${assessment.second_excerpt}`,'footnote'));
+        return;
+      }
+      if(stillVisible())throw new Error('The comparison is still running. Retry to check the original result.');
+    } catch(error) {
+      if(stillVisible()) {
+        const saved=savedReceipt();
+        resultBox.replaceChildren(element('p',`${error.message}${samePair(saved)?' Retry to recover the comparison.':''}`,'review-label'));
+        if(saved && !samePair(saved))offerEarlierRecovery(saved);
+      }
+    } finally {
+      duplicateComparisonFollowing=false;
+      compare.textContent=samePair(savedReceipt())?'Retry comparison':'Compare with local AI';
+      compare.disabled=false;
+    }
+  }
+  compare.addEventListener('click',()=>follow());
+  return {compare,resultBox};
+}
+
+/**
+ * Renders saved publication and observation dates without deciding vacancy identity.
+ * @param {object} job First saved listing.
+ * @param {object} other Second saved listing.
+ * @returns {HTMLElement[]} Source and date evidence for the pair.
+ */
+function duplicateReviewEvidence(job,other) {
+  const date = value => {
+    if(typeof value!=='string' || !/^\d{1,13}$/.test(value))return 'not stated';
+    const seconds=Number(value);
+    if(!Number.isSafeInteger(seconds) || seconds<=0)return 'not stated';
+    const utc=new Date(seconds*1000);
+    return Number.isFinite(utc.getTime())?utc.toISOString().split('T')[0]:'not stated';
+  };
+  const source = value => typeof value==='string' && value.trim()?value.replace(/_/g,' '):'not stated';
+  if(![job,other].some(item=>item.source || item.posted_at || item.first_seen || item.last_seen))return [];
+  return [
+    element('p',`Sources: this listing ${source(job.source)} · other listing ${source(other.source)}.`,'footnote'),
+    element('p',`Source-reported posting dates (UTC): this listing ${date(job.posted_at)} · other listing ${date(other.posted_at)}.`,'footnote'),
+    element('p',`First observed in this workspace: this listing ${date(job.first_seen)} · other listing ${date(other.first_seen)}. Last observed: this listing ${date(job.last_seen)} · other listing ${date(other.last_seen)}.`,'footnote'),
+    element('p','Different dates can reflect reposting, syndication or corrections. Dates and identifiers alone do not prove two jobs are the same or still available.','footnote')
+  ];
 }
 
 function duplicateReviewPair(job, pair, {openKept = openJobDetails, refreshPair = refresh} = {}) {
@@ -1832,8 +1937,9 @@ function duplicateReviewPair(job, pair, {openKept = openJobDetails, refreshPair 
  if (job.requisition_id || other.requisition_id) {
   entry.append(element('p', `Saved identifiers: this listing ${job.requisition_id || 'not stated'} · other listing ${other.requisition_id || 'not stated'}.`, 'footnote'));
  }
+ entry.append(...duplicateReviewEvidence(job,other));
  const actions = element('div', '', 'multi-paging');
- const {compare, resultBox} = duplicateComparison(job, other);
+ const {compare, resultBox} = duplicateComparison(job, other, pair.revision);
  const keep = element('button', 'Same job, keep this');
  const different = element('button', 'Different jobs');
  for (const [button, same] of [[keep, true], [different, false]]) {

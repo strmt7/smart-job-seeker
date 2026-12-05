@@ -1521,6 +1521,20 @@ impl Workspace {
         Ok(self.store.pending_duplicate_pair(a.as_str(), b.as_str())?)
     }
 
+    /// Returns the pending review revision for saved jobs `a` and `b`, or
+    /// `None` when the pair is absent or resolved.
+    /// # Errors
+    /// Propagates unavailable workspace state.
+    pub fn pending_duplicate_pair_revision(
+        &self,
+        a: &JobIdentityId,
+        b: &JobIdentityId,
+    ) -> Result<Option<i64>, WorkspaceError> {
+        Ok(self
+            .store
+            .pending_duplicate_pair_revision(a.as_str(), b.as_str())?)
+    }
+
     pub fn decide_duplicate_at_revision(
         &self,
         a: &JobIdentityId,

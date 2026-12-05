@@ -7,7 +7,7 @@ assert.match(describe({status:'pending',previous_decision:{status:'same',preferr
 assert.equal(describe({status:'same',previous_decision:{status:'same'}},'a'),null);
 assert.equal(describe({status:'pending'},'a'),null);
 
-const start=source.indexOf('function duplicateReviewPair(');
+const start=source.indexOf('function duplicateReviewEvidence(');
 const end=source.indexOf('\nfunction duplicateReview(',start);
 assert.ok(start>=0 && end>start);
 function element(tag,text=''){
@@ -16,7 +16,7 @@ function element(tag,text=''){
 const first={id:'first',title:'Primary listing',employer:'Fixture'};
 const second={id:'second',title:'Other listing',employer:'Fixture'};
 const requests=[], opened=[];
-const row=vm.runInNewContext(`(${source.slice(start,end)})`,{
+const row=vm.runInNewContext(`${source.slice(start,end)}; duplicateReviewPair`,{
  element,
  openJobDetails:(id)=>opened.push(id),
  priorDuplicateDecisionText:describe,
@@ -31,6 +31,12 @@ const row=vm.runInNewContext(`(${source.slice(start,end)})`,{
  const actions=panel.children.find(node=>node.children.length===3);
  await actions.children.find(node=>node.textContent==='Same job, keep this').listeners.click();
  assert.deepEqual(requests,[{path:'/api/duplicates/decide',body:{keep_or_first:'first',other:'second',same:true,revision:17}}]);
+ const dated=row({...first,source:'ashby',posted_at:'1704067200',first_seen:'1704153600',last_seen:'1704240000'},{job_a:'first',job_b:'second',status:'pending',reason:'Fixture',revision:17,other:{...second,source:'jobicy',posted_at:'1706745600',first_seen:'invalid',last_seen:null}});
+ const dates=dated.children.map(node=>node.textContent).join('\n');
+ assert.match(dates,/Sources: this listing ashby · other listing jobicy/);
+ assert.match(dates,/Source-reported posting dates \(UTC\): this listing 2024-01-01 · other listing 2024-02-01/);
+ assert.match(dates,/First observed in this workspace: this listing 2024-01-02 · other listing not stated/);
+ assert.match(dates,/Dates and identifiers alone do not prove/);
  const kept={job_a:'first',job_b:'second',status:'same',preferred_job:'second',other:second};
  const jump=row(first,kept).children.find(node=>node.textContent==='Open kept listing');
  assert.equal(jump.type,'button');
