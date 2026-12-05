@@ -333,6 +333,24 @@ impl Store {
         Ok(())
     }
 
+    /// Returns only the sealed plan for the current exact `task_id`.
+    /// Unrelated runs are not opened or deserialized, and no pages are read.
+    /// # Errors
+    /// Returns an error if the exact plan cannot be read or unsealed.
+    pub fn web_search_run_plan(&self, task_id: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        let sealed = self
+            .conn
+            .query_row(
+                "SELECT sealed_plan FROM web_search_run WHERE id=1 AND task_id=?1",
+                [task_id],
+                |row| row.get::<_, Vec<u8>>(0),
+            )
+            .optional()?;
+        sealed
+            .map(|bytes| self.web_search_sealer()?.unseal(&bytes).map_err(failure))
+            .transpose()
+    }
+
     /// Reads the latest batch in one snapshot, including the ordered committed
     /// receipts and an optional terminal outcome. Returns `None` before the
     /// first batch starts. An interrupted run has no terminal outcome.
@@ -478,6 +496,7 @@ mod tests {
         let plain = Store::in_memory().unwrap();
         assert!(plain.begin_web_search_run("one", 2, b"plan", &[]).is_err());
         assert!(plain.latest_web_search_run().unwrap().is_none());
+        assert!(plain.web_search_run_plan("one").unwrap().is_none());
         let Some(sealer) =
             waypoint_seal::platform_sealer().filter(|s| s.kind() == SealerKind::Dpapi)
         else {
@@ -487,6 +506,11 @@ mod tests {
         store
             .begin_web_search_run("one", 2, b"Fictional plan", &[b"Fictional prior".to_vec()])
             .unwrap();
+        assert_eq!(
+            store.web_search_run_plan("one").unwrap().as_deref(),
+            Some(b"Fictional plan".as_slice())
+        );
+        assert!(store.web_search_run_plan("other").unwrap().is_none());
         assert!(store.append_web_search_page("one", 1, b"Skipped").is_err());
         assert!(store.finish_web_search_run("one", 1, b"Premature").is_err());
         assert!(store

@@ -2,7 +2,7 @@
 
 use crate::request_error::RequestError;
 use crate::{
-    candidate_selection, form_admission_id, json_reply, random_id, search_plan_routes, web_search,
+    candidate_selection, form_admission_id, json_reply, search_plan_routes, web_search,
     web_search_batch,
 };
 use serde_json::{json, Value};
@@ -36,11 +36,29 @@ pub(crate) fn reply(
     Some(result.map(|value| json_reply(stream, "200 OK", value)))
 }
 
-/// Creates a batch from the provider and phrases in `body`. When retrying
-/// selected pages, only `ws` can supply prior successful results. The returned
-/// task receipt includes whether progress can be recovered after restart.
+/// Decodes the exact optional stable batch digest in `body`.
+fn batch_scope<'a>(body: &'a Value, id: &str) -> Result<Option<&'a str>, RequestError> {
+    let stable = id.starts_with(web_search_batch::ADMISSION_PREFIX);
+    match body.get("request_digest") {
+        None if !stable => Ok(None),
+        Some(Value::String(value))
+            if value.len() == 64 && value.bytes().all(|b| matches!(b,b'0'..=b'9'|b'a'..=b'f')) =>
+        {
+            Ok(Some(value.as_str()))
+        }
+        _ => Err("Invalid or missing batch request digest".into()),
+    }
+}
+
+/// Creates or replays the original ordered batch request. Only the workspace
+/// supplies the successful prior pages when a new selected-page retry starts.
+/// # Errors
+/// Rejects a changed request, invalid page plan or stale new generated plan.
 fn start_batch(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
-    search_plan_routes::check_binding(ws, body)?;
+    let stable = body.get("request_id").is_some();
+    if !stable {
+        search_plan_routes::check_binding(ws, body)?;
+    }
     let provider = body["provider"].as_str().ok_or("missing provider")?;
     let prefer_fresh = freshness(body)?;
     let queries = body["queries"]
@@ -57,7 +75,6 @@ fn start_batch(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     if queries.is_empty() || queries.len() > 10 {
         return Err("Enter 1 to 10 search phrases".into());
     }
-    let id = random_id()?;
     let pages = body
         .get("pages")
         .map_or(Some(1), Value::as_u64)
@@ -65,13 +82,73 @@ fn start_batch(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     if !(1..=5).contains(&pages) {
         return Err("Choose 1 to 5 pages per search phrase".into());
     }
-    let admission = if let Some(plan) = body.get("page_plan") {
-        let pairs = selected_search_pages(plan, &queries, pages)?;
-        let retry_source = body
-            .get("retry_source_task")
+    let selected = body
+        .get("page_plan")
+        .map(|plan| selected_search_pages(plan, &queries, pages))
+        .transpose()?;
+    let retry_source = if selected.is_some() {
+        body.get("retry_source_task")
             .filter(|value| !value.is_null())
             .map(|value| value.as_str().ok_or("Invalid previous search identity"))
+            .transpose()?
+    } else {
+        if stable
+            && body
+                .get("retry_source_task")
+                .is_some_and(|value| !value.is_null())
+        {
+            return Err("A previous search identity requires a selected-page plan".into());
+        }
+        None
+    };
+    let id = form_admission_id(
+        body,
+        web_search_batch::ADMISSION_PREFIX,
+        "Invalid batch search request ID",
+    )?;
+    let binding = if stable {
+        let supplied = batch_scope(body, &id)?.ok_or("Invalid or missing batch request digest")?;
+        let plan_digest = body
+            .get("plan_digest")
+            .filter(|value| !value.is_null())
+            .map(|value| value.as_str().ok_or("Invalid search plan binding"))
             .transpose()?;
+        let full;
+        let pairs = if let Some(pairs) = selected.as_ref() {
+            pairs.as_slice()
+        } else {
+            full = (1..=pages as u8)
+                .flat_map(|page| {
+                    queries
+                        .iter()
+                        .map(move |query| (query.trim().to_owned(), page))
+                })
+                .collect::<Vec<_>>();
+            full.as_slice()
+        };
+        let digest = web_search_batch::request_digest(
+            provider,
+            pairs,
+            prefer_fresh,
+            retry_source,
+            plan_digest,
+        )?;
+        if digest != supplied {
+            return Err("Batch request digest does not match the original plan".into());
+        }
+        let binding = web_search_batch::BatchBinding {
+            digest,
+            plan_digest: plan_digest.map(str::to_owned),
+        };
+        if let Some(result) = web_search_batch::replay_admission(ws, &id, &binding)? {
+            return Ok(result);
+        }
+        search_plan_routes::check_binding(ws, body)?;
+        Some(binding)
+    } else {
+        None
+    };
+    let admission = if let Some(pairs) = selected {
         let prior = retry_source
             .map(|source| web_search_batch::previous_successful_history(ws, source))
             .transpose()?
@@ -84,6 +161,7 @@ fn start_batch(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
             prior,
             prefer_fresh,
             retry_source,
+            binding.clone(),
         )?
     } else {
         web_search_batch::start_with_freshness(
@@ -93,19 +171,31 @@ fn start_batch(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
             queries,
             pages as u8,
             prefer_fresh,
+            binding.clone(),
         )?
     };
-    Ok(admission.response(id))
+    let mut result = admission.response(id.clone());
+    if let Some(binding) = binding {
+        result["task_id"] = json!(id);
+        result["request_digest"] = json!(binding.digest);
+    }
+    Ok(result)
 }
 
-/// Polls the task in `body`, returning progress after the caller's acknowledged
-/// result count or a saved checkpoint from `ws` when the worker has closed.
+/// Polls the original batch after its validated acknowledged page count.
 fn batch_status(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let id = task_id(body)?;
-    let acknowledged = body["acknowledged"].as_u64().unwrap_or(0);
+    let scope = batch_scope(body, id)?;
+    let acknowledged = if scope.is_some() {
+        body["acknowledged"]
+            .as_u64()
+            .ok_or("Invalid batch acknowledgement")?
+    } else {
+        body["acknowledged"].as_u64().unwrap_or(0)
+    };
     let acknowledged =
         usize::try_from(acknowledged).map_err(|_| "Invalid batch acknowledgement")?;
-    web_search_batch::status(ws, id, acknowledged)
+    web_search_batch::status_scoped(ws, id, acknowledged, scope)
 }
 
 /// Loads a selection from `ws`, or saves the items in `body` at the caller's
@@ -129,7 +219,8 @@ fn selection(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
 
 /// Requests cancellation of the batch identified in `body` and acknowledges it.
 fn cancel_batch(body: &Value) -> Result<Value, RequestError> {
-    web_search_batch::cancel(task_id(body)?)?;
+    let id = task_id(body)?;
+    web_search_batch::cancel_scoped(id, batch_scope(body, id)?)?;
     Ok(json!({"ok":true}))
 }
 

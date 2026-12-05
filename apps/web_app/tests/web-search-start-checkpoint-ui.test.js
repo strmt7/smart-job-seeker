@@ -2,7 +2,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
-const line = source.split('\n').find(item => item.startsWith("document.querySelector('#web-search-batch').addEventListener('submit'"));
+const submitStart=source.indexOf("document.querySelector('#web-search-batch').addEventListener('submit'");
+const line=source.slice(submitStart,source.indexOf("document.querySelector('#web-search-batch-cancel').addEventListener",submitStart));
+const helpers=source.slice(source.indexOf('let webBatchStorageWarning=false;'),source.indexOf('async function followWebBatch('));
+const pauseValidator=source.slice(source.indexOf('function validQuickSearchPause('),source.indexOf('function formatWebProviderPause('));
 const pauseStart = source.indexOf('function formatWebProviderPause(');
 const pauseEnd = source.indexOf('async function followWebSearch(', pauseStart);
 assert.ok(line && pauseStart >= 0 && pauseEnd > pauseStart);
@@ -19,15 +22,16 @@ async function run(saved, retry = null, edit = false, pause = null) {
    if (selector === '#web-search-batch-status') return status;
    return {elements: {provider: {value: 'http://127.0.0.1:8080/'}}};
   }},
-  webBatchRunning: false, webBatchPage: 0, searchPlanBinding: () => null,
+  webBatchRunning:false,webBatchPage:0,webBatchRetryGeneration:0,searchPlanBinding:()=>null,URL,TextEncoder,crypto:require('node:crypto').webcrypto,newDraftRequestId:()=> 'b-'+'a'.repeat(32),
   notify: message => notices.push(message),
+  sessionStorage:{getItem(){return null;},setItem(){},removeItem(){}},
   api: async (_path, body) => {
-   payload = body;
-   return pause ? {status: 'deferred', provider_pause: pause} : {task_id: 'fixture', checkpoint_saved: saved};
+   payload=body;const scope={task_id:'web-batch-'+body.request_id,request_digest:body.request_digest};
+   return pause?{...scope,status:'deferred',provider_pause:pause}:{...scope,status:'started',checkpoint_saved:saved};
   },
-  followWebBatch: async batch => {seenBatch = batch;},
+  collectWebBatch:async batch=>{seenBatch=batch;},
  };
- vm.runInNewContext(source.slice(pauseStart, pauseEnd) + line, context);
+ vm.runInNewContext(pauseValidator+source.slice(pauseStart,pauseEnd)+helpers+line,context);
  await submit({preventDefault() {}, currentTarget: form});
  assert.equal(button.disabled, false);
  return {notices, payload, seenBatch, retryAfter: form._waypointRetry, status: status.textContent};
@@ -42,6 +46,7 @@ async function run(saved, retry = null, edit = false, pause = null) {
  };
  const prepared = await run(true, retry);
  assert.equal(JSON.stringify(prepared.payload.page_plan), JSON.stringify(retry.plan));
+ assert.match(prepared.payload.request_digest,/^[0-9a-f]{64}$/);
  assert.equal(prepared.payload.retry_source_task, 'previous-task');
  assert.equal(JSON.stringify(prepared.seenBatch.priorGroups), JSON.stringify(retry.priorGroups));
  const edited = await run(true, retry, true);

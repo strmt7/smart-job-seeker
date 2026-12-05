@@ -10084,7 +10084,7 @@ async function restoreWebSearch(){
 }
 void restoreWebSearch();
 
-let webBatchRunning=false,webBatchTask=null;
+let webBatchRunning=false,webBatchReceipt=null,webBatchRetryGeneration=0;
 let webBatchPage=0;
 function repeatedCandidateDetails(data){const items=Array.isArray(data?.repeated_references)?data.repeated_references.slice(0,10):[];if(!items.length)return null;const total=Number.isSafeInteger(data.previously_seen)?data.previously_seen:items.length,box=element('details','','repeated-search-results');box.append(element('summary',`Repeated results: showing ${items.length} of ${total}`),element('p','These are exact URLs already found in an earlier search page. Search-engine labels are provider-reported; the listings remain unverified.','footnote'));for(const item of items){const engines=Array.isArray(item.engines)?item.engines.filter(x=>typeof x==='string').join(', '):'';box.append(element('p',`${item.title || 'Untitled'} · ${item.url || 'URL unavailable'}${engines?` · ${engines}`:''}${item.engines_limited?' · engine list limited':''}${item.published_date?` · ${item.published_date}`:''}${Array.isArray(item.alternative_published_dates)&&item.alternative_published_dates.length?` · other dates: ${item.alternative_published_dates.join(', ')}`:''}${item.dates_limited?' · date list limited':''}`,'footnote'));}return box;}
 function renderWebBatch(batch){lastRenderedWebBatch=batch;const displayGroups=[...(Array.isArray(batch.priorGroups)?batch.priorGroups:[]),...batch.groups];if(Array.isArray(batch.priorGroups)&&batch.priorGroups.length){const seen=new Set();for(let i=0;i<displayGroups.length;i++){const group=displayGroups[i],data=group?.data;if(!data||!Array.isArray(data.results))continue;const unique=[],duplicates=[];for(const item of data.results){if(typeof item?.url==='string'&&seen.has(item.url))duplicates.push(item);else{unique.push(item);if(typeof item?.url==='string')seen.add(item.url);}}if(duplicates.length){const references=[...(Array.isArray(data.repeated_references)?data.repeated_references:[]),...duplicates],omitted=Math.max(0,references.length-100);displayGroups[i]={...group,data:{...data,results:unique,previously_seen:(Number.isSafeInteger(data.previously_seen)?data.previously_seen:0)+duplicates.length,repeated_references:references.slice(0,100),repeated_references_omitted:(Number.isSafeInteger(data.repeated_references_omitted)?data.repeated_references_omitted:0)+omitted}};}}}
@@ -10226,54 +10226,235 @@ function mergeCandidateDates(candidate,report,primary,alternatives){
 
 function webBatchSummary(result,prefix=''){if(result.recovered_partial)return `${prefix}Search was interrupted: ${result.processed} of ${result.total} requested pages were saved. Another request may have been in progress. Links remain unverified.`;const c=result.coverage;const outcome=result.status==='failed'?'stopped unexpectedly':result.cancelled?'stopped':c?.unattempted_pages>0?'stopped early':'finished';const pages=n=>n===1?'page':'pages';let text=`${prefix}Search ${outcome}: ${Number.isSafeInteger(c?.attempted_pages)?c.attempted_pages:result.processed} of ${result.total} pages attempted.`;if(c){text+=` ${c.succeeded_pages} succeeded, ${c.failed_pages} failed, ${c.unattempted_pages} not attempted.`;if(c.fetched_unreported_pages)text+=` ${c.fetched_unreported_pages} fetched ${pages(c.fetched_unreported_pages)} could not be delivered.`;if(c.limited_pages)text+=` ${c.limited_pages} ${pages(c.limited_pages)} had limited results.`;if(c.pages_with_unresponsive_engines)text+=` ${c.pages_with_unresponsive_engines} ${pages(c.pages_with_unresponsive_engines)} reported unavailable engines.`;if(c.pages_with_unknown_engine_availability)text+=` ${c.pages_with_unknown_engine_availability} ${pages(c.pages_with_unknown_engine_availability)} did not report engine availability.`;}if(result.limit_reached)text+=' Reached the search history limit.';if(result.history_saved===false)text+=' Search history could not be saved for restart recovery.';if(result.error)text+=` ${result.error}.`;if(result.provider_stop?.pause)text+=' '+formatWebProviderPause(result.provider_stop.pause);return text+' Links remain unverified.';}
 let webBatchStorageWarning=false;
-function rememberWebBatch(task){try{sessionStorage.setItem('waypoint-web-search-batch',JSON.stringify({task,groups:[]}));}catch(error){if(!webBatchStorageWarning){webBatchStorageWarning=true;notify('Browser session recovery is unavailable; search can continue and backend recovery may still be available.');}}}
-function clearWebBatchCursor() {
- try { sessionStorage.removeItem('waypoint-web-search-batch'); } catch {}
-}
-async function followWebBatch(batch) {
- if (webBatchRunning) return;
- webBatchRunning = true;
- webBatchTask = batch.task;
- batch.inProgress = true;
- rememberWebBatch(batch.task);
- const stop = document.querySelector('#web-search-batch-cancel');
- const status = document.querySelector('#web-search-batch-status');
- stop.hidden = false;
- const asGroup = item => ({query: item.query, page: item.page, data: item.data, error: item.error});
- try {
-  renderWebBatch(batch);
-  for (;;) {
-   await new Promise(resolve => setTimeout(resolve, 1000));
-   const result = await api('/api/web-search/batch-status', {
-    task_id: batch.task, acknowledged: batch.groups.length,
-   });
-   const hasPrior = Array.isArray(result.prior_history);
-   if (hasPrior) batch.priorGroups = result.prior_history;
-   const hasHistory = Array.isArray(result.history);
-   if (hasHistory) batch.groups = result.history.map(asGroup);
-   else if (result.query) batch.groups.push(asGroup(result));
+const webBatchKey='waypoint-web-search-batch';
 
-   if (result.status === 'complete' || result.status === 'failed') {
-    batch.inProgress = false;
-    clearWebBatchCursor();
-    status.textContent = webBatchSummary(result);
-    renderWebBatch({...batch, recovery: result});
-    if (result.status === 'failed') throw new Error(result.error || 'Batch search failed');
-    break;
+/** @param {object|string} value Stored batch receipt or legacy task. @returns {object|null} Exact task and optional digest. */
+function webBatchReference(value){
+ if(typeof value==='string')value={task:value};
+ if(typeof value?.task!=='string'||!value.task.trim())return null;
+ if(value.task.startsWith('web-batch-')&&!/^[0-9a-f]{64}$/.test(value.digest||''))return null;
+ return {task:value.task,...(typeof value.digest==='string'?{digest:value.digest}:{})};
+}
+
+/** @returns {object|null} Original locally saved batch reference. */
+function savedWebBatchReference(){
+ try{return webBatchReference(JSON.parse(sessionStorage.getItem(webBatchKey)||'null'));}
+ catch(error){if(!webBatchStorageWarning){webBatchStorageWarning=true;notify('Browser session recovery is unavailable; checking the backend for search progress.');}return null;}
+}
+
+/** @param {object} a Original batch. @param {object} b Current batch. @returns {boolean} Exact reference match. */
+function sameWebBatchReference(a,b){
+ return Boolean(a&&b&&a.task===b.task&&a.digest===b.digest);
+}
+
+/** @param {object|string} value Original batch reference. @returns {boolean} Whether the tab receipt was saved. */
+function rememberWebBatch(value){
+ const receipt=webBatchReference(value);if(!receipt)return false;
+ try{sessionStorage.setItem(webBatchKey,JSON.stringify({...receipt,groups:[]}));return true;}
+ catch(error){if(!webBatchStorageWarning){webBatchStorageWarning=true;notify('Browser session recovery is unavailable; search can continue and backend recovery may still be available.');}return false;}
+}
+
+/** @param {object} receipt Original batch. @returns {boolean} Whether its exact stored reference was retired. */
+function clearWebBatchCursor(receipt){
+ if(!sameWebBatchReference(receipt,savedWebBatchReference()))return false;
+ try{sessionStorage.removeItem(webBatchKey);return true;}catch(_){return false;}
+}
+
+/** @param {object} receipt Original batch. @returns {object} Scoped status or cancellation parameters. */
+function webBatchScope(receipt){
+ return {task_id:receipt.task,...(receipt.digest===undefined?{}:{request_digest:receipt.digest})};
+}
+
+/**
+ * Computes the exact versioned batch digest without transmitting the full
+ * ordered plan again on every status read.
+ * @param {object} input Normalized provider, ordered query/page pairs and preferences.
+ * @returns {Promise<string>} SHA-256 of the canonical ordered array.
+ */
+async function webBatchRequestDigest(input){
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([
+  'waypoint-web-batch-v1',input.provider,input.pairs,input.preferFresh,input.retrySource??null,input.planDigest??null
+ ])));
+ return Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+
+/** @param {object} page Delivered batch page. @returns {boolean} Whether its result or failure is accounted for. */
+function validWebBatchPage(page){
+ return typeof page?.query==='string'&&Boolean(page.query.trim())&&Number.isSafeInteger(page.page)&&page.page>=1&&page.page<=5
+  &&(typeof page.error==='string')!==Array.isArray(page.data?.results);
+}
+
+/** @param {object} pending Exact pending response. @returns {object[]} Initial delivered pages, or an empty cursor. */
+function webBatchPendingGroups(pending){
+ return Array.isArray(pending?.history)&&pending.history.length<=50&&pending.history.every(validWebBatchPage)
+  ?pending.history.map(item=>({query:item.query,page:item.page,data:item.data,error:item.error})):[];
+}
+
+/** @param {object} pending Exact pending reply. @returns {object[]} Validated earlier page summaries. */
+function webBatchPriorGroups(pending){
+ return Array.isArray(pending?.prior_history)&&pending.prior_history.every(validWebBatchPage)?pending.prior_history:[];
+}
+
+/** @param {object} result Status reply. @param {object} batch Original batch and delivered groups. @returns {void} Rejects incomplete or mismatched status. */
+function validateScopedWebBatchResult(result,batch){
+ if(batch.digest===undefined)return;
+ if(result?.task_id!==batch.task||result.request_digest!==batch.digest)throw new Error('Batch search status did not match the original request plan');
+ if(result.status==='deferred'){
+  if(!validQuickSearchPause(result.provider_pause))throw new Error('Search provider pause is incomplete');
+  return;
+ }
+ if(!['running','complete','failed'].includes(result.status)||!Number.isSafeInteger(result.processed)||!Number.isSafeInteger(result.total)
+  ||result.total<1||result.total>50||result.processed<batch.groups.length||result.processed>result.total)throw new Error('Batch search status is incomplete');
+ if(result.prior_history!==undefined&&(!Array.isArray(result.prior_history)||!result.prior_history.every(validWebBatchPage)))throw new Error('Earlier batch search history is incomplete');
+ if(Array.isArray(result.history)){
+  if(result.history.length!==result.processed||!result.history.every(validWebBatchPage))throw new Error('Batch search history is incomplete');
+  if(batch.groups.some((group,index)=>group.query!==result.history[index]?.query||group.page!==result.history[index]?.page))throw new Error('Batch search history changed its delivered page order');
+ }else if(result.status!=='running')throw new Error('Batch search terminal history is incomplete');
+ else if(result.query!==undefined){
+  if(result.processed!==batch.groups.length+1||!validWebBatchPage(result))throw new Error('Batch search page acknowledgement is incomplete');
+ }else if(result.processed!==batch.groups.length)throw new Error('Batch search progress is incomplete');
+}
+
+/**
+ * Follows one batch with bounded status reads and exact page acknowledgement.
+ * @param {object} batch Original reference and received groups.
+ * @returns {Promise<void>} Resolves after terminal settlement or view replacement.
+ */
+async function followWebBatch(batch){
+ if(webBatchRunning)return;
+ const receipt=webBatchReference(batch);
+ if(!receipt)throw new Error('Batch search receipt is incomplete');
+ const previous=savedWebBatchReference();
+ if(previous&&!sameWebBatchReference(previous,receipt))throw new Error('Recover the original search batch first');
+ const stored=previous?true:rememberWebBatch(receipt);
+ webBatchRunning=true;webBatchReceipt=receipt;batch.inProgress=true;
+ const owns=()=>sameWebBatchReference(receipt,webBatchReceipt)&&(!stored||sameWebBatchReference(receipt,savedWebBatchReference()));
+ const stop=document.querySelector('#web-search-batch-cancel'),status=document.querySelector('#web-search-batch-status');
+ stop.hidden=false;
+ const asGroup=item=>({query:item.query,page:item.page,data:item.data,error:item.error});
+ try{
+  let rendered=Boolean(batch.groups.length||batch.priorGroups?.length);
+  if(rendered)renderWebBatch(batch);
+  const deadline=performance.now()+240000;
+  for(let attempt=0;attempt<240&&owns();attempt++){
+   const remaining=deadline-performance.now();if(remaining<=0)break;
+   await new Promise(resolve=>setTimeout(resolve,Math.min(1000,remaining)));
+   if(!owns())return;
+   if(performance.now()>=deadline)break;
+   const result=await api('/api/web-search/batch-status',{...webBatchScope(receipt),acknowledged:batch.groups.length});
+   if(!owns())return;
+   validateScopedWebBatchResult(result,batch);
+   if(result.status==='deferred'){
+    batch.inProgress=false;clearWebBatchCursor(receipt);
+    status.textContent=formatWebProviderPause(result.provider_pause);return;
    }
-   status.textContent = `${result.processed} of ${result.total} search pages attempted.`;
-   if (hasPrior || hasHistory || result.query) renderWebBatch(batch);
+   const hasPrior=Array.isArray(result.prior_history);
+   if(hasPrior)batch.priorGroups=result.prior_history;
+   const hasHistory=Array.isArray(result.history);
+   if(hasHistory)batch.groups=result.history.map(asGroup);
+   else if(result.query)batch.groups.push(asGroup(result));
+   if(result.status==='complete'||result.status==='failed'){
+    batch.inProgress=false;clearWebBatchCursor(receipt);
+    status.textContent=webBatchSummary(result);renderWebBatch({...batch,recovery:result});
+    return;
+   }
+   status.textContent=`${result.processed} of ${result.total} search pages attempted.`;
+   if(!rendered||hasPrior||hasHistory||result.query){renderWebBatch(batch);rendered=true;}
   }
- } finally {
-  webBatchRunning = false;
-  webBatchTask = null;
-  stop.hidden = true;
+  if(owns())throw new Error('Batch search is still running; resume its original progress');
+ }finally{webBatchRunning=false;webBatchReceipt=null;stop.hidden=true;}
+}
+
+/** @param {object} batch Original batch. @param {HTMLElement} submit Associated submit control. @returns {Promise<boolean>} True when collected. */
+async function collectWebBatch(batch,submit){
+ const generation=++webBatchRetryGeneration,receipt=webBatchReference(batch);
+ try{await followWebBatch(batch);return true;}
+ catch(error){
+  const saved=savedWebBatchReference();
+  if(generation!==webBatchRetryGeneration||saved&&!sameWebBatchReference(saved,receipt))return false;
+  if(error.httpStatus===400&&error.message==='Batch web search not found'){
+   clearWebBatchCursor(receipt);document.querySelector('#web-search-batch-status').textContent=error.message;notify(error.message);return false;
+  }
+  const status=document.querySelector('#web-search-batch-status');
+  status.replaceChildren(element('p',error.message,'review-label'));
+  const owns=()=>{const current=savedWebBatchReference();return generation===webBatchRetryGeneration&&(!current||sameWebBatchReference(receipt,current));};
+  appendSearchTaskRetry(status,'Resume search progress',submit,owns,async()=>{await collectWebBatch(batch,submit);return status.querySelector('button');});
+  return false;
  }
 }
 
-document.querySelector('#web-search-batch').addEventListener('submit',async event=>{event.preventDefault();if(webBatchRunning)return;const form=event.currentTarget,queries=form.elements.queries.value.split(/\r?\n/).map(q=>q.trim()).filter(Boolean);if(!queries.length || queries.length>10){notify('Enter 1 to 10 search phrases');return;}const button=form.querySelector('button[type=submit]');button.disabled=true;try{const providerForm=document.querySelector('#web-search'),provider=providerForm.elements.provider.value,prefer_fresh=providerForm.elements.prefer_fresh?.checked===true;const pages=Number(form.elements.pages.value);if(!Number.isInteger(pages)||pages<1||pages>5)throw new Error('Choose 1 to 5 pages per phrase');const retry=form._waypointRetry;const page_plan=retry && retry.queries===form.elements.queries.value && retry.pages===form.elements.pages.value?retry.plan:undefined;const started=await api('/api/web-search/batch-start',{provider,queries,pages,prefer_fresh,plan_digest:searchPlanBinding(form.elements.queries),...(page_plan?{page_plan,...(typeof retry.sourceTask==='string'?{retry_source_task:retry.sourceTask}:{})}:{})});if(started.status==='deferred'){document.querySelector('#web-search-batch-status').textContent=formatWebProviderPause(started.provider_pause);return;}form._waypointRetry=null;if(started.checkpoint_saved===false)notify('Search started. Restart recovery is unavailable for this workspace.');webBatchPage=0;const batch={task:started.task_id,groups:[],priorGroups:page_plan?retry.priorGroups:[]};await followWebBatch(batch);}catch(e){notify(e.message);}finally{button.disabled=false;}});
-document.querySelector('#web-search-batch-cancel').addEventListener('click',async()=>{try{if(webBatchTask)await api('/api/web-search/batch-cancel',{task_id:webBatchTask});}catch(e){notify(e.message);}});
-async function recoverWebBatch(retry=true){try{let pending=null;try{pending=JSON.parse(sessionStorage.getItem('waypoint-web-search-batch') || 'null');}catch(error){if(!webBatchStorageWarning){webBatchStorageWarning=true;notify('Browser session recovery is unavailable; checking the backend for search progress.');}}if(!pending){const current=await api('/api/web-search/batch-pending',{});if(current.active){pending={task:current.task_id,groups:current.history.map(item=>({query:item.query,page:item.page,data:item.data,error:item.error})),priorGroups:Array.isArray(current.prior_history)?current.prior_history:[]};}else if(current.last){const result=current.last.result;renderWebBatch({task:current.last.task_id,groups:(result.history || []).map(item=>({query:item.query,page:item.page,data:item.data,error:item.error})),priorGroups:Array.isArray(result.prior_history)?result.prior_history:[],recovery:result});document.querySelector('#web-search-batch-status').textContent=webBatchSummary(result,'Previous ');}}else{try{const current=await api('/api/web-search/batch-pending',{});if(current.active && current.task_id===pending.task)pending.priorGroups=Array.isArray(current.prior_history)?current.prior_history:[];else if(current.last?.task_id===pending.task)pending.priorGroups=Array.isArray(current.last.result?.prior_history)?current.last.result.prior_history:[];}catch(error){notify('Earlier search results could not be loaded yet; reconnecting to the search.');}}if(pending)await followWebBatch(pending);}catch(e){if(e.message==='Batch web search not found' && retry){clearWebBatchCursor();return recoverWebBatch(false);}notify(e.message);}}
+document.querySelector('#web-search-batch').addEventListener('submit',async event=>{
+ event.preventDefault();if(webBatchRunning)return;
+ const form=event.currentTarget,button=form.querySelector('button[type=submit]');
+ if(button.disabled)return;
+ button.disabled=true;webBatchRetryGeneration++;
+ try{
+  const old=savedWebBatchReference();
+  if(old){await collectWebBatch({...old,groups:[]},button);return;}
+  const queries=form.elements.queries.value.split(/\r?\n/).map(query=>query.trim()).filter(Boolean);
+  if(!queries.length||queries.length>10)throw new Error('Enter 1 to 10 search phrases');
+  const providerForm=document.querySelector('#web-search'),provider=new URL(providerForm.elements.provider.value.trim()).href;
+  const preferFresh=providerForm.elements.prefer_fresh?.checked===true,pages=Number(form.elements.pages.value);
+  if(!Number.isInteger(pages)||pages<1||pages>5)throw new Error('Choose 1 to 5 pages per phrase');
+  const retry=form._waypointRetry,page_plan=retry&&retry.queries===form.elements.queries.value&&retry.pages===form.elements.pages.value?retry.plan:undefined;
+  const retrySource=page_plan&&typeof retry.sourceTask==='string'?retry.sourceTask:null,planDigest=searchPlanBinding(form.elements.queries)??null;
+  const pairs=page_plan?page_plan.map(item=>[item.query,item.page]):Array.from({length:pages},(_,index)=>queries.map(query=>[query,index+1])).flat();
+  const digest=await webBatchRequestDigest({provider,pairs,preferFresh,retrySource,planDigest});
+  const requestId=newDraftRequestId(),receipt={task:'web-batch-'+requestId,digest};
+  rememberWebBatch(receipt);
+  try{
+   const started=await api('/api/web-search/batch-start',{provider,queries,pages,prefer_fresh:preferFresh,plan_digest:planDigest,
+    ...(page_plan?{page_plan,...(retrySource?{retry_source_task:retrySource}:{})}:{}),request_id:requestId,request_digest:digest});
+   if(started?.task_id!==receipt.task||started.request_digest!==digest)throw new Error('Batch search start reply did not match its request');
+   if(started.status==='deferred'){
+    if(!validQuickSearchPause(started.provider_pause))throw new Error('Search provider pause is incomplete');
+    clearWebBatchCursor(receipt);document.querySelector('#web-search-batch-status').textContent=formatWebProviderPause(started.provider_pause);return;
+   }
+   if(started.checkpoint_saved===false)notify('Search started. Restart recovery is unavailable for this workspace.');
+  }catch(error){
+   if(error.httpStatus>=400&&error.httpStatus<500&&error.httpStatus!==408){clearWebBatchCursor(receipt);throw error;}
+  }
+  form._waypointRetry=null;webBatchPage=0;
+  await collectWebBatch({...receipt,groups:[],priorGroups:page_plan?retry.priorGroups:[]},button);
+ }catch(error){notify(error.message);}finally{button.disabled=false;}
+});
+document.querySelector('#web-search-batch-cancel').addEventListener('click',async()=>{try{if(webBatchReceipt)await api('/api/web-search/batch-cancel',webBatchScope(webBatchReceipt));}catch(error){notify(error.message);}});
+
+/** Restores the exact saved batch, or the current backend receipt when none is saved. */
+async function recoverWebBatch(retry=true){
+ const button=document.querySelector('#web-search-batch button[type=submit]');
+ if(button)button.disabled=true;
+ try{
+  let pending=savedWebBatchReference();
+  if(pending){
+   const batch={...pending,groups:[]};
+   // Read only matching pending metadata for prior pages; never substitute an unrelated task.
+   try{
+    const current=await api('/api/web-search/batch-pending',{});
+    if(current?.active&&sameWebBatchReference(pending,webBatchReference({task:current.task_id,digest:current.request_digest}))){
+     batch.priorGroups=webBatchPriorGroups(current);
+     batch.groups=webBatchPendingGroups(current);
+    }
+    else if(current?.last&&sameWebBatchReference(pending,webBatchReference({task:current.last.task_id,digest:current.last.result?.request_digest})))batch.priorGroups=webBatchPriorGroups(current.last.result);
+   }catch(error){notify('Earlier search results could not be loaded yet; reconnecting to the search.');}
+   const collected=await collectWebBatch(batch,button);
+   if(!collected&&retry&&!savedWebBatchReference())return recoverWebBatch(false);
+  }else{
+   const current=await api('/api/web-search/batch-pending',{});
+   if(current?.active){
+    pending=webBatchReference({task:current.task_id,digest:current.request_digest});
+    if(!pending)throw new Error('Pending batch search receipt is incomplete');
+    await collectWebBatch({...pending,groups:webBatchPendingGroups(current),priorGroups:webBatchPriorGroups(current)},button);
+   }else if(current?.last){
+    const result=current.last.result,receipt=webBatchReference({task:current.last.task_id,digest:result?.request_digest});
+    if(!receipt)throw new Error('Saved batch search receipt is incomplete');
+    validateScopedWebBatchResult(result,{...receipt,groups:[]});
+    renderWebBatch({...receipt,groups:result.history||[],priorGroups:webBatchPriorGroups(result),recovery:result});
+    document.querySelector('#web-search-batch-status').textContent=webBatchSummary(result,'Previous ');
+   }
+  }
+ }catch(error){notify(error.message);}finally{if(button)button.disabled=false;}
+}
 void recoverWebBatch();
 
 function saveCandidateBatch(){if(candidateBatch)sessionStorage.setItem('waypoint-candidate-batch',JSON.stringify(candidateBatch));else sessionStorage.removeItem('waypoint-candidate-batch');}

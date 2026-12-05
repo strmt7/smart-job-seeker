@@ -1018,6 +1018,13 @@ impl Workspace {
         Ok(self.store.latest_web_search()?)
     }
 
+    /// Returns only the current exact batch's sealed plan for `task_id`.
+    /// # Errors
+    /// Propagates a workspace read or unseal failure for that plan.
+    pub fn web_search_run_plan(&self, task_id: &str) -> Result<Option<Vec<u8>>, WorkspaceError> {
+        Ok(self.store.web_search_run_plan(task_id)?)
+    }
+
     /// Returns the current validated batch checkpoint, or `None` before the
     /// first batch. An interrupted run still returns its committed pages.
     /// Returns an error if the saved checkpoint cannot be read or verified.

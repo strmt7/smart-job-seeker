@@ -13,6 +13,7 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant},
 };
+use waypoint_store::search_history::ProviderPause;
 use waypoint_workspace::{WebSearchWriter, Workspace};
 
 const CURSOR_VERSION: u8 = 1;
@@ -30,6 +31,10 @@ struct SearchPlan {
     provider: String,
     prefer_fresh: bool,
     retry_source_task: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    request_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    plan_digest: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -47,8 +52,45 @@ enum Outcome {
     },
 }
 
+/// Versioned binding for the original ordered batch admission.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BatchBinding {
+    pub(crate) digest: String,
+    pub(crate) plan_digest: Option<String>,
+}
+pub(crate) const ADMISSION_PREFIX: &str = "web-batch-";
+
+/// Computes the small original request binding from the ordered normalized
+/// query/page pairs and caller choices. No provider request occurs.
+/// # Errors
+/// Rejects an invalid provider URL or an unencodable request.
+pub(crate) fn request_digest(
+    provider: &str,
+    pairs: &[(String, u8)],
+    prefer_fresh: bool,
+    retry_source: Option<&str>,
+    plan_digest: Option<&str>,
+) -> Result<String, String> {
+    let provider = url::Url::parse(provider.trim())
+        .map_err(|_| "Enter a valid search provider URL")?
+        .to_string();
+    let bytes = serde_json::to_vec(&json!([
+        "waypoint-web-batch-v1",
+        provider,
+        pairs,
+        prefer_fresh,
+        retry_source,
+        plan_digest
+    ]))
+    .map_err(|error| error.to_string())?;
+    Ok(waypoint_domain::sha256_hex(&bytes))
+}
+
 struct Task {
     id: String,
+    binding: Option<BatchBinding>,
+    checkpoint_saved: bool,
+    retry_source_task: Option<String>,
     rx: Receiver<Message>,
     cancel: Arc<AtomicBool>,
     total: usize,
@@ -67,8 +109,150 @@ enum Message {
     Query(String, u8, Result<Value, String>),
     Done(Outcome, bool),
 }
-static TASK: Mutex<Option<Task>> = Mutex::new(None);
-static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
+struct Deferred {
+    id: String,
+    binding: BatchBinding,
+    pause: ProviderPause,
+}
+struct State {
+    active: Option<Task>,
+    completed: Option<(String, Value)>,
+    deferred: Option<Deferred>,
+}
+static STATE: Mutex<State> = Mutex::new(State {
+    active: None,
+    completed: None,
+    deferred: None,
+});
+
+fn scoped_result(
+    id: &str,
+    binding: Option<&BatchBinding>,
+    checkpoint_saved: Option<bool>,
+    mut result: Value,
+) -> Value {
+    if let Some(binding) = binding {
+        result["task_id"] = json!(id);
+        result["request_digest"] = json!(binding.digest);
+        if let Some(saved) = checkpoint_saved {
+            result["checkpoint_saved"] = json!(saved);
+        }
+    }
+    result
+}
+fn check_scope(actual: Option<&str>, expected: Option<&str>) -> Result<(), String> {
+    if expected.is_some() && actual != expected {
+        Err("Batch web search belongs to a different request plan".into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Checks the stored versioned request binding against the ordered plan.
+fn verify_saved_binding(plan: &SearchPlan) -> Result<(), String> {
+    if let Some(digest) = plan.request_digest.as_deref() {
+        let pairs = plan
+            .plan
+            .iter()
+            .map(|page| (page.query.clone(), page.page))
+            .collect::<Vec<_>>();
+        let actual = request_digest(
+            &plan.provider,
+            &pairs,
+            plan.prefer_fresh,
+            plan.retry_source_task.as_deref(),
+            plan.plan_digest.as_deref(),
+        )?;
+        if actual != digest {
+            return Err("Saved search plan request digest is invalid".into());
+        }
+    }
+    Ok(())
+}
+
+fn saved_binding(ws: &Workspace, id: &str, digest: &str) -> Result<bool, RequestError> {
+    let Some(bytes) = ws.web_search_run_plan(id)? else {
+        return Ok(false);
+    };
+    let plan: SearchPlan =
+        serde_json::from_slice(&bytes).map_err(|_| "Saved search plan is invalid")?;
+    if plan.version != CURSOR_VERSION {
+        return Err("Saved search cursor uses an unsupported plan".into());
+    }
+    verify_saved_binding(&plan)?;
+    check_scope(plan.request_digest.as_deref(), Some(digest))?;
+    Ok(true)
+}
+
+/// Replays the exact in-memory or sealed admission before reading other
+/// results or checking a now-changed generated plan.
+/// # Errors
+/// Rejects a changed plan, occupied worker or unreadable matching checkpoint.
+pub(crate) fn replay_admission(
+    ws: &Workspace,
+    id: &str,
+    binding: &BatchBinding,
+) -> Result<Option<Value>, RequestError> {
+    let occupied = {
+        let state = STATE.lock().map_err(|_| "Web search unavailable")?;
+        if let Some(task) = state.active.as_ref().filter(|task| task.id == id) {
+            check_scope(
+                task.binding.as_ref().map(|b| b.digest.as_str()),
+                Some(&binding.digest),
+            )?;
+            return Ok(Some(scoped_result(
+                id,
+                Some(binding),
+                None,
+                SearchStart::Started {
+                    checkpoint_saved: Some(task.checkpoint_saved),
+                }
+                .response(id.to_owned()),
+            )));
+        }
+        if let Some((_, result)) = state
+            .completed
+            .as_ref()
+            .filter(|(task_id, _)| task_id == id)
+        {
+            check_scope(result["request_digest"].as_str(), Some(&binding.digest))?;
+            return Ok(Some(scoped_result(
+                id,
+                Some(binding),
+                None,
+                SearchStart::Started {
+                    checkpoint_saved: result["checkpoint_saved"].as_bool(),
+                }
+                .response(id.to_owned()),
+            )));
+        }
+        if let Some(deferred) = state.deferred.as_ref().filter(|task| task.id == id) {
+            check_scope(Some(&deferred.binding.digest), Some(&binding.digest))?;
+            return Ok(Some(scoped_result(
+                id,
+                Some(binding),
+                None,
+                SearchStart::Deferred(deferred.pause).response(id.to_owned()),
+            )));
+        }
+        state.active.is_some()
+    };
+    if saved_binding(ws, id, &binding.digest)? {
+        return Ok(Some(scoped_result(
+            id,
+            Some(binding),
+            None,
+            SearchStart::Started {
+                checkpoint_saved: Some(true),
+            }
+            .response(id.to_owned()),
+        )));
+    }
+    if occupied {
+        return Err("A batch search is running or awaiting its result".into());
+    }
+    Ok(None)
+}
 #[cfg(test)]
 pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -102,6 +286,7 @@ fn saved_search(ws: &Workspace) -> Result<Option<(String, Value)>, RequestError>
     if plan.version != CURSOR_VERSION || run.planned != plan.plan.len() {
         return Err("Saved search cursor uses an unsupported plan".into());
     }
+    verify_saved_binding(&plan)?;
     let mut history = Vec::with_capacity(run.pages.len());
     for (index, (bytes, expected)) in run.pages.iter().zip(&plan.plan).enumerate() {
         let page: Value =
@@ -138,6 +323,11 @@ fn saved_search(ws: &Workspace) -> Result<Option<(String, Value)>, RequestError>
     result["provider"] = json!(plan.provider);
     result["prefer_fresh"] = json!(plan.prefer_fresh);
     result["retry_source_task"] = json!(plan.retry_source_task);
+    if let Some(digest) = plan.request_digest {
+        result["task_id"] = json!(run.task_id);
+        result["request_digest"] = json!(digest);
+        result["checkpoint_saved"] = json!(true);
+    }
     if recovered_partial {
         result["recovered_partial"] = json!(true);
     }
@@ -188,23 +378,24 @@ pub fn previous_successful_history(
     Ok(groups)
 }
 pub fn busy() -> bool {
-    TASK.lock().map(|t| t.is_some()).unwrap_or(true)
+    STATE
+        .lock()
+        .map(|state| state.active.is_some())
+        .unwrap_or(true)
 }
 pub fn pending() -> Result<Value, String> {
-    let tasks = TASK.lock().map_err(|_| "Web search unavailable")?;
-    Ok(match tasks.as_ref() {
-        Some(task) => {
-            json!({"active":true,"task_id":task.id,"history":task.history,"prior_history":task.prior_history})
-        }
-        None => {
-            let completed = COMPLETED.lock().map_err(|_| "Web search unavailable")?;
-            match completed.as_ref() {
-                Some((id, result)) => {
-                    json!({"active":false,"last":{"task_id":id,"result":result}})
-                }
-                None => json!({"active":false}),
-            }
-        }
+    let state = STATE.lock().map_err(|_| "Web search unavailable")?;
+    Ok(match state.active.as_ref() {
+        Some(task) => scoped_result(
+            &task.id,
+            task.binding.as_ref(),
+            Some(task.checkpoint_saved),
+            json!({"active":true,"task_id":task.id,"history":task.history,"prior_history":task.prior_history}),
+        ),
+        None => match state.completed.as_ref() {
+            Some((id, result)) => json!({"active":false,"last":{"task_id":id,"result":result}}),
+            None => json!({"active":false}),
+        },
     })
 }
 fn send(
@@ -441,7 +632,7 @@ fn retain_batch_budget(data: &mut Value, query: &str, seen: &mut BatchSeen) -> b
 
 #[cfg(test)]
 pub fn start(id: String, provider: String, queries: Vec<String>, pages: u8) -> Result<(), String> {
-    start_with_freshness(None, id, provider, queries, pages, false)?;
+    start_with_freshness(None, id, provider, queries, pages, false, None)?;
     Ok(())
 }
 
@@ -452,6 +643,7 @@ pub fn start_with_freshness(
     queries: Vec<String>,
     pages: u8,
     prefer_fresh: bool,
+    binding: Option<BatchBinding>,
 ) -> Result<SearchStart, RequestError> {
     if crate::web_search::busy() {
         return Err("A web search is active".into());
@@ -478,7 +670,16 @@ pub fn start_with_freshness(
             requests.push((query.clone(), page, page_url));
         }
     }
-    start_requests(ws, id, provider, requests, Vec::new(), prefer_fresh, None)
+    start_requests(
+        ws,
+        id,
+        provider,
+        requests,
+        Vec::new(),
+        prefer_fresh,
+        None,
+        binding,
+    )
 }
 
 /// Start only explicitly requested query/page pairs, for a user-reviewed retry.
@@ -498,7 +699,7 @@ pub fn start_selected_with_history(
     pairs: Vec<(String, u8)>,
     prior_history: Vec<Value>,
 ) -> Result<(), String> {
-    start_selected_with_freshness(None, id, provider, pairs, prior_history, false, None)?;
+    start_selected_with_freshness(None, id, provider, pairs, prior_history, false, None, None)?;
     Ok(())
 }
 
@@ -510,6 +711,7 @@ pub fn start_selected_with_freshness(
     prior_history: Vec<Value>,
     prefer_fresh: bool,
     retry_source_task: Option<&str>,
+    binding: Option<BatchBinding>,
 ) -> Result<SearchStart, RequestError> {
     if crate::web_search::busy() {
         return Err("A web search is active".into());
@@ -540,6 +742,7 @@ pub fn start_selected_with_freshness(
         prior_history,
         prefer_fresh,
         retry_source_task,
+        binding,
     )
 }
 
@@ -551,13 +754,33 @@ fn start_requests(
     prior_history: Vec<Value>,
     prefer_fresh: bool,
     retry_source_task: Option<&str>,
+    binding: Option<BatchBinding>,
 ) -> Result<SearchStart, RequestError> {
-    let mut task = TASK.lock().map_err(|_| "Web search unavailable")?;
-    if task.is_some() {
+    let mut state = STATE.lock().map_err(|_| "Web search unavailable")?;
+    if state.active.is_some() {
         return Err("A batch search is running or awaiting its result".into());
     }
     let (_, _, first_url) = requests.first().ok_or("Choose a search page")?;
+    let plan: Vec<_> = requests
+        .iter()
+        .map(|(query, page, _)| (query.clone(), *page))
+        .collect();
+    if let Some(binding) = binding.as_ref() {
+        let actual = request_digest(
+            &provider,
+            &plan,
+            prefer_fresh,
+            retry_source_task,
+            binding.plan_digest.as_deref(),
+        )?;
+        if actual != binding.digest {
+            return Err("Batch request digest does not match the worker plan".into());
+        }
+    }
     if let Some(pause) = crate::web_search::provider_pause(ws, first_url)? {
+        if let Some(binding) = binding {
+            state.deferred = Some(Deferred { id, binding, pause });
+        }
         return Ok(SearchStart::Deferred(pause));
     }
     let initial_seen = seen_from_prior(&prior_history)?;
@@ -568,10 +791,6 @@ fn start_requests(
     // completion so collecting pages is independent of the HTTP/UI loop.
     // Both entry points bound the plan at 50 pages and size-limit the history.
     let total = requests.len();
-    let plan: Vec<_> = requests
-        .iter()
-        .map(|(query, page, _)| (query.clone(), *page))
-        .collect();
     let provider = provider.trim().to_owned();
     let checkpoint = if let Some(ws) = ws {
         let metadata = SearchPlan {
@@ -586,6 +805,10 @@ fn start_requests(
             provider: provider.clone(),
             prefer_fresh,
             retry_source_task: retry_source_task.map(str::to_owned),
+            request_digest: binding.as_ref().map(|binding| binding.digest.clone()),
+            plan_digest: binding
+                .as_ref()
+                .and_then(|binding| binding.plan_digest.clone()),
         };
         let header = serde_json::to_vec(&metadata).map_err(|error| error.to_string())?;
         let prior = prior_history
@@ -643,8 +866,11 @@ fn start_requests(
         let _ = worker.join();
         return Err("Web search worker exited before admission completed".into());
     }
-    *task = Some(Task {
+    state.active = Some(Task {
         id,
+        binding,
+        checkpoint_saved: durable,
+        retry_source_task: retry_source_task.map(str::to_owned),
         rx,
         cancel,
         total,
@@ -795,16 +1021,42 @@ fn run_worker(
         Duration::from_secs(30),
     );
 }
-fn poll_task(id: &str, acknowledged: usize) -> Result<Option<Value>, String> {
-    let mut tasks = TASK.lock().map_err(|_| "Web search unavailable")?;
-    let Some(task) = tasks.as_mut().filter(|t| t.id == id) else {
-        return Ok(COMPLETED
-            .lock()
-            .map_err(|_| "Web search unavailable")?
+fn poll_task(id: &str, acknowledged: usize, scope: Option<&str>) -> Result<Option<Value>, String> {
+    let mut state = STATE.lock().map_err(|_| "Web search unavailable")?;
+    let Some(task) = state.active.as_mut().filter(|task| task.id == id) else {
+        if let Some((_, result)) = state
+            .completed
             .as_ref()
             .filter(|(task_id, _)| task_id == id)
-            .map(|(_, result)| result.clone()));
+        {
+            check_scope(result["request_digest"].as_str(), scope)?;
+            if scope.is_some()
+                && result["processed"]
+                    .as_u64()
+                    .is_none_or(|processed| acknowledged as u64 > processed)
+            {
+                return Err("Invalid batch acknowledgement".into());
+            }
+            return Ok(Some(result.clone()));
+        }
+        if let Some(deferred) = state.deferred.as_ref().filter(|task| task.id == id) {
+            check_scope(Some(&deferred.binding.digest), scope)?;
+            if scope.is_some() && acknowledged != 0 {
+                return Err("Invalid batch acknowledgement".into());
+            }
+            return Ok(Some(scoped_result(
+                id,
+                Some(&deferred.binding),
+                None,
+                SearchStart::Deferred(deferred.pause).response(id.to_owned()),
+            )));
+        }
+        return Ok(None);
     };
+    check_scope(
+        task.binding.as_ref().map(|binding| binding.digest.as_str()),
+        scope,
+    )?;
     if acknowledged > task.processed {
         return Err("Invalid batch acknowledgement".into());
     }
@@ -813,12 +1065,22 @@ fn poll_task(id: &str, acknowledged: usize) -> Result<Option<Value>, String> {
             .processed
             .saturating_sub(usize::from(task.pending.is_some()))
     {
-        return Ok(Some(json!({"status":"running","processed":task.processed,
-            "total":task.total,"history":task.history})));
+        return Ok(Some(scoped_result(
+            id,
+            task.binding.as_ref(),
+            Some(task.checkpoint_saved),
+            json!({"status":"running","processed":task.processed,
+            "total":task.total,"history":task.history}),
+        )));
     }
     if let Some(pending) = &task.pending {
         if acknowledged < task.processed {
-            return Ok(Some(pending.clone()));
+            return Ok(Some(scoped_result(
+                id,
+                task.binding.as_ref(),
+                Some(task.checkpoint_saved),
+                pending.clone(),
+            )));
         }
         task.pending = None;
     }
@@ -828,12 +1090,22 @@ fn poll_task(id: &str, acknowledged: usize) -> Result<Option<Value>, String> {
             let response = page_receipt(&query, page, task.processed, task.total, &result);
             task.pending = Some(response.clone());
             task.history.push(response.clone());
-            return Ok(Some(response));
+            return Ok(Some(scoped_result(
+                id,
+                task.binding.as_ref(),
+                Some(task.checkpoint_saved),
+                response,
+            )));
         }
         Ok(Message::Done(outcome, saved)) => (outcome, saved),
         Err(TryRecvError::Empty) => {
-            return Ok(Some(json!({"status":"running","processed":task.processed,
-                "total":task.total})));
+            return Ok(Some(scoped_result(
+                id,
+                task.binding.as_ref(),
+                Some(task.checkpoint_saved),
+                json!({"status":"running","processed":task.processed,
+                "total":task.total}),
+            )));
         }
         Err(TryRecvError::Disconnected) => {
             if task.cancel.load(Ordering::Acquire) {
@@ -863,7 +1135,7 @@ fn poll_task(id: &str, acknowledged: usize) -> Result<Option<Value>, String> {
             }
         }
     };
-    let task = tasks.take().expect("matched search task");
+    let task = state.active.take().expect("matched search task");
     if task.worker.is_some_and(|worker| worker.join().is_err()) {
         outcome = Outcome::Failed {
             error: "Batch search worker terminated unexpectedly".into(),
@@ -881,42 +1153,68 @@ fn poll_task(id: &str, acknowledged: usize) -> Result<Option<Value>, String> {
         .collect::<Vec<_>>());
     response["provider"] = json!(task.provider);
     response["prefer_fresh"] = json!(task.prefer_fresh);
-    *COMPLETED.lock().map_err(|_| "Web search unavailable")? =
-        Some((id.to_owned(), response.clone()));
+    if task.binding.is_some() {
+        response["retry_source_task"] = json!(task.retry_source_task);
+    }
+    let response = scoped_result(
+        id,
+        task.binding.as_ref(),
+        Some(task.checkpoint_saved),
+        response,
+    );
+    state.completed = Some((id.to_owned(), response.clone()));
     Ok(Some(response))
 }
 
 #[cfg(test)]
 pub fn poll(id: &str, acknowledged: usize) -> Result<Value, String> {
-    poll_task(id, acknowledged)?.ok_or_else(|| "Batch web search not found".into())
+    poll_task(id, acknowledged, None)?.ok_or_else(|| "Batch web search not found".into())
 }
 
-/// Returns progress for the batch `id` after `acknowledged` delivered pages,
-/// or its last saved result from `ws` after the worker has closed.
-///
+/// Collects a matching batch after checking the original request digest.
+/// The sealed plan is checked before reading the full durable history.
 /// # Errors
-/// Returns an error if the task is unavailable, its acknowledgement is
-/// ahead of the worker, or the saved result cannot be read and validated.
-pub fn status(ws: &Workspace, id: &str, acknowledged: usize) -> Result<Value, RequestError> {
-    if let Some(result) = poll_task(id, acknowledged)? {
+/// Returns an error if the task or scope is unavailable, the acknowledgement
+/// is ahead of the worker, or the saved result cannot be validated.
+pub(crate) fn status_scoped(
+    ws: &Workspace,
+    id: &str,
+    acknowledged: usize,
+    scope: Option<&str>,
+) -> Result<Value, RequestError> {
+    if let Some(result) = poll_task(id, acknowledged, scope)? {
         return Ok(result);
     }
-    saved_search(ws)?
+    if let Some(digest) = scope {
+        if !saved_binding(ws, id, digest)? {
+            return Err("Batch web search not found".into());
+        }
+    }
+    let result = saved_search(ws)?
         .filter(|(task_id, _)| task_id == id)
         .map(|(_, result)| result)
-        .ok_or_else(|| "Batch web search not found".into())
+        .ok_or("Batch web search not found")?;
+    if scope.is_some()
+        && result["processed"]
+            .as_u64()
+            .is_none_or(|processed| acknowledged as u64 > processed)
+    {
+        return Err("Invalid batch acknowledgement".into());
+    }
+    Ok(result)
 }
 
 /// Advance client delivery without requiring an open browser tab.
 /// The worker has already committed the page independently.
 pub fn collect_background() -> Result<(), String> {
-    let task = TASK
+    let task = STATE
         .lock()
         .map_err(|_| "Web search unavailable")?
+        .active
         .as_ref()
         .map(|task| (task.id.clone(), task.processed));
     if let Some((id, processed)) = task {
-        poll_task(&id, processed)?;
+        poll_task(&id, processed, None)?;
     }
     Ok(())
 }
@@ -935,7 +1233,11 @@ pub fn pending_with_saved(ws: &Workspace) -> Result<Value, RequestError> {
 
 /// The worker owns the final checkpoint. Drain its connection and lock on exit.
 pub fn shutdown() -> Result<(), String> {
-    let task = TASK.lock().map_err(|_| "Web search unavailable")?.take();
+    let task = STATE
+        .lock()
+        .map_err(|_| "Web search unavailable")?
+        .active
+        .take();
     if let Some(task) = task {
         task.cancel.store(true, Ordering::Release);
         drop(task.rx);
@@ -946,12 +1248,23 @@ pub fn shutdown() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
 pub fn cancel(id: &str) -> Result<(), String> {
-    let tasks = TASK.lock().map_err(|_| "Web search unavailable")?;
-    let task = tasks
+    cancel_scoped(id, None)
+}
+
+/// Requests cancellation only after matching the original batch digest.
+pub(crate) fn cancel_scoped(id: &str, scope: Option<&str>) -> Result<(), String> {
+    let state = STATE.lock().map_err(|_| "Web search unavailable")?;
+    let task = state
+        .active
         .as_ref()
-        .filter(|t| t.id == id)
+        .filter(|task| task.id == id)
         .ok_or("Batch web search not found")?;
+    check_scope(
+        task.binding.as_ref().map(|binding| binding.digest.as_str()),
+        scope,
+    )?;
     task.cancel.store(true, Ordering::Release);
     Ok(())
 }
@@ -969,6 +1282,219 @@ mod tests {
             },
             false,
         )
+    }
+
+    #[test]
+    fn batch_request_digest_matches_the_browser_ordered_unicode_array() {
+        let pairs = vec![
+            ("Μηχανικός \"υλικών\"".into(), 1),
+            ("مهندس بيانات 😀".into(), 2),
+            ("R&D \\ engineer".into(), 1),
+        ];
+        assert_eq!(
+            request_digest(
+                "https://FREESERP.ai:443/",
+                &pairs,
+                true,
+                Some("earlier-search"),
+                Some(&"a".repeat(64))
+            )
+            .unwrap(),
+            "2abc39e3cd7610d8167d9e352ae6923f61ebf6f07fde0c46c66df4b1072ff62c"
+        );
+        let mut reversed = pairs.clone();
+        reversed.reverse();
+        assert_ne!(
+            request_digest("https://freeserp.ai/", &pairs, true, None, None).unwrap(),
+            request_digest("https://freeserp.ai/", &reversed, true, None, None).unwrap()
+        );
+        let mut saved: SearchPlan = serde_json::from_value(json!({
+            "version": CURSOR_VERSION,
+            "plan": [{"query": "first role", "page": 1}],
+            "provider": "https://freeserp.ai/",
+            "prefer_fresh": true,
+            "retry_source_task": null
+        }))
+        .unwrap();
+        assert!(verify_saved_binding(&saved).is_ok());
+        saved.request_digest = Some(
+            request_digest(
+                &saved.provider,
+                &[("first role".into(), 1)],
+                true,
+                None,
+                None,
+            )
+            .unwrap(),
+        );
+        assert!(verify_saved_binding(&saved).is_ok());
+        saved.plan[0].page = 2;
+        assert!(verify_saved_binding(&saved).is_err());
+    }
+
+    #[test]
+    fn stable_batch_replay_scopes_acknowledgement_cancel_and_deferred_receipt() {
+        let _lock = TEST_LOCK.lock().unwrap();
+        use std::net::{TcpListener, TcpStream};
+        let mut ws = Workspace::in_memory().unwrap();
+        let call = |ws: &mut Workspace, route: &str, body: Value| -> Result<Value, String> {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let body = body.to_string();
+            write!(client,"POST /api/web-search/{route} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+            let (mut server, _) = listener.accept().unwrap();
+            let served = crate::serve(&mut server, ws, &mut None, "fixture-token", port);
+            drop(server);
+            served?;
+            let mut response = String::new();
+            client.read_to_string(&mut response).unwrap();
+            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1)
+                .map_err(|e| e.to_string())
+        };
+        let provider = "https://freeserp.ai/";
+        let plan_digest = "previous-plan";
+        let nonce = "b-0123456789abcdef0123456789abcdef";
+        let id = format!("web-batch-{nonce}");
+        let plan = vec![("first role".into(), 1), ("first role".into(), 2)];
+        let digest = request_digest(provider, &plan, true, None, Some(plan_digest)).unwrap();
+        let binding = BatchBinding {
+            digest: digest.clone(),
+            plan_digest: Some(plan_digest.into()),
+        };
+        let (tx, rx) = mpsc::sync_channel(3);
+        STATE.lock().unwrap().active = Some(Task {
+            id: id.clone(),
+            binding: Some(binding.clone()),
+            checkpoint_saved: false,
+            retry_source_task: None,
+            rx,
+            cancel: Arc::new(AtomicBool::new(false)),
+            total: 2,
+            plan: plan.clone(),
+            provider: Some(provider.into()),
+            processed: 0,
+            prefer_fresh: true,
+            worker: None,
+            pending: None,
+            history: Vec::new(),
+            prior_history: Vec::new(),
+            timed_out: Arc::new(AtomicBool::new(false)),
+            unreported: Arc::new(AtomicBool::new(false)),
+        });
+        let start = json!({"provider":provider,"queries":["first role"],"pages":2,"prefer_fresh":true,"plan_digest":plan_digest,"request_id":nonce,"request_digest":digest});
+        let scope = json!({"task_id":id,"request_digest":digest,"acknowledged":0});
+        let ack = call(&mut ws, "batch-start", start.clone()).unwrap();
+        assert_eq!(ack["task_id"], id);
+        assert_eq!(ack["checkpoint_saved"], false);
+        assert_eq!(ack["request_digest"], digest);
+        let mut changed = start.clone();
+        changed["queries"] = json!(["other role"]);
+        assert!(call(&mut ws, "batch-start", changed.clone())
+            .unwrap_err()
+            .contains("digest does not match"));
+        changed["request_digest"] = json!(request_digest(
+            provider,
+            &[("other role".into(), 1), ("other role".into(), 2)],
+            true,
+            None,
+            Some(plan_digest)
+        )
+        .unwrap());
+        assert!(call(&mut ws, "batch-start", changed)
+            .unwrap_err()
+            .contains("different request plan"));
+        let mut wrong = scope.clone();
+        wrong["request_digest"] = json!("f".repeat(64));
+        assert!(call(&mut ws, "batch-status", wrong.clone()).is_err());
+        assert!(call(&mut ws, "batch-cancel", wrong).is_err());
+        assert!(!STATE
+            .lock()
+            .unwrap()
+            .active
+            .as_ref()
+            .unwrap()
+            .cancel
+            .load(Ordering::Acquire));
+        tx.send(Message::Query(
+            "first role".into(),
+            1,
+            Ok(json!({"results":[]})),
+        ))
+        .unwrap();
+        let first = call(&mut ws, "batch-status", scope.clone()).unwrap();
+        assert_eq!(first["request_digest"], digest);
+        assert_eq!(first["processed"], 1);
+        let mut wrong_ack = scope.clone();
+        wrong_ack["acknowledged"] = json!(1);
+        wrong_ack["request_digest"] = json!("f".repeat(64));
+        assert!(call(&mut ws, "batch-status", wrong_ack).is_err());
+        assert_eq!(call(&mut ws, "batch-status", scope.clone()).unwrap(), first);
+        let mut ahead = scope.clone();
+        ahead["acknowledged"] = json!(2);
+        assert!(call(&mut ws, "batch-status", ahead.clone())
+            .unwrap_err()
+            .contains("Invalid batch acknowledgement"));
+        assert_eq!(
+            call(&mut ws, "batch-cancel", scope.clone()).unwrap()["ok"],
+            true
+        );
+        assert!(STATE
+            .lock()
+            .unwrap()
+            .active
+            .as_ref()
+            .unwrap()
+            .cancel
+            .load(Ordering::Acquire));
+        tx.send(Message::Done(
+            Outcome::Complete {
+                cancelled: true,
+                limit_reached: false,
+                provider_stop: None,
+            },
+            false,
+        ))
+        .unwrap();
+        let mut delivered = scope.clone();
+        delivered["acknowledged"] = json!(1);
+        let terminal = call(&mut ws, "batch-status", delivered.clone()).unwrap();
+        assert_eq!(terminal["cancelled"], true);
+        assert_eq!(terminal["history"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            call(&mut ws, "batch-status", scope.clone()).unwrap(),
+            terminal
+        );
+        assert!(call(&mut ws, "batch-status", ahead).is_err());
+        assert_eq!(call(&mut ws, "batch-start", start).unwrap(), ack);
+
+        let deferred_nonce = "b-fedcba9876543210fedcba9876543210";
+        let deferred_id = format!("web-batch-{deferred_nonce}");
+        let deferred_digest =
+            request_digest(provider, &[("later role".into(), 1)], false, None, None).unwrap();
+        let pause = ProviderPause {
+            http_status: 503,
+            retry_at: 1_800_000_000,
+            from_retry_after: true,
+        };
+        STATE.lock().unwrap().deferred = Some(Deferred {
+            id: deferred_id.clone(),
+            binding: BatchBinding {
+                digest: deferred_digest.clone(),
+                plan_digest: None,
+            },
+            pause,
+        });
+        let deferred_start = json!({"provider":provider,"queries":["later role"],"pages":1,"prefer_fresh":false,"plan_digest":null,"request_id":deferred_nonce,"request_digest":deferred_digest});
+        let deferred_scope =
+            json!({"task_id":deferred_id,"request_digest":deferred_digest,"acknowledged":0});
+        let deferred = call(&mut ws, "batch-start", deferred_start).unwrap();
+        assert_eq!(deferred["status"], "deferred");
+        assert_eq!(
+            call(&mut ws, "batch-status", deferred_scope).unwrap(),
+            deferred
+        );
+        assert_eq!(call(&mut ws, "batch-status", delivered).unwrap(), terminal);
     }
 
     #[test]
@@ -1053,7 +1579,7 @@ mod tests {
             ws.save_latest_web_search("fixture-restart", &serde_json::to_vec(&expected).unwrap())
                 .unwrap();
         }
-        *COMPLETED.lock().unwrap() = None;
+        STATE.lock().unwrap().completed = None;
         let ws = search_workspace(dir.path());
         let recovered = pending_with_saved(&ws).unwrap();
         assert_eq!(recovered["last"]["task_id"], "fixture-restart");
@@ -1065,6 +1591,19 @@ mod tests {
     fn interrupted_batch_recovers_committed_pages_and_retries_without_client_polling() {
         let _lock = TEST_LOCK.lock().unwrap();
         let dir = search_test_dir();
+        let fixture_id = "web-batch-b-11111111111111111111111111111111";
+        let fixture_digest = request_digest(
+            "https://freeserp.ai/",
+            &[("fictional".into(), 2), ("other".into(), 3)],
+            true,
+            Some("older"),
+            None,
+        )
+        .unwrap();
+        let fixture_binding = BatchBinding {
+            digest: fixture_digest.clone(),
+            plan_digest: None,
+        };
         let earlier: Vec<_> = (0..50)
             .map(|index| {
                 json!({
@@ -1079,12 +1618,12 @@ mod tests {
                 .unwrap();
             let metadata = json!({
                 "version":CURSOR_VERSION, "provider":"https://freeserp.ai/",
-                "prefer_fresh":true,"retry_source_task":"older",
+                "prefer_fresh":true,"retry_source_task":"older","request_digest":fixture_digest,
                 "plan":[{"query":"fictional","page":2},{"query":"other","page":3}]
             });
             let writer = ws
                 .begin_web_search_run(
-                    "active-fixture",
+                    fixture_id,
                     2,
                     &serde_json::to_vec(&metadata).unwrap(),
                     &earlier
@@ -1111,11 +1650,11 @@ mod tests {
                 .append(0, &serde_json::to_vec(&page).unwrap())
                 .unwrap();
         }
-        *COMPLETED.lock().unwrap() = None;
+        STATE.lock().unwrap().completed = None;
         let ws = search_workspace(dir.path());
         let recovered = pending_with_saved(&ws).unwrap();
         let result = &recovered["last"]["result"];
-        assert_eq!(recovered["last"]["task_id"], "active-fixture");
+        assert_eq!(recovered["last"]["task_id"], fixture_id);
         assert_eq!(result["status"], "failed");
         assert_eq!(result["recovered_partial"], true);
         assert_eq!(result["cursor"], json!({"version":1,"committed_pages":1}));
@@ -1123,8 +1662,19 @@ mod tests {
         assert_eq!(result["prefer_fresh"], true);
         assert_eq!(result["retry_source_task"], "older");
         assert_eq!(result["history"][0]["page"], 2);
-        assert_eq!(status(&ws, "active-fixture", 0).unwrap(), *result);
-        let prior = previous_successful_history(&ws, "active-fixture").unwrap();
+        assert_eq!(
+            status_scoped(&ws, fixture_id, 0, Some(&fixture_digest)).unwrap(),
+            *result
+        );
+        assert!(status_scoped(&ws, fixture_id, 0, Some(&"f".repeat(64))).is_err());
+        assert_eq!(
+            replay_admission(&ws, fixture_id, &fixture_binding)
+                .unwrap()
+                .unwrap()["checkpoint_saved"],
+            true
+        );
+        assert_eq!(result["request_digest"], fixture_digest);
+        let prior = previous_successful_history(&ws, fixture_id).unwrap();
         assert_eq!(prior.len(), 51);
         assert_eq!(prior[..50], earlier);
         assert_eq!(prior[50]["page"], 2);
@@ -1146,15 +1696,30 @@ mod tests {
             )
             .unwrap();
         });
+        let retry_id = "web-batch-b-22222222222222222222222222222222";
+        let retry_provider = format!("http://127.0.0.1:{port}/");
+        let retry_digest = request_digest(
+            &retry_provider,
+            &[("other".into(), 3)],
+            false,
+            Some(fixture_id),
+            None,
+        )
+        .unwrap();
+        let retry_binding = BatchBinding {
+            digest: retry_digest.clone(),
+            plan_digest: None,
+        };
         assert!(matches!(
             start_selected_with_freshness(
                 Some(&ws),
-                "retry-fixture".into(),
-                format!("http://127.0.0.1:{port}/"),
+                retry_id.into(),
+                retry_provider,
                 vec![("other".into(), 3)],
                 prior,
                 false,
-                Some("active-fixture"),
+                Some(fixture_id),
+                Some(retry_binding.clone()),
             )
             .unwrap(),
             SearchStart::Started {
@@ -1162,7 +1727,7 @@ mod tests {
             }
         ));
         provider.join().unwrap();
-        let worker = TASK.lock().unwrap().take().unwrap();
+        let worker = STATE.lock().unwrap().active.take().unwrap();
         // Keep the receiver alive while waiting. No polling or collection advances the ledger.
         worker.worker.unwrap().join().unwrap();
         drop(ws);
@@ -1170,6 +1735,17 @@ mod tests {
         let saved = pending_with_saved(&reopened).unwrap();
         let final_result = &saved["last"]["result"];
         assert_eq!(final_result["status"], "complete");
+        assert_eq!(final_result["request_digest"], retry_digest);
+        assert_eq!(
+            status_scoped(&reopened, retry_id, 0, Some(&retry_digest)).unwrap(),
+            *final_result
+        );
+        assert_eq!(
+            replay_admission(&reopened, retry_id, &retry_binding)
+                .unwrap()
+                .unwrap()["checkpoint_saved"],
+            true
+        );
         assert_eq!(final_result["history_saved"], true);
         assert_eq!(final_result["cursor"]["committed_pages"], 1);
         assert_eq!(final_result["prior_history"].as_array().unwrap().len(), 51);
@@ -1187,8 +1763,11 @@ mod tests {
     fn background_collection_retains_pages_for_later_client_recovery() {
         let _lock = TEST_LOCK.lock().unwrap();
         let (tx, rx) = mpsc::sync_channel(1);
-        *TASK.lock().unwrap() = Some(Task {
+        STATE.lock().unwrap().active = Some(Task {
             id: "background-fixture".into(),
+            binding: None,
+            checkpoint_saved: false,
+            retry_source_task: None,
             rx,
             cancel: Arc::new(AtomicBool::new(false)),
             total: 2,
@@ -1243,8 +1822,11 @@ mod tests {
         ))
         .unwrap();
         let stop = Arc::new(AtomicBool::new(false));
-        *TASK.lock().unwrap() = Some(Task {
+        STATE.lock().unwrap().active = Some(Task {
             id: "cancel-full-channel".into(),
+            binding: None,
+            checkpoint_saved: false,
+            retry_source_task: None,
             rx,
             cancel: stop.clone(),
             total: 2,
@@ -1294,8 +1876,11 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let timeout = Arc::new(AtomicBool::new(false));
         let unreported = Arc::new(AtomicBool::new(false));
-        *TASK.lock().unwrap() = Some(Task {
+        STATE.lock().unwrap().active = Some(Task {
             id: "abandoned".into(),
+            binding: None,
+            checkpoint_saved: false,
+            retry_source_task: None,
             rx,
             cancel: stop.clone(),
             total: 3,
@@ -1372,8 +1957,11 @@ mod tests {
     fn completed_batch_reports_failed_pages_in_coverage() {
         let _lock = TEST_LOCK.lock().unwrap();
         let (tx, rx) = mpsc::sync_channel(3);
-        *TASK.lock().unwrap() = Some(Task {
+        STATE.lock().unwrap().active = Some(Task {
             id: "mixed-coverage".into(),
+            binding: None,
+            checkpoint_saved: false,
+            retry_source_task: None,
             rx,
             cancel: Arc::new(AtomicBool::new(false)),
             total: 3,
@@ -1577,8 +2165,11 @@ mod tests {
     fn results_are_replayed_until_acknowledged_and_completion_is_recoverable() {
         let _lock = TEST_LOCK.lock().unwrap();
         let (tx, rx) = mpsc::sync_channel(2);
-        *TASK.lock().unwrap() = Some(Task {
+        STATE.lock().unwrap().active = Some(Task {
             id: "replay".into(),
+            binding: None,
+            checkpoint_saved: false,
+            retry_source_task: None,
             rx,
             cancel: Arc::new(AtomicBool::new(false)),
             total: 1,
@@ -1614,8 +2205,11 @@ mod tests {
     fn interrupted_batch_preserves_received_pages() {
         let _lock = TEST_LOCK.lock().unwrap();
         let (tx, rx) = mpsc::sync_channel(1);
-        *TASK.lock().unwrap() = Some(Task {
+        STATE.lock().unwrap().active = Some(Task {
             id: "interrupted".into(),
+            binding: None,
+            checkpoint_saved: false,
+            retry_source_task: None,
             rx,
             cancel: Arc::new(AtomicBool::new(false)),
             total: 2,
@@ -1646,8 +2240,11 @@ mod tests {
         use std::net::{TcpListener, TcpStream};
         let _lock = TEST_LOCK.lock().unwrap();
         let (tx, rx) = mpsc::sync_channel(3);
-        *TASK.lock().unwrap() = Some(Task {
+        STATE.lock().unwrap().active = Some(Task {
             id: "http-recovery".into(),
+            binding: None,
+            checkpoint_saved: false,
+            retry_source_task: None,
             rx,
             cancel: Arc::new(AtomicBool::new(false)),
             total: 2,
@@ -1970,6 +2567,7 @@ mod tests {
             ],
             1,
             true,
+            None,
         )
         .unwrap();
         let deadline = Instant::now() + Duration::from_secs(60);
