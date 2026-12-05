@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `b6b21411` covers 295,695 physical lines across
-939 first-party source, test and configuration files. It maps 13,852
+The December source map for `778fae30` covers 295,736 physical lines across
+940 first-party source, test and configuration files. It maps 13,857
 function and callback spans. The route inventory includes 245 server
 addresses and 265 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -53,6 +53,16 @@ installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+
+The hosted Windows qualification for `269c15cd` is in progress. It
+includes the packaged CPU tools, fresh standard-user installation and
+reviewed form journey.
+[Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215)
+
+At `778fae30`, all four radio and dropdown advice endpoints share an
+HTTP owner. Thirty-two compiled reply comparisons and six native
+fixtures passed. Exact advice leaves the model worker idle.
+[Advice owner qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sharing-radio-and-dropdown-advice-admission)
 
 At `b6b21411`, all visual admission and status routes share an HTTP owner.
 The compiled comparison matched 59 HTTP replies and six native
@@ -2065,11 +2075,16 @@ child's exit before completing shutdown.
    native runtime before claiming live model quality.
    [Visual admission qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sharing-the-visual-review-admission-lifecycle)
 
-   Consolidate choice and radio advice admission in the same manner.
-   Preserve the verified snapshot, exact selected option, deterministic
-   answer matching and model-only path. Compare malformed and expired
-   requests, deterministic advice and interrupted collection before and
-   after moving the shared lifecycle.
+   Radio and dropdown advice now share admission and status. The same
+   deterministic exact path leaves the worker idle, and status keeps the
+   exact answer binding. Repeat the local model path on the supported
+   installed runtime when available.
+   [Advice owner qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sharing-radio-and-dropdown-advice-admission)
+
+   Move reviewed choice opening, scrolling and selection into a dedicated
+   action HTTP owner. Preserve the existing exact scope, explicit review,
+   live readback, pending receipt and session restoration. Compare the
+   response contracts and repeat the native action fixtures.
    [Visual status owner qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#visual-status-route-ownership)
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,

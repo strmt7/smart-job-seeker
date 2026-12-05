@@ -5694,3 +5694,49 @@ with 332 ignored.
 | Native choice action fixtures | `4b476e28fc1ee67e33384aecb42f88e1a65f65b30a4311365e94be1fba1c08fd` |
 | Rust workspace suite | `68c8a8703e5adc1ce470605b08904b1024a8a76724bb4de8c84fa584e32c9887` |
 | Layout and zoom | `4f69fe236434e46a6308e9e893f2de9eb2e6097a4961566641249b7eb2f5604f` |
+
+## Sharing radio and dropdown advice admission
+
+5 December 2026 · R13
+
+Dropdown and radio advice use one HTTP owner. Its admission checks the
+request, current snapshot and exact control. The two inventory helpers
+move the observed question and available options into the shared
+admission path. A unique exact answer returns before model configuration
+or worker startup. The scoped status and model prompt source match
+the earlier code.
+[Source checkpoint](https://github.com/strmt7/smart-job-seeker/commit/778fae30bbabb8e007dcba60837f8a140c1321df) · [Advice HTTP owner](../../apps/web_app/src/choice_advice_routes.rs)
+
+The compiled comparison matched 32 HTTP replies, including malformed
+and missing scopes, expired sessions, the 600-byte answer limit and
+wrong methods. The same executable passed 16 choice-advice and 18
+radio recovery browser trials at 1,280 and 412 pixels, and 358 layout
+and zoom checks. Six native form and choice-action fixtures passed.
+Both exact dropdown and radio results left the model worker idle.
+The full Linux Rust workspace passed 1,599 tests with 332 ignored.
+These checks preserve the worker source; native inference quality and
+token counts remain unmeasured.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `7d82ec95bbcddfd6fd5ac3fbb96439baff5f6845fb826ac8c139ebbcbd1011b7` |
+| Baseline HTTP replies | `61e321e0037e2b3dd774385fe505f3ef030c931ce1927a44bc5e576078ba14b4` |
+| Candidate HTTP replies | `14fbec47e704187d083417998ad8597dcb3297abc6737ecc0076cbe6de54e1eb` |
+| Worker and status equivalence | `62eda8d13436d4e96102dceb6f9aad99cea68ddc654a273e5d1687f6848f27e3` |
+| Choice advice trials | `ed3aec293d6ede1076f833e5a9b131bb2a8e9e6c6c2b9e61a81b3ac0acc723a4` |
+| Radio recovery regression | `9ac77926fde9ec86c42b3a8fb489e082583d79777fff3969009839e3baf940cb` |
+| Rust test executable | `3308d36b77ad9e913039b7c9d470eae509e4a2a346e254c487746f7d23370a7f` |
+| Native form fixtures | `bfbebeca54f5ca5bb4209baf1dbb17130e1e232999ce50b542cd110bbc495178` |
+| Native choice-action fixtures | `3dc4d6c907b38a29ded2ffc1683cfebeaf2e1f2cd22f41d787066a75cbc62d6e` |
+| Rust workspace suite | `4036d03bfef0ead220cdaa4d31db64a3867d4282dacec53f72675bd7750be577` |
+| Layout and zoom | `2a34956891c8e5a1019f818bff90fa65cb861433de14292212f21a14940a1011` |
+
+## Hosted Windows checks for foreground visual polling
+
+5 December 2026 · `a0c783e0`
+
+All five CI jobs passed. The browser job passed 145 tests with four
+filtered out. The build passed 358 layout and zoom checks and recovered
+14 files, five PDFs and nine verified packet files. The separate
+coverage run passed 1,725 tests with 468 ignored.
+[Hosted CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47490826051) · [Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47490826064)

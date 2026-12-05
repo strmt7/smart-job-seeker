@@ -188,8 +188,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `b6b21411` covers 939 first-party files, 295,695
-physical lines and 13,852 function and callback ranges. The parser
+The structural map at `778fae30` covers 940 first-party files, 295,736
+physical lines and 13,857 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 265 explicit calls. Two radio starts now use the existing visual review
@@ -199,9 +199,9 @@ traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `b2fd2280d7df8a840c2c98edbf5741acf4dea184ee9c08b5f66f8938267f40ec` |
-| HTTP method ledger | `12452caab22145bff9a7a6ab7df6dce58c0a008639838d4373f41394845d5eb1` |
-| Contextual request trace | `b48a6a5323b23325d216a1b5ed0df5e2802416c3f2ec1957e207e63e9560c63e` |
+| Structural map | `85bf0fc48e3703e37c80e88d96f5227ad5e37beb19b8475a7d1364fba9ec17df` |
+| HTTP method ledger | `1f76d519ee171c8bdf0aa547c99099c201a4696370719a00b68448e2c92df698` |
+| Contextual request trace | `5e55f71f173aba421140db6a809015f3f73218d7a94b8ae2165ec7bad209baa1` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -238,6 +238,12 @@ pending and status routes. The three admission paths retain their own
 eligibility and image checks. The capture publication sequence decides
 the event type and records pending work before starting the worker.
 [Visual admission qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sharing-the-visual-review-admission-lifecycle)
+
+Dropdown and radio advice share the HTTP request validation, deterministic
+option matching and model admission path. Their inventory observations
+retain the control-specific requirements. The scoped status and prompt
+worker keep their existing behavior.
+[Advice owner qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sharing-radio-and-dropdown-advice-admission)
 
 ### Native form geometry, readback and frame contracts
 
