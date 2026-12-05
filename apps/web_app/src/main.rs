@@ -146,6 +146,7 @@ mod rehearsal_facts;
 mod request_error;
 mod review_inference;
 mod runtime_memory;
+mod runtime_settings_routes;
 mod runtime_setup;
 mod runtime_start;
 mod saved_listing_binding;
@@ -2075,31 +2076,8 @@ fn serve_request(
         );
         return Ok(());
     }
-    if method == "GET" && path == "/api/model-status" {
-        let checking = runtime_start::native_check_pending(ws)?;
-        let status = model_preferences::runtime_status(ws, checking)?;
-        json_reply(stream, "200 OK", status);
-        return Ok(());
-    }
-    if method == "GET" && path == "/api/runtime-start/active" {
-        json_reply(
-            stream,
-            "200 OK",
-            json!({"task_id":runtime_start::active()?}),
-        );
-        return Ok(());
-    }
-    if method == "GET" && path == "/api/model-install/active" {
-        json_reply(
-            stream,
-            "200 OK",
-            json!({"task_id":model_install::active()?}),
-        );
-        return Ok(());
-    }
-    if method == "GET" && path == "/api/native-model-preferences" {
-        json_reply(stream, "200 OK", model_preferences::native_status(ws)?);
-        return Ok(());
+    if let Some(result) = runtime_settings_routes::read_reply(stream, ws, &method, &path) {
+        return result;
     }
     if method == "GET" && path == "/api/tool-status" {
         json_reply(stream, "200 OK", tool_setup_routes::status());
@@ -2241,94 +2219,10 @@ fn serve_request(
     if let Some(result) = job_mutation_routes::reply(stream, ws, session, &path, &body) {
         return result;
     }
+    if let Some(result) = runtime_settings_routes::reply(stream, ws, &path, &body) {
+        return result;
+    }
     match path.as_str() {
-        "/api/runtime-start/start" => {
-            let action = match body.get("engine") {
-                None if body.get("selection").is_none() => {
-                    runtime_start::Action::CheckNative(model_preferences::current_native(ws)?)
-                }
-                Some(engine) if engine == "llama.cpp" => match body.get("selection") {
-                    Some(input) => runtime_start::Action::select(ws, input)?,
-                    None => {
-                        runtime_start::Action::CheckNative(model_preferences::current_native(ws)?)
-                    }
-                },
-                _ => return Err("Unknown local runtime check".into()),
-            };
-            let id = random_id()?;
-            runtime_start::start(id.clone(), ws, action)?;
-            json_reply(stream, "200 OK", json!({"task_id":id}));
-        }
-        "/api/runtime-start/status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", runtime_start::poll(id, ws)?);
-        }
-        "/api/runtime-start/cancel" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            runtime_start::cancel(id)?;
-            json_reply(stream, "200 OK", json!({"cancel_requested":true}));
-        }
-        "/api/native-model-preferences" => {
-            let revision = body["revision"]
-                .as_u64()
-                .filter(|_| body.as_object().is_some_and(|body| body.len() == 1))
-                .ok_or("A native settings revision is required to use reviewed Qwen")?;
-            let revision = model_preferences::save_native(ws, revision, None)?;
-            json_reply(stream, "200 OK", json!({"revision":revision,"choice":null}));
-        }
-        "/api/model-install/start" => {
-            let model = body["model"].as_str().ok_or("missing model")?;
-            let source = body
-                .get("source")
-                .cloned()
-                .map(serde_json::from_value)
-                .transpose()
-                .map_err(|_| "Choose both local model files")?;
-            let id = random_id()?;
-            model_install::start(id.clone(), model, source)?;
-            json_reply(stream, "200 OK", json!({"task_id":id}));
-        }
-        "/api/model-install/status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", model_install::poll(id)?);
-        }
-        "/api/model-install/cancel" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            model_install::cancel(id)?;
-            json_reply(stream, "200 OK", json!({"cancel_requested":true}));
-        }
-        "/api/storage/status" => {
-            let control = storage_settings::control_dir()?;
-            let default = storage_settings::default_workspace()?;
-            let workspace_override = storage_settings::process_override()?;
-            let configured = storage_settings::load_with_override(
-                &control,
-                &default,
-                workspace_override.as_deref(),
-            )?;
-            let active = ws
-                .db_path
-                .as_ref()
-                .and_then(|p| p.parent())
-                .map(|p| p.to_string_lossy().into_owned());
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"active":active,"configured":configured.to_string_lossy(),"default":default.to_string_lossy(),"process_override":workspace_override.is_some()}),
-            );
-        }
-        "/api/storage/configure" => {
-            if storage_settings::process_override()?.is_some() {
-                return Err("Workspace is set for this process; restart without the override to change the saved folder".into());
-            }
-            let value = body["path"].as_str().ok_or("missing folder")?;
-            let selected = storage_settings::save_at(&storage_settings::control_dir()?, value)?;
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"configured":selected.to_string_lossy(),"restart_required":true}),
-            );
-        }
         "/api/gmail/connect-start" => {
             let client = body["client_json"]
                 .as_str()

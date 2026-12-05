@@ -9,6 +9,10 @@ pub(crate) enum SettingReadError {
     TooLarge,
 }
 
+/// Reads up to the settings size limit from `path`. Returns None only when
+/// the file does not exist.
+/// # Errors
+/// Distinguishes oversized files from other unreadable settings.
 pub(crate) fn read_setting_bytes(path: &Path) -> Result<Option<Vec<u8>>, SettingReadError> {
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
@@ -25,6 +29,9 @@ pub(crate) fn read_setting_bytes(path: &Path) -> Result<Option<Vec<u8>>, Setting
     Ok(Some(bytes))
 }
 
+/// Returns the per-user directory that owns the saved workspace pointer.
+/// # Errors
+/// Neither APPDATA nor USERPROFILE is available.
 pub fn control_dir() -> Result<PathBuf, String> {
     std::env::var_os("APPDATA")
         .or_else(|| std::env::var_os("USERPROFILE"))
@@ -33,6 +40,9 @@ pub fn control_dir() -> Result<PathBuf, String> {
         .ok_or_else(|| "User profile directory is unavailable".into())
 }
 
+/// Returns the default per-user data directory without creating it.
+/// # Errors
+/// Neither APPDATA nor USERPROFILE is available.
 pub fn default_workspace() -> Result<PathBuf, String> {
     std::env::var_os("APPDATA")
         .or_else(|| std::env::var_os("USERPROFILE"))
@@ -41,6 +51,10 @@ pub fn default_workspace() -> Result<PathBuf, String> {
         .ok_or_else(|| "User profile directory is unavailable".into())
 }
 
+/// Returns the explicit process workspace override, if supplied. This
+/// reads rather than changes the persisted setting.
+/// # Errors
+/// The supplied environment value is not Unicode.
 pub fn process_override() -> Result<Option<String>, String> {
     std::env::var_os("WAYPOINT_WORKSPACE_DIR")
         .map(|value| {
@@ -51,6 +65,9 @@ pub fn process_override() -> Result<Option<String>, String> {
         .transpose()
 }
 
+/// Validates a selected folder `value` without creating or moving data.
+/// # Errors
+/// Rejects empty, oversized, relative, parent-traversing or non-folder paths.
 fn checked(value: &str) -> Result<PathBuf, String> {
     if value.is_empty() || value.len() > 2048 || value.chars().any(char::is_control) {
         return Err("Enter an absolute folder path".into());
@@ -69,8 +86,11 @@ fn checked(value: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// An explicit process override is useful for isolated workspaces. It never
-/// changes the persisted workspace preference.
+/// Returns the validated `override_path` when supplied, otherwise the saved
+/// folder in `control`, falling back to `default` if no setting exists.
+/// An explicit process override never changes the persisted preference.
+/// # Errors
+/// Returns invalid folder or unreadable saved setting errors.
 pub fn load_with_override(
     control: &Path,
     default: &Path,
@@ -82,6 +102,10 @@ pub fn load_with_override(
     }
 }
 
+/// Reads the workspace pointer from `control`, returning `default` only
+/// when the setting file is missing.
+/// # Errors
+/// Rejects unreadable, oversized or malformed settings and invalid paths.
 pub fn load_at(control: &Path, default: &Path) -> Result<PathBuf, String> {
     let bytes = match read_setting_bytes(&control.join("workspace.json")) {
         Ok(Some(bytes)) => bytes,
@@ -98,6 +122,11 @@ pub fn load_at(control: &Path, default: &Path) -> Result<PathBuf, String> {
     )
 }
 
+/// Validates `value` and atomically replaces the saved pointer in `control`.
+/// Returns the configured path for the next restart, without creating the
+/// destination, moving existing data or changing the active workspace.
+/// # Errors
+/// Returns invalid path or settings directory/write failures.
 pub fn save_at(control: &Path, value: &str) -> Result<PathBuf, String> {
     let path = checked(value)?;
     std::fs::create_dir_all(control).map_err(|_| "Cannot create settings folder")?;
