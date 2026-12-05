@@ -189,8 +189,8 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `b45d76a9` covers 947 first-party files, 298,585
-physical lines and 14,011 function and callback ranges. The parser
+The structural map at `76d5d788` covers 948 first-party files, 299,230
+physical lines and 14,064 function and callback ranges. The parser
 reports 13 diagnostics in six first-party paths. The ledger counts
 245 server addresses, 209 explicit browser route and method pairs and
 263 explicit calls. Two radio starts now use the existing visual review
@@ -200,9 +200,9 @@ traced requests reach 41 distinct route and method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `9c20818f45b237f2acef0ee13eb9905352748e37b1b2a993d44f7d7d5a924d0b` |
-| HTTP method ledger | `eb379a567a32a007013f20e12f72841aab2cc4d50ddefae6773d51cc1344e5a6` |
-| Contextual request trace | `8f13c3c024758700d44728ea0753e9bd4c90c96fd315078aa69a2945bcf467b4` |
+| Structural map | `b4683e73723097004b436b4a0233cf7a4c8ac7819d39d5538769b5ca3a4f9115` |
+| HTTP method ledger | `44832ae19a98dc4c8675c387c5d87cfd01d5c97b0f750107eb9f6cf9da4f75c8` |
+| Contextual request trace | `d6bbca46bd60771131f602b6ce48666ce96412fecc13923aab7bc33346451fc8` |
 
 Choice labels, selected values, displayed options and radio reviews
 use the same browser collector. The radio scope distinguishes the
@@ -318,6 +318,13 @@ retain one start image separately from the observation history;
 the archive writer, archive lookup and screenshot viewer share the
 legacy and stable task identity contracts.
 [Whole-form admission qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-whole-form-captures-and-retaining-their-archive)
+
+Duplicate comparison state holds one active and one retained result
+under one lock. The ordered pair and pending review revision bind
+the admission and status; the complete listing digest is rebuilt
+before displaying current advice. The pair summary supplies source,
+publication and observation dates without classifying identity.
+[Duplicate comparison qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-duplicate-comparisons-to-the-reviewed-pair)
 
 ### Native form geometry, readback and frame contracts
 

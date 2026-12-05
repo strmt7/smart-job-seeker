@@ -55,6 +55,12 @@ In saved job details, check Jobicy listing availability or expand **Pay and
 match details** to check Greenhouse pay for that posting. Each check records
 the available publisher evidence. [Jobicy availability](docs/g1/JOBICY_AVAILABILITY_2026-12-02.md) · [Greenhouse pay](docs/g1/BOARD_SALARY_2026-12-02.md#selected-posting-check--3-december-2026)
 
+Duplicate review shows saved source-reported posting dates separately
+from the dates the workspace observed each listing. Dates and
+identifiers alone do not establish vacancy identity. An interrupted
+advisory comparison recovers the original pair and revision; use
+**Check earlier comparison status** if another pair is open.
+
 [Saved-job comparison](docs/g1/CPU_DUPLICATE_REVIEW_2026-12-02.md) · [Workspace backup and restore](docs/RUNTIME_SETUP.md#back-up-and-restore-a-closed-workspace) · [Verified workflows](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
 
 ## Use local model assistance

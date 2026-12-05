@@ -116,3 +116,30 @@ incorrect manual choices and retained application history. The automatic
 comparison still needs broader public fixtures for recycled identifiers.
 
 [Release implementation plan](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
+
+## Reviewed pair revisions and publication evidence
+
+5 December 2026 · source `76d5d788`
+
+The ordinary pair review now shows the saved publication date (UTC),
+source and workspace observation dates separately. The four authored
+recycled, syndicated, identifier-collision and date-correction cases
+retained their exact source dates and manual decisions after reopen.
+The pair revision is part of the advisory input identity; editing
+and then restoring a listing cannot reactivate an old reviewed
+comparison. An interrupted comparison can be recovered by its
+original receipt. If another pair is open, **Check earlier comparison
+status** collects only the original status, not its advice in the
+new pair.
+
+[Google JobPosting guidance](https://developers.google.com/search/docs/appearance/structured-data/job-posting)
+and [Schema.org JobPosting](https://schema.org/JobPosting) distinguish
+the posting date, identifier and expiration. A saved date is
+source-reported, not independent evidence of current availability
+or vacancy identity. The 104-pair frozen qualification retained
+every proposal and reason, including all five previously missed
+pairs and seven reopened decisions. Each run retained its own
+1,165-byte unsent draft. These fictional cases are not substitutes
+for the remaining independently labeled public cohort.
+
+[Exact comparison qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-duplicate-comparisons-to-the-reviewed-pair)

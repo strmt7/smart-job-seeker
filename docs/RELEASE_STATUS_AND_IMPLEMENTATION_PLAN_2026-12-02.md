@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `b45d76a9` covers 298,585 physical lines across
-947 first-party source, test and configuration files. It maps 14,011
+The December source map for `76d5d788` covers 299,230 physical lines across
+948 first-party source, test and configuration files. It maps 14,064
 function and callback spans. The route inventory includes 245 server
 addresses and 263 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -59,6 +59,13 @@ Fresh standard-user installation, default shortcut, workspace restore,
 reviewed form prefill, CPU document tools, repair and uninstall passed.
 This run does not repeat the upgrade or offline PDF setup cases.
 [Hosted installed package qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47492472215) · [Installation evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-windows-standard-user-installation)
+
+At `76d5d788`, duplicate comparison uses the original ordered job
+pair and pending review revision. Twenty paired browser cases
+qualified exact recovery, malformed status, and other-pair recovery.
+The 104-pair proposal membership remained unchanged, and four
+authored date-evidence cases survived reopen.
+[Duplicate comparison qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-duplicate-comparisons-to-the-reviewed-pair)
 
 At `b45d76a9`, the two whole-form visual routes share a dedicated
 owner, reducing the dispatcher by 401 lines. Exact admission
@@ -2230,20 +2237,29 @@ child's exit before completing shutdown.
    Repeat the same qualification on the final installed Windows app.
    [Whole-form admission qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preallocating-whole-form-captures-and-retaining-their-archive)
 
-   Next, qualify the remaining duplicate-comparison control plane and
-   improve the evidence users see when deciding a pair (R08).
-   Bind advisory comparison admission to the ordered saved job pair
-   and its exact review revision. Recover the original status without
-   replacing another pair's receipt, and verify the complete listing
-   digest and current pair revision before presenting advice. Bound
-   the status reads and elapsed window; retain malformed or uncertain
-   receipts. Show source-reported posting dates separately from
-   workspace observation times when available, with no automatic
-   merge based on either. Verify reused identifiers and recycled
-   postings using frozen, independently authored pairs, and keep
-   the remaining independently labeled public corpus requirement
-   visible. Do not change or run native model inference for this
-   control-plane work.
+   Duplicate comparison now binds the ordered pair and pending review
+   revision. Exact receipt recovery cannot overwrite another pair,
+   and an explicit earlier-status action never renders that advice
+   here. Dates are displayed as separate source and observation
+   evidence. The original 104-pair proposal cohort is unchanged;
+   four authored metadata cases do not replace the required public
+   held-out corpus. Repeat on the installed Windows app.
+   [Duplicate comparison qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-duplicate-comparisons-to-the-reviewed-pair)
+
+   Next, scope duplicate-search admission, cancellation and collection
+   to the exact job, normalized page cursor and related/all-jobs
+   operation. Preallocate the request before sending; replay a
+   matching receipt before building new candidate inputs. Refuse
+   mismatched status before saving any proposals, and retain the
+   completed saved result without publishing it twice. Bind browser
+   cursor advancement to complete accounted-for results; preserve
+   the original cursor and receipt when the acknowledgement or
+   status is uncertain. Bound foreground reads and elapsed time
+   without changing the existing native inference deadline or
+   model prompts. Verify prepared result publication, cancellation,
+   paged recovery, multi-group progress, and the frozen 104-pair
+   corpus. Inspect the status and recovery controls for keyboard
+   and screen-reader feedback as part of the same UI change.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

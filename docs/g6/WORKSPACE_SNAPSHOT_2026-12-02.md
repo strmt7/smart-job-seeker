@@ -6488,3 +6488,81 @@ review evidence rather than silently merging a repost.
 | Normalized collection and freshness body | `b16930b31da484b1cf2bf6e59cfbc85dc0c9eaa328a5a40e6773d5bef74f0066` |
 | Google JobPosting guidance, native capture | `4708109c6ee8214a53c41158ab688d6c36253ff80be27060e11e081096380ef1` |
 | Schema.org JobPosting, native capture | `01db94f8c4ccc4931ed607eae8c6297a7d17b48344dd2dc35535048122cdaf18` |
+
+## Binding duplicate comparisons to the reviewed pair
+
+5 December 2026 · R08, R01 · [Source](https://github.com/strmt7/smart-job-seeker/commit/76d5d788eae35c139b8e2aa713fbf488352b37f7)
+
+The original ordered saved-job identities and pending pair revision
+now bind one comparison admission. Exact active or retained replay
+returns the prior task ID before model configuration or another input
+read. The input digest includes the complete listings, source identity
+and pair revision, but the model prompt is unchanged. A decided pair
+or a reopened revision invalidates earlier advice, even when the
+description is restored to its original text. Status is checked
+against the original scope before collection; failure and running
+results retain the binding. Older task-only status remains supported.
+
+The browser reserves the receipt before transmission and follows the
+exact task for at most 240 reads or four elapsed minutes, whichever
+comes first. A suspended tab may return later, and a read already
+in flight can finish after the deadline. Another pair cannot overwrite
+the receipt. The user may explicitly collect the earlier status
+without showing its advice in the new pair; an outdated recovery
+button cannot start anything or substitute a replacement receipt.
+
+Sixteen direct HTTP checks passed on each executable. Twenty paired
+browser trials at 1,280 and 412 pixels exercised normal, lost, empty,
+unrelated, malformed, refused, other-pair and long-running responses.
+All six uncertain admission acknowledgements were recovered by the
+original ID (none before). The earlier clients rendered two unrelated
+results and discarded the malformed receipts; the updated clients
+retained both categories without displaying advice. Two earlier
+receipts were preserved, and two explicit earlier-status recoveries
+settled without a new start or unrelated advice. The long-running
+candidate trials returned control after 240 reads and recovered the
+remaining six responses on retry. No external forms or model calls
+occurred.
+
+The normal duplicate review now presents source-reported posting
+dates separately from workspace first/last observation. Four
+independently authored synthetic recycled-identifier, syndicated,
+cross-board collision and date-correction cases retained their
+metadata, explicitly reviewed decisions and alias holds across a
+workspace reopen. These are not an independently labeled public
+corpus. The frozen 104-pair qualification matched every proposal,
+reason and case membership across the two binaries; all five misses
+were manually compared and seven decisions reopened. Both runs
+preserved their own 1,165-byte unsent email draft; the two generated
+draft hashes need not match across separately created runs.
+
+Four native prepared comparison tests and the four-case metadata
+fixture passed, including a changed then restored listing whose
+new pair revision invalidated the old result. All 350 JavaScript
+tests, 12 CRLF checks, 358 compiled layout cases and 1,602 Rust
+workspace tests passed (332 ignored). The final browser build
+includes the explicit earlier-status recovery control and matches
+the final compiled HTTP, browser, cohort and layout receipts.
+
+The previous whole-form scoped checkpoint's hosted Windows coverage
+passed 1,727 tests with 468 ignored; the active/retained capture
+and failed HTTP pending-revision fixtures both passed. All five CI
+jobs passed, including 145 browser tests, 358 compiled layout cases,
+14 restored files, five PDFs and nine verified packet files.
+[Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47505397166) · [Hosted CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47505397153)
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Final optimized executable | `2397d63bffdbc07a9caf04c172fdd8ece37b6391d4caab12c38685f766c15eea` |
+| Earlier optimized executable before earlier-recovery control | `d8b7be5942f89a3e28c40040c9d3791403a284bcac44fb4ebb7659e9e91a09a4` |
+| Earlier HTTP contract | `ffa0fdf9cb5fe39069ae773b8998e915103e79202d28535f7559ce1ae8540d6b` |
+| Exact pair admission HTTP contract | `5e9d8ec99296670cc3f59563ddc902eec12361b888a60cded03b801c41c39941` |
+| Earlier comparison browser trials | `2b3ec529cb46eb81dc909ab219fd5dc82238565ffa5902182b2f694f38a8cb8e` |
+| Exact comparison browser trials | `b3a9be8d58f1392711d3568d96e65602fc45be6e79c5bb31226187b07d991728` |
+| Earlier 104-pair comparison cohort | `5d65d17b9d0f1b53254ae27348e23a8a7fc3af6443c658c6c6c5bf19c0fa8a13` |
+| Final 104-pair comparison cohort | `9c183a59cef37a4b2624f7e47876c15702443e4da1ae9c2621d84f395979e64d` |
+| JavaScript suite | `b7ff7faecfcc4f0d08feb93e8d33bae34fa6fe106a1910367fd88f52611082d6` |
+| CRLF source checks | `494c84763b383aa157ac296e2f717679d70375829ee89595561cf55e38b9b307` |
+| Native prepared comparison and date-evidence fixtures | `d49ce7ff75c3c3f61769be94a3ba37961237b81cc7ee417c88d59ad19bcb803f` |
+| Linux workspace suite | `6dc0247e4f3b2f6b194edfd1451624fc34c2acf7f2af3fd293de57e7cc93b942` |
+| Layout and zoom | `38037013ee8751f2b0f83a3a2c4419d2c0d9ec064de9bd5e61f495b5a6cca44c` |
