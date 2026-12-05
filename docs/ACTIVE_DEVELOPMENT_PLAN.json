@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-05",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "bb8578e863380e87d067779b54f574e01c2a3951",
+    "code_checkpoint": "2cebfcb80c9533c6c32a513be40a9872038df3fe",
     "contract_documentation_checkpoint": "56852c78f022f3766de26ca1d15dca918169ff84",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
@@ -21,6 +21,40 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "form_exact_confirmed_choice_recovery": {
+      "source": "2cebfcb80c9533c6c32a513be40a9872038df3fe", "baseline_trials": 2, "candidate_trials": 12,
+      "widths_px": [1280, 412], "candidate_starts": 8, "scoped_status_reads": 14,
+      "foreign_selection_indications": 0, "option_regression_trials": 16,
+      "real_http_checks": 5, "compiled_layout_cases": 358, "javascript_tests": 302,
+      "crlf_checks": 37, "rust_app_tests": 993, "rust_app_ignored": 166,
+      "rust_workspace_tests": 1599, "rust_workspace_ignored": 332,
+      "native_chromium_choice_fixtures": 2, "verified_frozen_inputs": 102, "native_scores": 0,
+      "linux_executable_sha256": "53ae91625d575232616adc646a39a7c2bb162264792dd4111a21721fbf48dbf3", "baseline_sha256": "777aab01b4439f016720713f7651e9ae25141a0854b4c00ea1aa63150042be93",
+      "candidate_sha256": "4570f0ed46326fcf62596ecf9f5027b412f884b7202aa11f4366d2354551492a", "option_regression_sha256": "fe5f86627b7a68b9cb821c4fb7bfae606e1b04d3f67dea39001716ae0eeccc5b",
+      "http_checks_sha256": "d4859e442be686914777812c123f657d40efbf3dbc09b4457c98ee86aad52b36", "javascript_log_sha256": "dbf33aa3d834d388c8f3cd5f0b1cc6f7bf8f31e31c117362e6229ffd775bd127",
+      "crlf_log_sha256": "afd81d133409570a114618844be460e81a20320e90bb470f1189dfe91c938f99", "rust_executable_sha256": "fb2c55005bfb4012a3fe70ea4aeb8cfd5fdcd6ddcb9fdc858734d51a5c6cf851",
+      "rust_focused_log_sha256": "52debbdd57542dae9c3b2e24faa1ead909fdafcc6c254b5513abbf9231cfafe5", "rust_app_log_sha256": "7b9894c9e64b065f7965763aa84de6dba2ac131804e5a5eb2ab66281bf52c1ce",
+      "rust_workspace_log_sha256": "b12d5da144d186658e66a4ec1653cec5f35ff043ae6ba695362c07dba79c9064",
+      "native_choice_log_sha256": "767c78656d5a32cb7c035f425e2b7af6b6c9625acda34593dd58443ffafc1178", "compiled_layout_sha256": "ab64c0051e5ae9336e4ddc6dfa72572d5b33ebc5eed38304bba1cb4be2cc9138",
+      "rfc9110_capture_sha256": "8166b7760341fdd54cb4f01951193a82b12ad2fc9fa302d5dad6da0be74520b1", "intake_preflight_sha256": "a36cf1dcee5a164a80e8d51d725df6b0afa4539b544457fdf76f09d891cf0264",
+      "source_structure": {"first_party_files": 938, "lines": 294650, "functions": 13819,
+        "server_addresses": 245, "explicit_client_calls": 281, "indirect_sites": 39,
+        "inventory_sha256": "6064bf464089dfe0e5496e51289a8cf28946125029e51adb2b0cc30faf5da4a4", "http_methods_sha256": "5a8c6cac7a906968633807042925edf399040f9e4ab1c9f0e0b72cdb9bb4d0e5",
+        "indirect_review_sha256": "b2c16a7b0fd0553734b380940a6b71b96ddf71179145174213ff10b96557648e", "expanded_indirect_requests": 40,
+        "computed_routes": 3, "distinct_traced_route_method_pairs": 35}
+    },
+    "form_open_and_scroll_binding_fixture": {
+      "source": "2cebfcb80c9533c6c32a513be40a9872038df3fe",
+      "controlled_same_session_foreign_field_and_opposite_scroll": true,
+      "browser_claimed_success": true, "browser_scroll_starts": 0, "inference_calls": 0,
+      "fixture_sha256": "53d1c2cf31ab902a3550934be411cf47a1b9c5d043e17d5820a7f5050687b19e"
+    },
+    "form_selected_value_windows_coverage": {
+      "source": "720e8f8309bc034113002021d65bb8d8c451de77",
+      "run_id": 47452766601, "job_id": 145458499003, "workspace_tests": 1725,
+      "workspace_failed": 0, "workspace_ignored": 468, "artifact_id": 15903967426,
+      "artifact_archive_bytes": 965099, "job_log_sha256": "5ed5b98c89964afcc0c0b6a3691f02c786127bd17439e2898b48636e39ae9397"
+    },
     "form_exact_rendered_option_recovery": {
       "source": "a0d2b7d6d159649eaeb57fe4c4eee5b489b457d0", "baseline_trials": 3, "candidate_trials": 16,
       "browser_widths_px": [1280, 412], "candidate_starts": 12, "exact_status_reads": 20,

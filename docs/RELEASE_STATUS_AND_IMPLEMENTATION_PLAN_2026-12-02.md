@@ -40,19 +40,25 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `bb8578e8` covers 294,296 physical lines across
-938 first-party source, test and configuration files. It maps 13,807
+The December source map for `2cebfcb8` covers 294,650 physical lines across
+938 first-party source, test and configuration files. It maps 13,819
 function and callback spans. The route inventory includes 245 server
-addresses and 285 explicit browser calls. Eight inspection and navigation
+addresses and 281 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
-one request function. The current contextual pass traced 38 indirect
+one request function. The current contextual pass traced 40 indirect
 requests and three fixed snapshot POST variants. Together they map
-to 33 distinct route and method pairs. The recorded manual
+to 35 distinct route and method pairs. The recorded manual
 reviews cover 45 whole files at an earlier revision and eight archive,
 installation and document files at a later revision, with overlap. Remaining
 semantic review includes dispatcher arms and browser extraction paths. Each
 refactor below records its normal entry point and workflow test.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source and request audit](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-search-and-listing-recovery) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
+
+At `2cebfcb8`, confirmed selection results stay bound to the exact
+review, field and option. Twelve compiled recovery trials and two
+native Chromium fixtures passed. The same executable repeated all
+16 rendered-option trials and 358 layout and zoom checks.
+[Confirmed selection recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-confirmed-choice-selection)
 
 At `a0d2b7d6`, option review and selection approval use the exact
 field and displayed option. Sixteen compiled browser trials and two
@@ -1958,6 +1964,22 @@ child's exit before completing shutdown.
    no selection control. Keep the destination confirmation, one-use
    evidence and live field readback in the checks.
    [Rendered option trials](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-exact-rendered-option-review)
+   Confirmed selection now recovers only the matching action. Repeat
+   interrupted admission, incomplete status and same-label controls
+   on the installed Windows app. Check that a status retry performs
+   one selection, a replacement field cannot receive its result,
+   and attachment or field readback problems retain manual review.
+   [Selection action trials](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-confirmed-choice-selection)
+
+   Next, apply equivalent action ownership to opening a choice and
+   scrolling its options. Include two fields with the same label,
+   a stale inventory, opposite scroll directions and an interrupted
+   reply. A controlled source fixture already displayed a successful
+   later-options scroll when its same-session pending task represented
+   an earlier-options scroll. Bind the direction, field and review
+   in the action owner and replay status without a second browser
+   interaction. Confirm the corrected outcome on the compiled route
+   and the installed Windows app.
 9. Keep desktop tool HTTP routes and settings recovery together. The
    extracted route owner preserved 34 compiled responses across normal,
    missing and wrong-method cases. The shared browser controller recovered

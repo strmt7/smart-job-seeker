@@ -110,6 +110,11 @@ when an option review is interrupted. The option must have current,
 saved evidence before **Select reviewed option** is available again.
 [Rendered option review recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-exact-rendered-option-review)
 
+After confirming a selection, use **Retry selection status** if its
+result stops loading. The app checks the earlier action for that
+field and option.
+[Confirmed selection recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-confirmed-choice-selection)
+
 If the reply to a CV, cover-letter or template redraft start is interrupted,
 the app checks the exact request for that role. A retained request can also
 be reopened when you reload the workspace.

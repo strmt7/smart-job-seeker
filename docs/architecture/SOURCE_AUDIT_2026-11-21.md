@@ -188,22 +188,21 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `bb8578e8` covers 938 first-party files, 294,296
-physical lines and 13,807 function and callback ranges. The parser
-reports 13 diagnostics in six first-party paths. The ledger counts 245
-server addresses, 217 explicit browser route-method pairs and 285
-explicit calls. The 37 indirect source lines match the previous audit.
-Selected-value collection uses one scoped status call for live and
-retained tasks, with both the review ID and selector in the request.
-The contextual review expanded 38 indirect requests, classified one
-literal and checked three fixed snapshot variants across 33 distinct
-route-method pairs.
+The structural map at `2cebfcb8` covers 938 first-party files, 294,650
+physical lines and 13,819 function and callback ranges. The parser
+reports 13 diagnostics in six first-party paths. The ledger counts
+245 server addresses, 215 explicit browser route-method pairs and
+281 explicit calls. Two choice-review start literals now use the
+same collector. They join 37 unchanged indirect sources. The
+contextual review resolved 40 indirect requests, classified one
+literal and checked three fixed snapshot POST variants. Those
+requests reach 35 distinct route-method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `97d8ced18113366eac37beb79fb5911fdae0f2de0e7475fda6925df0d576efff` |
-| HTTP method ledger | `64fa643ffd94f9db9b8e6fdf37e24d0f3c4cdb4261f9656de4b444e69392adcb` |
-| Contextual request trace | `555f56bb7070c18d6d25fa7b35cd0892656a87daffe5d9bb223ee32da027ca29` |
+| Structural map | `6064bf464089dfe0e5496e51289a8cf28946125029e51adb2b0cc30faf5da4a4` |
+| HTTP method ledger | `5a8c6cac7a906968633807042925edf399040f9e4ab1c9f0e0b72cdb9bb4d0e5` |
+| Contextual request trace | `b2c16a7b0fd0553734b380940a6b71b96ddf71179145174213ff10b96557648e` |
 
 ### Native form geometry, readback and frame contracts
 
@@ -2594,6 +2593,14 @@ task and verifies it before status collection or scoped selection
 approval. The workflow retains the reviewed destination, one-use
 evidence and live readback checks.
 [Option review trials](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-exact-rendered-option-review)
+
+The selected option action preserves the earlier user's review,
+field and option in its worker and retained result. A scoped status
+read matches all three before it takes the completed session from
+the worker. The browser keeps its exact receipt while status is
+incomplete. A restored tab collects that action before displaying
+the next selected-value check.
+[Confirmed selection trials](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-confirmed-choice-selection)
 
 The structural map includes 276,561 physical lines, 12,677 spans and 909
 first-party files. Its SHA-256 was

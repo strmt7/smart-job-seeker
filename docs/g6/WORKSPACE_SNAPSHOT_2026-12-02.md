@@ -5251,3 +5251,66 @@ form. Both used preloaded transcriptions.
 | Rust app suite | `6360aa742949ab4ed607840b11a7f1e2c55da27bf7e00d5629fc379024d6e27c` |
 | Native Chromium fixtures | `4aa04f756e8e6f5352ab80107d06903e3ea20059c869c2e1e0825b71eda647b2` |
 | Layout and zoom | `34cdc02bc42702666c0723b86323dacbb6de23318337124cd5022b4e14abeb52` |
+
+## Recovering a confirmed choice selection
+
+5 December 2026 · R04
+
+The action owner retains the review, field and option with the
+running task and its terminal result. A scoped status read checks
+that binding before collecting the worker's result. The browser
+keeps the action receipt through incomplete replies, including
+after a tab restore. A lost start reply checks the existing owner.
+The user's destination confirmation, one-use evidence and field
+and attachment readback still apply.
+[Source checkpoint](https://github.com/strmt7/smart-job-seeker/commit/2cebfcb80c9533c6c32a513be40a9872038df3fe) · [RFC 9110 on retrying requests](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
+
+Two baseline desktop trials reproduced a selection indication
+from another field with the same option text and an incomplete
+result that left the action without a retry. Twelve updated
+trials at 1,280 and 412 pixels covered a wrong-field action,
+incomplete status, interrupted and empty starts, a restored
+receipt and an uncertain attachment readback. Both widths
+withheld confirmation for another field and surfaced uncertain
+readback for manual review. Retrying status kept the original
+action ID. The restored receipt used status only. The fixtures
+closed all listeners with zero inference calls, external requests
+or real field actions.
+
+The same compiled app passed 16 option-review regression trials,
+five real action HTTP checks and 358 layout and zoom checks.
+Linux passed 302 JavaScript tests, 37 focused CRLF-source checks,
+and 1,599 Rust workspace tests with 332 ignored. The workspace
+run includes 993 app tests. Two native Chromium
+fixtures used the exact route to reject mismatched active and
+retained tasks, collect the approved selection, and replay its
+result without repeating the action. They used fictional forms
+and preloaded transcriptions. Frozen intake preflight verified
+all 102 inputs. Native holdout scoring remains at zero.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `53ae91625d575232616adc646a39a7c2bb162264792dd4111a21721fbf48dbf3` |
+| Baseline browser trials | `777aab01b4439f016720713f7651e9ae25141a0854b4c00ea1aa63150042be93` |
+| Candidate browser trials | `4570f0ed46326fcf62596ecf9f5027b412f884b7202aa11f4366d2354551492a` |
+| Option regression | `fe5f86627b7a68b9cb821c4fb7bfae606e1b04d3f67dea39001716ae0eeccc5b` |
+| Real HTTP checks | `d4859e442be686914777812c123f657d40efbf3dbc09b4457c98ee86aad52b36` |
+| JavaScript tests | `dbf33aa3d834d388c8f3cd5f0b1cc6f7bf8f31e31c117362e6229ffd775bd127` |
+| CRLF-source tests | `afd81d133409570a114618844be460e81a20320e90bb470f1189dfe91c938f99` |
+| Rust test executable | `fb2c55005bfb4012a3fe70ea4aeb8cfd5fdcd6ddcb9fdc858734d51a5c6cf851` |
+| Focused Rust tests | `52debbdd57542dae9c3b2e24faa1ead909fdafcc6c254b5513abbf9231cfafe5` |
+| Rust app suite | `7b9894c9e64b065f7965763aa84de6dba2ac131804e5a5eb2ab66281bf52c1ce` |
+| Rust workspace suite | `b12d5da144d186658e66a4ec1653cec5f35ff043ae6ba695362c07dba79c9064` |
+| Native Chromium fixtures | `767c78656d5a32cb7c035f425e2b7af6b6c9625acda34593dd58443ffafc1178` |
+| Layout and zoom | `ab64c0051e5ae9336e4ddc6dfa72572d5b33ebc5eed38304bba1cb4be2cc9138` |
+| Frozen intake preflight | `a36cf1dcee5a164a80e8d51d725df6b0afa4539b544457fdf76f09d891cf0264` |
+
+## Hosted Windows coverage for exact field recovery
+
+5 December 2026 · `720e8f83`
+
+Windows coverage passed 1,725 tests across 28 result summaries
+with zero failures and 468 ignored. GitHub retained the
+965,099-byte report archive. The aggregate coverage percentage
+remains unverified.
+[Hosted coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47452766601/job/145458499003)
