@@ -35,7 +35,7 @@ async function checkHistoryNavigation() {
     },
     setTimeout: resolve => timers.push(resolve),
     emptyAttemptNotice: notice,
-    appendAttemptHistoryRecord(list, job, record, handoff) { list.append({job, record, handoff}); },
+    appendAttemptHistoryRecord(list, job, record, handoff, page, index) { list.append({job, record, handoff, page, index}); },
   });
   const panel = render({id: 'role'});
   const [, status, controls, list, progress] = panel.children;
@@ -50,6 +50,7 @@ async function checkHistoryNavigation() {
   requests.at(-1).resolve(first);
   await pending;
   assert.equal(list.children[0].handoff, handoff);
+  assert.deepEqual([list.children[0].page, list.children[0].index], [0, 0]);
   assert.equal(previous.disabled, true);
   assert.equal(next.disabled, false);
   next.focus();
@@ -58,6 +59,7 @@ async function checkHistoryNavigation() {
   requests.at(-1).resolve({...first, page: 1, attempts: [{attempt_id: 'older'}], has_more: false});
   await pending;
   assert.match(status.textContent, /Page 2/);
+  assert.deepEqual([list.children[0].page, list.children[0].index], [1, 0]);
   assert.match(list.children[1].textContent, /Email handoff saved/);
   assert.equal(document.activeElement, previous);
   pending = previous.events.click();

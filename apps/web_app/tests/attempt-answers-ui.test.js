@@ -7,7 +7,9 @@ const end = source.indexOf('\nfunction ', start);
 assert.ok(start >= 0 && end > start);
 function element(tag, text = '') { return {tag, text, classList:{add(){}}, children: [], append(...items) { this.children.push(...items); }, replaceChildren(...items) { this.children = items; }, addEventListener(event,fn) { this[event]=fn; }}; }
 const context = {element};
-vm.runInNewContext(source.slice(start, end), context);
+const owner = source.match(/^function beginAttemptPageRead\([^]*?^}/m)?.[0];
+assert.ok(owner);
+vm.runInNewContext(`const attemptPageReadOwners = new WeakMap();\n${owner}\n${source.slice(start, end)}`, context);
 const panel = element('div');
 context.renderAttemptAnswers(panel, {available:true, unreadable:1, truncated:false, items:[
   {file:'answers/0000.json', data:{type:'fields_inspected',origin:'https://example.invalid',fields:[{question:'Work authorization',required:true,sensitive:true,field_type:{select:{options:['Yes','No']}}}],omitted:2}},

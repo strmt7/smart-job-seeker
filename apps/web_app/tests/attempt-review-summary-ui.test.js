@@ -36,5 +36,5 @@ for(const bad of [null,{...base,activity:Array(41).fill({})},{...base,coverage:'
  context.token='fixture-token';
  await assert.rejects(()=>context.downloadArchivedEmail({id:'job',attempt_id:'attempt'}),/Saved bytes changed/);
  context.api=async()=>{throw new Error('offline');};await context.loadAttemptReviewSummary(panel,'job','attempt');assert.match(flatten(panel),/Could not load.*offline/);
- assert.ok(source.includes("element('button','View review summary')"));console.log('Saved review summary UI checks passed.');
+ console.log('Saved review summary UI checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

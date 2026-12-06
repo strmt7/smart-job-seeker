@@ -255,6 +255,7 @@ button { max-width: 100%; overflow-wrap: anywhere; }
 button:active:not(:disabled) { filter: brightness(.87); transform: translateY(1px); }
 button:disabled { filter: none; transform: none; }
 #experience-list button[aria-disabled="true"],
+.attempt-read-control[aria-disabled="true"],
 button[data-shortlist-job][aria-disabled="true"],
 button[data-job-visibility][aria-disabled="true"] { opacity: .5; cursor: wait; filter: none; transform: none; }
 input,select,textarea,fieldset { min-width: 0; max-width: 100%; }
