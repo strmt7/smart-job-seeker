@@ -89,9 +89,13 @@ remain byte-identical; no route or method changed. The checked-in
 archive qualifier passed 15 cases, JavaScript 438, Linux Rust 1,660/334
 and compiled layout 358/10/438. The current measured contract inventory
 contains Rust 1,948, web JS 776, Python 550 and PowerShell 28 documented
-named declarations (3,302 total; presence only). Exact hosted Windows
-CI and coverage for this source are pending. The installed CPU package
-remains qualified at its earlier exact source.
+named declarations (3,302 total; presence only). Exact hosted source
+`7475b858` passed all 5 Windows CI jobs (1,789/470), coverage
+(1,786/470), both new nested-pager JavaScript regressions,
+zero-warning Clippy and 358/10/438 compiled layout/name observations.
+The installed CPU package remains qualified at its earlier source.
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47612948119) ·
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47612948141)
 [Pager evidence](ATTEMPT_REVIEW_SUMMARY.md#december-nested-archive-paging-and-recovery)
 
 **Earlier archive read checkpoint:** `34c7a880` fixes two reproduced
@@ -3190,8 +3194,8 @@ adopting a shorter context or reducing a completion budget.
 ## Non-GPU release gate summary
 
 The latest production CPU candidate `8569c450` passed its documented local
-archive paging, workspace and layout checks; exact hosted Windows checks
-are pending. The preceding archive change `34c7a880` passed all five
+archive paging, workspace and layout checks, plus all five exact hosted
+Windows CI jobs and coverage at `7475b858`. The preceding archive change `34c7a880` passed all five
 hosted jobs and coverage at `f4e52964`.
 The prior production candidate `307da780` and its exact hosted candidate
 `1a565e7b` passed the documented compiled, workspace and Windows checks.
@@ -3218,9 +3222,9 @@ development scope. No release is authorized by these observations.
 | R09 | Prior reviewed-lesson storage and inventory fixtures pass; model-dependent lesson promotion comparisons remain open. |
 | R10 | Hosted 4,051-record and 16,501-attempt restore/reopen tests, exact unsent draft and linked PDF evidence pass. Latest local compiled archive groups, initial read focus, nested paging recovery and superseded-page rejection pass. No email was sent or application submitted. |
 | R11 | Latest exact-source fresh standard-user CPU package, default shortcut, repair/interrupted repair, restore, reviewed template edits and uninstall pass. Upgrade, standalone reviewed export and offline PDF setup pass in separate earlier runs. Final native-model bundle and target hardware qualification are excluded from this pass. |
-| R12 | Local compiled interface, keyboard, layout and accessible-name checks pass, including archive record groups, initial read focus, nested pager focus and retained evidence after errors. The preceding exact Windows headless matrix and five archive UI regressions passed; latest hosted checks are pending. Real target display scaling, assistive technology and tray acceptance still require the actual Windows desktop; use the runbook below. |
+| R12 | Local compiled interface, keyboard, layout and accessible-name checks pass, including archive record groups, initial read focus, nested pager focus and retained evidence after errors. Exact current Windows headless matrix and both nested-pager JavaScript regressions passed. Real target display scaling, assistive technology and tray acceptance still require the actual Windows desktop; use the runbook below. |
 | R13 | Current source map and all measured visible/named function contracts are retained, plus exact refactor comparisons, tool regressions and dry-run retention. Presence counts do not establish semantic correctness of every private helper or callback. |
-| R14 | Latest CPU candidate has source-bound Linux and compiled browser evidence; current Windows checks are pending. The preceding exact Windows receipts remain separate. No final release claim. The maintainer alone decides supported scope and release after reviewing the open gates. |
+| R14 | Latest CPU candidate has source-bound Linux, compiled browser and hosted Windows evidence. A newly selected final package must bind to its exact source. No final release claim. The maintainer alone decides supported scope and release after reviewing the open gates. |
 
 ## Target Windows non-GPU interaction acceptance
 
