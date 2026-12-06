@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `34c7a880` covers 322,867 physical lines across
-998 first-party source, test and configuration files. It maps 15,324
+The December source map for `8569c450` covers 323,183 physical lines across
+998 first-party source, test and configuration files. It maps 15,380
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -78,7 +78,23 @@ repair, reviewed document edits and 180 installed viewport checks.
 The later exact-source installed CPU run below qualifies the preceding
 production source before the December 6 web editor changes, not a final native-model bundle.
 
-**Current archive read checkpoint:** `34c7a880` fixes two reproduced
+**Current nested archive paging checkpoint:** `8569c450` fixes reproduced
+keyboard-focus loss and evidence loss on later saved answer/capture
+pages. All 12 matched pending-focus cases, four failed reads, four
+malformed replies and eight superseded outcomes passed at 1,280 and
+412 pixels. Answer pages render completely before replacing existing
+evidence. The original answer renderer (6,690 bytes), screenshot
+display/action body (5,671 bytes) and record renderer (8,711 bytes)
+remain byte-identical; no route or method changed. The checked-in
+archive qualifier passed 15 cases, JavaScript 438, Linux Rust 1,660/334
+and compiled layout 358/10/438. The current measured contract inventory
+contains Rust 1,948, web JS 776, Python 550 and PowerShell 28 documented
+named declarations (3,302 total; presence only). Exact hosted Windows
+CI and coverage for this source are pending. The installed CPU package
+remains qualified at its earlier exact source.
+[Pager evidence](ATTEMPT_REVIEW_SUMMARY.md#december-nested-archive-paging-and-recovery)
+
+**Earlier archive read checkpoint:** `34c7a880` fixes two reproduced
 local archive interaction problems. Same-time application records now have
 distinct native accessibility groups, and their three initial read controls
 retain focus while reporting busy state. Answer and screenshot page reads
@@ -3173,8 +3189,10 @@ adopting a shorter context or reducing a completion budget.
 
 ## Non-GPU release gate summary
 
-The latest production CPU candidate `34c7a880` passed its documented local
-archive, workspace and layout checks; exact hosted Windows checks are pending.
+The latest production CPU candidate `8569c450` passed its documented local
+archive paging, workspace and layout checks; exact hosted Windows checks
+are pending. The preceding archive change `34c7a880` passed all five
+hosted jobs and coverage at `f4e52964`.
 The prior production candidate `307da780` and its exact hosted candidate
 `1a565e7b` passed the documented compiled, workspace and Windows checks.
 The verification-only checkpoint `c96426b0` passed its matched public and
@@ -3198,11 +3216,11 @@ development scope. No release is authorized by these observations.
 | R06 | Installed CPU document processing, reviewed export, linked review, PDF recovery and replay pass at the recorded revisions. Native generated-document quality remains a separate model gate. |
 | R07, R08 | Fictional CPU discovery/ranking, the 120,000-job ranked workspace, and independent public advertisement comparison are qualified at their recorded revisions. The separate public studies retain four likely copies, one observed destination, one unresolved pair and two unavailable pages without forcing a vacancy decision. Six temporal board comparisons and 448 reopened identities preserve feed absences without inferred closure; confirmed recycled requisitions remain open. Recent installed CPU qualification disabled live providers; native fit calibration remains unmeasured. |
 | R09 | Prior reviewed-lesson storage and inventory fixtures pass; model-dependent lesson promotion comparisons remain open. |
-| R10 | Hosted 4,051-record and 16,501-attempt restore/reopen tests, exact unsent draft and linked PDF evidence pass. Latest local compiled archive groups, initial read focus and superseded-page rejection pass. No email was sent or application submitted. |
+| R10 | Hosted 4,051-record and 16,501-attempt restore/reopen tests, exact unsent draft and linked PDF evidence pass. Latest local compiled archive groups, initial read focus, nested paging recovery and superseded-page rejection pass. No email was sent or application submitted. |
 | R11 | Latest exact-source fresh standard-user CPU package, default shortcut, repair/interrupted repair, restore, reviewed template edits and uninstall pass. Upgrade, standalone reviewed export and offline PDF setup pass in separate earlier runs. Final native-model bundle and target hardware qualification are excluded from this pass. |
-| R12 | Local compiled interface, keyboard, layout and accessible-name checks pass, including the new archive record groups and initial read focus. Exact current Windows headless semantic matrix and five archive UI regressions passed. Real target display scaling, assistive technology and tray acceptance still require the actual Windows desktop; use the runbook below. |
+| R12 | Local compiled interface, keyboard, layout and accessible-name checks pass, including archive record groups, initial read focus, nested pager focus and retained evidence after errors. The preceding exact Windows headless matrix and five archive UI regressions passed; latest hosted checks are pending. Real target display scaling, assistive technology and tray acceptance still require the actual Windows desktop; use the runbook below. |
 | R13 | Current source map and all measured visible/named function contracts are retained, plus exact refactor comparisons, tool regressions and dry-run retention. Presence counts do not establish semantic correctness of every private helper or callback. |
-| R14 | Latest exact CPU candidate has source-bound Linux and Windows evidence; no final release claim. The maintainer alone decides supported scope and release after reviewing the open gates. |
+| R14 | Latest CPU candidate has source-bound Linux and compiled browser evidence; current Windows checks are pending. The preceding exact Windows receipts remain separate. No final release claim. The maintainer alone decides supported scope and release after reviewing the open gates. |
 
 ## Target Windows non-GPU interaction acceptance
 
@@ -3228,7 +3246,7 @@ view states, not the actual spoken output or full conformance.
 | 2. Display scaling and browser zoom | At 100%, 125%, 150% and 200% Windows display scaling where supported, check the job list and five workspace views in installed Chrome and Edge at normal zoom and representative 200%/400% zoom. At a 320-CSS-pixel width, ordinary text and controls remain readable without page-wide horizontal scrolling; inspect intentional scroll regions separately. Capture the actual displayed viewport, not just a CSS setting. |
 | 3. Keyboard navigation | Use Tab/Shift+Tab, Enter and Space through visible search, profile, documents, applications and settings; verify visible focus, meaningful order, access to splitters and menus and no focus trap or hidden focused control. Test narrow navigation, dialogs and focus return after closing or cancelling. Record the first control and exact steps for every failure. |
 | 4. Assistive technology | With the installed Narrator version, use scan mode to find headings, landmarks and links and switch to normal control interaction for editors. Verify the expected control name, role and current value, and that a status update is announced without stealing focus. Include the fictional repeated/multi-select form with filtering, next/previous pages, retained selections, count updates and the 100-selection cap. Do not click an employer action or start a native model. |
-| 5. Saved records and documents | Open a fictional saved attempt, inspect its linked PDF and page image, use keyboard zoom/pan controls, reopen the same evidence after restart, and check error and retry explanations for missing or changed fictional files. Verify an unsent email/draft remains unsent. Record the actual file and result identity hashes. |
+| 5. Saved records and documents | Open a fictional saved attempt with multiple answer and screenshot pages. Use Enter/Space on its next/first controls; observe retained focus and old evidence while waiting, spoken busy/completion/error status, focus on the replacement control after success and retry without losing the previous page. Inspect its linked PDF and page image, use keyboard zoom/pan controls, reopen the same evidence after restart, and check error explanations for missing or changed fictional files. Verify an unsent email/draft remains unsent. Record the actual file and result identity hashes. |
 | 6. Settings and persistence | Exercise compact/comfortable density, motion preference, panel reset, profile edits, storage path selection and the offline PDF tool state in the disposable workspace. Restart and check the same values, current status and recoverable notices; do not replace any real workspace. |
 | 7. Tray and lifecycle | Start from the standard-user shortcut, bring the existing workspace forward, close the browser window, reopen from the tray, then exit and restart through the supported controls. Observe exact app/listener lifecycle, retained fictional state and no duplicate workspace or unexpected lingering child. In a disposable account, verify the retry label and tooltip when the default browser cannot open, then restore the default browser and retry; do not change the user’s real associations. Restore the account and display configuration after qualification. |
 | 8. Record and decide | Record exact identities, widths/scaling, browser and assistive-technology versions, pass/fail for each sample, relevant screenshots and observed announcements in private evidence. Keep failed and incomplete cases, fix only the owned mechanism and rerun the matched case. A missing target state remains unqualified. This is a release decision input, not approval to publish. |
