@@ -19,7 +19,7 @@
       "release_authorized": false,
       "next_actions": [
         "When the actual target Windows desktop is available, execute the non-GPU display scaling, Chrome/Edge keyboard, Narrator waiting/completion/error announcements and tray/default-browser recovery runbook against the verified retained CPU bundle or a separately identified same-source CPU rebuild, using a disposable standard-user workspace. Record and fix any reproduced failure, then rerun its exact qualification.",
-        "After a longer observation interval, recheck the six public board cohorts or independently adjudicate a genuinely recycled opening. Preserve exact posting/internal-job/requisition evidence and feed absences without inferring closure or merging automatically.",
+        "After a longer independent observation interval or when a source-backed positive label becomes available, adjudicate a genuinely recycled opening. Retain the eight-board, 2,660-posting archival cohort, two same-posting reappearances and five requisition metadata corrections separately from vacancy identity; do not treat feed absence, reappearance or a changed value as closure or automatic merge.",
         "Retain earlier source-bound upgrade, offline PDF and reviewed-export receipts. Native-model/GPU and cybersecurity criteria are excluded and unverified in this CPU scope; the maintainer decides supported scope and release. Do not publish a package."
       ]
     },
@@ -61,7 +61,7 @@
       "windows_layout_evidence_from_job_log": true,
       "private_hosted_log_archive_sha256": "ec2799861d8e77d08b562cff873fbbc90beb0b58e95d5262953e41857f556caa"
     },
-    "verification_tool_checkpoint": "bad8117173f5ccf775158fed9b1ce35cb83f6564",
+    "verification_tool_checkpoint": "03cd3ec3fd434f1236e8c6740215362e5c72d432",
     "hosted_cpu_offline_pdf_latest": {
       "source": "6281b1da0bdd33a776c35f17a0c5e340ee29df64",
       "run_id": 47588584673,
@@ -264,6 +264,66 @@
     }
   },
   "latest_cpu_verification": {
+    "longitudinal_archived_board_reappearance": {
+      "source": "03cd3ec3fd434f1236e8c6740215362e5c72d432",
+      "production_workspace_library_source": "34c7a880c78c4a6d72495c76d0d24374d7d0e021",
+      "scope": "Independent public exact archived and retained board metadata; test-only fictional reappearance regression; no runtime change or real employer action",
+      "actual_windows_check_pending": true,
+      "archive_unique_captures": 7,
+      "new_current_public_reads": 2,
+      "archive_availability_missing_cohorts": 2,
+      "earliest_archived_capture_utc": "2025-11-06T15:16:15Z",
+      "replayed_boards": 6,
+      "compared_snapshots": 17,
+      "row_observations": 3495,
+      "rows_with_requisition_and_internal_id": 2990,
+      "pairwise_snapshot_comparisons": 17,
+      "shared_nonblank_requisition_pair_observations": 1045,
+      "changed_shared_requisition_internal_sets": 0,
+      "disjoint_shared_requisition_internal_sets": 0,
+      "confirmed_recycled_openings": 0,
+      "same_posting_reappearances": 2,
+      "same_posting_requisition_metadata_changes": 5,
+      "requisition_omissions": 1,
+      "requisition_fills": 1,
+      "requisition_replacements": 3,
+      "latest_feed_absent_saved": 843,
+      "saved_identities_reopened": 2489,
+      "observation_timestamps_reopened": 2489,
+      "shortlisted_reopened": 19,
+      "archive_revisions_reopened": 8,
+      "same_posting_requisition_checks_passed": 5,
+      "repeat_latest_rows_unchanged": 1646,
+      "all_eight_board_distinct_posting_ids": 2660,
+      "new_distinct_postings_vs_earlier_six_board_union": 2212,
+      "external_fetches_during_replay": 0,
+      "initial_exact_filter_zero_tests_retained": true,
+      "focused_new_regression_passed": 1,
+      "rust_workspace_passed": 1661,
+      "rust_workspace_ignored": 334,
+      "rust_test_result_rows": 43,
+      "production_runtime_inputs_unchanged": true,
+      "native_model_starts": 0,
+      "source_structure": {
+        "first_party_files": 998,
+        "lines": 323730,
+        "functions": 15381,
+        "inventory_sha256": "7d887c841737b7b5a946930279c1b03ce30aafbf88c02a4ee9dcfc42ff97d706"
+      },
+      "compiled_library_sha256": {
+        "libwaypoint_workspace-8057e92edadcb3d2.rlib": "27ca076903cc913e35c894d95c118a2096e6e54bf101ef1f54dea953c7116246",
+        "libwaypoint_domain-528deecf7dfde129.rlib": "72353347a01f6e08a98dd871e84a4087699038175137be464bb81957d1a9221c",
+        "libwaypoint_connectors-87c6b49bf8b25426.rlib": "42517ef376fd7df07ae099ef0dc013afa5a24570bdcb21877151a444e47482d2",
+        "libserde_json-fb5739e38fbb9e6f.rlib": "a5f8b1ea34572628dabb241b0a9ca137d1ad5f3deab8f1df55debdc2646a7feb"
+      },
+      "comparison_sha256": "13552b37fe8af65ea22109c22ecd83a712f636f0111b3c6c9a4176b3f75b16e0",
+      "replay_input_sha256": "cf4377abe2e28a307b767f9478cd4fe2f858ffdf81c2540b41025ebeb77d1571",
+      "replay_source_sha256": "a99afc38f83e54f80ca5cbe9cc6a5f319877def644dbce2af8917cc8645be0d5",
+      "replay_executable_sha256": "6ac4d17f33fd58c9235223dd77f51883d6a4aaa7108f08c88f91aa95f347853f",
+      "replay_receipt_sha256": "782d2ace9dd71455efec4d42a8ef75a8f9c078bd172e8c9d4ae0c75c4a128159",
+      "private_evidence_archive_sha256": "ac789f7f7a4e2d823e1a9941d1a725bdc1cab699dd9d1702832e8d42983897e1",
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archived-board-membership-and-same-posting-reappearance"
+    },
     "named_javascript_parameter_and_return_completeness": {
       "source": "bad8117173f5ccf775158fed9b1ce35cb83f6564",
       "previous_behavior_source": "8569c450f868bd1d6836a6321b16ba755c853c77",
@@ -1270,84 +1330,12 @@
         "ci_clippy_zero_warnings": true,
         "ci_connector_decoded_log_sha256": "296e1769af94a61687abaad4625a442177c62d8da4df77096fc50b0794766a88"
       }
-    },
-    "saved_preview_owners_and_compiled_interface_qualification": {
-      "source": "ca6c6a4a76c1f21a822b9754143f9a700044d1c8",
-      "qualification_startup_correction": "8c206cf7af0fc8961a812997569bbf0381cd315b",
-      "compiled_baseline_source": "01be8a4c2faa833849f7e71490ee73cebaed2180",
-      "readiness_fix_confirmed_by_actual_run": true,
-      "initial_failure": "The workspace is opening",
-      "source_copy_ready_parser_regression": true,
-      "preview_header_exact_reconstructed_bytes": 7588,
-      "previewView_lines_before": 501,
-      "previewView_lines_after": 408,
-      "previewView_body_bytes_before": 36511,
-      "previewView_body_bytes_after": 29075,
-      "previewView_direct_branches_before": 67,
-      "previewView_direct_branches_after": 18,
-      "named_preview_owners_added": 3,
-      "baseline_compiled_interface_cases": {
-        "candidate_history": 53,
-        "saved_review": 10,
-        "image_viewer": 21,
-        "visual_followups": 70,
-        "saved_questions_after_qualifier_fix": 11
-      },
-      "baseline_total_cases": 165,
-      "matched_after_preview_extraction": {
-        "visual_followups": 70,
-        "saved_questions": 11
-      },
-      "matched_saved_question_result_bytes": true,
-      "retention_verified_copies": 5,
-      "retention_protected_failures": 1,
-      "retention_deleted": 0,
-      "javascript_scripts": 429,
-      "compiled_layout_cases": 358,
-      "native_model_starts": 0,
-      "source_structure": {
-        "first_party_files": 994,
-        "lines": 321893,
-        "functions": 15230,
-        "server_addresses": 245,
-        "explicit_client_pairs": 204,
-        "explicit_client_calls": 252,
-        "indirect_sites": 42,
-        "expanded_indirect_requests": 45,
-        "computed_routes": 3,
-        "distinct_traced_route_method_pairs": 40,
-        "inventory_sha256": "8cb7bceed238642d13a9cc29aab3ec9e5765e929abf8feafd6b38bf2835c78b5",
-        "http_methods_sha256": "74f14c2bafe07e128f1d6c95fd2998f48f3437b75cf7a78185a72949096cbd84",
-        "indirect_review_sha256": "72175b6ecb311cdab6624ab74fa028f080a659b13a1a756c35d27f7ba628ed89"
-      },
-      "rust_visible_unchanged": 1948,
-      "js_top_documented": 587,
-      "js_nested_documented": 184,
-      "python_public_named_unchanged": 542,
-      "powershell_production_help_unchanged": 28,
-      "evidence_sha256": {
-        "candidate_history": "435ff5fb61563eb1542073a5c25ee5417a0e0309501b1f0407d06e0c4ee8d8a8",
-        "saved_review": "cf3edeeb25c02431bc432fccf8297efc100babba0071747fc4b7167d11352ecf",
-        "image_viewer": "657d4ad22600d557cdbe50ebc9f6c991aa0909c0525acc9590f1cd7d26fb38ff",
-        "visual_before": "1969f7dbc31d1542e5b78115581a2ace77716aa69cd74239037ff7489bf10d44",
-        "visual_after": "86a55d17f9b8e50a874a99c6c3807663eaf8351e5c512717a171b07b65d0acab",
-        "question_initial_failure": "b0eac94dce399df58fd9cc9cc9e131d11a5d98e0c9dce5554bae9476bf517c1e",
-        "question_before": "2f892777685af0d956948bd107aaa318098054ad000cda8cc88e03a4aee1e9ad",
-        "question_after": "2f892777685af0d956948bd107aaa318098054ad000cda8cc88e03a4aee1e9ad",
-        "retention_audit": "4e1a183ed1527c4c56029c010b7de076899ee71f2470f523431fb5768b5318e4",
-        "retention_inventory": "ece403d2417fe002decfa8631b8837aecf1421cae4d4556ff8de7ada683f70e1",
-        "js": "9b38bcbb3f46c1c95f96c7961d3de1835a80cd2e2c1f8e55d70df2ea372bfcea",
-        "build": "a8620a684352e7b21084a6b9f308da4cab9fd5f1a1f74aae640950c6fed2295f",
-        "layout": "36a248b9e3e51f2755dd9afb97685265b8bfa76b97abb6ca8cd570a09ba4511a",
-        "original_header": "d28755a1eaf56c11fbb94e508ea9c30c70945a053dd9a929357202aba188cf48",
-        "optimized_candidate": "566076c1b0a84d6d82f030645f8852cda4828354ba0277bdaf6c1f6903129ec6"
-      }
     }
   },
   "cpu_verification_archive": {
     "path": "docs/g6/CPU_VERIFICATION_ARCHIVE_2026-12-05.json",
-    "record_count": 389,
-    "sha256": "8a218aa14a9a16b9af9f667adc917c0baa01ab48bb193d7e82272b203c0142c3",
+    "record_count": 390,
+    "sha256": "41b696cd49d6651fc47c85d6ae562affff9fb2add9c1d697d2724bc2823bc8da",
     "selection": "Read by exact record key when historical evidence is needed; the active plan retains the most recent records."
   },
   "current_hosted_checks": {
@@ -2307,7 +2295,8 @@
         "docs/g1/EMPLOYER_LAYOUT_CAPTURE_2026-11-21.md",
         "docs/g1/LLAMA_CPP_QUALIFICATIONS_AND_SEARCH_2026-11-22.md",
         "docs/PRODUCT_DIFFERENTIATION_PLAN_2026-11-30.md",
-        "docs/PRODUCT_CONTINUATION_2026-12-01.md#round-7--bind-application-checks-to-a-listing-revision"
+        "docs/PRODUCT_CONTINUATION_2026-12-01.md#round-7--bind-application-checks-to-a-listing-revision",
+        "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archived-board-membership-and-same-posting-reappearance"
       ],
       "execution_batch": "D",
       "steps": [
@@ -2316,7 +2305,7 @@
         "Retain original ads and verify actual application routes; classify freshness, closure, login/challenge and email-only outcomes.",
         "Measure labeled retrieval and route reachability; add sources only for measured coverage benefit."
       ],
-      "next_action": "Repeat the frozen 60-route, five-employer and 120-result search pilot on the target Windows app. Preserve its zero exact search URLs and one publisher-confirmed Lever destination. Verify source identity and application-link review; keep discovery, publisher observations, active vacancies, route reachability and access barriers separate. Extend the independent public cohort across unrelated sources and publication dates without treating talent networks, stale search results or shared posting IDs as vacancies.",
+      "next_action": "Repeat the frozen 60-route, five-employer and 120-result search pilot on the target Windows app. Preserve its zero exact search URLs and one publisher-confirmed Lever destination. Verify source identity and application-link review; keep discovery, publisher observations, active vacancies, route reachability and access barriers separate. Extend the independent public cohort across unrelated sources and publication dates without treating talent networks, stale search results or shared posting IDs as vacancies. The eight-board archival extension already reaches November 2025 and preserves two same-posting reappearances and five metadata corrections; only independently confirmed recycled opening evidence may qualify that positive label.",
       "completed_scopes": [
         "Saved listing review and contact advice use one current exact-address capture. Older structured dates retain their provenance. The unsent draft action rechecks the address and captured context. Chromium exercised the check at desktop and narrow widths.",
         "An unchanged employer posting can move to a new address without losing its shortlist stage or reviewed description. Saved Jobicy roles now use an explicit publisher check for open, closed and unknown, with exact URL and response-time binding.",
@@ -2326,7 +2315,8 @@
         "The latest direct-board run retains its recorded board reports across restart and tab reload. A fixture committed two imports while the second report write failed. Recovery showed the one recorded report and explicitly flagged possible saved jobs from the interrupted work.",
         "The 6 December public study verified seven substantive employer/publisher pages and retained 410/404 failures. Two talent-network advertisements explicitly do not represent active vacancies. The compiled UI now explains the publisher-status scope in three surfaces; the normal active-review filter is unchanged.",
         "Six additional public pages supplied one exact observed posting destination, one likely same advertisement behind a publisher registration barrier, and one unresolved shared requisition across separate locations. The 15 frozen pair labels were kept independent of the app output.",
-        "The 1/6 December two-board temporal sample retained 93 exact URLs, added four IDs and omitted eight earlier IDs. The eight absences were not treated as closure."
+        "The 1/6 December two-board temporal sample retained 93 exact URLs, added four IDs and omitted eight earlier IDs. The eight absences were not treated as closure.",
+        "2026-12-06: seven archived captures and two current public metadata reads extend eight boards to 2,660 distinct posting IDs. The six-board release-library replay reopened 2,489 saved identities, preserved two reappearances and five requisition refresh expectations, with 19 shortlisted and eight archived records. Zero confirmed recycled openings; focused fictional reappearance and full Linux workspace checks passed."
       ],
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },

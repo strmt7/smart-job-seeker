@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `bad81171` covers 323,653 physical lines across
-998 first-party source, test and configuration files. It maps 15,380
+The December source map for `03cd3ec3` covers 323,730 physical lines across
+998 first-party source, test and configuration files. It maps 15,381
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -111,6 +111,19 @@ internal documentation links, 408 rendered documents and the new
 PowerShell block passed their respective local checks. The runtime and
 package inputs are unchanged across these documentation commits; the
 installed-package receipt still belongs to `8f7f8071`.
+
+**Archived temporal identity checkpoint:** `03cd3ec3` extends the public
+observations as far back as November 2025 using seven exact archived
+captures and two new current board reads. Across eight cohorts there are
+2,660 distinct posting identities. A six-board offline release-library
+replay reopened 2,489 identities and observation timestamps, 19
+shortlisted stages and eight archive revisions. It preserved two actual
+same-posting reappearances and all five observed requisition metadata
+refresh expectations. A new fictional cold-reopen regression and all
+1,661 Linux Rust tests (334 ignored) passed. Production runtime inputs
+are unchanged; this test-only source's hosted checks remain pending.
+No genuinely recycled opening was independently confirmed.
+[Archived temporal evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archived-board-membership-and-same-posting-reappearance)
 
 **Nested archive paging checkpoint:** `8569c450` fixes reproduced
 keyboard-focus loss and evidence loss on later saved answer/capture
@@ -1709,6 +1722,21 @@ to a correct packet and count incorrect ready states.
    not derive a positive reuse label from these negative observations.
    [Four-board temporal extension](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#four-additional-public-boards-26-december)
 
+   The archived extension compares 17 complete snapshots across six
+   boards, including a November 2025 capture and two larger boards.
+   Across 1,045 shared nonblank requisition pair observations, no
+   internal-job ID set changed. Two postings reappeared after an
+   intervening absence with exact identity and publication evidence;
+   five other same-posting requisition values were filled, omitted or
+   replaced. The replay preserved all 2,489 saved IDs and timestamps,
+   and the new fictional test checks absence, cold reopen and reappearance
+   without a new identity or archive/stage reset. Together with the two
+   earlier independent boards, the cohort spans 2,660 distinct IDs.
+   The longer interval still does not supply a confirmed recycled-opening
+   label: obtain independent positive vacancy evidence rather than
+   treating a reappearing advertisement or metadata change as reuse.
+   [Archived membership replay](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archived-board-membership-and-same-posting-reappearance)
+
 6. Ashby tiered compensation survives issuer revisions, a schema-62
    upgrade and a native Windows restart. Greenhouse selected-posting pay
    now checks the saved revision. Its fixtures cover a changed posting,
@@ -3259,7 +3287,7 @@ development scope. No release is authorized by these observations.
 | R03, R04 | Actual local Chromium fixtures and independent schema oracle match, and compiled editor/saved-preview flows pass. Full unfamiliar-form model completion is not qualified. |
 | R05 | Prior documented candidate/action boundaries remain unchanged. No new cybersecurity qualification is in scope; no real application action was taken. |
 | R06 | Installed CPU document processing, reviewed export, linked review, PDF recovery and replay pass at the recorded revisions. Native generated-document quality remains a separate model gate. |
-| R07, R08 | Fictional CPU discovery/ranking, the 120,000-job ranked workspace, and independent public advertisement comparison are qualified at their recorded revisions. The separate public studies retain four likely copies, one observed destination, one unresolved pair and two unavailable pages without forcing a vacancy decision. Six temporal board comparisons and 448 reopened identities preserve feed absences without inferred closure; confirmed recycled requisitions remain open. Recent installed CPU qualification disabled live providers; native fit calibration remains unmeasured. |
+| R07, R08 | Fictional CPU discovery/ranking, the 120,000-job ranked workspace, and independent public advertisement comparison are qualified at their recorded revisions. The separate public studies retain four likely copies, one observed destination, one unresolved pair and two unavailable pages without forcing a vacancy decision. Eight temporal board cohorts cover 2,660 distinct posting identities; the extended replay reopened 2,489 identities and preserved two same-posting reappearances and five requisition metadata refreshes without inferred closure. Confirmed recycled openings remain open. Recent installed CPU qualification disabled live providers; native fit calibration remains unmeasured. |
 | R09 | Prior reviewed-lesson storage and inventory fixtures pass; model-dependent lesson promotion comparisons remain open. |
 | R10 | Hosted 4,051-record and 16,501-attempt restore/reopen tests, exact unsent draft and linked PDF evidence pass. Latest local compiled archive groups, initial read focus, nested paging recovery and superseded-page rejection pass. No email was sent or application submitted. |
 | R11 | Latest exact-source fresh standard-user CPU package, default shortcut, repair/interrupted repair, restore, reviewed template edits and uninstall pass. Upgrade, standalone reviewed export and offline PDF setup pass in separate earlier runs. Final native-model bundle and target hardware qualification are excluded from this pass. |
