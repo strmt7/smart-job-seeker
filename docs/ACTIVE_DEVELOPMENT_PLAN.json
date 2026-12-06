@@ -11,6 +11,15 @@
     "date": "2026-12-06",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
     "code_checkpoint": "f02485cbba5eb85e834113e2c2b3dec900835df6",
+    "cpu_release_checkpoint": {
+      "scope": "CPU development and qualification only; no cybersecurity or GPU work; no release or live employer actions",
+      "next_actions": [
+        "Verify and publish the clean exact-source candidate on main; pass ordinary Windows CI and the new semantic layout receipt checks.",
+        "Run the installed offline PDF setup gate with live providers disabled, preserve the exact package and fallback/recovery receipt.",
+        "Review remaining target Windows non-GPU assistive-technology, DPI and tray acceptance against the real installed app; keep untested states visible.",
+        "Retain native-model/GPU and cybersecurity acceptance as explicitly excluded and unverified; the user alone decides release."
+      ]
+    },
     "latest_hosted_validation": {
       "source": "458164f31c650f441487c322870148fef8cacef6",
       "code_checkpoint": "57deaad33b91365935887a94854b6f5fb3cd8bf8",
@@ -1821,7 +1830,8 @@
         "Saved AcroForm values appeared in full-page and cropped native PDFium renders in the compiled Linux workspace. Dynamic XFA followed the manual review path.",
         "The compiled editor published the same 50-page French PDF edit as the previous build with pixels changed only on the edited page. Invisible text and mixed visible and occluded changes required manual review. A queue refused publication when any edit lacked rendered confirmation.",
         "Selectable text review reports pages with screen-eligible annotations or an incomplete inventory. Actual PDFium renders and the compiled text comparison agreed on the controlled visible and hidden cases. The native Windows PDF regression passed.",
-        "Compiled Linux archived two existing template edits by keyboard and confirmed exact original, DOCX and PDF bytes under both saved jobs. A separate batch-drafting pair skipped a closed role and a role whose availability changed after preflight. It collected a fictional response for the next eligible role at both widths."
+        "Compiled Linux archived two existing template edits by keyboard and confirmed exact original, DOCX and PDF bytes under both saved jobs. A separate batch-drafting pair skipped a closed role and a role whose availability changed after preflight. It collected a fictional response for the next eligible role at both widths.",
+        "2026-12-06: hosted run 47584948432 verified the stand-alone installed reviewed export and bundled Office/PDF Python on the preceding production source 57deaad3. The previously separate standard-account upgrade, repair and reviewed template edit receipts are retained; complete native document quality remains unverified."
       ],
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
@@ -2018,7 +2028,8 @@
         "2026-11-25: the compiled recovery path reopened the RAM-interrupted rehearsal, verified its 21 retained files and displayed both saved entry checks. A changed recovery manifest was refused and the outcome stayed interrupted. The saved-record panel now waits for native cleanup and the inventory acknowledgement before reading.",
         "2026-11-25: the completed native-model résumé rehearsal verified all 28 listed files, including its two PDFs, three retained answers and twenty screenshots. The final review matched the exact résumé PDF and reopened with its bound report and manifest.",
         "2026-12-01: drained fictional failures and cancellations reopened with a retained file inventory bound to the terminal report. A changed or unavailable manifest preserved the stop reason. Native cleanup and external effects were outside this fixture.",
-        "2026-12-01: the compiled Linux workspace recovered a verified unsent email draft after restart. An independent MIME parser matched all five archived PDFs in a separate 14.3 MB draft. Changed files and missing linked review evidence prevented verified download. The application history provides explicit recovery for the saved message."
+        "2026-12-01: the compiled Linux workspace recovered a verified unsent email draft after restart. An independent MIME parser matched all five archived PDFs in a separate 14.3 MB draft. Changed files and missing linked review evidence prevented verified download. The application history provides explicit recovery for the saved message.",
+        "2026-12-06: hosted run 47584948432 passed 4,051 saved records/82 pages and resumed a restored 16,501-attempt role across 331 pages. Separate encrypted ranking passed 120,000 fictional jobs and retained the published order after reopening."
       ]
     },
     {
@@ -2067,7 +2078,8 @@
         "2026-12-02: the hosted minimal package installed in a fresh standard account's default program directory with a working Start Menu shortcut. Repair, PDF tools, encrypted restore of five PDFs and the exact unsent draft, missing-key Retry, uninstall and disposable account/profile cleanup passed. Cross-version upgrade, interrupted setup and the complete native bundle remain open.",
         "2026-12-02: the hosted Windows app recovered an exact 14,346,385-byte unsent draft and its five PDFs from a cold SQLCipher/DPAPI copy, and reopened it after restoring the missing key. The package publisher retained exact build bytes across a concurrent rebuild and left its destination available on interruption.",
         "Hosted Windows passed the package repair fixture and retried an interrupted SQLCipher migration with the same DPAPI-sealed key. Competing encrypted exports published one readable destination while preserving the plaintext source bytes.",
-        "Database backups flush the SQLite snapshot before publishing it. Plaintext and SQLCipher fixtures covered occupied paths, failed retry, competing copies, Unicode filenames and original-key reopening. Whole-workspace backup and restore also need the key and private artifact folders."
+        "Database backups flush the SQLite snapshot before publishing it. Plaintext and SQLCipher fixtures covered occupied paths, failed retry, competing copies, Unicode filenames and original-key reopening. Whole-workspace backup and restore also need the key and private artifact folders.",
+        "2026-12-06: the preceding standard-user install/upgrade/repair and the additional administrator CPU bundle with reviewed export passed. The isolated offline PDF setup on the next exact source remains the next CPU installation gate; full native-bundle and target hardware resource acceptance remain separate."
       ],
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
@@ -2111,7 +2123,8 @@
         "2026-12-02: all three document actions shared a 50-row native selector. On 20,000 saved roles a keyboard user opened an already archived role's exact document check at both 1,280 and 412 pixels, with at most 52 options rendered. Independent server-side role reads remain pending.",
         "2026-12-02: the compiled 5,000-job app reopened active and archived jobs by keyboard. Width-only observation and batched geometry reads removed split measurements for unrelated content growth. The Linux viewport matrix passed 90 cases and hosted Windows passed its browser-zoom step.",
         "2026-11-14: qualification controls/source notices and correction editor at five widths/200% zoom.61rendered cases pass; geometry-only first pass was visually inadequate, shared styling repaired and actual captures reinspected. Not whole-interface acceptance.",
-        "2026-12-01: the compiled Linux workspace preserved keyboard focus for reviewed lesson edits, shortlisting and saved email downloads at desktop and narrow widths. Delayed responses, role switches and failed shortlisting preserved the relevant control. The compiled layout matrix passed 358 cases."
+        "2026-12-01: the compiled Linux workspace preserved keyboard focus for reviewed lesson edits, shortlisting and saved email downloads at desktop and narrow widths. Delayed responses, role switches and failed shortlisting preserved the relevant control. The compiled layout matrix passed 358 cases.",
+        "2026-12-06: the compiled Linux app passed 165 fictional UI cases and the matched 81-case saved-preview rerun. The full layout matrix now requires ten native accessible-name samples (438 observations, none unnamed); independent expanded-view audit checked 1,110 observations. Actual target Windows screen-reader/DPI and tray acceptance remain open."
       ]
     },
     {
@@ -2153,7 +2166,8 @@
         "The read-only copy audit verified 614 independently stored intake files and kept two corpus manifests protected. The restored cohort matched 512 files. Only the 102 fixture descriptors with rebased source paths differed. The audit left both roots in place.",
         "Eight duplicate-review commands moved into a dedicated owner. The before and after binaries passed the same 22 authenticated HTTP checks. Focused tests also covered candidate paging, stale decisions, terminal replay and cancellation.",
         "The December source ledger read 12 full files across publisher identity, manual intake, ranking, workspace reads and the loopback runner. The typed snapshot preserved the complete response in paired 500- and 5,000-job checks. Browser long tasks remain an open measurement.",
-        "The form lifecycle owner retained all 19 paired compiled HTTP responses. The separate DOM field projection matched 71 fields and 10 review messages on 12 fictional forms with transient group IDs normalized. Both browser builds passed 142 native fixtures. The structural ledger covers 275,880 physical lines and 12,655 spans at this checkpoint. The remaining semantic review is open."
+        "The form lifecycle owner retained all 19 paired compiled HTTP responses. The separate DOM field projection matched 71 fields and 10 review messages on 12 fictional forms with transient group IDs normalized. Both browser builds passed 142 native fixtures. The structural ledger covers 275,880 physical lines and 12,655 spans at this checkpoint. The remaining semantic review is open.",
+        "2026-12-06: field editors, saved-preview header and document/research rendering have separate documented owners. Fixed the saved-source qualifier startup race; 430 JS scripts, 201 Python passes/20 platform skips, exact browser comparisons and read-only five-copy/one-protected retention audit passed. The plan preserves all original failures and unrelated resources."
       ],
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
