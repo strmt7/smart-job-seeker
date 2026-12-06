@@ -10190,3 +10190,63 @@ addresses, 204 explicit method/path pairs and 252 explicit calls.
 | inventory sha256 | `55f4ac261723d7e90f4e549e9d50b75afa9fabc28ba3979f519451221b95e1ad` |
 | http methods sha256 | `030dc7f5ccfc43f13a214ff19acd0dd609bfa2f6ded03a645b955b6e830b3dcf` |
 | indirect review sha256 | `d7bf90023638b1205a0fcde4a41d6bf149d2417f4842059176440c8a2f2d129b` |
+
+## Saved preview owners and compiled interface qualification
+
+6 December 2026 · R06, R12, R13 · [Readiness correction](https://github.com/strmt7/smart-job-seeker/commit/8c206cf7af0fc8961a812997569bbf0381cd315b) · [Preview source](https://github.com/strmt7/smart-job-seeker/commit/ca6c6a4a76c1f21a822b9754143f9a700044d1c8)
+
+The original interface pass runs the unmodified checked-in history,
+saved attempt review, image viewer and visual follow-up scripts
+against the optimized compiled Linux app at `01be8a4c`, in a disposable
+mirror with exact script bytes and read-only linked source paths.
+It passes 53, 10, 21 and 70 cases respectively without model or
+employer actions. The separate saved-question-only script initially
+tried to read its job while the app still reported “The workspace
+is opening.” Its startup reader now matches the complete workspace-ready
+announcement, rather than the opening listener; the new focused check
+covers a partial line, unrelated log line and full LF and CRLF.
+The corrected script passes 11 fictional saved-question cases on the
+same optimized executable. The Linux direct script check does not
+claim the Windows wrapper's runtime provisioning or containment.
+
+The new static saved-preview header, technical research and document
+inventory owners preserve the original 7,588 bytes of header code
+when inlined in their original order. The remaining `previewView`
+declared body falls from 501 lines/36,511 bytes to 408/29,075 with
+direct branches 67 to 18. The final optimized app passes the same
+70 visual follow-up and 11 saved-question cases; their case arrays
+match exactly and the saved-question report bytes match. The
+429-script suite and 358-case compiled layout/zoom suite pass.
+The original failure receipt remains retained. The five interface
+suites are CPU checks; no independent native model quality,
+actual screen reader, employer or release action was tested.
+
+The read-only artifact audit used six explicitly retained run
+receipts with separate ordinary copies. Five verified and the
+failed saved-source receipt was protected. Every original and
+retained digest matched the inventory after the dry run. Nothing
+was deleted. Current structural inventory: 994 first-party files,
+321,893 physical lines, 15,230 function/callback spans, 587
+top-level and 184 nested documented production JS declarations.
+The Rust/Python/PowerShell declaration inventories are unchanged.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| candidate history | `435ff5fb61563eb1542073a5c25ee5417a0e0309501b1f0407d06e0c4ee8d8a8` |
+| saved review | `cf3edeeb25c02431bc432fccf8297efc100babba0071747fc4b7167d11352ecf` |
+| image viewer | `657d4ad22600d557cdbe50ebc9f6c991aa0909c0525acc9590f1cd7d26fb38ff` |
+| visual before | `1969f7dbc31d1542e5b78115581a2ace77716aa69cd74239037ff7489bf10d44` |
+| visual after | `86a55d17f9b8e50a874a99c6c3807663eaf8351e5c512717a171b07b65d0acab` |
+| question initial failure | `b0eac94dce399df58fd9cc9cc9e131d11a5d98e0c9dce5554bae9476bf517c1e` |
+| question before | `2f892777685af0d956948bd107aaa318098054ad000cda8cc88e03a4aee1e9ad` |
+| question after | `2f892777685af0d956948bd107aaa318098054ad000cda8cc88e03a4aee1e9ad` |
+| retention audit | `4e1a183ed1527c4c56029c010b7de076899ee71f2470f523431fb5768b5318e4` |
+| retention inventory | `ece403d2417fe002decfa8631b8837aecf1421cae4d4556ff8de7ada683f70e1` |
+| js | `9b38bcbb3f46c1c95f96c7961d3de1835a80cd2e2c1f8e55d70df2ea372bfcea` |
+| build | `a8620a684352e7b21084a6b9f308da4cab9fd5f1a1f74aae640950c6fed2295f` |
+| layout | `36a248b9e3e51f2755dd9afb97685265b8bfa76b97abb6ca8cd570a09ba4511a` |
+| original header | `d28755a1eaf56c11fbb94e508ea9c30c70945a053dd9a929357202aba188cf48` |
+| optimized candidate | `566076c1b0a84d6d82f030645f8852cda4828354ba0277bdaf6c1f6903129ec6` |
+| inventory sha256 | `8cb7bceed238642d13a9cc29aab3ec9e5765e929abf8feafd6b38bf2835c78b5` |
+| http methods sha256 | `74f14c2bafe07e128f1d6c95fd2998f48f3437b75cf7a78185a72949096cbd84` |
+| indirect review sha256 | `72175b6ecb311cdab6624ab74fa028f080a659b13a1a756c35d27f7ba628ed89` |

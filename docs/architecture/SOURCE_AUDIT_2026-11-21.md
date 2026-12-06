@@ -3925,3 +3925,15 @@ branch count is 58 to 15; the extracted code is now separately
 documented. The current named production JS count is 587 top-level
 and 181 nested, all documented.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#form-editor-ownership-and-accessible-selection-status)
+
+### Saved preview static header and qualification lifecycle
+
+At `ca6c6a4a`, three documented static rendering owners separate
+research evidence, document inventory and the preview header from
+the selected view. The original 7,588 header bytes reconstruct
+exactly; the remaining renderer decreases from 501 to 408 lines
+and 67 to 18 direct branches under the structural measure.
+The saved-source qualifier now waits for the full workspace-ready
+announcement instead of the earlier opening listener. The new
+regression checks split and complete LF/CRLF announcements.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#saved-preview-owners-and-compiled-interface-qualification)

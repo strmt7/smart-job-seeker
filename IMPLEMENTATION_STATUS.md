@@ -12,7 +12,10 @@ result offers a retry against those same bytes. The latest form and assessment
 changes are in the architecture source audit.
 [Reviewed PDF recovery](docs/architecture/SOURCE_AUDIT_2026-11-21.md#reopening-a-reviewed-pdf-after-an-app-restart) · [Form label evidence](docs/architecture/SOURCE_AUDIT_2026-11-21.md#keeping-labels-with-their-native-form-controls) · [Assessment input owner](docs/architecture/SOURCE_AUDIT_2026-11-21.md#assessment-input-snapshot)
 
-The current CPU checkpoint also separates the form field-editor phase,
+The current CPU checkpoint separates the saved-preview header, research
+and document inventory, fixes the saved-source qualification startup
+race, and extends compiled interface coverage. The previous checkpoint
+separates the form field-editor phase,
 indexes suggested answers and exposes selection counts as accessible
 status. The earlier CPU checkpoint separates native and static form evidence,
 bounds repeated radio-requirement observation, recovers failed background
@@ -21,7 +24,7 @@ and now documents every measured visible Rust function, named
 production web declaration, public Python function/method and named
 production PowerShell function. The exact release plan distinguishes
 local verification from pending Windows and model/held-out qualification.
-[Current CPU evidence](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#form-editor-ownership-and-accessible-selection-status) · [Bounded native inspection](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#bounded-native-radio-requirement-scan) · [Function contracts](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#complete-measured-named-function-contracts)
+[Current CPU evidence](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#saved-preview-owners-and-compiled-interface-qualification) · [Field editor improvements](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#form-editor-ownership-and-accessible-selection-status) · [Bounded native inspection](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#bounded-native-radio-requirement-scan) · [Function contracts](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#complete-measured-named-function-contracts)
 
 ## Development entry points — 2026-11-17
 
