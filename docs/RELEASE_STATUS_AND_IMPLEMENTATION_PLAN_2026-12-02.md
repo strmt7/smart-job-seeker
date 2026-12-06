@@ -120,9 +120,14 @@ replay reopened 2,489 identities and observation timestamps, 19
 shortlisted stages and eight archive revisions. It preserved two actual
 same-posting reappearances and all five observed requisition metadata
 refresh expectations. A new fictional cold-reopen regression and all
-1,661 Linux Rust tests (334 ignored) passed. Production runtime inputs
-are unchanged; this test-only source's hosted checks remain pending.
-No genuinely recycled opening was independently confirmed.
+1,661 Linux Rust tests (334 ignored) passed. Exact hosted source
+`baca30d2` passed all five CI jobs (1,790/470) and coverage
+(1,787/470), including the new regression in both runs. Production
+runtime inputs are unchanged; the separate fresh installed-package
+receipt still belongs to `8f7f8071`. No genuinely recycled opening was
+independently confirmed.
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47624140589) ·
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47624140596)
 [Archived temporal evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archived-board-membership-and-same-posting-reappearance)
 
 **Nested archive paging checkpoint:** `8569c450` fixes reproduced

@@ -268,7 +268,7 @@
       "source": "03cd3ec3fd434f1236e8c6740215362e5c72d432",
       "production_workspace_library_source": "34c7a880c78c4a6d72495c76d0d24374d7d0e021",
       "scope": "Independent public exact archived and retained board metadata; test-only fictional reappearance regression; no runtime change or real employer action",
-      "actual_windows_check_pending": true,
+      "actual_windows_check_pending": false,
       "archive_unique_captures": 7,
       "new_current_public_reads": 2,
       "archive_availability_missing_cohorts": 2,
@@ -322,7 +322,43 @@
       "replay_executable_sha256": "6ac4d17f33fd58c9235223dd77f51883d6a4aaa7108f08c88f91aa95f347853f",
       "replay_receipt_sha256": "782d2ace9dd71455efec4d42a8ef75a8f9c078bd172e8c9d4ae0c75c4a128159",
       "private_evidence_archive_sha256": "ac789f7f7a4e2d823e1a9941d1a725bdc1cab699dd9d1702832e8d42983897e1",
-      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archived-board-membership-and-same-posting-reappearance"
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archived-board-membership-and-same-posting-reappearance",
+      "hosted_validation": {
+        "source": "baca30d2462b42bb18cae262c0112766a3b64e72",
+        "test_source": "03cd3ec3fd434f1236e8c6740215362e5c72d432",
+        "ci_run_id": 47624140589,
+        "coverage_run_id": 47624140596,
+        "ci": {
+          "passed": 1790,
+          "failed": 0,
+          "ignored": 470,
+          "rows": 45,
+          "jobs_passed": 5,
+          "log_sha256": "c6aea4d7defeda76a77169a127edb0a9d9e60c6490dfb7d0f47dc13511bf78eb",
+          "reappearance_regression_passed": true,
+          "layout": {
+            "flow": "layout",
+            "cases": 358,
+            "source_assets": false,
+            "quick": false,
+            "result_sha256": "29a687a07eef5fdbb2ffcb529ac548a68b37c67d0ba5f30f5c4d584474e8d32d",
+            "browser_zoom": true,
+            "executable_sha256": "56bee43b8fce545d2193658fcb6e56a5e92f18bc4f74b08ab267d4ee245fb646",
+            "accessibility_checks": 10,
+            "accessible_controls_observed": 438
+          }
+        },
+        "coverage": {
+          "passed": 1787,
+          "failed": 0,
+          "ignored": 470,
+          "rows": 28,
+          "jobs_passed": 1,
+          "log_sha256": "b906357a3fb6c780e10ef7e75eb0649510d31d1666346b70665f405f6772ea1c",
+          "reappearance_regression_passed": true
+        },
+        "private_hosted_log_archive_sha256": "f169f0425bc59e6451c24d183ef14127ea278346770a6282a3d932081dcf895e"
+      }
     },
     "named_javascript_parameter_and_return_completeness": {
       "source": "bad8117173f5ccf775158fed9b1ce35cb83f6564",
