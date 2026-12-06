@@ -10427,3 +10427,38 @@ provider, real employer, model or release action occurred.
 The actual target Windows assistive-technology, DPI and tray
 interaction sequence remains open. GPU and cybersecurity work
 are outside the current scope; no release readiness is implied.
+
+## Notification-area startup error retention
+
+6 December 2026 · R11, R12, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/41fbaf31d34bd7c4b12ff0ab689c8e9c2dd3547e)
+
+The tray owner previously converted both native construction errors
+to an empty option, requested shared shutdown and could return a
+successful event-loop result. The candidate retains the actual
+icon initialization error and reports it after the loop exits;
+if loop execution also fails, both error details remain. The
+existing main owner requests stop and joins the workspace server
+before reporting the startup failure. The original pixel-building
+code matches after formatting normalization. Icon lifetime, menu
+and double-click actions and the shared worker shutdown remain
+unchanged.
+
+The pinned [tray-icon builder](https://docs.rs/tray-icon/0.26.1/tray_icon/struct.TrayIconBuilder.html)
+and [winit event loop](https://docs.rs/winit/0.30.13/winit/event_loop/struct.EventLoop.html)
+references were captured successfully from the versioned upstream
+documentation. The local Rust test compiled the exact extracted
+pure result-combination function and its four assertions, covering
+normal loop exit, initialization failure, loop failure and both.
+Whole-workspace formatting passed. This is not actual Windows
+compilation or notification-area interaction. The hosted Windows
+module and regression must still be qualified; prior exact CPU
+qualification remains bound to `6281b1da`.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| local exact helper test | `79e73dac0c98fc4d9a5aa7e5b1ab2f03030334a4291bac3898f5185abb5c22cb` |
+| tray icon reference | `05ab4c7c469b0650fa5dba8061bdf1d17c337120194dacc3662077dbc2c30107` |
+| winit reference | `4d0a9e80621d5576dc17cc1b00bdb821e2d1d058842480b29b1c339559db462c` |
+| inventory sha256 | `e4576baa69f26619e8cf65c9ce28fb4d46a66cdd1f9b0afa9a464c8d5687b720` |
+| http methods sha256 | `1752476ccd6140974dfc59ed5218d799b24c369e69a5c8a4d37f3d988131f93d` |
+| indirect review sha256 | `076a2db8ff8c7a7f05461a92680318c5883d0b9eacc20c05f0c0bfc56c8aa222` |

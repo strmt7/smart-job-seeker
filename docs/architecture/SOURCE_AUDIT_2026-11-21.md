@@ -3937,3 +3937,13 @@ The saved-source qualifier now waits for the full workspace-ready
 announcement instead of the earlier opening listener. The new
 regression checks split and complete LF/CRLF announcements.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#saved-preview-owners-and-compiled-interface-qualification)
+
+### Notification-area initialization outcome
+
+At `41fbaf31`, icon construction is a named fallible owner. The
+event loop retains its construction error while requesting the
+same shared stop and waiting for the worker; a clean loop exit
+cannot hide that failure. The original pixel construction and
+menu behavior remain unchanged. The new result-combination test
+does not create an actual Windows notification-area icon.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#notification-area-startup-error-retention)

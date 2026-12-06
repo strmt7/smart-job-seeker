@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `f02485cb` covers 321,990 physical lines across
-995 first-party source, test and configuration files. It maps 15,239
+The December source map for `41fbaf31` covers 322,043 physical lines across
+995 first-party source, test and configuration files. It maps 15,242
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -77,6 +77,14 @@ repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 The later exact-source installed CPU run below qualifies the preceding
 production source before the December 6 web editor changes, not a final native-model bundle.
+
+**Current notification-area candidate:** `41fbaf31` preserves
+the actual native tray-icon initialization error through the existing
+workspace shutdown and error presenter. Original icon pixels and
+menu actions are unchanged. Local exact isolated result-combination
+test and full formatting passed; the actual Windows module still needs
+hosted compilation/test, and real desktop interaction remains open.
+[Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#notification-area-startup-error-retention)
 
 **Latest exact-source CPU qualification:** `6281b1da` (production
 `ca6c6a4a`, qualification tools `f02485cb`) passed Linux workspace,
