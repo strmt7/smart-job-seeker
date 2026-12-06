@@ -10,11 +10,11 @@
   "implementation_status": {
     "date": "2026-12-06",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "0db8e62c8af42c070090fdca4ad1a5cdedb10a39",
+    "code_checkpoint": "307da780ebeafdea91a63336712fb50623c24b29",
     "cpu_release_checkpoint": {
       "scope": "CPU development and qualification only; no cybersecurity or GPU work; no release or live employer actions",
       "next_actions": [
-        "Retain the current exact-source Windows browser-handoff and tray regressions, CI, coverage and semantic layout receipts, and the earlier exact-source installed CPU qualification.",
+        "Complete exact hosted Windows checks for the new publisher-availability and duplicate-review qualification checkpoint. Retain the earlier exact-source browser-handoff and tray regressions and installed CPU qualification.",
         "Execute the target Windows non-GPU assistive-technology, actual scaling and notification-area/default-browser acceptance with a disposable standard-user workspace when the real desktop is available.",
         "Retain native-model/GPU and cybersecurity criteria as explicitly excluded and unverified; do not claim a fully qualified release or publish a package."
       ]
@@ -47,7 +47,7 @@
       "windows_executable_sha256": "dcd8877fc9b3501fb49fb47e7599ede1683ea61f3e168fb29de13ea1fa2b6334",
       "windows_layout_result_sha256": "ed2fb30b3ced002e6e5f872dfce9dafe9855763b641566e2551cfce924c2f2ef"
     },
-    "verification_tool_checkpoint": "f441f92b40a476e32f1c663748355f084ee0d74d",
+    "verification_tool_checkpoint": "307da780ebeafdea91a63336712fb50623c24b29",
     "hosted_cpu_offline_pdf_latest": {
       "source": "6281b1da0bdd33a776c35f17a0c5e340ee29df64",
       "run_id": 47588584673,
@@ -191,6 +191,80 @@
     }
   },
   "latest_cpu_verification": {
+    "public_advertisement_and_complete_duplicate_review": {
+      "source": "307da780ebeafdea91a63336712fb50623c24b29",
+      "scope": "Publisher availability versus active vacancy, complete duplicate-review workload and independently frozen public-advertisement labels; no model or employer actions",
+      "previous_windows_qualified_source": "ccf78ce7d8bfc56fb82f21de76a46bd6a706670e",
+      "actual_windows_check_pending": true,
+      "rust_passed": 1660,
+      "rust_ignored": 334,
+      "rust_result_rows": 43,
+      "javascript_passed": 431,
+      "python_passed": 206,
+      "python_skipped": 20,
+      "compiled_layout_cases": 358,
+      "native_accessibility_samples": 10,
+      "accessible_controls_observed": 438,
+      "compiled_notice_widths": [
+        1280,
+        412
+      ],
+      "notice_surfaces": 3,
+      "compiled_notice_external_requests": 0,
+      "public_pages_successful": 7,
+      "public_http_failures": [
+        410,
+        404
+      ],
+      "public_listings": 7,
+      "public_labelled_pairs": 21,
+      "public_likely_same_advertisements": 3,
+      "public_likely_same_proposed": 3,
+      "public_separate_advertisements": 18,
+      "public_separate_proposed": 6,
+      "public_automatic_decisions": 0,
+      "public_exact_queue_reopened": true,
+      "public_repeated_intake_retained": 7,
+      "frozen_fictional_pairs": 104,
+      "frozen_fictional_proposals": 86,
+      "frozen_fictional_decisions_reopened": 7,
+      "pagination_fixture_listings": 18,
+      "pagination_unique_proposals": 153,
+      "pagination_unlabelled_proposals": 152,
+      "source_structure": {
+        "first_party_files": 997,
+        "lines": 322457,
+        "functions": 15266,
+        "server_addresses": 245,
+        "explicit_client_pairs": 204,
+        "explicit_client_calls": 252,
+        "indirect_sites": 42,
+        "expanded_indirect_requests": 45,
+        "computed_routes": 3,
+        "distinct_traced_route_method_pairs": 40,
+        "inventory_sha256": "928cc6a3b427a87dda1e26f6932c3d6b4a90c7032fd61b9edacaf5fc0222001a",
+        "http_methods_sha256": "7adf39ea30d0758b69aedc8fb139807f890bbcbd37005de48687db78fbda5d46",
+        "indirect_review_sha256": "aade7ef1a9bd9bf7c55a837aba66deb6cb9773985391a802ccf4cac3d5eaaa97"
+      },
+      "rust_visible_documented": 1948,
+      "js_named_documented": 772,
+      "python_public_named_documented": 548,
+      "powershell_production_help_unchanged": 28,
+      "native_model_starts": 0,
+      "candidate_executable_sha256": "6e270f7a3ee2ee8c6d7963bf2beee962c14f38b53ce40eddda024a03d3ed2000",
+      "evidence_sha256": {
+        "linux": "cc4ca7697d565d51a1a2c3f47e1de331963c484b506cf7d65f28bdd23ba93c09",
+        "javascript": "56a7bfd5ebd33bb9e4bdc801daf059c98c7567bbe2d49c896351a0279216a25d",
+        "python": "294500c5cb743e5e742fe5aed53a6ae7c0e317de3340ede15329d8d3dc836cd2",
+        "layout": "7a77fef471aba95331b516519d6e443ae789b94f0883a67cad3ed6bd7b64be38",
+        "browser_notice": "3728e98acfe2ac8ebc56932a79f143a8c26490aa469de34620ad9ed209426bdf",
+        "public_frozen_input": "a5fe7f88c0a92a4c9f02116783d9705a3e3d15fd9bfcb7d339675b3ab768b168",
+        "public_receipt": "53969b6cc7a350479609322f033f9ec22fa857695dc221c5bde0ffa1f2ebc245",
+        "fictional_receipt": "1a1c2942eefce7011f1358bec6e9bf28f2d37201fabbbcfbd147b15fd179a785",
+        "pagination_receipt": "9d396bf27d7c65b73245127d93e27eb5700fc8a803bb6ec4dac890dae9115a62"
+      },
+      "evidence": "docs/g1/CPU_DUPLICATE_REVIEW_2026-12-02.md#public-cross-publisher-advertisement-study"
+    },
     "default_browser_handoff_and_tray_retry_feedback": {
       "source": "0db8e62c8af42c070090fdca4ad1a5cdedb10a39",
       "prior_windows_qualified_source": "434b9ff991b2348cb2e61a3e44dba1fa36f3fa64",
@@ -1014,33 +1088,12 @@
         "codeql_run_id": 47578261815,
         "codeql_conclusion": "success"
       }
-    },
-    "worker_and_import_correction_hosted_coverage": {
-      "source": "50173f189c2441d3931b9ae9d9fd6ee27004a895",
-      "coverage_run_id": 47573284023,
-      "coverage_job_id": 145840796333,
-      "coverage_conclusion": "success",
-      "coverage_tests": 1780,
-      "coverage_ignored": 470,
-      "coverage_test_result_rows": 28,
-      "coverage_artifact_id": 15955567534,
-      "coverage_artifact_bytes": 999485,
-      "coverage_log_sha256": "e4b7825d2ed733e6cc2bd53745b5690e3de7f9f3ae0067b1ea14365a95eba288",
-      "ci_run_id": 47573284036,
-      "ci_build_job_id": 145840796660,
-      "ci_conclusion": "failure",
-      "ci_jobs_passed": 4,
-      "ci_failed_step": "Format check",
-      "ci_build_log_sha256": "7481e3259c76f3e3adb85925dcb25a756201835cb130960b4a6369549f121fdc",
-      "format_correction": "0adfb6dd",
-      "format_correction_local_verified": true,
-      "format_correction_hosted_verified": false
     }
   },
   "cpu_verification_archive": {
     "path": "docs/g6/CPU_VERIFICATION_ARCHIVE_2026-12-05.json",
-    "record_count": 384,
-    "sha256": "31189fb3f6f5a44732faaca845e83b16dd40fcff2d9231b8e31fc145004d53ad",
+    "record_count": 385,
+    "sha256": "147ec42d91af64279d32de386aa516bf9bc265382b21462739ad76d003416d30",
     "selection": "Read by exact record key when historical evidence is needed; the active plan retains the most recent records."
   },
   "current_hosted_checks": {
@@ -2009,14 +2062,15 @@
         "Retain original ads and verify actual application routes; classify freshness, closure, login/challenge and email-only outcomes.",
         "Measure labeled retrieval and route reachability; add sources only for measured coverage benefit."
       ],
-      "next_action": "Use the labeled search pilot to verify native access from the target Windows app. The pilot covered 60 routes from five employers and 120 ranked results from 12 queries. Zero searches returned the exact vacancy URL, and one returned a publisher-confirmed copy that linked to the exact Lever posting. Recheck source identity and application-link review on the target app. Keep discovery, current listing observations, form reachability and review barriers separate. The regional Lever replay kept distinct records for two shared posting IDs and now evaluates duplicate review without treating those IDs as matching requisitions.",
+      "next_action": "Use the labeled search pilot to verify native access from the target Windows app. The pilot covered 60 routes from five employers and 120 ranked results from 12 queries. Zero searches returned the exact vacancy URL, and one returned a publisher-confirmed copy that linked to the exact Lever posting. Recheck source identity and application-link review on the target app. Keep discovery, current listing observations, form reachability and review barriers separate. The regional Lever replay kept distinct records for two shared posting IDs and now evaluates duplicate review without treating those IDs as matching requisitions. Continue the public advertisement study with exact direct destinations and independently labelled current vacancies, rather than treating provider status, stale search hits or talent networks as openings. The 6 December seven-listing study retained 3 likely copies, 18 separate pair labels and two failed page reads.",
       "completed_scopes": [
         "Saved listing review and contact advice use one current exact-address capture. Older structured dates retain their provenance. The unsent draft action rechecks the address and captured context. Chromium exercised the check at desktop and narrow widths.",
         "An unchanged employer posting can move to a new address without losing its shortlist stage or reviewed description. Saved Jobicy roles now use an explicit publisher check for open, closed and unknown, with exact URL and response-time binding.",
         "A publisher ID and listing address that agree now identify Jobicy revisions independently of the employer name. A compiled reopen kept the old saved ID, archived shortlist and exact 1,156-byte unsent draft. An unresolved ID is reported with the board result. A failed board write rolls back before retry.",
         "Jobicy remote location evidence resolved two of five saved listings for United States and one for Belgium. Ambiguous city matches stayed visible for review. The evidence reopened on the desktop and narrow compiled views.",
         "The Jobs view can archive and restore individual saved roles using an observed visibility revision. The compiled workspace upgraded older data, retained application state and attempt history, and restored the visibility choice on restart. Concurrent requests produced one accepted change and one conflict.",
-        "The latest direct-board run retains its recorded board reports across restart and tab reload. A fixture committed two imports while the second report write failed. Recovery showed the one recorded report and explicitly flagged possible saved jobs from the interrupted work."
+        "The latest direct-board run retains its recorded board reports across restart and tab reload. A fixture committed two imports while the second report write failed. Recovery showed the one recorded report and explicitly flagged possible saved jobs from the interrupted work.",
+        "The 6 December public study verified seven substantive employer/publisher pages and retained 410/404 failures. Two talent-network advertisements explicitly do not represent active vacancies. The compiled UI now explains the publisher-status scope in three surfaces; the normal active-review filter is unchanged."
       ],
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
@@ -2033,7 +2087,9 @@
         "apps/web_app/src/fit_task.rs",
         "crates/waypoint_search/src/lib.rs",
         "crates/waypoint_store/src/duplicates.rs",
-        "tools/qualify_duplicate_review.py"
+        "tools/qualify_duplicate_review.py",
+        "tools/qualify_public_duplicate_review.py",
+        "tools/tests/test_qualify_duplicate_review.py"
       ],
       "acceptance": [
         "Versioned objective rubric plus supported semantic assessment",
@@ -2060,10 +2116,11 @@
         "Label near-duplicate and distinct requisition/repost pairs; compare aliases, employer, location, description and dates.",
         "Qualify reversible review and restart-safe exclusion of already attempted jobs across aliases; report false merges and misses."
       ],
-      "next_action": "Run the three frozen stock-reconciliation evidence controls in owned native sessions. The original first pass returned supported and the independent reviewer returned unknown without a reason. The paraphrase never completed that review. Distinguish evidence of the comparison method from an explicit resolved outcome and correction before changing the rubric. Preserve the original two scored assessments, three unscored cases and zero passes. Once localized, qualify equivalent paraphrases and unrelated-evidence controls with exact input and runtime bindings.",
+      "next_action": "Run the three frozen stock-reconciliation evidence controls in owned native sessions. The original first pass returned supported and the independent reviewer returned unknown without a reason. The paraphrase never completed that review. Distinguish evidence of the comparison method from an explicit resolved outcome and correction before changing the rubric. Preserve the original two scored assessments, three unscored cases and zero passes. Once localized, qualify equivalent paraphrases and unrelated-evidence controls with exact input and runtime bindings. On CPU, expand the seven-listing independently labelled study to confirmed direct-destination copies and longitudinal recycled requisitions. Do not treat likely same-advertisement labels as proven shared vacancies. Record complete unique review workload, unlabelled proposals, overlapping intake and reopen independently of native fit.",
       "completed_scopes": [
         "The five-case frozen grader checks both retained native answer hashes and the independent qualification response after the final proposal. Fictional controls exercised malformed, absent and incomplete responses, repeated and out-of-range IDs, and a valid retry.",
-        "Users can select two saved jobs for manual comparison. All five missed pairs in the fictional corpus retained the selected keeper after reopening. Provider posting IDs can support a match within their assigned board. The seven targeted collision cases preserved same-board and employer-requisition evidence while removing an unsupported cross-board suggestion."
+        "Users can select two saved jobs for manual comparison. All five missed pairs in the fictional corpus retained the selected keeper after reopening. Provider posting IDs can support a match within their assigned board. The seven targeted collision cases preserved same-board and employer-requisition evidence while removing an unsupported cross-board suggestion.",
+        "The public runner counted nine pending proposals among 21 independently labelled pairs (3 likely copies and 6 separate ads offered), with seven identities and the exact queue retained on re-import and restart. A dense fictional control counted 153 unique proposals across pages, including 152 unlabelled pairs; the frozen 104-pair baseline kept all 86 proposals and seven reopened decisions."
       ],
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
@@ -2283,13 +2340,14 @@
         "Inventory disposable owned artifacts with dry-run retention; preserve referenced failures and unrelated resources.",
         "Select checks by actual changes; verify exit, host headroom and absence of unexpected persistent development registrations."
       ],
-      "next_action": "Keep coverage and lifecycle receipts tied to exact source and paths. Continue extracting production owners along exercised paths, confirm the hosted Windows agent and browser suites, and validate dry-run retention without disturbing native evidence. The previous Windows PowerShell 5.1 Get-FileHash autoload limitation remains recorded separately.",
+      "next_action": "Keep coverage and lifecycle receipts tied to exact source and paths. Continue extracting production owners along exercised paths, confirm the hosted Windows agent and browser suites, and validate dry-run retention without disturbing native evidence. The previous Windows PowerShell 5.1 Get-FileHash autoload limitation remains recorded separately. Preserve the new complete two-sided review-queue qualification and the exact public cohort receipts, without committing raw public listings or private evidence.",
       "completed_scopes": [
         "The read-only copy audit verified 614 independently stored intake files and kept two corpus manifests protected. The restored cohort matched 512 files. Only the 102 fixture descriptors with rebased source paths differed. The audit left both roots in place.",
         "Eight duplicate-review commands moved into a dedicated owner. The before and after binaries passed the same 22 authenticated HTTP checks. Focused tests also covered candidate paging, stale decisions, terminal replay and cancellation.",
         "The December source ledger read 12 full files across publisher identity, manual intake, ranking, workspace reads and the loopback runner. The typed snapshot preserved the complete response in paired 500- and 5,000-job checks. Browser long tasks remain an open measurement.",
         "The form lifecycle owner retained all 19 paired compiled HTTP responses. The separate DOM field projection matched 71 fields and 10 review messages on 12 fictional forms with transient group IDs normalized. Both browser builds passed 142 native fixtures. The structural ledger covers 275,880 physical lines and 12,655 spans at this checkpoint. The remaining semantic review is open.",
-        "2026-12-06: field editors, saved-preview header and document/research rendering have separate documented owners. Fixed the saved-source qualifier startup race; 430 JS scripts, 201 Python passes/20 platform skips, exact browser comparisons and read-only five-copy/one-protected retention audit passed. The plan preserves all original failures and unrelated resources."
+        "2026-12-06: field editors, saved-preview header and document/research rendering have separate documented owners. Fixed the saved-source qualifier startup race; 430 JS scripts, 201 Python passes/20 platform skips, exact browser comparisons and read-only five-copy/one-protected retention audit passed. The plan preserves all original failures and unrelated resources.",
+        "The shared review-page reader now validates total stability, counterpart identity, cursor progress and mirrored pair equality. Public labels are independently frozen and uncertain or unlabelled pairs stay separate. 431 JavaScript checks, 206 Python passes/20 skips and 1,660 Linux Rust passes/334 ignored passed on the current CPU checkpoint."
       ],
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
