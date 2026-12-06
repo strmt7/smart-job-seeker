@@ -3,10 +3,12 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
-const render = source.split('\n').find(line => line.includes('const selections=[],manualAnswers=[]'));
+const start = source.indexOf('function createFormTextEditor(');
+const end = source.indexOf('let officePathRevision=',start);
+const render = source.slice(start,end) + '\nconst {selections,manualAnswers} = appendFormFieldEditors(panel,{},result,context);';
 const payload = source.split('\n').find(line => line.startsWith('function formAnswerPayload('));
 const numberHelpers = source.split('\n').filter(line=>line.startsWith('function isNumberField(')||line.startsWith('function attachNumberConstraints(')).join('\n');
-assert.ok(render && payload);
+assert.ok(start >= 0 && end > start && payload);
 
 function node(tag, text = '') {
   return {tag, textContent: text, children: [], value: '', attributes: {},

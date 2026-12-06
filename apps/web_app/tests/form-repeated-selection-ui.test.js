@@ -9,5 +9,5 @@ const preselect = vm.runInNewContext(`(${source.slice(start, end)})`);
 assert.equal(preselect('#first', ['#first', '#second']), false);
 assert.equal(preselect('#other', ['#first', '#second']), true);
 assert.equal(preselect('#other', null), true);
-assert.ok(source.includes('box.checked=preselectFormSuggestion(field.selector,result.repeated_label_selectors)'));
+assert.match(source,/box\.checked\s*=\s*preselectFormSuggestion\(field\.selector,\s*result\.repeated_label_selectors\)/);
 console.log('Repeated form selection checks passed.');

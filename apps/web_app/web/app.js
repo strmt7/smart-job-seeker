@@ -10902,7 +10902,8 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
   await refresh().catch(()=>{});
  }
  visualButton.addEventListener('click',()=>inspectVisual());
- const selections=[],manualAnswers=[],replacementApprovals=new Map();/** Reads the currently reviewed value for one mapped field. @param {string} selector - Exact mapped control selector. @returns {string} Selected or manually reviewed value, or empty text. */ function desiredSelection(selector){const suggested=selections.find(item=>item.box.value===selector && item.box.checked);if(suggested)return suggested.input.value;const manual=manualAnswers.find(item=>item.selector===selector);if(manual?.kind==='multi_select')return manual.input._selected.size?JSON.stringify(Array.from(manual.input._selected).sort()):'';return manual && typeof manual.input.value==='string' ? manual.input.value : ''; }for(const field of result.fields){const patternNotice=formPatternNotice(field);if(patternNotice)panel.append(element('p',patternNotice,'footnote'));const editorNotice=formEditorNotice(field);if(editorNotice)panel.append(element('p',editorNotice,'review-label'));if(Number.isInteger(field.min_length_utf16)||Number.isInteger(field.max_length_utf16))panel.append(element('p',`${field.label}: ${Number.isInteger(field.min_length_utf16)?`minimum ${field.min_length_utf16} for nonempty values`:''}${Number.isInteger(field.min_length_utf16)&&Number.isInteger(field.max_length_utf16)?'; ':''}${Number.isInteger(field.max_length_utf16)?`maximum ${field.max_length_utf16}`:''} UTF-16 code units. Emoji may use two units; review the full answer before filling.`,'footnote'));const mapping=result.suggestions.find(item=>item.field_selector===field.selector);if(mapping){const row=element('div','','field-selection'),label=element('label'),box=document.createElement('input'),choices=field.field_type && typeof field.field_type==='object'?(field.field_type.select?.options || field.field_type.radio?.options):null;box.type='checkbox';box.checked=preselectFormSuggestion(field.selector,result.repeated_label_selectors);box.value=field.selector;label.append(box,document.createTextNode(` Fill ${field.label}`));if(!box.checked)row.append(element('p','Repeated label: select or edit this answer only after checking which field it belongs to.','review-label'));let input;if(Array.isArray(choices)){input=document.createElement('select');for(const option of choices)input.append(new Option(option,option));}else{input=document.createElement(field.field_type==='text_area'?'textarea':'input');if(field.field_type==='email')input.type='email';if(isNumberField(field)){input.type='number';input.step='any';}if(['date','month','time'].includes(field.field_type))input.type=field.field_type;if(field.field_type==='date_time_local')input.type='datetime-local';input.maxLength=4000;}const originalValue=mapping.value.text ?? mapping.value.date ?? '';input.value=originalValue;input.setAttribute('aria-label',`Reviewed answer for ${field.label}`);input.addEventListener('input',()=>{box.checked=true;});selections.push({box,input,original:originalValue});row.append(label,input);attachFormLengthCounter(row,input,field);panel.append(row);const picker=profileValuePicker(context.profile,input,field,result.session_id);if(picker)panel.append(picker);}else {const multiOptions=field.field_type && typeof field.field_type==='object' ? field.field_type.multi_select?.options : null;const selectOptions=field.field_type && typeof field.field_type==='object' ? (field.field_type.select?.options || field.field_type.radio?.options) : null;const editable=!field.sensitive && ((isNumberField(field)||['text','email','text_area','date','month','time','date_time_local','checkbox'].includes(field.field_type)) || (Array.isArray(selectOptions) && selectOptions.length>0) || (Array.isArray(multiOptions) && multiOptions.length>0));if(editable){const isMulti=Array.isArray(multiOptions),label=isMulti?element('fieldset','','manual-answer multi-answer'):element('label',`${field.label}${field.required?' (required)':''}`,'manual-answer');if(isMulti)label.append(element('legend',`${field.label}${field.required?' (required)':''}`),element('p','Select all that apply. Filling replaces the current selection on the application page.','footnote'));let input;if(isMulti){input=element('div','','multi-options');input._selected=new Set();const list=element('div','','multi-choice-list'),count=element('p','','multi-choice-count'),summary=element('p','','multi-choice-count'),filter=document.createElement('input');const updateSummary=()=>{summary.textContent=input._selected.size?`Selected: ${Array.from(input._selected).join(', ')}`:'No choices selected';};filter.type='search';filter.placeholder='Filter choices';filter.setAttribute('aria-label',`Filter ${field.label} choices`);filter.hidden=multiOptions.length<=40;const paging=element('div','','multi-paging'),previous=element('button','Previous choices'),next=element('button','Next choices');previous.type=next.type='button';paging.append(previous,next);let offset=0;const renderChoices=()=>{const query=filter.value.trim().toLocaleLowerCase(),matching=multiOptions.filter(option=>option.toLocaleLowerCase().includes(query));if(offset>=matching.length)offset=Math.max(0,Math.floor((matching.length-1)/40)*40);previous.disabled=offset===0;next.disabled=offset+40>=matching.length;paging.hidden=matching.length<=40;const updateCount=()=>{count.textContent=`Showing ${matching.length?offset+1:0}–${Math.min(offset+40,matching.length)} of ${matching.length} choices · ${input._selected.size} selected`;};list.replaceChildren();for(const option of matching.slice(offset,offset+40)){const choice=element('label','','multi-choice'),box=document.createElement('input');box.type='checkbox';box.value=option;box.checked=input._selected.has(option);box.addEventListener('change',()=>{if(box.checked && input._selected.size>=100){box.checked=false;notify('Select at most 100 options for one field');}else if(box.checked)input._selected.add(option);else input._selected.delete(option);updateSummary();updateCount();});choice.append(box,document.createTextNode(` ${option}`));list.append(choice);}updateCount();};filter.addEventListener('input',()=>{offset=0;renderChoices();});previous.addEventListener('click',()=>{offset=Math.max(0,offset-40);renderChoices();});next.addEventListener('click',()=>{offset+=40;renderChoices();});input.append(filter,count,summary,list,paging);updateSummary();renderChoices();}else if(field.field_type==='checkbox'){input=document.createElement('select');input.append(new Option('Leave unchanged',''),new Option('Checked','true'),new Option('Unchecked','false'));}else if(Array.isArray(selectOptions)){input=document.createElement('select');input.append(new Option('Leave for manual review',''));for(const option of selectOptions)input.append(new Option(option,option));}else{input=document.createElement(field.field_type==='text_area'?'textarea':'input');if(field.field_type==='email')input.type='email';if(isNumberField(field)){input.type='number';input.step='any';}if(field.field_type==='date')input.type='date';if(field.field_type==='month')input.type='month';if(field.field_type==='time')input.type='time';if(field.field_type==='date_time_local')input.type='datetime-local';input.maxLength=4000;input.placeholder='Leave blank to handle manually';}input.setAttribute('aria-label',field.label);if((isNumberField(field)||['text','text_area'].includes(field.field_type)))input.addEventListener('input',()=>{delete input._draftId;});manualAnswers.push({selector:field.selector,input,kind:Array.isArray(multiOptions)?'multi_select':field.field_type});label.append(input);attachFormLengthCounter(label,input,field);attachNumberConstraints(label,field);panel.append(label);if(field.field_type==='checkbox' && !(result.model_review_selectors||[]).includes(field.selector))panel.append(checkboxEvidenceControl(result.session_id,field));const picker=profileValuePicker(context.profile,input,field,result.session_id);if(picker)panel.append(picker);if((isNumberField(field)||['text','text_area'].includes(field.field_type))){const suggest=element('button','Draft answer with local AI'),draft=element('div','','answer-draft');suggest.type='button';suggest.addEventListener('click',async()=>{suggest.disabled=true;draft.replaceChildren(element('p','Drafting locally…'));try{const collected=await collectFormAnswer(result.session_id,field,()=>draft.isConnected);if(!collected)return;const {receipt,outcome}=collected,answer=outcome.answer;draft.replaceChildren(element('p',answer.text),element('p','Review every claim; cited qualifications do not prove the answer is accurate.','footnote'));if(Number.isInteger(answer.length?.used_utf16)&&Number.isInteger(answer.length?.limit_utf16))draft.append(element('p',`Draft length: ${answer.length.used_utf16} of ${answer.length.limit_utf16} UTF-16 code units. Editing can change the length; review it before filling.`,'footnote'));for(const source of answer.sources)draft.append(element('p',`Source: ${source}`,'footnote'));showAnswerEvidence(draft,answer);const evidenceState=element('p','Evidence applies to the original generated text only.','footnote');evidenceState.setAttribute('aria-live','polite');draft.append(evidenceState);const use=element('button','Use this draft');use.type='button';use.addEventListener('click',()=>{useFormDraft(input,answer,receipt.task,outcome.provenance_available);bindDraftEvidence(input,evidenceState);});if(outcome.provenance_available!==true)draft.append(element('p','The draft can be used, but its sources cannot be linked to the application record in this session.','review-label'));draft.append(use);}catch(e){draft.replaceChildren(element('p',e.message,'review-label'));}finally{suggest.disabled=false;}});panel.append(suggest,draft);if(field.field_type==='text_area')panel.append(savedCoverLetterControl(job,input));}}else panel.append(element('p',formFieldManualNotice(field,result),field.sensitive?'review-label':''));}}
+ const {selections,manualAnswers,desiredSelection}=appendFormFieldEditors(panel,job,result,context);
+ const replacementApprovals=new Map();
 
  const attachmentFields = result.fields.filter(field => field.field_type === 'file' && !field.sensitive);
  if (attachmentFields.length) {
@@ -10977,6 +10978,268 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
  panel.append(close);
  panel.dataset.sessionId = result.session_id;
 }
+/**
+ * Creates the shared typed editor for text, email, number and date/time fields.
+ * @param {object} field Captured field and typed constraints.
+ * @param {boolean} manual Whether to show the manual-answer empty hint.
+ * @returns {HTMLInputElement|HTMLTextAreaElement} The unpopulated editor.
+ */
+function createFormTextEditor(field, manual) {
+ const input = document.createElement(field.field_type === 'text_area' ? 'textarea' : 'input');
+ if (field.field_type === 'email') input.type = 'email';
+ if (isNumberField(field)) {
+  input.type = 'number';
+  input.step = 'any';
+ }
+ if (['date','month','time'].includes(field.field_type)) input.type = field.field_type;
+ if (field.field_type === 'date_time_local') input.type = 'datetime-local';
+ input.maxLength = 4000;
+ if (manual) input.placeholder = 'Leave blank to handle manually';
+ return input;
+}
+
+/**
+ * Renders a multi-select answer with retained selections across filtering and pages.
+ * @param {object} field Captured field providing the accessible filter label.
+ * @param {string[]} multiOptions Options in their captured order.
+ * @returns {HTMLElement} Editor holding the selected values in its existing _selected set.
+ */
+function createFormMultiSelect(field, multiOptions) {
+ const input = element('div','','multi-options');
+ input._selected = new Set();
+ const list = element('div','','multi-choice-list'), count = element('p','','multi-choice-count'),
+  summary = element('p','','multi-choice-count'), filter = document.createElement('input');
+ const updateSummary = () => {
+  summary.textContent = input._selected.size
+   ? `Selected: ${Array.from(input._selected).join(', ')}` : 'No choices selected';
+ };
+ filter.type = 'search';
+ filter.placeholder = 'Filter choices';
+ filter.setAttribute('aria-label', `Filter ${field.label} choices`);
+ filter.hidden = multiOptions.length <= 40;
+ const paging = element('div','','multi-paging'), previous = element('button','Previous choices'),
+  next = element('button','Next choices');
+ previous.type = next.type = 'button';
+ paging.append(previous,next);
+ let offset = 0;
+ const renderChoices = () => {
+  const query = filter.value.trim().toLocaleLowerCase();
+  const matching = multiOptions.filter(option => option.toLocaleLowerCase().includes(query));
+  if (offset >= matching.length) offset = Math.max(0,Math.floor((matching.length-1)/40)*40);
+  previous.disabled = offset === 0;
+  next.disabled = offset+40 >= matching.length;
+  paging.hidden = matching.length <= 40;
+  const updateCount = () => {
+   count.textContent = `Showing ${matching.length?offset+1:0}–${Math.min(offset+40,matching.length)} of ${matching.length} choices · ${input._selected.size} selected`;
+  };
+  list.replaceChildren();
+  for (const option of matching.slice(offset,offset+40)) {
+   const choice = element('label','','multi-choice'), box = document.createElement('input');
+   box.type = 'checkbox';
+   box.value = option;
+   box.checked = input._selected.has(option);
+   box.addEventListener('change', () => {
+    if (box.checked && input._selected.size >= 100) {
+     box.checked = false;
+     notify('Select at most 100 options for one field');
+    } else if (box.checked) input._selected.add(option);
+    else input._selected.delete(option);
+    updateSummary();
+    updateCount();
+   });
+   choice.append(box,document.createTextNode(` ${option}`));
+   list.append(choice);
+  }
+  updateCount();
+ };
+ filter.addEventListener('input', () => {offset=0;renderChoices();});
+ previous.addEventListener('click', () => {offset=Math.max(0,offset-40);renderChoices();});
+ next.addEventListener('click', () => {offset+=40;renderChoices();});
+ input.append(filter,count,summary,list,paging);
+ updateSummary();
+ renderChoices();
+ return input;
+}
+
+/**
+ * Adds a mapped suggestion, retaining the original value for later payload comparison.
+ * @param {HTMLElement} panel Current review panel.
+ * @param {object} field Captured field metadata.
+ * @param {object} mapping First matching suggested value.
+ * @param {object} result Current review session and repeated-label selectors.
+ * @param {object} context Current saved candidate profile.
+ * @returns {{box: HTMLInputElement, input: HTMLElement, original: string}} Selection and original answer.
+ */
+function appendSuggestedFormField(panel, field, mapping, result, context) {
+ const row = element('div','','field-selection'), label = element('label'),
+  box = document.createElement('input');
+ const choices = field.field_type && typeof field.field_type === 'object'
+  ? (field.field_type.select?.options || field.field_type.radio?.options) : null;
+ box.type = 'checkbox';
+ box.checked = preselectFormSuggestion(field.selector,result.repeated_label_selectors);
+ box.value = field.selector;
+ label.append(box,document.createTextNode(` Fill ${field.label}`));
+ if (!box.checked) row.append(element('p','Repeated label: select or edit this answer only after checking which field it belongs to.','review-label'));
+ let input;
+ if (Array.isArray(choices)) {
+  input = document.createElement('select');
+  for (const option of choices) input.append(new Option(option,option));
+ } else input = createFormTextEditor(field,false);
+ const originalValue = mapping.value.text ?? mapping.value.date ?? '';
+ input.value = originalValue;
+ input.setAttribute('aria-label',`Reviewed answer for ${field.label}`);
+ input.addEventListener('input', () => {box.checked=true;});
+ row.append(label,input);
+ attachFormLengthCounter(row,input,field);
+ panel.append(row);
+ const picker = profileValuePicker(context.profile,input,field,result.session_id);
+ if (picker) panel.append(picker);
+ return {box,input,original:originalValue};
+}
+
+/**
+ * Appends the existing advisory draft controls for a manual text or number answer.
+ * @param {HTMLElement} panel Current review panel.
+ * @param {object} job Saved job for linked cover-letter drafts.
+ * @param {object} result Current review session.
+ * @param {object} field Captured field metadata.
+ * @param {HTMLElement} input Answer editor which receives explicitly selected draft text.
+ * @returns {void} Installs the draft controls; does not start work until requested.
+ */
+function appendManualFormDraft(panel, job, result, field, input) {
+ const suggest = element('button','Draft answer with local AI'), draft = element('div','','answer-draft');
+ suggest.type = 'button';
+ suggest.addEventListener('click',async()=>{
+  suggest.disabled = true;
+  draft.replaceChildren(element('p','Drafting locally…'));
+  try {
+   const collected = await collectFormAnswer(result.session_id,field,()=>draft.isConnected);
+   if (!collected) return;
+   const {receipt,outcome} = collected, answer = outcome.answer;
+   draft.replaceChildren(element('p',answer.text),element('p','Review every claim; cited qualifications do not prove the answer is accurate.','footnote'));
+   if (Number.isInteger(answer.length?.used_utf16) && Number.isInteger(answer.length?.limit_utf16))
+    draft.append(element('p',`Draft length: ${answer.length.used_utf16} of ${answer.length.limit_utf16} UTF-16 code units. Editing can change the length; review it before filling.`,'footnote'));
+   for (const source of answer.sources) draft.append(element('p',`Source: ${source}`,'footnote'));
+   showAnswerEvidence(draft,answer);
+   const evidenceState = element('p','Evidence applies to the original generated text only.','footnote');
+   evidenceState.setAttribute('aria-live','polite');
+   draft.append(evidenceState);
+   const use = element('button','Use this draft');
+   use.type = 'button';
+   use.addEventListener('click',()=>{
+    useFormDraft(input,answer,receipt.task,outcome.provenance_available);
+    bindDraftEvidence(input,evidenceState);
+   });
+   if (outcome.provenance_available !== true)
+    draft.append(element('p','The draft can be used, but its sources cannot be linked to the application record in this session.','review-label'));
+   draft.append(use);
+  } catch(e) {
+   draft.replaceChildren(element('p',e.message,'review-label'));
+  } finally {
+   suggest.disabled = false;
+  }
+ });
+ panel.append(suggest,draft);
+ if (field.field_type === 'text_area') panel.append(savedCoverLetterControl(job,input));
+}
+
+/**
+ * Adds an empty manual answer editor or its review notice for an unmapped field.
+ * @param {HTMLElement} panel Current review panel.
+ * @param {object} job Saved job linked to the review.
+ * @param {object} result Current review session and model-review selectors.
+ * @param {object} context Saved candidate profile.
+ * @param {object} field Captured field metadata.
+ * @returns {{selector: string, input: HTMLElement, kind: string|object}|null} The manual answer or null when not editable.
+ */
+function appendManualFormField(panel, job, result, context, field) {
+ const multiOptions = field.field_type && typeof field.field_type === 'object'
+  ? field.field_type.multi_select?.options : null;
+ const selectOptions = field.field_type && typeof field.field_type === 'object'
+  ? (field.field_type.select?.options || field.field_type.radio?.options) : null;
+ const editable = !field.sensitive && ((isNumberField(field) ||
+  ['text','email','text_area','date','month','time','date_time_local','checkbox'].includes(field.field_type))
+  || (Array.isArray(selectOptions) && selectOptions.length>0)
+  || (Array.isArray(multiOptions) && multiOptions.length>0));
+ if (!editable) {
+  panel.append(element('p',formFieldManualNotice(field,result),field.sensitive?'review-label':''));
+  return null;
+ }
+ const isMulti = Array.isArray(multiOptions);
+ const label = isMulti ? element('fieldset','','manual-answer multi-answer')
+  : element('label',`${field.label}${field.required?' (required)':''}`,'manual-answer');
+ if (isMulti) label.append(element('legend',`${field.label}${field.required?' (required)':''}`),
+  element('p','Select all that apply. Filling replaces the current selection on the application page.','footnote'));
+ let input;
+ if (isMulti) input = createFormMultiSelect(field,multiOptions);
+ else if (field.field_type === 'checkbox') {
+  input = document.createElement('select');
+  input.append(new Option('Leave unchanged',''),new Option('Checked','true'),new Option('Unchecked','false'));
+ } else if (Array.isArray(selectOptions)) {
+  input = document.createElement('select');
+  input.append(new Option('Leave for manual review',''));
+  for (const option of selectOptions) input.append(new Option(option,option));
+ } else input = createFormTextEditor(field,true);
+ input.setAttribute('aria-label',field.label);
+ const canDraft = isNumberField(field) || ['text','text_area'].includes(field.field_type);
+ if (canDraft) input.addEventListener('input',()=>{delete input._draftId;});
+ label.append(input);
+ attachFormLengthCounter(label,input,field);
+ attachNumberConstraints(label,field);
+ panel.append(label);
+ if (field.field_type === 'checkbox' && !(result.model_review_selectors||[]).includes(field.selector))
+  panel.append(checkboxEvidenceControl(result.session_id,field));
+ const picker = profileValuePicker(context.profile,input,field,result.session_id);
+ if (picker) panel.append(picker);
+ if (canDraft) appendManualFormDraft(panel,job,result,field,input);
+ return {selector:field.selector,input,kind:isMulti?'multi_select':field.field_type};
+}
+
+/**
+ * Projects the captured field inventory into editors in field order.
+ * @param {HTMLElement} panel Current review panel.
+ * @param {object} job Saved job bound to this review.
+ * @param {object} result Captured fields, suggestions and session identity.
+ * @param {object} context Current saved profile.
+ * @returns {{selections: object[], manualAnswers: object[], desiredSelection: (selector: string) => string}} Editors and live reviewed-value reader.
+ */
+function appendFormFieldEditors(panel, job, result, context) {
+ const selections = [], manualAnswers = [], suggestionsByField = new Map();
+ // Preserve the first matching suggestion, as the former per-field lookup did.
+ for (const mapping of result.suggestions) {
+  const selector = mapping.field_selector;
+  if (!suggestionsByField.has(selector)) suggestionsByField.set(selector,mapping);
+ }
+ /**
+  * Reads the currently reviewed value for one mapped field.
+  * @param {string} selector Exact mapped control selector.
+  * @returns {string} Selected or manually reviewed value, or empty text.
+  */
+ function desiredSelection(selector) {
+  const suggested = selections.find(item=>item.box.value===selector && item.box.checked);
+  if (suggested) return suggested.input.value;
+  const manual = manualAnswers.find(item=>item.selector===selector);
+  if (manual?.kind==='multi_select')
+   return manual.input._selected.size ? JSON.stringify(Array.from(manual.input._selected).sort()) : '';
+  return manual && typeof manual.input.value==='string' ? manual.input.value : '';
+ }
+ for (const field of result.fields) {
+  const patternNotice = formPatternNotice(field);
+  if (patternNotice) panel.append(element('p',patternNotice,'footnote'));
+  const editorNotice = formEditorNotice(field);
+  if (editorNotice) panel.append(element('p',editorNotice,'review-label'));
+  if (Number.isInteger(field.min_length_utf16) || Number.isInteger(field.max_length_utf16))
+   panel.append(element('p',`${field.label}: ${Number.isInteger(field.min_length_utf16)?`minimum ${field.min_length_utf16} for nonempty values`:''}${Number.isInteger(field.min_length_utf16)&&Number.isInteger(field.max_length_utf16)?'; ':''}${Number.isInteger(field.max_length_utf16)?`maximum ${field.max_length_utf16}`:''} UTF-16 code units. Emoji may use two units; review the full answer before filling.`,'footnote'));
+  const mapping = suggestionsByField.get(field.selector);
+  if (mapping) selections.push(appendSuggestedFormField(panel,field,mapping,result,context));
+  else {
+   const answer = appendManualFormField(panel,job,result,context,field);
+   if (answer) manualAnswers.push(answer);
+  }
+ }
+ return {selections,manualAnswers,desiredSelection};
+}
+
 let officePathRevision=0;
 document.querySelector('#office-path-form').elements.path.addEventListener('input',()=>{officePathRevision++;});
 /**
