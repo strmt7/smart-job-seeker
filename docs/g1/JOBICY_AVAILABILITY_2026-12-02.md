@@ -24,13 +24,31 @@ status data may have been collected earlier. [Batch status contract](https://job
    labels. **All** retains every saved listing. A check leaves the user's
    archive choice, shortlist stage, attempt history and documents intact.
    The job returns to Active after a later explicit open result if the user
-   has left it unarchived.
+   has left it unarchived. **Active** is the workspace's review filter, not
+   an employer-vacancy classification. The publisher may list a future
+   talent pool instead of an active job; the job card's expanded details,
+   selected job and application preparation explain that publisher
+   availability verifies neither a current vacancy nor its application
+   route. [Public advertisement study](CPU_DUPLICATE_REVIEW_2026-12-02.md#public-cross-publisher-advertisement-study)
 4. The workspace allows one status batch per hour. A later retry deadline
    supplied with a provider overload or rate-limit response also pauses a
    new Jobicy feed request. Start the next check from any supported saved
    Jobicy role. A failed or interrupted check does not imply closure.
 
 ## Evidence
+
+On 6 December, a fictional saved Jobicy listing with an open-status
+observation demonstrated the new scope notice at 1,280 and 412 pixels.
+The old compiled app lacked the notice; the revised app showed it in all
+three review surfaces while retaining the original status and application
+stage. The independent non-Jobicy listing did not receive the notice.
+There were no provider requests, external browser requests or page errors;
+all five owned app listeners closed. The first fixture attempt had an
+ambiguous nested-summary selector; the corrected selector retained that
+failure and passed the same steps. Compiled binary SHA-256:
+`6e270f7a3ee2ee8c6d7963bf2beee962c14f38b53ce40eddda024a03d3ed2000`.
+Receipt SHA-256:
+`3728e98acfe2ac8ebc56932a79f143a8c26490aa469de34620ad9ed209426bdf`.
 
 | Check | Result |
 | --- | --- |

@@ -62,7 +62,8 @@ matches while keeping the current preview open.
 
 In saved job details, check Jobicy listing availability or expand **Pay and
 match details** to check Greenhouse pay for that posting. Each check records
-the available publisher evidence. [Jobicy availability](docs/g1/JOBICY_AVAILABILITY_2026-12-02.md) · [Greenhouse pay](docs/g1/BOARD_SALARY_2026-12-02.md#selected-posting-check--3-december-2026)
+the available publisher evidence. An open publisher listing is not proof of
+an active employer vacancy or a verified application route. [Jobicy availability](docs/g1/JOBICY_AVAILABILITY_2026-12-02.md) · [Greenhouse pay](docs/g1/BOARD_SALARY_2026-12-02.md#selected-posting-check--3-december-2026)
 
 Duplicate review shows saved source-reported posting dates separately
 from the dates the workspace observed each listing. Dates and

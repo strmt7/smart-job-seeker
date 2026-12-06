@@ -49,6 +49,19 @@ assert.match(resultText({status:'found'}),/exact saved listing URL.*availability
 assert.match(resultText({status:'not_seen'}),/does not establish closure/i);
 assert.match(resultText({status:'unavailable'}),/could not be checked/i);
 
+test('Jobicy publisher availability is not presented as an employer vacancy check', () => {
+ const note = source.match(/^function jobicyAvailabilityNote\([^]*?^}/m)?.[0];
+ assert.ok(note);
+ const render = vm.runInNewContext(`(${note})`, {element:(tag,text,className)=>({tag,text,className})});
+ assert.equal(render(null), null);
+ assert.equal(render({source:'lever'}), null);
+ const notice = render({source:'jobicy'});
+ assert.equal(notice.tag, 'p');
+ assert.equal(notice.className, 'footnote');
+ assert.match(notice.text, /Publisher availability does not verify an active vacancy or an application route/);
+ assert.equal(source.match(/jobicyAvailabilityNote\(job\)/g).length, 4);
+});
+
 test('Jobicy retries interrupted local reads with the same admission identity', async () => {
  const match = source.match(/^function jobicyStatusButton\([^]*?^}/m)?.[0];
  assert.ok(match);

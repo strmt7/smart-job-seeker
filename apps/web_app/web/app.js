@@ -3454,6 +3454,16 @@ function jobicyStatusText(row) {
 }
 
 /**
+ * Explains the scope of publisher availability on a saved Jobicy listing.
+ * @param {object} job - Saved job with its source identifier.
+ * @returns {HTMLParagraphElement|null} Scope notice for Jobicy, otherwise null.
+ */
+function jobicyAvailabilityNote(job) {
+  if (job?.source !== 'jobicy') return null;
+  return element('p', 'Source: Jobicy. Publisher availability does not verify an active vacancy or an application route. Check the original employer listing.', 'footnote');
+}
+
+/**
  * Builds an explicit source availability check for a supported saved Jobicy listing.
  * @param {object} row - Saved row and support flag.
  * @returns {HTMLButtonElement|null} Availability control or null when unsupported.
@@ -3626,6 +3636,8 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
   const fitDetails = matchDetails(row, fitBadge);
   fitDetails.classList.add('selected-match');
   panel.append(head, signals, scores);
+  const availabilityNote = jobicyAvailabilityNote(job);
+  if (availabilityNote) panel.append(availabilityNote);
   if (row.remote_location_matches === true) {
     panel.append(element('p', 'Jobicy lists a requested remote location.', 'footnote'));
   }
@@ -3698,6 +3710,8 @@ function renderApplicationJob(row, { refreshJob = refresh, allowPreparation = ac
     element('p', job.state.replaceAll('_', ' '), 'selected-job-state'));
   if (row.archived === true) panel.append(element('p', 'Archived', 'review-label'));
   if (row.jobicy_status) panel.append(element('p', jobicyStatusText(row), 'footnote'));
+  const availabilityNote = jobicyAvailabilityNote(job);
+  if (availabilityNote) panel.append(availabilityNote);
   if (allowPreparation && eligible) panel.append(preparationActions(job, refreshJob));
   else if (allowPreparation && job.state === 'discovered' && !jobNeedsAvailabilityReview(row)) {
     panel.append(element('p', 'Shortlist this role to draft application materials or inspect its form.'), shortlistJobButton(job, refreshJob));
@@ -4807,7 +4821,7 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
  const title=element('h3'),selectJob=element('button',job.title,'job-title');selectJob.type='button';selectJob.setAttribute('aria-label',`Show details for ${job.title} at ${job.employer}`);selectJob.setAttribute('aria-pressed',String(job.id===activeJobId));selectJob.addEventListener('click',()=>openJobDetails(job.id));title.append(selectJob);details.append(title,element('p',job.employer),element('p',job.location ? job.location.split('\n').join(' · ') : 'Location not stated'),element('p',remoteStatusText(row.remote_status),'footnote'),element('p',jobicyStatusText(row)||listingObservationText(row.observation,observationElapsed),jobNeedsAvailabilityReview(row)||currentListingObservation(row.observation,observationElapsed).status==='old'?'review-label':'footnote'));if(jobObservationNeedsReview(row.observation,observationElapsed)){const refreshBoard=refreshSourceBoard(job,row.source_board);if(refreshBoard)details.append(refreshBoard);}for(const reason of row.excluded_reasons || [])details.append(element('p',`Outside search criteria: ${reason}`,'review-label'));for(const reason of row.unknown_constraints || [])details.append(element('p',`Search criterion needs review: ${reason}`,'review-label'));
  const compactCount=details.childNodes.length;const more=document.createElement('details');more.className='job-more';more.dataset.jobId=job.id;more.open=expandedRecords.has(job.id) || pendingApplicationCheck()?.job===job.id || applicationChecks.has(job.id) || duplicateBatch?.job===job.id;if(job.canonical_url){const a=element('a',job.source==='jobicy'?'View Jobicy listing':'View original job');a.href=job.canonical_url;a.target='_blank';a.rel='noopener noreferrer';details.append(a,savedListingReinspection(job));if(window.WaypointSourceCopies)details.append(window.WaypointSourceCopies.create(job,{api,element,disclosure:more,onFinished:refresh,documents:()=>state.documents,renderEvidence:showAnswerEvidence}));}
  const sourceRoute=sourceApplicationLink(row,job);if(sourceRoute)details.append(sourceRoute);
- if(job.source==='jobicy')details.append(element('p','Source: Jobicy · Open the listing to find the employer application.','footnote'));
+ const availabilityNote=jobicyAvailabilityNote(job);if(availabilityNote)details.append(availabilityNote);
  if(applicationChecks.has(job.id)){const check=applicationChecks.get(job.id);details.append(element('p',applicationCheckMessage(check,job,row),'footnote'));}
  if(unclaimedApplicationCheck?.job===job.id){
   const receipt=unclaimedApplicationCheck,recover=element('button','Recover earlier queued application check');

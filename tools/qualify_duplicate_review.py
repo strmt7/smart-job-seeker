@@ -156,8 +156,44 @@ def build_cases():
     return cases
 
 
+def read_review_pairs(send, first):
+    """Read every queued counterpart of one saved job through all review pages.
+
+    Args:
+        send: Owned loopback request callable.
+        first: First saved job ID.
+
+    Returns:
+        Dict of counterpart IDs to normalized pair observations.
+    """
+    after = None
+    visited = set()
+    total = None
+    pairs = {}
+    while True:
+        page = send("/api/duplicates/review-page", {"id": first, "after": after})
+        if total is None:
+            total = page["total"]
+        require(page["total"] == total, "The review page total changed during collection")
+        for pair in page["pairs"]:
+            endpoints = {pair["job_a"], pair["job_b"]}
+            require(first in endpoints and len(endpoints) == 2, "The review page showed an unrelated pair")
+            second, = endpoints - {first}
+            require(second not in pairs, "A pair was returned twice")
+            pairs[second] = shared_pair(pair, second)
+        after = page["next_cursor"]
+        require(len(pairs) <= total, "The review page exceeded its advertised total")
+        if after is None:
+            require(len(pairs) == total, "The review page lost or repeated a pair")
+            return pairs
+        require(after not in visited, "The review page repeated its cursor")
+        require(page["pairs"] and after == next(reversed(pairs)) and len(pairs) < total,
+                "The review cursor did not advance through the advertised pairs")
+        visited.add(after)
+
+
 def find_pair(send, first, second):
-    """Read the exact expected saved duplicate pair through the compiled workspace.
+    """Find one expected counterpart across the saved job's review pages.
 
     Args:
         send: Owned loopback request callable.
@@ -165,25 +201,29 @@ def find_pair(send, first, second):
         second: Expected counterpart ID.
 
     Returns:
-        Matching saved pair observation.
+        The normalized matching pair or None if not queued.
     """
-    after = None
-    visited = set()
-    checked = 0
-    match = None
-    while True:
-        page = send("/api/duplicates/review-page", {"id": first, "after": after})
-        for pair in page["pairs"]:
-            checked += 1
-            if {pair["job_a"], pair["job_b"]} == {first, second}:
-                require(match is None, "A pair was returned twice")
-                match = shared_pair(pair, second)
-        after = page["next_cursor"]
-        if after is None:
-            require(checked == page["total"], "The review page lost or repeated a pair")
-            return match
-        require(after not in visited, "The review page repeated its cursor")
-        visited.add(after)
+    return read_review_pairs(send, first).get(second)
+
+
+def collect_review_queue(send, job_ids):
+    """Collect the full unordered review workload and check both views agree.
+
+    Args:
+        send: Owned loopback request callable.
+        job_ids: IDs of every job in the isolated qualification workspace.
+
+    Returns:
+        Dict of sorted two-ID tuples to normalized pair observations.
+    """
+    views = {job: read_review_pairs(send, job) for job in job_ids}
+    queue = {}
+    for first, pairs in views.items():
+        for second, pair in pairs.items():
+            require(second in views and views[second].get(first) == pair,
+                    "The saved pair disagrees across its two listing views")
+            queue[tuple(sorted((first, second)))] = pair
+    return queue
 
 
 def select_pair(send, first, second):
@@ -260,16 +300,23 @@ def qualify(executable, cases, folder):
 
         state = send("/api/state", method="GET")
         coverage = state["duplicate_coverage"]
-        require(coverage["pending"] == 0, "The duplicate index still has pending work")
+        require(coverage["pending"] == coverage["bounded"] == 0, "The duplicate index is incomplete")
         require(coverage["total"] == len(state["jobs"]) == len(cases) * 2,
                 "The index and the workspace disagree on the number of saved jobs")
+
+        job_ids = {job for ids in ids_by_case.values() for job in ids}
+        require({row["job"]["id"] for row in state["jobs"]} == job_ids, "Saved listing identities changed")
+        queue = collect_review_queue(send, sorted(job_ids))
+        require(all(pair["status"] == "pending" for pair in queue.values()),
+                "A review pair was decided automatically")
+        labelled = {tuple(sorted(ids)) for ids in ids_by_case.values()}
+        workload = {"unique_pairs": len(queue), "labelled_pairs": len(labelled & queue.keys()),
+                    "unlabelled_pairs": len(queue.keys() - labelled)}
 
         for case in cases:
             key = case["id"]
             first, second = ids_by_case[key]
-            pair = find_pair(send, first, second)
-            require(pair == find_pair(send, second, first), f"{key} changed from the other listing")
-            require(pair is None or pair["status"] == "pending", f"{key} was decided automatically")
+            pair = queue.get(tuple(sorted((first, second))))
             authored[key] = {
                 "case": key, "class": case["kind"], "expected_same": case["same_vacancy"],
                 "proposed": pair is not None, "reason": pair["reason"] if pair else None,
@@ -312,6 +359,7 @@ def qualify(executable, cases, folder):
         summary[kind] = {"examined": len(members), "proposed": sum(row["proposed"] for row in members)}
     return {
         "coverage": coverage, "summary": summary, "cases": list(authored.values()),
+        "review_workload": workload,
         "missed_pairs_reviewed": manual, "decisions_reopened": len(decisions),
         "archived_keeper_reopened": True, "retained_draft_bytes": len(draft),
         "retained_draft_sha256": hashlib.sha256(draft).hexdigest(), "teardown": teardown,
@@ -350,7 +398,8 @@ def main():
     with args.receipt.open("x", encoding="utf-8") as output:
         json.dump(receipt, output, ensure_ascii=False, indent=2)
         output.write("\n")
-    print(json.dumps({key: receipt[key] for key in ("summary", "missed_pairs_reviewed", "decisions_reopened")}))
+    print(json.dumps({key: receipt[key] for key in (
+        "summary", "review_workload", "missed_pairs_reviewed", "decisions_reopened")}))
 
 
 if __name__ == "__main__":

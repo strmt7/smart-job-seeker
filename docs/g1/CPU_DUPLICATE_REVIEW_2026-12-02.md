@@ -157,3 +157,112 @@ model's evidence or the frozen cohort's proposal membership, and
 do not replace the independent public labeling requirement.
 
 [Exact search qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#binding-duplicate-search-to-the-original-page)
+
+## Public cross-publisher advertisement study
+
+6 December 2026 · Frozen public evidence; no employer application actions.
+
+The 2 December Jobicy feed retained a publication for each of the selected
+opportunities. An independent 6 December read of the publisher page and
+the employer's own listing established the labels before any comparison
+was run. Seven pages returned substantive role content with HTTP 200.
+Two more attempted captures, for the Impact Producer advertisement, returned
+410 from [Jobicy](https://jobicy.com/jobs/158360-impact-producer) and 404
+from [the employer](https://elevenlabs.io/careers/974c2288-d49d-4f05-8d74-0feb08445637/impact-producer),
+although the search index still returned the employer page. Those failures
+stay in the evidence and are not counted as current advertisements.
+
+| Publisher and employer evidence | Independent label |
+| --- | --- |
+| [Spotify on Jobicy](https://jobicy.com/jobs/158394-senior-software-engineer-19) · [Employer listing](https://lifeatspotify.com/jobs/senior-software-engineer) | Likely the same advertisement: same role, team, distinctive duties and Toronto location (the publisher's country label is broader). |
+| [Korean network on Jobicy](https://jobicy.com/jobs/158328-ai-trainers-network-korean) · [Employer listing](https://jobs.lever.co/weloglobal/9fdfb774-6bc5-40bb-a76e-5a306036833e) | Likely the same advertisement: matching language requirements and contributor-network purpose. Not an active vacancy. |
+| [Flemish network on Jobicy](https://jobicy.com/jobs/158352-ai-trainers-network-flemish) · [Employer listing](https://jobs.lever.co/weloglobal/47011529-0a0d-45e3-8e15-84dcd9bc99e4) | Likely the same advertisement: matching language and Belgium requirements and contributor-network purpose. Not an active vacancy. |
+| [Separate bilingual employer listing](https://jobs.lever.co/weloglobal/8a8092fe-366b-4933-9fde-9b48df0c78b2) | Distinct from both monolingual networks: different language requirements and a separate posting address. |
+
+Publisher descriptions and employer descriptions were compared as observed;
+the publisher's application controls were not activated. Neither shared
+descriptions nor same title establish a shared employer requisition. Therefore
+the positive label is **likely same advertisement**, not verified same
+vacancy. All 21 unordered pairs of the seven listings were labelled;
+18 pairs referred to separate advertisements. No active-vacancy or form
+reachability credit is given to the language talent networks. Publisher
+status is not verification of an active employer vacancy.
+
+The compiled application received the frozen listing fields through its
+ordinary local manual-add route. Collection enumerated every review page from
+both ends of each pair, verified stable page totals and cursor progress, and
+counted each unordered pair once. The app offered all three likely copies
+and six of the 18 separate advertisements for comparison; the latter were
+monolingual or closely related bilingual network postings. All nine proposals
+were pending, with zero automatic decisions. Repeating the identical inputs
+in reverse order preserved all seven saved identities and the exact queue;
+closing and reopening also retained the full queue with zero pending index
+work or bounded records. Both application listeners closed normally.
+
+The public study is small and not held-out model accuracy or a representative
+retrieval benchmark. Do not tune away the six related but separate advertisements
+on this cohort alone. A larger frozen, independently adjudicated set with
+actual recycled requisitions and direct application-destination evidence is
+still needed. The native public page captures, failed captures, frozen input
+and receipts are private; no employer listing body is checked into Git.
+
+### Repeating the public-advertisement qualification
+
+The separate [public corpus runner](../../tools/qualify_public_duplicate_review.py)
+is intentionally read-only toward employers. It starts a disposable local
+workspace and permits only manual intake, state and review-page reads. It
+does not start discovery, navigate application pages, prepare materials or
+make review decisions. Freeze a private JSON document before running it:
+
+```json
+{
+  "schema_version": 1,
+  "listings": {
+    "first": {"url": "https://example.invalid/one", "title": "Analyst", "employer": "Fictional"},
+    "second": {"url": "https://example.org/two", "title": "Analyst", "employer": "Fictional"}
+  },
+  "pairs": [
+    {"left": "first", "right": "second", "label": "unresolved", "basis": "No independent application destination"}
+  ]
+}
+```
+
+The listing fields are `url`, `title`, `employer`, and optional `location`,
+`description`, `requisition_id`. Use unique URLs and stable aliases. A pair
+requires one independent label (`likely_same_advertisement`,
+`separate_advertisements` or `unresolved`) and a nonempty evidence basis.
+Optional root metadata can record capture hashes, exact extraction scope,
+observation dates and limitations; the receipt binds the entire input bytes.
+An unlabelled proposal remains unlabelled and is not scored as an error.
+
+```powershell
+py -3.13 -B tools/qualify_public_duplicate_review.py `
+  --executable target/release/waypoint_web.exe `
+  --corpus target/public-advertisements.private.json `
+  --receipt target/public-duplicate-review.private.json
+```
+
+Keep the original [fictional qualification](#repeat-the-cpu-qualification)
+separate. It now also reports the complete unique, labelled and unlabelled
+review workload instead of counting only selected case pairs. With the
+unchanged 104-pair input, all 86 offered pairs were labelled; every previous
+case outcome and explanation matched, the five misses remained manually
+recoverable, seven decisions reopened and the 1,165-byte unsent fictional
+email survived each run. The public runner neither constructs that draft
+nor applies a review decision to a real listing.
+
+A dense fictional control gave 18 saved roles 17 counterparts each,
+crossing the ordinary 15-pair page size. Both views agreed on all 153
+unordered proposals: one independently labelled and 152 deliberately
+unlabelled. Reverse-order intake and cold reopen preserved every proposal.
+The previous and revised compiled binaries produced identical case outcomes
+and workload in all three studies (public, frozen fictional and pagination).
+
+| Private evidence | SHA-256 |
+| --- | --- |
+| Frozen seven-listing public input | `a5fe7f88c0a92a4c9f02116783d9705a3e3d15fd9bfcb7d339675b3ab768b168` |
+| Revised executable | `6e270f7a3ee2ee8c6d7963bf2beee962c14f38b53ce40eddda024a03d3ed2000` |
+| Public-study receipt | `53969b6cc7a350479609322f033f9ec22fa857695dc221c5bde0ffa1f2ebc245` |
+| Frozen fictional receipt | `1a1c2942eefce7011f1358bec6e9bf28f2d37201fabbbcfbd147b15fd179a785` |
+| Pagination fixture | `93628991a8e477ae2f4996a45b030cd4dd5f153f6a91defe956efd2d521dfce9` |
+| Pagination receipt | `9d396bf27d7c65b73245127d93e27eb5700fc8a803bb6ec4dac890dae9115a62` |
