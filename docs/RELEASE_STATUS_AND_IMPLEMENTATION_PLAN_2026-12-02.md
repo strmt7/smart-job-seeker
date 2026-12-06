@@ -114,8 +114,20 @@ previous public and dense fictional comparison outcomes remained unchanged.
 Python passed 208 tests with 20 platform skips, including seven targeted
 qualification regressions. The two added functions have input/output
 contracts (public Python 550; measured named declarations 3,298).
-The exact hosted tool checkpoint is pending; prior production validation
-remains applicable to the unchanged production source.
+The exact hosted tool candidate `a3339672` passed all five CI jobs,
+including 1,789/470 Rust tests, 226/2 Python tool tests (all seven targeted),
+zero-warning Windows Clippy and 358/10/438 layout/name observations. Exact
+coverage passed 1,786/470. The separate same-revision fresh standard-user
+CPU installation run also passed all five jobs (1,790/470, including the
+reviewed fictional form fixture). It verified the default shortcut, bundled
+CPU tools, restored PDFs and packet files, reviewed template edits, repair
+and interrupted-repair recovery, 90 installed viewport cases and uninstall.
+This run does not repeat the earlier upgrade, offline PDF setup or standalone
+reviewed-export qualification. The production source is unchanged.
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47602048391) ·
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47602048389) ·
+[Installed CPU qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47604011603)
+[Fresh installed evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#fresh-standard-user-cpu-qualification-after-the-publisher-review-changes)
 [Destination study](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md#observed-posting-destinations-and-shared-requisitions)
 
 **Browser-handoff checkpoint:** `0db8e62c` retains the
@@ -1597,6 +1609,19 @@ to a correct packet and count incorrect ready states.
    and unresolved categories must remain distinct from the same-vacancy
    decision and held-out fit metrics.
    [Bound destination evidence](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md#observed-posting-destinations-and-shared-requisitions)
+
+   The first two-board temporal sample compared the exact 1 and 6 December
+   public metadata responses. Vercel and Indeed Flex retained 93 posting
+   IDs and exact URLs, introduced four IDs and omitted eight earlier IDs.
+   No shared requisition changed its reported internal-job ID set. The
+   compiled workspace-library replay kept all 105 identities and exact
+   observation times through overlapping intake, repeat and cold reopen,
+   including four shortlisted stages and two archived records. The eight
+   feed absences remained saved without new observations; no closure was
+   inferred. Broaden the interval and source diversity until genuinely
+   recycled openings can be independently labelled. The current zero-reuse
+   result is measured evidence, not a passed recycled-identity gate.
+   [Temporal replay](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#longitudinal-public-board-membership-without-implied-closure)
 
 6. Ashby tiered compensation survives issuer revisions, a schema-62
    upgrade and a native Windows restart. Greenhouse selected-posting pay
@@ -3113,11 +3138,13 @@ adopting a shorter context or reducing a completion budget.
 The latest production CPU candidate `307da780` and its exact hosted candidate
 `1a565e7b` passed the documented compiled, workspace and Windows checks.
 The verification-only checkpoint `c96426b0` passed its matched public and
-fictional studies and local Python checks; its hosted check is pending.
+fictional studies, local Python checks and exact hosted candidate `a3339672`.
+The same source also passed a separate fresh standard-user CPU installation
+and reviewed fictional form check.
 The preceding automated candidate `ccf78ce7` passed its source-bound
-Windows checks. The earlier packaged CPU qualification remains bound to
-`6281b1da`; later production changes concern notification-area and
-default-browser error handling and publisher-status presentation. Remaining
+Windows checks. Upgrade and offline PDF recovery remain bound to earlier
+exact source checkpoints. The latest fresh CPU package now includes the
+notification-area, default-browser and publisher-status changes. Remaining
 criteria are not silently waived. Use this table to
 resume the existing R01–R14 plan without repeating unchanged evidence.
 The user has excluded cybersecurity and GPU-related work from this
@@ -3132,7 +3159,7 @@ development scope. No release is authorized by these observations.
 | R07, R08 | Fictional CPU discovery/ranking, the 120,000-job ranked workspace, and independent public advertisement comparison are qualified at their recorded revisions. The separate public studies retain four likely copies, one observed destination, one unresolved pair and two unavailable pages without forcing a vacancy decision. Longitudinal recycled requisitions remain open. Recent installed CPU qualification disabled live providers; native fit calibration remains unmeasured. |
 | R09 | Prior reviewed-lesson storage and inventory fixtures pass; model-dependent lesson promotion comparisons remain open. |
 | R10 | Hosted 4,051-record and 16,501-attempt restore/reopen tests, exact unsent draft and linked PDF evidence pass. No email was sent or application submitted. |
-| R11 | Standard-user fresh/upgrade/interrupted repair, CPU bundle/standalone reviewed export and latest exact-source offline PDF setup pass in separate runs. Final native-model bundle and target hardware qualification are excluded from this pass. |
+| R11 | Latest exact-source fresh standard-user CPU package, default shortcut, repair/interrupted repair, restore, reviewed template edits and uninstall pass. Upgrade, standalone reviewed export and offline PDF setup pass in separate earlier runs. Final native-model bundle and target hardware qualification are excluded from this pass. |
 | R12 | Local compiled interface, keyboard, layout and accessible-name checks and latest Windows headless semantic matrix pass. Real target display scaling, assistive technology and tray acceptance still require the actual Windows desktop; use the runbook below. |
 | R13 | Current source map and all measured visible/named function contracts are retained, plus exact refactor comparisons, tool regressions and dry-run retention. Presence counts do not establish semantic correctness of every private helper or callback. |
 | R14 | Latest exact CPU candidate has source-bound Linux and Windows evidence; no final release claim. The maintainer alone decides supported scope and release after reviewing the open gates. |

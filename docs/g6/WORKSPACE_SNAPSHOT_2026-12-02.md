@@ -10562,3 +10562,102 @@ desktop browser-association or notification-area interaction.
 The actual target Windows interaction gate remains open; the
 preceding packaged CPU qualification, native-model exclusions and
 user-only release decision remain unchanged.
+## Longitudinal public board membership without implied closure
+
+6 December 2026 · Production workspace library from `307da780`.
+
+The 1 December frozen public board responses for Vercel and Indeed Flex
+were compared with one fresh read of each of the same documented public
+board endpoints. The API host's robots response allowed the board paths;
+both new native JSON requests returned HTTP 200. The old and new responses
+contain posting metadata rather than complete descriptions. The independent
+comparison was made on the publisher's posting IDs, exact listing URLs,
+employer requisition strings and internal-job identifiers, before replay.
+[Greenhouse Job Board API](https://developers.greenhouse.io/job-board.html)
+
+| Board | 1 Dec rows | 6 Dec rows | Same posting ID and URL | Earlier ID absent | New ID |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Vercel | 86 | 81 | 80 | 6 | 1 |
+| Indeed Flex | 15 | 16 | 13 | 2 | 3 |
+
+The 93 shared posting IDs retained their exact URLs and requisition values.
+Fourteen shared rows had a different publisher `updated_at` value. No shared
+requisition changed its set of reported internal-job IDs between these two
+observations. Consequently this sample contains **zero verified recycled
+requisitions**, not proof that reuse never occurs. The eight missing rows
+were absent from the later feed, not independently verified closed vacancies.
+
+A separate native harness linked the exact existing workspace, connector
+and domain release-profile libraries and replayed the four captured responses
+through the ordinary workspace discovery path with `StaticFetcher`. It did
+not issue a network request. The old responses inserted 101 saved jobs;
+the later responses inserted four and retained 93 existing identities.
+All eight absent records kept their original observation timestamps. Repeating
+the later responses inserted zero and reported all 97 rows unchanged. The
+disposable test workspace shortlisted four records and archived two of the
+absent records before the second intake; all four stages and both archive
+revisions survived the cold reopen. All 105 saved identities and observation
+timestamps matched. This is offline native-library replay, not a fresh
+installed-app or employer-application qualification. The earlier private
+harness crate-name and ordering-trait compile failures and the first shell
+receipt status discrepancy remain retained; the final fresh harness exited
+zero and checked every reopened timestamp and both archive revisions.
+
+| Exact private evidence | SHA-256 |
+| --- | --- |
+| Vercel, 1 December | `4ace2f174c8f74bdb2bc6e0d372272c34900375daefd5234e9b13e8c98604840` |
+| Vercel, 6 December | `3cde3d41c007d6c9e768a93f401c002d9fd04533f9c97ebe7087e60640d51eed` |
+| Indeed Flex, 1 December | `1a4467d7b54eee5a9ab66dae4386428c0a3e454b7dc420e57d9dca6d09f8fa43` |
+| Indeed Flex, 6 December | `a4493d45c47825dcfe9b8577d0e103dfd271ff0e1f85f7bd6b9761af29a06468` |
+| Complete replay, independent labels and library/binary identities | `99602628201f2af070f7951c70b5cae16f29326d92171e4c2a6024751876593e` |
+
+Keep these two temporal observations separate from the same-time shared
+requisition and observed-destination studies. The next sample needs a
+longer observation interval and independently adjudicated recycled opening
+identifiers. Reapply the same overlap, observation-time and reopen checks;
+do not turn disappearance from a feed into automatic closure or merge.
+[Public destination evidence](../g1/CPU_DUPLICATE_REVIEW_2026-12-02.md#observed-posting-destinations-and-shared-requisitions)
+
+## Fresh standard-user CPU qualification after the publisher review changes
+
+6 December 2026 · Exact hosted source `a3339672` · Production code `307da780`
+
+The ordinary push CI and coverage passed on this source. A separate workflow
+then enabled only the installed CPU bundle, fresh standard-user install and
+reviewed fictional form journey. All five jobs passed. This qualifies the
+new startup and publisher-review code in a fresh hosted standard-account
+package; it does not exercise an actual target desktop or perform a real
+application. Native-model/GPU work and live provider checks remained disabled.
+[Installed CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47604011603) ·
+[Ordinary CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47602048391) ·
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47602048389)
+
+| Observed scope | Result |
+| --- | --- |
+| Workspace tests and reviewed form | 1,790 passed, 470 ignored in 46 result rows, including the separate one-test fictional reviewed prefill fixture. |
+| Default installation | Fresh non-administrator account, default program path and shortcut verified. |
+| CPU tools | Bundled Chromium, LibreOffice and PDF tools verified; source-bound conversion, extraction modes, rendering and preview replay passed. |
+| Closed restore | 14 files (36,151,944 bytes), five PDFs and nine verified packet files; profile and manual-review attempt reopened. The 10,482,875-byte PDF packet and 14,346,385-byte unsent draft remained bound to the restored record. Two tracker rows, including one archived record, exported identically. |
+| Reviewed template changes | DOCX plus PDF outputs and PDF-only output replayed; original templates remained unchanged. |
+| Repair and removal | Repair and interrupted repair preserved the default shortcut and staged replacement; restored CPU tool and executable identities matched. Uninstall and disposable account/profile removal passed. |
+| Installed interface | 90 viewport cases, 10 semantic accessibility samples, 438 named controls. The separate compiled browser zoom matrix passed 358 cases and the same counts. |
+
+The ordinary workflow ran 1,789/470 tests; exact coverage ran 1,786/470.
+The separate installed run's additional reviewed-form test accounts for the
+one-test increase. The installed run is not the earlier schema upgrade,
+offline PDF setup or standalone reviewed-export run; those receipts remain
+separately bound. Actual Windows DPI/scaling, assistive-technology speech,
+notification-area and default-browser association recovery on the target
+desktop remain open. No release package was published.
+
+| Exact evidence | SHA-256 |
+| --- | --- |
+| Fresh CPU bundle | `9a01e71cda19a13010cf24cd242d745b4731df3d763239294eb2664d3601d0b2` |
+| Installed and release-profile executable | `2d494514ce3e98de25cf7daaee31d30d5f39a1248e806b909572d6148041fe0e` |
+| Installed viewport receipt | `73cd29954e30e50dd706f90daf5bf54ec268cab69dd12645650f69f2b68ecbc3` |
+| Compiled layout receipt | `24b06599b09b2572a630b6f89b6ba7490d5c441072402c790382deaf0e82e20a` |
+| Parsed standard-user receipt | `21fd52bebe462990113b137b9816e38fdcbd12052b4b28f60af685121e8c9af6` |
+| Hosted build job log | `536f287290d7f2db7eba9b43a9b5317b75ef862e4e46073902ed8772c920ce9a` |
+
+The observed run began at 03:35:11 UTC and completed at 04:08:51 UTC.
+No real candidate data, application or email was used.
