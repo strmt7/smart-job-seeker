@@ -10309,3 +10309,40 @@ qualification was performed.
 | http methods sha256 | `ac5dc7b0411d18902f25ed9fc45604628313b6de850a5a07ed08389abf698ab9` |
 | indirect review sha256 | `0178f19788fa7341c098f4e7888f5d3471a105d825f90ee8bad58afcb6a39f8d` |
 | Earlier form-editor hosted coverage | `11c808f4d1aa9822ff6fde2c6e9fafe766befd662635deefa1e4bf6f51e06ebb` |
+
+## Hosted large histories, ranked workspace and reviewed export
+
+6 December 2026 · R06, R10, R11, R13
+
+[Run 47584948432](https://github.com/strmt7/smart-job-seeker/actions/runs/47584948432)
+passed all five jobs on `4cf0563b` (production source `57deaad3`).
+The optional inputs requested large histories, durable ranked pages and
+the installed CPU bundle's separate reviewed-export check, without live
+provider checks, previous upgrade or standard-user mode. Its main
+Windows job contains 1,787 passes / 470 ignored in 46 result rows.
+
+- The 4,051-record saved history checked 82 pages at a 213.76 ms
+  median, preserved insertion/restart order and reopened the older
+  exact PDF review. The cold copied workspace retained 16,504 files,
+  16,502 directories and 3,745,574 bytes. The 16,501-attempt role
+  resumed at entry 1,024 after interruption, checked 331 pages,
+  rebuilt changed membership and reopened the exact saved attempt.
+- The encrypted ranked workspace held 120,000 fictional jobs,
+  48,000 automatic fit candidates and 183,296,000 database bytes.
+  The cold page was 1,992.43 ms; reopened published order was
+  214.5 ms, and the independent control progressed during the cold read.
+- The installed administrator CPU bundle verified the standalone
+  reviewed export (one test using bundled Office and PDF Python),
+  90 packaged viewport cases, repair and uninstall, and restored
+  14 files, five PDFs and nine verified packet files.
+  This is separate from the prior standard-user upgrade and
+  interrupted repair receipts.
+
+The exact binary digest is `df69409a8020179530980265c02617652edb48d34ae4f7f1ead531858ada73d7`.
+Package digest `0997d296d69786f0c4ad6939470d1205392883cd5c6d29c1ebd8f2c9d6033a6a`.
+The layout artifact is 15960939087 and the browser observation
+artifact is 15960206320. The decoded hosted log was retrieved
+through the GitHub connector and its retained UTF-8 SHA-256 is
+`35b2af97b5898e7f4fcd6f48714c0b2ed23241e3d63a9b9cce564f522142cc25`.
+The installed offline PDF setup, native-model and target
+assistive-technology/resource gates are not claimed by this run.

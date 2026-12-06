@@ -128,9 +128,14 @@ The current development scope excludes cybersecurity and GPU-related
 implementation or qualification. Keep their release criteria visible as
 unverified rather than treating the exclusion as a waiver. Continue
 CPU document, storage, UI and package qualification. The separate Windows
-scale/reviewed-export qualification was dispatched on `4cf0563b` with live
-checks disabled; it is not evidence for the new editor source until
-the relevant workflows are checked.
+scale/reviewed-export qualification on `4cf0563b` passed all five jobs
+with live checks disabled: 4,051 saved records/82 pages, the restored
+16,501-attempt role/331 pages, 120,000 encrypted ranked jobs and a
+standalone installed reviewed export. The installed CPU bundle repaired
+and uninstalled, and restored the same 14 files, five PDFs and nine
+packet files. This qualifies the preceding source; the new UI and
+qualifier changes have their own local receipts and pending hosted CI.
+The separate offline PDF setup run is the next Windows CPU gate.
 [Optional installed and scale run](https://github.com/strmt7/smart-job-seeker/actions/runs/47584948432)
 
 **Latest hosted qualification:** `458164f3` (production source
