@@ -10,11 +10,11 @@
   "implementation_status": {
     "date": "2026-12-06",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "8569c450f868bd1d6836a6321b16ba755c853c77",
+    "code_checkpoint": "bad8117173f5ccf775158fed9b1ce35cb83f6564",
     "cpu_release_checkpoint": {
       "scope": "CPU development and qualification only; no cybersecurity or GPU work; no release or live employer actions",
       "next_actions": [
-        "Complete the independently reviewed named JavaScript parameter/return contract gaps and single-tag-line normalization without changing runtime syntax, then run exact hosted checks and bind a fresh standard-user CPU package to the final selected source. Retain the earlier upgrade, offline PDF and reviewed-export scopes. Recheck the six public board cohorts after a longer interval.",
+        "Complete exact hosted Windows CI and coverage for the comment-contract checkpoint, then qualify a fresh standard-user CPU package with the reviewed fictional form journey on the same final selected source. Retain earlier upgrade, offline PDF and reviewed-export scopes. Recheck the six public board cohorts after a longer interval for independently confirmed recycled openings.",
         "Execute the target Windows non-GPU assistive-technology, actual scaling and notification-area/default-browser acceptance with a disposable standard-user workspace when the real desktop is available.",
         "Retain native-model/GPU and cybersecurity criteria as explicitly excluded and unverified; do not claim a fully qualified release or publish a package."
       ]
@@ -57,7 +57,7 @@
       "windows_layout_evidence_from_job_log": true,
       "private_hosted_log_archive_sha256": "771ad26b83e18da408215a3a06c6507d35c95b2c6b54ed83915e3321e4636b41"
     },
-    "verification_tool_checkpoint": "8569c450f868bd1d6836a6321b16ba755c853c77",
+    "verification_tool_checkpoint": "bad8117173f5ccf775158fed9b1ce35cb83f6564",
     "hosted_cpu_offline_pdf_latest": {
       "source": "6281b1da0bdd33a776c35f17a0c5e340ee29df64",
       "run_id": 47588584673,
@@ -256,6 +256,79 @@
     }
   },
   "latest_cpu_verification": {
+    "named_javascript_parameter_and_return_completeness": {
+      "source": "bad8117173f5ccf775158fed9b1ce35cb83f6564",
+      "previous_behavior_source": "8569c450f868bd1d6836a6321b16ba755c853c77",
+      "scope": "Named production JS parameter and return documentation; two production scripts non-comment parse trees and tokens exactly unchanged; one test source boundary corrected",
+      "actual_windows_check_pending": true,
+      "named_js_functions": 776,
+      "destructured_options_reviewed_for_root_names": 20,
+      "baseline_missing_parameter_tags": 5,
+      "baseline_missing_return_tags": 34,
+      "completed_distinct_contracts": 36,
+      "normalized_multi_tag_blocks": 113,
+      "changed_comment_blocks": 148,
+      "candidate_missing_parameter_tags": 0,
+      "candidate_missing_return_tags": 0,
+      "candidate_extra_duplicate_or_malformed_tags": 0,
+      "non_comment_tree_nodes": {
+        "app.js": 273260,
+        "history-mapping.js": 7504
+      },
+      "non_comment_tree_sha256": {
+        "app.js": "c8dedbf2fcdc0fcd8d119fde55aa72499f65e750ab746d2caf2840b99a0debd6",
+        "history-mapping.js": "d82892bbf2e1783b0e0326fc19ba7d0a9bebda3fbafeca8e3e3096e43fc3f7ea"
+      },
+      "baseline_parameter_audit_sha256": "c0747bb251f19a50fe8cd8640626314b1f7faa7989122da9483e34fdeed827fd",
+      "exact_committed_parameter_audit_sha256": "3bffb6cc2216da361ba9e27e104916d37034100b4c204d19e6119cc4a38240dc",
+      "primary_jsdoc_parameter_capture_sha256": "6b39971e49dcf18f1bd91fb1e558cd08e2b3c9aeb5d02c4cd227e4857a501db5",
+      "primary_jsdoc_return_capture_sha256": "e059cf00129882150f2c10cfe16e7556b6ccab8ec09b743ad8d68ce4673167eb",
+      "initial_literal_comment_test_failure_retained": true,
+      "behavior_assertions_removed": 0,
+      "javascript_passed": 438,
+      "rust_passed": 1660,
+      "rust_ignored": 334,
+      "rust_result_rows": 43,
+      "matched_browser_suites": 3,
+      "matched_browser_views": 12,
+      "matched_before_after_results_equal": true,
+      "matched_owned_app_listeners_closed": 13,
+      "external_requests": 0,
+      "page_errors": 0,
+      "archive_qualifier_cases": 15,
+      "archive_qualifier_exit": 0,
+      "compiled_layout_cases": 358,
+      "native_accessibility_samples": 10,
+      "accessible_controls_observed": 438,
+      "native_model_starts": 0,
+      "source_structure": {
+        "first_party_files": 998,
+        "lines": 323653,
+        "functions": 15380,
+        "server_addresses": 245,
+        "explicit_client_pairs": 204,
+        "explicit_client_calls": 252,
+        "indirect_sites": 42,
+        "expanded_indirect_requests": 45,
+        "computed_routes": 3,
+        "distinct_traced_route_method_pairs": 40,
+        "inventory_sha256": "5febdafdecbd09d2382f25ece20d7002f7c37e4fab8b2e40a9e694af940a14f6",
+        "http_methods_sha256": "985585e5d648a8d6af58184f99d7fa4a4393572d196219430e0d7d6226f0e315",
+        "indirect_review_sha256": "4d0e5b53bc894437b80f98aec1786d8a64eaa750a00ca85ede525e4dd109b030"
+      },
+      "rust_visible_documented": 1948,
+      "js_named_documented": 776,
+      "python_public_named_documented_unchanged": 550,
+      "powershell_production_help_unchanged": 28,
+      "candidate_executable_sha256": "e015a779b1ecb6132bf39f2c232db9c14a5b1aec4c0aa1b15251097a75121e22",
+      "private_evidence_archive_sha256": "776f7a404ea56ae44d3d4596dc81fcd17b06829208ffc0495e17c54be3bc6a5a",
+      "qualification_digests": {
+        "matched_browser": "e2ffc88379d62b092337347d1a973161ccaeac05093f17a3eddd44ea73cf365f",
+        "archive_qualifier": "abb40a95f118ed58c52dc70d4f8ef7823699ce185ba7cb2609a8453213735ddd",
+        "layout": "44f87307220f862901038f81d7d894f45110f062d0d0aa8ee5363fee5acf3d91"
+      },
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#named-javascript-parameter-and-return-completeness"
+    },
     "nested_archive_paging_focus_and_failed_read_recovery": {
       "source": "8569c450f868bd1d6836a6321b16ba755c853c77",
       "previous_production_source": "34c7a880c78c4a6d72495c76d0d24374d7d0e021",
@@ -1188,82 +1261,12 @@
         "original_header": "d28755a1eaf56c11fbb94e508ea9c30c70945a053dd9a929357202aba188cf48",
         "optimized_candidate": "566076c1b0a84d6d82f030645f8852cda4828354ba0277bdaf6c1f6903129ec6"
       }
-    },
-    "form_field_editor_ownership_accessibility": {
-      "source": "01be8a4c2faa833849f7e71490ee73cebaed2180",
-      "editor_refactor_source": "0954758acd208fff61c2c84a95d74d32a9f311fc",
-      "baseline_source": "57deaad33b91365935887a94854b6f5fb3cd8bf8",
-      "field_count": 200,
-      "suggestion_count": 200,
-      "prior_selector_reads": 20100,
-      "new_selector_reads": 200,
-      "first_match_preserved": true,
-      "selected_order_preserved": true,
-      "named_editor_owners": 6,
-      "show_form_preview_body_bytes_before": 79492,
-      "show_form_preview_body_bytes_after": 69799,
-      "show_form_preview_direct_branches_before": 58,
-      "show_form_preview_direct_branches_after": 15,
-      "new_js_fixture_passed": true,
-      "multi_select_option_cap_preserved": 100,
-      "matched_compiled_editor_viewports": [
-        1280,
-        412
-      ],
-      "accessible_status_new_in_tree": true,
-      "keyboard_checkbox_and_filter_focus_preserved": true,
-      "actual_screen_reader_tested": false,
-      "javascript_tests": 428,
-      "compiled_layout_cases_each": 358,
-      "compiled_layout_checks_total": 716,
-      "native_model_starts": 0,
-      "form_fill_attachment_draft_requests": 0,
-      "source_structure": {
-        "first_party_files": 993,
-        "lines": 321830,
-        "functions": 15226,
-        "server_addresses": 245,
-        "explicit_client_pairs": 204,
-        "explicit_client_calls": 252,
-        "indirect_sites": 42,
-        "expanded_indirect_requests": 45,
-        "computed_routes": 3,
-        "distinct_traced_route_method_pairs": 40,
-        "inventory_sha256": "55f4ac261723d7e90f4e549e9d50b75afa9fabc28ba3979f519451221b95e1ad",
-        "http_methods_sha256": "030dc7f5ccfc43f13a214ff19acd0dd609bfa2f6ded03a645b955b6e830b3dcf",
-        "indirect_review_sha256": "d7bf90023638b1205a0fcde4a41d6bf149d2417f4842059176440c8a2f2d129b"
-      },
-      "rust_visible_unchanged": 1948,
-      "js_top_documented": 587,
-      "js_nested_documented": 181,
-      "python_public_named_unchanged": 542,
-      "powershell_production_help_unchanged": 28,
-      "evidence_sha256": {
-        "before": "9a27e9682ccc1ec652037d6cf1a47d717eff65ce41d31000a4b0d278b3c7411f",
-        "after": "1d0d25a42104c87a7a0222b879880331fd0572dc0d2f69242d4fc166d0bbb3a6",
-        "a11y-before": "993a47732e91973b745988c0f1887d80cccc6f72074fb0327fdfa49c15cc464d",
-        "a11y-after": "464e64efcea94e033b1ea2e630cec39307e4ac4c03bdbb0f530afae8fe99b495",
-        "js-initial": "606b2305d592ae4ad1e3f18ad6ed54293305db74f63f112b483814ede6380b9d",
-        "js": "0a071eea7309f810df5b6b4bb3541cf748e91bca972ab4203528cfbc71646928",
-        "a11y-js": "d936011e0fe1f61e08a6e9b0f99e2d4ea9da530fe9156802adf5a9018fda62d2",
-        "layout": "98dab978b582bf02ac0c0443033a53a8272f11426dc83d8873521cc77613c73e",
-        "a11y-layout": "f9285cc8c978daf4f28a7e5582680e0b621c1cfa11af4cc34499189864730a52",
-        "before-initial-context-failure": "3e65550ff0bd8108c26ab38ce18a7a931153b55918844bf58c85298b84184317",
-        "build": "21502acee2c15a1ec7468128f68b8462026c54d490574a60c6e35401b1715268",
-        "a11y-build": "a93323d0a748668366f7dd0434adf166ab0e041e1e3aa5b89e79fad4e236618f",
-        "research_map": "08a3ae3de4eb6ae43479340f9645417421e70c740c63bfe231c752ed593aecba",
-        "research_select": "27950085a5bc1cc2e733168d0168be58d8fd5249f25a08611cdfdc8e7df309bb",
-        "research_grouping": "5bff8a644f5b8774e19ec52b3eaebece8a896a20157bdf50698e47a176379398",
-        "research_status": "bc29e98c180b4009f344e4b612d41ff97b5a4aa5bde9e6ca966d0a0044d32e67",
-        "compiled_refactor": "61baf72907bd817f675685ba72df807c7622c52c816d71cc115e0c7e97aafd4a",
-        "compiled_accessibility": "391855d5e87b05242202be966db9804c732f59723a5df0b6be617fa2fc1622f5"
-      }
     }
   },
   "cpu_verification_archive": {
     "path": "docs/g6/CPU_VERIFICATION_ARCHIVE_2026-12-05.json",
-    "record_count": 388,
-    "sha256": "c0fe02f20c5cadc3d571f4c64dd27b8dd83daefddd9c13095f2c9819e56be661",
+    "record_count": 389,
+    "sha256": "8a218aa14a9a16b9af9f667adc917c0baa01ab48bb193d7e82272b203c0142c3",
     "selection": "Read by exact record key when historical evidence is needed; the active plan retains the most recent records."
   },
   "current_hosted_checks": {
@@ -2523,7 +2526,8 @@
         "docs/g6/CLOUD_VALIDATION_2026-11-30.md",
         "docs/g6/CHROMIUM_FIXTURE_READINESS_2026-12-01.md",
         "docs/ATTEMPT_REVIEW_SUMMARY.md#december-archive-focus-and-read-ordering",
-        "docs/ATTEMPT_REVIEW_SUMMARY.md#december-nested-archive-paging-and-recovery"
+        "docs/ATTEMPT_REVIEW_SUMMARY.md#december-nested-archive-paging-and-recovery",
+        "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#named-javascript-parameter-and-return-completeness"
       ],
       "execution_batch": "F",
       "steps": [
@@ -2532,7 +2536,7 @@
         "Inventory disposable owned artifacts with dry-run retention; preserve referenced failures and unrelated resources.",
         "Select checks by actual changes; verify exit, host headroom and absence of unexpected persistent development registrations."
       ],
-      "next_action": "Keep coverage and lifecycle receipts tied to exact sources and paths. Extract production owners along exercised paths, confirm hosted Windows agent/browser checks, and validate dry-run retention without touching native evidence. Preserve complete two-sided queue counts, independently bound destination/query labels and private raw captures outside Git. Retain the Windows PowerShell 5.1 Get-FileHash autoload limitation separately. Retain the byte-identical archive renderers, documented paging lifecycle and exact checked-in headless qualifier.",
+      "next_action": "Keep coverage and lifecycle receipts tied to exact sources and paths. Extract production owners along exercised paths, confirm hosted Windows agent/browser checks, and validate dry-run retention without touching native evidence. Preserve complete two-sided queue counts, independently bound destination/query labels and private raw captures outside Git. Retain the Windows PowerShell 5.1 Get-FileHash autoload limitation separately. Retain the byte-identical archive renderers, documented paging lifecycle and exact checked-in headless qualifier. Retain the measured JavaScript parameter/return audit, single-block-tag-line convention, exact non-comment parse comparisons and bounded test source extraction.",
       "completed_scopes": [
         "The read-only copy audit verified 614 independently stored intake files and kept two corpus manifests protected. The restored cohort matched 512 files. Only the 102 fixture descriptors with rebased source paths differed. The audit left both roots in place.",
         "Eight duplicate-review commands moved into a dedicated owner. The before and after binaries passed the same 22 authenticated HTTP checks. Focused tests also covered candidate paging, stale decisions, terminal replay and cancellation.",
@@ -2542,7 +2546,8 @@
         "The shared review-page reader now validates total stability, counterpart identity, cursor progress and mirrored pair equality. Public labels are independently frozen and uncertain or unlabelled pairs stay separate. 431 JavaScript checks, 206 Python passes/20 skips and 1,660 Linux Rust passes/334 ignored passed on the current CPU checkpoint.",
         "The public corpus validator now binds the stronger observed-destination label to two aliases, exact posting path, source digest and evidence for a differing query. Seven focused tests and 208 Python passes/20 skips passed. Prior public and pagination case outcomes were unchanged.",
         "The archive read owner and capture presentation were extracted into documented helpers. A 1,024-case oracle matched every previous notice and source-copy call; the 7,319-byte consequential tail stayed exact. The checked-in archive qualifier now waits for workspace readiness and exits normally.",
-        "A shared cursor renderer and owner-scoped read lifecycle now serve answer and screenshot pagination; their display/action rendering and record renderer remain byte-identical. Authored source map 323,183 lines/15,380 spans, 3,302 measured documented named declarations."
+        "A shared cursor renderer and owner-scoped read lifecycle now serve answer and screenshot pagination; their display/action rendering and record renderer remain byte-identical. Authored source map 323,183 lines/15,380 spans, 3,302 measured documented named declarations.",
+        "2026-12-06: all 776 named production JS declarations have the measured literal parameter/return tags; completed 36 incomplete contracts and normalized 113 inline multi-tag blocks. Both production parse trees and 12 compiled-browser views matched before/after; full 438 JS and 1,660 Linux Rust tests passed."
       ],
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [

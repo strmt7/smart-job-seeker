@@ -40,7 +40,7 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `8569c450` covers 323,183 physical lines across
+The December source map for `bad81171` covers 323,653 physical lines across
 998 first-party source, test and configuration files. It maps 15,380
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
@@ -78,7 +78,22 @@ repair, reviewed document edits and 180 installed viewport checks.
 The later exact-source installed CPU run below qualifies the preceding
 production source before the December 6 web editor changes, not a final native-model bundle.
 
-**Current nested archive paging checkpoint:** `8569c450` fixes reproduced
+**Current documentation-contract checkpoint:** `bad81171` completes
+36 named JavaScript parameter/return contracts and normalizes 113
+multiple-tag comment blocks to one tag per line. The exact source
+audit finds no missing simple parameter/return tags across all 776
+named production JS declarations; it separately reviewed 20
+destructured option names. The two production non-comment parse trees
+and their 280,764 nodes match exactly, as do twelve compiled Chromium
+views of the archive workflows. The documentation convention and one
+brittle test source boundary are corrected. JavaScript 438, Linux Rust
+1,660/334, archive qualifier 15 and layout 358/10/438 passed. This is
+tag coverage, not whole-program semantic proof. Embedded comments
+change binary identity; exact hosted CI and coverage and the final
+fresh standard-user CPU package remain to be qualified on this source.
+[Measured parameter/return documentation](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#named-javascript-parameter-and-return-completeness)
+
+**Nested archive paging checkpoint:** `8569c450` fixes reproduced
 keyboard-focus loss and evidence loss on later saved answer/capture
 pages. All 12 matched pending-focus cases, four failed reads, four
 malformed replies and eight superseded outcomes passed at 1,280 and
@@ -3193,8 +3208,11 @@ adopting a shorter context or reducing a completion budget.
 
 ## Non-GPU release gate summary
 
-The latest production CPU candidate `8569c450` passed its documented local
-archive paging, workspace and layout checks, plus all five exact hosted
+The latest CPU candidate `bad81171` retains exact runtime syntax
+while completing the named JavaScript parameter/return documentation.
+Its local compiled archive, workspace and layout checks passed; exact
+hosted checks and fresh final CPU installation remain pending.
+The preceding behavioral change `8569c450` passed all five exact hosted
 Windows CI jobs and coverage at `7475b858`. The preceding archive change `34c7a880` passed all five
 hosted jobs and coverage at `f4e52964`.
 The prior production candidate `307da780` and its exact hosted candidate
@@ -3222,9 +3240,9 @@ development scope. No release is authorized by these observations.
 | R09 | Prior reviewed-lesson storage and inventory fixtures pass; model-dependent lesson promotion comparisons remain open. |
 | R10 | Hosted 4,051-record and 16,501-attempt restore/reopen tests, exact unsent draft and linked PDF evidence pass. Latest local compiled archive groups, initial read focus, nested paging recovery and superseded-page rejection pass. No email was sent or application submitted. |
 | R11 | Latest exact-source fresh standard-user CPU package, default shortcut, repair/interrupted repair, restore, reviewed template edits and uninstall pass. Upgrade, standalone reviewed export and offline PDF setup pass in separate earlier runs. Final native-model bundle and target hardware qualification are excluded from this pass. |
-| R12 | Local compiled interface, keyboard, layout and accessible-name checks pass, including archive record groups, initial read focus, nested pager focus and retained evidence after errors. Exact current Windows headless matrix and both nested-pager JavaScript regressions passed. Real target display scaling, assistive technology and tray acceptance still require the actual Windows desktop; use the runbook below. |
-| R13 | Current source map and all measured visible/named function contracts are retained, plus exact refactor comparisons, tool regressions and dry-run retention. Presence counts do not establish semantic correctness of every private helper or callback. |
-| R14 | Latest CPU candidate has source-bound Linux, compiled browser and hosted Windows evidence. A newly selected final package must bind to its exact source. No final release claim. The maintainer alone decides supported scope and release after reviewing the open gates. |
+| R12 | Local compiled interface, keyboard, layout and accessible-name checks pass, including archive record groups, initial read focus, nested pager focus and retained evidence after errors. The preceding exact Windows headless matrix and both nested-pager regressions passed; current comment-only candidate checks are pending. Real target display scaling, assistive technology and tray acceptance still require the actual Windows desktop; use the runbook below. |
+| R13 | Current source map and all measured visible/named function contracts are retained, plus exact refactor comparisons, tool regressions and dry-run retention. All 776 named web JS declarations now have measured simple argument/return tags, with exact unchanged runtime trees; this does not establish semantic correctness of every private helper or callback. |
+| R14 | Latest CPU candidate has source-bound Linux and compiled browser evidence. Exact hosted checks and the final fresh CPU package remain pending; the prior behavioral candidate passed hosted Windows. No final release claim. The maintainer alone decides supported scope and release after reviewing the open gates. |
 
 ## Target Windows non-GPU interaction acceptance
 
