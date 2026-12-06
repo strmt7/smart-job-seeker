@@ -85,8 +85,13 @@ tray is disabled, the workspace stops and reports the failure rather
 than waiting indefinitely without an interactive entry point. The
 headless path remains unchanged. Local Linux workspace (1,660 passes),
 strict Rustdoc, Clippy with unchanged Linux platform warnings and
-358/10/438 compiled layout/name checks passed. Actual Windows
-compilation/test and target desktop interaction remain separate.
+358/10/438 compiled layout/name checks passed. The exact hosted
+candidate `ccf78ce7` also passed all five Windows CI jobs (1,789/470)
+and coverage (1,786/470), including both new handoff regressions and
+358/10/438 layout/accessibility checks. Actual target desktop
+interaction remains separate.
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47594924000) ·
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47594923948)
 [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#default-browser-handoff-and-tray-retry-feedback)
 
 **Notification-area initialization checkpoint:** `41fbaf31` preserves
@@ -3040,10 +3045,10 @@ adopting a shorter context or reducing a completion budget.
 
 ## Non-GPU release gate summary
 
-The current automated CPU candidate `434b9ff9` has passed the
+The current automated CPU candidate `ccf78ce7` has passed the
 documented source-bound Windows checks. The earlier packaged CPU
-qualification remains bound to `6281b1da`; its only later production
-change is the tray error propagation. Remaining criteria are not silently waived. Use this table to
+qualification remains bound to `6281b1da`; its later production
+changes are notification-area and default-browser error handling. Remaining criteria are not silently waived. Use this table to
 resume the existing R01–R14 plan without repeating unchanged evidence.
 The user has excluded cybersecurity and GPU-related work from this
 development scope. No release is authorized by these observations.

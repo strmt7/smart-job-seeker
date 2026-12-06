@@ -10538,3 +10538,27 @@ to the preceding tray initialization checkpoint.
 | inventory sha256 | `793ee74bf01fed1969d237654576422f2b63095cecc1702eb12a8b0954d0fa0f` |
 | http methods sha256 | `97950b90322a217d035fa8dad5f126baf0fd7a077d31eab8a10e9da0bac96dfb` |
 | indirect review sha256 | `4cdf2a007f6165db9542312a2a4c1988067e48ca6590dce8dd83922b37817ffe` |
+
+### Hosted default-browser handoff qualification follow-up
+
+The exact candidate `ccf78ce7` (production source `0db8e62c`)
+passed all five [Windows CI jobs](https://github.com/strmt7/smart-job-seeker/actions/runs/47594924000)
+with 1,789 passes / 470 ignored in 45 result rows, formatting,
+zero-warning Clippy and release build. [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47594923948)
+has 1,786 passes / 470 ignored in 28 rows (artifact 15965370431,
+1,000,084 bytes). Both new browser-handoff regressions passed
+in the actual Windows module and in both hosted logs. The compiled
+Windows layout matrix passed 358 cases and ten semantic samples
+containing 438 controls. Neither run qualifies actual Windows
+desktop browser-association or notification-area interaction.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Windows CI job log | `a1ddb147939a0276ac98090dece825950db3e66a5fc908d6a9b98294c3045908` |
+| Windows coverage job log | `f0d88eb6aa32385de7854e9add3175190e24c4877571f4d5a7e0cc9a12fd8575` |
+| Optimized Windows executable | `dcd8877fc9b3501fb49fb47e7599ede1683ea61f3e168fb29de13ea1fa2b6334` |
+| Compiled layout report | `ed2fb30b3ced002e6e5f872dfce9dafe9855763b641566e2551cfce924c2f2ef` |
+
+The actual target Windows interaction gate remains open; the
+preceding packaged CPU qualification, native-model exclusions and
+user-only release decision remain unchanged.
