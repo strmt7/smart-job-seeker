@@ -3947,3 +3947,14 @@ cannot hide that failure. The original pixel construction and
 menu behavior remain unchanged. The new result-combination test
 does not create an actual Windows notification-area icon.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#notification-area-startup-error-retention)
+
+### Default browser handoff and retry state
+
+At `0db8e62c`, initial and notification-area browser handoffs
+share a fallible owner and a fixed user-facing failure. A failed
+initial open keeps the enabled tray available with an actionable
+retry; a subsequent admitted handoff restores the normal action
+label. If the Windows tray is disabled, the failed launch requests
+the existing stop and returns an error after worker join. No headless
+startup or successful launch behavior is changed.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#default-browser-handoff-and-tray-retry-feedback)

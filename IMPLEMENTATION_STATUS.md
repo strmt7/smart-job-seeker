@@ -12,8 +12,9 @@ result offers a retry against those same bytes. The latest form and assessment
 changes are in the architecture source audit.
 [Reviewed PDF recovery](docs/architecture/SOURCE_AUDIT_2026-11-21.md#reopening-a-reviewed-pdf-after-an-app-restart) · [Form label evidence](docs/architecture/SOURCE_AUDIT_2026-11-21.md#keeping-labels-with-their-native-form-controls) · [Assessment input owner](docs/architecture/SOURCE_AUDIT_2026-11-21.md#assessment-input-snapshot)
 
-The current candidate preserves tray initialization errors through
-workspace shutdown. The preceding CPU checkpoint requires rendered accessible names
+The current candidate also reports default-browser handoff failures
+with a retry action. The prior candidate preserves tray initialization
+errors through workspace shutdown. The preceding CPU checkpoint requires rendered accessible names
 for enabled focusable controls in representative layout cases.
 The preceding checkpoint separates the saved-preview header, research
 and document inventory, fixes the saved-source qualification startup
@@ -27,7 +28,7 @@ and now documents every measured visible Rust function, named
 production web declaration, public Python function/method and named
 production PowerShell function. The exact release plan distinguishes
 local verification from pending Windows and model/held-out qualification.
-[Current CPU evidence](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#notification-area-startup-error-retention) · [Rendered accessible names](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#rendered-accessible-name-qualification) · [Saved-preview qualification](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#saved-preview-owners-and-compiled-interface-qualification) · [Field editor improvements](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#form-editor-ownership-and-accessible-selection-status) · [Bounded native inspection](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#bounded-native-radio-requirement-scan) · [Function contracts](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#complete-measured-named-function-contracts)
+[Current CPU evidence](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#default-browser-handoff-and-tray-retry-feedback) · [Notification-area initialization](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#notification-area-startup-error-retention) · [Rendered accessible names](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#rendered-accessible-name-qualification) · [Saved-preview qualification](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#saved-preview-owners-and-compiled-interface-qualification) · [Field editor improvements](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#form-editor-ownership-and-accessible-selection-status) · [Bounded native inspection](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#bounded-native-radio-requirement-scan) · [Function contracts](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#complete-measured-named-function-contracts)
 
 ## Development entry points — 2026-11-17
 

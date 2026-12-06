@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `41fbaf31` covers 322,043 physical lines across
-995 first-party source, test and configuration files. It maps 15,242
+The December source map for `0db8e62c` covers 322,131 physical lines across
+995 first-party source, test and configuration files. It maps 15,248
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -78,7 +78,18 @@ repair, reviewed document edits and 180 installed viewport checks.
 The later exact-source installed CPU run below qualifies the preceding
 production source before the December 6 web editor changes, not a final native-model bundle.
 
-**Current notification-area candidate:** `41fbaf31` preserves
+**Current browser-handoff candidate:** `0db8e62c` retains the
+default-browser failure as an actionable notification-area retry
+label and tooltip. If the browser handoff fails while the Windows
+tray is disabled, the workspace stops and reports the failure rather
+than waiting indefinitely without an interactive entry point. The
+headless path remains unchanged. Local Linux workspace (1,660 passes),
+strict Rustdoc, Clippy with unchanged Linux platform warnings and
+358/10/438 compiled layout/name checks passed. Actual Windows
+compilation/test and target desktop interaction remain separate.
+[Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#default-browser-handoff-and-tray-retry-feedback)
+
+**Notification-area initialization checkpoint:** `41fbaf31` preserves
 the actual native tray-icon initialization error through the existing
 workspace shutdown and error presenter. Original icon pixels and
 menu actions are unchanged. Local exact isolated result-combination
@@ -3077,7 +3088,7 @@ view states, not the actual spoken output or full conformance.
 | 4. Assistive technology | With the installed Narrator version, use scan mode to find headings, landmarks and links and switch to normal control interaction for editors. Verify the expected control name, role and current value, and that a status update is announced without stealing focus. Include the fictional repeated/multi-select form with filtering, next/previous pages, retained selections, count updates and the 100-selection cap. Do not click an employer action or start a native model. |
 | 5. Saved records and documents | Open a fictional saved attempt, inspect its linked PDF and page image, use keyboard zoom/pan controls, reopen the same evidence after restart, and check error and retry explanations for missing or changed fictional files. Verify an unsent email/draft remains unsent. Record the actual file and result identity hashes. |
 | 6. Settings and persistence | Exercise compact/comfortable density, motion preference, panel reset, profile edits, storage path selection and the offline PDF tool state in the disposable workspace. Restart and check the same values, current status and recoverable notices; do not replace any real workspace. |
-| 7. Tray and lifecycle | Start from the standard-user shortcut, bring the existing workspace forward, close the browser window, reopen from the tray, then exit and restart through the supported controls. Observe exact app/listener lifecycle, retained fictional state and no duplicate workspace or unexpected lingering child. Restore the account and display configuration after qualification. |
+| 7. Tray and lifecycle | Start from the standard-user shortcut, bring the existing workspace forward, close the browser window, reopen from the tray, then exit and restart through the supported controls. Observe exact app/listener lifecycle, retained fictional state and no duplicate workspace or unexpected lingering child. In a disposable account, verify the retry label and tooltip when the default browser cannot open, then restore the default browser and retry; do not change the user’s real associations. Restore the account and display configuration after qualification. |
 | 8. Record and decide | Record exact identities, widths/scaling, browser and assistive-technology versions, pass/fail for each sample, relevant screenshots and observed announcements in private evidence. Keep failed and incomplete cases, fix only the owned mechanism and rerun the matched case. A missing target state remains unqualified. This is a release decision input, not approval to publish. |
 
 ## PC-return runbook

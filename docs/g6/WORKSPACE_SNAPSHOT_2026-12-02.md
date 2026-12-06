@@ -10491,3 +10491,50 @@ at `6281b1da` remain retained; no cancelled result is counted as a pass.
 Actual target Windows notification-area, assistive-technology and
 display-scaling acceptance remain unverified. The user decides
 whether to release; GPU and cybersecurity work remain excluded.
+
+## Default browser handoff and tray retry feedback
+
+6 December 2026 · R11, R12, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/0db8e62c8af42c070090fdca4ad1a5cdedb10a39)
+
+The initial browser launcher and both tray open paths previously
+ignored the launcher result. The named handoff owner now reports
+a fixed actionable failure without echoing the local address. On
+Windows an active tray keeps the same workspace and displays a
+retry label and tooltip until a successful handoff is admitted.
+An intentionally disabled tray plus a failed browser handoff requests
+the same shared stop and returns a reported failure after worker
+join. No browser is launched by the headless path. A successful
+handoff only returns the normal Open action; it is not a claim
+that the browser loaded or displayed the page.
+
+The pinned [webbrowser open reference](https://docs.rs/webbrowser/1.2.6/webbrowser/fn.open.html)
+and [Microsoft default apps guidance](https://support.microsoft.com/en-us/windows/apps/change-default-apps-in-windows)
+were captured successfully from their primary reference pages.
+The README and target interaction runbook describe the retry.
+
+The full Linux workspace passed 1,660 tests / 334 ignored in
+43 result rows, including the new injected-launcher regression.
+Two local tests compile the exact extracted tray feedback and
+result-combination helpers without opening a native browser.
+Strict Rustdoc, formatting and Clippy passed with the same existing
+Linux platform warnings. The optimized compiled app passed all
+358 layout/zoom cases and ten semantic samples containing 438
+controls; no model or live employer action occurred. Actual
+Windows compilation, browser association and tray interaction
+remain separate. The prior Windows qualification remains bound
+to the preceding tray initialization checkpoint.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| linux | `7cd7ffd9ca9658769da88467d946ac24c0607a0a9290cc7c5d6ac23fc216e316` |
+| clippy | `5ed6ba805cb65661c9bd8c61191b3e1f8bdbfe77f84bd640209de28a3889d617` |
+| rustdoc | `8a340de362e34c6944ed694458087ea2aaf764bfe39ebf9ba78cc4dc758f973e` |
+| build | `d818549c7fc01e4af632b4b7d197f0725f3e54fcffb27c5681ea2da7e43a19db` |
+| layout | `b784d5000565b88e878240565f48fa3b7415b543b69c074a5465000a3804e413` |
+| exact extracted tray tests | `8560da3d14f5b8d1f1953e87128887d9fcad4af3e64d55c1fa45d8eff8a66483` |
+| compiled executable | `b810518fb515a5580ed40e456232f41abe40127098885550299144b3cda6cd59` |
+| research webbrowser | `249bca96ff43f2b261810ecfe4cc0ff0ac5e457268cc717bdfad94c524e59066` |
+| research default-apps | `c86db5bf4bd1d5cc643c67f1df6ce4b460ff990dea40571c78177fb463a580f6` |
+| inventory sha256 | `793ee74bf01fed1969d237654576422f2b63095cecc1702eb12a8b0954d0fa0f` |
+| http methods sha256 | `97950b90322a217d035fa8dad5f126baf0fd7a077d31eab8a10e9da0bac96dfb` |
+| indirect review sha256 | `4cdf2a007f6165db9542312a2a4c1988067e48ca6590dce8dd83922b37817ffe` |
