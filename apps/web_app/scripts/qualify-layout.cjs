@@ -58,7 +58,41 @@ fs.writeFileSync(
 );
 console.log('Layout evidence: '+scratch);
 let context, browser, page, build=null, phase='startup';
-const errors=[],failures=[],cases=[],keyboardSplits=[];
+const errors=[],failures=[],cases=[],keyboardSplits=[],accessibilityChecks=[];
+/**
+ * Selects enabled, exposed and focusable controls from a Chromium accessibility tree.
+ * @param {object[]} nodes Native accessibility tree nodes.
+ * @returns {{controls: number, unnamed: string[]}} Control count and roles lacking names.
+ */
+function accessibleControlNames(nodes) {
+  const roles = new Set(['button','textbox','searchbox','combobox','checkbox','radio','link',
+    'spinbutton','slider','switch','menuitem','tab','separator','DisclosureTriangle']);
+  const controls = nodes.filter(node => !node.ignored && roles.has(node.role?.value)
+    && node.properties?.some(property => property.name === 'focusable' && property.value?.value === true)
+    && !node.properties?.some(property => property.name === 'disabled' && property.value?.value === true));
+  return {
+    controls: controls.length,
+    unnamed: controls.filter(node => !String(node.name?.value ?? '').trim()).map(node => node.role.value),
+  };
+}
+
+/**
+ * Checks accessible names in a representative rendered workspace state.
+ * @param {string} label Exact viewport and view case label.
+ * @returns {Promise<void>} Records semantic control observations alongside layout evidence.
+ */
+async function auditAccessibleNames(label) {
+  const session = await bounded(context.newCDPSession(page), label + ' accessibility session');
+  try {
+    const {nodes} = await bounded(session.send('Accessibility.getFullAXTree'), label + ' accessibility tree');
+    const result = accessibleControlNames(nodes);
+    accessibilityChecks.push({label, ...result});
+    if (!result.controls || result.unnamed.length) failures.push({label, accessibilityNames: result});
+  } finally {
+    await bounded(session.detach(), label + ' accessibility session cleanup');
+  }
+}
+
 async function visibleBox(locator,label){
   phase=label;
   await bounded(locator.waitFor({state:'visible',timeout:10000}),label+' visibility',11000);
@@ -448,6 +482,8 @@ async function checkSavedEmailDownload(address) {
             document.querySelector('#profile-editor').open = true;
           }, view);
           await audit(`${width}x${height}@${factor}:${view}`);
+          if ((width === 320 || width === 1280) && factor === 1)
+            await auditAccessibleNames(`${width}x${height}@${factor}:${view}`);
           if (
             view === 'settings' &&
             ((width === 3840 && factor === 1) || (width === 1280 && factor === 4))
@@ -846,8 +882,8 @@ async function checkSavedEmailDownload(address) {
     }catch(error){cleanupErrors.push(error.message);}
     if(cleanupErrors.length)process.exitCode=1;
     const redact=text=>String(text).replace(/[a-f0-9]{64}/gi,'[redacted]');
-    fs.writeFileSync(path.join(scratch,'results.json'),JSON.stringify({completed,phase,build,browserZoom,cases,keyboardSplits,savedEmail,failures,scriptErrors:errors.map(redact),error:fatal?redact(fatal.stack||fatal.message):null,cleanup:{errors:cleanupErrors.map(redact),appExited:child.exitCode!==null||child.signalCode!==null}},null,2));
-    console.log(JSON.stringify({scratch,completed,compiledAssets:!options['source-assets'],browserZoom,cases:cases.length,failures:failures.length,scriptErrors:errors.length,phase,cleanupErrors:cleanupErrors.length,examples:failures.slice(0,5)}));
+    fs.writeFileSync(path.join(scratch,'results.json'),JSON.stringify({completed,phase,build,browserZoom,cases,keyboardSplits,accessibilityChecks,savedEmail,failures,scriptErrors:errors.map(redact),error:fatal?redact(fatal.stack||fatal.message):null,cleanup:{errors:cleanupErrors.map(redact),appExited:child.exitCode!==null||child.signalCode!==null}},null,2));
+    console.log(JSON.stringify({scratch,completed,compiledAssets:!options['source-assets'],browserZoom,cases:cases.length,accessibilityChecks:accessibilityChecks.length,failures:failures.length,scriptErrors:errors.length,phase,cleanupErrors:cleanupErrors.length,examples:failures.slice(0,5)}));
     if(fatal)console.error(redact(fatal.stack||fatal.message));
   }
 })().catch((error) => {
