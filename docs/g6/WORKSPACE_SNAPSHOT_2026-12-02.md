@@ -10734,6 +10734,99 @@ held-out native-model accuracy measurements.
 | Extended comparison and library replay record | `f5bc46957b33f459fabad67f3b6353a9ef12d05452767236d521b205a1db3a24` |
 | Retained comparison, current native responses and replay archive | `be88a335b667024dc5d9a92807da69021c4f604a8f9e0f4694b8f7911a4423d5` |
 
+## Archived board membership and same-posting reappearance
+
+6 December 2026 · Independent public archival extension · Unchanged
+production workspace, connector and domain libraries since `34c7a880`
+
+The [Internet Archive Availability API](https://archive.org/help/wayback_api.php)
+returns a closest capture, not necessarily the requested date. A bounded
+query of the six previously studied exact board API URLs returned four
+older captures; HR Wallingford and Third Bridge had no matching capture.
+A second date lookup found a November 2025 Figma capture; Vercel returned
+the already retained November 2026 capture, not another observation.
+Two additional, larger public Greenhouse boards (Databricks and Cloudflare)
+had earlier archive captures. One current public metadata GET each compared
+those exact queries. No current board from the first six was polled again.
+The same-day Greenhouse robots response and the archive.org Availability
+API robots response permitted their respective queries; web.archive.org's
+robots.txt returned 404. All seven unique archive responses and both
+current responses returned HTTP 200.
+The archived responses were gzip-encoded; retain their original bytes and
+headers, then decode with a bounded length and validate the reported total.
+Actual archived capture timestamps, not requested lookup dates or retrieval
+times, are used below.
+
+| Board | Earliest archived capture | Observed rows in chronological order | Distinct posting IDs | Absent from 6 Dec feed |
+| --- | --- | --- | ---: | ---: |
+| Figma | 6 Nov 2025 | 123 → 139 (17 Oct 2026) → 136 (2 Dec) → 132 | 308 | 176 |
+| Vercel | 11 Nov 2026 | 87 → 86 (1 Dec) → 81 | 97 | 16 |
+| Indeed Flex | 20 Nov 2026 | 16 → 15 (1 Dec) → 16 | 20 | 4 |
+| Discord | 20 Nov 2026 | 29 → 30 (2 Dec) → 32 | 37 | 5 |
+| Databricks | 22 Sep 2026 | 883 → 846 | 1,277 | 431 |
+| Cloudflare | 15 Aug 2026 | 305 → 539 | 750 | 211 |
+| **Total** | | **3,495 observations across 17 snapshots** | **2,489** | **843** |
+
+All snapshots were complete against their reported posting totals. Of the
+3,495 row observations, 2,990 contained both a nonblank requisition and
+an integer internal-job ID. Across 17 pairwise snapshot comparisons,
+1,045 shared nonblank requisition comparisons retained the same sets
+of internal-job IDs. No disjoint or changed internal-ID set for a shared
+requisition was observed. Two Figma posting IDs present in November 2025
+were absent in October 2026 and returned in the December feeds with their
+exact URL, internal-job ID, requisition and first-published value unchanged.
+This establishes **same-posting reappearance**, not hiring closure,
+reopening or a genuinely recycled requisition.
+
+Five shared Cloudflare posting IDs changed their requisition metadata
+without changing URL, internal-job ID or first-published value: one
+previously reported value was omitted, one missing value was filled and
+three nonblank values were replaced. The omission retained the same
+listing context. These are separate metadata observations, not independent
+confirmation of different vacancies using a recycled requisition. The
+existing workspace refresh contract retains a saved value for an omitted
+requisition in unchanged context and accepts a new explicit value.
+
+The native replay used the same exact four release-profile libraries as
+the earlier longitudinal studies, and `StaticFetcher` for all 17 frozen
+responses. It issued no external request. Ordinary discovery preserved
+all 2,489 saved identities and the last observed timestamp for each,
+including the two reappearing postings. Nineteen shortlisted stages and
+eight archive revisions survived a cold reopen, including one reappearing
+posting deliberately archived before the intervening absence. All five
+Cloudflare requisition refresh expectations matched, with the original
+saved identity and shortlisted stage retained. Repeating the six latest
+responses inserted or updated zero jobs and reported all 1,646 rows
+unchanged. The earlier four-board replay produced identical receipts on
+a fresh second run; its first compile error and shell-status discrepancy
+remain retained. The final six-board harness exited zero. A checked-in
+fictional Greenhouse regression now covers a complete intervening feed
+omission, a cold reopen before same-posting reappearance, retained first
+and last observation times, stage, archive revision and identity. The
+focused test and full Linux Rust workspace passed (1,661 passes, 334 ignored);
+its initial exact-name filter selected zero tests and was corrected. No
+production runtime code changed. No public body, private archive or
+workspace is packaged or committed.
+
+The earlier two additional boards (HR Wallingford and Third Bridge)
+remain in their separate December replay. Across all eight board cohorts,
+2,660 distinct saved posting identities were observed. The longer interval
+and actual reappearance/metadata corrections materially extend the evidence,
+but still contain **zero confirmed recycled openings**. Keep genuinely
+recycled employer requisition evidence independently adjudicated; a missing
+feed record does not establish closure and a metadata correction does not
+prove a new vacancy. This is compiled-library evidence, not real employer
+application behavior or installed-desktop acceptance.
+
+| Exact private evidence | SHA-256 |
+| --- | --- |
+| Complete comparison | `13552b37fe8af65ea22109c22ecd83a712f636f0111b3c6c9a4176b3f75b16e0` |
+| Frozen replay input | `cf4377abe2e28a307b767f9478cd4fe2f858ffdf81c2540b41025ebeb77d1571` |
+| Native replay harness source | `a99afc38f83e54f80ca5cbe9cc6a5f319877def644dbce2af8917cc8645be0d5` |
+| Native replay executable | `6ac4d17f33fd58c9235223dd77f51883d6a4aaa7108f08c88f91aa95f347853f` |
+| Six-board replay receipt | `782d2ace9dd71455efec4d42a8ef75a8f9c078bd172e8c9d4ae0c75c4a128159` |
+| Primary archive API guidance capture | `984e5256905b6e307f44a7e6fd577de152364ca8ad8c5d780afe2308c73ae4a0` |
+
 ## Fresh standard-user CPU qualification after the publisher review changes
 
 6 December 2026 · Exact hosted source `a3339672` · Production code `307da780`

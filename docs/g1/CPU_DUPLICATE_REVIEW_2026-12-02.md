@@ -318,7 +318,10 @@ after observing the app. The prior seven-listing and dense eighteen-listing
 controls also retained every case and queue proposal. These are separate
 small studies, not a population estimate of precision or recall. No
 recycled requisition across distinct observed publication periods was
-established; that longitudinal cohort is still required.
+established. A subsequent archived-board study reaches November 2025,
+observes two same-posting reappearances and five metadata corrections,
+and still confirms no genuinely recycled opening. These labels remain
+separate from vacancy identity. [Archived temporal evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archived-board-membership-and-same-posting-reappearance)
 
 | Private input or receipt | SHA-256 |
 | --- | --- |

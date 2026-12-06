@@ -554,6 +554,83 @@ fn greenhouse_tracking_tokens_preserve_the_route_without_hiding_ambiguous_saved_
 }
 
 #[test]
+fn greenhouse_posting_reappearance_preserves_archived_role_and_observation_history() {
+    let directory = tempfile::tempdir().unwrap();
+    let targets = [DiscoveryTarget::new("greenhouse", "vercel")];
+    let listing = "https://boards.greenhouse.io/vercel/jobs/401";
+    let first = serde_json::json!({
+        "id": 401, "internal_job_id": 1101, "requisition_id": "FICTIONAL-1",
+        "title": "Fictional platform engineer", "absolute_url": listing,
+        "first_published": "2025-11-06T15:00:00Z", "updated_at": "2025-11-06T15:00:00Z"
+    });
+    let retained = serde_json::json!({
+        "id": 402, "internal_job_id": 1102, "requisition_id": "FICTIONAL-2",
+        "title": "Fictional data engineer",
+        "absolute_url": "https://boards.greenhouse.io/vercel/jobs/402"
+    });
+    let both = serde_json::json!({"jobs":[first.clone(), retained.clone()], "meta":{"total":2}})
+        .to_string();
+    let middle = serde_json::json!({"jobs":[retained], "meta":{"total":1}}).to_string();
+    let fetch = |body: &str| StaticFetcher::default().route(GH_URL, body);
+    let mut ws = Workspace::open(directory.path()).unwrap();
+    assert_eq!(ws.discover(&targets, &fetch(&both), 100).inserted, 2);
+    let saved = ws
+        .jobs()
+        .unwrap()
+        .into_iter()
+        .find(|job| job.canonical_url.as_deref() == Some(listing))
+        .unwrap();
+    let id = saved.id.clone();
+    ws.set_state(&id, ApplicationState::Shortlisted).unwrap();
+    ws.set_job_visibility(&id, true, 0).unwrap();
+
+    // A complete intermediate response omits the posting. Absence is not closure.
+    let omitted = ws.discover(&targets, &fetch(&middle), 200);
+    assert!(omitted.coverage.all_fresh_and_ok());
+    assert_eq!(
+        (omitted.parsed, omitted.inserted, omitted.unchanged),
+        (1, 0, 1)
+    );
+    let absent = ws.job(&id).unwrap().unwrap();
+    assert_eq!(absent.first_seen.as_deref(), Some("100"));
+    assert_eq!(absent.last_seen.as_deref(), Some("100"));
+    assert_eq!(absent.state, ApplicationState::Shortlisted);
+    assert_eq!(ws.job_count().unwrap(), 2);
+    assert_eq!(ws.job_visibility(&id).unwrap().unwrap().archive_revision, 1);
+    drop(ws);
+
+    // The exact posting returns after a cold reopen. No new identity is created.
+    let mut reopened = Workspace::open(directory.path()).unwrap();
+    let restored = reopened.discover(&targets, &fetch(&both), 300);
+    assert!(restored.coverage.all_fresh_and_ok());
+    assert_eq!(
+        (restored.parsed, restored.inserted, restored.unchanged),
+        (2, 0, 2)
+    );
+    assert_eq!(reopened.job_count().unwrap(), 2);
+    assert_eq!(
+        reopened
+            .job_id_by_canonical_url(listing)
+            .unwrap()
+            .as_deref(),
+        Some(id.as_str())
+    );
+    drop(reopened);
+
+    let reopened = Workspace::open(directory.path()).unwrap();
+    let returned = reopened.job(&id).unwrap().unwrap();
+    assert_eq!(returned.first_seen.as_deref(), Some("100"));
+    assert_eq!(returned.last_seen.as_deref(), Some("300"));
+    assert_eq!(returned.canonical_url.as_deref(), Some(listing));
+    assert_eq!(returned.requisition_id.as_deref(), Some("FICTIONAL-1"));
+    assert_eq!(returned.state, ApplicationState::Shortlisted);
+    assert_eq!(returned.content_hash, saved.content_hash);
+    let visibility = reopened.job_visibility(&id).unwrap().unwrap();
+    assert!(visibility.archived);
+    assert_eq!(visibility.archive_revision, 1);
+}
+
+#[test]
 fn greenhouse_display_name_refresh_keeps_the_saved_role() {
     let directory = tempfile::tempdir().unwrap();
     let target = [DiscoveryTarget::new("greenhouse", "vercel")];
