@@ -181,39 +181,13 @@
     return root;
   }
   /**
-   * Renders recorded preview and offline rehearsal evidence with scoped saved-image inspection.
-   * @param {object} preview Saved preview and review evidence.
+   * Renders retained technical research, its status and original source links.
+   * @param {HTMLElement} section Saved preview region.
+   * @param {object|null} rehearsal Admitted saved rehearsal, if present.
    * @param {Function} el Element factory.
-   * @param {object} options Workspace API, job/attempt IDs, display mode and optional current-candidate flags.
-   * @returns {HTMLElement} Preview region preserving historical, unavailable and incomplete evidence states.
+   * @returns {void} Appends historical advice and evidence without starting research.
    */
-  function previewView(preview, el, options) {
-    const section = el(options.inline ? 'div' : 'details', '', 'source-copy-result');
-    const rehearsal = ['fictional_text_only', 'fictional_saved_form', 'saved_candidate_contacts', 'saved_candidate_materials'].includes(preview?.rehearsal?.scope) ? preview.rehearsal : null;
-    const verifiedReview = verifiedReviewIndex(preview);
-    const modelRefusal = preview?.model_admission?.mode === 'unavailable' && typeof preview.model_admission.reason === 'string'
-      ? preview.model_admission.reason.slice(0, 500) : '';
-    const memoryStopped = preview?.model_admission?.memory?.stop_reason === 'host_memory';
-    const stopMessage = memoryStopped
-      ? 'Preparation stopped because system memory ran low. Check the saved form before retrying.'
-      : modelRefusal ? `Model startup stopped. ${modelRefusal}` : 'The rehearsal stopped for review.';
-    const stopNotice = rehearsal?.halted && verifiedReview < 0 ? el('p', stopMessage, 'review-label') : null;
-    if (!options.inline) section.append(el('summary', rehearsal ? 'Saved-page autofill rehearsal' : 'Recorded page preview'));
-    if (typeof preview?.source_page?.attempt_id === 'string') {
-      section.append(el('p', `Source page record ${preview.source_page.attempt_id}.`, 'footnote'));
-    }
-    const archiveIssue = preparationArchiveIssue(preview);
-    if (archiveIssue) {
-      section.append(el('p', archiveIssue, 'review-label'));
-    } else if (preview?.preparation_archive?.status === 'saved') {
-      section.append(el('p', 'File inventory saved as preparation-manifest.json in the application record.', 'footnote'));
-    }
-    const currentProfile=options.currentCandidateProfile!==undefined?options.currentCandidateProfile:preview?.candidate_profile_current;
-    const currentFacts=options.currentCandidateFacts!==undefined?options.currentCandidateFacts:preview?.candidate_facts_current;
-    if(rehearsal&&currentFacts===false)section.append(el('p','Reviewed qualifications have changed since this rehearsal. Review these saved answers before using them.','review-label'));
-    else if(rehearsal&&currentFacts===null)section.append(el('p','The current qualifications could not be verified. Review this saved snapshot.','review-label'));
-    if(rehearsal&&currentProfile===false)section.append(el('p','Saved candidate information has changed since this rehearsal. Review the saved answers before using them.','review-label'));
-    else if(rehearsal&&currentProfile===null)section.append(el('p','The current candidate information could not be verified. Review this saved snapshot.','review-label'));
+  function appendSavedResearch(section, rehearsal, el) {
     if (rehearsal) {
       for (const note of (Array.isArray(rehearsal.public_research) ? rehearsal.public_research : []).slice(0, 1)) {
         const research = el('details', '', 'source-copy-details source-research');
@@ -247,6 +221,70 @@
         section.append(research);
       }
     }
+  }
+  /**
+   * Renders the saved candidate document inventory and linked visual context.
+   * @param {HTMLElement} section Saved preview region.
+   * @param {object} preview Retained preview and input verification evidence.
+   * @param {object|null} rehearsal Admitted saved rehearsal, if present.
+   * @param {Function} el Element factory.
+   * @returns {void} Appends document labels and their recorded review states.
+   */
+  function appendSavedDocumentInventory(section, preview, rehearsal, el) {
+    const verifiedDocuments = preview?.verified_candidate_inputs?.documents;
+    const documents = verifiedDocuments || rehearsal?.candidate_source?.documents;
+    if (Array.isArray(documents)) {
+      for (const doc of documents.slice(0, 16)) {
+        if (typeof doc?.filename !== 'string') continue;
+        const role = doc.selection?.role === 'cv' ? 'CV' : doc.selection?.role === 'cover_letter' ? 'Cover letter' : 'Supporting document';
+        section.append(el('p', `${role} · ${doc.filename}`, 'footnote'));
+        if (verifiedDocuments && doc.visual_review) {
+          const needsFollowup = doc.visual_review.needs_followup === true;
+          section.append(el('p', needsFollowup ? 'Linked visual check has findings or incomplete checks.' : 'Saved PDF and linked visual check verified.', needsFollowup ? 'review-label' : 'footnote'));
+        }
+      }
+    }
+    if (preview?.linked_visual_context_current === false) {
+      section.append(el('p', 'At least one linked visual check is from an earlier context.', 'review-label'));
+    } else if (preview?.linked_visual_context_current === null) {
+      section.append(el('p', 'The current context for linked visual checks could not be verified.', 'review-label'));
+    }
+  }
+  /**
+   * Builds the static preview header and retains the status state used by its view selector.
+   * @param {HTMLElement} section Saved preview region.
+   * @param {object} preview Saved archive and review evidence.
+   * @param {Function} el Element factory.
+   * @param {object} options Display mode and optional current-candidate flags.
+   * @returns {{rehearsal: object|null, verifiedReview: number, modelRefusal: string, memoryStopped: boolean, stopMessage: string, stopNotice: HTMLElement|null}} Retained review state for rendering individual views.
+   */
+  function appendPreviewHeader(section, preview, el, options) {
+    const rehearsal = ['fictional_text_only', 'fictional_saved_form', 'saved_candidate_contacts', 'saved_candidate_materials'].includes(preview?.rehearsal?.scope) ? preview.rehearsal : null;
+    const verifiedReview = verifiedReviewIndex(preview);
+    const modelRefusal = preview?.model_admission?.mode === 'unavailable' && typeof preview.model_admission.reason === 'string'
+      ? preview.model_admission.reason.slice(0, 500) : '';
+    const memoryStopped = preview?.model_admission?.memory?.stop_reason === 'host_memory';
+    const stopMessage = memoryStopped
+      ? 'Preparation stopped because system memory ran low. Check the saved form before retrying.'
+      : modelRefusal ? `Model startup stopped. ${modelRefusal}` : 'The rehearsal stopped for review.';
+    const stopNotice = rehearsal?.halted && verifiedReview < 0 ? el('p', stopMessage, 'review-label') : null;
+    if (!options.inline) section.append(el('summary', rehearsal ? 'Saved-page autofill rehearsal' : 'Recorded page preview'));
+    if (typeof preview?.source_page?.attempt_id === 'string') {
+      section.append(el('p', `Source page record ${preview.source_page.attempt_id}.`, 'footnote'));
+    }
+    const archiveIssue = preparationArchiveIssue(preview);
+    if (archiveIssue) {
+      section.append(el('p', archiveIssue, 'review-label'));
+    } else if (preview?.preparation_archive?.status === 'saved') {
+      section.append(el('p', 'File inventory saved as preparation-manifest.json in the application record.', 'footnote'));
+    }
+    const currentProfile=options.currentCandidateProfile!==undefined?options.currentCandidateProfile:preview?.candidate_profile_current;
+    const currentFacts=options.currentCandidateFacts!==undefined?options.currentCandidateFacts:preview?.candidate_facts_current;
+    if(rehearsal&&currentFacts===false)section.append(el('p','Reviewed qualifications have changed since this rehearsal. Review these saved answers before using them.','review-label'));
+    else if(rehearsal&&currentFacts===null)section.append(el('p','The current qualifications could not be verified. Review this saved snapshot.','review-label'));
+    if(rehearsal&&currentProfile===false)section.append(el('p','Saved candidate information has changed since this rehearsal. Review the saved answers before using them.','review-label'));
+    else if(rehearsal&&currentProfile===null)section.append(el('p','The current candidate information could not be verified. Review this saved snapshot.','review-label'));
+    appendSavedResearch(section, rehearsal, el);
     if (rehearsal) {
       const inputs=[];
       if(rehearsal.candidate_source?.contacts_selected===true)inputs.push('your saved contact details');
@@ -266,24 +304,20 @@
         section.append(el('p', 'A loaded local vision model is required before autofill. Check the model settings.', 'review-label'));
       }
     }
-    const verifiedDocuments = preview?.verified_candidate_inputs?.documents;
-    const documents = verifiedDocuments || rehearsal?.candidate_source?.documents;
-    if (Array.isArray(documents)) {
-      for (const doc of documents.slice(0, 16)) {
-        if (typeof doc?.filename !== 'string') continue;
-        const role = doc.selection?.role === 'cv' ? 'CV' : doc.selection?.role === 'cover_letter' ? 'Cover letter' : 'Supporting document';
-        section.append(el('p', `${role} · ${doc.filename}`, 'footnote'));
-        if (verifiedDocuments && doc.visual_review) {
-          const needsFollowup = doc.visual_review.needs_followup === true;
-          section.append(el('p', needsFollowup ? 'Linked visual check has findings or incomplete checks.' : 'Saved PDF and linked visual check verified.', needsFollowup ? 'review-label' : 'footnote'));
-        }
-      }
-    }
-    if (preview?.linked_visual_context_current === false) {
-      section.append(el('p', 'At least one linked visual check is from an earlier context.', 'review-label'));
-    } else if (preview?.linked_visual_context_current === null) {
-      section.append(el('p', 'The current context for linked visual checks could not be verified.', 'review-label'));
-    }
+    appendSavedDocumentInventory(section, preview, rehearsal, el);
+    return {rehearsal, verifiedReview, modelRefusal, memoryStopped, stopMessage, stopNotice};
+  }
+  /**
+   * Renders recorded preview and offline rehearsal evidence with scoped saved-image inspection.
+   * @param {object} preview Saved preview and review evidence.
+   * @param {Function} el Element factory.
+   * @param {object} options Workspace API, job/attempt IDs, display mode and optional current-candidate flags.
+   * @returns {HTMLElement} Preview region preserving historical, unavailable and incomplete evidence states.
+   */
+  function previewView(preview, el, options) {
+    const section = el(options.inline ? 'div' : 'details', '', 'source-copy-result');
+    const {rehearsal, verifiedReview, modelRefusal, memoryStopped, stopMessage, stopNotice} =
+      appendPreviewHeader(section, preview, el, options);
     const captures = Array.isArray(preview?.views) ? preview.views : [];
     const supportedView = view => view?.kind === 'page' || view?.kind === 'frame';
     const transitions = Array.isArray(rehearsal?.sections) ? rehearsal.sections : [];
