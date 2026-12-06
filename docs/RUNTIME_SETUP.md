@@ -1,11 +1,14 @@
 # Windows runtime setup
 
-Hosted Windows verified the CPU bundle on a fresh standard account. The
-exercise covered the default installation, Start Menu shortcut, bundled
-browser and PDF tools, LibreOffice conversion, repair, encrypted workspace
-restore, and uninstall. Offline setup, cross-version upgrade and the final
-package on the intended PC remain release checks.
-[Standard-account evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/47163524020/job/144457233532) · [Current release plan](RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
+On 6 December 2026, hosted Windows qualified the CPU bundle on a fresh
+standard account at source `8f7f8071`. The exercise verified installation,
+the Start Menu shortcut, bundled browser and PDF tools, LibreOffice conversion,
+repair, interrupted replacement recovery, workspace restore and uninstall.
+Earlier exact-source runs separately qualified cross-version package upgrade
+and offline PDF setup; the latest fresh installation did not repeat them.
+Testing actual display scaling, keyboard, Narrator and tray interaction on
+the intended PC remains open. No release has been created.
+[Fresh CPU qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#final-exact-source-standard-user-cpu-qualification) · [Upgrade receipt](https://github.com/strmt7/smart-job-seeker/actions/runs/47579884226) · [Offline PDF receipt](https://github.com/strmt7/smart-job-seeker/actions/runs/47588584673) · [Current release plan](RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
 
 ## Back up and restore a closed workspace
 

@@ -291,10 +291,15 @@ is documented separately. [Current limitations](KNOWN_LIMITATIONS.md)
 
 ## Release status and development
 
-The release plan records verified workflows, pending checks, exact source
-revisions, and the next implementation steps. The active queue tracks the
-acceptance criteria. Historical measurements describe the source and workload
-named in their receipts.
+The 6 December 2026 CPU qualification passed ordinary hosted Windows CI,
+coverage and a fresh standard-user installation on source `8f7f8071`.
+This verifies the recorded package and fictional workflows, not a release.
+Actual target-desktop interaction, independent longitudinal vacancy evidence
+and the separate native-model and cybersecurity gates remain open.
+[Exact CPU qualification](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#final-exact-source-standard-user-cpu-qualification)
+
+The release plan and active queue record remaining acceptance criteria.
+Historical measurements describe the source and workload named in their receipts.
 [Release and implementation plan](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md) · [Active queue](docs/ACTIVE_DEVELOPMENT_PLAN.json) · [Historical qualification](docs/g6/RELEASE_READINESS.md)
 
 ## Workspace layout

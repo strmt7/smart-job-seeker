@@ -80,6 +80,13 @@ resources and unopened sections remain review gaps. Document and form images
 open in a shared viewer with wheel zoom, drag to pan and a resize grip.
 [Source-copy workflow](../../docs/SOURCE_COPY_WORKFLOW.md)
 
+Within an application record, choose **View answer history** or **View saved
+screenshots**. Use **Next history page** or **Next capture page** when
+more evidence is available. **First history page** or **First capture page**
+returns to the beginning. If a page read fails, the previous page remains
+visible with the error; use the same page control to retry.
+[Archive review and paging evidence](../../docs/ATTEMPT_REVIEW_SUMMARY.md#december-nested-archive-paging-and-recovery)
+
 Board results save as they arrive. A web search batch normally checkpoints
 every five seconds and at normal shutdown. If interrupted, the batch opens
 with its saved results and an incomplete status. An unplanned stop can lose

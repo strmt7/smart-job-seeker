@@ -5,19 +5,21 @@ receipt across local workspace reopen. The browser's small receipt
 is scoped to its tab and origin; if it is lost, inspect the saved
 PDF in Documents before starting again. An unpublished conversion
 cannot resume its in-memory worker after process exit. The schema
-75 CPU migration and cold-restore evidence are Linux results;
-the final installed Windows qualification remains open.
+75 CPU migration and cold-restore evidence are Linux results. The latest
+fresh Windows CPU installation verified conversion and restored workspace
+operations, but did not repeat that previous-schema migration.
 [Conversion evidence](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#publishing-and-recovering-the-exact-converted-pdf)
 
 The frozen December form intake contains 84 held-out cases. Native scoring
 on this intake is still at zero. The CPU results cover fixture behavior,
 workspace recovery and installed tooling at their recorded revisions. The
-hosted Windows runs qualify upgrades between complete CPU bundles and an
-interrupted repair under a standard account, plus a separate fresh install
-with Chromium, Office and PDF tools. Complete unfamiliar application journeys,
-long-context task accuracy and independent real-form no-send isolation remain
-release checks.
-[Current status and runbook](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md) · [Windows installation evidence](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-and-fresh-cpu-installation) · [Form grading method](docs/FORM_EVALUATION.md)
+hosted Windows evidence includes an earlier cross-version CPU package
+upgrade and the 6 December 2026 fresh standard-user CPU installation,
+interrupted repair and restored workspace at source `8f7f8071`. Actual
+target-desktop interaction remains open. Complete unfamiliar application
+journeys, long-context task accuracy and independent real-form no-send
+isolation remain release checks.
+[Current status and runbook](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md) · [Latest Windows installation evidence](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#final-exact-source-standard-user-cpu-qualification) · [Earlier upgrade evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/47579884226) · [Form grading method](docs/FORM_EVALUATION.md)
 
 Publisher availability, an observed application destination and vacancy
 identity are separate evidence. On 6 December, two published talent-network
