@@ -29,6 +29,15 @@ async function waitFor(check, seconds = 120) {
   while (Date.now() < end) { const value = await check(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 200)); }
   throw Error('Expected state was not observed before timeout');
 }
+/**
+ * Reads the complete ready announcement, not the earlier opening listener.
+ * @param {string} output Bounded accumulated child stdout.
+ * @returns {{address: string, token: string}|null} Ready loopback address and token.
+ */
+function sourceCopyReadyAddress(output) {
+  const match = output.match(/^Smart Jobseeker: (http:\/\/127\.0\.0\.1:\d+\/#([a-f0-9]{64}))\r?\n/m);
+  return match ? {address: match[1], token: match[2]} : null;
+}
 async function expand(page) {
   const detail = page.locator('#jobs .job-more').first();
   await detail.waitFor();
@@ -44,8 +53,8 @@ async function expand(page) {
       child.stdout.on('data', bytes => {
         output += bytes;
         if (output.length > 65536) return reject(Error('Startup output exceeded its limit'));
-        const match = output.match(/http:\/\/127\.0\.0\.1:\d+\/#([a-f0-9]{64})/);
-        if (match) { token = match[1]; resolve(match[0]); }
+        const ready = sourceCopyReadyAddress(output);
+        if (ready) { token = ready.token; resolve(ready.address); }
       });
       child.once('error', reject); child.once('exit', () => reject(Error('App exited before startup')));
     }), 30000);
