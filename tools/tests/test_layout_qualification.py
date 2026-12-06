@@ -23,7 +23,12 @@ class LayoutQualificationTests(unittest.TestCase):
     def layout(self, zoom=True):
         return {'completed': True, 'failures': [], 'scriptErrors': [], 'cases': [{'label': 'rendered case'}],
                 'cleanup': {'errors': [], 'appExited': True}, 'browserZoom': zoom,
-                'build': {'compiledAssets': True, 'executableSha256': 'a' * 64}}
+                'build': {'compiledAssets': True, 'executableSha256': 'a' * 64},
+                'accessibilityChecks': [
+                    {'label': f'{size}@1:{view}', 'controls': 3, 'unnamed': []}
+                    for size in ('320x568', '1280x960')
+                    for view in ('job', 'profile', 'documents', 'settings', 'applications')
+                ]}
 
     def test_incomplete_visual_runs_and_failed_or_unknown_cleanup_never_pass(self):
         qualification.check_native_result('visual-followups', self.visual())
@@ -68,6 +73,25 @@ class LayoutQualificationTests(unittest.TestCase):
         report['build']['compiledAssets'] = False
         qualification.check_native_result('layout', report, source_assets=True)
         with self.assertRaisesRegex(RuntimeError, 'requested qualification scope'):
+            qualification.check_native_result('layout', report)
+
+    def test_accessible_name_checks_cover_the_expected_rendered_views(self):
+        report = self.layout()
+        qualification.check_native_result('layout', report)
+        for change in ('missing', 'duplicate', 'wrong label', 'zero controls', 'unnamed', 'malformed'):
+            invalid = copy.deepcopy(report)
+            checks = invalid['accessibilityChecks']
+            if change == 'missing': checks.pop()
+            elif change == 'duplicate': checks[-1] = checks[0]
+            elif change == 'wrong label': checks[0]['label'] = 'other view'
+            elif change == 'zero controls': checks[0]['controls'] = 0
+            elif change == 'unnamed': checks[0]['unnamed'] = ['button']
+            else: checks[0] = None
+            with self.subTest(change=change), self.assertRaisesRegex(RuntimeError, 'accessible-name'):
+                qualification.check_native_result('layout', invalid)
+        report['accessibilityChecks'] = []
+        qualification.check_native_result('viewport', {**report, 'browserZoom': False}, quick=True)
+        with self.assertRaisesRegex(RuntimeError, 'accessible-name'):
             qualification.check_native_result('layout', report)
 
     def test_unsupported_fast_visual_mode_cannot_start_a_child(self):

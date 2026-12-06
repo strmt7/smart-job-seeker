@@ -17,7 +17,7 @@ from owned_process import available_physical_bytes
 REPO = Path(__file__).resolve().parents[1]
 
 
-def check_native_result(flow, result, *, source_assets=False, executable_sha256=None):
+def check_native_result(flow, result, *, source_assets=False, executable_sha256=None, quick=False):
     """Verify the observed UI layout result matches its exact compiled or source-asset qualification.
 
     Args:
@@ -25,6 +25,7 @@ def check_native_result(flow, result, *, source_assets=False, executable_sha256=
         result: Observed layout result.
         source_assets: Whether source assets rather than compiled assets were admitted.
         executable_sha256: Optional bound compiled executable digest.
+        quick: Whether the primary viewport matrix was intentionally omitted.
 
     Returns:
         None when the expected scope and result match.
@@ -56,6 +57,18 @@ def check_native_result(flow, result, *, source_assets=False, executable_sha256=
         if (result.get('completed') is not True or result.get('error')
                 or result.get('failures') != [] or result.get('scriptErrors') != []):
             raise RuntimeError('Layout qualification did not pass')
+        checks = result.get('accessibilityChecks')
+        expected = set() if quick else {
+            f'{size}@1:{view}'
+            for size in ('320x568', '1280x960')
+            for view in ('job', 'profile', 'documents', 'settings', 'applications')
+        }
+        if (not isinstance(checks, list) or len(checks) != len(expected)
+                or any(not isinstance(item, dict) or not isinstance(item.get('label'), str)
+                       or type(item.get('controls')) is not int or item['controls'] <= 0
+                       or item.get('unnamed') != [] for item in checks)
+                or {item['label'] for item in checks} != expected):
+            raise RuntimeError('Layout qualification lacks the expected accessible-name observations')
 
 
 def main():
@@ -130,7 +143,7 @@ def main():
         if receipt['run']['exit_code']:
             raise RuntimeError('Native qualification process failed; inspect retained evidence')
         check_native_result(args.flow, result, source_assets=args.source_assets,
-                            executable_sha256=expected_executable)
+                            executable_sha256=expected_executable, quick=args.quick)
         receipt['cases'] = len(result['cases'])
         if hashes() != receipt['sources']:
             raise RuntimeError('Layout controller source changed during qualification')
@@ -139,6 +152,8 @@ def main():
         if uses_layout_script:
             summary['browser_zoom'] = result['browserZoom']
             summary['executable_sha256'] = result['build']['executableSha256']
+            summary['accessibility_checks'] = len(result['accessibilityChecks'])
+            summary['accessible_controls_observed'] = sum(item['controls'] for item in result['accessibilityChecks'])
             receipt.update(summary)
         print(json.dumps(summary))
     except Exception as error:
