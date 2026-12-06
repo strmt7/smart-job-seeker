@@ -4,15 +4,76 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import tempfile
+from urllib.parse import urlsplit
 
 from qualify_duplicate_review import collect_review_queue, executable_digest, require
 from qualify_headless import headless_workspace, private_environment
 
 
 ROUTES = {"/api/jobs/add", "/api/state", "/api/duplicates/review-page"}
-LABELS = ("likely_same_advertisement", "separate_advertisements", "unresolved")
+LABELS = ("same_observed_destination", "likely_same_advertisement", "separate_advertisements", "unresolved")
 LISTING_FIELDS = {"url", "title", "employer", "location", "description", "requisition_id"}
+
+
+def posting_address(url):
+    """Return the observed board address components used for path comparison.
+
+    Args:
+        url: Public HTTPS listing address from the independent capture.
+
+    Returns:
+        Host, port, path and fragment, or None without an exact posting path.
+        The full source URL remains in the evidence; this is not vacancy identity.
+    """
+    if not isinstance(url, str) or any(char.isspace() for char in url):
+        return None
+    try:
+        parsed = urlsplit(url)
+        if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or
+                parsed.password is not None or parsed.path in ("", "/")):
+            return None
+        port = parsed.port
+        return parsed.hostname, 443 if port is None else port, parsed.path, parsed.fragment
+    except ValueError:
+        return None
+
+
+def validate_observed_destination(row, listings, captures):
+    """Require source-bound evidence for a separately labelled observed destination.
+
+    Args:
+        row: Label row naming the two listing aliases and destination evidence.
+        listings: Frozen listing fields indexed by alias.
+        captures: Frozen source-capture identities indexed by alias.
+
+    Returns:
+        None once the observed posting path and source receipt are bound.
+
+    Raises:
+        RuntimeError: The source, target, posting path or capture digest disagrees.
+    """
+    evidence = row["destination_evidence"]
+    required = {"source", "target", "observed_url", "capture_sha256"}
+    require(isinstance(evidence, dict) and required <= set(evidence) <= required | {"query_basis"},
+            "Observed destination needs its source, target, URL and capture digest")
+    source, target = evidence["source"], evidence["target"]
+    require(isinstance(source, str) and isinstance(target, str) and
+            {source, target} == {row["left"], row["right"]}, "Observed destination disagrees with pair endpoints")
+    observed = posting_address(evidence["observed_url"])
+    require(observed is not None and observed == posting_address(listings[target]["url"]),
+            "Observed destination does not match the target posting path")
+    query_basis = evidence.get("query_basis")
+    if (urlsplit(evidence["observed_url"]).query != urlsplit(listings[target]["url"]).query or
+            "query_basis" in evidence):
+        require(isinstance(query_basis, str) and query_basis.strip(),
+                "Different destination queries need an independent evidence basis")
+    digest = evidence["capture_sha256"]
+    capture = captures.get(source) if isinstance(captures, dict) else None
+    require(isinstance(digest, str) and re.fullmatch(r"[a-f0-9]{64}", digest) and
+            isinstance(capture, dict) and capture.get("sha256") == digest,
+            "Observed destination is not bound to its source capture")
 
 
 def validate_corpus(corpus):
@@ -45,13 +106,18 @@ def validate_corpus(corpus):
     rows = corpus.get("pairs")
     require(isinstance(rows, list) and bool(rows), "No independent pair labels")
     for row in rows:
-        require(isinstance(row, dict) and set(row) == {"left", "right", "label", "basis"},
+        required = {"left", "right", "label", "basis"}
+        if isinstance(row, dict) and row.get("label") == "same_observed_destination":
+            required.add("destination_evidence")
+        require(isinstance(row, dict) and set(row) == required,
                 "Invalid pair label fields")
         left, right = row["left"], row["right"]
         require(isinstance(left, str) and isinstance(right, str) and
                 left != right and left in listings and right in listings, "Invalid pair endpoints")
         require(row["label"] in LABELS and isinstance(row["basis"], str) and row["basis"].strip(),
                 "Pair needs a supported label and independent evidence basis")
+        if row["label"] == "same_observed_destination":
+            validate_observed_destination(row, listings, corpus.get("captures"))
         key = tuple(sorted((left, right)))
         require(key not in labels, "A pair has more than one label")
         labels[key] = row

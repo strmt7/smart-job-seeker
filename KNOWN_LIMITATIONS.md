@@ -19,6 +19,17 @@ long-context task accuracy and independent real-form no-send isolation remain
 release checks.
 [Current status and runbook](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md) · [Windows installation evidence](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-and-fresh-cpu-installation) · [Form grading method](docs/FORM_EVALUATION.md)
 
+Publisher availability, an observed application destination and vacancy
+identity are separate evidence. On 6 December, two published talent-network
+opportunities explicitly were not active vacancies, and two pages associated
+with earlier publication evidence returned 410 and 404. A separate employer
+pair shared a requisition but used distinct posting IDs and locations. The
+public review studies retained likely matches, one observed shared posting
+destination and one unresolved pair without deciding any automatically.
+Broader independent retrieval and longitudinal recycled-requisition
+qualification remain open.
+[Public advertisement and destination evidence](docs/g1/CPU_DUPLICATE_REVIEW_2026-12-02.md#observed-posting-destinations-and-shared-requisitions)
+
 The dated limitations below describe their original qualification runs. Use
 the current plan and active queue for the remaining acceptance checks.
 [Active queue](docs/ACTIVE_DEVELOPMENT_PLAN.json) · [Architecture execution plan](docs/architecture/IMPLEMENTATION_2026-11-21.md)

@@ -229,8 +229,17 @@ make review decisions. Freeze a private JSON document before running it:
 
 The listing fields are `url`, `title`, `employer`, and optional `location`,
 `description`, `requisition_id`. Use unique URLs and stable aliases. A pair
-requires one independent label (`likely_same_advertisement`,
-`separate_advertisements` or `unresolved`) and a nonempty evidence basis.
+requires one independent label (`same_observed_destination`,
+`likely_same_advertisement`, `separate_advertisements` or `unresolved`)
+and a nonempty evidence basis. `same_observed_destination` additionally
+requires `destination_evidence` with `source` and `target` aliases naming
+the two endpoints, the complete `observed_url`, and `capture_sha256` matching
+the source's `captures[alias].sha256` entry. The observed and target posting
+addresses must have the same HTTPS host, port, non-root path and fragment.
+If their query strings differ, include a nonempty `query_basis` supported by
+independent provider evidence. This binds an observed posting destination,
+not a shared employer vacancy. The runner never fetches the destination or
+infers a relationship from URL or text similarity.
 Optional root metadata can record capture hashes, exact extraction scope,
 observation dates and limitations; the receipt binds the entire input bytes.
 An unlabelled proposal remains unlabelled and is not scored as an error.
@@ -266,3 +275,55 @@ and workload in all three studies (public, frozen fictional and pagination).
 | Frozen fictional receipt | `1a1c2942eefce7011f1358bec6e9bf28f2d37201fabbbcfbd147b15fd179a785` |
 | Pagination fixture | `93628991a8e477ae2f4996a45b030cd4dd5f153f6a91defe956efd2d521dfce9` |
 | Pagination receipt | `9d396bf27d7c65b73245127d93e27eb5700fc8a803bb6ec4dac890dae9115a62` |
+
+## Observed posting destinations and shared requisitions
+
+6 December 2026 · Independent extension; unchanged production binary
+`307da780`.
+
+Six additional public pages returned HTTP 200 and substantive role content.
+The labels were frozen before the app received any of their listing fields.
+They distinguish the observed destination from an employer's internal hiring
+identity, and keep a publisher's access barrier separate from role relevance.
+
+| Independent evidence | Label |
+| --- | --- |
+| [OLX publisher advertisement](https://www.olx.pl/oferta/praca/key-account-manager-CID4-ID1c81FD.html?reason=seller_listing%7Colx_shop_premium) · [Employer posting](https://jobs.eu.lever.co/olx/16e9583e-167c-4030-ae0e-06b339905baa) | Same observed destination. The publisher's application anchor names the exact Lever posting host and path. The same link appeared in the 1 December capture and the role descriptions agree. The publisher's query is retained, not discarded. |
+| [We Work Remotely advertisement](https://weworkremotely.com/remote-jobs/dun-bradstreet-pursuit-channel-operations-manager-r-20201) · [Employer posting](https://jobs.lever.co/dnb/8a26d1bb-7133-4d08-b3e8-59914b7bb776) | Likely same advertisement. Both identify R-20201 and the same role and duties. The publisher's Apply control leads to account registration; no exact publisher destination was observed or bypassed. |
+| [Florham Park posting](https://jobs.lever.co/dnb/3a3a3b8f-c975-4fde-90aa-12ce502b357d) · [Jacksonville posting](https://jobs.lever.co/dnb/6b8563ef-4332-4359-ade3-945ff06ebafd) | Unresolved. Distinct hiring addresses and locations carry the same employer requisition R-20086 with substantially matching duties. The public pages do not establish whether the employer intends one opening or separate headcount. |
+
+[Lever's custom job-board guidance](https://help.lever.co/s/article/Share-Postings-on-Custom-Job-Boards)
+explains that the `lever-origin` and `lever-source` query parameters record
+the recruiting source. The first development crawler read returned only a
+loading/error shell despite HTTP 200; a bounded ten-second render wait and
+the required content marker recovered the substantive primary guidance. Both
+receipts are retained. The observed URL, source capture digest and query
+basis are part of the independent label. The tool validates that those
+identities agree with the frozen pair; it does not adjudicate the underlying
+job relationship or grant application authority.
+
+| Label | Pairs | Offered for review |
+| --- | ---: | ---: |
+| Same observed destination | 1 | 1 |
+| Likely same advertisement | 1 | 1 |
+| Unresolved | 1 | 1 |
+| Separate advertisements | 12 | 0 |
+
+The complete three-proposal queue remained pending, and all six saved
+identities and the exact queue survived reverse-order manual intake and cold
+reopen. The original private experiment and the checked-in tool returned
+identical pair membership, labels and explanations. Only structured binding
+metadata was added to the original frozen corpus; no pair was relabelled
+after observing the app. The prior seven-listing and dense eighteen-listing
+controls also retained every case and queue proposal. These are separate
+small studies, not a population estimate of precision or recall. No
+recycled requisition across distinct observed publication periods was
+established; that longitudinal cohort is still required.
+
+| Private input or receipt | SHA-256 |
+| --- | --- |
+| Original frozen six-listing corpus | `21f7b9f7eb8bb86154def09d29895da1eeed250fc4012134e4de778d9bd47665` |
+| Bound derivative, unchanged independent labels | `cb9ac4fd32d69a24eed24978f77d89f4754c087d3963f99efe508e17d2b39834` |
+| Current compiled-app receipt | `92ec3bbb1ebf6d3153487da59260167f0ab1790d9022ea25abc385ce66400bab` |
+| Substantive Lever guidance capture | `a4976d0108465b745bee567ca1ffc932f77c2cef6a332da741c6e4d8282f29f5` |
+| Earlier loading-shell capture (rejected) | `6975e7bfb1c829ff15de5f682a3cbeb525a8475962d90d509eca28803dc031f4` |

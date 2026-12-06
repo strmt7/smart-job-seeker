@@ -83,6 +83,44 @@ class PublicCorpusTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Invalid corpus schema"):
             validate_corpus(self.corpus)
 
+    def test_observed_destination_is_bound_and_counted_separately(self):
+        row = self.corpus["pairs"][0]
+        row.update(label="same_observed_destination", basis="The source linked this exact posting path",
+                   destination_evidence={"source": "a", "target": "b",
+                                         "observed_url": "https://example.invalid/b?source=fixture",
+                                         "capture_sha256": "a" * 64,
+                                         "query_basis": "Independent provider tracking documentation"})
+        self.corpus["captures"] = {"a": {"sha256": "a" * 64}}
+        _, labels = validate_corpus(self.corpus)
+        queue = {("a", "b"): pair("a", "b", "b")}
+        report = measure_queue(queue, {"a": "a", "b": "b"}, labels)
+        self.assertEqual(report["summary"]["same_observed_destination"], {"examined": 1, "proposed": 1})
+        self.assertEqual(report["summary"]["likely_same_advertisement"], {"examined": 0, "proposed": 0})
+        self.assertEqual(report["cases"][0]["destination_evidence"], row["destination_evidence"])
+
+    def test_observed_destination_rejects_unbound_or_different_paths(self):
+        row = self.corpus["pairs"][0]
+        row["label"] = "same_observed_destination"
+        with self.assertRaisesRegex(RuntimeError, "pair label fields"):
+            validate_corpus(self.corpus)
+        self.corpus["captures"] = {"a": {"sha256": "a" * 64}}
+        evidence = {"source": "a", "target": "b", "observed_url": "https://example.invalid/b",
+                    "capture_sha256": "a" * 64}
+        row["destination_evidence"] = evidence
+        validate_corpus(self.corpus)
+        for field, value, message in (
+            ("target", "a", "pair endpoints"),
+            ("observed_url", "https://example.invalid/other", "target posting path"),
+            ("observed_url", "https://example.invalid:444/b", "target posting path"),
+            ("observed_url", "https://example.invalid/b#another-role", "target posting path"),
+            ("observed_url", "https://example.invalid/b?role=other", "Different destination queries"),
+            ("capture_sha256", "b" * 64, "source capture"),
+        ):
+            with self.subTest(field=field, value=value):
+                row["destination_evidence"] = {**evidence, field: value}
+                with self.assertRaisesRegex(RuntimeError, message):
+                    validate_corpus(self.corpus)
+
 
 if __name__ == "__main__":
     unittest.main()
