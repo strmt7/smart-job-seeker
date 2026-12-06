@@ -13,11 +13,53 @@ use winit::{
     event_loop::{ControlFlow, EventLoop},
 };
 
+/// Builds the notification-area icon and preserves the actual construction error.
+/// # Errors
+/// Reports invalid icon pixels or a failure to create the native tray icon.
+fn create_tray_icon(menu: &Menu) -> Result<TrayIcon, String> {
+    let mut pixels = vec![0u8; 32 * 32 * 4];
+    for y in 0..32 {
+        for x in 0..32 {
+            let i = (y * 32 + x) * 4;
+            let mark = (7..25).contains(&x) && (8..24).contains(&y) && ((x + y) % 10 < 3);
+            pixels[i..i + 4].copy_from_slice(if mark {
+                &[255, 255, 255, 255]
+            } else {
+                &[22, 93, 82, 255]
+            });
+        }
+    }
+    let image = Icon::from_rgba(pixels, 32, 32)
+        .map_err(|error| format!("Could not prepare the notification-area icon: {error}"))?;
+    TrayIconBuilder::new()
+        .with_tooltip("Smart Jobseeker — local job workspace")
+        .with_icon(image)
+        .with_menu(Box::new((*menu).clone()))
+        .build()
+        .map_err(|error| format!("Could not create the notification-area icon: {error}"))
+}
+
+/// Returns retained tray initialization and event-loop failures after the loop exits.
+/// # Errors
+/// Retains a startup failure even when the subsequent event-loop exit succeeds.
+fn finish_tray_run(
+    initialization_error: Option<String>,
+    event_loop_result: Result<(), String>,
+) -> Result<(), String> {
+    match (initialization_error, event_loop_result) {
+        (Some(error), Ok(())) => Err(error),
+        (Some(error), Err(loop_error)) => {
+            Err(format!("{error}; notification-area loop: {loop_error}"))
+        }
+        (None, result) => result,
+    }
+}
+
 /// Runs the desktop tray event loop for the supplied workspace URL and worker, requesting shared
 /// shutdown on exit and ending when the worker finishes.
 ///
 /// # Errors
-/// Reports event loop or menu initialization or execution failure.
+/// Reports event loop, menu or native icon initialization or execution failure.
 pub fn run(url: String, stop: &AtomicBool, worker: &JoinHandle<()>) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     let menu = Menu::new();
@@ -27,37 +69,21 @@ pub fn run(url: String, stop: &AtomicBool, worker: &JoinHandle<()>) -> Result<()
     menu.append(&quit).map_err(|e| e.to_string())?;
     let mut icon: Option<TrayIcon> = None;
     let mut shutting_down = false;
+    let mut initialization_error = None;
     #[allow(deprecated)]
-    event_loop
-        .run(move |event, event_loop| {
+    let event_loop_result = event_loop
+        .run(|event, event_loop| {
             event_loop.set_control_flow(ControlFlow::WaitUntil(
                 Instant::now() + Duration::from_millis(250),
             ));
             if matches!(event, Event::NewEvents(StartCause::Init)) {
-                let mut pixels = vec![0u8; 32 * 32 * 4];
-                for y in 0..32 {
-                    for x in 0..32 {
-                        let i = (y * 32 + x) * 4;
-                        let mark =
-                            (7..25).contains(&x) && (8..24).contains(&y) && ((x + y) % 10 < 3);
-                        pixels[i..i + 4].copy_from_slice(if mark {
-                            &[255, 255, 255, 255]
-                        } else {
-                            &[22, 93, 82, 255]
-                        });
+                match create_tray_icon(&menu) {
+                    Ok(created) => icon = Some(created),
+                    Err(error) => {
+                        initialization_error = Some(error);
+                        crate::request_workspace_stop(stop);
+                        shutting_down = true;
                     }
-                }
-                if let Ok(image) = Icon::from_rgba(pixels, 32, 32) {
-                    icon = TrayIconBuilder::new()
-                        .with_tooltip("Smart Jobseeker — local job workspace")
-                        .with_icon(image)
-                        .with_menu(Box::new(menu.clone()))
-                        .build()
-                        .ok();
-                }
-                if icon.is_none() {
-                    crate::request_workspace_stop(stop);
-                    shutting_down = true;
                 }
             }
             while let Ok(event) = MenuEvent::receiver().try_recv() {
@@ -87,5 +113,32 @@ pub fn run(url: String, stop: &AtomicBool, worker: &JoinHandle<()>) -> Result<()
                 event_loop.exit();
             }
         })
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string());
+    drop(icon);
+    finish_tray_run(initialization_error, event_loop_result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::finish_tray_run;
+
+    #[test]
+    fn tray_initialization_failure_survives_clean_worker_shutdown() {
+        assert_eq!(finish_tray_run(None, Ok(())), Ok(()));
+        assert_eq!(
+            finish_tray_run(Some("icon could not be created".into()), Ok(())),
+            Err("icon could not be created".into())
+        );
+        assert_eq!(
+            finish_tray_run(None, Err("loop stopped".into())),
+            Err("loop stopped".into())
+        );
+        assert_eq!(
+            finish_tray_run(
+                Some("icon could not be created".into()),
+                Err("loop stopped".into())
+            ),
+            Err("icon could not be created; notification-area loop: loop stopped".into())
+        );
+    }
 }
