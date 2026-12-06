@@ -10,11 +10,11 @@
   "implementation_status": {
     "date": "2026-12-06",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "307da780ebeafdea91a63336712fb50623c24b29",
+    "code_checkpoint": "34c7a880c78c4a6d72495c76d0d24374d7d0e021",
     "cpu_release_checkpoint": {
       "scope": "CPU development and qualification only; no cybersecurity or GPU work; no release or live employer actions",
       "next_actions": [
-        "Retain the exact ordinary CI, coverage and fresh standard-user CPU installation on a3339672, and the earlier separately qualified upgrade, offline PDF setup and reviewed export. Extend independent longitudinal recycled-requisition evidence without forcing unresolved vacancy identity.",
+        "Complete exact hosted Windows CI and coverage for the archive read checkpoint. Retain the previous fresh standard-user CPU package, upgrade, offline PDF and reviewed-export scopes. Extend longitudinal recycled-requisition evidence and separately qualify nested archive pager focus.",
         "Execute the target Windows non-GPU assistive-technology, actual scaling and notification-area/default-browser acceptance with a disposable standard-user workspace when the real desktop is available.",
         "Retain native-model/GPU and cybersecurity criteria as explicitly excluded and unverified; do not claim a fully qualified release or publish a package."
       ]
@@ -55,7 +55,7 @@
       "windows_layout_artifact_uploaded": true,
       "windows_layout_evidence_from_job_log": true
     },
-    "verification_tool_checkpoint": "c96426b0e44eac8cabcc9ac24f37110c41fba63e",
+    "verification_tool_checkpoint": "34c7a880c78c4a6d72495c76d0d24374d7d0e021",
     "hosted_cpu_offline_pdf_latest": {
       "source": "6281b1da0bdd33a776c35f17a0c5e340ee29df64",
       "run_id": 47588584673,
@@ -254,6 +254,77 @@
     }
   },
   "latest_cpu_verification": {
+    "archive_record_read_focus_and_latest_pages": {
+      "source": "34c7a880c78c4a6d72495c76d0d24374d7d0e021",
+      "previous_production_source": "307da780ebeafdea91a63336712fb50623c24b29",
+      "scope": "Archive read-only presentation, focus and latest-page ownership; historical handoff/document tail unchanged",
+      "actual_windows_check_pending": true,
+      "rust_passed": 1660,
+      "rust_ignored": 334,
+      "rust_result_rows": 43,
+      "javascript_passed": 436,
+      "targeted_new_javascript_tests": 5,
+      "compiled_layout_cases": 358,
+      "native_accessibility_samples": 10,
+      "accessible_controls_observed": 438,
+      "matched_browser_widths": [
+        1280,
+        412
+      ],
+      "native_named_groups_per_view": 2,
+      "initial_read_focus_retained_both_widths": true,
+      "baseline_initial_read_focus_lost_both_widths": true,
+      "exact_independent_record_reads": true,
+      "matched_read_requests_per_view": 2,
+      "late_page_outcomes": 8,
+      "baseline_late_overwrites": 8,
+      "candidate_late_overwrites": 0,
+      "page_race_endpoints": [
+        "answers",
+        "screenshots"
+      ],
+      "capture_presentation_matched_cases": 1024,
+      "capture_presentation_output_sha256": "58eed0f751bd4b8d3698642fc4c54c65b8c39786b206ce9aefccee1978f8a887",
+      "unchanged_consequential_tail_bytes": 7319,
+      "unchanged_consequential_tail_sha256": "f088739b38b366a337fd5d75a05974c31771e8c80cb383f804c7e6b9fe7ea1d0",
+      "checked_in_archive_qualifier_cases": 11,
+      "checked_in_archive_qualifier_exit": 0,
+      "matched_owned_app_listeners_closed": 10,
+      "external_requests": 0,
+      "page_errors": 0,
+      "source_structure": {
+        "first_party_files": 998,
+        "lines": 322867,
+        "functions": 15324,
+        "server_addresses": 245,
+        "explicit_client_pairs": 204,
+        "explicit_client_calls": 252,
+        "indirect_sites": 42,
+        "expanded_indirect_requests": 45,
+        "computed_routes": 3,
+        "distinct_traced_route_method_pairs": 40,
+        "inventory_sha256": "058dea9918aefb72e01f694c7629dd3e8101a0f8550aeeef41a6f2c477734126",
+        "http_methods_sha256": "340bbda3b83516a23c6096088f581083b06b512bd653f51564d3d8d889feefb7",
+        "indirect_review_sha256": "89450dc3482134594db4d1e17cbc55d74a945acfc23eb663a30d51ebbb2706cd"
+      },
+      "rust_visible_documented": 1948,
+      "js_named_documented": 775,
+      "python_public_named_documented_unchanged": 550,
+      "powershell_production_help_unchanged": 28,
+      "native_model_starts": 0,
+      "candidate_executable_sha256": "d72dc926ab507e50ab0762e47073063c33cc6ec273f07c2497f75341459df865",
+      "evidence_sha256": {
+        "linux": "098b759c55d3f65b42c31fa5326a7450c4d9a38dd2ce5bf90f852299d7168717",
+        "javascript": "dc85f5832459695f3239742ca706f9a7fb73f26155022ae2b32fbde8d0310cf1",
+        "build": "c3fc68400134aa75dad2b5cbbcf2e573974c86973014249bb714391d04e3ee12",
+        "layout": "541bdba458efd133b954d3620e71210e4ee41f09845b710b2ec1f288c94d5aff",
+        "browser_groups": "51f9c3886f69b58aca531fc47d3e5870bc83c916e510e513adb1fffd718ae6ed",
+        "browser_races": "d7585d3c2984800103be7bbe68db109604f2adc6e790e94e2d974073c5952b5e",
+        "archive_qualifier": "47ac9871b76f3843e505e1255a9290abdd3a47d481f274d7e77654ac46b152cc",
+        "presentation": "917d4794a13ad8debc43031e574daa96f3cb54f9ee8c87fd92d812288901eea2"
+      },
+      "evidence": "docs/ATTEMPT_REVIEW_SUMMARY.md#december-archive-focus-and-read-ordering"
+    },
     "bound_public_posting_destination_labels": {
       "source": "c96426b0e44eac8cabcc9ac24f37110c41fba63e",
       "production_code_checkpoint": "307da780ebeafdea91a63336712fb50623c24b29",
@@ -1174,37 +1245,12 @@
         "browser_artifact_id": 15957588954,
         "log_sha256": "e9cfd6c86a38e8c0221b2d1a6735696cb2a6c9bb57e8771de2dc8817e2b9e1b2"
       }
-    },
-    "static_group_and_worker_full_hosted_validation": {
-      "source": "b273493345b2fe37f89a6dae1b23ec032c2c9b2f",
-      "coverage_run_id": 47576276405,
-      "coverage_job_id": 145850204556,
-      "coverage_conclusion": "success",
-      "coverage_tests": 1782,
-      "coverage_ignored": 470,
-      "coverage_test_result_rows": 28,
-      "coverage_artifact_id": 15957315781,
-      "coverage_artifact_bytes": 999868,
-      "coverage_log_sha256": "2e9fb09b6471d0ab26a75f32e736cf42368e00772e198669c6f20311c602ad56",
-      "ci_run_id": 47576276469,
-      "ci_build_job_id": 145850204773,
-      "ci_conclusion": "success",
-      "ci_jobs_passed": 5,
-      "ci_tests": 1785,
-      "ci_ignored": 470,
-      "ci_test_result_rows": 45,
-      "ci_build_log_sha256": "76fa371c1a851b4d72e7d759d1ee98482badc57cc4d05c03ff7a2f92bb3a83eb",
-      "format_correction": "0adfb6dd",
-      "format_correction_hosted_verified": true,
-      "ci_clippy_zero_warnings": true,
-      "codeql_run_id": 47576275454,
-      "codeql_conclusion": "success"
     }
   },
   "cpu_verification_archive": {
     "path": "docs/g6/CPU_VERIFICATION_ARCHIVE_2026-12-05.json",
-    "record_count": 386,
-    "sha256": "172aa6839c1d38a3891b24c36132d01e0530098bf780c9bbeee0de23fc4832b6",
+    "record_count": 387,
+    "sha256": "b6bebeac4272bafdeffd6129dc5b0b407981ddcff6066aea37541a8ff236fe26",
     "selection": "Read by exact record key when historical evidence is needed; the active plan retains the most recent records."
   },
   "current_hosted_checks": {
@@ -2288,7 +2334,10 @@
         "apps/web_app/src/attempt_record.rs",
         "apps/web_app/src/rehearsal_archive.rs",
         "crates/waypoint_applications/src/journal.rs",
-        "crates/waypoint_applications/src/recovery.rs"
+        "crates/waypoint_applications/src/recovery.rs",
+        "apps/web_app/web/app.js",
+        "apps/web_app/scripts/qualify-attempt-review.cjs",
+        "apps/web_app/tests/attempt-record-controls-ui.test.js"
       ],
       "acceptance": [
         "Complete immutable packet/ad/answers/screenshots/outcome manifest",
@@ -2301,7 +2350,8 @@
         "docs/g1/SAVED_FORM_RUN_RECOVERY_2026-11-22.md",
         "docs/g1/LLAMA_CPP_JOB_REVIEW_2026-11-22.md",
         "docs/g1/REHEARSAL_PDF_REVIEW_BINDINGS_2026-11-24.md",
-        "docs/g1/PREPARATION_MANIFEST_2026-11-25.md"
+        "docs/g1/PREPARATION_MANIFEST_2026-11-25.md",
+        "docs/ATTEMPT_REVIEW_SUMMARY.md#december-archive-focus-and-read-ordering"
       ],
       "execution_batch": "E",
       "steps": [
@@ -2311,7 +2361,7 @@
         "Qualify inbox correlation and prepared email packages without application sending.",
         "Exercise final dispatch/confirmation/idempotency mechanisms only on fictional loopback forms/local mail server; retain explicit user-grant design."
       ],
-      "next_action": "Qualify a native rehearsal that stops before its worker returns a result. Bind canonical role, accepted PDF and destination to a durable attempt and an independent receipt. Qualify startup recovery after an ambiguous effect, cancellation and disk pressure in a populated workspace. Exercise email packet recovery through the hosted Windows worker and the installed standard-user app.",
+      "next_action": "Qualify a native rehearsal that stops before its worker returns a result. Bind canonical role, accepted PDF and destination to a durable attempt and an independent receipt. Qualify startup recovery after an ambiguous effect, cancellation and disk pressure in a populated workspace. Exercise email packet recovery through the hosted Windows worker and the installed standard-user app. On CPU, retain the record-group and latest-answer/screenshot-page checks, and qualify keyboard focus when nested pagination replaces its control.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "2026-12-02: Linux and hosted Windows reopened 4,051 original attempts on 82 pinned pages, including 2,451 for one job. A later insert, restart, changed order, older exact PDF and same-length changed bytes all produced the independently expected results.",
@@ -2323,7 +2373,8 @@
         "2026-11-25: the completed native-model résumé rehearsal verified all 28 listed files, including its two PDFs, three retained answers and twenty screenshots. The final review matched the exact résumé PDF and reopened with its bound report and manifest.",
         "2026-12-01: drained fictional failures and cancellations reopened with a retained file inventory bound to the terminal report. A changed or unavailable manifest preserved the stop reason. Native cleanup and external effects were outside this fixture.",
         "2026-12-01: the compiled Linux workspace recovered a verified unsent email draft after restart. An independent MIME parser matched all five archived PDFs in a separate 14.3 MB draft. Changed files and missing linked review evidence prevented verified download. The application history provides explicit recovery for the saved message.",
-        "2026-12-06: hosted run 47584948432 passed 4,051 saved records/82 pages and resumed a restored 16,501-attempt role across 331 pages. Separate encrypted ranking passed 120,000 fictional jobs and retained the published order after reopening."
+        "2026-12-06: hosted run 47584948432 passed 4,051 saved records/82 pages and resumed a restored 16,501-attempt role across 331 pages. Separate encrypted ranking passed 120,000 fictional jobs and retained the published order after reopening.",
+        "The compiled archive retained focus for the initial review read at 1280/412 pixels, gave same-time records distinct named groups, and rejected all eight delayed older answer/screenshot success/error outcomes. Scope and historical action tail remained unchanged."
       ]
     },
     {
@@ -2391,7 +2442,8 @@
       "paths": [
         "apps/web_app/web/workspace-theme.css",
         "apps/web_app/web/layout.js",
-        "docs/design/2026-11-smart-jobseeker/README.md"
+        "docs/design/2026-11-smart-jobseeker/README.md",
+        "apps/web_app/web/app.js"
       ],
       "acceptance": [
         "Screen/state matrix and faithful iterative rendered design review",
@@ -2400,7 +2452,8 @@
       ],
       "evidence": [
         "docs/g6/WORKSPACE_REDESIGN_2026-12-01.md",
-        "docs/g1/REVIEWED_QUALIFICATION_ANSWERS_2026-11-14.md"
+        "docs/g1/REVIEWED_QUALIFICATION_ANSWERS_2026-11-14.md",
+        "docs/ATTEMPT_REVIEW_SUMMARY.md#december-archive-focus-and-read-ordering"
       ],
       "execution_batch": "F",
       "steps": [
@@ -2409,7 +2462,7 @@
         "Implement every displayed control with persisted observable behavior and consistent pressed/loading/stopped states.",
         "Inspect screenshots under drag bounds, narrow/wide sizes, real zoom, long text and available DPI/accessibility conditions."
       ],
-      "next_action": "Complete the screen and state matrix on the installed Windows app. Run supported Chrome and Edge DPI and browser-zoom checks, screen-reader follow-up, dependency setup and blocked states, storage changes, email rehearsal and the tray lifecycle. Use the cloud visual and endpoint receipts for the exercised workspace controls.",
+      "next_action": "Complete the screen and state matrix on the installed Windows app. Run supported Chrome and Edge DPI and browser-zoom checks, screen-reader follow-up, dependency setup and blocked states, storage changes, email rehearsal and the tray lifecycle. Use the cloud visual and endpoint receipts for the exercised workspace controls. Include the actual spoken record-group context and busy read state on the target desktop.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "Apply shared style and interaction checks during every changed user flow; full interface acceptance remains a separate completion gate."
@@ -2420,7 +2473,8 @@
         "2026-11-14: qualification controls/source notices and correction editor at five widths/200% zoom.61rendered cases pass; geometry-only first pass was visually inadequate, shared styling repaired and actual captures reinspected. Not whole-interface acceptance.",
         "2026-12-01: the compiled Linux workspace preserved keyboard focus for reviewed lesson edits, shortlisting and saved email downloads at desktop and narrow widths. Delayed responses, role switches and failed shortlisting preserved the relevant control. The compiled layout matrix passed 358 cases.",
         "2026-12-06: the compiled Linux app passed 165 fictional UI cases and the matched 81-case saved-preview rerun. The full layout matrix now requires ten native accessible-name samples (438 observations, none unnamed); independent expanded-view audit checked 1,110 observations. Actual target Windows screen-reader/DPI and tray acceptance remain open.",
-        "2026-12-06: exact same-source installed standard-account CPU package passed 90 viewport cases and 10 semantic samples/438 controls; separate 358-case compiled zoom matrix passed. This does not establish actual target display scaling or assistive-technology announcements."
+        "2026-12-06: exact same-source installed standard-account CPU package passed 90 viewport cases and 10 semantic samples/438 controls; separate 358-case compiled zoom matrix passed. This does not establish actual target display scaling or assistive-technology announcements.",
+        "The new archive record group was observed in Chromium accessibility trees at both widths, with initial read focus retained and 358/10/438 layout/name checks passing. Nested pager focus and actual target Windows spoken output remain open."
       ]
     },
     {
@@ -2435,7 +2489,9 @@
       "paths": [
         "apps/web_app/src/main.rs",
         "tools/audit_development_host.ps1",
-        "docs/agent-tools.md"
+        "docs/agent-tools.md",
+        "apps/web_app/web/app.js",
+        "apps/web_app/scripts/qualify-attempt-review.cjs"
       ],
       "acceptance": [
         "Refactor changed mechanisms while preserving contracts",
@@ -2448,7 +2504,8 @@
         "docs/g1/REVIEWED_QUALIFICATION_ANSWERS_2026-11-14.md",
         "docs/g1/SAME_SITE_FRAME_FIXTURE_READINESS_2026-11-14.md",
         "docs/g6/CLOUD_VALIDATION_2026-11-30.md",
-        "docs/g6/CHROMIUM_FIXTURE_READINESS_2026-12-01.md"
+        "docs/g6/CHROMIUM_FIXTURE_READINESS_2026-12-01.md",
+        "docs/ATTEMPT_REVIEW_SUMMARY.md#december-archive-focus-and-read-ordering"
       ],
       "execution_batch": "F",
       "steps": [
@@ -2457,7 +2514,7 @@
         "Inventory disposable owned artifacts with dry-run retention; preserve referenced failures and unrelated resources.",
         "Select checks by actual changes; verify exit, host headroom and absence of unexpected persistent development registrations."
       ],
-      "next_action": "Keep coverage and lifecycle receipts tied to exact sources and paths. Extract production owners along exercised paths, confirm hosted Windows agent/browser checks, and validate dry-run retention without touching native evidence. Preserve complete two-sided queue counts, independently bound destination/query labels and private raw captures outside Git. Retain the Windows PowerShell 5.1 Get-FileHash autoload limitation separately.",
+      "next_action": "Keep coverage and lifecycle receipts tied to exact sources and paths. Extract production owners along exercised paths, confirm hosted Windows agent/browser checks, and validate dry-run retention without touching native evidence. Preserve complete two-sided queue counts, independently bound destination/query labels and private raw captures outside Git. Retain the Windows PowerShell 5.1 Get-FileHash autoload limitation separately. Retain the archive presentation comparison and the exact checked-in headless qualifier.",
       "completed_scopes": [
         "The read-only copy audit verified 614 independently stored intake files and kept two corpus manifests protected. The restored cohort matched 512 files. Only the 102 fixture descriptors with rebased source paths differed. The audit left both roots in place.",
         "Eight duplicate-review commands moved into a dedicated owner. The before and after binaries passed the same 22 authenticated HTTP checks. Focused tests also covered candidate paging, stale decisions, terminal replay and cancellation.",
@@ -2465,7 +2522,8 @@
         "The form lifecycle owner retained all 19 paired compiled HTTP responses. The separate DOM field projection matched 71 fields and 10 review messages on 12 fictional forms with transient group IDs normalized. Both browser builds passed 142 native fixtures. The structural ledger covers 275,880 physical lines and 12,655 spans at this checkpoint. The remaining semantic review is open.",
         "2026-12-06: field editors, saved-preview header and document/research rendering have separate documented owners. Fixed the saved-source qualifier startup race; 430 JS scripts, 201 Python passes/20 platform skips, exact browser comparisons and read-only five-copy/one-protected retention audit passed. The plan preserves all original failures and unrelated resources.",
         "The shared review-page reader now validates total stability, counterpart identity, cursor progress and mirrored pair equality. Public labels are independently frozen and uncertain or unlabelled pairs stay separate. 431 JavaScript checks, 206 Python passes/20 skips and 1,660 Linux Rust passes/334 ignored passed on the current CPU checkpoint.",
-        "The public corpus validator now binds the stronger observed-destination label to two aliases, exact posting path, source digest and evidence for a differing query. Seven focused tests and 208 Python passes/20 skips passed. Prior public and pagination case outcomes were unchanged."
+        "The public corpus validator now binds the stronger observed-destination label to two aliases, exact posting path, source digest and evidence for a differing query. Seven focused tests and 208 Python passes/20 skips passed. Prior public and pagination case outcomes were unchanged.",
+        "The archive read owner and capture presentation were extracted into documented helpers. A 1,024-case oracle matched every previous notice and source-copy call; the 7,319-byte consequential tail stayed exact. The checked-in archive qualifier now waits for workspace readiness and exits normally."
       ],
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [

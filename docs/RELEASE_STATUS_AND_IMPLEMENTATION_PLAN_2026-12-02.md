@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `c96426b0` covers 322,561 physical lines across
-997 first-party source, test and configuration files. It maps 15,270
+The December source map for `34c7a880` covers 322,867 physical lines across
+998 first-party source, test and configuration files. It maps 15,324
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -78,7 +78,23 @@ repair, reviewed document edits and 180 installed viewport checks.
 The later exact-source installed CPU run below qualifies the preceding
 production source before the December 6 web editor changes, not a final native-model bundle.
 
-**Current public-advertisement and review checkpoint:** `307da780` retains
+**Current archive read checkpoint:** `34c7a880` fixes two reproduced
+local archive interaction problems. Same-time application records now have
+distinct native accessibility groups, and their three initial read controls
+retain focus while reporting busy state. Answer and screenshot page reads
+discard older successful or failed replies after a newer request. At 1,280
+and 412 pixels, the compiled before/after checks passed all eight late-page
+outcomes and retained independent record results. A 1,024-case presentation
+comparison was exact; the original 7,319-byte consequential handoff/document
+tail is unchanged. The checked-in archive qualifier passed 11 cases, Linux
+workspace 1,660/334, JavaScript 436 and compiled layout 358/10/438. The three
+added production functions have documented contracts (Rust 1,948, web JS
+775, public Python 550 and production PowerShell 28; 3,301 measured named
+declarations). Hosted Windows checks for this source are pending. The earlier
+exact installed CPU package remains separately qualified.
+[Archive review evidence](ATTEMPT_REVIEW_SUMMARY.md#december-archive-focus-and-read-ordering)
+
+**Public-advertisement and review checkpoint:** `307da780` retains
 the publisher/vacancy distinction across expanded cards, job details and
 application preparation. Three likely publisher copies entered review, six
 distinct advertisements also entered review, and all nine proposals were
@@ -1661,6 +1677,12 @@ to a correct packet and count incorrect ready states.
    Preserve the original status and any uncertain external effect. Exercise
    the cold restore with the original workspace inaccessible and check the
    same records through the app again.
+   Exercise same-time archive records, keyboard activation while a local
+   read is held, and reverse-order answer/screenshot page replies and errors.
+   The current compiled app passed these initial read and latest-page cases
+   at desktop and narrow widths. Record actual target assistive-technology
+   output and separately qualify focus transfer when nested page controls
+   are replaced. [Archive read evidence](ATTEMPT_REVIEW_SUMMARY.md#december-archive-focus-and-read-ordering)
 5. Per-job history publishes a revision and ordinal entries after a complete
    bounded scan. Later pages reopen the exact files. A completing scan checks
    the published revision it observed before reading the archive. A newer
@@ -3135,12 +3157,14 @@ adopting a shorter context or reducing a completion budget.
 
 ## Non-GPU release gate summary
 
-The latest production CPU candidate `307da780` and its exact hosted candidate
+The latest production CPU candidate `34c7a880` passed its documented local
+archive, workspace and layout checks; exact hosted Windows checks are pending.
+The prior production candidate `307da780` and its exact hosted candidate
 `1a565e7b` passed the documented compiled, workspace and Windows checks.
 The verification-only checkpoint `c96426b0` passed its matched public and
 fictional studies, local Python checks and exact hosted candidate `a3339672`.
 The same source also passed a separate fresh standard-user CPU installation
-and reviewed fictional form check.
+and reviewed fictional form check before the archive read changes.
 The preceding automated candidate `ccf78ce7` passed its source-bound
 Windows checks. Upgrade and offline PDF recovery remain bound to earlier
 exact source checkpoints. The latest fresh CPU package now includes the
@@ -3158,9 +3182,9 @@ development scope. No release is authorized by these observations.
 | R06 | Installed CPU document processing, reviewed export, linked review, PDF recovery and replay pass at the recorded revisions. Native generated-document quality remains a separate model gate. |
 | R07, R08 | Fictional CPU discovery/ranking, the 120,000-job ranked workspace, and independent public advertisement comparison are qualified at their recorded revisions. The separate public studies retain four likely copies, one observed destination, one unresolved pair and two unavailable pages without forcing a vacancy decision. Longitudinal recycled requisitions remain open. Recent installed CPU qualification disabled live providers; native fit calibration remains unmeasured. |
 | R09 | Prior reviewed-lesson storage and inventory fixtures pass; model-dependent lesson promotion comparisons remain open. |
-| R10 | Hosted 4,051-record and 16,501-attempt restore/reopen tests, exact unsent draft and linked PDF evidence pass. No email was sent or application submitted. |
+| R10 | Hosted 4,051-record and 16,501-attempt restore/reopen tests, exact unsent draft and linked PDF evidence pass. Latest local compiled archive groups, initial read focus and superseded-page rejection pass. No email was sent or application submitted. |
 | R11 | Latest exact-source fresh standard-user CPU package, default shortcut, repair/interrupted repair, restore, reviewed template edits and uninstall pass. Upgrade, standalone reviewed export and offline PDF setup pass in separate earlier runs. Final native-model bundle and target hardware qualification are excluded from this pass. |
-| R12 | Local compiled interface, keyboard, layout and accessible-name checks and latest Windows headless semantic matrix pass. Real target display scaling, assistive technology and tray acceptance still require the actual Windows desktop; use the runbook below. |
+| R12 | Local compiled interface, keyboard, layout and accessible-name checks pass, including the new archive record groups and initial read focus. Prior Windows headless semantic matrix passed; latest hosted checks are pending. Real target display scaling, assistive technology and tray acceptance still require the actual Windows desktop; use the runbook below. |
 | R13 | Current source map and all measured visible/named function contracts are retained, plus exact refactor comparisons, tool regressions and dry-run retention. Presence counts do not establish semantic correctness of every private helper or callback. |
 | R14 | Latest exact CPU candidate has source-bound Linux and Windows evidence; no final release claim. The maintainer alone decides supported scope and release after reviewing the open gates. |
 
