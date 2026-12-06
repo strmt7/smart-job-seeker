@@ -90,8 +90,15 @@ passed at 1,280 and 412 pixels. Linux workspace 1,660/334, JavaScript 431,
 Python 206/20 and the 358/10/438 layout/name matrix passed. The new and
 unchanged documented function counts are Rust 1,948, web JavaScript 772,
 public Python 548 and production PowerShell 28 (3,296 declarations in the
-measured scopes). Presence is not whole-source semantic proof. Hosted
-Windows checks for this checkpoint are pending.
+measured scopes). Presence is not whole-source semantic proof. The exact
+hosted candidate `1a565e7b` passed all five CI jobs (1,789/470), coverage
+(1,786/470), the Jobicy notice regression, all five new Python qualification
+tests (224 passes/2 platform skips for that tool-suite job), zero-warning
+Windows Clippy and 358/10/438 compiled layout/name observations. The layout
+artifact uploaded successfully; the cloud download returned HTTP 403, so
+the layout result identity and counts come from the successful job log.
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47599137420) ·
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47599137436)
 [Public duplicate study](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md#public-cross-publisher-advertisement-study) · [Publisher availability](g1/JOBICY_AVAILABILITY_2026-12-02.md#evidence)
 
 **Browser-handoff checkpoint:** `0db8e62c` retains the
@@ -3075,8 +3082,8 @@ adopting a shorter context or reducing a completion budget.
 
 ## Non-GPU release gate summary
 
-The latest local CPU candidate `307da780` has passed its documented
-compiled and workspace checks; the exact hosted Windows checks are pending.
+The latest local CPU candidate `307da780` and its exact hosted candidate
+`1a565e7b` passed the documented compiled, workspace and Windows checks.
 The preceding automated candidate `ccf78ce7` passed its source-bound
 Windows checks. The earlier packaged CPU qualification remains bound to
 `6281b1da`; later production changes concern notification-area and
