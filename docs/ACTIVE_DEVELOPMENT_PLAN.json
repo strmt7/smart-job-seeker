@@ -13,7 +13,7 @@
     "code_checkpoint": "bad8117173f5ccf775158fed9b1ce35cb83f6564",
     "cpu_release_checkpoint": {
       "scope": "CPU development and qualification only; no cybersecurity or GPU work; no release or live employer actions",
-      "qualification_status": "Exact selected source passed ordinary CI, coverage and a fresh standard-user CPU package with a fictional reviewed form; target desktop and independent temporal evidence remain open",
+      "qualification_status": "Exact selected source passed ordinary CI, coverage and a fresh standard-user CPU package with a fictional reviewed form; current-source separate native public provider checks passed; target desktop and independent recycled-opening evidence remain open",
       "exact_qualified_source": "8f7f8071e9531c7dcbcfa33ae0cb200f7f23b6d0",
       "automatic_cpu_package_passed": true,
       "release_authorized": false,
@@ -62,6 +62,61 @@
       "private_hosted_log_archive_sha256": "ec2799861d8e77d08b562cff873fbbc90beb0b58e95d5262953e41857f556caa"
     },
     "verification_tool_checkpoint": "03cd3ec3fd434f1236e8c6740215362e5c72d432",
+    "hosted_cpu_public_provider_latest": {
+      "source": "21ed8311c3a73b266a5a63160edfb3a95a3347bf",
+      "run_id": 47626206809,
+      "job_id": 146008115811,
+      "conclusion": "success",
+      "ci_jobs_passed": 5,
+      "rust_passed": 1790,
+      "rust_ignored": 470,
+      "rust_result_rows": 45,
+      "clippy_zero_warnings": true,
+      "scope": "One native Windows release-profile Jobicy feed/status batch; three Ashby feeds and three Greenhouse feeds with three selected posting details per Greenhouse board; disposable workspace cold reopen; public metadata only",
+      "inputs_enabled": [
+        "jobicy_live",
+        "board_pay_live"
+      ],
+      "all_other_optional_inputs_disabled": true,
+      "native_model_starts": 0,
+      "installed_package_exercised": false,
+      "executable_sha256": "480bd8cd0cb8df3849889e8bd8aaec40b0a1fe23eef4dc1f06ae8aa22f2764b2",
+      "compiled_layout": {
+        "cases": 358,
+        "accessibility_samples": 10,
+        "accessible_controls": 438,
+        "result_sha256": "26a9d7f64c13cf9ef581b145050d5f314e1c154f1254eb73d4181c0675d85d6a"
+      },
+      "jobicy": {
+        "qualified": true,
+        "feed_results": 50,
+        "status_batch_complete": true,
+        "updated_and_reopened": 50,
+        "publisher_reported_open": 50,
+        "closed_listeners": 2
+      },
+      "compensation": {
+        "qualified": true,
+        "ashby_feeds": 3,
+        "ashby_listings_reopened": 112,
+        "ashby_paid": 82,
+        "ashby_multiple_tiers": 60,
+        "ashby_tiers": 228,
+        "ashby_components": 491,
+        "ashby_partial": 0,
+        "greenhouse_feeds": 3,
+        "greenhouse_listings": 171,
+        "greenhouse_sampled_details_reopened": 9,
+        "greenhouse_paid": 5,
+        "greenhouse_empty": 4,
+        "greenhouse_partial": 0,
+        "closed_listeners": 4
+      },
+      "provider_receipts_sha256": "7b0a4303dd811cd2d9195b2ed7ed443c8a0e8234d5671d7c29d19c5660af794c",
+      "decoded_build_job_log_sha256": "c01a2e74385746fb31e6b715ec926f183393f93ed0dc56447dafea4078bb556a",
+      "interpretation": "Publisher availability and published pay at check time only; not independently confirmed active vacancies, comprehensive compensation, application-route completion, or recycled-opening evidence",
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#current-source-native-public-provider-qualification"
+    },
     "hosted_cpu_offline_pdf_latest": {
       "source": "6281b1da0bdd33a776c35f17a0c5e340ee29df64",
       "run_id": 47588584673,
@@ -2332,7 +2387,8 @@
         "docs/g1/LLAMA_CPP_QUALIFICATIONS_AND_SEARCH_2026-11-22.md",
         "docs/PRODUCT_DIFFERENTIATION_PLAN_2026-11-30.md",
         "docs/PRODUCT_CONTINUATION_2026-12-01.md#round-7--bind-application-checks-to-a-listing-revision",
-        "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archived-board-membership-and-same-posting-reappearance"
+        "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archived-board-membership-and-same-posting-reappearance",
+        "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#current-source-native-public-provider-qualification"
       ],
       "execution_batch": "D",
       "steps": [
@@ -2352,7 +2408,8 @@
         "The 6 December public study verified seven substantive employer/publisher pages and retained 410/404 failures. Two talent-network advertisements explicitly do not represent active vacancies. The compiled UI now explains the publisher-status scope in three surfaces; the normal active-review filter is unchanged.",
         "Six additional public pages supplied one exact observed posting destination, one likely same advertisement behind a publisher registration barrier, and one unresolved shared requisition across separate locations. The 15 frozen pair labels were kept independent of the app output.",
         "The 1/6 December two-board temporal sample retained 93 exact URLs, added four IDs and omitted eight earlier IDs. The eight absences were not treated as closure.",
-        "2026-12-06: seven archived captures and two current public metadata reads extend eight boards to 2,660 distinct posting IDs. The six-board release-library replay reopened 2,489 saved identities, preserved two reappearances and five requisition refresh expectations, with 19 shortlisted and eight archived records. Zero confirmed recycled openings; focused fictional reappearance and full Linux workspace checks passed."
+        "2026-12-06: seven archived captures and two current public metadata reads extend eight boards to 2,660 distinct posting IDs. The six-board release-library replay reopened 2,489 saved identities, preserved two reappearances and five requisition refresh expectations, with 19 shortlisted and eight archived records. Zero confirmed recycled openings; focused fictional reappearance and full Linux workspace checks passed.",
+        "2026-12-06: native public provider qualification at 21ed8311 passed one Jobicy 50-listing search/status batch, three Ashby feeds (112 listings, 82 with published pay), three Greenhouse feeds (171 listings, nine sampled details with five published-pay and four empty results), cold reopen and all six listener teardowns. All five hosted CI jobs passed. These are publisher observations, not independently labeled active vacancies or application routes."
       ],
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },

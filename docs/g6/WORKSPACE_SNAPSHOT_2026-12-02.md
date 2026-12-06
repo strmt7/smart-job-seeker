@@ -10928,3 +10928,56 @@ and independent temporal study remain open acceptance work. The
 maintainer alone decides release after those and the excluded
 native-model/GPU and cybersecurity gates. Do not treat these automated
 CPU receipts as permission to publish.
+
+## Current-source native public provider qualification
+
+6 December 2026 · Exact hosted source `21ed8311` · Build job
+`146008115811` · [Hosted CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47626206809)
+
+The separate workflow dispatch enabled only `jobicy_live` and
+`board_pay_live`; the other eight optional inputs were false. The
+checkout log identifies the exact source. All five jobs completed
+successfully (1,790 Rust passes, 470 ignored in 45 result rows,
+zero-warning Windows Clippy). Both public checks used the same optimized
+Windows executable as the compiled layout check (358 cases, 10 semantic
+samples, 438 named controls). These are read-only public metadata
+observations in disposable workspaces, separate from the retained
+[installed CPU package](#final-exact-source-standard-user-cpu-qualification).
+No native model was started, no application or email was delivered,
+and no release was created.
+
+| Source | Feed results | Observed and reopened evidence |
+| --- | ---: | --- |
+| Jobicy | 50 | One status batch completed: 50 listings, 50 updated, 50 publisher-reported open after saved-workspace reopen. |
+| Ashby | 72 | 72 with published pay, 60 with multiple tiers, 218 tiers, 471 components, no partial records. |
+| Linear (Ashby) | 30 | 10 with published pay, 10 tiers, 20 components, no partial records. |
+| PostHog (Ashby) | 10 | No published-pay or partial records observed. |
+| Figma (Greenhouse) | 132 | Three selected details: two with published pay, one empty, none partial. |
+| Discord (Greenhouse) | 32 | Three selected details: all three with published pay, none empty or partial. |
+| HR Wallingford (Greenhouse) | 7 | Three selected details: all three empty, none with published pay or partial. |
+
+All 112 Ashby records and nine separately sampled Greenhouse details
+reopened. Jobicy's search/reopen and compensation's discovery/reopen and
+Greenhouse check/reopen each exited with code zero and a closed
+workspace listener (six teardowns). The public observations are a
+point-in-time sample, not independent confirmation of active vacancies,
+a complete pay census, the final application route or a recycled
+opening. In particular, an empty pay result is not evidence of zero
+compensation. Earlier
+[Jobicy](../g1/JOBICY_AVAILABILITY_2026-12-02.md#native-windows-qualification)
+and [board pay](../g1/BOARD_SALARY_2026-12-02.md) receipts retain their
+own sources and observed populations. The latest temporal cohort
+continues to have zero independently confirmed recycled openings.
+
+| Exact evidence | SHA-256 |
+| --- | --- |
+| Shared Windows executable | `480bd8cd0cb8df3849889e8bd8aaec40b0a1fe23eef4dc1f06ae8aa22f2764b2` |
+| Compiled layout result | `26a9d7f64c13cf9ef581b145050d5f314e1c154f1254eb73d4181c0675d85d6a` |
+| Two parsed provider receipts (private JSON) | `7b0a4303dd811cd2d9195b2ed7ed443c8a0e8234d5671d7c29d19c5660af794c` |
+| Decoded hosted build-job log (private) | `c01a2e74385746fb31e6b715ec926f183393f93ed0dc56447dafea4078bb556a` |
+
+The provider steps emitted their final receipts at 08:32:20 and
+08:32:44 UTC. Actual target desktop display scaling, assistive
+technology and notification-area/default-browser behavior still need
+their separate acceptance runbook; this run makes no change to those
+criteria.

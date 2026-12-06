@@ -130,6 +130,21 @@ independently confirmed.
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47624140596)
 [Archived temporal evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archived-board-membership-and-same-posting-reappearance)
 
+**Current native public provider checkpoint:** separate exact-source
+Windows CI on `21ed8311` passed all five jobs (1,790/470), one public
+Jobicy feed/status batch (50 saved and 50 publisher-reported open),
+three Ashby feeds (112 listings, 82 with published pay), and three
+Greenhouse feeds (171 listings, nine sampled details, five with published
+pay and four empty). The 112 Ashby records and all nine Greenhouse
+details reopened, and all six owned app/listener teardowns passed.
+The compiled layout used the same executable and passed 358 cases,
+10 semantic samples and 438 named controls. This read-only public
+metadata run did not reinstall the CPU package, start a model, deliver
+an application or establish independently active vacancies or a recycled
+opening. The retained installed receipt remains bound to `8f7f8071`.
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47626206809) ·
+[Native provider receipt](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#current-source-native-public-provider-qualification)
+
 **Nested archive paging checkpoint:** `8569c450` fixes reproduced
 keyboard-focus loss and evidence loss on later saved answer/capture
 pages. All 12 matched pending-focus cases, four failed reads, four
@@ -3292,7 +3307,7 @@ development scope. No release is authorized by these observations.
 | R03, R04 | Actual local Chromium fixtures and independent schema oracle match, and compiled editor/saved-preview flows pass. Full unfamiliar-form model completion is not qualified. |
 | R05 | Prior documented candidate/action boundaries remain unchanged. No new cybersecurity qualification is in scope; no real application action was taken. |
 | R06 | Installed CPU document processing, reviewed export, linked review, PDF recovery and replay pass at the recorded revisions. Native generated-document quality remains a separate model gate. |
-| R07, R08 | Fictional CPU discovery/ranking, the 120,000-job ranked workspace, and independent public advertisement comparison are qualified at their recorded revisions. The separate public studies retain four likely copies, one observed destination, one unresolved pair and two unavailable pages without forcing a vacancy decision. Eight temporal board cohorts cover 2,660 distinct posting identities; the extended replay reopened 2,489 identities and preserved two same-posting reappearances and five requisition metadata refreshes without inferred closure. Confirmed recycled openings remain open. Recent installed CPU qualification disabled live providers; native fit calibration remains unmeasured. |
+| R07, R08 | Fictional CPU discovery/ranking, the 120,000-job ranked workspace, and independent public advertisement comparison are qualified at their recorded revisions. The separate public studies retain four likely copies, one observed destination, one unresolved pair and two unavailable pages without forcing a vacancy decision. Eight temporal board cohorts cover 2,660 distinct posting identities; the extended replay reopened 2,489 identities and preserved two same-posting reappearances and five requisition metadata refreshes without inferred closure. Confirmed recycled openings remain open. The installed CPU qualification disabled live providers; the separate native current-source run verified Jobicy availability and published Ashby/Greenhouse pay with cold reopen. Native fit calibration remains unmeasured. |
 | R09 | Prior reviewed-lesson storage and inventory fixtures pass; model-dependent lesson promotion comparisons remain open. |
 | R10 | Hosted 4,051-record and 16,501-attempt restore/reopen tests, exact unsent draft and linked PDF evidence pass. Latest local compiled archive groups, initial read focus, nested paging recovery and superseded-page rejection pass. No email was sent or application submitted. |
 | R11 | Latest exact-source fresh standard-user CPU package, default shortcut, repair/interrupted repair, restore, reviewed template edits and uninstall pass. Upgrade, standalone reviewed export and offline PDF setup pass in separate earlier runs. Final native-model bundle and target hardware qualification are excluded from this pass. |
