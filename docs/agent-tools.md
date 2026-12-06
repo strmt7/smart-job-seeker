@@ -184,7 +184,7 @@ Use each language's native documentation format:
 | Source | Format |
 | --- | --- |
 | Rust | Use `///` and name arguments with backticks. Use `# Errors`, `# Panics`, or `# Safety` when the contract calls for them. Link to the owning type or function. |
-| JavaScript | Use JSDoc with `@param`, `@returns`, and applicable `@throws`. Document resolved promise values and events or storage changes the caller can observe. Use named function parameters or object properties consistently. |
+| JavaScript | Use JSDoc with one block tag per line: a named `@param` for each input, `@returns` even for `void` or `Promise<void>`, plus applicable `@throws` and `@yields`. Document resolved promises, yielded values, and observable events or storage changes. Use named options and property descriptions for destructured arguments. |
 | Python | Use a summary docstring followed by `Args`, `Returns` and applicable `Raises` sections when those details need explanation. Prefer a typed signature for simple helpers. |
 | PowerShell | Use comment-based help with `.SYNOPSIS`, `.PARAMETER` and `.OUTPUTS`. Describe path prerequisites, files created, and relevant failure or recovery behavior. |
 

@@ -42,34 +42,58 @@
   let busy=false;
   const snapshot=()=>new Map(answers.map(answer=>[answer.selector,answer.input.value]));
   const receiptKey='waypoint-history-advice';
-  /** @param {object} receipt Original task, session and digest. @returns {boolean} Whether it belongs to this form. */
+  /**
+   * @param {object} receipt Original task, session and digest.
+   * @returns {boolean} Whether it belongs to this form.
+   */
   function validReceipt(receipt){
    return typeof receipt?.task_id==='string'&&/^history-advice-b-[0-9a-f]{32}$/.test(receipt.task_id)
     &&receipt.session_id===result.session_id&&/^[0-9a-f]{64}$/.test(receipt.request_digest||'');
   }
-  /** @param {object} a Original receipt. @param {object} b Candidate receipt. @returns {boolean} Exact task and scope match. */
+  /**
+   * @param {object} a Original receipt.
+   * @param {object} b Candidate receipt.
+   * @returns {boolean} Exact task and scope match.
+   */
   function sameReceipt(a,b){return Boolean(a&&b&&a.task_id===b.task_id&&a.session_id===b.session_id&&a.request_digest===b.request_digest);}
   /** @returns {object|null} Saved receipt for this exact session, not history content. */
   function storedReceipt(){
    try{const receipt=JSON.parse(sessionStorage.getItem(receiptKey)||'null');return validReceipt(receipt)?{task_id:receipt.task_id,session_id:receipt.session_id,request_digest:receipt.request_digest}:null;}catch(_){return null;}
   }
-  /** @param {object} receipt Original request. @returns {void} Saves only its small receipt when storage is available. */
+  /**
+   * @param {object} receipt Original request.
+   * @returns {void} Saves only its small receipt when storage is available.
+   */
   function rememberReceipt(receipt){
    currentTask=receipt;try{sessionStorage.setItem(receiptKey,JSON.stringify(receipt));}catch(_){}
   }
-  /** @param {object} receipt Original request. @returns {void} Retires only this matching receipt. */
+  /**
+   * @param {object} receipt Original request.
+   * @returns {void} Retires only this matching receipt.
+   */
   function clearReceipt(receipt){
    if(sameReceipt(currentTask,receipt)){currentTask=null;pendingBaseline=null;cancel.hidden=true;}
    try{if(sameReceipt(storedReceipt(),receipt))sessionStorage.removeItem(receiptKey);}catch(_){}
   }
-  /** @param {string} entryId Chosen history entry. @param {string[]} selectors Ordered selected fields. @returns {Promise<string>} Compact admission digest. */
+  /**
+   * @param {string} entryId Chosen history entry.
+   * @param {string[]} selectors Ordered selected fields.
+   * @returns {Promise<string>} Compact admission digest.
+   */
   async function requestDigest(entryId,selectors){
    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['waypoint-history-advice-v1',result.session_id,entryId,selectors])));
    return Array.from(new Uint8Array(bytes),value=>value.toString(16).padStart(2,'0')).join('');
   }
-  /** @param {object} receipt Original task. @returns {object} Exact status parameters; legacy ids remain readable. */
+  /**
+   * @param {object} receipt Original task.
+   * @returns {object} Exact status parameters; legacy ids remain readable.
+   */
   function statusScope(receipt){return {task_id:receipt.task_id,...(receipt.request_digest===undefined?{}:{session_id:receipt.session_id,request_digest:receipt.request_digest})};}
-  /** @param {object} receipt Original task. @param {object} response Reply. @returns {void} Refuses a mismatched or incomplete result. */
+  /**
+   * @param {object} receipt Original task.
+   * @param {object} response Reply.
+   * @returns {void} Refuses a mismatched or incomplete result.
+   */
   function validateReply(receipt,response){
    if(receipt.request_digest!==undefined&&!sameReceipt(receipt,response))throw Error('History advice reply did not match the original request');
    if(!['running','complete','failed'].includes(response?.status))throw Error('History advice status is incomplete');
@@ -79,13 +103,20 @@
        ||(typeof item.value?.text==='string')===(typeof item.value?.date==='string')
        ||typeof item.label!=='string'||typeof item.entry_id!=='string'||typeof item.component!=='string'||!/^[0-9a-f]{64}$/.test(item.source_sha256||''))))throw Error('History advice proposals are incomplete');
   }
-  /** @param {object} proposal Suggested value and source. @returns {string} Exact reviewed proposal identity. */
+  /**
+   * @param {object} proposal Suggested value and source.
+   * @returns {string} Exact reviewed proposal identity.
+   */
   function proposalIdentity(proposal){
    return JSON.stringify([proposal?.selector,proposal?.label??null,proposal?.entry_label??null,typeof proposal?.value?.text==='string'?['text',proposal.value.text]:['date',proposal?.value?.date],proposal?.entry_id??null,proposal?.component??null,proposal?.source_sha256??null]);
   }
   /** @returns {Map} Conservative editor snapshot for a recovered request. */
   function recoveryBaseline(){const baseline=snapshot();for(const [selector,value] of baseline)if(value)baseline.set(selector,Symbol('review-existing-answer'));return baseline;}
-  /** @param {object} receipt Original request. @param {Map} baseline Editor values before admission. @returns {Promise<void>} Collects bounded exact status. */
+  /**
+   * @param {object} receipt Original request.
+   * @param {Map} baseline Editor values before admission.
+   * @returns {Promise<void>} Collects bounded exact status.
+   */
   async function follow(receipt,baseline){
    let response;currentTask=receipt;pendingBaseline=baseline;cancel.hidden=false;cancel.disabled=false;
    const epoch=++reviewEpoch,owns=()=>box.isConnected&&epoch===reviewEpoch&&sameReceipt(currentTask,receipt);
@@ -160,7 +191,11 @@
    * @returns {Promise<void>} Settles after result or error rendering; overlapping calls are ignored.
    */
   async function run(action){if(busy)return;busy=true;all.disabled=generate.disabled=recover.disabled=entry.disabled=sectionPicker.disabled=true;for(const check of choices)check.disabled=true;try{await action();}catch(error){output.replaceChildren(node('p',error.message,'review-label'));}finally{busy=false;all.disabled=generate.disabled=recover.disabled=entry.disabled=sectionPicker.disabled=false;for(const check of choices)check.disabled=false;}}
-  /** @param {string} entryId Chosen history entry. @param {string[]} selectors Ordered fields. @returns {Promise<void>} Starts or reconnects exact work. */
+  /**
+   * @param {string} entryId Chosen history entry.
+   * @param {string[]} selectors Ordered fields.
+   * @returns {Promise<void>} Starts or reconnects exact work.
+   */
   async function admit(entryId,selectors){
    const prior=currentTask||storedReceipt();
    if(prior){await follow(prior,pendingBaseline||recoveryBaseline());return;}

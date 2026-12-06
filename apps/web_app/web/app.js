@@ -51,12 +51,18 @@ function savedDuplicateSearchReceipt() {
   return null;
 }
 
-/** @param {object} receipt Original saved search. @returns {object} Its HTTP status or cancellation scope. */
+/**
+ * @param {object} receipt Original saved search.
+ * @returns {object} Its HTTP status or cancellation scope.
+ */
 function duplicateSearchStatusScope(receipt) {
   return {task_id:receipt.task,job_id:receipt.job,...(receipt.after===undefined?{}:{after:receipt.after,all_jobs:receipt.allJobs})};
 }
 
-/** @param {object} receipt Original saved search. @returns {boolean} Whether its exact receipt was retired. */
+/**
+ * @param {object} receipt Original saved search.
+ * @returns {boolean} Whether its exact receipt was retired.
+ */
 function clearDuplicateSearchReceipt(receipt) {
   const saved=savedDuplicateSearchReceipt();
   if(saved?.task===receipt.task&&saved.job===receipt.job&&saved.after===receipt.after&&saved.allJobs===receipt.allJobs){
@@ -146,7 +152,11 @@ async function collectDuplicateSearch(job,requested,shouldStop,stillActive) {
   }finally{duplicateSearchFollowing=false;}
 }
 
-/** @param {string} jobId Job whose current grouped scan should stop. */
+/**
+ * Requests a stop for the matching grouped duplicate scan.
+ * @param {string} jobId Job whose current grouped scan should stop.
+ * @returns {Promise<void>} Marks the matching scan to stop and reports when the stop request could not be confirmed.
+ */
 async function stopDuplicateBatch(jobId) {
   if(!duplicateBatch||duplicateBatch.job!==jobId)return;
   duplicateBatch.stop=true;
@@ -196,7 +206,11 @@ function jobNeedsAvailabilityReview(row) { const status = row?.jobicy_status?.st
  */
 function activeWorkspaceJob(row) { return row?.archived !== true && !jobNeedsAvailabilityReview(row); }
 
-/** Returns whether a saved job can enter application preparation. */
+/**
+ * Returns whether a saved job can enter application preparation.
+ * @param {object|null|undefined} row - Saved job row with state and visibility information.
+ * @returns {boolean} True for an active shortlisted or prepared job.
+ */
 function canSelectJobForReview(row) {
   const stage = row?.job?.state;
   return (stage === 'shortlisted' || stage === 'prepared') && activeWorkspaceJob(row);
@@ -226,6 +240,7 @@ function selectedReviewJobIds(selection, rows) {
  * Removes selections absent from the authoritative list of active discovered jobs.
  * @param {Set<string>} selection Selection to update in place, preserving its order.
  * @param {object[]} rows Complete workspace snapshot, including archived jobs.
+ * @returns {void} Removes stale IDs from the supplied set in place.
  */
 function reconcileJobSelection(selection, rows) {
   if (!selection.size) return;
@@ -359,19 +374,28 @@ function pendingApplicationCheck() {
   return null;
 }
 
-/** @param {object} receipt Check receipt. @returns {boolean} Whether all route choices are known. */
+/**
+ * @param {object} receipt Check receipt.
+ * @returns {boolean} Whether all route choices are known.
+ */
 function applicationCheckHasScope(receipt) {
   return [receipt?.sourceRoute,receipt?.allowExternal,receipt?.queued].every(value=>typeof value==='boolean');
 }
 
-/** @param {object} receipt Original check. @returns {object} Its exact status request. */
+/**
+ * @param {object} receipt Original check.
+ * @returns {object} Its exact status request.
+ */
 function applicationCheckStatusScope(receipt) {
   return {task_id:receipt.task,job_id:receipt.job,...(applicationCheckHasScope(receipt)?{
     source_application:receipt.sourceRoute,allow_external:receipt.allowExternal,queued:receipt.queued
   }:{})};
 }
 
-/** @param {object} active Pending server reply. @returns {object|null} Its original receipt. */
+/**
+ * @param {object} active Pending server reply.
+ * @returns {object|null} Its original receipt.
+ */
 function applicationCheckPendingReceipt(active) {
   if(active?.task_id===null)return null;
   if(typeof active?.task_id!=='string'||!active.task_id||typeof active.job_id!=='string'||!active.job_id)throw new Error('Application check pending status is incomplete');
@@ -382,23 +406,37 @@ function applicationCheckPendingReceipt(active) {
   return receipt;
 }
 
-/** @param {object} first Original receipt. @param {object} second Current receipt. @returns {boolean} Exact match. */
+/**
+ * @param {object} first Original receipt.
+ * @param {object} second Current receipt.
+ * @returns {boolean} Exact match.
+ */
 function sameApplicationCheckReceipt(first,second) {
   return Boolean(first&&second&&['task','job','sourceRoute','allowExternal','queued'].every(key=>first[key]===second[key]));
 }
 
-/** @param {object} receipt Original standalone receipt. @returns {boolean} Whether it was retired. */
+/**
+ * @param {object} receipt Original standalone receipt.
+ * @returns {boolean} Whether it was retired.
+ */
 function clearApplicationCheck(receipt) {
   if(!sameApplicationCheckReceipt(receipt,pendingApplicationCheck()))return false;
   sessionStorage.removeItem('waypoint-application-check');return true;
 }
 
-/** @param {string} job Saved job. @param {object} choices Original route preferences. @returns {object} Preallocated receipt. */
+/**
+ * @param {string} job Saved job.
+ * @param {object} choices Original route preferences.
+ * @returns {object} Preallocated receipt.
+ */
 function newApplicationCheckReceipt(job,{sourceRoute=false,allowExternal=false,queued=false}={}) {
   return {task:'application-check-'+newDraftRequestId(),job,sourceRoute,allowExternal,queued};
 }
 
-/** @param {object} receipt Preallocated receipt. @returns {Promise<void>} Verifies the matching acknowledgement. */
+/**
+ * @param {object} receipt Preallocated receipt.
+ * @returns {Promise<void>} Verifies the matching acknowledgement.
+ */
 async function admitApplicationCheck(receipt) {
   const started=await api('/api/application-check/start',{id:receipt.job,source_application:receipt.sourceRoute,
     allow_external:receipt.allowExternal,queued:receipt.queued,request_id:receipt.task.slice('application-check-'.length)});
@@ -736,6 +774,7 @@ function factCrossCheckMessage(selection){const c=selection?.cross_check;if(!c||
  * Shows how the answer covers supplied qualifications and any suggested omissions.
  * @param {HTMLElement} container Parent for the coverage and review notes.
  * @param {object} omissions Saved exact-coverage or model-review result.
+ * @returns {void} Appends coverage, unavailable-state or omission guidance.
  */
 function showAnswerOmissions(container, omissions) {
   if (omissions.status === 'verbatim_covered') {
@@ -5593,6 +5632,7 @@ function pendingDraft(key = 'waypoint-draft') {
  * @param {string} task Draft task ID.
  * @param {string} jobId Saved role that owns the task.
  * @param {string} [key] Receipt storage key. Defaults to the active draft.
+ * @returns {void} Removes only the matching session-storage receipt.
  */
 function clearPendingDraft(task, jobId, key = 'waypoint-draft') {
   const pending = pendingDraft(key);
@@ -5782,6 +5822,7 @@ async function followDraft(task, jobId) {
  * @param {string} task The completed generation task ID.
  * @param {string} jobId Saved role that owns the task.
  * @param {string} [kind] Document kind returned by the draft status endpoint.
+ * @returns {void} Appends a status and explicit retry control; does not publish a draft on its own.
  */
 function showDraftSaveRetry(panel, task, jobId, kind) {
   const notice = element('div');
@@ -5887,6 +5928,7 @@ async function startTemplateRedraft(button, jobId, kind, draftId, options) {
  * @param {object} [job] Saved role that owns the draft.
  * @param {object} [draft] Generated draft providing template context.
  * @param {string} [draftId] Stored source draft ID required to start a redraft.
+ * @returns {void} Appends valid retained sample evidence and available redraft controls.
  */
 function showTemplateStyleSample(panel, selection, job, draft, draftId) {
   const sample = selection?.template_style_sample;
@@ -5936,6 +5978,7 @@ function showTemplateStyleSample(panel, selection, job, draft, draftId) {
  * @param {object} [job] Saved role that owns the draft.
  * @param {object} [draft] Generated draft with scanned-page coverage.
  * @param {string} [draftId] Stored source draft ID required to start a redraft.
+ * @returns {void} Appends the scanned-page evidence and available review or redraft controls.
  */
 function showTemplateVision(panel, vision, job, draft, draftId) {
   const details = element('details', '', 'answer-draft');
@@ -6163,6 +6206,7 @@ function appendSavedExportRecheck(entry,job,record){if(typeof record.export_docu
  * @param {HTMLElement} panel Status area for this completed export.
  * @param {object} result PDF identity, text check and application record result.
  * @param {string} [task] Exact export task for retrying publication of its archive.
+ * @returns {void} Replaces the export status with saved PDF evidence and its available review actions.
  */
 function showExportedPdf(panel, result, task) {
   panel.replaceChildren(element('p', `${result.name} saved under Documents. Review its layout before attaching.`));
@@ -6267,6 +6311,7 @@ function pendingLetterExport() {
 /**
  * Clears the saved export receipt only when it belongs to the given task.
  * @param {string|null} task The task ID whose receipt may be cleared.
+ * @returns {void} Removes the matching tab receipt, if present.
  */
 function forgetLetterExport(task) {
   if (task && pendingLetterExport()?.task === task) sessionStorage.removeItem('waypoint-letter-export');
@@ -6320,7 +6365,10 @@ function showPacket(job, packet){setWorkspaceView('applications');const panel=do
 let conversionFollowing=false,conversionAdmission=false,conversionRuntime;
 const conversionKey='waypoint-conversion';
 
-/** @param {object|string} value Saved reference or legacy task ID. @returns {object|null} Original conversion identity. */
+/**
+ * @param {object|string} value Saved reference or legacy task ID.
+ * @returns {object|null} Original conversion identity.
+ */
 function conversionReference(value){
  if(typeof value==='string')return /^[0-9a-f]{32}$/.test(value)?{task:value}:null;
  if(typeof value?.task!=='string'||!value.task.trim())return null;
@@ -6338,27 +6386,48 @@ function pendingConversion(){
   try{return conversionReference(JSON.parse(raw))||conversionReference(raw);}catch(_){return conversionReference(raw);}
  }catch(_){return null;}
 }
-/** @param {object} a Original receipt. @param {object} b Current receipt. @returns {boolean} Exact task/source match. */
+/**
+ * @param {object} a Original receipt.
+ * @param {object} b Current receipt.
+ * @returns {boolean} Exact task/source match.
+ */
 function sameConversion(a,b){return Boolean(a&&b&&a.task===b.task&&a.source===b.source);}
-/** @param {object} receipt Original request. @returns {void} Keeps the small receipt before admission. */
+/**
+ * @param {object} receipt Original request.
+ * @returns {void} Keeps the small receipt before admission.
+ */
 function rememberConversion(receipt){
  conversionRuntime=receipt;try{sessionStorage.setItem(conversionKey,JSON.stringify(receipt));}catch(_){}
 }
-/** @param {object} receipt Original request. @returns {void} Retires only the matching pointer. */
+/**
+ * @param {object} receipt Original request.
+ * @returns {void} Retires only the matching pointer.
+ */
 function clearConversion(receipt){
  if(!sameConversion(receipt,pendingConversion()))return;
  conversionRuntime=null;
  try{sessionStorage.removeItem(conversionKey);}catch(_){}
 }
-/** @param {object} receipt Original reference. @returns {object} Scoped status request, or legacy task-only request. */
+/**
+ * @param {object} receipt Original reference.
+ * @returns {object} Scoped status request, or legacy task-only request.
+ */
 function conversionScope(receipt){return {task_id:receipt.task,...(receipt.task.startsWith('pdf-conversion-')?{source_document_id:receipt.source}:{})};}
-/** @param {object} receipt Original reference. @param {object} reply Admission or status. @returns {void} Refuses changed source evidence. */
+/**
+ * @param {object} receipt Original reference.
+ * @param {object} reply Admission or status.
+ * @returns {void} Refuses changed source evidence.
+ */
 function checkConversionScope(receipt,reply){
  if(!receipt.task.startsWith('pdf-conversion-'))return;
  if(reply?.task_id!==receipt.task||reply.source_document_id!==receipt.source||!/^[0-9a-f]{64}$/.test(reply.source_sha256||'')
   ||receipt.sha256!==undefined&&receipt.sha256!==reply.source_sha256)throw new Error('Conversion reply did not match the original source document');
 }
-/** @param {object} receipt Original reference. @param {object} reply Status result. @returns {void} Validates the complete PDF receipt. */
+/**
+ * @param {object} receipt Original reference.
+ * @param {object} reply Status result.
+ * @returns {void} Validates the complete PDF receipt.
+ */
 function validateConversion(receipt,reply){
  checkConversionScope(receipt,reply);
  if(!['running','failed','complete'].includes(reply?.status))throw new Error('Conversion status is incomplete');
@@ -6366,7 +6435,11 @@ function validateConversion(receipt,reply){
   ||receipt.task.startsWith('pdf-conversion-')&&(!/^[0-9a-f]{32}$/.test(reply.id)||reply.id===receipt.source||!/^[0-9a-f]{64}$/.test(reply.pdf_sha256||''))
   ||!['matches','differs','unavailable','not_checked'].includes(reply.text_check?.status)))throw new Error('Converted PDF receipt is incomplete');
 }
-/** @param {object} receipt Original reference. @param {object} reply Checked response. @returns {void} Learns the admitted source digest. */
+/**
+ * @param {object} receipt Original reference.
+ * @param {object} reply Checked response.
+ * @returns {void} Learns the admitted source digest.
+ */
 function rememberConversionSource(receipt,reply){
  if(receipt.task.startsWith('pdf-conversion-')&&receipt.sha256===undefined){
   receipt.sha256=reply.source_sha256;rememberConversion(receipt);
@@ -6390,7 +6463,10 @@ function conversionProgress(text){
  const status=element('p',text,'footnote');status.setAttribute('role','status');status.setAttribute('aria-atomic','true');
  report.replaceChildren(status);
 }
-/** @param {object} result Verified saved PDF and its text check. @returns {Promise<void>} Refreshes the library and offers preview. */
+/**
+ * @param {object} result Verified saved PDF and its text check.
+ * @returns {Promise<void>} Refreshes the library and offers preview.
+ */
 async function showConvertedPdf(result){
   await refreshDocumentLibrary().catch(error=>notify(`Saved, but the document list could not refresh: ${error.message}`));
   const check=result.text_check?.status,docx=result.text_check?.scope==='docx_extract',source=docx?'extracted DOCX text':'source text';
@@ -6428,7 +6504,11 @@ async function followConversion(receipt){
   if(owns())conversionProgress('Conversion is still running. Use Resume pending PDF conversion to retrieve the original result.');
  }finally{conversionFollowing=false;updateConversionControl();}
 }
-/** @param {Error} error Failed request. @param {object} [receipt] Original task. @returns {void} Retains recoverable work and explains the retry. */
+/**
+ * @param {Error} error Failed request.
+ * @param {object} [receipt] Original task.
+ * @returns {void} Retains recoverable work and explains the retry.
+ */
 function conversionError(error,receipt){
  if(receipt&&error.httpStatus===400&&error.message==='Conversion not found')clearConversion(receipt);
  updateConversionControl();
@@ -6489,7 +6569,10 @@ const documentReadPrefixes={extract:'document-extract-',preview:'pdf-preview-'};
 let documentReadRuntime;
 const documentReadsFollowing=new Set();
 
-/** @param {object} value Saved read reference. @returns {object|null} Exact normalized read identity. */
+/**
+ * @param {object} value Saved read reference.
+ * @returns {object|null} Exact normalized read identity.
+ */
 function documentReadReference(value){
  if(!['extract','preview'].includes(value?.kind))return null;
  const prefix=documentReadPrefixes[value.kind];
@@ -6517,9 +6600,15 @@ function persistDocumentReads(){
   else sessionStorage.removeItem(documentReadKey);
  }catch(_){}
 }
-/** @param {object} receipt Original read. @returns {boolean} Whether the exact reference remains retained. */
+/**
+ * @param {object} receipt Original read.
+ * @returns {boolean} Whether the exact reference remains retained.
+ */
 function ownsDocumentRead(receipt){return pendingDocumentReads().some(value=>value.task===receipt.task&&value.kind===receipt.kind&&value.document===receipt.document&&value.detail===receipt.detail);}
-/** @param {string} kind Preview or extraction. @param {object} doc Saved source. @param {string|number} detail Mode or page.
+/**
+ * @param {string} kind Preview or extraction.
+ * @param {object} doc Saved source.
+ * @param {string|number} detail Mode or page.
  * @returns {{receipt:object,newlyReserved:boolean}} Exact pending read, or a fresh reference reserved before POST.
  */
 function reserveDocumentRead(kind,doc,detail){
@@ -6530,33 +6619,54 @@ function reserveDocumentRead(kind,doc,detail){
  if(!receipt)throw new Error('Invalid original document read');
  pendingDocumentReads().push(receipt);persistDocumentReads();return {receipt,newlyReserved:true};
 }
-/** @param {object} receipt Original read. @returns {void} Clears only its exact retained identity. */
+/**
+ * @param {object} receipt Original read.
+ * @returns {void} Clears only its exact retained identity.
+ */
 function clearDocumentRead(receipt){
  if(!ownsDocumentRead(receipt))return;
  documentReadRuntime=pendingDocumentReads().filter(value=>value.task!==receipt.task);persistDocumentReads();
 }
-/** @param {object} receipt Original read. @returns {object} Exact scoped status body. */
+/**
+ * @param {object} receipt Original read.
+ * @returns {object} Exact scoped status body.
+ */
 function documentReadScope(receipt){
  return {task_id:receipt.task,document_id:receipt.document,...(receipt.kind==='extract'?{mode:receipt.detail}:{page:receipt.detail})};
 }
-/** @param {object} receipt Original reference. @param {object} reply Admission or status. @returns {void} Checks source and operation identity. */
+/**
+ * @param {object} receipt Original reference.
+ * @param {object} reply Admission or status.
+ * @returns {void} Checks source and operation identity.
+ */
 function checkDocumentReadScope(receipt,reply){
  if(reply?.task_id!==receipt.task||reply.document_id!==receipt.document||!/^[0-9a-f]{64}$/.test(reply.source_sha256||'')
   ||receipt.sha256!==undefined&&receipt.sha256!==reply.source_sha256
   ||(receipt.kind==='extract'?(reply.mode!==receipt.detail||typeof reply.name!=='string'||!reply.name||reply.name!==receipt.name):reply.page_index!==receipt.detail))
   throw new Error('Document read reply did not match the original document and selection');
 }
-/** @param {object} receipt Original reference. @param {object} reply Checked reply. @returns {void} Remembers the original source digest. */
+/**
+ * @param {object} receipt Original reference.
+ * @param {object} reply Checked reply.
+ * @returns {void} Remembers the original source digest.
+ */
 function rememberDocumentReadSource(receipt,reply){
  if(receipt.sha256===undefined&&ownsDocumentRead(receipt)){receipt.sha256=reply.source_sha256;persistDocumentReads();}
 }
-/** @param {object|null} coverage PDF extraction counts. @returns {boolean} Valid bounded page accounting. */
+/**
+ * @param {object|null} coverage PDF extraction counts.
+ * @returns {boolean} Valid bounded page accounting.
+ */
 function validDocumentReadCoverage(coverage){
  if(!coverage||!Number.isSafeInteger(coverage.pages)||coverage.pages<1||coverage.pages>50||!Array.isArray(coverage.pages_without_selectable_text))return false;
  return ['pages_without_selectable_text','structurally_blank_pages','pages_with_images_and_text','pages_with_unknown_image_inventory','pages_with_form_fields']
   .every(key=>coverage[key]===undefined||Array.isArray(coverage[key])&&coverage[key].length<=coverage.pages&&coverage[key].every((page,index,values)=>Number.isSafeInteger(page)&&page>=1&&page<=coverage.pages&&(index===0||page>values[index-1])));
 }
-/** @param {object} receipt Original read. @param {object} reply Status reply. @returns {void} Checks result shape before rendering or retiring. */
+/**
+ * @param {object} receipt Original read.
+ * @param {object} reply Status reply.
+ * @returns {void} Checks result shape before rendering or retiring.
+ */
 function validateDocumentRead(receipt,reply){
  checkDocumentReadScope(receipt,reply);
  if(!['running','complete','failed'].includes(reply?.status))throw new Error('Document read status is incomplete');
@@ -6571,13 +6681,19 @@ function validateDocumentRead(receipt,reply){
    ||typeof page.image!=='string'||page.image.length>4*1024*1024||page.image.length%4!==0||!/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(page.image))throw new Error('PDF preview result is incomplete or describes a different page');
  }
 }
-/** @param {object} receipt Original read. @returns {Promise<void>} Checks the original admission acknowledgement. */
+/**
+ * @param {object} receipt Original read.
+ * @returns {Promise<void>} Checks the original admission acknowledgement.
+ */
 async function admitDocumentRead(receipt){
  const route=receipt.kind==='extract'?'/api/documents/extract-start':'/api/documents/preview-start';
  const started=await api(route,{id:receipt.document,request_id:receipt.task.slice(documentReadPrefixes[receipt.kind].length),...(receipt.kind==='extract'?{mode:receipt.detail}:{page:receipt.detail})});
  checkDocumentReadScope(receipt,started);rememberDocumentReadSource(receipt,started);
 }
-/** @param {object} receipt Original read. @returns {Promise<object>} Reads status for the matching document and selection. */
+/**
+ * @param {object} receipt Original read.
+ * @returns {Promise<object>} Reads status for the matching document and selection.
+ */
 function documentReadStatus(receipt){
  const route=receipt.kind==='extract'?'/api/documents/extract-status':'/api/documents/preview-status';
  return api(route,documentReadScope(receipt));
@@ -6620,8 +6736,10 @@ let documentExtractionView = null;
  * @returns {number} New generation used to reject superseded document responses.
  */
 function beginDocumentReview(){documentReviewGeneration++;if(pdfPreviewBusy)document.querySelector('#pdf-preview').replaceChildren();return documentReviewGeneration;}
-/** Opens the saved document's exact extracted text and preserves the accepted newer view.
- * @param {object} doc Saved document. @param {HTMLButtonElement} button Explicit read control.
+/**
+ * Opens the saved document's exact extracted text and preserves the accepted newer view.
+ * @param {object} doc Saved document.
+ * @param {HTMLButtonElement} button Explicit read control.
  * @param {{mode?:string,jobId?:string}} [options] Extraction mode and selected role.
  * @returns {Promise<void>} Renders qualified text or leaves the original receipt for explicit retry.
  */
@@ -6845,7 +6963,10 @@ const pdfTranscriptionRegions=['full','top','bottom','left','right'];
 const pdfTranscriptionPageLimit=50;
 let pdfTranscriptionRuntime=null;
 
-/** @param {object} value Stored page receipt. @returns {object|null} Exact normalized page identity. */
+/**
+ * @param {object} value Stored page receipt.
+ * @returns {object|null} Exact normalized page identity.
+ */
 function pdfTranscriptionReference(value){
  if(typeof value?.task!=='string'||!value.task.trim()||typeof value.doc!=='string'||!value.doc||!Number.isSafeInteger(value.page)||value.page<0||value.page>=pdfTranscriptionPageLimit)return null;
  if(value.task.startsWith('pdf-transcribe-')&&(!/^pdf-transcribe-b-[0-9a-f]{32}$/.test(value.task)||typeof value.region!=='string'))return null;
@@ -6857,18 +6978,32 @@ function currentPdfTranscription(){
  try{return pdfTranscriptionReference(JSON.parse(sessionStorage.getItem(pdfTranscriptionKey)||'null'))||pdfTranscriptionRuntime;}
  catch(_){return pdfTranscriptionRuntime;}
 }
-/** @param {object} a Original receipt. @param {object} b Current receipt. @returns {boolean} Exact page and region match. */
+/**
+ * @param {object} a Original receipt.
+ * @param {object} b Current receipt.
+ * @returns {boolean} Exact page and region match.
+ */
 function samePdfTranscription(a,b){return Boolean(a&&b&&a.task===b.task&&a.doc===b.doc&&a.page===b.page&&a.region===b.region);}
-/** @param {object} receipt Original page request. @returns {void} Saves the small reference before admission. */
+/**
+ * @param {object} receipt Original page request.
+ * @returns {void} Saves the small reference before admission.
+ */
 function rememberPdfTranscription(receipt){
  pdfTranscriptionRuntime=receipt;try{sessionStorage.setItem(pdfTranscriptionKey,JSON.stringify(receipt));}catch(_){}
 }
-/** @param {object} receipt Original request. @returns {void} Clears only its matching pointer. */
+/**
+ * @param {object} receipt Original request.
+ * @returns {void} Clears only its matching pointer.
+ */
 function clearPdfTranscription(receipt){
  if(samePdfTranscription(pdfTranscriptionRuntime,receipt))pdfTranscriptionRuntime=null;
  try{if(samePdfTranscription(pdfTranscriptionReference(JSON.parse(sessionStorage.getItem(pdfTranscriptionKey)||'null')),receipt))sessionStorage.removeItem(pdfTranscriptionKey);}catch(_){}
 }
-/** @param {object} receipt Original page and region. @param {object} response Status reply. @returns {void} Refuses mismatched or incomplete image/text results. */
+/**
+ * @param {object} receipt Original page and region.
+ * @param {object} response Status reply.
+ * @returns {void} Refuses mismatched or incomplete image/text results.
+ */
 function validatePdfTranscription(receipt,response){
  const stable=receipt.task.startsWith('pdf-transcribe-');
  if(stable&&(response?.task_id!==receipt.task||response.document_id!==receipt.doc||response.page!==receipt.page||response.region!==receipt.region))throw new Error('Page transcription reply did not match the original document, page and area');
@@ -6881,7 +7016,12 @@ function validatePdfTranscription(receipt,response){
   ||stable&&(!/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(result.image)||result.image.length%4!==0||!/^[0-9a-f]{64}$/.test(result.document_sha256||'')))throw new Error('Page transcription result is incomplete or describes a different area');
 }
 
-/** @param {HTMLElement} panel Preview destination. @param {object} result Verified page receipt content. @param {Function} visible Current preview predicate. @returns {void} Renders advisory text beside the exact image. */
+/**
+ * @param {HTMLElement} panel Preview destination.
+ * @param {object} result Verified page receipt content.
+ * @param {Function} visible Current preview predicate.
+ * @returns {void} Renders advisory text beside the exact image.
+ */
 function renderPageTranscription(panel,result,visible){
  const section=element('section','','answer-draft pdf-transcription');
  const area=({top:'top half',bottom:'bottom half',left:'left half',right:'right half'})[result.region]||'full page';
@@ -6902,7 +7042,10 @@ function renderPageTranscription(panel,result,visible){
 const documentVisualKey='waypoint-document-visual';
 let documentVisualRuntime=null;
 
-/** @param {object} value Saved review receipt. @returns {object|null} Original document/job and optional learned evidence digests. */
+/**
+ * @param {object} value Saved review receipt.
+ * @returns {object|null} Original document/job and optional learned evidence digests.
+ */
 function documentVisualReference(value){
  if(typeof value?.task!=='string'||!value.task.trim()||typeof value.doc!=='string'||!value.doc||typeof value.job!=='string'||!value.job)return null;
  if(value.task.startsWith('document-visual-')&&!/^document-visual-b-[0-9a-f]{32}$/.test(value.task))return null;
@@ -6914,20 +7057,37 @@ function pendingDocumentVisual(){
  try{return documentVisualRuntime||documentVisualReference(JSON.parse(sessionStorage.getItem(documentVisualKey)||'null'));}
  catch(_){return documentVisualRuntime;}
 }
-/** @param {object} a Original receipt. @param {object} b Current receipt. @returns {boolean} Matches task, document and job. */
+/**
+ * @param {object} a Original receipt.
+ * @param {object} b Current receipt.
+ * @returns {boolean} Matches task, document and job.
+ */
 function sameDocumentVisual(a,b){return Boolean(a&&b&&a.task===b.task&&a.doc===b.doc&&a.job===b.job);}
-/** @param {object} receipt Original review. @returns {void} Retains only the small evidence reference. */
+/**
+ * @param {object} receipt Original review.
+ * @returns {void} Retains only the small evidence reference.
+ */
 function rememberDocumentVisual(receipt){
  documentVisualRuntime=receipt;try{sessionStorage.setItem(documentVisualKey,JSON.stringify(receipt));}catch(_){}
 }
-/** @param {object} receipt Original review. @returns {void} Clears only its matching pointer. */
+/**
+ * @param {object} receipt Original review.
+ * @returns {void} Clears only its matching pointer.
+ */
 function clearDocumentVisual(receipt){
  if(sameDocumentVisual(documentVisualRuntime,receipt))documentVisualRuntime=null;
  try{if(sameDocumentVisual(documentVisualReference(JSON.parse(sessionStorage.getItem(documentVisualKey)||'null')),receipt))sessionStorage.removeItem(documentVisualKey);}catch(_){}
 }
-/** @param {object} receipt Original review. @returns {object} Exact status/cancellation request; legacy requests remain task-only. */
+/**
+ * @param {object} receipt Original review.
+ * @returns {object} Exact status/cancellation request; legacy requests remain task-only.
+ */
 function documentVisualScope(receipt){return {task_id:receipt.task,...(receipt.task.startsWith('document-visual-')?{document_id:receipt.doc,job_id:receipt.job}:{})};}
-/** @param {object} receipt Original review. @param {object} reply Scoped response. @returns {void} Refuses mismatched evidence identity. */
+/**
+ * @param {object} receipt Original review.
+ * @param {object} reply Scoped response.
+ * @returns {void} Refuses mismatched evidence identity.
+ */
 function checkDocumentVisualScope(receipt,reply){
  if(!receipt.task.startsWith('document-visual-'))return;
  const current=pendingDocumentVisual();
@@ -6937,13 +7097,21 @@ function checkDocumentVisualScope(receipt,reply){
   ||learned.sha256!==undefined&&learned.sha256!==reply.document_sha256
   ||learned.context!==undefined&&learned.context!==reply.context_sha256)throw new Error('Visual review reply did not match the original document, job or evidence');
 }
-/** @param {object} receipt Original review. @param {object} reply Checked response. @returns {void} Learns immutable source/context digests. */
+/**
+ * @param {object} receipt Original review.
+ * @param {object} reply Checked response.
+ * @returns {void} Learns immutable source/context digests.
+ */
 function rememberDocumentVisualEvidence(receipt,reply){
  if(receipt.task.startsWith('document-visual-')&&(receipt.sha256===undefined||receipt.context===undefined)){
   receipt.sha256=reply.document_sha256;receipt.context=reply.context_sha256;rememberDocumentVisual(receipt);
  }
 }
-/** @param {object} receipt Original review. @param {object} reply Status response. @returns {void} Validates terminal report before retirement. */
+/**
+ * @param {object} receipt Original review.
+ * @param {object} reply Status response.
+ * @returns {void} Validates terminal report before retirement.
+ */
 function validateDocumentVisual(receipt,reply){
  checkDocumentVisualScope(receipt,reply);
  if(!['running','failed','complete'].includes(reply?.status))throw new Error('Visual review status is incomplete');
@@ -6980,8 +7148,10 @@ function showTextGeometryWarning(output,geometry){if(geometry?.status==='checked
  * @returns {void} Preserves failed and unresolved observations without treating a lack of issues as a pass.
  */
 function showPageVisionFindings(output,page){if(page.vision_status==='failed')output.append(element('p','The model did not review this page; inspect it manually.','review-label'));else if(!page.issues.length)output.append(element('p','No issues reported by the model; this is not a pass.'));for(const issue of page.issues)output.append(element('p',`${issue.category}: ${issue.description}`,'review-label'));if(Array.isArray(page.suggestions)&&page.suggestions.length){output.append(element('h5','Optional suggestions'));for(const suggestion of page.suggestions)output.append(element('p',suggestion,'footnote'));}const check=page.content_check;if(check&&Number.isSafeInteger(check.examined)&&Number.isSafeInteger(check.total)){const details=element('details'),summary=element('summary',`Content check: ${check.examined} of ${check.total} observations reviewed`);details.append(summary,element('p','A second local-model judgment is advisory. Unknown or unchecked observations remain for review.','footnote'));for(const item of check.items||[])details.append(element('p',`Original observation: ${item.original?.description||'Unavailable'}`,'footnote'),element('p',`${({confirmed:'Retained for review',not_issue:'Removed after review',suggestion:'Optional suggestion',unknown:'Unresolved',unsupported_change:'Unsupported factual change rejected'})[item.verdict]||'Unresolved'}: ${item.reason}`,['confirmed','unknown'].includes(item.verdict)?'review-label':'footnote'));if(!check.items?.length)details.append(element('p',`Check unavailable: ${check.status}. Original observations were retained.`,'review-label'));output.append(details);}}
-/** Creates an explicit stop action for the pending document and its original job.
- * @param {object} doc Saved document. @param {Function} visible Current view ownership.
+/**
+ * Creates an explicit stop action for the pending document and its original job.
+ * @param {object} doc Saved document.
+ * @param {Function} visible Current view ownership.
  * @param {Function} selectedJob Current reviewed job.
  * @returns {{stop:HTMLButtonElement,notice:HTMLElement,sync:Function}} Cancellation controls.
  */
@@ -7271,6 +7441,7 @@ function pendingAtsCheck(){try{const p=JSON.parse(sessionStorage.getItem('waypoi
 /**
  * Removes the tab's saved CV check when it still identifies `completed`.
  * @param {{task: string, doc: string, job: string}|null} completed Finished or missing check.
+ * @returns {void} Removes only the receipt matching the completed check.
  */
 function clearPendingAtsCheck(completed) {
   const saved = pendingAtsCheck();
@@ -7282,6 +7453,7 @@ function clearPendingAtsCheck(completed) {
 /**
  * Opens the local readability check for a saved CV and a chosen posting.
  * @param {{id: string, name: string, job_id?: string}} doc Document and optional preferred role.
+ * @returns {void} Opens the local check controls and job picker; a check requires activation.
  */
 function showAtsCheck(doc) {
   const panel = openDocumentEvidencePanel(doc);
@@ -7436,6 +7608,7 @@ function renderSavedDocumentReview(output,saved){output.replaceChildren(element(
  * @param {{id: string, name: string}} doc Saved document used for the check.
  * @param {string} jobId Role used for the check.
  * @param {() => boolean} isCurrent Whether the check still owns the displayed selection.
+ * @returns {void} Appends available bounded saved-review choices; leaves the output unchanged if none exist.
  */
 function appendSavedDocumentReviews(output, report, doc, jobId, isCurrent) {
   const refs = Array.isArray(report.visual?.references)
@@ -7486,6 +7659,7 @@ function appendSavedDocumentReviews(output, report, doc, jobId, isCurrent) {
 /**
  * Opens the saved evidence check for a PDF and the role selected in the picker.
  * @param {{id: string, name: string}} doc Saved PDF to check.
+ * @returns {void} Opens the selected document evidence view and its explicit check controls.
  */
 function showDocumentJobCheck(doc) {
   beginDocumentReview();
@@ -7582,7 +7756,10 @@ function currentDocumentTemplates() {
     ? documentLibraryTemplates : state.profile;
 }
 
-/** Renders the current page from the complete filtered library in saved order. */
+/**
+ * Renders the current page from the complete filtered library in saved order.
+ * @returns {void} Updates filtered rows, pagination, library warnings and controls.
+ */
 function renderDocuments() {
   const docs = document.querySelector('#documents');
   const filter = document.querySelector('#document-filter');
@@ -7788,7 +7965,11 @@ function unreadableDocumentCount(snapshot) {
   return count;
 }
 
-/** @returns {string} Library status text for the unreadable count, or empty text for a complete read. */
+/**
+ * Formats the unreadable-document library warning.
+ * @param {number} count - Number of unreadable saved documents.
+ * @returns {string} Library status text for the unreadable count, or empty text for a complete read.
+ */
 function unreadableDocumentMessage(count) {
   return count ? `${count} saved ${count === 1 ? 'document' : 'documents'} could not be read.` : '';
 }
@@ -7862,6 +8043,7 @@ async function refresh() {
 /**
  * Refreshes both template choices without overwriting an open profile edit.
  * @param {HTMLFormElement} form Candidate profile form with CV and letter selectors.
+ * @returns {void} Updates both template selectors while retaining the current selection.
  */
 function renderProfileTemplates(form) {
   const templates = state.documents.filter(doc => /\.(pdf|docx)$/i.test(doc.name));
@@ -8014,13 +8196,17 @@ document.querySelector('#document-page-next').addEventListener('click', () => ch
 /**
  * Applies a document page request after navigation or a filter change.
  * @param {number} page Zero-based page index. Rendering clamps it to the current matches.
+ * @returns {void} Updates the requested page and rerenders the library.
  */
 function changeDocumentPage(page) {
   documentPage = Math.max(0, page);
   renderDocuments();
 }
 
-/** Selects selectable jobs on the visible page up to the shared limit and saves the result. */
+/**
+ * Selects selectable jobs on the visible page up to the shared limit and saves the result.
+ * @returns {void} Checks eligible visible jobs up to the selection limit and updates the saved selection.
+ */
 function selectVisibleJobs() {
   const boxes = document.querySelectorAll('#jobs .job-select input:enabled');
   if (!boxes.length) return;
@@ -8122,7 +8308,10 @@ function automaticFitHasEvidence() {
   return Boolean(state.profile?.instructions?.trim() || state.facts?.some(fact => !fact.requires_review));
 }
 
-/** Shows the ranked queue control when saved settings and qualifications have loaded. */
+/**
+ * Shows the ranked queue control when saved settings and qualifications have loaded.
+ * @returns {void} Updates visibility, available action label and disabled state.
+ */
 function updateRankedAutomaticFitControl() {
   const control = document.querySelector('#auto-fit-ranked-control');
   control.hidden = !rankedRecovery || !profileSummarySequence || !qualificationSequence
@@ -8162,6 +8351,7 @@ function automaticFitEligible(row) {
  * Walks the fixed active candidate view one bounded page at a time.
  * @param {Function} read Reads a workspace route with a JSON request body.
  * @param {() => boolean} mayContinue Whether the current view still admits new work.
+ * @returns {AsyncGenerator<{rows: object[], checked: number, total: number}>} Bounded pages until completion or view ownership ends.
  * @yields {{rows: object[], checked: number, total: number}} Candidate rows and total coverage.
  * @throws {Error} The view changed twice or the server returned an incomplete page.
  */
@@ -8574,7 +8764,10 @@ async function stopFitBatch() {
  void runFitBatch();
 }
 document.querySelector('#stop-fit-batch').addEventListener('click', stopFitBatch);
-/** Restores validated same-tab batch progress and clears unusable saved references. */
+/**
+ * Restores validated same-tab batch progress and clears unusable saved references.
+ * @returns {void} Restores valid in-memory progress or removes an unusable tab receipt.
+ */
 function restoreFitBatch() {
  try {
   const pending = JSON.parse(sessionStorage.getItem('waypoint-fit-batch') || 'null');
@@ -10046,6 +10239,7 @@ async function restorePendingFormInspection() {
  * @param {string} jobId Saved role reviewed by the current session.
  * @param {object} binding Inspection and navigation task IDs owned by that session.
  * @param {boolean} opened Whether the exact review rendered. Only rendering advances its queue entry.
+ * @returns {void} Clears matching receipts and advances the queue only for a rendered review.
  */
 function settleFormReviewPointers(jobId, binding, opened) {
   const inspection = pendingFormInspection();
@@ -10337,6 +10531,7 @@ function formAttachmentDocumentPicker(label, pdfs) {
  * @param {string} sessionId Active inspection session for this field.
  * @param {{label: string, selector: string}} field The inspected file field.
  * @param {Map<string, {id: string, name: string, attachment_name: string}>} pdfs Shared PDF choices by saved ID.
+ * @returns {void} Appends scoped document choices and explicit preview, review and attachment actions.
  */
 function appendFormAttachment(panel, jobId, sessionId, field, pdfs) {
   const row = element('div', '', 'document-row');
@@ -11789,7 +11984,10 @@ const templateArchiveKey='waypoint-template-archive',templateEditKey='waypoint-t
 const templateEditRuntime=new Map();
 let templateEditFollowing=false,templateEditAdmission=false;
 
-/** @param {object|string} value Stable receipt or legacy task ID. @returns {object|null} Exact retained edit reference. */
+/**
+ * @param {object|string} value Stable receipt or legacy task ID.
+ * @returns {object|null} Exact retained edit reference.
+ */
 function templateEditReference(value){
  if(typeof value==='string')return value.trim()&&!value.startsWith('template-edit-')?{task:value}:null;
  if(typeof value?.task!=='string'||!value.task.trim())return null;
@@ -11812,7 +12010,11 @@ function storedTemplateEdit(key){
  }catch(_){}
  return value;
 }
-/** @param {string} key Edit or archive pointer. @param {object|null} receipt Exact reference. @returns {void} Saves only compact identity. */
+/**
+ * @param {string} key Edit or archive pointer.
+ * @param {object|null} receipt Exact reference.
+ * @returns {void} Saves only compact identity.
+ */
 function storeTemplateEdit(key,receipt){
  templateEditRuntime.set(key,receipt);
  try{
@@ -11849,7 +12051,9 @@ function clearTemplateEdit(receipt){if(sameTemplateEdit(receipt,pendingTemplateE
  * @returns {object} Task ID and request digest when present.
  */
 function templateEditScope(receipt){return {task_id:receipt.task,...(receipt.digest===undefined?{}:{request_digest:receipt.digest})};}
-/** @param {object} pending Current task discovery. @param {boolean} archive Choose the published archive task.
+/**
+ * @param {object} pending Current task discovery.
+ * @param {boolean} archive Choose the published archive task.
  * @returns {object|null} Exact scoped or legacy reference, without collection.
  */
 function templateEditDiscovery(pending,archive=false){
@@ -11860,7 +12064,10 @@ function templateEditDiscovery(pending,archive=false){
  if(!receipt||receipt.digest!==undefined&&scope?.task_id!==id)throw new Error('Invalid pending template edit scope');
  return receipt;
 }
-/** @param {object} request Exact reviewed edit request. @returns {Promise<string>} Ordered request digest matching the server. */
+/**
+ * @param {object} request Exact reviewed edit request.
+ * @returns {Promise<string>} Ordered request digest matching the server.
+ */
 async function templateEditDigest(request){
  const ordered=request.edits.map(edit=>[edit.before,edit.after,edit.suggestion_digest??null,edit.suggestion_job_id??null,
   edit.job_evidence===undefined?null:templateAdviceExcerpt(edit.job_evidence)]);
@@ -11884,11 +12091,18 @@ async function reserveTemplateEdit(request){
   storeTemplateEdit(templateEditKey,receipt);return receipt;
  }finally{templateEditAdmission=false;updateTemplateEditControl();}
 }
-/** @param {Error} error Admission error. @returns {boolean} Whether a client refusal establishes that no edit was admitted. */
+/**
+ * @param {Error} error Admission error.
+ * @returns {boolean} Whether a client refusal establishes that no edit was admitted.
+ */
 function templateEditAdmissionRefused(error){
  return error.httpStatus>=400&&error.httpStatus<500&&error.httpStatus!==408;
 }
-/** @param {object} receipt Original edit. @param {object} request Frozen reviewed queue. @returns {Promise<void>} Validates the original start reply. */
+/**
+ * @param {object} receipt Original edit.
+ * @param {object} request Frozen reviewed queue.
+ * @returns {Promise<void>} Validates the original start reply.
+ */
 async function admitTemplateEdit(receipt,request){
  templateEditAdmission=true;updateTemplateEditControl();
  try{
@@ -11896,12 +12110,20 @@ async function admitTemplateEdit(receipt,request){
   checkTemplateEditScope(receipt,result);
  }finally{templateEditAdmission=false;updateTemplateEditControl();}
 }
-/** @param {object} receipt Original edit. @param {object} result Scoped reply. @returns {void} Refuses a different reviewed queue or job. */
+/**
+ * @param {object} receipt Original edit.
+ * @param {object} result Scoped reply.
+ * @returns {void} Refuses a different reviewed queue or job.
+ */
 function checkTemplateEditScope(receipt,result){
  if(receipt.digest!==undefined&&(result?.task_id!==receipt.task||result.request_digest!==receipt.digest
   ||result.document_id!==receipt.document||result.job_id!==receipt.job))throw new Error('Template edit reply did not match the original reviewed queue');
 }
-/** @param {object} receipt Original edit. @param {object} result Status reply. @returns {void} Checks saved-file and archive receipt shape. */
+/**
+ * @param {object} receipt Original edit.
+ * @param {object} result Status reply.
+ * @returns {void} Checks saved-file and archive receipt shape.
+ */
 function validateTemplateEditResult(receipt,result){
  checkTemplateEditScope(receipt,result);
  if(!['running','complete','failed'].includes(result?.status))throw new Error('Template edit status is incomplete');
@@ -11925,19 +12147,29 @@ function updateTemplateEditControl(message){
  const status=document.querySelector('#template-edit-status');status.textContent=message??(pending?'An original reviewed template edit is available to resume.':'');status.hidden=!status.textContent;
 }
 
-/** Updates the Documents job-record retry control for the exact saved receipt. */
+/**
+ * Updates the Documents job-record retry control for the exact saved receipt.
+ * @param {string|null} [message] - Optional status override; otherwise derive the retained archive state.
+ * @returns {void} Updates retry visibility and the current archive status message.
+ */
 function updateTemplateArchiveControl(message){
  const pending=pendingTemplateArchive();
  document.querySelector('#resume-template-archive').hidden=!pending;
  document.querySelector('#template-archive-status').textContent=message??(pending?'Edited files are saved. The job record still needs to be saved.':'');
 }
-/** @param {object|string|null} value Exact archive reference, or null. @param {string} [message] Status announcement. @returns {void} Updates the saved retry pointer. */
+/**
+ * @param {object|string|null} value Exact archive reference, or null.
+ * @param {string} [message] Status announcement.
+ * @returns {void} Updates the saved retry pointer.
+ */
 function setTemplateArchiveReference(value,message){
  const receipt=value===null?null:templateEditReference(value);
  if(value!==null&&!receipt)throw new Error('Invalid template archive reference');
  storeTemplateEdit(templateArchiveKey,receipt);updateTemplateArchiveControl(message);
 }
-/** @param {object} receipt Original archive reference. @param {string} message Result announcement.
+/**
+ * @param {object} receipt Original archive reference.
+ * @param {string} message Result announcement.
  * @returns {Promise<void>} Offers the next pending record without replacing a newer pointer.
  */
 async function advanceTemplateArchive(receipt,message){
@@ -11992,7 +12224,10 @@ async function followTemplateEdit(value){
   return null;
  }finally{templateEditFollowing=false;updateTemplateEditControl(message);}
 }
-/** Retries the exact retained job record from Documents without editing files again. */
+/**
+ * Retries the exact retained job record from Documents without editing files again.
+ * @returns {Promise<void>} Rechecks the original edit and saves or retains its archive record for recovery.
+ */
 async function retryTemplateArchive(){
  const receipt=pendingTemplateArchive();if(!receipt)return;
  const button=document.querySelector('#resume-template-archive'),restoreFocus=document.activeElement===button;
@@ -12055,7 +12290,10 @@ async function followTemplateSuggestion(receipt,owns=()=>true,expectedBefore,exp
 const templateAdviceKey='waypoint-template-advice';
 let templateAdviceRuntime=null;
 
-/** @param {object} value Original small advisory receipt. @returns {object|null} Normalized valid receipt. */
+/**
+ * @param {object} value Original small advisory receipt.
+ * @returns {object|null} Normalized valid receipt.
+ */
 function templateAdviceReference(value){
  if(!value||!['plan','suggestion'].includes(value.kind)||!['single','batch'].includes(value.owner)
   ||typeof value.document!=='string'||!value.document||typeof value.job!=='string'||!value.job||!/^[0-9a-f]{64}$/.test(value.digest||''))return null;
@@ -12070,29 +12308,46 @@ function currentTemplateAdvice(){
  catch(_){return templateAdviceRuntime;}
 }
 
-/** @param {object} a Original receipt. @param {object} b Current receipt. @returns {boolean} Exact task and scope match. */
+/**
+ * @param {object} a Original receipt.
+ * @param {object} b Current receipt.
+ * @returns {boolean} Exact task and scope match.
+ */
 function sameTemplateAdvice(a,b){
  return Boolean(a&&b&&a.task===b.task&&a.digest===b.digest&&a.document===b.document&&a.job===b.job&&a.kind===b.kind&&a.owner===b.owner&&Boolean(a.planned)===Boolean(b.planned));
 }
 
-/** @param {object} receipt Original request. @returns {void} Retains its reference before admission. */
+/**
+ * @param {object} receipt Original request.
+ * @returns {void} Retains its reference before admission.
+ */
 function rememberTemplateAdvice(receipt){
  templateAdviceRuntime=receipt;try{sessionStorage.setItem(templateAdviceKey,JSON.stringify(receipt));}catch(_){}
 }
 
-/** @param {object} receipt Original request. @returns {void} Retires only the matching reference. */
+/**
+ * @param {object} receipt Original request.
+ * @returns {void} Retires only the matching reference.
+ */
 function clearTemplateAdvice(receipt){
  if(sameTemplateAdvice(templateAdviceRuntime,receipt))templateAdviceRuntime=null;
  try{if(sameTemplateAdvice(templateAdviceReference(JSON.parse(sessionStorage.getItem(templateAdviceKey)||'null')),receipt))sessionStorage.removeItem(templateAdviceKey);}catch(_){}
 }
 
-/** @param {object} evidence Bound job excerpt. @returns {Array} Canonical verified-excerpt fields. */
+/**
+ * @param {object} evidence Bound job excerpt.
+ * @returns {Array} Canonical verified-excerpt fields.
+ */
 function templateAdviceExcerpt(evidence){
  if(!evidence||typeof evidence.excerpt?.text!=='string'||!evidence.excerpt.text||!Number.isSafeInteger(evidence.excerpt.start_byte)||evidence.excerpt.start_byte<0
   ||!['listing_sha256','request_sha256','binding_sha256'].every((key,index)=>/^[0-9a-f]{64}$/.test((index===0?evidence.excerpt[key]:evidence[key])||'')))throw new Error('The verified job excerpt is incomplete');
  return [evidence.excerpt.text,evidence.excerpt.start_byte,evidence.excerpt.listing_sha256,evidence.request_sha256,evidence.binding_sha256];
 }
-/** @param {string} kind Plan or passage suggestion. @param {object} request Original reviewed input. @returns {Promise<string>} Original admission digest. */
+/**
+ * @param {string} kind Plan or passage suggestion.
+ * @param {object} request Original reviewed input.
+ * @returns {Promise<string>} Original admission digest.
+ */
 async function templateAdviceDigest(kind,request){
  const excerpt=request.plan_evidence===undefined?null:templateAdviceExcerpt(request.plan_evidence);
  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([
@@ -12101,7 +12356,15 @@ async function templateAdviceDigest(kind,request){
  return Array.from(new Uint8Array(bytes),value=>value.toString(16).padStart(2,'0')).join('');
 }
 
-/** @param {object} receipt Original request. @param {object} result Status reply. @param {string} [expectedBefore] Original passage. @returns {void} Rejects incomplete or mismatched advice. */
+/**
+ * Validates the retained template plan or passage suggestion against the original request.
+ * @param {object} receipt Original request.
+ * @param {object} result Status reply.
+ * @param {string} [expectedBefore] Original passage.
+ * @param {boolean} [expectedEvidence] - Whether the original plan requires a job-evidence excerpt.
+ * @returns {void} Rejects incomplete or mismatched advice.
+ * @throws {Error} A retained status, plan, suggestion or required evidence is incomplete or mismatched.
+ */
 function validateTemplateAdviceResult(receipt,result,expectedBefore,expectedEvidence){
  if(result?.task_id!==receipt.task||result.request_digest!==receipt.digest)throw new Error('Template advice reply did not match the original request');
  if(!['running','complete','failed'].includes(result.status))throw new Error('Template advice status is incomplete');
@@ -12119,7 +12382,13 @@ function validateTemplateAdviceResult(receipt,result,expectedBefore,expectedEvid
  }
 }
 
-/** @param {string} kind Plan or passage suggestion. @param {object} request Original request. @param {string} owner Single or batch view. @param {Function} owns Current view predicate. @returns {Promise<object>} Exact terminal advice. */
+/**
+ * @param {string} kind Plan or passage suggestion.
+ * @param {object} request Original request.
+ * @param {string} owner Single or batch view.
+ * @param {Function} owns Current view predicate.
+ * @returns {Promise<object>} Exact terminal advice.
+ */
 async function admitTemplateAdvice(kind,request,owner,owns){
  const digest=await templateAdviceDigest(kind,request);
  if(!owns())throw new Error('The template review changed; reopen it');
@@ -12229,7 +12498,11 @@ function batchTemplateSuggestions({text, documentResult, jobSelect, changes, ren
    ||text.value.split(line).length!==2||lines.some((other,i)=>i!==index&&(other.includes(line)||line.includes(other)))
    ||changes.some(change=>change.before.includes(line)||line.includes(change.before)));
  }
- /** @param {object} planned Verified plan reply. @param {object} state Original batch. @returns {void} Retains and presents selected passages. */
+ /**
+  * @param {object} planned Verified plan reply.
+  * @param {object} state Original batch.
+  * @returns {void} Retains and presents selected passages.
+  */
  function showPlan(planned,state){
   const coverage=planned.plan.coverage,proposed=planned.plan.passages;
   results.append(element('p',`${coverage.presented} of ${coverage.unique_lines} unique passages considered. ${coverage.repeated} repeated and ${coverage.unsupported} unsupported passages were excluded.`,'footnote'));
@@ -12241,7 +12514,11 @@ function batchTemplateSuggestions({text, documentResult, jobSelect, changes, ren
   if(coverage.unverified_job_quotes>0)results.append(element('p',`${coverage.unverified_job_quotes} nominations lacked a verified excerpt from the job ad.`,'review-label'));
   for(const item of proposed.slice(0,state.lines.length))results.append(element('p',`Selected: ${item.before} — ${item.reason}`,'footnote'));
  }
- /** @param {object} result Verified suggestion. @param {object} state Original document and job. @returns {void} Adds a review-only suggestion card. */
+ /**
+  * @param {object} result Verified suggestion.
+  * @param {object} state Original document and job.
+  * @returns {void} Adds a review-only suggestion card.
+  */
  function showPassage(result,state){
   const before=result.before,job=state.job,jobEvidence=result.suggestion.job_evidence;
   if((state.planEvidence||jobEvidence)&&(typeof jobEvidence?.excerpt?.text!=='string'||!/^[0-9a-f]{64}$/.test(jobEvidence.binding_sha256||'')))throw new Error('The verified job excerpt is unavailable');
@@ -12256,7 +12533,10 @@ function batchTemplateSuggestions({text, documentResult, jobSelect, changes, ren
   });
   card.append(add);results.append(card);state.completed++;
  }
- /** @param {boolean} planAutomatically Whether to plan from the document. @returns {Promise<void>} Advances or resumes the original batch only. */
+ /**
+  * @param {boolean} planAutomatically Whether to plan from the document.
+  * @returns {Promise<void>} Advances or resumes the original batch only.
+  */
  async function run(planAutomatically){
   if(isBusy()){notify('Finish the current document operation first');return;}
   const prior=currentTemplateAdvice(),job=jobSelect.value;
@@ -12445,7 +12725,10 @@ function showDocument(documentResult,reveal=true){const generation=beginDocument
 const documentReviewKey='waypoint-document-review';
 let documentReviewRuntime=null;
 
-/** @param {object} value Saved document review receipt. @returns {object|null} Exact small reference, including legacy task-only receipts. */
+/**
+ * @param {object} value Saved document review receipt.
+ * @returns {object|null} Exact small reference, including legacy task-only receipts.
+ */
 function documentReviewReference(value){
  if(typeof value?.task!=='string'||!value.task.trim())return null;
  if(value.task.startsWith('document-review-')){
@@ -12460,32 +12743,56 @@ function currentDocumentReview(){
  try{return documentReviewReference(JSON.parse(sessionStorage.getItem(documentReviewKey)||'null'))||documentReviewRuntime;}
  catch(_){return documentReviewRuntime;}
 }
-/** @param {object} a Original receipt. @param {object} b Current receipt. @returns {boolean} Exact task and document match. */
+/**
+ * @param {object} a Original receipt.
+ * @param {object} b Current receipt.
+ * @returns {boolean} Exact task and document match.
+ */
 function sameDocumentReview(a,b){return Boolean(a&&b&&a.task===b.task&&a.doc===b.doc);}
-/** @param {object} receipt Original task. @returns {void} Retains a small reference before admission. */
+/**
+ * @param {object} receipt Original task.
+ * @returns {void} Retains a small reference before admission.
+ */
 function rememberDocumentReview(receipt){
  documentReviewRuntime=receipt;
  try{sessionStorage.setItem(documentReviewKey,JSON.stringify(receipt));}catch(_){}
 }
-/** @param {object} receipt Original task. @returns {void} Retires only its matching reference. */
+/**
+ * @param {object} receipt Original task.
+ * @returns {void} Retires only its matching reference.
+ */
 function clearDocumentReview(receipt){
  if(sameDocumentReview(documentReviewRuntime,receipt))documentReviewRuntime=null;
  try{if(sameDocumentReview(documentReviewReference(JSON.parse(sessionStorage.getItem(documentReviewKey)||'null')),receipt))sessionStorage.removeItem(documentReviewKey);}catch(_){}
 }
-/** @param {object} receipt Original task. @returns {object} Exact status or cancellation request. */
+/**
+ * @param {object} receipt Original task.
+ * @returns {object} Exact status or cancellation request.
+ */
 function documentReviewScope(receipt){return {task_id:receipt.task,...(receipt.doc===undefined?{}:{document_id:receipt.doc})};}
-/** @param {object} receipt Original reference. @param {object} result Reply. @returns {void} Checks exact document and source before updating state. */
+/**
+ * @param {object} receipt Original reference.
+ * @param {object} result Reply.
+ * @returns {void} Checks exact document and source before updating state.
+ */
 function checkDocumentReviewScope(receipt,result){
  if(receipt.doc===undefined)return;
  if(result?.task_id!==receipt.task||result.document_id!==receipt.doc||!/^[0-9a-f]{64}$/.test(result.document_sha256||'')
   ||receipt.sha256!==undefined&&receipt.sha256!==result.document_sha256)throw new Error('Document review reply did not match the original document');
 }
-/** @param {object} result Progress or completion. @returns {boolean} Valid accounted byte and section counts. */
+/**
+ * @param {object} result Progress or completion.
+ * @returns {boolean} Valid accounted byte and section counts.
+ */
 function validDocumentReviewProgress(result){
  return ['total_bytes','presented_bytes','attempted_sections','failed_sections'].every(key=>Number.isSafeInteger(result?.[key])&&result[key]>=0)
   &&result.presented_bytes<=result.total_bytes&&result.failed_sections<=result.attempted_sections;
 }
-/** @param {object} receipt Original request. @param {object} result Status reply. @returns {void} Refuses incomplete or mismatched stable results. */
+/**
+ * @param {object} receipt Original request.
+ * @param {object} result Status reply.
+ * @returns {void} Refuses incomplete or mismatched stable results.
+ */
 function validateDocumentReviewResult(receipt,result){
  checkDocumentReviewScope(receipt,result);
  if(!['running','complete','cancelled','failed'].includes(result?.status))throw new Error('Document review status is incomplete');
@@ -12495,7 +12802,11 @@ function validateDocumentReviewResult(receipt,result){
   ||typeof result.truncated!=='boolean'||!['limited_sections','omitted_excerpts','rejected_excerpts'].every(key=>Number.isSafeInteger(result[key])&&result[key]>=0)
   ||result.limited_sections>result.attempted_sections))throw new Error('Document review result is incomplete');
 }
-/** @param {object} receipt Original request. @param {object} result Verified scoped reply. @returns {void} Remembers the original source hash once learned. */
+/**
+ * @param {object} receipt Original request.
+ * @param {object} result Verified scoped reply.
+ * @returns {void} Remembers the original source hash once learned.
+ */
 function rememberDocumentReviewSource(receipt,result){
  if(receipt.doc!==undefined&&receipt.sha256===undefined){
   receipt.sha256=result.document_sha256;rememberDocumentReview(receipt);
@@ -12606,7 +12917,12 @@ function documentReviewControl({document:doc,isVisible=()=>true,recoveryTask=nul
  return box;
 }
 
-/** @param {HTMLElement} panel Destination for verified excerpts. @param {object} result Completed review. @param {Function} visible Current view predicate. @returns {void} Renders explicit qualification review only. */
+/**
+ * @param {HTMLElement} panel Destination for verified excerpts.
+ * @param {object} result Completed review.
+ * @param {Function} visible Current view predicate.
+ * @returns {void} Renders explicit qualification review only.
+ */
 function renderDocumentSuggestions(panel,result,visible=()=>true){
  if(result.status==='cancelled'){panel.append(element('p','Document review stopped.'));return;}
  const coverageNotice=documentExtractionCoverageNotice(result.coverage);if(coverageNotice)panel.append(element('p',coverageNotice,'review-label'));
@@ -12642,7 +12958,10 @@ function renderDocumentSuggestions(panel,result,visible=()=>true){
  panel.append(add);
 }
 
-/** Offers a saved receipt without replacing another document's preview on startup. */
+/**
+ * Offers a saved receipt without replacing another document's preview on startup.
+ * @returns {void} Appends the saved review recovery control if the original receipt and panel exist.
+ */
 function restoreDocumentReview(){
  const pending=currentDocumentReview();if(!pending)return;
  const generation=documentReviewGeneration,panel=document.querySelector('#document-review-task');
@@ -12828,7 +13147,11 @@ function updateCandidateSelection(){
  * @param {object[]} right - Observed selected listing records.
  * @returns {boolean} Whether all listing identities and supported search context match.
  */
-function sameCandidateSelection(left,right){/** Normalizes supported search-context evidence for exact selection comparison. @param {object|null} value - Retained provider context. @returns {string|undefined} Canonical comparison key or undefined on invalid evidence. */ function contextKey(value){if(value==null)return 'null';if(typeof value!=='object'||!Array.isArray(value.engines)||!Array.isArray(value.alternative_published_dates)||typeof value.published_date!=='string'||typeof value.engines_limited!=='boolean'||typeof value.dates_limited!=='boolean'||!value.engines.every(item=>typeof item==='string')||!value.alternative_published_dates.every(item=>typeof item==='string'))return undefined;if(value.coverage_limited!==undefined&&typeof value.coverage_limited!=='boolean')return undefined;if(value.provider_sponsored_marker!==undefined&&typeof value.provider_sponsored_marker!=='boolean')return undefined;if(value.indexed_date!==undefined&&typeof value.indexed_date!=='string')return undefined;if(value.alternative_indexed_dates!==undefined&&(!Array.isArray(value.alternative_indexed_dates)||!value.alternative_indexed_dates.every(item=>typeof item==='string')))return undefined;if(!value.engines.length&&!value.published_date&&!value.indexed_date&&!(value.alternative_indexed_dates||[]).length&&!value.alternative_published_dates.length&&!value.engines_limited&&!value.dates_limited&&!value.coverage_limited&&!value.provider_sponsored_marker)return 'null';return JSON.stringify([value.engines,value.published_date,value.indexed_date||'',value.alternative_indexed_dates||[],value.alternative_published_dates,value.engines_limited,value.dates_limited,value.coverage_limited===true,value.provider_sponsored_marker===true]);}return Array.isArray(left) && Array.isArray(right) && left.length===right.length && left.every((item,index)=>{const a=contextKey(item?.search_context),b=contextKey(right[index]?.search_context);return a!==undefined && b!==undefined && item?.url===right[index]?.url && item?.title===right[index]?.title && a===b;});}
+function sameCandidateSelection(left,right){/**
+                                             * Normalizes supported search-context evidence for exact selection comparison.
+                                             * @param {object|null} value - Retained provider context.
+                                             * @returns {string|undefined} Canonical comparison key or undefined on invalid evidence.
+                                             */ function contextKey(value){if(value==null)return 'null';if(typeof value!=='object'||!Array.isArray(value.engines)||!Array.isArray(value.alternative_published_dates)||typeof value.published_date!=='string'||typeof value.engines_limited!=='boolean'||typeof value.dates_limited!=='boolean'||!value.engines.every(item=>typeof item==='string')||!value.alternative_published_dates.every(item=>typeof item==='string'))return undefined;if(value.coverage_limited!==undefined&&typeof value.coverage_limited!=='boolean')return undefined;if(value.provider_sponsored_marker!==undefined&&typeof value.provider_sponsored_marker!=='boolean')return undefined;if(value.indexed_date!==undefined&&typeof value.indexed_date!=='string')return undefined;if(value.alternative_indexed_dates!==undefined&&(!Array.isArray(value.alternative_indexed_dates)||!value.alternative_indexed_dates.every(item=>typeof item==='string')))return undefined;if(!value.engines.length&&!value.published_date&&!value.indexed_date&&!(value.alternative_indexed_dates||[]).length&&!value.alternative_published_dates.length&&!value.engines_limited&&!value.dates_limited&&!value.coverage_limited&&!value.provider_sponsored_marker)return 'null';return JSON.stringify([value.engines,value.published_date,value.indexed_date||'',value.alternative_indexed_dates||[],value.alternative_published_dates,value.engines_limited,value.dates_limited,value.coverage_limited===true,value.provider_sponsored_marker===true]);}return Array.isArray(left) && Array.isArray(right) && left.length===right.length && left.every((item,index)=>{const a=contextKey(item?.search_context),b=contextKey(right[index]?.search_context);return a!==undefined && b!==undefined && item?.url===right[index]?.url && item?.title===right[index]?.title && a===b;});}
 /**
  * Writes a revision-bound selected listing snapshot and verifies a lost acknowledgment by reading it back.
  * @param {number} expected - Previously observed server revision.
@@ -12841,13 +13164,19 @@ async function persistCandidateSnapshot(expected,items){for(let attempt=0;attemp
  * @returns {Promise<void>} Updates saved revision and selection status.
  */
 async function saveCandidateSelection(){if(!candidateSelectionReady || !candidateSelectionCanSave || candidateSelectionSaving)return;candidateSelectionSaving=true;updateCandidateSelection();try{while(candidateSelectionSaved<candidateSelectionRevision){const revision=candidateSelectionRevision;candidateSelectionVersion=await persistCandidateSnapshot(candidateSelectionVersion,[...selectedCandidates.values()]);candidateSelectionSaved=revision;}}catch(error){notify(`Selected listings could not be saved: ${error.message}`);}finally{candidateSelectionSaving=false;updateCandidateSelection();}}
-/** Mirrors a selection edit to every rendered copy of each exact result URL. */
+/**
+ * Mirrors a selection edit to every rendered copy of each exact result URL.
+ * @returns {void} Updates each rendered checkbox from the current selected URLs.
+ */
 function syncCandidateCheckboxes(){
  for(const checkbox of document.querySelectorAll('[data-waypoint-candidate]')){
   checkbox.checked=selectedCandidates.has(checkbox.getAttribute('data-waypoint-candidate'));
  }
 }
-/** Marks an edited selection dirty and starts its next revision-bound save. */
+/**
+ * Marks an edited selection dirty and starts its next revision-bound save.
+ * @returns {void} Advances the selection revision and schedules its save when available.
+ */
 function queueCandidateSelectionSave(){
  syncCandidateCheckboxes();
  candidateSelectionRevision++;
@@ -13155,7 +13484,10 @@ let webSearchFollowing=false;
 let webSearchSettledTask=null;
 const quickSearchKey='waypoint-web-search';
 
-/** @param {object|string} value Exact quick-search receipt or older task ID. @returns {object|null} Normalized receipt. */
+/**
+ * @param {object|string} value Exact quick-search receipt or older task ID.
+ * @returns {object|null} Normalized receipt.
+ */
 function quickSearchReceipt(value){
  if(typeof value==='string'&&value.trim()&&!value.startsWith('web-search-'))return {task:value};
  if(typeof value?.task!=='string'||!value.task.trim())return null;
@@ -13171,22 +13503,36 @@ function savedQuickSearch(){
  try{return quickSearchReceipt(JSON.parse(raw));}catch(_){return quickSearchReceipt(raw);}
 }
 
-/** @param {object} receipt Original search. @returns {object} Exact status request. */
+/**
+ * @param {object} receipt Original search.
+ * @returns {object} Exact status request.
+ */
 function quickSearchScope(receipt){
  return {task_id:receipt.task,...(receipt.provider===undefined?{}:{provider:receipt.provider,query:receipt.query,prefer_fresh:receipt.preferFresh,plan_digest:receipt.planDigest})};
 }
 
-/** @param {object} a Original receipt. @param {object} b Current receipt. @returns {boolean} Exact query identity. */
+/**
+ * @param {object} a Original receipt.
+ * @param {object} b Current receipt.
+ * @returns {boolean} Exact query identity.
+ */
 function sameQuickSearch(a,b){
  return Boolean(a&&b&&['task','provider','query','preferFresh','planDigest'].every(key=>a[key]===b[key]));
 }
 
-/** @param {object} receipt Original receipt. @returns {void} Saves it before sending. */
+/**
+ * @param {object} receipt Original receipt.
+ * @returns {void} Saves it before sending.
+ */
 function rememberQuickSearch(receipt){
  sessionStorage.setItem(quickSearchKey,receipt.provider===undefined?receipt.task:JSON.stringify(receipt));
 }
 
-/** @param {object} receipt Original receipt. @param {boolean} restorePrevious Whether admission never fetched. @returns {boolean} Whether it was retired. */
+/**
+ * @param {object} receipt Original receipt.
+ * @param {boolean} restorePrevious Whether admission never fetched.
+ * @returns {boolean} Whether it was retired.
+ */
 function clearQuickSearch(receipt,restorePrevious=false){
  if(!sameQuickSearch(receipt,savedQuickSearch()))return false;
  const previous=restorePrevious?quickSearchReceipt(receipt.previous):null;
@@ -13195,13 +13541,20 @@ function clearQuickSearch(receipt,restorePrevious=false){
  return true;
 }
 
-/** @param {object} result Status or admission response. @param {object} receipt Original scope. @returns {boolean} Exact match. */
+/**
+ * @param {object} result Status or admission response.
+ * @param {object} receipt Original scope.
+ * @returns {boolean} Exact match.
+ */
 function quickSearchMatches(result,receipt){
  return receipt.provider===undefined||(result?.task_id===receipt.task&&result.provider===receipt.provider&&result.query===receipt.query
    &&result.prefer_fresh===receipt.preferFresh&&result.plan_digest===receipt.planDigest);
 }
 
-/** @param {object} pause Provider pause receipt. @returns {boolean} Whether it supplies the original bounded pause. */
+/**
+ * @param {object} pause Provider pause receipt.
+ * @returns {boolean} Whether it supplies the original bounded pause.
+ */
 function validQuickSearchPause(pause){
  return [429,503].includes(pause?.http_status)&&Number.isSafeInteger(pause.retry_at)&&typeof pause.from_retry_after==='boolean';
 }
@@ -13340,7 +13693,10 @@ async function recoverPendingWebSearch(submit){
  return true;
 }
 
-/** @param {HTMLFormElement} form Search form. @returns {object} The original provider/query/plan choices. */
+/**
+ * @param {HTMLFormElement} form Search form.
+ * @returns {object} The original provider/query/plan choices.
+ */
 function quickSearchChoices(form){
  return {provider:new URL(form.elements.provider.value.trim()).href,query:form.elements.query.value.trim(),
   preferFresh:form.elements.prefer_fresh?.checked===true,planDigest:searchPlanBinding(form.elements.query)??null};
@@ -13384,7 +13740,10 @@ document.querySelector('#web-search').addEventListener('submit',async event=>{
  finally{button.disabled=false;}
 });
 
-/** Restores this tab's exact earlier query before looking for another unread search. */
+/**
+ * Restores this tab's exact earlier query before looking for another unread search.
+ * @returns {Promise<void>} Collects the saved search or offers pending recovery, then restores the control state.
+ */
 async function restoreWebSearch(){
  const button=document.querySelector('#web-search button');
  button.disabled=true;
@@ -13569,7 +13928,10 @@ function webBatchSummary(result,prefix=''){if(result.recovered_partial)return `$
 let webBatchStorageWarning=false;
 const webBatchKey='waypoint-web-search-batch';
 
-/** @param {object|string} value Stored batch receipt or legacy task. @returns {object|null} Exact task and optional digest. */
+/**
+ * @param {object|string} value Stored batch receipt or legacy task.
+ * @returns {object|null} Exact task and optional digest.
+ */
 function webBatchReference(value){
  if(typeof value==='string')value={task:value};
  if(typeof value?.task!=='string'||!value.task.trim())return null;
@@ -13583,25 +13945,38 @@ function savedWebBatchReference(){
  catch(error){if(!webBatchStorageWarning){webBatchStorageWarning=true;notify('Browser session recovery is unavailable; checking the backend for search progress.');}return null;}
 }
 
-/** @param {object} a Original batch. @param {object} b Current batch. @returns {boolean} Exact reference match. */
+/**
+ * @param {object} a Original batch.
+ * @param {object} b Current batch.
+ * @returns {boolean} Exact reference match.
+ */
 function sameWebBatchReference(a,b){
  return Boolean(a&&b&&a.task===b.task&&a.digest===b.digest);
 }
 
-/** @param {object|string} value Original batch reference. @returns {boolean} Whether the tab receipt was saved. */
+/**
+ * @param {object|string} value Original batch reference.
+ * @returns {boolean} Whether the tab receipt was saved.
+ */
 function rememberWebBatch(value){
  const receipt=webBatchReference(value);if(!receipt)return false;
  try{sessionStorage.setItem(webBatchKey,JSON.stringify({...receipt,groups:[]}));return true;}
  catch(error){if(!webBatchStorageWarning){webBatchStorageWarning=true;notify('Browser session recovery is unavailable; search can continue and backend recovery may still be available.');}return false;}
 }
 
-/** @param {object} receipt Original batch. @returns {boolean} Whether its exact stored reference was retired. */
+/**
+ * @param {object} receipt Original batch.
+ * @returns {boolean} Whether its exact stored reference was retired.
+ */
 function clearWebBatchCursor(receipt){
  if(!sameWebBatchReference(receipt,savedWebBatchReference()))return false;
  try{sessionStorage.removeItem(webBatchKey);return true;}catch(_){return false;}
 }
 
-/** @param {object} receipt Original batch. @returns {object} Scoped status or cancellation parameters. */
+/**
+ * @param {object} receipt Original batch.
+ * @returns {object} Scoped status or cancellation parameters.
+ */
 function webBatchScope(receipt){
  return {task_id:receipt.task,...(receipt.digest===undefined?{}:{request_digest:receipt.digest})};
 }
@@ -13619,24 +13994,37 @@ async function webBatchRequestDigest(input){
  return Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,'0')).join('');
 }
 
-/** @param {object} page Delivered batch page. @returns {boolean} Whether its result or failure is accounted for. */
+/**
+ * @param {object} page Delivered batch page.
+ * @returns {boolean} Whether its result or failure is accounted for.
+ */
 function validWebBatchPage(page){
  return typeof page?.query==='string'&&Boolean(page.query.trim())&&Number.isSafeInteger(page.page)&&page.page>=1&&page.page<=5
   &&(typeof page.error==='string')!==Array.isArray(page.data?.results);
 }
 
-/** @param {object} pending Exact pending response. @returns {object[]} Initial delivered pages, or an empty cursor. */
+/**
+ * @param {object} pending Exact pending response.
+ * @returns {object[]} Initial delivered pages, or an empty cursor.
+ */
 function webBatchPendingGroups(pending){
  return Array.isArray(pending?.history)&&pending.history.length<=50&&pending.history.every(validWebBatchPage)
   ?pending.history.map(item=>({query:item.query,page:item.page,data:item.data,error:item.error})):[];
 }
 
-/** @param {object} pending Exact pending reply. @returns {object[]} Validated earlier page summaries. */
+/**
+ * @param {object} pending Exact pending reply.
+ * @returns {object[]} Validated earlier page summaries.
+ */
 function webBatchPriorGroups(pending){
  return Array.isArray(pending?.prior_history)&&pending.prior_history.every(validWebBatchPage)?pending.prior_history:[];
 }
 
-/** @param {object} result Status reply. @param {object} batch Original batch and delivered groups. @returns {void} Rejects incomplete or mismatched status. */
+/**
+ * @param {object} result Status reply.
+ * @param {object} batch Original batch and delivered groups.
+ * @returns {void} Rejects incomplete or mismatched status.
+ */
 function validateScopedWebBatchResult(result,batch){
  if(batch.digest===undefined)return;
  if(result?.task_id!==batch.task||result.request_digest!==batch.digest)throw new Error('Batch search status did not match the original request plan');
@@ -13706,7 +14094,11 @@ async function followWebBatch(batch){
  }finally{webBatchRunning=false;webBatchReceipt=null;stop.hidden=true;}
 }
 
-/** @param {object} batch Original batch. @param {HTMLElement} submit Associated submit control. @returns {Promise<boolean>} True when collected. */
+/**
+ * @param {object} batch Original batch.
+ * @param {HTMLElement} submit Associated submit control.
+ * @returns {Promise<boolean>} True when collected.
+ */
 async function collectWebBatch(batch,submit){
  const generation=++webBatchRetryGeneration,receipt=webBatchReference(batch);
  try{await followWebBatch(batch);return true;}
@@ -13761,7 +14153,11 @@ document.querySelector('#web-search-batch').addEventListener('submit',async even
 });
 document.querySelector('#web-search-batch-cancel').addEventListener('click',async()=>{try{if(webBatchReceipt)await api('/api/web-search/batch-cancel',webBatchScope(webBatchReceipt));}catch(error){notify(error.message);}});
 
-/** Restores the exact saved batch, or the current backend receipt when none is saved. */
+/**
+ * Restores the exact saved batch, or the current backend receipt when none is saved.
+ * @param {boolean} [retry=true] - Allow one fallback lookup if the saved batch receipt was retired.
+ * @returns {Promise<void>} Collects or renders the retained batch, reports failures and restores the control.
+ */
 async function recoverWebBatch(retry=true){
  const button=document.querySelector('#web-search-batch button[type=submit]');
  if(button)button.disabled=true;
@@ -13824,7 +14220,10 @@ function renderCandidateBatch() {
 const listingInspectionKey='waypoint-listing-inspection';
 let listingInspectionFollowing=false;
 
-/** @param {object|string} value Saved inspection receipt or older task ID. @returns {object|null} Its normalized receipt. */
+/**
+ * @param {object|string} value Saved inspection receipt or older task ID.
+ * @returns {object|null} Its normalized receipt.
+ */
 function listingInspectionReceipt(value) {
   if(typeof value==='string'&&value.trim()&&!value.startsWith('listing-inspection-'))return {task:value};
   if(typeof value?.task!=='string'||!value.task.trim())return null;
@@ -13841,12 +14240,18 @@ function savedListingInspectionReceipt() {
   try{return listingInspectionReceipt(JSON.parse(raw));}catch(_){return listingInspectionReceipt(raw);}
 }
 
-/** @param {object} receipt Original inspection. @returns {object} Its scoped status or discard request. */
+/**
+ * @param {object} receipt Original inspection.
+ * @returns {object} Its scoped status or discard request.
+ */
 function listingInspectionStatusScope(receipt) {
   return {task_id:receipt.task,...(receipt.url===undefined?{}:{requested_url:receipt.url,purpose:receipt.purpose,saved_job_id:receipt.savedJob})};
 }
 
-/** @param {object} pending Server pending reply. @returns {object|null} Its original task and caller. */
+/**
+ * @param {object} pending Server pending reply.
+ * @returns {object|null} Its original task and caller.
+ */
 function pendingListingInspectionReceipt(pending) {
   if(pending?.task_id===null)return null;
   const receipt=listingInspectionReceipt({task:pending?.task_id,...(pending?.task_id?.startsWith?.('listing-inspection-')?{url:pending.requested_url||pending.url,purpose:pending.purpose,savedJob:pending.saved_job_id}:{})});
@@ -13854,22 +14259,36 @@ function pendingListingInspectionReceipt(pending) {
   return receipt;
 }
 
-/** @param {object} first Original receipt. @param {object} second Current receipt. @returns {boolean} Exact receipt identity. */
+/**
+ * @param {object} first Original receipt.
+ * @param {object} second Current receipt.
+ * @returns {boolean} Exact receipt identity.
+ */
 function sameListingInspectionReceipt(first,second) {
   return Boolean(first&&second&&['task','url','purpose','savedJob'].every(key=>first[key]===second[key]));
 }
 
-/** @param {object} receipt Original scope. @returns {void} Saves it before admission. */
+/**
+ * @param {object} receipt Original scope.
+ * @returns {void} Saves it before admission.
+ */
 function rememberListingInspection(receipt) {
   sessionStorage.setItem(listingInspectionKey,receipt.url===undefined?receipt.task:JSON.stringify(receipt));
 }
 
-/** @param {string} url Original selected URL. @param {object} choices Original purpose, saved job and attribution. @returns {object} Stable receipt. */
+/**
+ * @param {string} url Original selected URL.
+ * @param {object} choices Original purpose, saved job and attribution.
+ * @returns {object} Stable receipt.
+ */
 function newListingInspectionReceipt(url,{purpose='standalone',savedJob=null,context=null}={}) {
   return {task:'listing-inspection-'+newDraftRequestId(),url:new URL(url).href,purpose,savedJob,context:context??null};
 }
 
-/** @param {object} receipt Preallocated request. @returns {Promise<void>} Checks the exact admission acknowledgement. */
+/**
+ * @param {object} receipt Preallocated request.
+ * @returns {Promise<void>} Checks the exact admission acknowledgement.
+ */
 async function admitListingInspection(receipt) {
   const started=await api('/api/listing-inspect/start',{url:receipt.url,purpose:receipt.purpose,saved_job_id:receipt.savedJob,
     search_context:receipt.context,request_id:receipt.task.slice('listing-inspection-'.length)});
@@ -13942,7 +14361,10 @@ async function runCandidateBatch() {
   let summary;
   renderCandidateBatch();
 
-  /** Saves progress after one listing and any requested application check are complete. */
+  /**
+   * Saves progress after one listing and any requested application check are complete.
+   * @returns {void} Clears completed listing/check references, advances the index, and saves progress.
+   */
   function advance() {
     batch.task = null;
     batch.checkReceipt = null;
@@ -14257,7 +14679,10 @@ async function offerListingRecovery(message = '') {
   appendRecovery(active,true);
 }
 
-/** Restores the exact standalone listing pointer without adopting a queued task. */
+/**
+ * Restores the exact standalone listing pointer without adopting a queued task.
+ * @returns {Promise<void>} Follows the saved listing or offers recovery without adopting an unrelated task.
+ */
 async function recoverSavedListingInspection(){
   const receipt=savedListingInspectionReceipt();
   if(!receipt){await offerListingRecovery();return;}
@@ -14287,7 +14712,10 @@ async function recoverPendingTemplateEdit(){
   return Boolean(pendingTemplateEdit());
  }finally{templateEditRecovering=false;updateTemplateEditControl();updateTemplateArchiveControl();}
 }
-/** Collects the saved original edit from the global explicit recovery control. */
+/**
+ * Collects the saved original edit from the global explicit recovery control.
+ * @returns {Promise<void>} Collects the original edit and refreshes the saved result or reports recovery needs.
+ */
 async function resumeTemplateEdit(){
  const receipt=pendingTemplateEdit();if(!receipt||templateEditAdmission||templateEditFollowing)return;
  try{
@@ -14453,7 +14881,10 @@ async function recoverReviewSession(closing = null) {
     renderReviewQueue();
   }
 }
-/** Restores this tab's saved work after checking which task or review the app owns. */
+/**
+ * Restores this tab's saved work after checking which task or review the app owns.
+ * @returns {Promise<void>} Recovers the owned review, navigation or inspection and updates queue state.
+ */
 async function restorePendingReviewWork() {
   const startedWithPendingInspection = Boolean(pendingFormInspection());
   await recoverReviewSession();

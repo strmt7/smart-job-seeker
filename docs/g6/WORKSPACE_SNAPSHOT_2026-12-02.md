@@ -9992,6 +9992,73 @@ employer action, release or external package publication occurred.
 | Compiled layout and zoom | `9e0305939d17b0ad75d40d8c51984b3d720a6a68748bc899f42a0ccbb6a7bde9` |
 | Optimized candidate | `194dd3e105f172e32996f075f533ecc6968f8743412e5af497a58dfa0de6e551` |
 
+## Named JavaScript parameter and return completeness
+
+6 December 2026 · Prior production `8569c450` · R13
+
+The preceding documentation inventory measured JSDoc presence rather
+than its individual parameter and output tags. A separate tree-sitter
+pass inspected all 776 named production web functions. It detected
+five missing simple parameter tags and 34 missing return tags across
+36 distinct functions. The initial line-based parser had counted
+second inline tags as missing; the corrected audit distinguishes those
+113 multi-tag comment blocks from the actual omissions. All 20
+destructured option signatures were reviewed for their named object
+parameter; this is not a proof of every property's semantics.
+
+The reviewed comments now state the missing inputs and outputs,
+including conditional receipt retirement, selection/pagination side
+effects, explicit recovery affordances, the bounded async generator
+and the template-plan evidence boolean. All 113 multiple-tag blocks
+use one JSDoc block tag per line. The exact post-audit finds no missing
+simple parameter or return tags, duplicate/extra literal tag names or
+malformed tags across the same 776 declarations. The
+[parameter guidance](https://jsdoc.app/tags-param) and
+[return guidance](https://jsdoc.app/tags-returns) were both captured
+successfully from their primary sources. The
+[documentation convention](../agent-tools.md#function-contracts-and-documentation-ownership)
+now makes the explicit return format and single-tag line rule clear.
+
+Only the comments changed in the two production JavaScript files.
+The entire non-comment parse trees and leaf token spellings matched
+exactly: 273,260 nodes in the main workspace script and 7,504 in the
+history-mapping script. No endpoint, prompt, storage operation,
+selection rule or runtime executable expression changed. A prior
+full JavaScript run exposed a test's brittle one-line comment
+sentinel: it accidentally evaluated unrelated startup code after the
+comment was reformatted. The corrected test bounds the same source
+section by the following function declaration, asserts both
+boundaries exist, and retains every original behavior assertion.
+The original failure is retained.
+
+The full JavaScript suite passed 438 tests and Linux Rust passed
+1,660 with 334 ignored. The two exact compiled CPU binaries produced
+identical observations in twelve Chromium views: record groups and
+independent summary reads, nested page focus/failure/retry and malformed
+page recovery, each at 1,280 and 412 CSS pixels. All thirteen owned
+listeners (including the fixture seeder) closed normally, with no page
+errors or external requests. The checked-in 15-case archive qualifier
+and compiled layout matrix of 358 cases, ten semantic samples and
+438 named controls also passed. The revised executable differs because
+the source comments are embedded assets; its exact hosted and installed
+receipts must remain source-bound. No native model started.
+
+| Exact private evidence | SHA-256 |
+| --- | --- |
+| Corrected before-tag audit | `c0747bb251f19a50fe8cd8640626314b1f7faa7989122da9483e34fdeed827fd` |
+| Complete post-tag audit | `7f800009e33f679118d805f76511520ca93c69ad335422f0096d8b238ae3357a` |
+| Main workspace non-comment tree | `c8dedbf2fcdc0fcd8d119fde55aa72499f65e750ab746d2caf2840b99a0debd6` |
+| History mapping non-comment tree | `d82892bbf2e1783b0e0326fc19ba7d0a9bebda3fbafeca8e3e3096e43fc3f7ea` |
+| Revised executable | `e015a779b1ecb6132bf39f2c232db9c14a5b1aec4c0aa1b15251097a75121e22` |
+| Matched compiled browser observations | `e2ffc88379d62b092337347d1a973161ccaeac05093f17a3eddd44ea73cf365f` |
+| Compiled archive qualifier | `abb40a95f118ed58c52dc70d4f8ef7823699ce185ba7cb2609a8453213735ddd` |
+| Compiled layout result | `44f87307220f862901038f81d7d894f45110f062d0d0aa8ee5363fee5acf3d91` |
+
+These checks measure documentation tag coverage, exact syntax preservation
+and the exercised workflows. They do not prove every callback, destructured
+property, private helper, error condition or real assistive-technology
+announcement.
+
 ## Bounded native radio requirement scan
 
 5 December 2026 · R06, R09, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/57deaad33b91365935887a94854b6f5fb3cd8bf8)

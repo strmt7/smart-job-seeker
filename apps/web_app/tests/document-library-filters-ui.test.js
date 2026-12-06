@@ -51,12 +51,16 @@ function pagedLibrary() {
   const status = document.querySelector('#document-page-status');
   const view = {document, state, element, currentDocumentTemplates: () => ({cv_template_id: '111'}), documentRow: doc => doc.id};
   vm.createContext(view);
-  const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
+  const section = (start, end) => {
+    const from = source.indexOf(start), to = source.indexOf(end, from);
+    assert.ok(from >= 0 && to > from, `Missing source section: ${start} → ${end}`);
+    return source.slice(from, to);
+  };
   vm.runInContext(section('const DOCUMENTS_PER_PAGE', 'let documentLibrarySequence'), view);
   vm.runInContext(lines.find(line => line.startsWith('function documentMatchesFilter(')), view);
   vm.runInContext(section('function unreadableDocumentMessage(', 'async function refresh()'), view);
   vm.runInContext(section('function renderDocuments()', 'function documentRow('), view);
-  vm.runInContext(section("document.querySelector('#document-filter').addEventListener", '/** Selects selectable jobs'), view);
+  vm.runInContext(section("document.querySelector('#document-filter').addEventListener", 'function selectVisibleJobs()'), view);
   const expectRows = expected => assert.deepEqual(Array.from(rows.children), expected.map(doc => doc.id));
 
   view.renderDocuments();
