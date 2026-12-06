@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `307da780` covers 322,457 physical lines across
-997 first-party source, test and configuration files. It maps 15,266
+The December source map for `c96426b0` covers 322,561 physical lines across
+997 first-party source, test and configuration files. It maps 15,270
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -100,6 +100,23 @@ the layout result identity and counts come from the successful job log.
 [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47599137420) ·
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47599137436)
 [Public duplicate study](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md#public-cross-publisher-advertisement-study) · [Publisher availability](g1/JOBICY_AVAILABILITY_2026-12-02.md#evidence)
+
+**Destination-evidence tool checkpoint:** `c96426b0` changes only the
+qualification tool, its tests and documentation; the production app remains
+`307da780`. Six additional public pages supplied 15 independent pair labels:
+one observed shared posting destination, one likely same advertisement,
+one unresolved shared requisition and 12 separate advertisements. The first
+three entered pending review; none of the 12 separate pairs did. Reverse-order
+manual intake and cold reopen retained all six identities and the same queue.
+The source-bound label distinguishes the posting host/path from full vacancy
+identity and requires a separate evidence basis when queries differ. The
+previous public and dense fictional comparison outcomes remained unchanged.
+Python passed 208 tests with 20 platform skips, including seven targeted
+qualification regressions. The two added functions have input/output
+contracts (public Python 550; measured named declarations 3,298).
+The exact hosted tool checkpoint is pending; prior production validation
+remains applicable to the unchanged production source.
+[Destination study](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md#observed-posting-destinations-and-shared-requisitions)
 
 **Browser-handoff checkpoint:** `0db8e62c` retains the
 default-browser failure as an actionable notification-area retry
@@ -1569,6 +1586,17 @@ to a correct packet and count incorrect ready states.
    and longitudinal recycled requisitions. Keep these labels separate from
    likely text matches and unavailable pages; do not tune on one small group.
    [Public study and reusable runner](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md#public-cross-publisher-advertisement-study)
+
+   The separate six-listing extension has one directly observed employer
+   posting destination and one publisher with an account barrier. It also
+   retains the unresolved pair of distinct employer posting locations with
+   the same requisition. Keep exact source queries, posting-path identity,
+   independently reviewed vacancy labels and application-route observations
+   separate. Next, freeze longitudinal observations of genuinely recycled
+   requisitions before selecting comparison thresholds. The observed-destination
+   and unresolved categories must remain distinct from the same-vacancy
+   decision and held-out fit metrics.
+   [Bound destination evidence](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md#observed-posting-destinations-and-shared-requisitions)
 
 6. Ashby tiered compensation survives issuer revisions, a schema-62
    upgrade and a native Windows restart. Greenhouse selected-posting pay
@@ -3082,8 +3110,10 @@ adopting a shorter context or reducing a completion budget.
 
 ## Non-GPU release gate summary
 
-The latest local CPU candidate `307da780` and its exact hosted candidate
+The latest production CPU candidate `307da780` and its exact hosted candidate
 `1a565e7b` passed the documented compiled, workspace and Windows checks.
+The verification-only checkpoint `c96426b0` passed its matched public and
+fictional studies and local Python checks; its hosted check is pending.
 The preceding automated candidate `ccf78ce7` passed its source-bound
 Windows checks. The earlier packaged CPU qualification remains bound to
 `6281b1da`; later production changes concern notification-area and
@@ -3099,7 +3129,7 @@ development scope. No release is authorized by these observations.
 | R03, R04 | Actual local Chromium fixtures and independent schema oracle match, and compiled editor/saved-preview flows pass. Full unfamiliar-form model completion is not qualified. |
 | R05 | Prior documented candidate/action boundaries remain unchanged. No new cybersecurity qualification is in scope; no real application action was taken. |
 | R06 | Installed CPU document processing, reviewed export, linked review, PDF recovery and replay pass at the recorded revisions. Native generated-document quality remains a separate model gate. |
-| R07, R08 | Fictional CPU discovery/ranking, the 120,000-job ranked workspace, and independent public advertisement comparison are qualified at their recorded revisions. Three likely copies entered review, not verified shared employer requisitions; two stale page reads failed. Recent installed CPU qualification disabled live providers; native fit calibration remains unmeasured. |
+| R07, R08 | Fictional CPU discovery/ranking, the 120,000-job ranked workspace, and independent public advertisement comparison are qualified at their recorded revisions. The separate public studies retain four likely copies, one observed destination, one unresolved pair and two unavailable pages without forcing a vacancy decision. Longitudinal recycled requisitions remain open. Recent installed CPU qualification disabled live providers; native fit calibration remains unmeasured. |
 | R09 | Prior reviewed-lesson storage and inventory fixtures pass; model-dependent lesson promotion comparisons remain open. |
 | R10 | Hosted 4,051-record and 16,501-attempt restore/reopen tests, exact unsent draft and linked PDF evidence pass. No email was sent or application submitted. |
 | R11 | Standard-user fresh/upgrade/interrupted repair, CPU bundle/standalone reviewed export and latest exact-source offline PDF setup pass in separate runs. Final native-model bundle and target hardware qualification are excluded from this pass. |
