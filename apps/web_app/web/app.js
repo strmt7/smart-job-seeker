@@ -11009,6 +11009,8 @@ function createFormMultiSelect(field, multiOptions) {
  input._selected = new Set();
  const list = element('div','','multi-choice-list'), count = element('p','','multi-choice-count'),
   summary = element('p','','multi-choice-count'), filter = document.createElement('input');
+ // Announce the changing option range and selection count without moving focus.
+ count.setAttribute('role','status');
  const updateSummary = () => {
   summary.textContent = input._selected.size
    ? `Selected: ${Array.from(input._selected).join(', ')}` : 'No choices selected';

@@ -70,6 +70,8 @@ const multiField = {selector:'#multi',label:'Skills',field_type:{multi_select:{o
 const multi = ctx.appendFormFieldEditors(node('div'),{}, {fields:[multiField],suggestions:[],session_id:'fixture'}, {profile:{}});
 const input = multi.manualAnswers[0].input;
 const [filter,count,summary,list,paging] = input.children;
+assert.equal(count.attributes.role, 'status');
+assert.equal(summary.attributes.role, undefined);
 const [previous,next] = paging.children;
 const toggle = (index, checked) => {
   const box = list.children[index].children[0];
