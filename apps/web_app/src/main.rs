@@ -1935,6 +1935,27 @@ fn show_startup_error(message: &str) {
     }
 }
 
+/// Attempts the workspace browser handoff and reports a fixed actionable failure.
+/// The launcher error can contain the local address, so it is not echoed.
+fn open_workspace_browser_with<E>(
+    url: &str,
+    launch: impl FnOnce(&str) -> Result<(), E>,
+    report: impl FnOnce(&str),
+) -> bool {
+    if launch(url).is_ok() {
+        true
+    } else {
+        report("Could not open Smart Jobseeker in the default browser. Check the default browser and retry.");
+        false
+    }
+}
+
+/// Opens the supplied workspace address in the default browser.
+/// Returns false if the browser handoff failed; the caller owns recovery.
+fn open_workspace_browser(url: &str) -> bool {
+    open_workspace_browser_with(url, webbrowser::open, |message| eprintln!("{message}"))
+}
+
 fn request_workspace_stop(stop: &std::sync::atomic::AtomicBool) {
     runtime_start::request_shutdown();
     stop.store(true, std::sync::atomic::Ordering::Release);
@@ -1980,14 +2001,19 @@ fn run(headless: bool) -> Result<(), Box<dyn std::error::Error>> {
                 );
             }
         })?;
-    if !headless && std::env::var_os("WAYPOINT_NO_BROWSER").is_none() {
-        let _ = webbrowser::open(&url);
-    }
+    let browser_failed = !headless
+        && std::env::var_os("WAYPOINT_NO_BROWSER").is_none()
+        && !open_workspace_browser(&url);
+    #[cfg(not(windows))]
+    let _ = browser_failed;
     #[cfg(windows)]
     let tray_result = if !headless && std::env::var_os("WAYPOINT_NO_TRAY").is_none() {
-        let result = tray::run(url, &stop, &worker);
+        let result = tray::run(url, &stop, &worker, browser_failed);
         request_workspace_stop(&stop);
         result
+    } else if browser_failed {
+        request_workspace_stop(&stop);
+        Err("The default browser could not be opened and the notification-area controller is disabled. Check the default browser and try again.".into())
     } else {
         Ok(())
     };
@@ -3383,6 +3409,29 @@ mod tests {
             );
             assert_eq!(shown.as_deref(), Some("Fictional error"));
         }
+    }
+
+    #[test]
+    fn workspace_browser_launch_reports_failure_without_echoing_the_address() {
+        let address = "http://127.0.0.1:12345/#fictional";
+        let mut reported = Vec::new();
+        assert!(open_workspace_browser_with(
+            address,
+            |requested| {
+                assert_eq!(requested, address);
+                Ok::<(), String>(())
+            },
+            |message| reported.push(message.to_owned())
+        ));
+        assert!(reported.is_empty());
+        assert!(!open_workspace_browser_with(
+            address,
+            |requested| Err::<(), _>(format!("Could not open {requested}")),
+            |message| reported.push(message.to_owned())
+        ));
+        assert_eq!(reported.len(), 1);
+        assert!(reported[0].contains("default browser"));
+        assert!(!reported[0].contains(address));
     }
 
     #[test]

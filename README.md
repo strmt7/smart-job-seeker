@@ -22,6 +22,10 @@ From the repository root, build and open the local workspace:
 The build helper requires Rust and MSVC. It can provision a pinned OpenSSL
 SDK in the build cache. The executable opens the local browser workspace and
 runs in the Windows notification area. Use the tray menu to reopen it or exit.
+If the default browser cannot open, the tray action changes to
+**Retry opening Smart Jobseeker**. Check your
+[Windows default browser](https://support.microsoft.com/en-us/windows/apps/change-default-apps-in-windows)
+and retry from the same workspace.
 [Windows development and packaging](apps/web_app/README.md) · [Cloud development](docs/CLOUD_DEVELOPMENT.md)
 
 ## Work without a model
