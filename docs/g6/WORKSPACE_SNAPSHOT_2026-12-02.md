@@ -10383,3 +10383,47 @@ the redirected Microsoft Narrator document.
 | [reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html) | `7c74da2ef6ac9dd6089e950d12483053608a41fe9fb7e859cee468f3a04e0761` |
 | [narrator-scan](https://support.microsoft.com/en-us/accessibility/windows/narrator/chapter-3-using-scan-mode) | `6c9a6f8014c1f43a1bbd8a213e815a2a26418a68877a835715190e00b5e47fb5` |
 | [edge-test](https://learn.microsoft.com/en-us/microsoft-edge/accessibility/test) | `deff105153887114663279324c1e23506f612a1145205cfc35e9052ebecf7bcd` |
+
+## Exact-source Windows CPU and offline PDF qualification
+
+6 December 2026 · R11, R12, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/6281b1da0bdd33a776c35f17a0c5e340ee29df64)
+
+The ordinary [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47588524555)
+passed all five jobs (1,786 passed / 470 ignored in 45 result rows),
+including formatting, zero-warning Clippy and the full build. The
+new compiled layout verifier reports 358 geometry/zoom cases and ten
+accessible-name observations with 438 enabled focusable controls.
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47588524591)
+has 1,783 passed / 470 ignored in 28 rows; artifact 15962625394
+(999,727 bytes).
+
+The dedicated [offline PDF setup workflow](https://github.com/strmt7/smart-job-seeker/actions/runs/47588584673)
+also passed all five jobs (1,786 / 470 in 45 rows) from the exact same
+source and separate build. A fresh non-administrator account used
+the minimal package, verified a retryable blocked download with no
+failed staged setup, restarted, reused verified packaged Python,
+and closed both fictional workspace listeners. The controlled
+offline condition was removed by teardown. Default shortcut,
+repair, uninstall and disposable profile/account cleanup passed.
+The workspace restored 14 files, five PDFs and nine verified packet
+files; no separate installed viewport or standalone reviewed-export
+check was part of this minimal bundle run. The regular layout step
+again passed 358 cases and 10/438 semantic observations. No live
+provider, real employer, model or release action occurred.
+
+| Evidence | Value |
+| --- | --- |
+| ordinary CI log | `76c1f23f07fbf6f094a2375825a8f15d913679e43a4cc41f417f5ac958ed5455` |
+| coverage log | `55e30448047ee27c00b7b40ea6aa1151087a83800881b4e263b4d838cc940472` |
+| ordinary executable | `9cc3e186df0f6f7a9153303bdd4476b07021fb64fdae9fcc8f4b33790fb0b26e` |
+| ordinary layout | `7d6332bf4886bc5ebf105dc69b8d878d2d86151ce57e4308d2ca912bb8cb82c1` |
+| offline job log | `5159df3661b00041ba827ee9e6b9c5f898877b7d2c96b53ee07b4ee40773bfdd` |
+| offline minimal bundle | `1fb9c1904a615f532b4232d4780818623ee97423e0431fcef4c361432714ba0a` |
+| offline executable | `8715e072f95b60d4ec76f93c782e5db354374ca3c46498b7a9aa449553480c14` |
+| packaged Python | `d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd` |
+| offline layout artifact | `15962169125` |
+| offline browser artifact | `15961982118` |
+
+The actual target Windows assistive-technology, DPI and tray
+interaction sequence remains open. GPU and cybersecurity work
+are outside the current scope; no release readiness is implied.

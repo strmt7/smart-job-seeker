@@ -78,6 +78,21 @@ repair, reviewed document edits and 180 installed viewport checks.
 The later exact-source installed CPU run below qualifies the preceding
 production source before the December 6 web editor changes, not a final native-model bundle.
 
+**Latest exact-source CPU qualification:** `6281b1da` (production
+`ca6c6a4a`, qualification tools `f02485cb`) passed Linux workspace,
+native form fixtures, ordinary Windows CI and coverage, and the dedicated
+standard-user offline PDF recovery workflow. Ordinary CI recorded
+1,786 passed / 470 ignored; coverage 1,783 / 470. The Windows layout
+validated 358 cases and ten semantic samples containing 438 named
+control observations. The offline test verified retryable blocked
+downloads, clean failed setup, restart and reuse of packaged Python,
+restore of 14 files/five PDFs/nine packet files, repair and uninstall.
+All five jobs passed in both Windows workflows. This is CPU qualification,
+not a final release or native-model result.
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47588524555) ·
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47588524591) ·
+[Offline PDF setup](https://github.com/strmt7/smart-job-seeker/actions/runs/47588584673)
+
 **Latest interface qualification checkpoint:** `f02485cb` adds
 representative accessible-name checks to the existing compiled
 layout matrix and requires the exact observations in its Python
@@ -97,8 +112,8 @@ The previous field-editor checkpoint `0aa05cd8` passed
 with 1,783 passed / 470 ignored in 28 rows. Its regular
 [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47586329638)
 also passed all five jobs, including 1,786 passes / 470 ignored
-in 45 rows, formatting and zero-warning Clippy. The new qualifier
-and saved-preview source still need their own hosted validation.
+in 45 rows, formatting and zero-warning Clippy. The new qualifier and saved-preview source subsequently passed
+the exact-source Windows checks recorded above.
 
 **Latest saved-preview and interface checkpoint:** `ca6c6a4a`
 separates static preview header, technical research and saved document
@@ -137,7 +152,8 @@ standalone installed reviewed export. The installed CPU bundle repaired
 and uninstalled, and restored the same 14 files, five PDFs and nine
 packet files. This qualifies the preceding source; the new UI and
 qualifier changes have their own local receipts and pending hosted CI.
-The separate offline PDF setup run is the next Windows CPU gate.
+The separate offline PDF setup subsequently passed on the latest
+source, as recorded above.
 [Optional installed and scale run](https://github.com/strmt7/smart-job-seeker/actions/runs/47584948432)
 
 **Latest hosted qualification:** `458164f3` (production source
@@ -2997,6 +3013,28 @@ adopting a shorter context or reducing a completion budget.
 [Phrase planning](../apps/web_app/src/search_planner.rs) · [Advisory answer stages](../apps/web_app/src/answer_task.rs) · [Fit stages](../apps/web_app/src/fit_task.rs) · [Document visual review](../apps/web_app/src/document_visual.rs) · [Native completion bounds](../crates/waypoint_inference/src/llama_cpp.rs)
 [Repeated claim fixture and follow-up](g1/TOKEN_EFFICIENCY_2026-12-01.md#repeated-qualification-claims-in-offline-form-review)
 [Advisory answer repair fixture](g1/TOKEN_EFFICIENCY_2026-12-01.md#keeping-unresolved-evidence-in-advisory-answer-repair) · [Missing-detail review comparison](g1/TOKEN_EFFICIENCY_2026-12-01.md#checking-which-qualifications-are-already-in-the-draft)
+
+## Non-GPU release gate summary
+
+The current automated CPU candidate has passed the documented source-bound
+checks; remaining criteria are not silently waived. Use this table to
+resume the existing R01–R14 plan without repeating unchanged evidence.
+The user has excluded cybersecurity and GPU-related work from this
+development scope. No release is authorized by these observations.
+
+| Gate | Current CPU evidence and remaining decision |
+| --- | --- |
+| R01, R02 | Bounded local control plane and frozen 102-input intake verified on CPU. The 84 held-out native scores and complete model-driven journeys remain unmeasured (native-model scope). |
+| R03, R04 | Actual local Chromium fixtures and independent schema oracle match, and compiled editor/saved-preview flows pass. Full unfamiliar-form model completion is not qualified. |
+| R05 | Prior documented candidate/action boundaries remain unchanged. No new cybersecurity qualification is in scope; no real application action was taken. |
+| R06 | Installed CPU document processing, reviewed export, linked review, PDF recovery and replay pass at the recorded revisions. Native generated-document quality remains a separate model gate. |
+| R07, R08 | Fictional CPU discovery/ranking, public design research and 120,000-job ranked workspace are qualified at their recorded revisions. Live provider checks were disabled; native fit calibration remains unmeasured. |
+| R09 | Prior reviewed-lesson storage and inventory fixtures pass; model-dependent lesson promotion comparisons remain open. |
+| R10 | Hosted 4,051-record and 16,501-attempt restore/reopen tests, exact unsent draft and linked PDF evidence pass. No email was sent or application submitted. |
+| R11 | Standard-user fresh/upgrade/interrupted repair, CPU bundle/standalone reviewed export and latest exact-source offline PDF setup pass in separate runs. Final native-model bundle and target hardware qualification are excluded from this pass. |
+| R12 | Local compiled interface, keyboard, layout and accessible-name checks and latest Windows headless semantic matrix pass. Real target display scaling, assistive technology and tray acceptance still require the actual Windows desktop; use the runbook below. |
+| R13 | Current source map and all measured visible/named function contracts are retained, plus exact refactor comparisons, tool regressions and dry-run retention. Presence counts do not establish semantic correctness of every private helper or callback. |
+| R14 | Latest exact CPU candidate has source-bound Linux and Windows evidence; no final release claim. The maintainer alone decides supported scope and release after reviewing the open gates. |
 
 ## Target Windows non-GPU interaction acceptance
 
