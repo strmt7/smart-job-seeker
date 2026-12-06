@@ -10618,6 +10618,55 @@ identifiers. Reapply the same overlap, observation-time and reopen checks;
 do not turn disappearance from a feed into automatic closure or merge.
 [Public destination evidence](../g1/CPU_DUPLICATE_REVIEW_2026-12-02.md#observed-posting-destinations-and-shared-requisitions)
 
+### Four additional public boards, 2–6 December
+
+6 December 2026 · Exact workspace libraries unchanged at `34c7a880`.
+
+The earlier 2 December board responses for Figma, Discord, HR Wallingford
+and Third Bridge were retained from the public connector studies. One
+bounded read of each of the same documented Greenhouse API queries on
+6 December returned HTTP 200, and all reported totals matched parsed
+posting counts. The host's robots response permitted each query. Third
+Bridge used the same content-enabled query as its prior capture; the other
+three used the metadata-only form. The independent comparison precedes
+the offline replay. The prior replay times below are the retained
+response-file write times, not publisher creation times; current times
+are request-start times.
+
+| Board | 2 Dec rows | 6 Dec rows | Same posting ID and URL | Earlier ID absent | New ID |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Figma | 136 | 132 | 129 | 7 | 3 |
+| Discord | 30 | 32 | 29 | 1 | 3 |
+| HR Wallingford | 6 | 7 | 6 | 0 | 1 |
+| Third Bridge | 156 | 153 | 145 | 11 | 8 |
+| **Total** | **328** | **324** | **309** | **19** | **15** |
+
+All 309 shared postings retained the exact URLs, internal-job IDs and
+requisition values. Twenty-four had a changed `updated_at`; zero shared
+requisition strings changed their internal-job ID sets. The library replay
+linked the same four exact release-profile libraries as the first two-board
+study. Ordinary discovery inserted all 328 prior rows and 15 later rows;
+the second read retained 309 identities, updated 14 records and left 295
+unchanged. The third read inserted none and reported all 324 rows unchanged.
+All 19 feed-absent records retained their original observation times, and
+the 343 saved identities and observation times, eight shortlisted stages
+and four archive revisions survived the cold reopen. There were no
+external requests during this `StaticFetcher` replay. Neither replay
+visited an application page, inferred closure or made a merge decision.
+
+The two studies together cover six boards, 448 distinct saved identities,
+402 overlapping posting IDs and URLs, 27 feed absences and 19 additions.
+They contain **zero confirmed recycled openings**. Continue with a longer
+interval and independently adjudicated changed requisition/internal-job
+sets; do not mislabel repeat observations as recycled-opening evidence.
+These are ordinary compiled-library tests, not installed-package or
+held-out native-model accuracy measurements.
+
+| Exact private evidence | SHA-256 |
+| --- | --- |
+| Extended comparison and library replay record | `f5bc46957b33f459fabad67f3b6353a9ef12d05452767236d521b205a1db3a24` |
+| Retained comparison, current native responses and replay archive | `be88a335b667024dc5d9a92807da69021c4f604a8f9e0f4694b8f7911a4423d5` |
+
 ## Fresh standard-user CPU qualification after the publisher review changes
 
 6 December 2026 · Exact hosted source `a3339672` · Production code `307da780`

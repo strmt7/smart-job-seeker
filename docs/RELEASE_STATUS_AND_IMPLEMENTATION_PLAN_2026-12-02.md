@@ -90,8 +90,13 @@ tail is unchanged. The checked-in archive qualifier passed 11 cases, Linux
 workspace 1,660/334, JavaScript 436 and compiled layout 358/10/438. The three
 added production functions have documented contracts (Rust 1,948, web JS
 775, public Python 550 and production PowerShell 28; 3,301 measured named
-declarations). Hosted Windows checks for this source are pending. The earlier
-exact installed CPU package remains separately qualified.
+declarations). Exact hosted source `f4e52964` passed all five Windows CI
+jobs (1,789/470), coverage (1,786/470), all five archive UI regressions,
+zero-warning Clippy and 358/10/438 compiled layout/name observations.
+The layout artifact is recorded by its successful job log and digest.
+The earlier exact installed CPU package remains separately qualified.
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47609748742) ·
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47609748745)
 [Archive review evidence](ATTEMPT_REVIEW_SUMMARY.md#december-archive-focus-and-read-ordering)
 
 **Public-advertisement and review checkpoint:** `307da780` retains
@@ -1639,6 +1644,17 @@ to a correct packet and count incorrect ready states.
    result is measured evidence, not a passed recycled-identity gate.
    [Temporal replay](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#longitudinal-public-board-membership-without-implied-closure)
 
+   A second four-board temporal cohort extends the records to 448 saved
+   identities across six boards. The 2–6 December comparison retained
+   309 exact posting IDs, URLs, internal-job IDs and requisition values;
+   19 earlier IDs were absent and 15 were added. The compiled library
+   replay reopened all 343 identities and observation times, eight
+   shortlisted stages and four archive revisions. Across both cohorts
+   there are 402 overlaps, 27 feed absences and 19 additions, but no
+   observed recycled requisition. Recheck after a longer interval; do
+   not derive a positive reuse label from these negative observations.
+   [Four-board temporal extension](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#four-additional-public-boards-26-december)
+
 6. Ashby tiered compensation survives issuer revisions, a schema-62
    upgrade and a native Windows restart. Greenhouse selected-posting pay
    now checks the saved revision. Its fixtures cover a changed posting,
@@ -3180,11 +3196,11 @@ development scope. No release is authorized by these observations.
 | R03, R04 | Actual local Chromium fixtures and independent schema oracle match, and compiled editor/saved-preview flows pass. Full unfamiliar-form model completion is not qualified. |
 | R05 | Prior documented candidate/action boundaries remain unchanged. No new cybersecurity qualification is in scope; no real application action was taken. |
 | R06 | Installed CPU document processing, reviewed export, linked review, PDF recovery and replay pass at the recorded revisions. Native generated-document quality remains a separate model gate. |
-| R07, R08 | Fictional CPU discovery/ranking, the 120,000-job ranked workspace, and independent public advertisement comparison are qualified at their recorded revisions. The separate public studies retain four likely copies, one observed destination, one unresolved pair and two unavailable pages without forcing a vacancy decision. Longitudinal recycled requisitions remain open. Recent installed CPU qualification disabled live providers; native fit calibration remains unmeasured. |
+| R07, R08 | Fictional CPU discovery/ranking, the 120,000-job ranked workspace, and independent public advertisement comparison are qualified at their recorded revisions. The separate public studies retain four likely copies, one observed destination, one unresolved pair and two unavailable pages without forcing a vacancy decision. Six temporal board comparisons and 448 reopened identities preserve feed absences without inferred closure; confirmed recycled requisitions remain open. Recent installed CPU qualification disabled live providers; native fit calibration remains unmeasured. |
 | R09 | Prior reviewed-lesson storage and inventory fixtures pass; model-dependent lesson promotion comparisons remain open. |
 | R10 | Hosted 4,051-record and 16,501-attempt restore/reopen tests, exact unsent draft and linked PDF evidence pass. Latest local compiled archive groups, initial read focus and superseded-page rejection pass. No email was sent or application submitted. |
 | R11 | Latest exact-source fresh standard-user CPU package, default shortcut, repair/interrupted repair, restore, reviewed template edits and uninstall pass. Upgrade, standalone reviewed export and offline PDF setup pass in separate earlier runs. Final native-model bundle and target hardware qualification are excluded from this pass. |
-| R12 | Local compiled interface, keyboard, layout and accessible-name checks pass, including the new archive record groups and initial read focus. Prior Windows headless semantic matrix passed; latest hosted checks are pending. Real target display scaling, assistive technology and tray acceptance still require the actual Windows desktop; use the runbook below. |
+| R12 | Local compiled interface, keyboard, layout and accessible-name checks pass, including the new archive record groups and initial read focus. Exact current Windows headless semantic matrix and five archive UI regressions passed. Real target display scaling, assistive technology and tray acceptance still require the actual Windows desktop; use the runbook below. |
 | R13 | Current source map and all measured visible/named function contracts are retained, plus exact refactor comparisons, tool regressions and dry-run retention. Presence counts do not establish semantic correctness of every private helper or callback. |
 | R14 | Latest exact CPU candidate has source-bound Linux and Windows evidence; no final release claim. The maintainer alone decides supported scope and release after reviewing the open gates. |
 
