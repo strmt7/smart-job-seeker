@@ -1,6 +1,6 @@
 # Release status and implementation plan
 
-Updated 5 December 2026 · Single-worker development on `main` · Windows-first prototype
+Updated 6 December 2026 · Single-worker development on `main` · Windows-first prototype
 
 A job seeker can save and shortlist a role, archive it without losing its
 application stage, prepare an unsent email with selected PDFs, and recover the
@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `57deaad3` covers 321,439 physical lines across
-992 first-party source, test and configuration files. It maps 15,189
+The December source map for `01be8a4c` covers 321,830 physical lines across
+993 first-party source, test and configuration files. It maps 15,226
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -75,8 +75,28 @@ The later CPU qualification on `1118e5bf` also passed all five jobs,
 including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
-The later exact-source installed CPU run below qualifies the current
-production source, not a final native-model bundle.
+The later exact-source installed CPU run below qualifies the preceding
+production source before the December 6 web editor changes, not a final native-model bundle.
+
+**Current non-GPU development checkpoint:** `01be8a4c` separates
+six named field-editor owners from the large review renderer. First-match
+suggestion selection is indexed once; the 200-field comparison reads 200
+selectors rather than 20,100. Both compiled widths retain the same values,
+selection cap and order; keyboard focus remains on the checkbox or filter.
+A status role now exposes the changing range and selection count in the
+browser accessibility tree. All 428 JavaScript checks and 358 compiled
+layout/zoom cases passed. The measured named JavaScript inventory is
+587 top-level plus 181 nested, all documented; other languages are unchanged.
+[Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#form-editor-ownership-and-accessible-selection-status)
+
+The current development scope excludes cybersecurity and GPU-related
+implementation or qualification. Keep their release criteria visible as
+unverified rather than treating the exclusion as a waiver. Continue
+CPU document, storage, UI and package qualification. The separate Windows
+scale/reviewed-export qualification was dispatched on `4cf0563b` with live
+checks disabled; it is not evidence for the new editor source until
+the relevant workflows are checked.
+[Optional installed and scale run](https://github.com/strmt7/smart-job-seeker/actions/runs/47584948432)
 
 **Latest hosted qualification:** `458164f3` (production source
 `57deaad3`) passed all five Windows CI jobs, zero-warning Clippy,
@@ -2804,9 +2824,11 @@ child's exit before completing shutdown.
    [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#bounded-native-radio-requirement-scan)
    [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#static-group-scan-and-complete-named-web-contracts)
    [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#remaining-app-worker-launch-and-web-contracts)
-   Refactor UI preview phases only where there is a distinct
-   lifecycle or test benefit; preserve the existing compiled UI and
-   native qualification. Do not retry external operations or
+   The field-editor phase is now a distinct owner with an indexed suggestion
+   lookup, matched compiled browser behavior and accessible option status.
+   Continue extracting other preview phases only where there is a distinct
+   lifecycle or test benefit; preserve the compiled UI and native
+   qualification. [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#form-editor-ownership-and-accessible-selection-status) Do not retry external operations or
    restore consumed authorization on worker failure.
 
    In parallel with subsequent single-worker local development,

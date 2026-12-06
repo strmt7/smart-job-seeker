@@ -10117,3 +10117,76 @@ workstation resource checks remain open.
 | log sha256 | `e9cfd6c86a38e8c0221b2d1a6735696cb2a6c9bb57e8771de2dc8817e2b9e1b2` |
 | layout artifact id | `15959114740` |
 | browser artifact id | `15957588954` |
+
+## Form editor ownership and accessible selection status
+
+6 December 2026 · R06, R12, R13 · [Refactor source](https://github.com/strmt7/smart-job-seeker/commit/0954758acd208fff61c2c84a95d74d32a9f311fc) · [Status source](https://github.com/strmt7/smart-job-seeker/commit/01be8a4c2faa833849f7e71490ee73cebaed2180)
+
+The large review renderer previously used one compact 9,800-byte
+statement for every suggested and manual answer editor. Six smaller
+documented owners now handle typed text controls, multi-selection,
+suggested and manual fields, draft controls and the editor projection.
+The review session retains the original fill, attachment, replacement
+and navigation ownership. On 200 fields with reversed suggestions,
+the former per-field lookup reads 20,100 selectors and the new index
+reads 200; the fixture preserves field order and the first matched
+suggestion. This is a measured operation count, not a runtime or model
+speed claim. The cap of 100 selections per field and 40 choices per
+displayed page, original payload order and the sorted replacement
+comparison remain intact. The [Map reference](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Map),
+[HTML select reference](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/select)
+and [WAI grouping guidance](https://www.w3.org/WAI/tutorials/forms/grouping/)
+were captured from their public primary reference pages (HTTP 200).
+
+The first matched compiled Linux browser fixture uses nine fictional
+captured fields, four suggestions including a duplicate selector and
+85 multi-select choices at 1280 and 412 pixels. The before/after values,
+repeated-field selection, typed date and number, filtered selection,
+saved-letter control and all action counts matched. A new isolated UI
+test checks 105 options, the rejection of the 101st selection, filter
+and page changes including no matches, payloads and the indexed case.
+The initial full JS run found three formatting-sensitive source checks;
+the assertions now tolerate whitespace while retaining their behavioral
+checks. The initial browser fixture omitted the now-required inspection
+task binding; the corrected identical input ran before and after.
+
+The next checkpoint gives the changing range/count message the
+status role, preserving the static selected-value summary.
+[WCAG 2.2 status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)
+supports communicating updates without moving focus. A paired real
+browser test verified keyboard toggling, filter focus, the same
+count text and the addition of status to the browser accessibility
+tree at both widths. This is not a Windows screen-reader test.
+Both optimized builds passed 358 compiled layout/zoom checks each
+and the final full JS suite passed 428 scripts. No form fill,
+attachment, draft, external request or model start occurred.
+
+The measured first-party inventory is 993 files, 321,830 physical
+lines and 15,226 function/callback spans. All 587 top-level and
+181 nested named JS functions have contracts; Rust, Python and
+PowerShell are unchanged. The HTTP inventory remains 245 server
+addresses, 204 explicit method/path pairs and 252 explicit calls.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| before | `9a27e9682ccc1ec652037d6cf1a47d717eff65ce41d31000a4b0d278b3c7411f` |
+| after | `1d0d25a42104c87a7a0222b879880331fd0572dc0d2f69242d4fc166d0bbb3a6` |
+| a11y-before | `993a47732e91973b745988c0f1887d80cccc6f72074fb0327fdfa49c15cc464d` |
+| a11y-after | `464e64efcea94e033b1ea2e630cec39307e4ac4c03bdbb0f530afae8fe99b495` |
+| js-initial | `606b2305d592ae4ad1e3f18ad6ed54293305db74f63f112b483814ede6380b9d` |
+| js | `0a071eea7309f810df5b6b4bb3541cf748e91bca972ab4203528cfbc71646928` |
+| a11y-js | `d936011e0fe1f61e08a6e9b0f99e2d4ea9da530fe9156802adf5a9018fda62d2` |
+| layout | `98dab978b582bf02ac0c0443033a53a8272f11426dc83d8873521cc77613c73e` |
+| a11y-layout | `f9285cc8c978daf4f28a7e5582680e0b621c1cfa11af4cc34499189864730a52` |
+| before-initial-context-failure | `3e65550ff0bd8108c26ab38ce18a7a931153b55918844bf58c85298b84184317` |
+| build | `21502acee2c15a1ec7468128f68b8462026c54d490574a60c6e35401b1715268` |
+| a11y-build | `a93323d0a748668366f7dd0434adf166ab0e041e1e3aa5b89e79fad4e236618f` |
+| research map | `08a3ae3de4eb6ae43479340f9645417421e70c740c63bfe231c752ed593aecba` |
+| research select | `27950085a5bc1cc2e733168d0168be58d8fd5249f25a08611cdfdc8e7df309bb` |
+| research grouping | `5bff8a644f5b8774e19ec52b3eaebece8a896a20157bdf50698e47a176379398` |
+| research status | `bc29e98c180b4009f344e4b612d41ff97b5a4aa5bde9e6ca966d0a0044d32e67` |
+| compiled refactor | `61baf72907bd817f675685ba72df807c7622c52c816d71cc115e0c7e97aafd4a` |
+| compiled accessibility | `391855d5e87b05242202be966db9804c732f59723a5df0b6be617fa2fc1622f5` |
+| inventory sha256 | `55f4ac261723d7e90f4e549e9d50b75afa9fabc28ba3979f519451221b95e1ad` |
+| http methods sha256 | `030dc7f5ccfc43f13a214ff19acd0dd609bfa2f6ded03a645b955b6e830b3dcf` |
+| indirect review sha256 | `d7bf90023638b1205a0fcde4a41d6bf149d2417f4842059176440c8a2f2d129b` |

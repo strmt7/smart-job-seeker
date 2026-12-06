@@ -3911,3 +3911,17 @@ limits and nearest-group precedence remain unchanged. The measured
 source map is 992 files / 321,439 lines / 15,189 function and callback
 spans; the visible Rust and named JS/Python counts remain complete.
 [Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#bounded-native-radio-requirement-scan)
+
+### Form field editor construction and selection status
+
+At `0954758a` six named owners extract typed input creation,
+bounded multi-choice paging, suggested and manual answer editors,
+draft controls and the field-editor projection. The projection
+retains first-match suggestion semantics while indexing the
+suggestions once. At `01be8a4c` the range/count message becomes a
+status region without moving focus or creating a second live summary.
+The parent's measured body is 79,492 to 69,799 bytes and its direct
+branch count is 58 to 15; the extracted code is now separately
+documented. The current named production JS count is 587 top-level
+and 181 nested, all documented.
+[Qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#form-editor-ownership-and-accessible-selection-status)

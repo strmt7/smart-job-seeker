@@ -1,4 +1,4 @@
-## Current development entry point — 2026-12-05
+## Current development entry point — 2026-12-06
 
 Use the release plan for exact source revisions, current verification, the
 remaining release gates and the Windows runbook. The development queue records
@@ -12,14 +12,16 @@ result offers a retry against those same bytes. The latest form and assessment
 changes are in the architecture source audit.
 [Reviewed PDF recovery](docs/architecture/SOURCE_AUDIT_2026-11-21.md#reopening-a-reviewed-pdf-after-an-app-restart) · [Form label evidence](docs/architecture/SOURCE_AUDIT_2026-11-21.md#keeping-labels-with-their-native-form-controls) · [Assessment input owner](docs/architecture/SOURCE_AUDIT_2026-11-21.md#assessment-input-snapshot)
 
-The current CPU checkpoint separates native and static form evidence,
+The current CPU checkpoint also separates the form field-editor phase,
+indexes suggested answers and exposes selection counts as accessible
+status. The earlier CPU checkpoint separates native and static form evidence,
 bounds repeated radio-requirement observation, recovers failed background
 admissions without losing retained receipts,
 and now documents every measured visible Rust function, named
 production web declaration, public Python function/method and named
 production PowerShell function. The exact release plan distinguishes
 local verification from pending Windows and model/held-out qualification.
-[Current CPU evidence](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#bounded-native-radio-requirement-scan) · [Function contracts](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#complete-measured-named-function-contracts)
+[Current CPU evidence](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#form-editor-ownership-and-accessible-selection-status) · [Bounded native inspection](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#bounded-native-radio-requirement-scan) · [Function contracts](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#complete-measured-named-function-contracts)
 
 ## Development entry points — 2026-11-17
 
