@@ -10777,3 +10777,61 @@ desktop remain open. No release package was published.
 
 The observed run began at 03:35:11 UTC and completed at 04:08:51 UTC.
 No real candidate data, application or email was used.
+
+## Final exact-source standard-user CPU qualification
+
+6 December 2026 · Exact hosted source `8f7f8071` · Comment/contract
+checkpoint `bad81171` · Unchanged behavioral code since `8569c450`
+
+The ordinary push CI and coverage passed on this exact source. A
+separate workflow dispatch used the same commit with only the fresh
+standard-user installation, CPU bundle and fictional reviewed-form
+journey enabled. The other seven optional inputs (live Jobicy, live
+board compensation, large archived history, large ranked workspace,
+previous workspace, previous installation upgrade and offline PDF setup)
+were false. No model was started, no real employer application or email
+was delivered, and no release was created.
+
+[Ordinary CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47615873214) ·
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47615873189) ·
+[Fresh standard-user CPU CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47617494796)
+
+| Observed scope | Result |
+| --- | --- |
+| Exact ordinary hosted CI | All five jobs; 1,789 Rust passes / 470 ignored in 45 result rows; zero-warning Windows Clippy |
+| Exact coverage | 1,786 / 470 ignored in 28 result rows |
+| Same-source installed workflow | All five jobs; 1,790 / 470 ignored in 46 result rows; reviewed fictional form fixture passed |
+| Standard account | Non-administrator; default install and shortcut, repair, interrupted replacement recovery, uninstall and profile/account removal passed |
+| Closed-workspace restore | 14 files / 36,151,944 bytes, 5 PDFs, 9 verified packet files; exact 14,346,385-byte unsent draft; profile and tracker export reopened |
+| CPU tools | Installed browser path, bundled PDF setup, one-page fictional DOCX conversion, exact source-bound extraction in normal/layout modes and reopened preview passed |
+| Reviewed edits | Original DOCX and PDF remained unchanged; saved edited outputs and terminal receipts replayed |
+| Missing-key recovery | Missing key reported, read/write blocked without changing the database, draft reopened after retry; owned listeners exited normally |
+| Installed viewport evidence | 90 cases, 10 semantic samples, 438 named controls |
+| Separate compiled layout | 358 cases, 10 semantic samples, 438 named controls |
+
+The installed executable matches the same run's restored-workspace,
+interrupted-repair and compiled/installed layout receipts. The ordinary
+hosted build has its separately recorded executable identity. The
+bundle and logs remain private qualification artifacts. The installed
+run does not repeat the earlier upgrade, offline PDF setup or separate
+reviewed export; those exact earlier receipts remain separate.
+
+| Exact private evidence | SHA-256 |
+| --- | --- |
+| Fresh CPU bundle | `3cc649a3dda6e681fb12b73663e77b2d04eb0266ca4ea95c60cdb686bffae273` |
+| Exact installed executable | `0c8e166de4fcce099ade1eb9ba45d487cae644b57fa7bd09e5af68fac7abdcfb` |
+| Installed viewport result | `abd8669fd4539fbadf66aa3339a7d03e215721b82d34ebe5d30bafe527cc5804` |
+| Same-run compiled layout result | `a84b1d154b46f21dd8c8e9cbdec3321eb1225aa02372c3f2fc6ff0a8009fce19` |
+| Full standard-user receipt | `dafa96e832ba7f03eeab250d8b7ffc98d5a28fc50eefa26903ee7b2268d314b6` |
+| Full installed build-job log | `7b1a77644737e6c9724dc6b44a606497cc9a8e757e0f223d831701d277a6efa6` |
+| Retained installed evidence archive | `306e585471052df97720ca22a9304071bf63242de563745eae0ec2380c126721` |
+
+The qualifying automation observes the installed package under a
+disposable hosted Windows account, not real target display scaling,
+actual Narrator speech, tray/default-browser interaction, held-out
+native model accuracy or a positive longitudinal recycled opening.
+The [target Windows interaction runbook](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md#target-windows-non-gpu-interaction-acceptance)
+and independent temporal study remain open acceptance work. The
+maintainer alone decides release after those and the excluded
+native-model/GPU and cybersecurity gates. Do not treat these automated
+CPU receipts as permission to publish.
