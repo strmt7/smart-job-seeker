@@ -75,8 +75,9 @@ The later CPU qualification on `1118e5bf` also passed all five jobs,
 including standard-user upgrade from `42302dc`, fresh installation,
 repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
-The later exact-source installed CPU run below qualifies the preceding
-production source before the December 6 web editor changes, not a final native-model bundle.
+Those earlier installation receipts qualify their recorded source revisions.
+The final selected CPU candidate has its own fresh-install receipt below;
+none of the CPU bundles establishes native-model acceptance.
 
 **Current documentation-contract checkpoint:** `bad81171` completes
 36 named JavaScript parameter/return contracts and normalizes 113
@@ -100,6 +101,16 @@ viewport checks. No package was released.
 [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47615873189) ·
 [Installed CPU qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#final-exact-source-standard-user-cpu-qualification)
 [Measured parameter/return documentation](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#named-javascript-parameter-and-return-completeness)
+
+The subsequent user-guide-only checkpoint `d192c615` passed all five
+[ordinary CI jobs](https://github.com/strmt7/smart-job-seeker/actions/runs/47620480905)
+(1,789/470) and [coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47620480900)
+(1,786/470). The target rebuild instructions at `5d724c20` distinguish
+same-source rebuilds from the retained hosted package digest. All 2,551
+internal documentation links, 408 rendered documents and the new
+PowerShell block passed their respective local checks. The runtime and
+package inputs are unchanged across these documentation commits; the
+installed-package receipt still belongs to `8f7f8071`.
 
 **Nested archive paging checkpoint:** `8569c450` fixes reproduced
 keyboard-focus loss and evidence loss on later saved answer/capture
