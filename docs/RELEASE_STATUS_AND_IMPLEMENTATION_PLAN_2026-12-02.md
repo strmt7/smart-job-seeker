@@ -3260,11 +3260,43 @@ development scope. No release is authorized by these observations.
 
 The automatic CPU checks do not establish how the installed application
 behaves with real Windows display scaling, keyboard and assistive technology.
-This is a separate, non-model acceptance pass. Use the same exact CPU
-package and a disposable standard-user workspace; never send a real
-application or install the native model for this pass. Keep the workspace
-and receipts private. The maintainer can defer this gate until the target
-Windows desktop is available, but cannot count it as passed in advance.
+This is a separate, non-model acceptance pass in a disposable standard-user
+workspace; never send a real application or install the native model for
+this pass. Keep the workspace and receipts private. The maintainer can
+defer this gate until the target Windows desktop is available, but cannot
+count it as passed in advance.
+
+The [6 December hosted CPU receipt](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#final-exact-source-standard-user-cpu-qualification)
+records source `8f7f8071` and its exact package digest. That run retained
+layout and browser observation artifacts, not a downloadable release ZIP.
+Use the privately retained package only if its digest matches that receipt.
+If it is unavailable, build the recorded source or a later documentation-only
+`main` revision with unchanged build inputs. From the repository root, create
+a new private CPU qualification package (no llama.cpp or model weights):
+
+```powershell
+if (git status --porcelain) { throw 'Use a clean build checkout' }
+git rev-parse HEAD
+./apps/web_app/scripts/build-windows.ps1 -Release
+if ($LASTEXITCODE -ne 0) { throw 'CPU build failed' }
+$folder = New-Item -ItemType Directory -Path ("target/target-cpu-" + [guid]::NewGuid().ToString('N'))
+$bundle = Join-Path $folder.FullName 'cpu-qualification.zip'
+py -3.13 -B apps/web_app/scripts/package-windows.py --release --no-llama-cpp --output $bundle
+if ($LASTEXITCODE -ne 0) { throw 'CPU package assembly failed' }
+Get-FileHash -LiteralPath $bundle -Algorithm SHA256
+```
+
+If the build helper reports a custom Cargo target directory, pass its
+release-profile directory as the packager's `--build-dir`. Record the actual
+source, bundle and installed executable digests. A local rebuild is not
+assumed byte-identical to the hosted bundle: keep its receipt separate. In
+a disposable Windows VM, the standard-user baseline for the same compiled
+executable is `./apps/web_app/scripts/qualify-standard-user.ps1 -WithCpuTools`
+from an administrator PowerShell session; the app runs as a fresh standard
+user, and the driver records its separately assembled bundle. Do not run
+the disposable-account driver against the user's actual workspace. Follow
+the [per-user installation guide](RUNTIME_SETUP.md#default-installation) for
+the private package. Do not publish either qualification package.
 
 The test sequence follows the current [Microsoft Edge accessibility testing
 guidance](https://learn.microsoft.com/en-us/microsoft-edge/accessibility/test),
@@ -3276,7 +3308,7 @@ view states, not the actual spoken output or full conformance.
 
 | Step | Target Windows operation and required observation |
 | --- | --- |
-| 1. Bind and start | Use the verified package digest and record the installed executable digest, OS build, account type, Chrome/Edge versions, display dimensions and scaling. Start the app from its documented shortcut in a disposable standard account. Confirm one workspace, correct startup and no unexpected interaction with a real employer. |
+| 1. Bind and start | Record the verified package and installed executable digests, actual source, OS build, account type, Chrome/Edge versions, display dimensions and scaling. Start the app from its documented shortcut in a disposable standard account. Confirm one workspace, correct startup and no unexpected interaction with a real employer. |
 | 2. Display scaling and browser zoom | At 100%, 125%, 150% and 200% Windows display scaling where supported, check the job list and five workspace views in installed Chrome and Edge at normal zoom and representative 200%/400% zoom. At a 320-CSS-pixel width, ordinary text and controls remain readable without page-wide horizontal scrolling; inspect intentional scroll regions separately. Capture the actual displayed viewport, not just a CSS setting. |
 | 3. Keyboard navigation | Use Tab/Shift+Tab, Enter and Space through visible search, profile, documents, applications and settings; verify visible focus, meaningful order, access to splitters and menus and no focus trap or hidden focused control. Test narrow navigation, dialogs and focus return after closing or cancelling. Record the first control and exact steps for every failure. |
 | 4. Assistive technology | With the installed Narrator version, use scan mode to find headings, landmarks and links and switch to normal control interaction for editors. Verify the expected control name, role and current value, and that a status update is announced without stealing focus. Include the fictional repeated/multi-select form with filtering, next/previous pages, retained selections, count updates and the 100-selection cap. Do not click an employer action or start a native model. |
