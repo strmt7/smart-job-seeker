@@ -26,8 +26,10 @@ with earlier publication evidence returned 410 and 404. A separate employer
 pair shared a requisition but used distinct posting IDs and locations. The
 public review studies retained likely matches, one observed shared posting
 destination and one unresolved pair without deciding any automatically.
-Broader independent retrieval and longitudinal recycled-requisition
-qualification remain open.
+Six temporal public board comparisons and 448 reopened saved identities
+retain feed absences without inferred closure. No genuinely recycled
+requisition was observed. Broader independent retrieval and a
+longer-interval recycled-requisition qualification remain open.
 [Public advertisement and destination evidence](docs/g1/CPU_DUPLICATE_REVIEW_2026-12-02.md#observed-posting-destinations-and-shared-requisitions)
 
 The dated limitations below describe their original qualification runs. Use

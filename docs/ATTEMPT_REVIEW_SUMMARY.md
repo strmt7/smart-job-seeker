@@ -138,8 +138,8 @@ passed 1,660 with 334 ignored. The compiled layout matrix passed 358 cases,
 run refused a literal minified-source slice in the capture-notice test;
 the corrected test invokes the documented presentation function and also
 covers the remaining notice states. No behavior assertion was removed from
-that test. Actual target Windows screen-reader speech and nested pager
-keyboard-focus behavior still require separate acceptance.
+that test. Actual target Windows screen-reader speech still requires separate
+acceptance. The nested pager issue is measured separately below.
 
 | Exact private evidence | SHA-256 |
 | --- | --- |
@@ -153,6 +153,69 @@ keyboard-focus behavior still require separate acceptance.
 The source captures, paired harnesses, failure and final receipts stay in
 private development evidence rather than Git. These tests do not measure
 actual spoken Windows assistive-technology output.
+
+## December nested archive paging and recovery
+
+6 December 2026 · Compiled CPU workspace; paired prior production build
+`34c7a880` and revised executable.
+
+Keyboard navigation within saved answers and screenshots removed the
+focused pager on the previous build. A failed page read also removed
+the current page. At 1,280 and 412 CSS pixels, both answer and capture
+pages now retain existing evidence and the focused pager during a read.
+They expose busy state and suppress duplicate activation; on a successful
+read they focus the corresponding new pager, the other available pager,
+or the enclosing initial read control. They do not move focus back from
+an independently focused control outside that panel. Only the latest
+request owns visible content, its error and busy state.
+
+The page controls share one documented cursor renderer and read lifecycle.
+Answer pages are prepared in a detached element before being published,
+so even a renderer exception does not erase the previously readable page.
+The existing answer renderer (6,690 bytes), screenshot display/action
+body (5,671 bytes) and application record renderer (8,711 bytes) remain
+byte-identical. No request address or method changed.
+
+At both widths, the paired compiled browser exercised both endpoints.
+All 12 matched pending-focus observations lost focus on the preceding
+build and retained it on the revised build. The eight additional retry and
+supersession observations passed. All four matched next-page and
+four first-page success cases restored focus, and all four failed
+reads kept the previous page and allowed retry. A separate four-case
+malformed-response comparison retained the previous page and focus in
+each revised case, where the preceding build lost both. Repeating the
+earlier stale successful/failed reply comparison against the original
+pre-ownership build gave eight old overwrites and zero revised
+overwrites, with identical page-request sequences. Fifteen owned app
+listeners in these matched tests closed normally. Replies were timed,
+fictional loopback responses; there were no external requests or page
+errors.
+
+The checked-in qualifier passed 15 cases, including the four new nested
+pager samples. The full JavaScript suite passed 438 tests; the Linux
+Rust workspace passed 1,660 with 334 ignored, and the compiled layout
+matrix passed 358 cases, ten semantic samples and 438 named controls.
+The two new focused JS tests also cover simultaneous different pagers,
+latest busy ownership, same-pager focus, fallback to the enclosing
+control and a partial answer-render exception.
+
+The accessible-control decisions follow the
+[ARIA keyboard guidance](https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/#focusabilityofdisabledcontrols)
+and [WCAG status messages guidance](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html).
+The latter was read from a successful native capture on 6 December.
+These checks observe focus, busy state and status roles; actual spoken
+waiting/completion announcements still require the target Windows
+assistive-technology pass. This is not a claim of WCAG conformance.
+
+| Exact private evidence | SHA-256 |
+| --- | --- |
+| Revised compiled executable | `b333b4b01ffe34eefcf3d7c470cf8e2c09cf5b3a52e10e2f888e56d5ee14b525` |
+| Matched keyboard and failed-read recovery | `8aeeab6de40fabd6a0dcd22c61cd9e01663c65f95e1f9091964094702fba44cf` |
+| Matched malformed-read recovery | `66387dd97f009010831cd8444b6941e0c255b26923e823f63e2ffc3cf03995df` |
+| Repeated stale-reply comparison | `c946cbd722eeeec3d4a5482a61ffa938fbe8c1b4efac03eaa4049f0257b70d90` |
+| Checked-in archive qualifier | `6619214bd0650c212bb4794092c192f95ee9dfa09beb4415c198492404df7e66` |
+| Compiled layout result | `48282094154f539cbbd66b6d1a034043d14475574abb607cb4c58e482081986f` |
+| Native W3C status messages capture | `d008bfa3a3395d1d1b950881d074d2b51e50d47d7c09f9a9e11c05eb7ab6d996` |
 
 ## Remaining work
 

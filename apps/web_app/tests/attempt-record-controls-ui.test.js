@@ -12,11 +12,13 @@ const declaration = name => {
 
 function element(tag, text = '', className = '') {
   return {
-    tag, textContent: text, className, attributes: {}, children: [], events: {}, disabled: false,
+    tag, textContent: text, className, dataset: {}, attributes: {}, children: [], classList:{add() {}}, get childNodes() { return this.children; }, events: {}, disabled: false,
     append(...nodes) { this.children.push(...nodes); },
     replaceChildren(...nodes) { this.children = nodes; },
     setAttribute(name, value) { this.attributes[name] = value; },
+    getAttribute(name) { return this.attributes[name] ?? null; },
     removeAttribute(name) { delete this.attributes[name]; },
+    remove() {},
     addEventListener(name, handler) { this.events[name] = handler; },
   };
 }
@@ -59,10 +61,10 @@ test('lazy archive reads keep their own focusable control and suppress duplicate
 });
 
 async function assertLatestPage(name, route, response) {
-  const line = source.split('\n').find(value => value.startsWith(`async function ${name}(`));
+  const line = source.match(new RegExp(`^async function ${name}\\([^]*?^}`, 'm'))?.[0];
   assert.ok(line);
   const requests = [];
-  const load = vm.runInNewContext(`const attemptPageReadOwners = new WeakMap();\n${declaration('beginAttemptPageRead')}\n(${line})`, {
+  const load = vm.runInNewContext(`const attemptPageReadOwners = new WeakMap();\n${declaration('beginAttemptPageRead')}\n${declaration('appendAttemptPageControls')}\n(${line})`, {
     element, document: {createElement: element},
     renderAttemptAnswers(panel, history) { panel.replaceChildren(element('p', history.label)); },
     api(path, body) {
@@ -155,4 +157,134 @@ test('capture evidence keeps unavailable and partial historical observations dis
   assert.match(messages.join('\n'), /Some follow-up capture files are missing or inaccessible/);
   assert.match(messages.join('\n'), /older unsigned fingerprints/);
   assert.match(messages.join('\n'), /Follow-up capture fingerprints could not be checked/);
+});
+
+// Model attachment and focus explicitly: the real compiled-browser qualifier
+// also exercises the same controls at desktop and narrow viewport widths.
+function focusFixture() {
+  const document = {activeElement: null};
+  function node(tag, text = '', className = '') {
+    const value = element(tag, text, className);
+    Object.defineProperty(value, 'parentNode', {value: null, writable: true});
+    value.append = function (...nodes) { for (const child of nodes) {
+      child.remove(); child.parentNode = this; this.children.push(child);
+    }};
+    value.remove = function () {
+      if (!this.parentNode) return;
+      if (this.contains(document.activeElement)) document.activeElement = null;
+      this.parentNode.children.splice(this.parentNode.children.indexOf(this), 1);
+      this.parentNode = null;
+    };
+    value.replaceChildren = function (...nodes) {
+      for (const child of [...this.children]) child.remove();
+      this.append(...nodes);
+    };
+    value.contains = function (candidate) {
+      return this === candidate || this.children.some(child => child.contains(candidate));
+    };
+    value.matches = function (selector) {
+      if (selector === 'button[data-attempt-page]') return this.tag === 'button' && !!this.dataset.attemptPage;
+      if (selector === 'button.attempt-read-control') return this.tag === 'button' && this.className === 'attempt-read-control';
+      throw Error('Unexpected selector: ' + selector);
+    };
+    value.querySelectorAll = function (selector) {
+      return this.children.flatMap(child => [...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)]);
+    };
+    value.focus = function () { document.activeElement = this; };
+    Object.defineProperty(value, 'previousElementSibling', {get() {
+      return this.parentNode?.children[this.parentNode.children.indexOf(this) - 1] ?? null;
+    }});
+    return value;
+  }
+  document.createElement = node;
+  return {document, node};
+}
+
+async function assertNestedPaging(name, route, response) {
+  const {document, node} = focusFixture(), requests = [];
+  const sourceFunction = source.match(new RegExp(`^async function ${name}\\([^]*?^}`, 'm'))?.[0];
+  assert.ok(sourceFunction);
+  const load = vm.runInNewContext(
+    `const attemptPageReadOwners = new WeakMap();\n${declaration('beginAttemptPageRead')}\n${declaration('appendAttemptPageControls')}\n(${sourceFunction})`,
+    {element: node, document,
+      renderAttemptAnswers(panel, history) {
+        panel.replaceChildren(node('p', history.label));
+        if (history.label === 'broken page') throw Error('Fictional malformed history');
+      },
+      api(path, body) {
+        assert.equal(path, route);
+        assert.equal(body.id, 'fixture-job');
+        assert.equal(body.attempt_id, 'fixture-attempt');
+        const pending = Promise.withResolvers(); requests.push({body, ...pending}); return pending.promise;
+      },
+    });
+  const entry = node('div'), initial = node('button', 'View saved records', 'attempt-read-control'), panel = node('div');
+  entry.append(initial, panel);
+  const read = (after = 0) => load(panel, 'fixture-job', 'fixture-attempt', after);
+  const pager = kind => panel.children.find(child => child.dataset.attemptPage === kind);
+  const status = () => panel.children.find(child => child.attributes.role === 'status');
+  const reply = (value, cursor) => requests.at(-1).resolve(response(value, cursor));
+  const start = read(); reply(11, 4); await start;
+  const original = [...panel.children], next = pager('next'); next.focus();
+  const pending = next.events.click();
+  assert.equal(next.attributes['aria-disabled'], 'true');
+  assert.equal(panel.attributes['aria-busy'], 'true');
+  assert.deepEqual(panel.children.slice(0, -1), original);
+  assert.equal(document.activeElement, next);
+  assert.ok(status());
+  await next.events.click(); assert.equal(requests.length, 2);
+  requests.at(-1).reject(new Error('fictional page unavailable')); await pending;
+  assert.equal(document.activeElement, next);
+  assert.equal(status().textContent, 'fictional page unavailable');
+  assert.deepEqual(panel.children.slice(0, -1), original);
+  assert.equal(next.attributes['aria-disabled'], undefined);
+  assert.equal(panel.attributes['aria-busy'], undefined);
+
+  // Malformed history must not publish its partially rendered replacement.
+  if (name === 'loadAttemptAnswers') {
+    const malformed = next.events.click(); reply('broken page', null); await malformed;
+    assert.equal(status().textContent, 'Fictional malformed history');
+    assert.deepEqual(panel.children.slice(0, -1), original);
+    assert.equal(document.activeElement, next);
+  }
+  const retry = next.events.click(); reply(22, 8); await retry;
+  assert.equal(status(), undefined);
+  assert.notEqual(pager('next'), next);
+  assert.equal(document.activeElement, pager('next'));
+
+  // Two different pagers may race: only the latest owns busy state and output.
+  const first = pager('first'), second = pager('next'); first.focus();
+  const older = first.events.click(), oldRequest = requests.at(-1);
+  second.focus(); const newer = second.events.click();
+  oldRequest.resolve(response(99, 4)); await older;
+  assert.equal(panel.attributes['aria-busy'], 'true');
+  assert.equal(second.attributes['aria-disabled'], 'true');
+  assert.equal(first.attributes['aria-disabled'], undefined);
+  assert.equal(document.activeElement, second);
+  reply(33, null); await newer;
+  assert.equal(document.activeElement, pager('first'));
+  assert.equal(panel.attributes['aria-busy'], undefined);
+
+  // Moving outside the refreshed panel must not move focus back into it.
+  const back = pager('first'); back.focus();
+  const outside = back.events.click(); initial.focus(); reply(44, 4); await outside;
+  assert.equal(document.activeElement, initial);
+  const finalNext = pager('next'); finalNext.focus();
+  const final = finalNext.events.click(); reply(55, null); await final;
+  assert.equal(document.activeElement, pager('first'));
+  const noMore = pager('first'); noMore.focus();
+  const empty = noMore.events.click(); reply(66, null); await empty;
+  assert.equal(document.activeElement, initial);
+  assert.equal(panel.attributes['aria-busy'], undefined);
+  assert.deepEqual(requests.map(request => request.body.after), name === 'loadAttemptAnswers' ? [0, 4, 4, 4, 0, 8, 0, 4, 0] : [0, 4, 4, 0, 8, 0, 4, 0]);
+}
+
+test('nested answer paging keeps visible evidence, retries, focus and latest busy ownership', async () => {
+  await assertNestedPaging('loadAttemptAnswers', '/api/attempts/answers', (label, next_after) => ({label, next_after}));
+});
+
+test('nested screenshot paging keeps visible evidence, retries, focus and latest busy ownership', async () => {
+  await assertNestedPaging('loadAttemptScreenshots', '/api/attempts/screenshots', (missing_references, next_after) => ({
+    items: [], contexts: {}, context_status: 'available', missing_references, next_after,
+  }));
 });

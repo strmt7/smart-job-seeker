@@ -2422,23 +2422,62 @@ function renderAttemptAnswers(panel,history){panel.classList.add('answer-history
  */
 async function loadSavedCaptureReview(panel,jobId,attemptId,taskId){panel.replaceChildren(element('p','Loading saved visual transcription…','footnote'));try{const record=await api('/api/attempts/visual-result',{id:jobId,attempt_id:attemptId,task_id:taskId});if(record.status==='failed'){panel.replaceChildren(element('p','The visual review did not complete.','review-label'));return;}const review=record.visual_review;if(record.status!=='complete'||!Array.isArray(review?.observations)||!Array.isArray(review?.comparisons)||review.observations.length>20||review.comparisons.length>200)throw new Error('Invalid saved visual review');panel.replaceChildren(element('p','This is the original local-model transcription, recorded before later live-value and freshness checks. It may be wrong and does not prove current values or submission. A screenshot alone cannot reliably distinguish a placeholder from an entered answer.','footnote'));for(const item of review.observations){if(typeof item?.label!=='string'||typeof item?.visible_value!=='string'||item.label.length>2000||item.visible_value.length>2000)throw new Error('Invalid saved observation');panel.append(element('p',`${item.label}: ${item.visible_value}`));}for(const item of review.comparisons){if(typeof item?.label!=='string'||item.label.length>2000||typeof item.expected!=='string'||item.expected.length>2000||!['matches_transcription','differs_from_transcription','unobserved'].includes(item.status))throw new Error('Invalid saved comparison');panel.append(element('p',`${item.label}: ${{matches_transcription:'Matches transcription',differs_from_transcription:'Differs from transcription',unobserved:'Not observed'}[item.status]} · Expected: ${item.expected}`,'footnote'));}if(review.observation_limit_reached)panel.append(element('p','The observation limit was reached; some fields may be missing.','review-label'));}catch(error){panel.replaceChildren(element('p',error.message,'review-label'));}}
 /**
- * Loads one bounded page of screenshot references with their historical evidence context.
- * @param {HTMLElement} panel Capture history destination.
- * @param {string} jobId Saved job ID.
- * @param {string} attemptId Archived attempt ID.
- * @param {number} after Sequence cursor; zero for the first page.
- * @returns {Promise<void>} Displays only the latest owned screenshot page, coverage and paging or its read error.
+ * Reads one saved capture page for an application record.
+ * @param {HTMLElement} panel - Independent archive result panel.
+ * @param {string} jobId - Saved job identity.
+ * @param {string} attemptId - Saved application record identity.
+ * @param {number} [after=0] - Archive page cursor.
+ * @param {HTMLButtonElement|null} [trigger=null] - Nested page action, when invoked by a pager.
+ * @returns {Promise<void>} Renders the latest page or an owner-scoped read failure.
  */
-async function loadAttemptScreenshots(panel,jobId,attemptId,after=0){const owns=beginAttemptPageRead(panel);panel.replaceChildren(element('p','Loading screenshot list…','footnote'));try{const result=await api('/api/attempts/screenshots',{id:jobId,attempt_id:attemptId,after});if(!owns())return;if(!Array.isArray(result.items)||result.items.length>24||result.items.some(name=>typeof name!=='string'||!/^\d{4,10}\.png$/.test(name)))throw new Error('Invalid screenshot list');panel.replaceChildren(element('p','These are saved snapshots. They do not prove that the page still contains these values or that an application was submitted.','footnote'));if(result.truncated)panel.append(element('p','Only part of the screenshot directory was inspected.','review-label'));if(result.unreadable)panel.append(element('p',`${result.unreadable} screenshot entries could not be read.`,'review-label'));if(Number.isSafeInteger(result.missing_references)&&result.missing_references>0)panel.append(element('p',`${result.missing_references} screenshot files referenced by inspected events are missing or unavailable. Further references may be missing if event history is incomplete.`,'review-label'));if(result.context_status==='partial')panel.append(element('p','Only part of the event history was inspected; some capture context may be missing.','review-label'));else if(result.context_status==='unavailable')panel.append(element('p','Capture event context is unavailable for this attempt.','footnote'));if(!result.items.length)panel.append(element('p','No screenshots were found on this page.'));const view=element('div','','attempt-screenshot-view');let loading=false;for(const name of result.items){const context=result.contexts?.[name],labels=new Map([['page_inspected','Form inspection'],['fields_filled','After filling'],['fill_failure_viewport','Fill interrupted'],['attachment_viewport','After attachment'],['page_capture_segment','Page segment'],['page_capture_changed','Page changed'],['visual_capture','Visual review'],['visual_focus_capture','Focused visual review'],['control_focus_capture','Focused control'],['control_visual_capture','Control visual review'],['visual_freshness_checked','Freshness check']]),label=labels.get(context?.type)||'Context unavailable',time=Number.isSafeInteger(context?.time)&&context.time>0&&context.time<=253402300799?` · ${new Date(context.time*1000).toLocaleString()}`:'';const field=typeof context?.field_label==='string'&&context.field_label.length<=500?Array.from(context.field_label).slice(0,120).join(''):'';const button=element('button',`View capture ${name.slice(0,-4)} · ${label}${field?` · ${field}${Array.from(context.field_label).length>120?'…':''}`:''}${time}`);button.type='button';button.addEventListener('click',async()=>{if(loading)return;loading=true;button.disabled=true;view.replaceChildren(element('p','Loading capture…','footnote'));try{const image=await api('/api/attempts/screenshot',{id:jobId,attempt_id:attemptId,name});if(image.name!==name||typeof image.image_base64!=='string'||image.image_base64.length>8388612)throw new Error('Invalid screenshot');const img=document.createElement('img');img.className='attempt-screenshot';img.alt=`Saved application capture ${name.slice(0,-4)}`;img.addEventListener('error',()=>view.replaceChildren(element('p','The saved screenshot could not be displayed.','review-label')));img.src=`data:image/png;base64,${image.image_base64}`;view.replaceChildren(img);if(context?.type==='page_capture_segment'){const outcomes={changed:'This capture changed while it was recorded; its segments may show different states.',incomplete:'This capture did not record completion; its segments may be incomplete.',partial:'This capture exceeded its coverage limits; parts of the page are missing.',unknown:'This capture’s outcome is unavailable.',complete:'This capture was recorded as complete; it may still miss page changes or hidden content.'};view.append(element('p',outcomes[context.capture_outcome] || outcomes.unknown,context.capture_outcome==='complete'?'footnote':'review-label'));}const followup=context?.visual_followup;if(followup&&['same','changed','unavailable','page_changed'].includes(followup.status)){const status={same:'The later capture matched at the time of the check.',changed:'The page image changed during the check.',unavailable:'The later capture could not be verified.',page_changed:'The page address or dimensions changed during the check.'}[followup.status];view.append(element('p',`${status} This is historical and does not prove current values or correctness.`,followup.status==='same'?'footnote':'review-label'));if(Number.isSafeInteger(followup.live_values_verified)&&Number.isSafeInteger(followup.live_values_unconfirmed))view.append(element('p',`Live-value cross-checks at that time: ${followup.live_values_verified} matched; ${followup.live_values_unconfirmed} unconfirmed. Other fields may not have been checked.`,'footnote'));}if(typeof context?.visual_task_id==='string'&&/^(?:[0-9a-fA-F]{32}|form-visual-review-b-[0-9a-f]{32})$/.test(context.visual_task_id)){const details=element('button','View saved visual transcription'),review=element('div');details.type='button';details.addEventListener('click',()=>void loadSavedCaptureReview(review,jobId,attemptId,context.visual_task_id));if(context.coverage_complete===false)view.append(element('p','This capture does not cover the entire form.','review-label'));if(context.comparisons_truncated===true){view.append(element('p','Some filled fields were omitted from the comparison. Recorded field names may be incomplete:','review-label'));if(Array.isArray(context.omitted_labels)&&context.omitted_labels.length<=20){for(const label of context.omitted_labels){if(typeof label==='string'&&label.length<=500)view.append(element('p',label,'footnote'));}}if(context.omitted_labels_limited===true)view.append(element('p','Additional omitted field names are not shown.','footnote'));}view.append(details,review);}}catch(error){view.replaceChildren(element('p',error.message,'review-label'));}finally{loading=false;button.disabled=false;}});panel.append(button);}panel.append(view);if(after>0){const first=element('button','First capture page');first.type='button';first.addEventListener('click',()=>void loadAttemptScreenshots(panel,jobId,attemptId,0));panel.append(first);}if(Number.isSafeInteger(result.next_after)&&result.next_after>after){const next=element('button','Next capture page');next.type='button';next.addEventListener('click',()=>void loadAttemptScreenshots(panel,jobId,attemptId,result.next_after));panel.append(next);}}catch(error){if(owns())panel.replaceChildren(element('p',error.message,'review-label'));}}
+async function loadAttemptScreenshots(panel, jobId, attemptId, after = 0, trigger = null) {
+  const read = beginAttemptPageRead(panel, trigger, 'Loading screenshot list…', 'footnote');
+  if (!read) return;
+  try {
+    const result = await api('/api/attempts/screenshots', {id: jobId, attempt_id: attemptId, after});
+    if (!read.owns()) return;
+    read.beforeRender();
+    if(!Array.isArray(result.items)||result.items.length>24||result.items.some(name=>typeof name!=='string'||!/^\d{4,10}\.png$/.test(name)))throw new Error('Invalid screenshot list');
+    panel.replaceChildren(element('p','These are saved snapshots. They do not prove that the page still contains these values or that an application was submitted.','footnote'));if(result.truncated)panel.append(element('p','Only part of the screenshot directory was inspected.','review-label'));if(result.unreadable)panel.append(element('p',`${result.unreadable} screenshot entries could not be read.`,'review-label'));if(Number.isSafeInteger(result.missing_references)&&result.missing_references>0)panel.append(element('p',`${result.missing_references} screenshot files referenced by inspected events are missing or unavailable. Further references may be missing if event history is incomplete.`,'review-label'));if(result.context_status==='partial')panel.append(element('p','Only part of the event history was inspected; some capture context may be missing.','review-label'));else if(result.context_status==='unavailable')panel.append(element('p','Capture event context is unavailable for this attempt.','footnote'));if(!result.items.length)panel.append(element('p','No screenshots were found on this page.'));const view=element('div','','attempt-screenshot-view');let loading=false;for(const name of result.items){const context=result.contexts?.[name],labels=new Map([['page_inspected','Form inspection'],['fields_filled','After filling'],['fill_failure_viewport','Fill interrupted'],['attachment_viewport','After attachment'],['page_capture_segment','Page segment'],['page_capture_changed','Page changed'],['visual_capture','Visual review'],['visual_focus_capture','Focused visual review'],['control_focus_capture','Focused control'],['control_visual_capture','Control visual review'],['visual_freshness_checked','Freshness check']]),label=labels.get(context?.type)||'Context unavailable',time=Number.isSafeInteger(context?.time)&&context.time>0&&context.time<=253402300799?` · ${new Date(context.time*1000).toLocaleString()}`:'';const field=typeof context?.field_label==='string'&&context.field_label.length<=500?Array.from(context.field_label).slice(0,120).join(''):'';const button=element('button',`View capture ${name.slice(0,-4)} · ${label}${field?` · ${field}${Array.from(context.field_label).length>120?'…':''}`:''}${time}`);button.type='button';button.addEventListener('click',async()=>{if(loading)return;loading=true;button.disabled=true;view.replaceChildren(element('p','Loading capture…','footnote'));try{const image=await api('/api/attempts/screenshot',{id:jobId,attempt_id:attemptId,name});if(image.name!==name||typeof image.image_base64!=='string'||image.image_base64.length>8388612)throw new Error('Invalid screenshot');const img=document.createElement('img');img.className='attempt-screenshot';img.alt=`Saved application capture ${name.slice(0,-4)}`;img.addEventListener('error',()=>view.replaceChildren(element('p','The saved screenshot could not be displayed.','review-label')));img.src=`data:image/png;base64,${image.image_base64}`;view.replaceChildren(img);if(context?.type==='page_capture_segment'){const outcomes={changed:'This capture changed while it was recorded; its segments may show different states.',incomplete:'This capture did not record completion; its segments may be incomplete.',partial:'This capture exceeded its coverage limits; parts of the page are missing.',unknown:'This capture’s outcome is unavailable.',complete:'This capture was recorded as complete; it may still miss page changes or hidden content.'};view.append(element('p',outcomes[context.capture_outcome] || outcomes.unknown,context.capture_outcome==='complete'?'footnote':'review-label'));}const followup=context?.visual_followup;if(followup&&['same','changed','unavailable','page_changed'].includes(followup.status)){const status={same:'The later capture matched at the time of the check.',changed:'The page image changed during the check.',unavailable:'The later capture could not be verified.',page_changed:'The page address or dimensions changed during the check.'}[followup.status];view.append(element('p',`${status} This is historical and does not prove current values or correctness.`,followup.status==='same'?'footnote':'review-label'));if(Number.isSafeInteger(followup.live_values_verified)&&Number.isSafeInteger(followup.live_values_unconfirmed))view.append(element('p',`Live-value cross-checks at that time: ${followup.live_values_verified} matched; ${followup.live_values_unconfirmed} unconfirmed. Other fields may not have been checked.`,'footnote'));}if(typeof context?.visual_task_id==='string'&&/^(?:[0-9a-fA-F]{32}|form-visual-review-b-[0-9a-f]{32})$/.test(context.visual_task_id)){const details=element('button','View saved visual transcription'),review=element('div');details.type='button';details.addEventListener('click',()=>void loadSavedCaptureReview(review,jobId,attemptId,context.visual_task_id));if(context.coverage_complete===false)view.append(element('p','This capture does not cover the entire form.','review-label'));if(context.comparisons_truncated===true){view.append(element('p','Some filled fields were omitted from the comparison. Recorded field names may be incomplete:','review-label'));if(Array.isArray(context.omitted_labels)&&context.omitted_labels.length<=20){for(const label of context.omitted_labels){if(typeof label==='string'&&label.length<=500)view.append(element('p',label,'footnote'));}}if(context.omitted_labels_limited===true)view.append(element('p','Additional omitted field names are not shown.','footnote'));}view.append(details,review);}}catch(error){view.replaceChildren(element('p',error.message,'review-label'));}finally{loading=false;button.disabled=false;}});panel.append(button);}panel.append(view);
+    appendAttemptPageControls(panel, 'capture', after, result.next_after,
+      (cursor, button) => loadAttemptScreenshots(panel, jobId, attemptId, cursor, button));
+    read.restoreFocus();
+  } catch (error) {
+    read.reportError(error);
+  } finally {
+    read.finish();
+  }
+}
 /**
- * Loads one bounded page of historical answer snapshots and its preparation evidence.
- * @param {HTMLElement} panel Answer history destination.
- * @param {string} jobId Saved job ID.
- * @param {string} attemptId Archived attempt ID.
- * @param {number} after Sequence cursor; zero for the first page.
- * @returns {Promise<void>} Displays only the latest owned answer page or its read error.
+ * Reads one saved history page for an application record.
+ * @param {HTMLElement} panel - Independent archive result panel.
+ * @param {string} jobId - Saved job identity.
+ * @param {string} attemptId - Saved application record identity.
+ * @param {number} [after=0] - Archive page cursor.
+ * @param {HTMLButtonElement|null} [trigger=null] - Nested page action, when invoked by a pager.
+ * @returns {Promise<void>} Renders the latest page or an owner-scoped read failure.
  */
-async function loadAttemptAnswers(panel,jobId,attemptId,after=0){const owns=beginAttemptPageRead(panel);panel.replaceChildren(element('p','Loading answer history…'));try{const history=await api('/api/attempts/answers',{id:jobId,attempt_id:attemptId,after});if(!owns())return;renderAttemptAnswers(panel,history);if(after>0){const first=element('button','First history page');first.type='button';first.addEventListener('click',()=>loadAttemptAnswers(panel,jobId,attemptId,0));panel.append(first);}if(Number.isSafeInteger(history.next_after)&&history.next_after>after){const next=element('button','Next history page');next.type='button';next.addEventListener('click',()=>loadAttemptAnswers(panel,jobId,attemptId,history.next_after));panel.append(next);}}catch(error){if(owns())panel.replaceChildren(element('p',error.message,'review-label'));}}
+async function loadAttemptAnswers(panel, jobId, attemptId, after = 0, trigger = null) {
+  const read = beginAttemptPageRead(panel, trigger, 'Loading answer history…');
+  if (!read) return;
+  try {
+    const history = await api('/api/attempts/answers', {id: jobId, attempt_id: attemptId, after});
+    if (!read.owns()) return;
+    // Historical answer data may be incomplete; only publish a fully rendered page.
+    const page = element('div');
+    renderAttemptAnswers(page, history);
+    appendAttemptPageControls(page, 'history', after, history.next_after,
+      (cursor, button) => loadAttemptAnswers(panel, jobId, attemptId, cursor, button));
+    read.beforeRender();
+    panel.classList.add('answer-history');
+    panel.replaceChildren(...page.childNodes);
+    read.restoreFocus();
+  } catch (error) {
+    read.reportError(error);
+  } finally {
+    read.finish();
+  }
+}
 
 /**
  * Formats the saved structured remote indicator for display.
@@ -3839,14 +3878,87 @@ function preparationActions(job, refreshJob) {
 }
 
 /**
- * Claims the latest answer or screenshot page read for one result panel.
- * @param {HTMLElement} panel - Independent archive result panel.
- * @returns {function(): boolean} Whether this page request still owns the panel.
+ * Starts the latest archive page read, retaining the previous page for nested paging.
+ * @param {HTMLElement} panel - Independent answer or capture result panel.
+ * @param {HTMLButtonElement|null} trigger - Nested pager, or null for an initial/reset read.
+ * @param {string} loadingText - Visible pending status.
+ * @param {string} [loadingClass=''] - Initial loading message presentation.
+ * @returns {{owns: function():boolean, beforeRender: function():void, restoreFocus: function():void,
+ *   reportError: function(Error):void, finish: function():void}|null}
+ *   Owner-scoped lifecycle, or null when this pager is already reading.
  */
-function beginAttemptPageRead(panel) {
+function beginAttemptPageRead(panel, trigger, loadingText, loadingClass = '') {
+  if (trigger?.getAttribute('aria-disabled') === 'true') return null;
+  const previous = attemptPageReadOwners.get(panel);
   const owner = {};
   attemptPageReadOwners.set(panel, owner);
-  return () => attemptPageReadOwners.get(panel) === owner;
+  const owns = () => attemptPageReadOwners.get(panel) === owner;
+  previous?.status?.remove();
+  let restore = null;
+  if (trigger) {
+    trigger.setAttribute('aria-disabled', 'true');
+    panel.setAttribute('aria-busy', 'true');
+    owner.status = element('p', loadingText, 'footnote');
+    owner.status.setAttribute('role', 'status');
+    panel.append(owner.status);
+  } else {
+    panel.replaceChildren(element('p', loadingText, loadingClass));
+  }
+  const beforeRender = () => {
+    const active = document.activeElement;
+    if (trigger && panel.contains(active)) {
+      restore = active.matches('button[data-attempt-page]') ? active.dataset.attemptPage : trigger.dataset.attemptPage;
+    }
+  };
+  const restoreFocus = () => {
+    if (!restore) return;
+    const pages = [...panel.querySelectorAll('button[data-attempt-page]')];
+    const same = pages.find(button => button.dataset.attemptPage === restore);
+    const initial = panel.previousElementSibling;
+    const control = same ?? pages[0] ?? (initial?.matches('button.attempt-read-control') ? initial : null);
+    if (control) control.focus();
+    else {
+      panel.tabIndex = -1;
+      panel.focus({preventScroll: true});
+    }
+  };
+  const reportError = error => {
+    if (!owns()) return;
+    if (owner.status?.parentNode === panel) {
+      owner.status.textContent = error.message;
+      owner.status.className = 'review-label';
+    } else {
+      panel.replaceChildren(element('p', error.message, 'review-label'));
+      restoreFocus();
+    }
+  };
+  const finish = () => {
+    trigger?.removeAttribute('aria-disabled');
+    if (trigger && owns()) panel.removeAttribute('aria-busy');
+  };
+  return {owns, beforeRender, restoreFocus, reportError, finish};
+}
+
+/**
+ * Appends available first/next archive page controls.
+ * @param {HTMLElement} panel - Current answer or capture result panel.
+ * @param {string} label - History or capture control label fragment.
+ * @param {number} after - Current cursor.
+ * @param {number|null|undefined} nextAfter - Optional next cursor returned by the archive.
+ * @param {function(number, HTMLButtonElement):Promise<void>} read - Scoped page loader.
+ * @returns {void} Appends only valid navigation actions.
+ */
+function appendAttemptPageControls(panel, label, after, nextAfter, read) {
+  const pages = [];
+  if (after > 0) pages.push(['first', 'First', 0]);
+  if (Number.isSafeInteger(nextAfter) && nextAfter > after) pages.push(['next', 'Next', nextAfter]);
+  for (const [kind, text, cursor] of pages) {
+    const button = element('button', `${text} ${label} page`);
+    button.type = 'button';
+    button.dataset.attemptPage = kind;
+    button.addEventListener('click', () => read(cursor, button));
+    panel.append(button);
+  }
 }
 
 /**
