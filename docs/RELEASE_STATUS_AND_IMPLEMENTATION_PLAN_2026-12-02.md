@@ -94,9 +94,11 @@ The real Windows assistive-technology/DPI gate remains separate.
 
 The previous field-editor checkpoint `0aa05cd8` passed
 [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47586329994)
-with 1,783 passed / 470 ignored in 28 rows. Its regular CI had
-not completed at this recording; the new qualifier and saved-preview
-source will need their own hosted validation.
+with 1,783 passed / 470 ignored in 28 rows. Its regular
+[Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47586329638)
+also passed all five jobs, including 1,786 passes / 470 ignored
+in 45 rows, formatting and zero-warning Clippy. The new qualifier
+and saved-preview source still need their own hosted validation.
 
 **Latest saved-preview and interface checkpoint:** `ca6c6a4a`
 separates static preview header, technical research and saved document

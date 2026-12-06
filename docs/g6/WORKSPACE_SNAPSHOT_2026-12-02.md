@@ -10346,3 +10346,13 @@ through the GitHub connector and its retained UTF-8 SHA-256 is
 `35b2af97b5898e7f4fcd6f48714c0b2ed23241e3d63a9b9cce564f522142cc25`.
 The installed offline PDF setup, native-model and target
 assistive-technology/resource gates are not claimed by this run.
+
+### Hosted field-editor CI follow-up
+
+[Run 47586329638](https://github.com/strmt7/smart-job-seeker/actions/runs/47586329638)
+completed all five jobs successfully at `0aa05cd8`: 1,786 passes /
+470 ignored across 45 result rows, format, zero-warning Clippy and
+release build. The retained connector-decoded job log SHA-256 is
+`296e1769af94a61687abaad4625a442177c62d8da4df77096fc50b0794766a88`.
+The current saved-preview and qualification-tool source remains a separate
+candidate for hosted validation.
