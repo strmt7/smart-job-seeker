@@ -82,11 +82,16 @@ production source before the December 6 web editor changes, not a final native-m
 the actual native tray-icon initialization error through the existing
 workspace shutdown and error presenter. Original icon pixels and
 menu actions are unchanged. Local exact isolated result-combination
-test and full formatting passed; the actual Windows module still needs
-hosted compilation/test, and real desktop interaction remains open.
+test and full formatting passed. The exact hosted candidate `434b9ff9`
+also passed all five Windows CI jobs (1,787/470) and coverage
+(1,784/470), including the new tray regression and 358/10/438
+layout/accessibility checks. Actual target notification-area interaction
+remains separate.
+[CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47591500765) ·
+[Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47591500767)
 [Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#notification-area-startup-error-retention)
 
-**Latest exact-source CPU qualification:** `6281b1da` (production
+**Exact-source packaged CPU qualification:** `6281b1da` (production
 `ca6c6a4a`, qualification tools `f02485cb`) passed Linux workspace,
 native form fixtures, ordinary Windows CI and coverage, and the dedicated
 standard-user offline PDF recovery workflow. Ordinary CI recorded
@@ -3024,8 +3029,10 @@ adopting a shorter context or reducing a completion budget.
 
 ## Non-GPU release gate summary
 
-The current automated CPU candidate has passed the documented source-bound
-checks; remaining criteria are not silently waived. Use this table to
+The current automated CPU candidate `434b9ff9` has passed the
+documented source-bound Windows checks. The earlier packaged CPU
+qualification remains bound to `6281b1da`; its only later production
+change is the tray error propagation. Remaining criteria are not silently waived. Use this table to
 resume the existing R01–R14 plan without repeating unchanged evidence.
 The user has excluded cybersecurity and GPU-related work from this
 development scope. No release is authorized by these observations.

@@ -10462,3 +10462,32 @@ qualification remains bound to `6281b1da`.
 | inventory sha256 | `e4576baa69f26619e8cf65c9ce28fb4d46a66cdd1f9b0afa9a464c8d5687b720` |
 | http methods sha256 | `1752476ccd6140974dfc59ed5218d799b24c369e69a5c8a4d37f3d988131f93d` |
 | indirect review sha256 | `076a2db8ff8c7a7f05461a92680318c5883d0b9eacc20c05f0c0bfc56c8aa222` |
+
+### Hosted notification-area qualification follow-up
+
+The exact candidate `434b9ff9` (production source `41fbaf31`)
+passed all five [Windows CI jobs](https://github.com/strmt7/smart-job-seeker/actions/runs/47591500765)
+with 1,787 passes / 470 ignored in 45 result rows, formatting,
+zero-warning Clippy and release build. [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47591500767)
+has 1,784 passes / 470 ignored in 28 rows (artifact 15963630981,
+999,874 bytes). The actual Windows tray module's new regression
+passed in both logs; the compiled layout matrix passed 358 cases
+and ten accessible-name observations containing 438 controls.
+Neither run creates a target desktop notification-area icon.
+
+The preceding documentation-only `3baabd53` push had a successful
+ordinary CI; its duplicate coverage run 47591083154 was superseded
+by the new production push under the existing concurrency policy.
+The complete prior production coverage and installed CPU evidence
+at `6281b1da` remain retained; no cancelled result is counted as a pass.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Windows CI job log | `415b6c4139ee1c3ded917ff6b82e391d50396cc3152e87546fe01db883b238ae` |
+| Windows coverage job log | `a7b18484aa4d9c1c7b7be30ebb35a876b4417ca227355e6e17e18f5c6cd4f168` |
+| Optimized Windows executable | `b0f9e415dcd1a05a3282529c53061df8235dfe113349c81eaa3ebab4feb6f7b8` |
+| Compiled layout report | `404cfb1df0e90172e3523419c0f3b41e746038784378570989085afab9ee6a11` |
+
+Actual target Windows notification-area, assistive-technology and
+display-scaling acceptance remain unverified. The user decides
+whether to release; GPU and cybersecurity work remain excluded.
