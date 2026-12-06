@@ -10356,3 +10356,30 @@ release build. The retained connector-decoded job log SHA-256 is
 `296e1769af94a61687abaad4625a442177c62d8da4df77096fc50b0794766a88`.
 The current saved-preview and qualification-tool source remains a separate
 candidate for hosted validation.
+
+## Exact-source Linux CPU requalification and target interaction plan
+
+6 December 2026 · R12, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/6281b1da0bdd33a776c35f17a0c5e340ee29df64)
+
+The full Linux workspace at the latest pushed candidate completed
+1,659 passes / 334 ignored in 43 result rows and formatting passed.
+All 18 selected native Chromium form fixtures passed. The 17-case
+schema oracle (67 fields, nine walls, identical repeat inspections)
+matched the prior bounded-radio source byte for byte. The native
+model was never started. The new target Windows non-GPU interaction
+runbook specifies physical display scaling, keyboard, screen reader,
+installed document/settings and tray acceptance without model tasks.
+It is planned, not executed: the real target desktop and actual
+assistive-technology states are not qualified by headless Linux.
+Four official source pages were captured successfully, including
+the redirected Microsoft Narrator document.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| linux workspace | `e9774b02ae7321a6d1045e53eb8e2aa9ba788bbc6eb2d3568db5e0fe7e95e1fb` |
+| native fixtures | `129d769809daf521aae41c82ed1ae43107e8c09f4888f550664106391d6021d1` |
+| native oracle | `9a2b68e8570b223e9cd37bce7018496ca15ead28183a58f6830143354338ad4b` |
+| [focus](https://www.w3.org/WAI/WCAG22/Understanding/focus-not-obscured-minimum.html) | `0471fd2ca8fe8f6f6e1fecbcb5b1efcc0d41b9151d6bf5751433e232e962538d` |
+| [reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html) | `7c74da2ef6ac9dd6089e950d12483053608a41fe9fb7e859cee468f3a04e0761` |
+| [narrator-scan](https://support.microsoft.com/en-us/accessibility/windows/narrator/chapter-3-using-scan-mode) | `6c9a6f8014c1f43a1bbd8a213e815a2a26418a68877a835715190e00b5e47fb5` |
+| [edge-test](https://learn.microsoft.com/en-us/microsoft-edge/accessibility/test) | `deff105153887114663279324c1e23506f612a1145205cfc35e9052ebecf7bcd` |

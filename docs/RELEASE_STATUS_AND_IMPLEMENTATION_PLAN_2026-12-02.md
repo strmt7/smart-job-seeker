@@ -2998,6 +2998,35 @@ adopting a shorter context or reducing a completion budget.
 [Repeated claim fixture and follow-up](g1/TOKEN_EFFICIENCY_2026-12-01.md#repeated-qualification-claims-in-offline-form-review)
 [Advisory answer repair fixture](g1/TOKEN_EFFICIENCY_2026-12-01.md#keeping-unresolved-evidence-in-advisory-answer-repair) · [Missing-detail review comparison](g1/TOKEN_EFFICIENCY_2026-12-01.md#checking-which-qualifications-are-already-in-the-draft)
 
+## Target Windows non-GPU interaction acceptance
+
+The automatic CPU checks do not establish how the installed application
+behaves with real Windows display scaling, keyboard and assistive technology.
+This is a separate, non-model acceptance pass. Use the same exact CPU
+package and a disposable standard-user workspace; never send a real
+application or install the native model for this pass. Keep the workspace
+and receipts private. The maintainer can defer this gate until the target
+Windows desktop is available, but cannot count it as passed in advance.
+
+The test sequence follows the current [Microsoft Edge accessibility testing
+guidance](https://learn.microsoft.com/en-us/microsoft-edge/accessibility/test),
+[Windows Narrator scan mode](https://support.microsoft.com/en-us/accessibility/windows/narrator/chapter-3-using-scan-mode),
+[WCAG 2.2 reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html)
+and [focus visibility](https://www.w3.org/WAI/WCAG22/Understanding/focus-not-obscured-minimum.html).
+The automatic tree matrix observes names, roles and counts under the tested
+view states, not the actual spoken output or full conformance.
+
+| Step | Target Windows operation and required observation |
+| --- | --- |
+| 1. Bind and start | Use the verified package digest and record the installed executable digest, OS build, account type, Chrome/Edge versions, display dimensions and scaling. Start the app from its documented shortcut in a disposable standard account. Confirm one workspace, correct startup and no unexpected interaction with a real employer. |
+| 2. Display scaling and browser zoom | At 100%, 125%, 150% and 200% Windows display scaling where supported, check the job list and five workspace views in installed Chrome and Edge at normal zoom and representative 200%/400% zoom. At a 320-CSS-pixel width, ordinary text and controls remain readable without page-wide horizontal scrolling; inspect intentional scroll regions separately. Capture the actual displayed viewport, not just a CSS setting. |
+| 3. Keyboard navigation | Use Tab/Shift+Tab, Enter and Space through visible search, profile, documents, applications and settings; verify visible focus, meaningful order, access to splitters and menus and no focus trap or hidden focused control. Test narrow navigation, dialogs and focus return after closing or cancelling. Record the first control and exact steps for every failure. |
+| 4. Assistive technology | With the installed Narrator version, use scan mode to find headings, landmarks and links and switch to normal control interaction for editors. Verify the expected control name, role and current value, and that a status update is announced without stealing focus. Include the fictional repeated/multi-select form with filtering, next/previous pages, retained selections, count updates and the 100-selection cap. Do not click an employer action or start a native model. |
+| 5. Saved records and documents | Open a fictional saved attempt, inspect its linked PDF and page image, use keyboard zoom/pan controls, reopen the same evidence after restart, and check error and retry explanations for missing or changed fictional files. Verify an unsent email/draft remains unsent. Record the actual file and result identity hashes. |
+| 6. Settings and persistence | Exercise compact/comfortable density, motion preference, panel reset, profile edits, storage path selection and the offline PDF tool state in the disposable workspace. Restart and check the same values, current status and recoverable notices; do not replace any real workspace. |
+| 7. Tray and lifecycle | Start from the standard-user shortcut, bring the existing workspace forward, close the browser window, reopen from the tray, then exit and restart through the supported controls. Observe exact app/listener lifecycle, retained fictional state and no duplicate workspace or unexpected lingering child. Restore the account and display configuration after qualification. |
+| 8. Record and decide | Record exact identities, widths/scaling, browser and assistive-technology versions, pass/fail for each sample, relevant screenshots and observed announcements in private evidence. Keep failed and incomplete cases, fix only the owned mechanism and rerun the matched case. A missing target state remains unqualified. This is a release decision input, not approval to publish. |
+
 ## PC-return runbook
 
 Run from the repository root in PowerShell. Use a fresh clone or a checkout

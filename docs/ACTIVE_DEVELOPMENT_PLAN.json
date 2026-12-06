@@ -129,6 +129,46 @@
     }
   },
   "latest_cpu_verification": {
+    "december_6_exact_source_linux_and_target_interaction_runbook": {
+      "source": "6281b1da0bdd33a776c35f17a0c5e340ee29df64",
+      "production_source": "ca6c6a4a76c1f21a822b9754143f9a700044d1c8",
+      "qualifier_source": "f02485cbba5eb85e834113e2c2b3dec900835df6",
+      "linux_rust_passed": 1659,
+      "linux_rust_ignored": 334,
+      "linux_rust_result_rows": 43,
+      "linux_format_passed": true,
+      "native_fixture_cases": 18,
+      "oracle_cases": 17,
+      "oracle_fields": 67,
+      "oracle_walls": 9,
+      "oracle_exact_matches_prior": true,
+      "native_model_starts": 0,
+      "target_interaction_runbook": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md#target-windows-non-gpu-interaction-acceptance",
+      "target_interaction_executed": false,
+      "research": {
+        "focus": {
+          "url": "https://www.w3.org/WAI/WCAG22/Understanding/focus-not-obscured-minimum.html",
+          "sha256": "0471fd2ca8fe8f6f6e1fecbcb5b1efcc0d41b9151d6bf5751433e232e962538d"
+        },
+        "reflow": {
+          "url": "https://www.w3.org/WAI/WCAG22/Understanding/reflow.html",
+          "sha256": "7c74da2ef6ac9dd6089e950d12483053608a41fe9fb7e859cee468f3a04e0761"
+        },
+        "narrator-scan": {
+          "url": "https://support.microsoft.com/en-us/accessibility/windows/narrator/chapter-3-using-scan-mode",
+          "sha256": "6c9a6f8014c1f43a1bbd8a213e815a2a26418a68877a835715190e00b5e47fb5"
+        },
+        "edge-test": {
+          "url": "https://learn.microsoft.com/en-us/microsoft-edge/accessibility/test",
+          "sha256": "deff105153887114663279324c1e23506f612a1145205cfc35e9052ebecf7bcd"
+        }
+      },
+      "evidence_sha256": {
+        "linux_workspace": "e9774b02ae7321a6d1045e53eb8e2aa9ba788bbc6eb2d3568db5e0fe7e95e1fb",
+        "native_fixtures": "129d769809daf521aae41c82ed1ae43107e8c09f4888f550664106391d6021d1",
+        "native_oracle": "9a2b68e8570b223e9cd37bce7018496ca15ead28183a58f6830143354338ad4b"
+      }
+    },
     "hosted_scale_and_reviewed_export_cpu_qualification": {
       "source": "4cf0563ba87541492a36e2d8816f83a5775124d7",
       "production_source": "57deaad33b91365935887a94854b6f5fb3cd8bf8",
@@ -897,33 +937,12 @@
       "fixture_list_sha256": "32a5b25ca58037ed016e99e855bb8035bb9781d9d09fc12862a687fc72c4cda9",
       "layout_sha256": "1aae130b8f71c9a415c281ab552d5e6cbeff6bbe30a7bcf3915c6eb5ad217359",
       "exe_sha256": "41c9a7a2d67208f13bb88719e03c52fa6bd05c8c0ee25e190aca83a434928eac"
-    },
-    "visible_rust_validation_workers_hosted": {
-      "source": "fba93c42a3a5a45d34591df708eba793e5f43f92",
-      "coverage_run_id": 47570876770,
-      "coverage_job_id": 145833152429,
-      "coverage_tests": 1771,
-      "coverage_ignored": 470,
-      "coverage_test_result_rows": 28,
-      "coverage_artifact_id": 15954529205,
-      "coverage_artifact_bytes": 994021,
-      "coverage_log_sha256": "cb400ae1f99c08b2b3276f06eea48c1b3b652783182b8437c87ba3f448938c38",
-      "ci_run_id": 47570876763,
-      "ci_build_job_id": 145833152130,
-      "ci_tests": 1774,
-      "ci_ignored": 470,
-      "ci_test_result_rows": 45,
-      "ci_jobs_passed": 5,
-      "ci_warning_lines": 0,
-      "ci_build_log_sha256": "038649864361365318d65a6f3908691d6fa9d6d85a26533e3ea8ad54e65e61f1",
-      "layout_artifact_id": 15955310564,
-      "browser_artifact_id": 15953853147
     }
   },
   "cpu_verification_archive": {
     "path": "docs/g6/CPU_VERIFICATION_ARCHIVE_2026-12-05.json",
-    "record_count": 380,
-    "sha256": "a69014f60c08024260f7efb7dc293dea807b566377ef3075914ae6bace16bdbb",
+    "record_count": 381,
+    "sha256": "164ea8081cb689c1b089f6a95aaa7b5d2a1cfbd9f336feca370e1519cea8ef7d",
     "selection": "Read by exact record key when historical evidence is needed; the active plan retains the most recent records."
   },
   "current_hosted_checks": {
