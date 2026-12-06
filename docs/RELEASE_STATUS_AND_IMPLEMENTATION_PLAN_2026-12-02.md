@@ -40,8 +40,8 @@ check matched label geometry and the two form-owner verdicts.
 [Assessment publication checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8b03a3aa003bc2554e7e78ec1ad72da0f84f66ad) · [Listing metadata checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f8f5658e25c6fd174c21d68c17227595744d9e40) · [Saved-question checkpoint](https://github.com/strmt7/smart-job-seeker/commit/a13641cea3f32d8418169e4144633182dadf186e) · [Template edit retry](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-published-template-edit-after-app-restart) · [Windows installation and migration](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#standard-account-upgrade-to-schema-73) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 [Native form contract review](architecture/SOURCE_AUDIT_2026-11-21.md#native-form-geometry-readback-and-frame-contracts)
 
-The December source map for `ca6c6a4a` covers 321,893 physical lines across
-994 first-party source, test and configuration files. It maps 15,230
+The December source map for `f02485cb` covers 321,990 physical lines across
+995 first-party source, test and configuration files. It maps 15,239
 function and callback spans. The route inventory includes 245 server
 addresses and 252 explicit browser calls. Eight inspection and navigation
 starts share an admission function, and three close entry points share
@@ -77,6 +77,26 @@ repair, reviewed document edits and 180 installed viewport checks.
 [Hosted qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#hosted-previous-schema-upgrade-and-fresh-install).
 The later exact-source installed CPU run below qualifies the preceding
 production source before the December 6 web editor changes, not a final native-model bundle.
+
+**Latest interface qualification checkpoint:** `f02485cb` adds
+representative accessible-name checks to the existing compiled
+layout matrix and requires the exact observations in its Python
+receipt validator. The independent browser-tree audit checked
+1,110 enabled focusable control observations with expanded panels
+across 12 desktop/narrow view samples, with zero unnamed controls.
+The tracked matrix checked 438 observations across ten samples,
+with no unnamed controls; 358 full zoom, 90 viewport-only and 18
+quick viewport cases passed. Quick mode explicitly omits this
+semantic matrix. All 430 JavaScript and 201/20 offline Python
+passed/skipped checks succeeded on the supported interpreter.
+The real Windows assistive-technology/DPI gate remains separate.
+[Qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#rendered-accessible-name-qualification)
+
+The previous field-editor checkpoint `0aa05cd8` passed
+[Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47586329994)
+with 1,783 passed / 470 ignored in 28 rows. Its regular CI had
+not completed at this recording; the new qualifier and saved-preview
+source will need their own hosted validation.
 
 **Latest saved-preview and interface checkpoint:** `ca6c6a4a`
 separates static preview header, technical research and saved document

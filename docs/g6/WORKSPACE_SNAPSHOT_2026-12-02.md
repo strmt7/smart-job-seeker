@@ -10250,3 +10250,62 @@ The Rust/Python/PowerShell declaration inventories are unchanged.
 | inventory sha256 | `8cb7bceed238642d13a9cc29aab3ec9e5765e929abf8feafd6b38bf2835c78b5` |
 | http methods sha256 | `74f14c2bafe07e128f1d6c95fd2998f48f3437b75cf7a78185a72949096cbd84` |
 | indirect review sha256 | `72175b6ecb311cdab6624ab74fa028f080a659b13a1a756c35d27f7ba628ed89` |
+
+## Rendered accessible-name qualification
+
+6 December 2026 · R12, R13 · [Source](https://github.com/strmt7/smart-job-seeker/commit/f02485cbba5eb85e834113e2c2b3dec900835df6)
+
+The independent accessibility-tree check on the optimized
+`ca6c6a4a` Linux app samples five workspace views and the opened
+job-search tools at widths 1,280 and 412. It reports 322 enabled,
+exposed focusable-control observations in 12 basic cases and 1,110
+in 12 expanded-panel cases, none unnamed. Observations may repeat
+the same control across views; they are not unique control counts.
+The initial fixture incorrectly expected a dialog rather than the
+existing focused search tools; its corrected input is retained.
+
+The tracked layout qualifier adds ten representative native
+tree observations (five primary views at 320×568 and 1,280×960,
+100% browser zoom). It includes enabled exposed focusable controls
+with the tested native interactive roles, including disclosure
+triangles, and rejects an empty or unnamed set. The full and
+viewport-only runs each observe 438 controls, no unnamed controls,
+and pass the 358 and 90 geometry cases respectively. The 18-case
+quick viewport run intentionally has zero semantic samples.
+
+The Python receipt validator now requires the exact ten labels,
+positive integer counts and no unnamed roles, or the explicit
+empty quick matrix. Focused tests cover missing, duplicate, wrong
+label, zero-control, unnamed and malformed records; the actual
+three compiled receipts were accepted. The full JS suite passes
+430 scripts. The full Python 3.13.18 suite runs 221 tests, 201
+pass and 20 platform cases skip. An initial invocation under the
+system Python lacked the required standard-library API and failed
+five unrelated backup tests; the supported interpreter passed
+without source or assertion changes.
+
+The previous field-editor hosted coverage at `0aa05cd8` passed
+1,783 tests / 470 ignored across 28 rows
+([run 47586329994](https://github.com/strmt7/smart-job-seeker/actions/runs/47586329994),
+artifact 15961068385, 999,752 bytes). Its ordinary CI was still
+running when this record was written. The new qualifier is
+development-only; the compiled production source remains
+`ca6c6a4a`. No actual assistive-technology, model or live employer
+qualification was performed.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| basic browser tree | `a1c1d934cc2ae8ec03e6be161611e698dde6895e392141ba7251352f5df87119` |
+| expanded browser tree | `fe4bf33195f981e48f242b6136d7b9832bd244144ad5bc044b8bc3ae0413fed3` |
+| initial fixture mistaken dialog | `7526e0f66bc1158262c8c60244cde5f0e8ce3cd39572bde77dd779de7dd66dc1` |
+| compiled matrix | `1413008b536c21206812815f016f0b59812d033013ca7676fe8fab4bdc4f8831` |
+| viewport only | `2b0f5ba6b960ed989e17b0e12b4b443ab10ce7e2ff0a7a523e6ae5b226f53cde` |
+| quick viewport | `a27c813782692579a7b19f5912d04c9d6bfb16c7de8460065edbd565478eaf83` |
+| js | `2229ea15154c62838fdd30314177579dffc67ae5d0dd45bd0c2f7e1a5985489f` |
+| focused python | `853e6e1bd26ce317f072e23bbb00ac1e0bea8796362f0beb4cac23a1a2eaa720` |
+| python full | `055292279182f5eb7b64232758da2a86035b4b84bf8ad1420169d537a6a00725` |
+| python wrong interpreter | `4fce383982a219f9b7ad6dd291958e92a04d6aae5e9b8879ad117e63ffabfece` |
+| inventory sha256 | `8dda9e7d88e30071e53b8e26c9ba3900521063f3d946c316bcb28102979b1637` |
+| http methods sha256 | `ac5dc7b0411d18902f25ed9fc45604628313b6de850a5a07ed08389abf698ab9` |
+| indirect review sha256 | `0178f19788fa7341c098f4e7888f5d3471a105d825f90ee8bad58afcb6a39f8d` |
+| Earlier form-editor hosted coverage | `11c808f4d1aa9822ff6fde2c6e9fafe766befd662635deefa1e4bf6f51e06ebb` |

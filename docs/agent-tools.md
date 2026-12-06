@@ -407,6 +407,12 @@ or employer-form completion test. Results bind the binary digest and browser
 version. Failures retain their phase, stack and cleanup status rather than
 disappearing before the report is written; CI retains JSON observations only.
 Missing or unusable geometry still fails after bounded visibility/stability waits.
+The full layout or viewport-only matrix also reads Chromium's native
+accessibility tree at 320×568 and 1280×960 for the five primary views.
+Each observation must contain enabled focusable controls with accessible
+names. The controller requires all ten distinct observations and reports
+their count. Quick mode intentionally has none. This is a semantic
+browser check, not a complete accessibility or screen-reader certification.
 Local screenshots can include paths
 and must not be committed. Available-memory checks are admission checks, not
 reservations or peak measurements. Runtime monitoring does not prove absence of

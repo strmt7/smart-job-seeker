@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-06",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "ca6c6a4a76c1f21a822b9754143f9a700044d1c8",
+    "code_checkpoint": "f02485cbba5eb85e834113e2c2b3dec900835df6",
     "latest_hosted_validation": {
       "source": "458164f31c650f441487c322870148fef8cacef6",
       "code_checkpoint": "57deaad33b91365935887a94854b6f5fb3cd8bf8",
@@ -123,6 +123,80 @@
     }
   },
   "latest_cpu_verification": {
+    "rendered_accessible_name_qualification": {
+      "source": "f02485cbba5eb85e834113e2c2b3dec900835df6",
+      "compiled_production_source": "ca6c6a4a76c1f21a822b9754143f9a700044d1c8",
+      "layout_script_source": "d0a160ef",
+      "basic_view_widths": [
+        1280,
+        412
+      ],
+      "basic_view_samples": 12,
+      "basic_control_observations": 322,
+      "expanded_view_samples": 12,
+      "expanded_control_observations": 1110,
+      "unnamed_basic_or_expanded_controls": 0,
+      "tracked_view_samples": 10,
+      "tracked_control_observations": 438,
+      "tracked_unnamed": 0,
+      "full_layout_cases": 358,
+      "viewport_only_cases": 90,
+      "viewport_only_accessible_checks": 10,
+      "quick_viewport_cases": 18,
+      "quick_accessible_checks": 0,
+      "receiver_validates_complete_expected_names": true,
+      "actual_windows_screen_reader": false,
+      "javascript_scripts": 430,
+      "python_tool_tests_passed": 201,
+      "python_platform_skips": 20,
+      "native_model_starts": 0,
+      "source_structure": {
+        "first_party_files": 995,
+        "lines": 321990,
+        "functions": 15239,
+        "server_addresses": 245,
+        "explicit_client_pairs": 204,
+        "explicit_client_calls": 252,
+        "indirect_sites": 42,
+        "expanded_indirect_requests": 45,
+        "computed_routes": 3,
+        "distinct_traced_route_method_pairs": 40,
+        "inventory_sha256": "8dda9e7d88e30071e53b8e26c9ba3900521063f3d946c316bcb28102979b1637",
+        "http_methods_sha256": "ac5dc7b0411d18902f25ed9fc45604628313b6de850a5a07ed08389abf698ab9",
+        "indirect_review_sha256": "0178f19788fa7341c098f4e7888f5d3471a105d825f90ee8bad58afcb6a39f8d"
+      },
+      "rust_visible_unchanged": 1948,
+      "js_top_documented": 587,
+      "js_nested_documented": 184,
+      "python_public_named": 542,
+      "powershell_production_help_unchanged": 28,
+      "evidence_sha256": {
+        "basic_browser_tree": "a1c1d934cc2ae8ec03e6be161611e698dde6895e392141ba7251352f5df87119",
+        "expanded_browser_tree": "fe4bf33195f981e48f242b6136d7b9832bd244144ad5bc044b8bc3ae0413fed3",
+        "initial_fixture_mistaken_dialog": "7526e0f66bc1158262c8c60244cde5f0e8ce3cd39572bde77dd779de7dd66dc1",
+        "compiled_matrix": "1413008b536c21206812815f016f0b59812d033013ca7676fe8fab4bdc4f8831",
+        "viewport_only": "2b0f5ba6b960ed989e17b0e12b4b443ab10ce7e2ff0a7a523e6ae5b226f53cde",
+        "quick_viewport": "a27c813782692579a7b19f5912d04c9d6bfb16c7de8460065edbd565478eaf83",
+        "js": "2229ea15154c62838fdd30314177579dffc67ae5d0dd45bd0c2f7e1a5985489f",
+        "focused_python": "853e6e1bd26ce317f072e23bbb00ac1e0bea8796362f0beb4cac23a1a2eaa720",
+        "python_full": "055292279182f5eb7b64232758da2a86035b4b84bf8ad1420169d537a6a00725",
+        "python_wrong_interpreter": "4fce383982a219f9b7ad6dd291958e92a04d6aae5e9b8879ad117e63ffabfece"
+      },
+      "earlier_form_editor_hosted_coverage": {
+        "source": "0aa05cd8663ad7a1b404a3a387143056777037be",
+        "coverage_run_id": 47586329994,
+        "coverage_job_id": 145882097298,
+        "coverage_conclusion": "success",
+        "coverage_tests": 1783,
+        "coverage_ignored": 470,
+        "coverage_result_rows": 28,
+        "coverage_artifact_id": 15961068385,
+        "coverage_artifact_bytes": 999752,
+        "coverage_log_sha256": "11c808f4d1aa9822ff6fde2c6e9fafe766befd662635deefa1e4bf6f51e06ebb",
+        "ci_run_id": 47586329638,
+        "ci_status_at_recording": "in_progress"
+      }
+    },
     "saved_preview_owners_and_compiled_interface_qualification": {
       "source": "ca6c6a4a76c1f21a822b9754143f9a700044d1c8",
       "qualification_startup_correction": "8c206cf7af0fc8961a812997569bbf0381cd315b",
@@ -843,34 +917,12 @@
       "layout_sha256": "3dae7ecf82085061e05e5e3e36814a161c03ba112f5a05f7c9e5a13210a642bb",
       "exe_sha256": "f8c90afb20dad890ee151b18677cc34fbbcc8af38732ce8ef6738c16e8e24b6a",
       "inventory_sha256": "ecce6f26c1852b56f06b5888db184d2fa40ee55b4f0a63106ff0958189750674"
-    },
-    "native_label_section_archive_and_app_contracts_hosted": {
-      "source": "252abffc6b97037f1ec0ecf25bb4ca9ee9c7d0fa",
-      "coverage_run_id": 47569000486,
-      "coverage_job_id": 145827237151,
-      "coverage_tests": 1766,
-      "coverage_ignored": 470,
-      "coverage_test_result_rows": 28,
-      "coverage_artifact_id": 15954406239,
-      "coverage_archive_bytes": 991573,
-      "ci_run_id": 47569000435,
-      "ci_build_job_id": 145827237593,
-      "ci_status_at_recording": "success",
-      "completed_successful_ci_jobs": 5,
-      "windows_clippy_zero_warnings": true,
-      "ci_build_tests": 1769,
-      "ci_build_ignored": 470,
-      "ci_build_test_result_rows": 45,
-      "browser_artifact_id": 15954265260,
-      "layout_artifact_id": 15953737249,
-      "coverage_log_sha256": "96eca0cb10f238dec07d0434707058e6b331b4c2c6394aedcfc2ae069ee6765d",
-      "ci_build_log_sha256": "32e4b96c63bab6e6215d19fa462e18e4dc3f478766b4b051656074ba1e019213"
     }
   },
   "cpu_verification_archive": {
     "path": "docs/g6/CPU_VERIFICATION_ARCHIVE_2026-12-05.json",
-    "record_count": 378,
-    "sha256": "827f4651aeb60e48c874f9c15f68c11078615c7a517c2b9fb4ed2c9c9fc4b504",
+    "record_count": 379,
+    "sha256": "f4f1de89113011d27d36508893b90def7f95d74bf14ad00b5d19ab54b099910b",
     "selection": "Read by exact record key when historical evidence is needed; the active plan retains the most recent records."
   },
   "current_hosted_checks": {
