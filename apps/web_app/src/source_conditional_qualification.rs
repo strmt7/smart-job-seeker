@@ -800,6 +800,28 @@ fn reopen_conditional_review_archive() {
                 .any(|r| r.reason == crate::form_visual_routes::STOP_REASON),
             stopped
         );
+        if live_ui::exit_closeup() {
+            let ui = &report["ui"];
+            assert_eq!(ui["worker_exit_verified"], true);
+            assert!(pending
+                .iter()
+                .any(|r| r.reason == crate::visual_review::VISUAL_FAILURE_REASON));
+            let id = ui["admitted_detail"].as_str().unwrap();
+            assert!(!pending
+                .iter()
+                .any(|r| r.reason == crate::visual_review::pending_reason(id)));
+            let (_, attempt) = ui["attempt"].as_str().unwrap().rsplit_once('-').unwrap();
+            let images = attempt_record::screenshot_index(&root, &job, attempt, 0).unwrap();
+            let interrupted: Vec<_> = images["contexts"]
+                .as_object()
+                .unwrap()
+                .values()
+                .filter(|context| context["visual_task_id"] == id)
+                .collect();
+            assert_eq!(interrupted.len(), 1);
+            assert!(interrupted[0]["visual_followup"].is_null());
+            assert_ne!(interrupted[0]["followup_stop_requested"], true);
+        }
         if stopped {
             let folder = report["ui"]["attempt"].as_str().unwrap();
             let (_, attempt) = folder.rsplit_once('-').unwrap();

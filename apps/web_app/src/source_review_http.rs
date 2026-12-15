@@ -260,6 +260,18 @@ impl<'a> Journey<'a> {
                 }
                 self.filled = true;
             }
+            START | FOCUS if super::exit_closeup() && self.ui["admitted_detail"].is_string() => {
+                return Err("Unexpected visual retry after worker exit".into());
+            }
+            START if super::exit_closeup() && body["target_selector"].is_string() => {
+                if !self.filled
+                    || body["target_selector"] != self.key.applicant[0].0
+                    || self.ui["captures"].as_array().map(Vec::len) != Some(1)
+                {
+                    return Err("Unexpected interruption target".into());
+                }
+                crate::strata_runtime::exit_test::arm()?;
+            }
             STOP if super::stop_closeups()
                 && self.ui["captures"]
                     .as_array()
@@ -346,7 +358,9 @@ impl<'a> Journey<'a> {
                 }
             }
             START => {
-                if super::stop_closeups() && reply["target_selector"].is_string() {
+                if (super::stop_closeups() || super::exit_closeup())
+                    && reply["target_selector"].is_string()
+                {
                     ui["admitted_detail"] = reply["task_id"].clone();
                 }
                 if reply["record_saved"] != true {
@@ -376,7 +390,9 @@ impl<'a> Journey<'a> {
                 ui["stop_task"] = reply["task_id"].clone();
             }
             STATUS if reply["status"] == "running" => {
-                if super::stop_closeups() && reply["target_selector"] == self.key.applicant[0].0 {
+                if (super::stop_closeups() || super::exit_closeup())
+                    && reply["target_selector"] == self.key.applicant[0].0
+                {
                     ui["running_detail"] = ui["admitted_detail"].clone();
                 }
                 return Ok(());

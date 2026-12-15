@@ -25,6 +25,10 @@ const START: &str = "/api/form/visual-review-start";
 const STATUS: &str = "/api/form/visual-review-status";
 const STOP: &str = "/api/form/visual-followup-stop";
 
+pub(super) fn exit_closeup() -> bool {
+    std::env::var("WAYPOINT_EXIT_CLOSEUP").as_deref() == Ok("1")
+}
+
 pub(super) fn stop_closeups() -> bool {
     std::env::var("WAYPOINT_STOP_CLOSEUPS").as_deref() == Ok("1")
 }
@@ -190,7 +194,7 @@ fn drive(
     let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let token = format!("{}{}", crate::random_id()?, crate::random_id()?);
-    let seed = json!({"origin":format!("http://127.0.0.1:{port}"),"token":token,"swap":change_requested(),"stale":stale_listing(),"stopCloseups":stop_closeups()});
+    let seed = json!({"origin":format!("http://127.0.0.1:{port}"),"token":token,"swap":change_requested(),"stale":stale_listing(),"stopCloseups":stop_closeups(),"exitCloseup":exit_closeup()});
     let access = http_server::Access::new(port, token, |path| crate::public_asset(path).is_some());
     let mut transport = http_server::Server::new(listener, access).map_err(|e| e.to_string())?;
     let required = |name| {
@@ -323,6 +327,9 @@ fn drive(
     }
     if seed["swap"] == true {
         grade_swap(ui)?;
+    } else if exit_closeup() {
+        grade_exit(ui, key)?;
+        ui["worker_exit_verified"] = json!(true);
     } else {
         grade(ui, key)?;
     }
@@ -334,6 +341,47 @@ fn drive(
             .map_err(|e| e.to_string())?;
     }
     key.verify_untouched(&mut current.driver)
+}
+
+fn grade_exit(ui: &Value, key: &ContactTruth<'_>) -> Result<(), String> {
+    let [overview, failed] = ui["captures"]
+        .as_array()
+        .ok_or("Missing captures")?
+        .as_slice()
+    else {
+        return Err("Missing overview or unexpected close-up retry".into());
+    };
+    if !overview["target_selector"].is_null()
+        || overview["status"] != "complete"
+        || overview["form_identity_status"] != "same"
+        || overview["visual_freshness"] != "same"
+        || overview["final_signature_status"] != "same"
+        || overview["record_saved"] != true
+        || overview["freshness_record_saved"] != true
+        || overview["visual_review"]["comparisons"]
+            .as_array()
+            .is_none_or(|checks| {
+                checks.len() != 2 || checks.iter().any(|c| c["status"] != "unobserved")
+            })
+        || !ui["admitted_detail"].is_string()
+        || ui["running_detail"] != ui["admitted_detail"]
+        || failed["status"] != "failed"
+        || failed["record_saved"] != true
+        || failed["target_selector"] != key.applicant[0].0
+        || failed["error"] != "Strata response missing or incomplete"
+        || !failed["visual_review"].is_null()
+        || !crate::strata_runtime::exit_test::verified(
+            failed["screenshot_hash"]
+                .as_str()
+                .ok_or("Missing image identity")?,
+        )
+        || ui["rendered"]["workerExitReopened"] != true
+        || ui["rendered"]["matches"] != 0
+        || ui["rendered"]["pageMatches"] != 0
+    {
+        return Err("No verified recovery for interrupted visual generation".into());
+    }
+    Ok(())
 }
 
 fn grade_swap(ui: &Value) -> Result<(), String> {

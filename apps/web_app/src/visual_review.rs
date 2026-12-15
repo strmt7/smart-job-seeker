@@ -2842,7 +2842,43 @@ impl Scope<'_> {
 /// A mismatch leaves the pending or retained observation untouched.
 /// # Errors
 /// Reports unavailable, unknown or mismatched task state.
+pub(crate) fn poll_in_workspace(
+    ws: &waypoint_workspace::Workspace,
+    id: &str,
+    scope: Option<Scope<'_>>,
+) -> Result<Value, String> {
+    poll_with(id, scope, |task| settle_failure(ws, task))
+}
+
+/// Persist a terminal failure once, before making its result replayable.
+/// A storage error keeps the finished task available for another collection.
+fn settle_failure(ws: &waypoint_workspace::Workspace, task: &Task) -> Result<(), String> {
+    let job = waypoint_domain::JobIdentityId::new(&task.job_id).map_err(|e| e.to_string())?;
+    if let Some(revision) = task.pending_revision {
+        ws.replace_pending_review(
+            &job,
+            &pending_reason(&task.id),
+            revision,
+            VISUAL_FAILURE_REASON,
+            crate::now(),
+        )
+        .map_err(|e| format!("Could not record visual failure: {e}"))?;
+    } else {
+        flag_visual_failure(ws, &job, "failed", crate::now())?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
 pub(crate) fn poll_scoped(id: &str, scope: Option<Scope<'_>>) -> Result<Value, String> {
+    poll_with(id, scope, |_| Ok(()))
+}
+
+fn poll_with(
+    id: &str,
+    scope: Option<Scope<'_>>,
+    on_failure: impl FnOnce(&Task) -> Result<(), String>,
+) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Visual review unavailable")?;
     let Some(task) = tasks.as_ref().filter(|t| t.id == id) else {
         let mut completed = COMPLETED.lock().map_err(|_| "Visual review unavailable")?;
@@ -2883,7 +2919,7 @@ pub(crate) fn poll_scoped(id: &str, scope: Option<Scope<'_>>) -> Result<Value, S
             json!({"status":"running","session_id":task.session,"segment":task.segment,"half":task.half,"target_selector":task.target_selector}),
         );
     };
-    let output = cache_completion(task, result)?;
+    let output = cache_completion(task, result, on_failure)?;
     *tasks = None;
     Ok(output)
 }
@@ -2912,25 +2948,24 @@ pub fn collect_orphaned(
     let Some(result) = task.result.as_ref() else {
         return Ok(());
     };
-    let job =
-        waypoint_domain::JobIdentityId::new(&task.job_id).map_err(|error| error.to_string())?;
-    flag_visual_failure(ws, &job, "failed", crate::now())?;
-    if let Some(revision) = task.pending_revision {
-        finish_pending_review(ws, &job, &task.id, revision)?;
-    }
-    cache_completion(task, result)?;
+    cache_completion(task, result, |task| settle_failure(ws, task))?;
     *tasks = None;
     Ok(())
 }
 
-fn cache_completion(task: &Task, result: &Result<Value, String>) -> Result<Value, String> {
+fn cache_completion(
+    task: &Task,
+    result: &Result<Value, String>,
+    on_failure: impl FnOnce(&Task) -> Result<(), String>,
+) -> Result<Value, String> {
     let output = match result {
         Ok(observed) if !task.lifetime.ended() => {
             json!({"status":"complete","session_id":task.session,"job_id":task.job_id,"pending_revision":task.pending_revision,"page_signature":task.page_signature,"segment":task.segment,"half":task.half,"target_selector":task.target_selector,"screenshot_hash":task.screenshot_hash,"visual_review":observed,"record_saved":task.record_saved})
         }
         _ => {
+            on_failure(task)?;
             let error = result.as_ref().err().map_or(ENDED, String::as_str);
-            json!({"status":"failed","session_id":task.session,"job_id":task.job_id,"pending_revision":task.pending_revision,"segment":task.segment,"half":task.half,"target_selector":task.target_selector,"error":error,"record_saved":task.record_saved})
+            json!({"status":"failed","session_id":task.session,"job_id":task.job_id,"pending_revision":task.pending_revision,"segment":task.segment,"half":task.half,"target_selector":task.target_selector,"screenshot_hash":task.screenshot_hash,"error":error,"record_saved":task.record_saved})
         }
     };
     let mut completed = COMPLETED.lock().map_err(|_| "Visual review unavailable")?;
@@ -4426,6 +4461,61 @@ mod tests {
         }
         assert!(poll("segment-1").is_err());
         COMPLETED.lock().unwrap().clear();
+    }
+
+    #[test]
+    fn failed_capture_replaces_its_pending_slot_once_even_at_capacity() {
+        let _lock = TEST_TASK_LOCK.lock().unwrap();
+        let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
+        let added = crate::manual_job::add(&mut ws, &json!({"url":"https://example.invalid/visual-capacity","title":"Designer","employer":"Fixture"}), 1).unwrap();
+        let job = waypoint_domain::JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        for index in 0..19 {
+            ws.mark_manual_review(&job, &format!("Other review {index}"), index + 2)
+                .unwrap();
+        }
+        let other = ws.manual_review_reasons(&job).unwrap();
+        let id = "failed-at-capacity";
+        let revision = begin_pending_review(&ws, &job, id, 23).unwrap();
+        set_failed_fixture(id, "original", job.as_str(), revision);
+        let first = poll_in_workspace(&ws, id, None).unwrap();
+        assert_eq!(first["status"], "failed");
+        let reasons = ws.manual_review_reasons(&job).unwrap();
+        assert_eq!(reasons.len(), 20);
+        assert!(other.iter().all(|r| reasons.contains(r)));
+        let failure = reasons
+            .iter()
+            .find(|r| r.reason == VISUAL_FAILURE_REASON)
+            .unwrap();
+        assert_eq!(poll_in_workspace(&ws, id, None).unwrap(), first);
+        assert_eq!(ws.manual_review_reasons(&job).unwrap(), reasons);
+        assert!(ws
+            .clear_manual_review_reason(&job, VISUAL_FAILURE_REASON, failure.revision)
+            .unwrap());
+        assert_eq!(poll_in_workspace(&ws, id, None).unwrap(), first);
+        assert_eq!(ws.manual_review_reasons(&job).unwrap(), other);
+
+        // A superseded receipt must not free a newer task's slot. When the
+        // queue is full, retain the terminal result until the write succeeds.
+        let id = "superseded-visual";
+        let old = begin_pending_review(&ws, &job, id, 24).unwrap();
+        let new = begin_pending_review(&ws, &job, id, 25).unwrap();
+        set_failed_fixture(id, "original", job.as_str(), old);
+        let before = ws.manual_review_reasons(&job).unwrap();
+        assert!(poll_in_workspace(&ws, id, None).is_err());
+        assert_eq!(ws.manual_review_reasons(&job).unwrap(), before);
+        assert!(pending_for_session("original"));
+        assert!(ws
+            .clear_manual_review_reason(&job, &other[0].reason, other[0].revision)
+            .unwrap());
+        assert_eq!(
+            poll_in_workspace(&ws, id, None).unwrap()["status"],
+            "failed"
+        );
+        let after = ws.manual_review_reasons(&job).unwrap();
+        assert!(after
+            .iter()
+            .any(|r| r.reason == pending_reason(id) && r.revision == new));
+        assert!(after.iter().any(|r| r.reason == VISUAL_FAILURE_REASON));
     }
 
     #[test]

@@ -68,7 +68,8 @@ class StrataProtocolTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             verify()
 
-    def test_workspace_archive_rejects_replaced_images_readings_and_stale_checks(self):
+    @staticmethod
+    def _workspace_archive(root):
         task = 'form-visual-review-b-' + 'a' * 32
         picture = b'fictional image bytes'
         capture = dict(type='visual_capture', task_id=task, screenshot='screenshots/0001.png',
@@ -81,16 +82,50 @@ class StrataProtocolTests(unittest.TestCase):
         rows = [dict(target_selector=None, page_signature='page', visual_freshness='same', form_identity_status='same',
                      screenshot_hash=hashlib.sha256(base64.b64encode(picture)).hexdigest(),
                      visual_review=dict(comparisons=[checked], observations=[]))]
+        folder = root / 'workspace/application-records/fictional'
+        (folder / 'screenshots').mkdir(parents=True)
+        files = {'attempt.json': json.dumps(dict(status='manual_review', submitted=None,
+                                                 submitted_by_waypoint=False)).encode(),
+                 capture['screenshot']: picture, capture['result_file']: json.dumps(report).encode(),
+                 'events.jsonl': (json.dumps(capture) + '\n' + json.dumps(check)).encode()}
+        for name, data in files.items():
+            (folder / name).write_bytes(data)
+        return folder, capture, check, rows, files
+
+    def test_interrupted_archive_requires_original_image_and_failure_receipt(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            folder = root / 'workspace/application-records/fictional'
-            (folder / 'screenshots').mkdir(parents=True)
-            files = {'attempt.json': json.dumps(dict(status='manual_review', submitted=None,
-                                                     submitted_by_waypoint=False)).encode(),
-                     capture['screenshot']: picture, capture['result_file']: json.dumps(report).encode(),
-                     'events.jsonl': (json.dumps(capture) + '\n' + json.dumps(check)).encode()}
-            for name, data in files.items():
-                (folder / name).write_bytes(data)
+            folder, capture, check, rows, files = self._workspace_archive(root)
+            picture = files[capture['screenshot']]
+            interrupted = 'form-visual-review-b-' + 'b' * 32
+            detail = dict(capture, task_id=interrupted, target_selector='#email', presence_assisted=True,
+                          result_file=f'visual-result-{interrupted}.json', screenshot='screenshots/0002.png')
+            failure = dict(status='failed', task_id=interrupted, error='Strata response missing or incomplete')
+            failed_rows = rows + [dict(failure, target_selector='#email', screenshot_hash=rows[0]['screenshot_hash'])]
+            inspection = (dict(worker_exit_verified=True, admitted_detail=interrupted), {})
+            events = [capture, check, dict(type='visual_focus_capture'), detail]
+            journal = folder / 'events.jsonl'
+            journal.write_text('\n'.join(map(json.dumps, events)), encoding='utf-8')
+            (folder / detail['screenshot']).write_bytes(picture)
+            result_file = folder / detail['result_file']
+            with patch.object(drafts, 'verify_inspected_job'):
+                result_file.write_text(json.dumps(failure), encoding='utf-8')
+                drafts.verify_workspace_archive(root, failed_rows, inspection=inspection)
+                for change in (dict(status='complete'), dict(visual_review={}), dict(task_id=capture["task_id"]), dict(error='')):
+                    result_file.write_text(json.dumps(dict(failure, **change)), encoding='utf-8')
+                    with self.subTest(change=change), self.assertRaises(RuntimeError):
+                        drafts.verify_workspace_archive(root, failed_rows, inspection=inspection)
+                result_file.write_text(json.dumps(failure), encoding='utf-8')
+                (folder / detail['screenshot']).write_bytes(b'replaced')
+                with self.assertRaises(RuntimeError):
+                    drafts.verify_workspace_archive(root, failed_rows, inspection=inspection)
+
+    def test_workspace_archive_rejects_replaced_images_readings_and_stale_checks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder, capture, check, rows, files = self._workspace_archive(root)
+            picture = files[capture['screenshot']]
+            checked = check['comparisons'][0]
             drafts.verify_workspace_archive(root, rows)
             for name, replacement in [
                 (capture['screenshot'], b'replaced'),
@@ -144,6 +179,32 @@ class StrataProtocolTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 ui['captures'][2]['target_selector'] = '#email'
                 drafts.verify_live_workspace(None, result, key)
+
+    def test_worker_exit_cannot_hide_a_retry_or_claim_an_interrupted_result(self):
+        failed = dict(target_selector='#email', status='failed', record_saved=True,
+                      error='Strata response missing or incomplete')
+        rendered = dict(settled=True, filled=1, followups=1, matches=0, pageMatches=0,
+                        workerExitReopened=True, visualStarts=2, stops=0)
+        page = dict(target_selector=None, visual_review=dict(inference={}))
+        ui = dict(captures=[page, failed], completed_selectors=['#email', '#name'],
+                  rendered=rendered, worker_exit_verified=True, running_detail='first', admitted_detail='first')
+        result = dict(ui=ui, non_read_requests={'Ok': 0}, browser_close={'Ok': None}, mapping=dict(runtime={}))
+        key = dict(applicant=[['#email'], ['#name']])
+
+        def verify():
+            drafts.verify_live_workspace(None, result, key, worker_exit=True)
+
+        with patch.object(drafts, 'verify_visual_chain') as chain:
+            verify()
+            chain.assert_called_once_with(None, {}, [page['visual_review']])
+            for target, change in [(rendered, dict(visualStarts=3)), (rendered, dict(stops=1)),
+                                   (rendered, dict(matches=1)), (rendered, dict(pageMatches=1)),
+                                   (rendered, dict(workerExitReopened=False)), (ui, dict(running_detail='other')),
+                                   (ui, dict(worker_exit_verified=False)), (failed, dict(visual_review={})),
+                                   (failed, dict(status='complete')), (failed, dict(record_saved=False)),
+                                   (failed, dict(error='unknown')), (failed, dict(target_selector='#name'))]:
+                with self.subTest(change=change), patch.dict(target, change), self.assertRaises(RuntimeError):
+                    verify()
 
     def test_control_replacement_must_stop_even_with_an_identical_image(self):
         rendered = dict(settled=True, filled=1, followups=0, matches=0, pageMatches=0, identityStop=True)

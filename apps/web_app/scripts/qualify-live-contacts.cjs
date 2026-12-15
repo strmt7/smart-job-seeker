@@ -110,7 +110,7 @@ function contactsBridge() {
         return;
       }
       // Wait for a real running receipt. Never synthesize a stop from the driver.
-      const stopCloseups = (await seed).stopCloseups;
+      const {stopCloseups, exitCloseup} = await seed;
       if (stopCloseups) {
         const response = await Promise.race([
           interrupted.promise.then(() => { throw Error('Review controller stopped'); }),
@@ -147,7 +147,14 @@ function contactsBridge() {
         assert.equal(await details.getByText('This close-up checks only the selected field.', {exact:true}).count(),
           current.followups);
       }
-      if ((await seed).swap) {
+      if (exitCloseup) {
+        const warning = panel.getByText(/^Visual review incomplete: Strata response missing or incomplete/);
+        await warning.scrollIntoViewIfNeeded();
+        assert.ok(await warning.isVisible());
+        assert.equal(current.matches + current.pageMatches, 0);
+        await panel.getByText('0 of 2 close-ups checked · 0 matched at inspection · 2 not checked.', {exact:true}).waitFor();
+        await page.screenshot({path:file('failed-reading.png')});
+      } else if ((await seed).swap) {
         const warning = panel.getByText(/^Visual review incomplete: The form changed during review/);
         await warning.scrollIntoViewIfNeeded();
         assert.ok(await warning.isVisible());
@@ -178,6 +185,9 @@ function contactsBridge() {
         assert.equal(current.stops, 1);
         assert.equal(current.matches, 1);
         assert.equal(current.pageMatches, 0);
+      }
+      if (stopCloseups || exitCloseup) {
+        assert.equal(current.stops, Number(stopCloseups));
         const polls = current.polls;
         await page.reload({waitUntil:'networkidle'});
         await page.getByRole('button',{name:'Resume current review',exact:true}).waitFor();
@@ -187,7 +197,8 @@ function contactsBridge() {
         assert.equal(current.inspected, 1);
         assert.equal(current.filled, 1);
         assert.equal(current.polls, polls);
-        current.stoppedAndReopened = true;
+        if (exitCloseup) current.workerExitReopened = true;
+        else current.stoppedAndReopened = true;
         await page.screenshot({path:file('reopened.png')});
       } else {
         await page.screenshot({path:file('verified.png')});

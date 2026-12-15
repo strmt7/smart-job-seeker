@@ -62,15 +62,11 @@ unexpected populated field.
   Keep first readings, focused retries and wrong-answer checks separate.
   When a close-up was expected but never ran, check the saved capture,
   freshness event and final page identity before rerunning inference.
-  For a [rendered review](../../../docs/LOCAL_VISION_QUALIFICATION.md#automatic-review-in-the-rendered-workspace),
-  switch saved jobs with an unsaved edit and return before entry. Check
-  the original ad, requested and completed answers, image hashes and both
-  readings after shutdown. The other job must have no attempt. Pair changes
-  to admission with `--stale-listing` on the same layout. Expect inspection
-  evidence only and check the new description after reopening. Keep injected
-  previews scoped to component tests. For close-up scheduling changes,
-  compare `contact-regions` with and without `--stop-closeups`. Require
-  identical common inputs and preserve the unchecked field on reload.
+  For the rendered workspace, select the [case that exercises the
+  change](../../../docs/LOCAL_VISION_QUALIFICATION.md#choosing-a-workspace-case).
+  Compare common inputs and check both jobs after reopening. Keep injected
+  previews scoped to component tests. Never count an incomplete reading
+  as a match or turn a worker failure into a user stop.
 - Run the production path with the managed local model. Inspect the exact
   request's image digest, observed response, native before/after values and
   every terminal review row. Report grounding, fact matching and completed

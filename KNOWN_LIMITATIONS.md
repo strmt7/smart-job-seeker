@@ -19,7 +19,10 @@ lose unsaved edits. Concurrent updates during entry and the installed
 scheduler remain unqualified. A [live stop](docs/g1/STRATA_STOP_CLOSEUPS_2026-12-15.md)
 during an automatic close-up preserved the active field reading,
 skipped the second field and offered recovery without retrying on
-reload. A forced exit during that check remains unverified.
+reload. An [abrupt worker exit](docs/g1/STRATA_WORKER_EXIT_2026-12-15.md)
+on the first close-up produced zero matches and a saved failure on the
+same layout. Termination of the entire application during the separate
+archive and database writes remains unverified.
 [Reassigning section captions](docs/g1/STRATA_SECTION_CHANGES_2026-12-15.md)
 without changing the image stopped acceptance on the full page and
 during an automatic close-up. [Replacing one filled input](docs/g1/STRATA_NATIVE_IDENTITY_2026-12-15.md)

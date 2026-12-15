@@ -412,7 +412,7 @@ fn status(
     {
         return Err("Visual review status requires its original capture scope".into());
     }
-    let mut result = visual_review::poll_scoped(id, scope)?;
+    let mut result = visual_review::poll_in_workspace(ws, id, scope)?;
     if result["status"] == "failed" {
         let job = JobIdentityId::new(
             result["job_id"]
@@ -420,10 +420,6 @@ fn status(
                 .ok_or("Visual review has no job")?,
         )
         .map_err(|e| e.to_string())?;
-        visual_review::flag_visual_failure(ws, &job, "failed", now())?;
-        if let Some(revision) = result["pending_revision"].as_i64() {
-            visual_review::finish_pending_review(ws, &job, id, revision)?;
-        }
         if let Some(current) = session.as_mut().filter(|s| {
             Some(s.id.as_str()) == result["session_id"].as_str()
                 && s.created.elapsed() <= s.ttl

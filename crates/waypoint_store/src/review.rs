@@ -80,6 +80,28 @@ impl Store {
         rows.collect()
     }
 
+    /// Report a new reason and retire only the specified pending occurrence.
+    /// A cleared or superseded pending reason does not erase the new failure.
+    /// Removing the exact pending revision first makes room even at capacity.
+    /// # Errors
+    /// Any failed write rolls back both operations, including the pending removal.
+    pub fn replace_pending_review(
+        &self,
+        job_id: &str,
+        pending: &str,
+        revision: i64,
+        outcome: &str,
+        timestamp: i64,
+    ) -> Result<(), StoreError> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM manual_review_reasons WHERE job_id=?1 AND reason=?2 AND revision=?3",
+            params![job_id, pending, revision],
+        )?;
+        self.mark_manual_review(job_id, outcome, timestamp)?;
+        tx.commit()
+    }
+
     /// Resolve one exact reason atomically, retaining the other review reasons.
     pub fn clear_manual_review_reason(
         &self,

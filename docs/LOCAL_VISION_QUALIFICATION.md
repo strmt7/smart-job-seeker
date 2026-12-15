@@ -172,6 +172,26 @@ The test exercises the HTTP parser, server, dispatcher and browser UI.
 Its restricted request loop takes the place of the installed process's
 general background work scheduler. No live employer page is opened.
 
+### Choosing a workspace case
+
+Use one unchanged reference for cases with identical source, model,
+browser, UI and fixture inputs. Select the affected behavior for a
+development check. Retain the full matrix for release qualification.
+Run one browser pair and model at a time.
+
+| Behavior being changed | Extra option on the workspace case | Expected evidence |
+|---|---|---|
+| Saved job or entry eligibility | `--stale-listing` | Original ad retained, new description on reopen, no entry |
+| Scheduling after a user stop | `--stop-closeups` | One completed close-up, one stop, no second field |
+| Worker failure or status persistence | `--exit-closeup` | One failed close-up, no visual credit, no retry |
+| Caption ownership | `--swap-sections` | Same pixels, changed form identity, no current match |
+| Control replacement | `--replace-control` | Same schema and pixels, new native identity, no current match |
+
+Check fixture restrictions in the runner. Both interruption cases use
+`contact-regions`. Control replacement uses `contact-sections`.
+Compare the first image and task scope before
+attributing any difference in results to the interruption.
+
 ### Stopping automatic close-ups
 
 Run the `contact-regions` workspace case with `--stop-closeups`, then
@@ -188,6 +208,25 @@ separate process and compare the history with the captured task ID. A
 failed save must leave the stop effective in the current page and show
 an explicit warning. This procedure tests a cooperative stop between
 fields. A process kill during a capture requires separate evidence.
+
+### Unexpected exit during a close-up
+
+Run the same workspace case with `--exit-closeup` on its own. Only the
+Windows test binary can arm the interruption. The first targeted worker
+must receive a native image acknowledgment followed by a generated
+token. The test callback hashes the actual image in the worker's private
+directory and exits that worker without returning a completion. It
+never looks up or kills an existing process by name.
+
+Require the failed receipt to identify the same image, task and field.
+The worker group must drain and its private directory must disappear.
+Check that the page shows two unchecked fields, zero matches and a
+manual review warning. Reopen after reload without another edit, focus,
+capture, poll or stop request. In a separate process, verify the failed
+result, saved image and manual reason. Reject any freshness claim or
+transcription for that field. Count the initial page reading separately.
+A missing image acknowledgment or failure before generation invalidates
+the experiment.
 
 ### Section changes with identical pixels
 

@@ -1319,6 +1319,31 @@ impl Workspace {
         Ok(())
     }
 
+    /// Record a terminal reason for this job and replace the exact pending revision.
+    /// A newer occurrence is retained. The caller owns deduplication of terminal results.
+    /// # Errors
+    /// Rejects missing jobs, empty reasons and failed atomic updates.
+    pub fn replace_pending_review(
+        &self,
+        id: &JobIdentityId,
+        pending: &str,
+        revision: i64,
+        outcome: &str,
+        timestamp: i64,
+    ) -> Result<(), WorkspaceError> {
+        if self.store.get_job(id)?.is_none() {
+            return Err(WorkspaceError::NotFound(id.as_str().to_string()));
+        }
+        if pending.trim().is_empty() || outcome.trim().is_empty() || pending == outcome {
+            return Err(WorkspaceError::Export(
+                "Expected distinct review reasons".into(),
+            ));
+        }
+        Ok(self
+            .store
+            .replace_pending_review(id.as_str(), pending, revision, outcome, timestamp)?)
+    }
+
     /// Returns every saved manual-review summary, latest update first and job ID
     /// as tiebreaker, including the current reason revision and count.
     /// # Errors

@@ -18,6 +18,10 @@ const MIB: u64 = 1024u64.pow(2);
 #[cfg(test)]
 pub(crate) static OBSERVED_MAPPING: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
+#[cfg(test)]
+#[path = "strata_exit_qualification.rs"]
+pub(crate) mod exit_test;
+
 fn path(key: &str) -> Result<PathBuf, String> {
     let path = std::env::var_os(key)
         .map(PathBuf::from)
@@ -418,7 +422,16 @@ fn run_session<T>(
     let group =
         ProcessGroup::with_options(ProcessGroupOptions::default().max_memory(ram_gib * GIB))
             .map_err(|e| e.to_string())?;
-    let command = Command::new(&python).args(["-I", "-B"]).arg(&script);
+    let command = Command::new(&python).args(["-I", "-B"]);
+    #[cfg(test)]
+    let inject = task == "vision" && exit_test::take_request();
+    #[cfg(test)]
+    let command = if inject {
+        command.args(["-c", exit_test::EXIT_AFTER_TOKEN])
+    } else {
+        command
+    };
+    let command = command.arg(&script);
     #[cfg(test)]
     let command =
         if task == "mapping" && std::env::var("WAYPOINT_CANCEL_RESCAN").as_deref() == Ok("1") {
@@ -499,6 +512,8 @@ fn run_session<T>(
         async { Ok(terminal.await) },
         &teardown,
     ));
+    #[cfg(test)]
+    let exit_image = inject.then(|| std::fs::read_to_string(scratch.join("first-token.sha256")));
     let root = root.keep();
     let drained = crate::owned_runtime::wait_until_drained(&group);
     drop(group);
@@ -510,6 +525,10 @@ fn run_session<T>(
             Err(error) => format!("{error}. Strata cleanup: {cleanup}"),
             Ok(_) => cleanup,
         });
+    }
+    #[cfg(test)]
+    if let Some(Ok(digest)) = exit_image {
+        exit_test::confirm_drained(digest, &root)?;
     }
     let output = output?
         .map_err(|_| "Strata output reader failed")?
