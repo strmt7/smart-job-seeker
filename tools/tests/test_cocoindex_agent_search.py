@@ -18,7 +18,9 @@ spec.loader.exec_module(coco)
 
 class CocoIndexBoundaryTests(unittest.TestCase):
     def setUp(self):
-        environment = mock.patch.dict(os.environ, {'WAYPOINT_COCO_CCC': ''})
+        # Restoring a patched native environment on Windows can delete empty
+        # inherited values. Use a disposable mapping for the provider instead.
+        environment = mock.patch.object(os, 'environ', {**os.environ, 'WAYPOINT_COCO_CCC': ''})
         environment.start()
         self.addCleanup(environment.stop)
         (ROOT / 'target').mkdir(exist_ok=True)

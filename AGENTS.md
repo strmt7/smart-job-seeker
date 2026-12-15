@@ -7,6 +7,14 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
 
 ## Work order and evidence
 
+- On resumption, compare the local and remote revisions before reusing a handoff. Preserve
+  uncommitted work. Check for an existing implementation, verified input files and an owned
+  running job before starting a replacement. Reuse explicitly selected read-only model files
+  across projects. Keep scratch, process ownership and all writes within this project's scope.
+- For an architecture change, trace a complete user action through input, processing, storage,
+  failure recovery and the rendered result. Change the narrowest shared boundary that removes
+  the cause. Retire a superseded path after equivalent workflows pass and user data can migrate.
+  Keep a dated record of gaps instead of adding permanent instructions for each incident.
 - Prioritize correctness and the measured rate of complete autonomous application workflows.
   Optimize latency when it prevents completion or threatens bounded host operation. Preserve
   factual, native, visual and authorization checks. Tie limits to correctness, resources or
@@ -113,8 +121,10 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
 
 ## Required scope references
 
-- **Models and learned procedures.** Use owned native llama.cpp for production and development
-  with 65,536 tokens as the default target. Use the current suitable Qwen release as the
+- **Models and learned procedures.** Prioritize Qwen4 on Strata for search development. Use
+  [the runtime contract](docs/RUNTIME_SETUP.md#strata-search-planning) to distinguish each
+  backend's qualified tasks and memory limits. The existing multimodal runtime remains available
+  for workflows awaiting replacement. Use the current suitable Qwen release as the
   selected default and preserve explicit custom selections and generic adapters. Older models
   require explicit choice. Bind effective context, native renderer/parser, real visual/tool
   responses and the highest advertised reasoning effort for each generation. Preserve user-owned

@@ -18,3 +18,8 @@ blocker, or required by higher-priority instructions. Preserve required progress
 updates and essential evidence, uncertainty, failures and permission boundaries.
 Prioritize product progress, reuse verified evidence and avoid redundant plans,
 searches and tests; token efficiency must not weaken implementation or checks.
+
+On resume, use a short checkpoint with the source revision, pending task,
+owned processes, changed files, strongest passing evidence and first open
+failure. Recheck live state before acting on it. Earlier host-control requests
+do not carry forward to a resumed task.

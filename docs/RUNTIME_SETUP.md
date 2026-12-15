@@ -84,11 +84,60 @@ shutdown as tray **Exit**. The flag suppresses the browser, tray and startup
 dialogs. The opening and ready URLs are written to stdout.
 [Windows shutdown qualification](g1/GRACEFUL_WORKSPACE_EXIT_2026-11-23.md)
 
-Native workflows start llama.cpp as needed through the same app-owned Windows
+The default model workflows start llama.cpp as needed through the same app-owned Windows
 Job and loopback connection. The owner verifies the process identity and
 listener, monitors host memory, and waits for shutdown and listener release.
 Saved-form rehearsal uses one owned session for its structured and visual
 checks. [Mixed workload and recovery evidence](g1/MIXED_NATIVE_REHEARSAL_2026-11-23.md)
+
+## Strata search planning
+
+The development profile runs Qwen4-35B-A3B Unbound Compact locally for **search
+phrases** on Windows x64 with one RX 9070 XT. It has no network listener. The
+worker reads a selected engine and pack in place. Do not copy model files into
+the repository. No other project, model service or background task is required.
+
+1. Select the unpacked Strata Windows HIP engine 0.1.79 directory containing
+   `engine-component.json` and `strata-q4-lite.exe`. Select the [pinned model
+   pack](https://huggingface.co/nokeepai/Qwen4-35B-A3B-Unbound-Strata/tree/f8dbaf25e718a8d18cd386de8bc4e103eba79b3e)
+   directory with `Qwen4-35B-A3B-Unbound-Compact.strata`,
+   `Qwen4-35B-A3B-PLE-Q4.gguf` and `tokenizer/tokenizer.json`. The app verifies
+   both inventories before loading. Use local absolute paths without junctions.
+2. From the repository root, build and run a fictional test. In the example,
+   `$engine` and `$pack` are the two directories above. Pass `--python` with
+   a trusted interpreter containing tokenizers 0.23.3 to work offline. If omitted,
+   the tool uses 64-bit CPython 3.13 with pip and venv to install the locked
+   wheels in a private environment under `target` on first use. The tool prints
+   a private result directory. Check its grade before proceeding.
+
+   ```powershell
+   ./apps/web_app/scripts/build-windows.ps1
+   py -3.13 -B tools/qualify_search_model.py --engine $engine --pack $pack --case backend
+   ```
+
+3. Set `$result` to that printed directory. In a dedicated PowerShell session,
+   use the tested configuration for the next app launch.
+
+   ```powershell
+   $tested = Get-Content -Raw (Join-Path $result 'inputs.private.json') | ConvertFrom-Json
+   $env:SJS_STRATA_ENGINE = $tested.engine
+   $env:SJS_STRATA_PACK = $tested.pack
+   $env:SJS_STRATA_PYTHON = $tested.python
+   $env:SJS_STRATA_SEARCH = '1'
+   ```
+
+   Only apps launched from that session inherit the override. Close the app and
+   use a fresh shell to return to the saved selection. No settings are rewritten.
+   The installed app does not yet provision this profile. Keep the environment
+   available while using it. Cleaning `target` removes the automatic environment.
+
+The profile allocates a 32,768-token context with up to 4,096 generated tokens,
+including reasoning. It checks for 24 GiB free physical RAM and commit capacity
+at startup. It monitors an 8 GiB host and 1 GiB dedicated GPU reserve. Model
+loading, cancellation and exit share a ten-minute worker deadline. A failed
+check stops planning and leaves manual search available. This text path has no
+vision or tool qualification. Search execution still requires review.
+[Measurements and limitations](g1/STRATA_SEARCH_2026-12-15.md)
 
 ## Native model installation
 

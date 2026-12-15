@@ -75,12 +75,11 @@ and `docs/g6/` for release audits and the SBOM.
   selections and generic adapters for other and future models. Do not silently
   fall back to an older model. A default choice is not evidence of superiority;
   retain all comparative failures and qualify actual workflow outcomes.
-- Native llama.cpp is the required inference runtime for every local model.
-  Use 65,536 tokens as the default target and bind the actual native context.
-  Report an explicitly selected, qualified alternate context with its capacity
-  and tradeoffs. Production builds use the owned llama.cpp runtime. Keep
-  historical comparisons reproducible and require native llama.cpp evidence for
-  each workflow before closing migration qualification.
+- Prefer the shared [Strata search profile](RUNTIME_SETUP.md#strata-search-planning) for Qwen4
+  experiments. Use the owned, verified runtime for each task. Strata uses private pipes with a
+  32,768-token target. The current llama.cpp profile targets 65,536 tokens. Verify effective
+  context, generation and shutdown separately. Compare the same input on both paths before
+  switching a workflow. Never silently substitute models or claim text probes verify vision.
 - Use the owned native runtime for development qualification too. The
   [runtime cutover record](g1/NATIVE_QUALIFICATION_CUTOVER_2026-11-25.md)
   identifies the Git revisions with historical comparison code and results.

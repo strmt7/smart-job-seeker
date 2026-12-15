@@ -97,6 +97,9 @@ planning, application inspection, and answer and document drafting. Review
 source evidence and unresolved questions before using a suggestion. The app
 stores question drafts with their application record and identifies changes to
 their supporting information.
+On compatible Windows machines, the optional [Qwen4 search profile](docs/RUNTIME_SETUP.md#strata-search-planning)
+can generate search phrases with Strata from a local model pack. It leaves your
+other model preferences unchanged.
 If the search phrase result is interrupted, **Recover search phrases**
 reopens the saved plan while its task receipt is available.
 For career-history guidance, **Check pending suggestions** reconnects

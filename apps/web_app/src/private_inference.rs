@@ -299,16 +299,38 @@ mod windows {
         seconds: u64,
         check: &dyn Fn() -> Result<(), String>,
     ) -> Result<Value, String> {
+        run_worker(python, script, body, seconds, 512 * 1024 * 1024, check)
+    }
+
+    /// Runs one private Strata worker and native child under a shared 16 GiB Job.
+    /// # Errors
+    /// Reports admission, cancellation, timeout, malformed output or unverified shutdown.
+    pub(crate) fn strata_worker(
+        python: &Path,
+        script: &Path,
+        body: &Value,
+        check: &dyn Fn() -> Result<(), String>,
+    ) -> Result<Value, String> {
+        run_worker(python, script, body, 600, 16 * 1024u64.pow(3), check)
+    }
+
+    fn run_worker(
+        python: &Path,
+        script: &Path,
+        body: &Value,
+        seconds: u64,
+        memory_bytes: u64,
+        check: &dyn Fn() -> Result<(), String>,
+    ) -> Result<Value, String> {
         let bytes = serde_json::to_vec(body).map_err(|_| "Cannot prepare model worker input")?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|e| e.to_string())?;
         let value = runtime.block_on(async {
-            let group = ProcessGroup::with_options(
-                ProcessGroupOptions::default().max_memory(512 * 1024 * 1024),
-            )
-            .map_err(|e| e.to_string())?;
+            let group =
+                ProcessGroup::with_options(ProcessGroupOptions::default().max_memory(memory_bytes))
+                    .map_err(|e| e.to_string())?;
             let command = Command::new(python)
                 .args(["-I", "-B"])
                 .arg(script)
@@ -335,7 +357,9 @@ mod windows {
 }
 
 #[cfg(windows)]
-pub(crate) use windows::{helper as model_worker, helper_guarded as model_worker_guarded};
+pub(crate) use windows::{
+    helper as model_worker, helper_guarded as model_worker_guarded, strata_worker,
+};
 
 #[cfg(test)]
 mod tests {

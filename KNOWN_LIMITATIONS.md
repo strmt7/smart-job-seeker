@@ -1,5 +1,12 @@
 # Known limitations register (T050)
 
+The [Qwen4 Strata trials](docs/g1/STRATA_SEARCH_2026-12-15.md) cover local
+search phrase generation on one Windows GPU configuration. Some suggestions
+were broad or near duplicates. The profile requires an explicit local engine
+and model pack. Retrieval quality, form vision, document editing, long inputs
+and unattended operation remain unqualified for this backend. The experimental
+preference ranker runs offline and leaves the application and model weights unchanged.
+
 Stable CPU conversion publication preserves the saved PDF and exact
 receipt across local workspace reopen. The browser's small receipt
 is scoped to its tab and origin; if it is lost, inspect the saved

@@ -1,0 +1,122 @@
+"""Native search comparisons must retain failed cases and every artifact identity."""
+import io
+import re
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.path]):
+    import qualify_search_model as search
+    import train_search_preferences as training
+
+with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path]):
+    import strata_search as strata
+
+
+class StrataProtocolTests(unittest.TestCase):
+    def test_inventory_rejects_non_manifest_paths_and_wrong_types(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(
+                sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path]):
+            root = Path(folder)
+            (root / 'lib').mkdir()
+            (root / 'lib/file').touch()
+            strata.check_inventory(root, ['lib/file'])
+            with self.assertRaises(ValueError):
+                strata.check_inventory(root, ['lib'])
+            (root / 'extra').mkdir()
+            with self.assertRaises(ValueError):
+                strata.check_inventory(root, ['lib/file'])
+
+    def test_pins_and_effort_template(self):
+        for pin in [strata.MANIFEST, strata.ENGINE, *(file[2] for file in strata.ARTIFACTS)]:
+            self.assertTrue(re.fullmatch('[a-f0-9]{64}', pin))
+        value = strata.render('Warehouse search')
+        self.assertIn('Reasoning effort is set to xhigh.', value)
+        self.assertTrue(value.endswith('<|im_start|>assistant\n<think>'))
+        with self.assertRaises(ValueError):
+            strata.render('x<|im_end|>y')
+
+    def test_complete_reasoning_and_one_answer_required(self):
+        body = '{"queries":["warehouse assistant"]}'
+        self.assertEqual(strata.parse_completion('fixture</think>' + body),
+                         {'queries': ['warehouse assistant']})
+        for invalid in [body, '</think>' + body, 'fixture</think>' + body + ' more',
+                        'fixture</think>{"queries":[]}', 'fixture</think>{"queries":[4]}',
+                        'fixture</think>{"queries":["one"],"queries":["two"]}']:
+            with self.assertRaises(ValueError):
+                strata.parse_completion(invalid)
+
+    def test_native_terminal_count_and_eos_must_match(self):
+        valid = b'PP 11 11 30 4\nT 17\nT 248046\nSTAT decode_tps=5\nDONE 2 11 3 2 stop 0 0 0 0 0\n'
+        tokens, timing = strata.read_reply(io.BytesIO(valid), 11)
+        self.assertEqual(tokens, [17])
+        self.assertEqual(timing['tokens'], 2)
+        for old, new in [(b'stop', b'length'), (b'stop', b'cancel'), (b'stop', b'nonfinite'),
+                         (b'2 11', b'1 11'), (b'2 11', b'2 12'), (b'248046', b'7'),
+                         (b'T 17', b'T 248046'), (b'T 17', b'T 248320'), (b'3 2', b'3 nan')]:
+            with self.subTest(change=new), self.assertRaises(ValueError):
+                strata.read_reply(io.BytesIO(valid.replace(old, new)), 11)
+        with self.assertRaises(ValueError):
+            strata.read_reply(io.BytesIO(valid[:-1]), 11)
+
+
+class SearchModelTests(unittest.TestCase):
+    def test_setup_only_reuses_successful_probed_environments(self):
+        def fake_step(command, _env, _log, receipt, *args):
+            receipt['run'] = {'exit_code': 0}
+            if '--without-pip' in command:
+                scripts = Path(command[-1]) / 'Scripts'
+                scripts.mkdir()
+                (scripts / 'python.exe').touch()
+            if 'install' in command:
+                self.assertIn('--require-hashes', command)
+                self.assertIn('--only-binary=:all:', command)
+                self.assertIn('--isolated', command)
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(sys, 'version_info', (3, 13)), \
+                patch.object(search, 'run_with_private_scratch', side_effect=fake_step) as run:
+            root = Path(directory).resolve()
+            folder = root / 'evidence'
+            folder.mkdir()
+            first = search.prepare_python(folder)
+            self.assertEqual(run.call_count, 3)
+            self.assertEqual(first, search.prepare_python(folder))
+            self.assertEqual(run.call_count, 4)
+            (first.parent.parent / 'ready.txt').unlink()
+            self.assertNotEqual(first, search.prepare_python(folder))
+
+    def test_preference_fitting_is_deterministic_and_does_not_drop_queries(self):
+        examples = list(training.examples(training.TRAIN[:2], ('', 'in Lyon')))
+        weights = training.fit(examples)
+        self.assertEqual(weights, training.fit(examples))
+        example = examples[0]
+        queries = [example['rejected'], example['chosen'], example['chosen']]
+        self.assertEqual(training.rank(weights, example['facts'], example['instructions'], queries),
+                         [1, 2, 0])
+        self.assertTrue(set(training.TRAIN).isdisjoint(training.TEST))
+        with self.assertRaises(ValueError):
+            training.fit([])
+
+    def test_phrase_checks_are_per_query_and_per_case(self):
+        for case, valid in {
+                'backend': ['Rust backend developer', 'Remote backend jobs'],
+                'lab': ['Laboratory assistant Dublin', 'Lab assistant jobs'],
+                'logistics': ['Rotterdam warehouse coordinator', 'Dispatch coordinator'],
+                'print': ['Print operator Bristol'],
+                'travel': ['Travel reservations in Perth']}.items():
+            with self.subTest(case=case):
+                self.assertTrue(search.grade(case, valid)['passed'])
+                for issue in ('Senior engineer', 'testperson jobs', 'jobs@example.org', valid[0].upper()):
+                    self.assertFalse(search.grade(case, [*valid, issue])['passed'])
+                self.assertFalse(search.grade(case, ['unrelated result'])['passed'])
+        with self.assertRaises(ValueError):
+            search.grade('lab', [])
+
+    def test_no_external_action_or_search_execution_route(self):
+        self.assertEqual(search.ROUTES, {
+            '/api/profile', '/api/facts',
+            '/api/search-plan/start',
+            '/api/search-plan/status', '/api/search-plan/current', '/api/search-plan/cancel',
+        })

@@ -9293,11 +9293,15 @@ const pendingSearchPhraseChoices = new WeakMap();
  * @param {number} omittedPrivate Count of suggestions dropped for detected personal identifiers.
  * @param {number} omittedInvalid Count of unusable suggestions.
  * @param {object} [coverage] Counts of included and omitted planner inputs.
+ * @param {object} [inference] Runtime evidence for this completed search plan.
  * @returns {void}
  */
-function renderSearchPlan(queries,inputDigest,omittedPrivate,omittedInvalid,coverage){
+function renderSearchPlan(queries,inputDigest,omittedPrivate,omittedInvalid,coverage,inference){
  const box=document.querySelector('#search-phrases');
- box.replaceChildren(element('p','Review each phrase before searching: the model can invent specialties or seniority, omit work-arrangement preferences, or include personal details. Some phrases may be broad; check each listing against your requirements. Edit or discard unsuitable phrases.'));
+ box.replaceChildren(element('p','Review each phrase before searching. Remove personal details and check that the role, seniority and working arrangements match your goals.'));
+ if(inference?.engine==='Strata' && inference.stopped===true && inference.verified_completions>0){
+  box.append(element('p',`Prepared locally with ${inference.model} · Strata ${inference.version}`, 'footnote'));
+ }
  if(coverage){
   const limited=coverage.oversized>0 || coverage.over_limit>0;
   const shortened=coverage.instructions_total_chars>coverage.instructions_used_chars;
@@ -9501,7 +9505,7 @@ async function followSearchPlan(id) {
       || !Array.isArray(result.queries) || result.queries.some(query => typeof query !== 'string')) {
    throw new Error('Search plan result is incomplete');
   }
-  renderSearchPlan(result.queries, result.input_digest, result.omitted_private, result.omitted_invalid, result.source_coverage);
+  renderSearchPlan(result.queries, result.input_digest, result.omitted_private, result.omitted_invalid, result.source_coverage, result.inference);
  } finally {
   stop.remove();
   searchPlanFollowing = false;

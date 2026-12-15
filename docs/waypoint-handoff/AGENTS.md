@@ -1,8 +1,14 @@
-# Waypoint coding-agent entry point
+# Smart Jobseeker design handoff
 
-This is a research and design handoff, not a production application. All implementation tasks start PLANNED.
+This directory records the original design and research. Preserve its contracts
+and provenance. For current implementation status, use the [active
+queue](../ACTIVE_DEVELOPMENT_PLAN.json) and [repository instructions](../../AGENTS.md).
+The historical backlog describes the starting point.
 
-## Read in this order
+## References for handoff changes
+
+Read the relevant contract, its dependencies and associated tests. Follow this
+order for a full handoff review.
 
 1. README.md and research/coverage_counts.json.
 2. agent/MASTER_PLAN.md, especially mandatory contracts and gates.
@@ -13,7 +19,10 @@ This is a research and design handoff, not a production application. All impleme
 
 ## Rules
 
-Owned product logic and native UI are Rust. Do not quietly substitute React/Electron, Python services, WSL or cloud inference. Explicit third-party engines are permitted dependencies. Keep all end-user core functionality available without a paid LLM account.
+Rust owns product policy, storage, the local HTTP server and the Windows tray.
+The web workspace owns interaction and presentation. Private bounded workers
+may adapt local engines. Keep end-user core functionality free of paid
+accounts, cloud inference, WSL and separate desktop UI requirements.
 
 Reasoning-enabled local inference is mandatory for AI decisions; internet retrieval is mandatory for current external facts used by those decisions. Offline drafts must remain visibly stale/unverified. No silent paid-cloud fallback, fabricated experience, invented job openings or unsupported visa guarantees.
 
@@ -27,4 +36,7 @@ Never put real candidate records, emails, cookies, API keys or browser profiles 
 
 ## Checkpoint protocol
 
-Maintain IMPLEMENTATION_STATUS.md with current commit, completed task IDs, exact validation commands/results, blockers and the next smallest action. Do not overwrite earlier research or silently shrink the agreed scope. A failed safety/performance test blocks the affected gate; record a scoped fallback rather than claiming success.
+Link dated evidence from the existing active queue. Record the tested revision,
+commands, outcomes, blockers and next action there without creating a second
+status ledger. Preserve earlier research and unfinished scope. A failed safety
+or performance check keeps its gate open.

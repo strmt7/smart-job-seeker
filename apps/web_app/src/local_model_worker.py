@@ -372,11 +372,12 @@ def dispatch(request):
     raise ValueError('Unsupported model worker action')
 
 
-def serve(handle_request):
+def serve(handle_request, *, limit=16 * 1024):
     """Read one bounded JSON worker request and emit its result or sanitized error.
 
     Args:
         handle_request: Callable handling the parsed request.
+        limit: Maximum input bytes selected by the embedded worker.
 
     Returns:
         None on success; writes a JSON response to stdout.
@@ -385,8 +386,8 @@ def serve(handle_request):
         SystemExit: Worker request or operation failed.
     """
     try:
-        raw = sys.stdin.buffer.read(16 * 1024 + 1)
-        if not raw or len(raw) > 16 * 1024:
+        raw = sys.stdin.buffer.read(limit + 1)
+        if not raw or len(raw) > limit:
             raise ValueError('Model worker request exceeds its bounds')
         request = json.loads(raw)
         if not isinstance(request, dict):

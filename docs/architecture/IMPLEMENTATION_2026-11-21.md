@@ -9,6 +9,39 @@ the [stable release plan](../STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md) for
 package acceptance. The audit, implementation and release evidence stay bound
 to the source and executable they actually cover.
 
+## Model and discovery revision, 15 December 2026
+
+The [Strata experiment](../g1/STRATA_SEARCH_2026-12-15.md) changes the runtime
+decision for search development. Select by demonstrated task capability.
+Preserve the application lease, saved profile binding and output checks across
+engines. The current text worker owns no navigation or write authority.
+
+1. **R02 remains first.** Freeze disjoint search families, paraphrases, multiple
+   languages, prohibited roles, sensitive input and long profiles before tuning.
+   Keep expected results outside requests. Separate failures to start, refusal,
+   truncation, inaccurate expansion and unsafe disclosure. Repeat each case on
+   identical assets and record drift. Extend the existing independent form panel
+   separately. Report field correctness and completed journeys with all failures.
+2. **R07 measures actual discovery.** Compare manually specified, generated and
+   reordered phrases on the same permitted source snapshots and request budget.
+   Grade unique relevant active openings with a verified application route per
+   request, constraint violations, misses, stale listings and unresolved duplicates.
+   Repeat against free public providers without transmitting candidate details.
+   Keep the learned ranking offline until it improves held-out relevance without
+   reducing coverage or hiding constraints.
+3. **R03–R06 require evidence per capability.** Share the owned worker lifecycle
+   where applicable. Add typed fit assessment first, then grounded drafting.
+   Gate visual inspection on actual current-frame and rendered-PDF input, independent
+   expected values and accurate abstention. Preserve review on ambiguity. A text
+   response alone can never certify a form or PDF. Disable any migration that
+   loses the saved selection, cancellation, visual checks or approval binding.
+4. **R10–R13 cover installation and recovery.** Offer verified engine and pack
+   selection in Settings with disk and memory preflight, progress, repair and
+   removal limited to owned files. Verify a clean standard-user install, offline
+   reuse, interrupted setup, cancellation and repeated teardown under load. Measure
+   hashing, load, prefill and decode before optimizing reuse. Never reuse a grant
+   or a profile across tasks to save startup time.
+
 ## Impact-ranked execution
 
 Reconciled on 26 November 2026 against the source audit and currently observed

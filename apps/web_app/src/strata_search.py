@@ -1,0 +1,246 @@
+"""Read-only Qwen4 Compact search inference over private Strata child pipes."""
+import contextlib
+import ctypes
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+
+CONTEXT = 32768
+OUTPUT = 4096
+GIB = 1024**3
+MANIFEST = '3e67c147e916eb9732ae23bf98d031974ac00643f88a9f713693ccdfbbf6e1a0'
+ENGINE = '40dcc4d0a42f0a35575d5fc24e09d5006a569bb0401567fbb902e8546decd270'
+ARTIFACTS = (
+    ('Qwen4-35B-A3B-Unbound-Compact.strata', 11489329152, 'fc4e14c2f7c2fae269152f50611104eb1759eac58b8af8b63a221b715cab6f36'),
+    ('Qwen4-35B-A3B-PLE-Q4.gguf', 11520226288, '2d98fe1c307fa80497dfc5e10ac47afddee0154a210f420431fe51831cda2c60'),
+    ('tokenizer/tokenizer.json', 13305274, 'acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e'),
+)
+
+
+def render(prompt):
+    """Render the pinned v1.4 template for one user turn with no tools or media."""
+    if not isinstance(prompt, str) or not prompt.strip() or '<|' in prompt or '|>' in prompt:
+        raise ValueError('Unsupported token delimiter in the search instructions')
+    return ('<|im_start|>system\nReasoning effort is set to xhigh.<|im_end|>\n'
+            f'<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n<think>')
+
+
+def unique(items):
+    """Refuse ambiguous duplicate fields in a structured completion."""
+    result = dict(items)
+    if len(result) != len(items):
+        raise ValueError('Duplicate search response field')
+    return result
+
+
+def parse_completion(text):
+    """Require separate nonempty reasoning and a single, complete phrase object."""
+    reasoning, boundary, final = text.partition('</think>')
+    if not boundary or not reasoning.strip() or '<think>' in text or '<|' in final:
+        raise ValueError('Missing Qwen4 reasoning or final-answer boundary')
+    try:
+        result = json.loads(final, object_pairs_hook=unique)
+    except json.JSONDecodeError:
+        raise ValueError('Qwen4 did not return a complete search object') from None
+    if (not isinstance(result, dict) or set(result) != {'queries'}
+            or not isinstance(result['queries'], list) or not 1 <= len(result['queries']) <= 10
+            or not all(isinstance(item, str) for item in result['queries'])):
+        raise ValueError('Unexpected Qwen4 search response')
+    return result
+
+
+def read_reply(stream, prompt_size):
+    """Collect ordered generated tokens through a stop, rejecting truncated outputs."""
+    tokens = []
+    for _ in range(OUTPUT + CONTEXT + 8):
+        line = stream.readline(4097)
+        if not line.endswith(b'\n') or len(line) > 4096:
+            raise ValueError('Strata ended without a complete response')
+        row = line.split()
+        if row[:1] == [b'T'] and len(row) == 2 and row[1].isdigit():
+            if len(tokens) >= OUTPUT or int(row[1]) >= 248320:
+                raise ValueError('Invalid generated token')
+            tokens.append(int(row[1]))
+        elif row[:1] == [b'DONE']:
+            if (len(row) != 11 or row[5] != b'stop' or not tokens
+                    or row[1] != str(len(tokens)).encode() or row[2] != str(prompt_size).encode()):
+                raise ValueError('Strata did not confirm a complete generation within budget')
+            try:
+                prefill, decode = map(float, row[3:5])
+            except ValueError:
+                raise ValueError('Invalid Strata timing') from None
+            if not all(math.isfinite(x) and x > 0 for x in (prefill, decode)):
+                raise ValueError('Missing native timings')
+            if tokens[-1] not in (248046, 248044) or any(t in (248046, 248044) for t in tokens[:-1]):
+                raise ValueError('Missing or misplaced Qwen4 end token')
+            return tokens[:-1], {'tokens': len(tokens), 'elapsed_ms': decode, 'prefill_ms': prefill}
+        elif row[:1] not in ([b'PP'], [b'STAT']):
+            raise ValueError('Unexpected Strata generation status')
+    raise ValueError('Excessive Strata response')
+
+
+def hold(stack, base, rel, size, expected):
+    """Hold verified plain files read-only until native exit."""
+    from local_model_worker import reader, under
+    path = under(base, rel)
+    handle = stack.enter_context(reader(path))
+    if os.fstat(handle.fileno()).st_size != size or hashlib.file_digest(handle, 'sha256').hexdigest() != expected:
+        raise ValueError('Strata artifact differs from its pinned revision')
+    return path
+
+
+def check_inventory(engine, expected):
+    """Visit only directories named by the manifest, without following links."""
+    from local_model_worker import plain
+    names = set(expected) | {'engine-component.json'}
+    folders = {parent for name in names for parent in Path(name).parents}
+    for folder in sorted(folders, key=lambda p: len(p.parts)):
+        base = engine / folder
+        plain(base, True)
+        for path in base.iterdir():
+            relative = path.relative_to(engine)
+            if relative not in folders and relative.as_posix() not in names:
+                raise ValueError('Strata runtime inventory changed')
+            plain(path, relative in folders)
+    # Missing entries fail when opened and held for hashing below.
+
+
+def verify(stack, engine, pack):
+    """Check the complete Windows HIP inventory and the matching Qwen4 pack."""
+    from local_model_worker import under, reader
+    manifest = stack.enter_context(reader(under(engine, 'engine-component.json')))
+    raw = manifest.read(1024**2)
+    if hashlib.sha256(raw).hexdigest() != MANIFEST:
+        raise ValueError('Select the Strata 0.1.79 Windows HIP engine directory')
+    files = json.loads(raw)['files']
+    expected = {entry['path']: entry for entry in files}
+    check_inventory(engine, expected)
+    if expected['strata-q4-lite.exe']['sha256'] != ENGINE:
+        raise ValueError('Strata runtime inventory changed')
+    for item in files:
+        hold(stack, engine, item['path'], item['bytes'], item['sha256'])
+    return [hold(stack, pack, *item) for item in ARTIFACTS]
+
+
+class PerformanceInfo(ctypes.Structure):
+    """Windows PERFORMANCE_INFORMATION with native page-count widths."""
+    _fields_ = [('size', ctypes.c_uint32)] + [
+        (name, ctypes.c_size_t) for name in (
+            'commit_total', 'commit_limit', 'commit_peak', 'physical_total',
+            'physical_available', 'system_cache', 'kernel_total', 'kernel_paged',
+            'kernel_nonpaged', 'page_size')
+    ] + [(name, ctypes.c_uint32) for name in ('handles', 'processes', 'threads')]
+
+
+def available():
+    """Return free physical RAM and free system commit bytes from Windows."""
+    perf = PerformanceInfo()
+    if not ctypes.WinDLL('psapi').GetPerformanceInfo(ctypes.byref(perf), ctypes.sizeof(perf)):
+        raise ValueError('Could not measure Windows memory')
+    return (perf.physical_available * perf.page_size,
+            (perf.commit_limit - perf.commit_total) * perf.page_size)
+
+
+def generate(engine, paths, prompt, reserve):
+    """Run one private HIP child inside the application-owned Windows Job."""
+    from tokenizers import Tokenizer
+    weights, ple, vocab = paths
+    tokenizer = Tokenizer.from_file(str(vocab))
+    ids = tokenizer.encode(render(prompt), add_special_tokens=False).ids
+    if not ids or len(ids) + OUTPUT > CONTEXT:
+        raise ValueError('The complete search prompt exceeds the Strata context')
+    directory = Path(__file__).resolve().parent
+    win = Path(os.environ['SystemRoot'])
+    env = dict(SystemRoot=str(win), WINDIR=str(win), TEMP=str(directory), TMP=str(directory),
+               HIP_VISIBLE_DEVICES='0', STRATA_HOME=str(directory),
+               PATH=os.pathsep.join(map(str, (engine, engine / 'rocm/bin', win / 'System32', win))))
+    args = [str(engine / 'strata-q4-lite.exe'), '--serve', '--model', str(weights),
+            '--ple-gguf', str(ple), '--max-ctx', str(CONTEXT), '--device', '0',
+            '--kv', 'int8', '--ram-budget-mib', '16384', '--ram-reserve-mib', '8192',
+            '--usage-profile', 'off', '--vram-reserve', str(reserve), '--ple-io', 'mmap']
+    before = available()
+    if min(before) < 24 * GIB:
+        raise ValueError('Strata needs 24 GiB free RAM and commit capacity to start')
+    with subprocess.Popen(args, cwd=directory, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW) as child:
+        finished = threading.Event()
+        stopped = threading.Event()
+        minima = list(before)
+
+        def watch():
+            try:
+                while not finished.wait(.5):
+                    current = available()
+                    for i, value in enumerate(current):
+                        minima[i] = min(minima[i], value)
+                        if value < 8 * GIB or before[i] - value > 16 * GIB:
+                            raise ValueError('Memory reserve exhausted')
+            except Exception:
+                stopped.set()
+                child.kill()
+
+        monitor = threading.Thread(target=watch)
+        monitor.start()
+        try:
+            info = child.stdout.readline(4097)
+            if (not info.startswith(b'INFO engine=strata-q4-lite-serve-0 ')
+                    or b'arch=qwen4exp_q4_lite' not in info
+                    or child.stdout.readline(256).split() != [b'READY', b'32768', b'stop']):
+                raise ValueError('Strata did not confirm its Qwen4 context')
+            child.stdin.write(f'GEN {OUTPUT} temperature=0 '.encode() + ','.join(map(str, ids)).encode() + b'\n')
+            child.stdin.flush()
+            tokens, timing = read_reply(child.stdout, len(ids))
+            child.stdin.write(b'QUIT\n')
+            child.stdin.flush()
+            try:
+                status = child.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                raise ValueError('Strata shutdown timed out') from None
+            if status != 0:
+                raise ValueError('Strata did not exit normally')
+        finally:
+            finished.set()
+            monitor.join()
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=5)
+            if stopped.is_set():
+                raise ValueError('Strata host memory reserve was reached or unavailable')
+    parsed = parse_completion(tokenizer.decode(tokens, skip_special_tokens=False))
+    return {'response': parsed, 'inference': {
+        'engine': 'Strata', 'version': '0.1.79', 'engine_sha256': ENGINE, 'backend': 'HIP',
+        'weights_sha256': ARTIFACTS[0][2], 'ple_sha256': ARTIFACTS[1][2], 'tokenizer_sha256': ARTIFACTS[2][2],
+        'model': 'Qwen4-35B-A3B-Unbound-Compact', 'context_tokens': CONTEXT,
+        'reasoning_effort': 'xhigh', 'reasoning_present': True, 'kv': 'int8', 'ple_io': 'mmap',
+        'prompt_tokens': len(ids), 'verified_completions': 1, 'decode_timing': timing,
+        'vram_reserve_mib': reserve, 'minimum_free_ram': minima[0], 'minimum_free_commit': minima[1],
+        'stopped': True}}
+
+
+def execute(request):
+    """Admit one local search request from the Rust owner, with no network or data writes."""
+    from local_model_worker import root
+    try:
+        import tokenizers
+    except ImportError:
+        raise ValueError('Select a local Python with tokenizers 0.23.3 installed') from None
+    if tokenizers.__version__ != '0.23.3':
+        raise ValueError('This Strata profile requires tokenizers 0.23.3')
+    if min(available()) < 24 * GIB:
+        raise ValueError('Strata needs 24 GiB free RAM and commit capacity to start')
+    render(request['prompt'])
+    with contextlib.ExitStack() as stack:
+        engine = root(request['engine'])
+        paths = verify(stack, engine, root(request['pack']))
+        return generate(engine, paths, request['prompt'], request['reserve_mib'])
+
+
+if __name__ == '__main__':
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from local_model_worker import serve
+    serve(execute, limit=160 * 1024)

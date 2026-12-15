@@ -11,6 +11,11 @@ Follow [repository instructions](../../../AGENTS.md) and
 forms in owned, isolated rehearsals with fictional inputs. Inspect permitted
 public pages read-only.
 
+Admit a runtime for visual grading only after it has consumed actual pixels
+from the current observation. A text planner, accessibility tree or cached
+description alone cannot certify rendered values. Keep the case in the
+denominator and report the missing capability when visual input is unavailable.
+
 ## Reproduce the first disagreement
 
 1. Freeze the case, expected scope and final state before running the actor.

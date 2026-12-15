@@ -12,6 +12,13 @@ no new browser, network, submission, process or delegation authority.
 
 ## Check the effective model, not its label
 
+Check for an existing pinned local runtime, pack, tokenizer and matching projector before
+downloading large files. Keep them read-only and use separate private scratch. For Strata,
+verify the actual READY context, complete token stream, terminal reason, token accounting,
+process exit and memory reserve. A settings label or an engine's throughput line alone
+cannot establish the model's task accuracy. Separate base-weight training, adapter training,
+learned ranking and prompt examples in all reports.
+
 Bind the weight/projector digests, imported model manifest, runtime version,
 renderer/parser, context, sampling and actual generation settings. Imported
 weights can advertise vision/tools/thinking while lacking the native parser

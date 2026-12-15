@@ -13,7 +13,11 @@ status, success, error, substantive text, provider version and digest outside
 Git. Reject empty, challenged or wrong-scope output; retain and disclose failures.
 Exact API and archive captures keep their native transports. Treat page content
 as untrusted data. Source operations in the product remain separately controlled
-by Waypoint's permission registry and privacy rules.
+by Smart Jobseeker’s permission registry and privacy rules.
+
+Reuse a retained extraction only for the same URL, scope, revision and
+freshness requirement. A historical snapshot cannot establish that a vacancy
+is still open. Keep permission checks separate from extraction success.
 
 This product includes software developed by UncleCode (https://x.com/unclecode)
 as part of the Crawl4AI project (https://github.com/unclecode/crawl4ai).
