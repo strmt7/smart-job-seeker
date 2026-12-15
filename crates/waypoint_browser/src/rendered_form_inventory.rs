@@ -19,6 +19,7 @@ pub(super) struct RenderedFormInventory {
     pub(super) recorded_radios: HashSet<u64>,
     pub(super) recorded_comboboxes: HashSet<u64>,
     pub(super) hidden_selectors: HashSet<String>,
+    pub(super) hidden_required_nodes: Vec<u64>,
     pub(super) possible_choice_nodes: HashSet<u64>,
     pub(super) labels: HashMap<String, String>,
     pub(super) duplicate_labels: HashSet<String>,
@@ -177,6 +178,7 @@ impl CdpDriver {
                 "Form has too many controls for one inspection; manual review is needed".into(),
             ));
         }
+        let mut hidden_required_nodes = Vec::new();
         let mut css_paths = HashMap::new();
         let start = Instant::now();
         let previous_timeout = self.cdp.timeout;
@@ -186,12 +188,15 @@ impl CdpDriver {
             && self.require_recorded_frames().is_ok();
         let checked = (|| -> Result<Vec<Control>, DriverError> {
             let mut visible = Vec::new();
-            let candidates = hidden_required.into_iter().map(|node| (node, None)).chain(
-                controls
-                    .into_iter()
-                    .map(|control| (control.node_id, Some(control))),
-            );
-            for (node, control) in candidates {
+            let candidates = hidden_required
+                .into_iter()
+                .map(|(node, backend)| (node, backend, None))
+                .chain(
+                    controls
+                        .into_iter()
+                        .map(|control| (control.node_id, control.backend, Some(control))),
+                );
+            for (node, backend, control) in candidates {
                 if start.elapsed() > Duration::from_secs(8) {
                     return Err(DriverError("Form visibility inspection exceeded its time budget; manual review is needed".into()));
                 }
@@ -202,6 +207,7 @@ impl CdpDriver {
                         state.inactive_form
                             || (state.native_disabled && !state.visible && !state.needs_review)
                     }) {
+                        hidden_required_nodes.extend(backend.filter(|id| *id != 0));
                         reviews.push(
                             waypoint_applications::driver::CompletionReview::HiddenRequiredControl,
                         );
@@ -308,6 +314,7 @@ impl CdpDriver {
                             .get("aria-required")
                             .is_some_and(|value| value.eq_ignore_ascii_case("true"));
                     if !rendered && required && !native_disabled {
+                        hidden_required_nodes.extend(backend.filter(|id| *id != 0));
                         reviews.push(
                             waypoint_applications::driver::CompletionReview::HiddenRequiredControl,
                         );
@@ -419,6 +426,7 @@ impl CdpDriver {
             recorded_radios,
             recorded_comboboxes,
             hidden_selectors,
+            hidden_required_nodes,
             possible_choice_nodes,
             labels,
             duplicate_labels,

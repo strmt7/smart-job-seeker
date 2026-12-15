@@ -137,7 +137,6 @@ aside>section,.settings-content>section,.settings-content .local-tools { border-
 .workspace-nav a:hover,.workspace-nav a[aria-current] { background: var(--accent-soft); color: var(--accent); }
 .workspace-nav a[aria-current] { border-bottom-color: var(--accent); font-weight: 650; }
 #workspace-pane { scroll-padding-top: 100px; }
-#form-inspection-progress:empty { display: none; }
 #workspace-pane>#job-details-section,#workspace-pane>#applications-section { padding: 4px 0 20px; border: 0; border-radius: 0; }
 #job-details-heading,#applications-title,.workspace-view-title { margin: 0 0 6px; color: var(--ink); font-size: clamp(22px,2.1vw,30px); line-height: 1.18; letter-spacing: -.035em; }
 #profile-heading,.settings-workspace>.workspace-view-title { grid-column: 1/-1; margin-bottom: 16px; }
@@ -402,6 +401,9 @@ button.secondary-button { background: var(--surface); color: var(--accent); bord
 
 /* Inspection progress stays outside job content that refreshes during polling. */
 #form-inspection-progress:empty { display: none; }
+#form-preview .form-session-content[data-rescanning],
+#form-preview .form-session-content:disabled > :is(.session-live, .session-estimate),
+#form-preview .form-session-content > :is(.application-link, .review-label):empty { display: none; }
 #form-inspection-progress:not(:empty) { margin-bottom: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 #form-inspection-progress p { margin: 0 0 10px; }
 #workspace-pane:has(.navigation-progress) #session-recovery:has(.resume-navigation) { display: none; }

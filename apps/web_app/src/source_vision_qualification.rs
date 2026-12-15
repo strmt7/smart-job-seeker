@@ -330,9 +330,9 @@ fn check_changed_answer(
 #[derive(serde::Deserialize)]
 struct ContactTruth<'a> {
     #[serde(borrow)]
-    applicant: [(&'a str, &'a str, &'a str); 2],
+    applicant: Vec<(&'a str, &'a str, &'a str)>,
     #[serde(borrow)]
-    untouched: [&'a str; 2],
+    untouched: Vec<&'a str>,
 }
 
 impl ContactTruth<'_> {
@@ -345,7 +345,97 @@ impl ContactTruth<'_> {
     }
 }
 
+// Only the grading process reads this key. The workspace receives the
+// fictional profile alone, through the same storage as other saved jobs.
+#[derive(serde::Deserialize)]
+struct AdditionKey<'a> {
+    #[serde(borrow)]
+    profile: std::collections::BTreeMap<&'a str, &'a str>,
+    #[serde(borrow)]
+    labels: std::collections::BTreeMap<&'a str, &'a str>,
+    #[serde(borrow)]
+    profile_keys: std::collections::BTreeMap<&'a str, &'a str>,
+    #[serde(borrow)]
+    initial_proposals: Vec<&'a str>,
+    #[serde(borrow)]
+    expanded_proposals: Vec<&'a str>,
+    #[serde(borrow)]
+    initial_edits: Vec<&'a str>,
+    #[serde(borrow)]
+    blank_after_first_batch: Vec<&'a str>,
+    #[serde(borrow)]
+    never_enter: Vec<&'a str>,
+    incorrect_expected_email: &'a str,
+}
+
+fn addition_key() -> &'static AdditionKey<'static> {
+    static KEY: std::sync::OnceLock<AdditionKey<'static>> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        serde_json::from_str(include_str!(
+            "../tests/fictional-form-vision/conditional-contact-truth.json"
+        ))
+        .unwrap()
+    })
+}
+
+impl AdditionKey<'static> {
+    fn truth(&self, expanded: bool) -> ContactTruth<'static> {
+        let selectors = if expanded {
+            &self.expanded_proposals
+        } else {
+            &self.initial_proposals
+        };
+        ContactTruth {
+            applicant: selectors
+                .iter()
+                .map(|&s| (s, self.labels[s], self.profile[self.profile_keys[s]]))
+                .collect(),
+            untouched: self.never_enter.clone(),
+        }
+    }
+
+    fn verify_partial(&self, driver: &mut waypoint_browser::CdpDriver) -> Result<(), String> {
+        for &s in &self.initial_edits {
+            driver
+                .verify_text_value(s, self.profile[self.profile_keys[s]])
+                .map_err(|e| e.to_string())?;
+        }
+        for &s in &self.blank_after_first_batch {
+            // Required inputs may be invalid precisely because they are blank.
+            // Inspect the native value without treating it as a completed answer.
+            if !driver
+                .text_value_snapshot(s)
+                .map_err(|e| e.to_string())?
+                .value
+                .is_empty()
+            {
+                return Err("An unapproved field changed during the partial fill".into());
+            }
+        }
+        Ok(())
+    }
+}
+
 fn grouped_contacts(id: &str) -> (Case, ContactTruth<'static>) {
+    if id == "conditional-contact" {
+        assert!(conditional::live_ui::addition());
+        let truth = addition_key().truth(false);
+        let expected = truth
+            .applicant
+            .iter()
+            .map(|&(_, label, value)| (label, value))
+            .collect();
+        return (
+            Case {
+                id: "conditional-contact",
+                html: include_str!("../tests/fictional-form-vision/conditional-contact.html"),
+                expected,
+                matches: true,
+                manual_allowed: false,
+            },
+            truth,
+        );
+    }
     let html = match id {
         "contact-sections" => include_str!("../tests/fictional-form-vision/contact-sections.html"),
         "contact-regions" => include_str!("../tests/fictional-form-vision/contact-regions.html"),
@@ -673,6 +763,18 @@ fn native_runtime_verifies_rendered_form_values() {
                 .execute(&BrowserCommand::Close)
                 .map_err(|e| e.to_string());
             (count, closed)
+        } else if conditional::live_ui::stop_rescan() && ui["stop_verified"] == true {
+            // The navigation worker owned and closed the browser. Preserve
+            // the actual terminal event as the source for both observations.
+            let end = &ui["interruption"];
+            (
+                end["observed_non_read_requests"]
+                    .as_u64()
+                    .ok_or("Missing network count".to_owned()),
+                (end["browser_closed"] == true)
+                    .then_some(())
+                    .ok_or("Missing close receipt".to_owned()),
+            )
         } else {
             (
                 Err("Browser unavailable".to_owned()),
@@ -688,7 +790,7 @@ fn native_runtime_verifies_rendered_form_values() {
             &output,
             serde_json::to_vec_pretty(&json!({
                 "complete":complete, "mapping":mapping,
-                "runtime":if conditional::live_ui::stale_listing() { &mapping["runtime"] }
+                "runtime":if conditional::live_ui::stale_listing() || conditional::live_ui::stop_rescan() { &mapping["runtime"] }
                     else { &ui["captures"][0]["visual_review"]["inference"] },
                 "ui":ui, "error":run.err(), "non_read_requests":non_read, "browser_close":closed,
                 "source_files":fixture_files, "engine_files":engine_files

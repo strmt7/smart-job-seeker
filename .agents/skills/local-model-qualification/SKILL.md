@@ -33,6 +33,13 @@ of the request. Record wrong matches, correct differences and abstentions separa
 Retain the original outcomes after tuning. Repeat on untouched cases and verify
 live control state before claiming workflow coverage.
 
+For interrupted workflows, distinguish model output, browser ownership,
+UI state and archive recovery. Record the last confirmed transition before
+a failed check. Exercise storage recovery without starting another browser
+or model. Use recorded replies to diagnose UI problems, then verify the
+changed path with the actual worker. A cancelled proposal earns no credit
+for a completed visual review.
+
 Bind the weight/projector digests, imported model manifest, runtime version,
 renderer/parser, context, sampling and actual generation settings. Imported
 weights can advertise vision/tools/thinking while lacking the native parser

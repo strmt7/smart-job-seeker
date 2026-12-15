@@ -32,7 +32,7 @@ const panel = {
   append(...children) { this.children.push(...children); },
 };
 const previewNotices = [];
-const preview = {dataset: {}, after: node => previewNotices.push(node)};
+const preview = {dataset: {}, before: node => previewNotices.push(node)};
 const resumed = [];
 const inspectionKey = 'waypoint-form-inspection';
 function element(tag, text) {

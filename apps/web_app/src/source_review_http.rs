@@ -14,6 +14,9 @@ use std::path::Path;
 
 const INSPECT: &str = "/api/form/inspect-start";
 const POLL: &str = "/api/form/inspect-status";
+const RESCAN: &str = "/api/form/rescan-start";
+const PROGRESS: &str = "/api/form/open-link-status";
+const CANCEL: &str = "/api/form/navigation-cancel";
 const CONTEXT: &str = "/api/form/review-context";
 const JOB: &str = "grouped-ui";
 
@@ -100,6 +103,8 @@ pub(super) struct Journey<'a> {
     owner: &'a mut Option<CdpDriver>,
     folder: &'a Path,
     filled: bool,
+    expanded: Option<ContactTruth<'static>>,
+    generation: Option<std::path::PathBuf>,
 }
 
 impl<'a> Journey<'a> {
@@ -117,6 +122,8 @@ impl<'a> Journey<'a> {
             owner,
             folder,
             filled: false,
+            expanded: None,
+            generation: None,
         }
     }
 
@@ -143,6 +150,26 @@ impl<'a> Journey<'a> {
             &mut self.review.session,
             fixture,
         );
+        if path == FILL && super::addition() && self.expanded.is_none() {
+            match result {
+                Err(error @ crate::request_error::RequestError::QuestionsAdded(_)) => {
+                    let current = self.review.current()?;
+                    if !current.filled
+                        || !current.fill_attempted
+                        || current.completed_selectors != super::addition_key().initial_edits
+                        || !current.driver.has_review_extension()
+                    {
+                        return Err("First approval did not stop at the new question".into());
+                    }
+                    super::addition_key().verify_partial(&mut current.driver)?;
+                    self.ui["initial_edits"] = json!(current.completed_selectors);
+                    error.reply(&mut response);
+                    return Ok(response);
+                }
+                Err(error) => return Err(format!("Missing added questions signal: {error}")),
+                Ok(()) => return Err("First approval continued past a new question".into()),
+            }
+        }
         if path == FILL && super::stale_listing() {
             match result {
                 Err(error @ crate::request_error::RequestError::ListingChanged) => {
@@ -189,11 +216,43 @@ impl<'a> Journey<'a> {
         {
             return Ok(None);
         }
+        if super::addition() && matches!(path, PROGRESS | CANCEL) {
+            if self.review.session.is_some()
+                || !self.ui["rescan"].is_string()
+                || body["task_id"] != self.ui["rescan"]
+                || (path == CANCEL
+                    && (!super::stop_rescan()
+                        || self.generation.is_none()
+                        || self.ui["cancel_requested"] == true))
+            {
+                return Err("Unexpected task or stop before generation".into());
+            }
+            return Ok(None);
+        }
         let current = self.review.current()?;
         if body["session_id"] != current.id || current.job_id.as_str() != JOB || current.visible {
             return Err("Unexpected review session".into());
         }
         match path {
+            RESCAN
+                if super::addition()
+                    && self.filled
+                    && self.ui["rescan"].is_null()
+                    && self.ui["initial_edits"].is_array()
+                    && body["job_id"] == JOB
+                    && body["after_addition"] == true =>
+            {
+                super::addition_key().verify_partial(&mut current.driver)?;
+                if super::stop_rescan()
+                    && crate::strata_runtime::OBSERVED_MAPPING
+                        .lock()
+                        .unwrap()
+                        .take()
+                        .is_none_or(|path| !matches!(path.try_exists(), Ok(false)))
+                {
+                    return Err("Initial mapper did not drain before rescan".into());
+                }
+            }
             CONTEXT if body["job_id"] == JOB && !self.filled => {}
             FILL if !self.filled
                 && body["job_id"] == JOB
@@ -201,8 +260,9 @@ impl<'a> Journey<'a> {
                 && body["reviewed"] == true =>
             {
                 let (prepared, _) = crate::prepare_reviewed_fill(&current.preview, body)?;
-                if prepared.suggestions.len() != self.key.applicant.len()
-                    || !self.key.applicant.iter().all(|&(selector, _, value)| {
+                let key = self.expanded.as_ref().unwrap_or(self.key);
+                if prepared.suggestions.len() != key.applicant.len()
+                    || !key.applicant.iter().all(|&(selector, _, value)| {
                         prepared.suggestions.iter().any(|m| {
                             m.field_selector == selector
                                 && crate::visual_review::expected_value(&m.value).as_deref()
@@ -236,13 +296,14 @@ impl<'a> Journey<'a> {
                         if reason == "Form session does not match the selected job")
                         || !output.is_empty()
                         || session.filled
-                        || session.fill_attempted
+                        || session.fill_attempted != self.expanded.is_some()
                         || !session.completed_selectors.is_empty()
                     {
                         return Err("Wrong job reached entry".into());
                     }
                 }
-                self.ui["rejected_job_bindings"] = json!(2);
+                self.ui["rejected_job_bindings"] =
+                    json!(if self.expanded.is_some() { 4 } else { 2 });
                 if super::stale_listing() {
                     let updated = self
                         .review
@@ -259,6 +320,9 @@ impl<'a> Journey<'a> {
                     }
                 }
                 self.filled = true;
+            }
+            START | FOCUS | STATUS if super::addition() && self.expanded.is_none() => {
+                return Err("Automatic verification started on stale answers".into());
             }
             START | FOCUS if super::exit_closeup() && self.ui["admitted_detail"].is_string() => {
                 return Err("Unexpected visual retry after worker exit".into());
@@ -292,6 +356,105 @@ impl<'a> Journey<'a> {
     fn observe(&mut self, path: &str, reply: Value) -> Result<(), String> {
         let ui = &mut self.ui;
         match path {
+            RESCAN => {
+                let task = reply["task_id"].as_str().ok_or("Missing rescan")?;
+                if self.review.session.is_some()
+                    || task == ui["inspection"]
+                    || self
+                        .review
+                        .post(CANCEL, &json!({"task_id":ui["inspection"]}))
+                        .is_ok()
+                {
+                    return Err("An unrelated stop reached the new inspection".into());
+                }
+                ui["wrong_stop_refused"] = json!(true);
+                ui["rescan"] = json!(task);
+                return Ok(());
+            }
+            CANCEL => {
+                if reply["status"] != "stopping" {
+                    return Err("Stop was not acknowledged during generation".into());
+                }
+                ui["cancel_requested"] = json!(true);
+                return Ok(());
+            }
+            PROGRESS if reply["status"] == "running" => {
+                if super::stop_rescan() && self.generation.is_none() {
+                    let dir = crate::strata_runtime::OBSERVED_MAPPING
+                        .lock()
+                        .unwrap()
+                        .clone();
+                    if let Some(dir) =
+                        dir.filter(|p| p.join("model-runtime/generation.started").is_file())
+                    {
+                        self.generation = Some(dir);
+                        std::fs::write(self.folder.join("rescan.started"), b"1")
+                            .map_err(|e| e.to_string())?;
+                    }
+                }
+                return Ok(());
+            }
+            PROGRESS if super::stop_rescan() => {
+                let root = self.generation.as_ref().ok_or("No observed generation")?;
+                if reply["status"] != "failed"
+                    || reply["error"] != "Form inspection was stopped"
+                    || !matches!(root.try_exists(), Ok(false))
+                    || self.review.session.is_some()
+                    || ui["cancel_requested"] != true
+                {
+                    return Err("Incomplete stop or retained worker state".into());
+                }
+                let events = self
+                    .folder
+                    .parent()
+                    .unwrap()
+                    .join("workspace/application-records")
+                    .join(ui["attempt"].as_str().unwrap())
+                    .join("events.jsonl");
+                let log = std::fs::read_to_string(events).map_err(|e| e.to_string())?;
+                let event: Value = serde_json::from_str(log.lines().last().ok_or("No stop event")?)
+                    .map_err(|e| e.to_string())?;
+                if event["type"] != "review_interrupted"
+                    || event["browser_closed"] != true
+                    || event["observed_non_read_requests"] != 0
+                    || event["completed_fields"] != 1
+                {
+                    return Err("Stop lacks confirmed browser closure".into());
+                }
+                ui["scratch_removed"] = json!(true);
+                ui["interruption"] = event;
+                return Ok(());
+            }
+            PROGRESS => {
+                let current = self.review.current()?;
+                if reply["status"] != "complete"
+                    || current.id == ui["session"]
+                    || current.navigation_task_id.as_deref() != ui["rescan"].as_str()
+                    || reply["session_id"] != current.id
+                    || current.inspection_task_id != ui["inspection"]
+                    || !current.fill_attempted
+                    || current.filled
+                    || !current.completed_selectors.is_empty()
+                    || current.prior_sections.last().is_none_or(|section| {
+                        section.completed != super::addition_key().initial_edits
+                            || section.inspection_id != ui["session"]
+                    })
+                {
+                    return Err("Missing fresh session or retained first answer".into());
+                }
+                super::addition_key().verify_partial(&mut current.driver)?;
+                ui["expanded_session"] = json!(current.id);
+                ui["expanded_image"] = json!(waypoint_domain::Sha256Digest::of(
+                    reply["screenshot"]
+                        .as_str()
+                        .ok_or("Missing expanded image")?
+                )
+                .as_str());
+                ui["inference"] = reply["inference"].clone();
+                self.expanded = Some(super::addition_key().truth(true));
+                self.filled = false;
+                ui["context_checked"] = json!(false);
+            }
             INSPECT => {
                 ui["inspection"] = reply["task_id"].clone();
                 return Ok(());
@@ -329,7 +492,8 @@ impl<'a> Journey<'a> {
             CONTEXT => {
                 let current = self.review.current()?;
                 if reply["job"]["id"] != JOB
-                    || reply["session_id"] != ui["session"]
+                    || reply["session_id"] != current.id
+                    || (self.expanded.is_some() && reply["navigation_task_id"] != ui["rescan"])
                     || reply["inspection_task_id"] != ui["inspection"]
                     || !reply["review_only_reason"].is_null()
                 {
@@ -337,19 +501,32 @@ impl<'a> Journey<'a> {
                 }
                 let exact =
                     crate::suggestions::suggest_exact(&current.preview.schema, &reply["profile"])?;
-                ui["mapping"] =
+                let proposal = if self.expanded.is_some() {
+                    "expanded_mapping"
+                } else {
+                    "mapping"
+                };
+                ui[proposal] =
                     json!({"fields":current.preview.schema.fields, "exact_candidates":exact.len()});
                 let inference = ui["inference"].take();
                 super::super::super::check_contact_mapping(
                     &current.preview,
                     &exact,
                     Some(&inference),
-                    &mut ui["mapping"],
-                    Some(self.key),
+                    &mut ui[proposal],
+                    Some(self.expanded.as_ref().unwrap_or(self.key)),
                 )?;
                 ui["context_checked"] = json!(true);
             }
             FILL => {
+                if super::addition()
+                    && (reply["entered"] != 2
+                        || reply["already_matching"] != 1
+                        || reply["filled"] != 3
+                        || self.expanded.is_none())
+                {
+                    return Err("A retained answer was retyped or a new answer was skipped".into());
+                }
                 ui["completed_selectors"] = reply["completed_selectors"].clone();
                 if reply["non_read_request_observed"] == true
                     || reply["network_observation_unavailable"] == true

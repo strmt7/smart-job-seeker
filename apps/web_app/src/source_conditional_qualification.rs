@@ -819,6 +819,59 @@ fn reopen_conditional_review_archive() {
             changed
         );
         assert_eq!(report["ui"]["rendered"]["settled"], true);
+        if live_ui::addition() {
+            let ui = &report["ui"];
+            let rescan = ui["rescan"].as_str().unwrap();
+            assert_ne!(rescan, inspection);
+            assert_eq!(ui["wrong_stop_refused"], true);
+            assert!(!pending
+                .iter()
+                .any(|r| r.reason == crate::form_links::pending_reason(rescan)));
+            assert!(pending
+                .iter()
+                .any(|r| r.reason == "Application needs manual review"));
+            assert_eq!(
+                pending.iter().any(|r| r.reason
+                    == "Application navigation stopped; review the application manually"),
+                live_ui::stop_rescan()
+            );
+            assert_eq!(ui["stop_verified"] == true, live_ui::stop_rescan());
+            let (_, attempt) = ui["attempt"].as_str().unwrap().rsplit_once('-').unwrap();
+            let history = attempt_record::answer_history(&ws, &job, attempt, 0).unwrap();
+            assert_eq!(history["unreadable"], 0);
+            let kinds: Vec<_> = history["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row["data"]["type"].as_str().unwrap())
+                .collect();
+            let mut expected = vec!["fields_inspected", "fields_requested", "fill_incomplete"];
+            if !live_ui::stop_rescan() {
+                expected.extend([
+                    "fields_inspected",
+                    "fields_requested",
+                    "fill_commands_verified",
+                ]);
+            }
+            assert_eq!(kinds, expected);
+            let images = attempt_record::screenshot_index(&root, &job, attempt, 0).unwrap();
+            assert_eq!(images["unreadable"], 0);
+            let names = images["items"].as_array().unwrap();
+            assert!(names.len() >= 3);
+            for name in names {
+                attempt_record::screenshot_image(&root, &job, attempt, name.as_str().unwrap())
+                    .unwrap();
+            }
+            assert_eq!(
+                attempt_record::review_summary(&root, &job, attempt).unwrap()["submission_status"],
+                "not_assessed"
+            );
+            println!(
+                "Reopened rendered rescan: {} answers, {} screenshots",
+                kinds.len(),
+                names.len()
+            );
+        }
         let stopped = live_ui::stop_closeups();
         assert_eq!(
             pending

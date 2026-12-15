@@ -8,8 +8,10 @@ from multiprocessing.connection import Client, Listener
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 import threading
+import time
 
 
 def handoff():
@@ -65,13 +67,15 @@ def relay(path):
             raise RuntimeError('UI relay did not finish')
 
 
-def controller(path, script):
-    """Serialize recovery and keep the original worker's policy for each browser."""
-    worker = runpy.run_path(script)
+def controller(path, command):
+    """Own both profiles outside either relay so they can close in either order."""
+    source = Path(__file__).resolve().parents[1] / 'crates/waypoint_browser/src'
+    worker = runpy.run_path(str(source / 'rehearsal_worker.py'))
     api = worker['Windows']()
-    admission = api.acquire_admission()
-    stopped = threading.Event()
+    roles = {'form': path.with_name('form-pair.private'), 'workspace': path}
+    finished = []
     failures = []
+    threads = []
 
     class Profile(worker['Container']):
         def prepare(self, config):
@@ -79,48 +83,66 @@ def controller(path, script):
             self.recovery = recovery
             return self.prepare_admitted(config)
 
-    def serve_ui():
+    def serve(role, handoff_file):
         try:
-            while not stopped.wait(.1):
-                if not path.exists():
-                    continue
-                address, encoded = json.loads(path.read_bytes())
-                prefix = r'\\.\pipe\smart-jobseeker-ui-'
-                if (not address.startswith(prefix) or len(bytes.fromhex(address[len(prefix):])) != 16
-                        or len(bytes.fromhex(encoded)) != 32):
-                    raise ValueError('Invalid UI pipe')
-                with Client(address, family='AF_PIPE', authkey=bytes.fromhex(encoded)) as connection:
-                    worker['run'](Profile(api), connection)
-                break
+            address, encoded = json.loads(handoff_file.read_bytes())
+            prefix = r'\\.\pipe\smart-jobseeker-ui-'
+            if (not address.startswith(prefix) or len(bytes.fromhex(address[len(prefix):])) != 16
+                    or len(bytes.fromhex(encoded)) != 32):
+                raise ValueError('Invalid UI pipe')
+            with Client(address, family='AF_PIPE', authkey=bytes.fromhex(encoded)) as connection:
+                worker['run'](Profile(api), connection)
+            finished.append(role)
         except Exception as error:
-            failures.append(error)
+            failures.append((role, type(error).__name__))
 
-    companion = threading.Thread(target=serve_ui, daemon=True)
+    # The outer qualification Job contains this owner, the build/test tree
+    # and both nested browser Jobs. Never hold admission during compilation.
+    if any(os.path.lexists(file) for file in roles.values()):
+        raise RuntimeError('Unexpected browser handoff')
+    admission = None
     try:
-        state = worker['RecoveryState'](api)
-        recovery = state.recover()
-        companion.start()
-        worker['run'](Profile(api))
-    finally:
-        stopped.set()
-        if companion.ident:
-            companion.join(12)
-        if companion.is_alive():
-            # Exiting the owner closes the kill-on-close jobs and abandons
-            # admission. Retain the recovery receipts for the next launch.
+        with subprocess.Popen(command, stdin=subprocess.DEVNULL,
+                              creationflags=subprocess.CREATE_NO_WINDOW) as test:
+            while test.poll() is None:
+                for role, file in list(roles.items()):
+                    if not file.exists():
+                        continue
+                    if admission is None:
+                        admission = api.acquire_admission()
+                        state = worker['RecoveryState'](api)
+                        recovery = state.recover()
+                    thread = threading.Thread(target=serve, args=(role, file), daemon=True)
+                    thread.start()
+                    threads.append(thread)
+                    del roles[role]
+                time.sleep(.05)
+        for thread in threads:
+            thread.join(12)
+        if any(thread.is_alive() for thread in threads):
+            # Close owned jobs on process exit and leave recovery records intact.
             os._exit(1)
-        api.ReleaseMutex(admission)
-        api.CloseHandle(admission)
-        path.unlink(missing_ok=True)
-    if failures:
-        raise RuntimeError('Companion browser did not complete') from failures[0]
+        if failures or roles or sorted(finished) != ['form', 'workspace']:
+            raise RuntimeError(f'Incomplete isolated browser pair: {finished}, {failures}')
+        if test.returncode:
+            raise RuntimeError('Workspace test failed')
+        path.with_name('pair-closed.json').write_text(json.dumps(finished), encoding='ascii')
+    finally:
+        if admission is not None:
+            api.ReleaseMutex(admission)
+            api.CloseHandle(admission)
+        for name in ('ui-pair.private', 'form-pair.private'):
+            path.with_name(name).unlink(missing_ok=True)
 
 
 if __name__ == '__main__':
     sys.setrecursionlimit(4096)
     if len(sys.argv) == 1:
         relay(handoff())
-    elif len(sys.argv) == 2:
-        controller(handoff(), sys.argv[1])
+    elif len(sys.argv) == 2 and Path(sys.argv[1]).name == 'rehearsal_worker.py':
+        relay(handoff().with_name('form-pair.private'))
+    elif (len(sys.argv) > 2 and sys.argv[1] == '--own'
+          and os.environ.get('WAYPOINT_HISTORY_DRAFT_CONTAINED') == '1'):
+        controller(handoff(), sys.argv[2:])
     else:
         raise ValueError('Unexpected UI qualification arguments')

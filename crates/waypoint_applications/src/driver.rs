@@ -69,6 +69,9 @@ impl CompletionReview {
 pub struct IndependentFieldAccess {
     schema_identity: Option<String>,
     inspected_walls: Vec<String>,
+    // Display messages are deduplicated. Preserve the typed multiplicity
+    // for a later read-only inspection when required controls appear.
+    hidden_required_only: Option<usize>,
     page_barriers: Vec<String>,
     /// Native document/loader/owner identity, when supplied by the browser.
     /// Equality with a fresh inspection must reject an old embedded scope even
@@ -117,6 +120,10 @@ impl LiveForm {
         let evidence = IndependentFieldAccess {
             schema_identity: Some(schema.schema_hash_input()),
             inspected_walls: walls.clone(),
+            hidden_required_only: completion_reviews
+                .iter()
+                .all(|review| matches!(review, CompletionReview::HiddenRequiredControl))
+                .then_some(completion_reviews.len()),
             page_barriers,
             native_scope_identity,
         };
@@ -126,6 +133,15 @@ impl LiveForm {
             walls,
             independent_fields: Some(Box::new(evidence)),
         }
+    }
+
+    /// Number of hidden required controls if these are the only outstanding
+    /// observations on an intact inspection. No entry or completion is implied.
+    pub fn hidden_required_review_count(&self) -> Option<usize> {
+        if self.independent_field_entry_blocked() {
+            return None;
+        }
+        self.independent_fields.as_ref()?.hidden_required_only
     }
 
     /// Namespace native control identities without inventing a new inspection.

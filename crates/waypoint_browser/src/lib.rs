@@ -67,7 +67,7 @@ pub use captured_frame::{
     RecordedDocumentTransition, RecordedSectionChoice, RecordedSectionIntent,
     RecordedSectionOption, RecordedSectionReviewer,
 };
-pub use conditional_field::only_questions_added;
+pub use conditional_field::review_addition;
 pub use review_identity::ReviewExtension;
 pub mod capture_discovery;
 pub mod capture_privacy;
@@ -4468,6 +4468,7 @@ impl CdpDriver {
             recorded_radios,
             recorded_comboboxes,
             hidden_selectors,
+            hidden_required_nodes,
             possible_choice_nodes,
             labels,
             duplicate_labels,
@@ -4487,6 +4488,9 @@ impl CdpDriver {
             pending_frames,
         } = self.read_rendered_form_inventory(root, owned_rehearsal)?;
         let mut native = review_identity::Document::new(root, &controls);
+        if let Some(document) = &mut native {
+            document.hidden_required = hidden_required_nodes;
+        }
 
         let wanted =
             form_field_context::name_references(&controls, &radio_containers, &field_containers);
@@ -4805,7 +4809,7 @@ impl CdpDriver {
             if let (Some(document), Some(backend), Some(field)) =
                 (&mut native, backend, fields.last())
             {
-                document.bind_field(&field.selector, backend);
+                document.bind_field(&field.selector, backend, field.required);
             }
         }
 

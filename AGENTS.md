@@ -134,12 +134,12 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   to distinguish model proposals from exact matches before testing broader entry workflows.
   For repeated labels, run the [caption check](docs/LOCAL_VISION_QUALIFICATION.md#identical-labels-for-different-people)
   first. Resolve missing or ambiguous crops before spending a model run.
-  For batch changes, check exactly where entry stopped using the
-  [conditional form](docs/LOCAL_VISION_QUALIFICATION.md#a-field-appears-during-entry).
-  For changes spanning selection, inspection, entry or persistence, use the
-  [single-workspace exercise](docs/LOCAL_VISION_QUALIFICATION.md#automatic-review-in-the-rendered-workspace)
-  to check the HTTP flow and reopened archive together. Keep smaller checks for isolated
-  changes. Qualify workflows before promotion. Report transcription, native agreement
+  Select the smallest [workspace exercise](docs/LOCAL_VISION_QUALIFICATION.md)
+  that reaches the changed boundary. Use the handler case for isolated entry checks.
+  For changes spanning selection, entry and persistence, drive the rendered controls
+  and reopen the saved attempt. A passing integrated run can cover overlapping checks
+  on the same inputs. Keep independent and negative cases.
+  Qualify workflows before promotion. Report transcription, native agreement
   and complete journeys separately. Use
   [the runtime contract](docs/RUNTIME_SETUP.md#strata-search-planning) to distinguish each
   backend's qualified tasks and memory limits. The existing multimodal runtime remains available

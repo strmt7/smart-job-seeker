@@ -19,11 +19,14 @@ async function exercise(message, visionFails=false, status={active:true,session_
     Option:function(label,value){this.label=label;this.value=value;},
     api:async()=>status,
     notify:message=>events.push(['notify',message]),
-    panel:{isConnected:true,append:item=>events.push(['warning',item.text])},
+    panel:{dataset:{},isConnected:true,append:item=>events.push(['warning',item.text])},
     job:{id:'saved'},activeJobId:'saved', activeReviewSession:'fixture',
     rescan:{disabled:false}, recoverReviewSession:async()=>events.push(['recover']),
     startFormReview:async(route,body,job)=>{events.push(['start',route,{...body},job]);return 'new-task';},
-    followFormNavigation:async(task,job,previous)=>events.push(['follow',task,job,previous.session_id]),
+    followFormNavigation:async(task,job,previous)=>{
+      assert.equal(context.panel.dataset.rescanning, 'true');
+      events.push(['follow',task,job,previous.session_id]);
+    },
     visualPanel:{replaceChildren:item=>events.push(['message',item.text]),append:item=>events.push(['visual-error',item.text])},
     element:(_tag,text)=>({text,addEventListener:(type,fn)=>events.push([type,fn])}),
     prepareChangedFormLesson:()=>events.push(['lesson']),
@@ -82,6 +85,10 @@ async function exercise(message, visionFails=false, status={active:true,session_
     ['follow','new-task','saved','fixture']
   ]);
   assert.equal(proposed.context.fillCompleted,true);
+  assert.equal(proposed.context.panel.dataset.rescanning, undefined);
+  const interrupted = await exercise(added,false,undefined,{followFormNavigation:async()=>{throw Error('interrupted');}});
+  assert.equal(interrupted.context.panel.dataset.rescanning, undefined);
+  assert.ok(interrupted.events.some(([type])=>type==='recover'));
   assert.equal(proposed.fill.disabled,true);
   assert.ok(!proposed.events.some(([type])=>type==='inspect'));
   for (const extra of [{activeJobId:'other'}, {activeReviewSession:'replacement'}, {rescan:{disabled:true}}]) {

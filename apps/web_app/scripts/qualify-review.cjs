@@ -76,7 +76,7 @@ async function check(browser, server, width, height) {
   page.setDefaultTimeout(7500);
   page.on('pageerror', error => result.errors.push(error.name));
   page.on('console', message => {
-    if (current.conflict === 'listing_changed' && !current.conflictLogged &&
+    if (['listing_changed','questions_added'].includes(current.conflict) && !current.conflictLogged &&
         message.location().url === server.origin + '/api/form/fill' &&
         /^Failed to load resource: the server responded with a status of 409\b/.test(message.text())) {
       current.conflictLogged = true;
@@ -133,10 +133,10 @@ async function check(browser, server, width, height) {
       connections[slot] = fetch.then(() => undefined, () => undefined);
       const response = await fetch;
       try {
-        if (live && server.stale && routeKey === 'POST /api/form/fill') {
+        if (live && (server.stale || server.addition) && current.filled === 1 && routeKey === 'POST /api/form/fill') {
           assert.equal(response.status(), 409);
           const failure = await response.json();
-          assert.equal(failure.code, 'listing_changed');
+          assert.equal(failure.code, server.stale ? 'listing_changed' : 'questions_added');
           current.conflict = failure.code;
         } else {
           assert.equal(response.status(), 200, routeKey);

@@ -402,28 +402,30 @@ fn fill(
             let changed = matches!(
                 error,
                 form_preview::FillError::FormChanged { .. }
-                    | form_preview::FillError::QuestionsAdded(_)
+                    | form_preview::FillError::QuestionsAdded(..)
             );
             let message = error.to_string();
             // The grant is already spent. This candidate only permits a new
             // inspection. Any uncertainty leaves the ordinary manual path.
-            let added =
-                if let (form_preview::FillError::QuestionsAdded(live), Some(url), Some(count)) =
-                    (error, entry_url, network_before)
-                {
-                    !*network_uncertain
-                        && current.record.is_some()
-                        && current.attachments.is_empty()
-                        && current.selected_choices.is_empty()
-                        && current.pending_choice_visual.is_none()
-                        && completed.iter().all(|row| row["verified"] == true)
-                        && completed.iter().any(|row| row["already_matching"] != true)
-                        && current.driver.with_review_timeout(|driver| {
-                            driver.offer_review_extension(*live, url, count)
-                        })
-                } else {
-                    false
-                };
+            let added = if let (
+                form_preview::FillError::QuestionsAdded(live, hidden_required),
+                Some(url),
+                Some(count),
+            ) = (error, entry_url, network_before)
+            {
+                !*network_uncertain
+                    && current.record.is_some()
+                    && current.attachments.is_empty()
+                    && current.selected_choices.is_empty()
+                    && current.pending_choice_visual.is_none()
+                    && completed.iter().all(|row| row["verified"] == true)
+                    && completed.iter().any(|row| row["already_matching"] != true)
+                    && current.driver.with_review_timeout(|driver| {
+                        driver.offer_review_extension(*live, hidden_required, url, count)
+                    })
+            } else {
+                false
+            };
             let error = message;
             let mut outcome_error = None;
             let mut capture_incomplete = false;

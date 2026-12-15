@@ -271,16 +271,34 @@ fn option_refresh(before: &FormField, after: &FormField) -> bool {
     } == *after
 }
 
-/// A strict subset of the recorded-form transition rules. Only additional
-/// questions are allowed. A new review still needs native node continuity,
-/// completed value readback and independent checks for network activity.
-pub fn only_questions_added(before: &LiveForm, after: &LiveForm) -> bool {
-    before.walls.is_empty()
-        && after.walls.is_empty()
-        && conditional_recorded_form(before, after, &HashSet::new(), |_| false)
+/// Identify a strict addition and return the number of hidden required
+/// controls whose native identities the browser must still prove. Only those
+/// review flags may disappear. This grants no permission to enter answers.
+pub fn review_addition(before: &LiveForm, after: &LiveForm) -> Option<usize> {
+    let count = before.hidden_required_review_count()?;
+    if !after.walls.is_empty() || after.schema.fields.len() <= before.schema.fields.len() {
+        return None;
+    }
+    if count > 0 {
+        let required = |form: &LiveForm| form.schema.fields.iter().filter(|f| f.required).count();
+        if required(after).checked_sub(required(before))? < count {
+            return None;
+        }
+    }
+    conditional_controls(before, after, &HashSet::new(), |_| false).then_some(count)
 }
 
 fn conditional_recorded_form(
+    before: &LiveForm,
+    after: &LiveForm,
+    empty_optional: &HashSet<&str>,
+    rechecked_empty_select: impl FnMut(&FormField) -> bool,
+) -> bool {
+    before.walls == after.walls
+        && conditional_controls(before, after, empty_optional, rechecked_empty_select)
+}
+
+fn conditional_controls(
     before: &LiveForm,
     after: &LiveForm,
     empty_optional: &HashSet<&str>,
@@ -288,7 +306,6 @@ fn conditional_recorded_form(
 ) -> bool {
     use std::collections::BTreeMap;
     if !before.shares_inspected_native_scope(after)
-        || before.walls != after.walls
         || before.schema.origin != after.schema.origin
         || before.schema.steps != after.schema.steps
         || before.schema.multi_step != after.schema.multi_step
@@ -328,6 +345,10 @@ fn conditional_recorded_form(
 mod tests {
     use super::*;
     use waypoint_applications::form_mapping::FormSchema;
+
+    fn only_questions_added(before: &LiveForm, after: &LiveForm) -> bool {
+        review_addition(before, after).is_some()
+    }
 
     fn field(selector: &str) -> FormField {
         serde_json::from_value(json!({"selector":selector,"label":"Profile name",
@@ -443,6 +464,49 @@ mod tests {
             proof
         ));
     }
+    #[test]
+    fn additions_preserve_hidden_review_count_and_reject_other_barriers() {
+        use waypoint_applications::driver::CompletionReview::{
+            ChallengeSupportReference, HiddenRequiredControl,
+        };
+        let first = inspected(vec![field("#old")], None);
+        let after = inspected(vec![field("#old"), field("#new")], None);
+        let with =
+            |barriers, reviews| LiveForm::from_inspection(first.schema.clone(), barriers, reviews);
+        let before = with(vec![], vec![HiddenRequiredControl, HiddenRequiredControl]);
+        assert_eq!(before.walls.len(), 1);
+        assert_eq!(before.hidden_required_review_count(), Some(2));
+        assert_eq!(review_addition(&before, &after), None);
+        // Schema alone cannot prove which nodes were revealed.
+        assert!(!conditional_recorded_form(
+            &before,
+            &after,
+            &HashSet::new(),
+            |_| false
+        ));
+        let before = with(vec![], vec![HiddenRequiredControl]);
+        assert_eq!(review_addition(&before, &after), Some(1));
+        let mut optional = field("#optional");
+        optional.required = false;
+        assert_eq!(
+            review_addition(&before, &inspected(vec![field("#old"), optional], None)),
+            None
+        );
+        for other in [
+            with(
+                vec![],
+                vec![HiddenRequiredControl, ChallengeSupportReference],
+            ),
+            with(before.walls.clone(), vec![]),
+            with(
+                vec!["unexpected dialog".to_string()],
+                vec![HiddenRequiredControl],
+            ),
+        ] {
+            assert!(!only_questions_added(&other, &after));
+        }
+    }
+
     #[test]
     fn additions_preserve_all_existing_descriptors_and_current_scope() {
         let before = inspected(vec![field("#first")], Some("native-a"));

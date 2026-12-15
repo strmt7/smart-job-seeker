@@ -80,6 +80,33 @@ Keep all images, workspace files and answer records under the private run
 directory. The test controls polling and both review actions. It measures
 neither an unattended application nor the delivery of a packet.
 
+### Run both decisions in the workspace
+
+Use the [frozen form and answer key](../apps/web_app/tests/fictional-form-vision/)
+named `conditional-contact`. Run each command separately on an idle GPU.
+The second command is the interrupted case.
+
+```powershell
+py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts conditional-contact --workspace-ui
+py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts conditional-contact --workspace-ui --stop-rescan
+```
+
+A name reveals a required city input. Require exactly one verified edit,
+an unchanged blank applicant email and no entry in the emergency contact
+section. Inspect the blank native values directly. A required blank input
+is expected to fail form validation at this point. Require one automatic
+rescan and reject a stop addressed to the previous task.
+
+For completion, require a different review session and a second explicit
+review action. Compare the retained name, two new edits and visual readings
+with the key. Test a conflicting expected email on the same observations.
+For interruption, wait until the worker has generated a token and press
+**Stop page review**. Check cancellation, worker cleanup, the saved
+interruption and the absence of a retry after reload. Both paths check
+the archived files and reopen the encrypted workspace in a new process.
+The UI uses real handler replies through the restricted test listener.
+The employer page is fictional and offline.
+
 ### Identical labels for different people
 
 The [frozen contact layouts](../apps/web_app/tests/fictional-form-vision/)

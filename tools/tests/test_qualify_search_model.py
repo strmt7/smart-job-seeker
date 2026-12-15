@@ -23,6 +23,47 @@ with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path
 
 
 class StrataProtocolTests(unittest.TestCase):
+    def test_interrupted_rescan_rejects_changed_answers_and_extra_edits(self):
+        image = b'\x89PNG\r\n\x1a\nsample'
+        key = search.REPO / 'apps/web_app/tests/fictional-form-vision/conditional-contact-truth.json'
+        truth = json.loads(key.read_bytes())
+        observed = {'type': 'fields_inspected', 'answer_file': 'answers/start.json',
+                    'fields': [{'selector': selector, 'question': truth['labels'][selector]}
+                               for selector in truth['initial_visible']]}
+        request = {'type': 'fields_requested', 'answer_file': 'answers/planned.json',
+                   'answers': [{'field_selector': selector,
+                                'value': {'text': truth['profile'][truth['profile_keys'][selector]]}}
+                               for selector in truth['initial_proposals']]}
+        command = {'verified': True, 'selector': '#p8', 'label': truth['labels']['#p8']}
+        outcome = {'type': 'fill_incomplete', 'answer_file': request['answer_file'],
+                   'outcome_file': 'answers/partial.json', 'completed_commands': [command]}
+        stop = {'type': 'review_interrupted', 'browser_closed': True}
+        events = [observed, {'type': 'page_inspected', 'screenshot': 'page.png'}, request, outcome, stop]
+        ui = {'stop_verified': True, 'captures': [], 'interruption': stop,
+              'inspection_image': hashlib.sha256(base64.b64encode(image)).hexdigest()}
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            (folder / 'answers').mkdir()
+            (folder / 'page.png').write_bytes(image)
+
+            def verify():
+                for item in (observed, request, outcome):
+                    path = folder / (item.get('outcome_file') or item['answer_file'])
+                    path.write_text(json.dumps(item), encoding='utf-8')
+                drafts.verify_rescan_archive(lambda path: (folder / path).read_bytes(),
+                                             folder, events, ui, truth)
+
+            verify()
+            for item, key, value in [(request['answers'][1], 'value', {'text': 'incorrect'}),
+                                     (command, 'verified', False), (command, 'already_matching', True),
+                                     (outcome, 'completed_commands', [command, command]),
+                                     (stop, 'browser_closed', False), (ui, 'inspection_image', 'wrong')]:
+                with self.subTest(key=key), patch.dict(item, {key: value}), self.assertRaises(RuntimeError):
+                    verify()
+            (folder / 'answers/unexpected.json').write_text('{}', encoding='utf-8')
+            with self.assertRaisesRegex(RuntimeError, 'Unexpected files'):
+                verify()
+
     def test_selected_job_rejects_mixed_inspection_answers_and_origin(self):
         image = b'\x89PNG\r\n\x1a\nsample'
         listing = b'Fictional description'

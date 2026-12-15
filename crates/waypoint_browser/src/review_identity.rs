@@ -8,7 +8,8 @@ use serde_json::Value;
 pub(super) struct Document {
     root: u64,
     controls: Vec<u64>,
-    fields: Vec<(String, u64)>,
+    fields: Vec<(String, u64, bool)>,
+    pub(super) hidden_required: Vec<u64>,
 }
 
 impl Document {
@@ -22,11 +23,35 @@ impl Document {
             root,
             controls,
             fields: Vec::new(),
+            hidden_required: Vec::new(),
         })
     }
 
-    pub(super) fn bind_field(&mut self, selector: &str, backend: u64) {
-        self.fields.push((selector.to_owned(), backend));
+    pub(super) fn bind_field(&mut self, selector: &str, backend: u64, required: bool) {
+        self.fields.push((selector.to_owned(), backend, required));
+    }
+
+    fn revealed_required(&self, next: &Self) -> bool {
+        if !next.hidden_required.is_empty() {
+            return false;
+        }
+        if self.hidden_required.is_empty() {
+            return true;
+        }
+        let mut hidden: std::collections::HashSet<_> =
+            self.hidden_required.iter().copied().collect();
+        if hidden.len() != self.hidden_required.len()
+            || hidden.contains(&0)
+            || self.controls.iter().any(|id| hidden.contains(id))
+        {
+            return false;
+        }
+        for (_, backend, required) in &next.fields {
+            if *required {
+                hidden.remove(backend);
+            }
+        }
+        hidden.is_empty()
     }
 
     fn retained_in(&self, next: &Self) -> bool {
@@ -39,6 +64,7 @@ impl Document {
                 .all(|item| remaining.any(|candidate| candidate == item))
         }
         self.root == next.root
+            && self.revealed_required(next)
             && retained(&self.controls, &next.controls)
             && retained(&self.fields, &next.fields)
     }
@@ -126,13 +152,25 @@ impl ReviewExtension {
 impl CdpDriver {
     /// Remember a candidate solely for a fresh read-only plan. The caller
     /// must first establish a strict schema addition and verified edits.
-    pub fn offer_review_extension(&mut self, live: LiveForm, url: String, network: u64) -> bool {
+    pub fn offer_review_extension(
+        &mut self,
+        live: LiveForm,
+        hidden_required: usize,
+        url: String,
+        network: u64,
+    ) -> bool {
         let binding = &mut self.review_identity;
         binding.extension = None;
         let (Some(old), Some(next)) = (&binding.pinned, &binding.latest) else {
             return false;
         };
-        if !old.retained_in(next)
+        if old
+            .documents
+            .iter()
+            .map(|d| d.hidden_required.len())
+            .sum::<usize>()
+            != hidden_required
+            || !old.retained_in(next)
             || !live.walls.is_empty()
             || next.documents.iter().map(|d| d.fields.len()).sum::<usize>()
                 != live.schema.fields.len()
@@ -235,11 +273,11 @@ mod tests {
     fn additions_need_the_same_ordered_controls_and_field_bindings() {
         let mut original = document(2, 7).unwrap();
         original.controls.push(9);
-        original.bind_field("#a", 7);
-        original.bind_field("#b", 9);
+        original.bind_field("#a", 7, false);
+        original.bind_field("#b", 9, true);
         let mut expanded = original.clone();
         expanded.controls.insert(1, 8);
-        expanded.fields.insert(1, ("#new".into(), 8));
+        expanded.fields.insert(1, ("#new".into(), 8, true));
         assert!(original.retained_in(&expanded));
         for change in 0..5 {
             let mut next = expanded.clone();
@@ -249,6 +287,29 @@ mod tests {
                 2 => next.fields[2].1 = 8,
                 3 => next.controls.swap(0, 2),
                 _ => next.fields[0].0 = "#other".into(),
+            }
+            assert!(!original.retained_in(&next));
+        }
+    }
+
+    #[test]
+    fn every_hidden_required_node_must_reappear_in_its_own_document() {
+        let mut before = document(3, 10).unwrap();
+        before.hidden_required = vec![40, 50];
+        let mut after = document(4, 10).unwrap();
+        after.controls.extend([40, 50]);
+        after.bind_field("#one", 40, true);
+        after.bind_field("#two", 50, true);
+        assert!(before.retained_in(&after));
+        for change in 0..6 {
+            let (mut original, mut next) = (before.clone(), after.clone());
+            match change {
+                0 => next.fields[1].1 = 60,
+                1 => next.fields[1].2 = false,
+                2 => original.hidden_required[0] = 50,
+                3 => original.hidden_required[0] = 0,
+                4 => next.hidden_required.push(60),
+                _ => original.controls.push(40),
             }
             assert!(!original.retained_in(&next));
         }

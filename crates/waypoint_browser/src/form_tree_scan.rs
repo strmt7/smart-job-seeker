@@ -18,7 +18,7 @@ pub(super) type GroupContext = (u64, String, Option<String>, Option<u64>, bool, 
 pub(super) struct FormTreeScan {
     pub(super) datalists: HashMap<String, Vec<String>>,
     pub(super) controls: Vec<Control>,
-    pub(super) hidden_required: Vec<u64>,
+    pub(super) hidden_required: Vec<(u64, Option<u64>)>,
     pub(super) has_inactive_container_candidate: bool,
     pub(super) recorded_radios: HashSet<u64>,
     pub(super) recorded_comboboxes: HashSet<u64>,
@@ -294,8 +294,8 @@ pub(super) fn scan(root: &Value, owned_rehearsal: bool) -> FormTreeScan {
                 .get("type")
                 .is_some_and(|kind| kind.eq_ignore_ascii_case("hidden"))
         {
-            if let Some(node) = node.get("nodeId").and_then(Value::as_u64) {
-                hidden_required.push(node);
+            if let Some(frontend) = node.get("nodeId").and_then(Value::as_u64) {
+                hidden_required.push((frontend, node["backendNodeId"].as_u64()));
             } else {
                 reviews
                     .push(waypoint_applications::driver::CompletionReview::HiddenRequiredControl);
@@ -540,7 +540,7 @@ mod tests {
             vec![4, 5]
         );
         assert_eq!(scan.labels.get("email").map(String::as_str), Some("Email"));
-        assert_eq!(scan.hidden_required, vec![6]);
+        assert_eq!(scan.hidden_required, vec![(6, None)]);
         assert!(scan.hidden_selectors.contains("#hidden"));
         assert_eq!(scan.next_nodes, vec![7, 8]);
         assert_eq!(

@@ -1,6 +1,6 @@
 //! One isolated rendered workspace driving a second, offline form browser.
 //! The child receives only a private launch address and a scenario flag.
-use super::super::ContactTruth;
+use super::super::{addition_key, ContactTruth};
 use super::{fictional_workspace, Review};
 use crate::{http_server, owned_runtime};
 #[path = "source_review_http.rs"]
@@ -24,6 +24,14 @@ const FOCUS: &str = "/api/form/visual-focus";
 const START: &str = "/api/form/visual-review-start";
 const STATUS: &str = "/api/form/visual-review-status";
 const STOP: &str = "/api/form/visual-followup-stop";
+
+pub(in super::super) fn addition() -> bool {
+    std::env::var("WAYPOINT_GROUPED_CONTACTS").as_deref() == Ok("conditional-contact")
+}
+
+pub(in super::super) fn stop_rescan() -> bool {
+    addition() && std::env::var("WAYPOINT_CANCEL_RESCAN").as_deref() == Ok("1")
+}
 
 pub(super) fn exit_closeup() -> bool {
     std::env::var("WAYPOINT_EXIT_CLOSEUP").as_deref() == Ok("1")
@@ -92,7 +100,7 @@ fn swap_and_check(
             return Err("Expected only the native input identity to change".into());
         }
     } else {
-        for (selector, label, _) in key.applicant {
+        for &(selector, label, _) in &key.applicant {
             let field = changed
                 .schema
                 .fields
@@ -166,7 +174,11 @@ pub(in super::super) fn exercise(
         ws.index_next_duplicate_job("").map_err(|e| e.to_string())?;
     }
     crate::require_duplicate_index_ready(&ws)?;
-    let profile = json!({"full_name":"Elena Example","email":"elena+careers@example.invalid"});
+    let profile = if addition() {
+        json!(addition_key().profile)
+    } else {
+        json!({"full_name":"Elena Example","email":"elena+careers@example.invalid"})
+    };
     ws.save_candidate_profile(&profile.to_string())
         .map_err(|e| e.to_string())?;
     let mut review = Review {
@@ -176,11 +188,13 @@ pub(in super::super) fn exercise(
     };
     let outcome = drive(&root.join("ui"), &mut review, key, ui, owner);
     let stopped = crate::form_task::shutdown();
+    let navigation = crate::form_links::shutdown();
     if let Some(session) = review.session {
         *owner = Some(session.driver);
     }
     *mapping = ui["mapping"].take();
     stopped?;
+    navigation?;
     outcome
 }
 
@@ -194,7 +208,7 @@ fn drive(
     let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let token = format!("{}{}", crate::random_id()?, crate::random_id()?);
-    let seed = json!({"origin":format!("http://127.0.0.1:{port}"),"token":token,"swap":change_requested(),"stale":stale_listing(),"stopCloseups":stop_closeups(),"exitCloseup":exit_closeup()});
+    let seed = json!({"origin":format!("http://127.0.0.1:{port}"),"token":token,"addition":addition(),"stopRescan":stop_rescan(),"swap":change_requested(),"stale":stale_listing(),"stopCloseups":stop_closeups(),"exitCloseup":exit_closeup()});
     let access = http_server::Access::new(port, token, |path| crate::public_asset(path).is_some());
     let mut transport = http_server::Server::new(listener, access).map_err(|e| e.to_string())?;
     let required = |name| {
@@ -303,7 +317,8 @@ fn drive(
     {
         return Err("Workspace isolation or cleanup failed".into());
     }
-    if ui["rejected_job_bindings"] != 2 {
+    let expected_refusals = if addition() && !stop_rescan() { 4 } else { 2 };
+    if ui["rejected_job_bindings"] != expected_refusals {
         return Err("Missing cross-job refusal evidence".into());
     }
     if stale_listing() {
@@ -317,7 +332,7 @@ fn drive(
         {
             return Err("Changed listing allowed entry or follow-up".into());
         }
-        for (selector, _, _) in key.applicant {
+        for &(selector, _, _) in &key.applicant {
             current
                 .driver
                 .verify_text_value(selector, "")
@@ -325,6 +340,21 @@ fn drive(
         }
         return key.verify_untouched(&mut current.driver);
     }
+    if stop_rescan() {
+        if review.session.is_some()
+            || ui["rendered"]["cancelledReopened"] != true
+            || ui["captures"] != json!([])
+            || ui["cancel_requested"] != true
+            || ui["scratch_removed"] != true
+            || ui["wrong_stop_refused"] != true
+        {
+            return Err("Missing interruption or unexpected resumed review".into());
+        }
+        ui["stop_verified"] = json!(true);
+        return Ok(());
+    }
+    let expanded = addition().then(|| addition_key().truth(true));
+    let key = expanded.as_ref().unwrap_or(key);
     if seed["swap"] == true {
         grade_swap(ui)?;
     } else if exit_closeup() {
@@ -333,8 +363,31 @@ fn drive(
     } else {
         grade(ui, key)?;
     }
+    if addition() {
+        let &(selector, label, _) = key
+            .applicant
+            .iter()
+            .find(|(_, _, value)| value.contains('@'))
+            .ok_or("Missing email")?;
+        let rows = ui["captures"].as_array().unwrap();
+        let image = rows
+            .iter()
+            .find(|row| row["target_selector"] == selector)
+            .unwrap_or(&rows[0]);
+        let negative = crate::visual_review::compare_saved_observations(
+            &image["visual_review"],
+            &[(
+                label.to_string(),
+                addition_key().incorrect_expected_email.to_string(),
+            )],
+        )?;
+        if negative["comparisons"][0]["status"] != "differs_from_transcription" {
+            return Err("Wrong expected email was not distinguished".into());
+        }
+        ui["wrong_email"] = negative;
+    }
     let current = review.current()?;
-    for (selector, _, answer) in key.applicant {
+    for &(selector, _, answer) in &key.applicant {
         current
             .driver
             .verify_text_value(selector, answer)
@@ -419,11 +472,11 @@ fn grade(ui: &Value, key: &ContactTruth<'_>) -> Result<(), String> {
     let rows = ui["captures"].as_array().ok_or("No visual captures")?;
     let first = rows.first().ok_or("Missing whole page review")?;
     if !first["target_selector"].is_null()
-        || rows.len() > 3
+        || rows.len() > key.applicant.len() + 1
         || first["visual_review"]["comparisons"]
             .as_array()
             .map(Vec::len)
-            != Some(2)
+            != Some(key.applicant.len())
         || rows.iter().any(|row| {
             row["status"] != "complete"
                 || row["form_identity_status"] != "same"
@@ -448,7 +501,7 @@ fn grade(ui: &Value, key: &ContactTruth<'_>) -> Result<(), String> {
         return Err("Missing stopped review or extra close-up".into());
     }
     let mut resolved = 0;
-    for (selector, label, answer) in key.applicant {
+    for &(selector, label, answer) in &key.applicant {
         let matching = |v: &Value| {
             v["label"] == label
                 && v["expected"] == answer
@@ -481,7 +534,7 @@ fn grade(ui: &Value, key: &ContactTruth<'_>) -> Result<(), String> {
     }
     if rows.len() != resolved + 1
         || ui["rendered"]["followups"] != resolved
-        || ui["rendered"]["filled"] != 1
+        || ui["rendered"]["filled"] != if addition() { 2 } else { 1 }
     {
         return Err("Unexpected extra capture or missing rendered result".into());
     }

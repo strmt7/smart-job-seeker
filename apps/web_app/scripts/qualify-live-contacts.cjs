@@ -2,6 +2,7 @@
 // Only the ephemeral loopback address and test settings arrive over stdin.
 'use strict';
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const {createInterface} = require('node:readline');
 
 function contactsBridge() {
@@ -17,16 +18,17 @@ function contactsBridge() {
   const seed = read();
   void messages.next().then(() => interrupted.resolve(), () => interrupted.resolve());
   const routes = new Set(['session-status','inspect-start','inspect-status','review-context',
+    'rescan-start','open-link-status','navigation-cancel',
     'fill','visual-focus','visual-review-start','visual-review-status','visual-followup-stop'].map(name => 'POST /api/form/' + name));
   routes.add('POST /api/fit/batch');
   routes.add('POST /api/listing-description');
   routes.add('POST /api/jobs/selected');
   return {
     routes,
-    server: seed.then(({origin, token, stale}) => {
+    server: seed.then(({origin, token, stale, addition}) => {
       assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
       assert.ok(/^[a-f0-9]{64}$/.test(token));
-      return {origin, token, stale};
+      return {origin, token, stale, addition};
     }),
     observe(request, path, current) {
       if (path === '/api/form/inspect-start') {
@@ -39,7 +41,17 @@ function contactsBridge() {
       if (path === '/api/form/fill') {
         assert.equal(request.postDataJSON().job_id, 'grouped-ui');
         assert.equal(request.postDataJSON().reviewed, true);
-        assert.equal(++current.filled, 1);
+        assert.equal(++current.filled, current.expanded ? 2 : 1);
+      }
+      if (path === '/api/form/rescan-start') {
+        assert.equal(request.postDataJSON().after_addition, true);
+        assert.equal(request.postDataJSON().job_id, 'grouped-ui');
+        assert.equal(current.conflict, 'questions_added');
+        assert.equal(++current.rescans, 1);
+      }
+      if (path === '/api/form/navigation-cancel') {
+        assert.equal(current.rescans, 1);
+        assert.equal(++current.cancels, 1);
       }
       if (path === '/api/form/visual-review-start') current.visualStarts++;
       if (path === '/api/form/visual-followup-stop') {
@@ -51,6 +63,7 @@ function contactsBridge() {
       if (path === '/api/form/visual-review-status') current.polls++;
     },
     async exercise(page, current, file) {
+      current.rescans = current.cancels = 0;
       current.visualStarts = current.filled = current.followups = current.inspected = 0;
       await page.waitForLoadState('networkidle');
       const job = page.getByRole('button', {name:'Show details for Fictional opening at Example', exact:true});
@@ -108,6 +121,64 @@ function contactsBridge() {
         current.listingStop = current.settled = true;
         await page.screenshot({path:file('stale.png')});
         return;
+      }
+      const {addition, stopRescan} = await seed;
+      if (addition) {
+        const stopped = interrupted.promise.then(() => { throw Error('Rescan controller stopped'); });
+        const progress = page.locator('#form-inspection-progress');
+        const cancel = progress.getByRole('button', {name:'Stop page review', exact:true});
+        await Promise.race([stopped, cancel.waitFor({timeout:90000})]);
+        assert.equal(current.filled,1);
+        assert.equal(current.rescans,1);
+        assert.equal(current.visualStarts,0);
+        assert.ok(await review.isHidden());
+        assert.match(await progress.innerText(), /Checking the updated form/);
+        await page.screenshot({path:file('rescanning.png')});
+        if (stopRescan) {
+          // A real running status is required after the native first-token marker.
+          const observed = page.waitForResponse(async response => {
+            if (!response.url().endsWith('/api/form/open-link-status') ||
+                !fs.existsSync(file('rescan.started'))) return false;
+            const body = await response.json();
+            return body.status === 'running' && !body.stopping;
+          }, {timeout:360000});
+          await Promise.race([stopped, observed]);
+          const terminal = page.waitForResponse(async response =>
+            response.url().endsWith('/api/form/open-link-status') &&
+            (await response.json()).status === 'failed', {timeout:90000});
+          await cancel.click();
+          const response = await Promise.race([stopped, terminal]);
+          assert.equal((await response.json()).error, 'Form inspection was stopped');
+          await cancel.waitFor({state:'hidden'});
+          assert.equal(await page.evaluate(() => sessionStorage.getItem('waypoint-form-navigation')), null);
+          await panel.getByText(/^This review is no longer open/).waitFor();
+          assert.ok(await panel.locator('.session-live').isHidden());
+          assert.ok(await panel.locator('.session-estimate').isHidden());
+          await page.screenshot({path:file('cancelled.png')});
+          await page.reload({waitUntil:'networkidle'});
+          assert.equal(await page.evaluate(() => sessionStorage.getItem('waypoint-form-navigation')), null);
+          assert.equal(current.inspected,1);
+          assert.equal(current.filled,1);
+          assert.equal(current.visualStarts,0);
+          assert.equal(current.cancels,1);
+          assert.equal(current.rescans,1);
+          assert.ok(await cancel.isHidden());
+          assert.ok(await fill.isHidden());
+          assert.ok(await page.getByRole('button',{name:'Resume current review',exact:true}).isHidden());
+          current.cancelledReopened = current.settled = true;
+          await page.screenshot({path:file('reopened.png')});
+          return;
+        }
+        await Promise.race([stopped, panel.locator('#form-rescan-difference').waitFor({timeout:1500000})]);
+        assert.equal(current.filled,1);
+        assert.notEqual(await review.getAttribute('data-session-id'),session);
+        assert.equal(await page.evaluate(() => sessionStorage.getItem('waypoint-form-navigation')), null);
+        assert.equal(await original.evaluate(node => node.isConnected),false);
+        await fill.waitFor();
+        await fill.scrollIntoViewIfNeeded();
+        await page.screenshot({path:file('expanded.png')});
+        current.expanded = true;
+        await fill.click();
       }
       // Wait for a real running receipt. Never synthesize a stop from the driver.
       const {stopCloseups, exitCloseup} = await seed;
@@ -169,11 +240,13 @@ function contactsBridge() {
         assert.equal(current.matches, current.followups);
         await details.last().scrollIntoViewIfNeeded();
       } else {
-        assert.equal(current.pageMatches, 2);
+        assert.equal(current.pageMatches, addition ? 3 : 2);
         await panel.getByText('The final rechecks are sequential', {exact:false}).scrollIntoViewIfNeeded();
       }
-      assert.equal(current.filled, 1);
-      assert.equal(await panel.getByText(/^At entry, 2 fields were filled\./).count(), 1);
+      assert.equal(current.filled, addition ? 2 : 1);
+      const entry = addition ? /^At entry, 2 fields were filled and 1 field already matched\./
+        : /^At entry, 2 fields were filled\./;
+      assert.equal(await panel.getByText(entry).count(), 1);
       assert.equal(await panel.getByText(/^Verified 2 fields/).count(), 0);
       assert.ok(current.polls);
       current.settled = true;

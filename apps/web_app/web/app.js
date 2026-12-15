@@ -10501,7 +10501,9 @@ function formRescanDifference(before, after) {
 async function followFormNavigation(task, jobId, previous = null) {
   if (formNavigationFollowing) throw new Error('Navigation is already being checked');
   const progress = element('div', '', 'navigation-progress');
-  const message = element('p', 'Checking the application page. Stopping closes this browser session.', 'footnote');
+  const message = element('p', previous
+    ? 'Checking the updated form. You’ll review the suggestions before any more fields are filled. Stopping closes this browser session.'
+    : 'Checking the application page. Stopping closes this browser session.', 'footnote');
   const stop = element('button', 'Stop page review', 'button-secondary');
   stop.type = 'button';
   progress.append(message, stop);
@@ -10923,7 +10925,7 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
   heading.setAttribute('aria-describedby', notice.id);
   panel.append(notice);
  }
- panel.append(element('p',`${result.visible ? 'Visible browser open. You can handle sign-in, CAPTCHA and other sections yourself.' : 'Headless browser open.'} Review actions do not intentionally submit an application. A website can still transmit or submit information as you type or interact; review mode cannot guarantee prevention.`));
+ panel.append(element('p',`${result.visible ? 'Visible browser open. You can handle sign-in, CAPTCHA and other sections yourself.' : 'Headless browser open.'} Review actions do not intentionally submit an application. A website can still transmit or submit information as you type or interact; review mode cannot guarantee prevention.`, 'session-live'));
  const choicesButton=element('button','Inspect custom comboboxes'),choicesPanel=element('div','','application-link');choicesButton.type='button';choicesPanel.setAttribute('aria-live','polite');
  /**
   * Adds an explicit selected-value visual review action.
@@ -11579,7 +11581,8 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
    const body = {session_id: result.session_id};
    if (automatic) Object.assign(body, {after_addition: true, job_id: job.id});
    const task = await startFormReview('/api/form/rescan-start', body, job.id);
-   notify('Inspecting the current page');
+   // The task owns the browser now. Do not expose actions from the old session.
+   panel.dataset.rescanning = 'true';
    await followFormNavigation(task, job.id, result);
    if (ownedFocus && !panel.isConnected && document.activeElement === document.body) {
     root.querySelector('h3[aria-describedby="form-rescan-difference"]')?.focus();
@@ -11591,6 +11594,8 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
      'The updated form could not be verified. Check the current page before continuing.', 'review-label'));
    if (ownedFocus && rescan.isConnected && document.activeElement === document.body) rescan.focus();
    await recoverReviewSession();
+  } finally {
+   delete panel.dataset.rescanning;
   }
  }
  rescan.addEventListener('click', () => inspectCurrentPage(false));
@@ -15022,7 +15027,7 @@ async function recoverReviewSession(closing = null) {
       syncReviewSelection();
       const notice = element('p', 'This review is no longer open. The displayed answers are retained for reference.', 'review-label');
       notice.setAttribute('role', 'status');
-      preview.after(notice);
+      preview.before(notice);
     }
     panel.replaceChildren();
     if (result.active) {

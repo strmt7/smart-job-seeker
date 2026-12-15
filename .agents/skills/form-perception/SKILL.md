@@ -51,9 +51,14 @@ unexpected populated field.
   first. Change a field during preflight, reveal a control on the first edit
   and report a delayed network event between edits in separate cases. Check
   the exact last action and the untouched controls. A final error alone can
-  hide an extra write. Then run the [isolated dropdown case](../../../docs/LOCAL_VISION_QUALIFICATION.md#a-field-appears-during-entry)
-  for changes to entry, recapture or re-planning. Preserve partial evidence
-  and require a fresh review when the approved scope changes.
+  hide an extra write. Read untouched inputs directly. A required blank
+  can be correct at a checkpoint and invalid for completion. Validate entered
+  answers against both their expected values and browser constraints.
+  Use the [dropdown case](../../../docs/LOCAL_VISION_QUALIFICATION.md#a-field-appears-during-entry)
+  for recapture or the [rendered decisions](../../../docs/LOCAL_VISION_QUALIFICATION.md#run-both-decisions-in-the-workspace)
+  for handoff and stop behavior. Verify control identity across hidden and
+  visible states. Preserve partial evidence and require a fresh review
+  when the approved scope changes.
 - Pair a small positive case with at least one plausible nearby wrong answer
   or stale observation. Cover clipping, conflicting text and unknown facts
   when they explain the failure.

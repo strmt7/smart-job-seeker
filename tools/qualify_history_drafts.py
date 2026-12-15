@@ -138,8 +138,8 @@ def verify_live_workspace(profile, result, key, swap=None, *, stopped=False, wor
                     or rows[1]['target_selector'] != selectors[0]
                     or not ui.get('stop_task') or ui['stop_task'] != ui['running_detail']):
         raise RuntimeError('Missing proof of one stopped close-up and no retry')
-    if (not 1 <= len(rows) <= 3 or sorted(ui['completed_selectors']) != sorted(selectors)
-            or ui['rendered']['settled'] is not True or ui['rendered']['filled'] != 1
+    if (not 1 <= len(rows) <= len(selectors)+1 or sorted(ui['completed_selectors']) != sorted(selectors)
+            or ui['rendered']['settled'] is not True or ui['rendered']['filled'] != (2 if 'addition' in key else 1)
             or ui['rendered']['followups'] != len(rows) - 1
             or ui['rendered']['matches'] != (0 if swap or worker_exit else len(rows) - 1)
             or ui['rendered']['pageMatches'] + ui['rendered']['matches'] != (0 if swap or worker_exit else len(selectors) - int(stopped))
@@ -161,6 +161,93 @@ def verify_live_workspace(profile, result, key, swap=None, *, stopped=False, wor
         raise RuntimeError('Wrong workspace review target')
 
 
+def verify_rescan(profile, result, key, *, stopped):
+    """Require the rendered transition to consume one inspection and at most two reviews."""
+    truth, ui = key['addition'], result['ui']
+    rendered = ui['rendered']
+    verify_planner(profile, result['mapping']['runtime'])
+    if (rendered['conflict'] != 'questions_added' or rendered['rescans'] != 1
+            or rendered['settled'] is not True or rendered['cancels'] != int(stopped)
+            or ui['initial_edits'] != truth['initial_edits'] or ui['wrong_stop_refused'] is not True
+            or not ui['rescan'] or ui['rescan'] == ui['inspection']
+            or bool(ui.get('stop_verified')) != stopped
+            or result['non_read_requests'] != {'Ok': 0} or result['browser_close'] != {'Ok': None}):
+        raise RuntimeError('Missing automatic rescan or inconsistent owner')
+    if stopped:
+        if (rendered['filled'] != 1 or rendered['cancelledReopened'] is not True
+                or rendered['visualStarts'] != 0 or ui['captures'] or ui.get('expanded_session')
+                or ui['scratch_removed'] is not True or ui['cancel_requested'] is not True):
+            raise RuntimeError('Unexpected recovery after cancelling the rescan')
+        return
+    expanded = ui['expanded_mapping']
+    verify_planner(profile, expanded['runtime'])
+    if (expanded['applicant_matches'] is not True or expanded['referee_held'] is not True
+            or ui['expanded_session'] == ui['session'] or not ui['expanded_session']
+            or any(expanded['runtime'][k] != result['mapping']['runtime'][k]
+                   for k in ('engine_sha256', 'weights_sha256', 'ple_sha256', 'tokenizer_sha256'))
+            or rendered['expanded'] is not True or ui['wrong_email']['comparisons'][0]['status']
+            != 'differs_from_transcription'):
+        raise RuntimeError('Missing independent new review or wrong answer accepted')
+    verify_live_workspace(profile, result, key)
+
+
+def verify_rescan_archive(read, folder, events, ui, truth):
+    """Check all requested, entered and retained answers against the precommitted fixture."""
+    stopped = ui.get('stop_verified') is True
+    first = ['fields_inspected', 'page_inspected', 'fields_requested', 'fill_incomplete']
+    second = ['fields_inspected', 'page_inspected', 'navigation_mapping', 'fields_requested',
+              'fill_commands_verified', 'fields_filled']
+    relevant = set(first + second + ['review_interrupted', 'visual_capture'])
+    stages = [e for e in events if e['type'] in relevant]
+    expected = first + (['review_interrupted'] if stopped else second + ['visual_capture'] * len(ui['captures']))
+    if [e['type'] for e in stages] != expected:
+        raise RuntimeError('Incorrect sequence of reviewed edits and rescans')
+    seen = set()
+
+    def batch(stage, fields, page, request, outcome):
+        names = {fields['answer_file'], request['answer_file'], outcome['outcome_file']}
+        if (len(names) != 3 or names & seen or outcome['answer_file'] != request['answer_file']
+                or any(not re.fullmatch(r'answers/[^/]+[.]json', name) for name in names)):
+            raise RuntimeError('Answer file was missing, reused or misbound')
+        seen.update(names)
+        observed = json.loads(read(fields['answer_file']))
+        required = json.loads(read(request['answer_file']))
+        saved = json.loads(read(outcome['outcome_file']))
+        commands = saved['completed_commands']
+        image = read(page['screenshot'])
+        picture = ui['inspection_image' if stage == 'initial' else 'expanded_image']
+        proposals = truth[stage + '_proposals']
+        edits = truth['initial_edits'] if stage == 'initial' else truth['second_edits_after_new_review']
+        retained = [] if stage == 'initial' else truth['retained']
+        if (observed['type'] != fields['type'] or required['type'] != request['type']
+                or saved['type'] != outcome['type'] or saved['answer_file'] != request['answer_file']
+                or [row['selector'] for row in observed['fields']] != truth[stage + '_visible']
+                or any(row['question'] != truth['labels'][row['selector']] for row in observed['fields'])
+                or not image.startswith(b'\x89PNG\r\n\x1a\n')
+                or hashlib.sha256(base64.b64encode(image)).hexdigest() != picture
+                or required['answers'] != request['answers'] or commands != outcome['completed_commands']
+                or [a['field_selector'] for a in required['answers']] != proposals
+                or any(a['value'] != {'text': truth['profile'][truth['profile_keys'][a['field_selector']]]}
+                       for a in required['answers'])
+                or [c['selector'] for c in commands if not c.get('already_matching')] != edits
+                or [c['selector'] for c in commands if c.get('already_matching')] != retained
+                or any(c['verified'] is not True or c['label'] != truth['labels'][c['selector']] for c in commands)):
+            raise RuntimeError('Archived questions, proposals, edits or retained values differ from truth')
+
+    batch('initial', *stages[:4])
+    if stopped:
+        if stages[4] != ui['interruption'] or stages[4]['browser_closed'] is not True:
+            raise RuntimeError('Missing archived interruption')
+    else:
+        batch('expanded', stages[4], stages[5], stages[7], stages[8])
+        if (stages[6]['task_id'] != ui['rescan'] or stages[6]['inference'] != ui['expanded_mapping']['runtime']
+                or stages[9]['already_matching_count'] != len(truth['retained'])
+                or stages[9]['entered_count'] != len(truth['second_edits_after_new_review'])):
+            raise RuntimeError('Rescan is not tied to the recorded second batch')
+    if set((folder / 'answers').iterdir()) != {folder / name for name in seen}:
+        raise RuntimeError('Unexpected files in the saved answer history')
+
+
 def verify_inspected_job(read, folder, attempt, events, ui, key):
     """Bind the saved job, pre-entry form, requested answers and completed edits to one review."""
     source = json.loads(read('original-job.json'))
@@ -173,6 +260,9 @@ def verify_inspected_job(read, folder, attempt, events, ui, key):
             or hashlib.sha256(listing).hexdigest() != source['description_sha256']
             or not listing or ui['context_checked'] is not True or ui['rendered']['inspected'] != 1):
         raise RuntimeError('Inspection archive differs from the original job or session')
+    if 'addition' in key:
+        verify_rescan_archive(read, folder, events, ui, key['addition'])
+        return
     if ui.get('listing_refused'):
         allowed = {'page_capture_started', 'page_capture_segment', 'page_capture'}
         if [e['type'] for e in events if e['type'] not in allowed] != ['fields_inspected', 'page_inspected']:
@@ -234,7 +324,7 @@ def verify_workspace_archive(native, rows, swapped_viewport=None, *, inspection=
     events = [json.loads(line) for line in read('events.jsonl').splitlines()]
     if inspection is not None:
         verify_inspected_job(read, folder, attempt, events, *inspection)
-        if stale:
+        if stale or inspection[0].get('stop_verified'):
             return
     stops = [e for e in events if e['type'] == 'visual_followup_stop_requested']
     task = inspection[0].get('stop_task') if inspection else None
@@ -319,7 +409,7 @@ def main():
     entry = parser.add_mutually_exclusive_group()
     entry.add_argument('--map-contacts', action='store_true',
                        help='Exercise Strata contact planning, entry and live verification on a separate page')
-    entry.add_argument('--grouped-contacts', choices=('contact-sections', 'contact-regions'),
+    entry.add_argument('--grouped-contacts', choices=('contact-sections', 'contact-regions', 'conditional-contact'),
                        help='Map identical labels across separately named people and verify untouched fields')
     workspace = parser.add_mutually_exclusive_group()
     workspace.add_argument('--workspace-ui', action='store_true',
@@ -346,6 +436,8 @@ def main():
     parser.add_argument('--paired-fixture', type=Path,
                         help='Frozen capture pair and read mode for paired-image-vision')
     mutation = parser.add_mutually_exclusive_group()
+    mutation.add_argument('--stop-rescan', action='store_true',
+                          help='Click Stop page review during a live conditional workspace rescan')
     mutation.add_argument('--exit-closeup', action='store_true',
                           help='Interrupt the first focused visual worker after one native token and reopen')
     mutation.add_argument('--stop-closeups', action='store_true',
@@ -359,6 +451,11 @@ def main():
     mutation.add_argument('--replace-control', action='store_true',
                           help='Replace one input without changing its schema or pixels during full-page review')
     args = parser.parse_args()
+    addition = args.grouped_contacts == 'conditional-contact'
+    if args.stop_rescan and not addition:
+        parser.error('--stop-rescan requires --grouped-contacts conditional-contact')
+    if addition and (not args.workspace_ui or args.stale_listing or args.swap_sections):
+        parser.error('conditional-contact requires --workspace-ui and supports only --stop-rescan')
     if args.exit_closeup and (not args.workspace_ui or args.grouped_contacts != 'contact-regions'):
         parser.error('--exit-closeup requires --workspace-ui --grouped-contacts contact-regions')
     if args.stop_closeups and (not args.workspace_ui or args.grouped_contacts != 'contact-regions'):
@@ -507,9 +604,16 @@ def main():
                     parser.error('Node.js is required for --workspace-ui')
                 scripts = REPO / 'apps/web_app/scripts'
                 ui_inputs = [REPO / 'tools/qualify_ui_pair.py', playwright / 'package.json', scripts / 'qualify-review.cjs',
-                             scripts / 'isolated-playwright.cjs', scripts / 'qualify-live-contacts.cjs']
+                             scripts / 'isolated-playwright.cjs', scripts / 'qualify-live-contacts.cjs',
+                             REPO / 'crates/waypoint_browser/src/rehearsal_worker.py',
+                             REPO / 'crates/waypoint_browser/src/rehearsal_replay.py']
                 receipt['ui_inputs'] = [digest(file) for file in ui_inputs]
                 receipt['scope'] = 'One HTTP workspace, saved job, isolated inspection, reviewed entry and automatic visual review'
+                if addition:
+                    receipt['scope'] = 'Rendered approved entry, automatic conditional rescan and independent second review'
+                if args.stop_rescan:
+                    env['WAYPOINT_CANCEL_RESCAN'] = '1'
+                    receipt['scope'] = 'Interrupt the rendered automatic rescan during generation and reload'
                 if args.exit_closeup:
                     env['WAYPOINT_EXIT_CLOSEUP'] = '1'
                     receipt['scope'] = 'Abrupt worker exit after one focused token and recovery across reopen'
@@ -573,7 +677,11 @@ def main():
                    test, '-Ignored', '-NoCapture']
         # The template planner shares the document workflow's one-hour deadline.
         seconds = 3930 if args.suite == 'template-planning' else 2100
-        run_with_private_scratch(command, env, log, receipt, seconds, budget, reserve)
+        # Reopening checks storage only. Keep the unwrapped test command for it.
+        launch = command
+        if args.workspace_ui:
+            launch = [sys.executable, '-I', '-B', str(REPO / 'tools/qualify_ui_pair.py'), '--own', *command]
+        run_with_private_scratch(launch, env, log, receipt, seconds, budget, reserve)
         text = log.read_text(encoding='utf-8')
         matches = re.findall(rf'{re.escape(evidence)}: (.+)', text)
         if len(matches) != 1:
@@ -604,7 +712,7 @@ def main():
             result_data = json.loads(result.read_bytes())
             if args.suite != 'history-drafts' and result_data['complete'] is not True:
                 raise RuntimeError('Model criteria or runtime teardown were not verified')
-            if args.stale_listing:
+            if args.stale_listing or args.stop_rescan:
                 if result_data['runtime'] != result_data['mapping']['runtime']:
                     raise RuntimeError('Unexpected additional model activity')
                 verify_planner(profile, result_data['runtime'])
@@ -627,22 +735,36 @@ def main():
                 scenario = args.grouped_contacts or ('conditional' if args.conditional_entry else 'mapped')
                 if args.grouped_contacts:
                     truth_file = REPO / 'apps/web_app/tests/fictional-form-vision/contact-truth.json'
-                    key = json.loads(truth_file.read_bytes())[scenario]
+                    if addition:
+                        truth = json.loads(truth_file.with_name('conditional-contact-truth.json').read_bytes())
+                        key = {'addition': truth, 'untouched': truth['never_enter'], 'applicant': [
+                            [s, truth['labels'][s], truth['profile'][truth['profile_keys'][s]]]
+                            for s in truth['expanded_proposals']]}
+                    else:
+                        key = json.loads(truth_file.read_bytes())[scenario]
                     plan = result_data['mapping']
                     if (plan['applicant_matches'] is not True or plan['referee_held'] is not True
                             or plan['untouched'] != key['untouched']):
                         raise RuntimeError('The repeated contact scope was not verified')
                 if args.workspace_ui:
+                    closed = json.loads((folder / 'pair-closed.json').read_bytes())
+                    expected = ['form', 'workspace'] if args.stop_rescan else ['workspace', 'form']
+                    if closed != expected:
+                        raise RuntimeError('Unexpected browser cleanup order')
+                    receipt['browser_close_order'] = closed
                     if receipt['ui_inputs'] != [digest(file) for file in ui_inputs]:
                         raise RuntimeError('Workspace inputs changed during review')
                     mutation_kind = scenario if args.swap_sections else None
                     if args.replace_control:
                         mutation_kind = 'control'
                     ui = result_data['ui']
-                    if (ui['rendered']['switched'] is not True or ui['rejected_job_bindings'] != 2
+                    expected_refusals = 4 if addition and not args.stop_rescan else 2
+                    if (ui['rendered']['switched'] is not True or ui['rejected_job_bindings'] != expected_refusals
                             or bool(ui.get('listing_refused')) != args.stale_listing):
                         raise RuntimeError('Missing job binding evidence')
-                    if args.stale_listing:
+                    if addition:
+                        verify_rescan(profile, result_data, key, stopped=args.stop_rescan)
+                    elif args.stale_listing:
                         if (ui['captures'] or ui['rendered']['listingStop'] is not True
                                 or ui['rendered']['conflict'] != 'listing_changed'
                                 or result_data['non_read_requests'] != {'Ok': 0}
