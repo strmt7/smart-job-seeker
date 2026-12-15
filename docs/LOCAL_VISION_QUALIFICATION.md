@@ -44,6 +44,19 @@ It then verifies the blank referee control, transcribes a fresh screenshot
 and checks each applicant answer against the live field. The independent
 test oracle has no role in the product.
 
+### A field appears during entry
+
+Replace `--map-contacts` with `--conditional-entry` on the same command.
+The first plan covers a country selector and an email input. Selecting a
+country reveals a city field through CSS. The test checks that the original
+prefill grant is consumed and neither text input has been touched. It asks
+the planner to inspect the expanded form, grades the new proposal, then
+exercises a second, separately approved batch. Both approvals are simulated
+in the test build, on a private page without scripts or a submission target.
+Inspect the initial, expanded and final images alongside the action log.
+The last step compares a fresh visual reading against all three controls
+and reuses it with a deliberately incorrect email.
+
 ### Previous runtime comparison
 
 Run with the reviewed native model and private Chromium directory under

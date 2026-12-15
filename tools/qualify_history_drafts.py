@@ -93,8 +93,11 @@ def main():
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--strata', action='store_true', help='Use the configured Strata vision profile')
-    parser.add_argument('--map-contacts', action='store_true',
-                        help='Exercise Strata contact planning, entry and live verification on a separate page')
+    entry = parser.add_mutually_exclusive_group()
+    entry.add_argument('--map-contacts', action='store_true',
+                       help='Exercise Strata contact planning, entry and live verification on a separate page')
+    entry.add_argument('--conditional-entry', action='store_true',
+                       help='Verify that a revealed field interrupts the batch and requires a fresh plan')
     parser.add_argument('--native-appdata', type=Path,
                         help='Private APPDATA under target with the installed native runtime and managed GGUF')
     parser.add_argument('--suite', choices=SUITES, default='history-drafts')
@@ -111,8 +114,9 @@ def main():
     parser.add_argument('--paired-fixture', type=Path,
                         help='Frozen capture pair and read mode for paired-image-vision')
     args = parser.parse_args()
-    if args.map_contacts and not args.strata:
-        parser.error('--map-contacts requires --strata')
+    mapping = args.map_contacts or args.conditional_entry
+    if mapping and not args.strata:
+        parser.error('Contact entry suites require --strata')
     shell = shutil.which('pwsh') or shutil.which('powershell')
     if os.name != 'nt' or not shell:
         parser.error('Windows and PowerShell are required')
@@ -190,7 +194,8 @@ def main():
         if budget < 20 * gib:
             parser.error('The model qualification needs a 20 GiB job and 6 GiB host reserve')
     if available < budget + reserve:
-        parser.error(f'This qualification needs a {budget // gib} GiB job and 6 GiB host reserve')
+        parser.error(f'This qualification needs a {budget // gib} GiB job and '
+                     f'{reserve // gib} GiB host reserve ({available / gib:.2f} GiB available)')
     test, evidence, scope = SUITES[args.suite]
     folder = Path(tempfile.mkdtemp(prefix=f'{args.suite}-run-', dir=REPO / 'target'))
     if args.strata:
@@ -202,7 +207,9 @@ def main():
                'engine': 'Strata' if args.strata else 'llama.cpp',
                'sources': source_snapshot(REPO), 'launcher_sha256': digest(Path(__file__))}
     receipt['runtime_profile'] = profile.expected
-    if args.map_contacts:
+    if args.conditional_entry:
+        receipt['scope'] = 'Strata conditional select, stale plan refusal and separately reviewed entry'
+    elif args.map_contacts:
         receipt['scope'] = 'Strata contact mapping, typed entry and independent visual and native review'
     if profile.recipe_sha256 is not None:
         receipt['rocm_recipe_sha256'] = profile.recipe_sha256
@@ -215,8 +222,10 @@ def main():
                    CARGO_BUILD_JOBS='2', RUST_TEST_THREADS='1',
                    CARGO_TERM_COLOR='never', PYTHONUTF8='1')
         env.update(profile.environment)
-        if args.map_contacts:
+        if mapping:
             env['SJS_STRATA_MAPPING'] = '1'
+        if args.conditional_entry:
+            env['WAYPOINT_CONDITIONAL_ENTRY'] = '1'
         if device_only:
             env['CARGO_BUILD_JOBS'] = '1'
         if frame_mode:
@@ -286,8 +295,13 @@ def main():
                 raise RuntimeError('Model criteria or runtime teardown were not verified')
             if args.suite == 'grounded-answers' or args.strata:
                 profile.verify_runtime(result_data['runtime'])
-            if args.map_contacts and result_data['mapping']['passed'] is not True:
+            if mapping and result_data['mapping']['passed'] is not True:
                 raise RuntimeError('The selected contact planning mode did not verify its result')
+            if mapping:
+                scenario = 'conditional' if args.conditional_entry else 'mapped'
+                if [case['id'] for case in result_data['cases']] != [
+                        scenario, 'counterfactual_reviewed_answer']:
+                    raise RuntimeError('The selected entry and negative control cases did not run')
         if frame_mode and (digest(frames) != receipt['frame_input_sha256']
                            or digest(frame_parser) != receipt['frame_parser_sha256']
                            or recorded_frame_vision(args.frame_replay, frame_focus != 'none', frame_focus == 'verified')

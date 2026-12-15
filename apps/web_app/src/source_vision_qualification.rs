@@ -1,4 +1,7 @@
 //! Blind local-vision criteria against fictional browser-rendered controls.
+#[path = "source_conditional_qualification.rs"]
+mod conditional;
+
 use base64::Engine as _;
 use serde_json::{json, Value};
 use std::{path::PathBuf, time::Instant};
@@ -396,7 +399,10 @@ fn native_runtime_verifies_rendered_form_values() {
     let output = directory.join("results.private.json");
     let strata = std::env::var("SJS_STRATA_VISION").as_deref() == Ok("1");
     let mapped = strata && std::env::var("SJS_STRATA_MAPPING").as_deref() == Ok("1");
-    let mut cases = if mapped {
+    let conditional = mapped && std::env::var("WAYPOINT_CONDITIONAL_ENTRY").as_deref() == Ok("1");
+    let mut cases = if conditional {
+        vec![conditional::case()]
+    } else if mapped {
         vec![Case {
             id: "mapped",
             html: r#"<label for="f1">Your full name for correspondence</label><input id="f1"><label for="f2">Where can we email you?</label><input id="f2"><label for="f3">Your referee's full name</label><input id="f3">"#,
@@ -471,7 +477,19 @@ fn native_runtime_verifies_rendered_form_values() {
     });
     let request_directory = directory.clone();
     let mut mapping = Value::Null;
-    let mut planned = mapped.then(|| plan_fictional_contacts(entry, &mut mapping));
+    let mut planned = mapped.then(|| {
+        if conditional {
+            conditional::run(
+                &mut browser,
+                &ready.entry_url,
+                entry,
+                &fixtures,
+                &mut mapping,
+            )
+        } else {
+            plan_fictional_contacts(entry, &mut mapping)
+        }
+    });
     // A planning failure needs the original diagnostic and browser teardown.
     // Starting another model could mask it with a missing-generation error.
     let planning_error = planned
@@ -489,7 +507,9 @@ fn native_runtime_verifies_rendered_form_values() {
             let url = entry_url
                 .join(&format!("{}.html", case.id))
                 .map_err(|err| err.to_string())?;
-            let preview = if let Some(plan) = planned.take() {
+            let preview = if conditional {
+                planned.take().ok_or("Missing conditional plan")??
+            } else if let Some(plan) = planned.take() {
                 let preview = plan?;
                 let truth = reviewed_preview(preview.schema.clone(), &expected)?;
                 if preview.suggestions.len() != truth.suggestions.len()
@@ -507,7 +527,7 @@ fn native_runtime_verifies_rendered_form_values() {
                 let form = browser.open(url.as_str()).map_err(|err| err.to_string())?;
                 reviewed_preview(form.schema, &expected)?
             };
-            if mapped || case.id == "entered" {
+            if case.id == "mapped" || case.id == "entered" {
                 for mapping in &preview.suggestions {
                     browser
                         .execute(&BrowserCommand::Fill {
@@ -517,7 +537,7 @@ fn native_runtime_verifies_rendered_form_values() {
                         .map_err(|error| error.to_string())?;
                 }
             }
-            if mapped {
+            if case.id == "mapped" {
                 let referee = preview
                     .schema
                     .fields
@@ -698,7 +718,9 @@ fn native_runtime_verifies_rendered_form_values() {
         crate::visual_review::compare_saved_observations(
             value,
             &[(
-                if mapped {
+                if conditional {
+                    conditional::EMAIL
+                } else if mapped {
                     "Where can we email you?"
                 } else {
                     "Email"

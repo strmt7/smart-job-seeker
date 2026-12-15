@@ -1808,6 +1808,7 @@
         "tools/qualify_search_model.py",
         "tools/qualify_history_drafts.py",
         "apps/web_app/src/source_vision_qualification.rs",
+        "apps/web_app/src/source_conditional_qualification.rs",
         "apps/web_app/tests/fictional-form-vision",
         "tools/form_corpus.py",
         "tools/freeze_form_development_panel.py",
@@ -1821,6 +1822,7 @@
         "Independent expected-value, repeated-control/section and whole-workflow truth; answer keys never enter model prompts"
       ],
       "evidence": [
+        "docs/g1/STRATA_CONDITIONAL_2026-12-15.md",
         "docs/g1/STRATA_LIVE_FIELDS_2026-12-15.md",
         "docs/g1/STRATA_VISION_2026-12-15.md",
         "docs/g1/FORM_DEVELOPMENT_PANEL_REVISION_4_2026-12-01.md",
@@ -2122,6 +2124,7 @@
         "Local inference with evaluated bounded runtime public research; no PII query leakage, remote-model fallback or transfer of research network authority to candidate actions"
       ],
       "evidence": [
+        "docs/g1/STRATA_CONDITIONAL_2026-12-15.md",
         "docs/g1/STRATA_LIVE_FIELDS_2026-12-15.md",
         "docs/g1/STRATA_VISION_2026-12-15.md",
         "docs/COMPETITIVE_RECHECK_2026-11-18.md",
@@ -3102,7 +3105,8 @@
       "docs/g1/STRATA_SEARCH_2026-12-15.md",
       "docs/g1/STRATA_FIT_2026-12-15.md",
       "docs/g1/STRATA_VISION_2026-12-15.md",
-      "docs/g1/STRATA_LIVE_FIELDS_2026-12-15.md"
+      "docs/g1/STRATA_LIVE_FIELDS_2026-12-15.md",
+      "docs/g1/STRATA_CONDITIONAL_2026-12-15.md"
     ],
     "whole_workflow_qualification": false,
     "model_promotion": false,
@@ -3110,7 +3114,8 @@
       "Freeze unseen controls with independently known values, hints and repeated labels before tuning.",
       "Compare prior and Strata reviewers on identical crops, preserving every abstention and incorrect acceptance.",
       "Extend the isolated mapping and changed-answer cases through the compiled review route, including pending records, cancellation and restart.",
-      "Verify repeated groups, conditional choices, navigation and native changes with identical pixels.",
+      "Drive the conditional dropdown through the workspace recapture and pending-review routes. Preserve partial actions across cancellation and restart. Require a second gesture and deny replay of the consumed grant.",
+      "Verify repeated groups, asynchronous section changes, navigation and native changes with identical pixels.",
       "Measure full journeys, recovery, resource use and cancellation before switching more workflows."
     ]
   },

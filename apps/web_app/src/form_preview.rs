@@ -1,5 +1,5 @@
-//! Form inspection and a model-generated plan. This path does not execute
-//! field commands or submit; the caller controls the browser's lifetime.
+//! Form inspection, proposals and explicitly reviewed field entry.
+//! The caller owns the browser. No operation here submits a form.
 use crate::suggestions::ContactPlanningScope;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -643,7 +643,8 @@ pub fn apply_reviewed_text_fields(
 /// The review carries the inspected preview, approved replacement snapshots,
 /// and optional saved listing binding. Records the consumed `grant` in `ws`
 /// before entering values and records field outcomes in `context.completed`.
-/// Returns the number of mappings after live value and structure checks pass.
+/// Rechecks the inspected structure before each mapping and after
+/// final readback. Returns the number of mappings only if all checks pass.
 ///
 /// # Errors
 /// A stale role, page, approval or preflight value blocks fill. A failure
@@ -787,7 +788,7 @@ pub fn apply_reviewed_text_fields_with_replacements(
     }
     let payload_digest = fill_payload_digest(preview, replacements)?;
     let schema_digest = Sha256Digest::of(&fresh.schema.schema_hash_input());
-    let mut network_count = driver
+    let network_count = driver
         .observed_non_read_requests()
         .map_err(|_| "Network observation was unavailable before filling".to_string())?
         .ok_or("Network observation was unavailable before filling")?;
@@ -812,7 +813,10 @@ pub fn apply_reviewed_text_fields_with_replacements(
         created_at: timestamp,
     })
     .map_err(|e| e.to_string())?;
-    for mapping in &preview.suggestions {
+    for (index, mapping) in preview.suggestions.iter().enumerate() {
+        // A lengthy preflight or a prior input can relabel a control
+        // without changing its selector or existing value.
+        verify_batch_structure(driver, preview, &fresh, index != 0)?;
         let field = fresh
             .schema
             .fields
@@ -844,50 +848,53 @@ pub fn apply_reviewed_text_fields_with_replacements(
                 value: mapping.value.clone(),
             },
         };
+        // Poll again after inspection to include late events from a previous input.
+        verify_batch_network(driver, network_count)?;
         execute_and_verify_field(driver, preview, field, &command, completed)?;
-        let after = driver
-            .observed_non_read_requests()
-            .map_err(|_| {
-                "Network observation was unavailable during filling; requests may have occurred"
-                    .to_string()
-            })?
-            .ok_or(
-                "Network observation was unavailable during filling; requests may have occurred",
-            )?;
-        if after > network_count {
-            return Err("A non-GET/HEAD request or outgoing WebSocket frame was observed during filling; stopped before the next field. Its purpose and delivery are unknown".into());
-        }
-        if after < network_count {
-            return Err(
-                "Network observation was unavailable during filling; requests may have occurred"
-                    .into(),
-            );
-        }
-        network_count = after;
+        verify_batch_network(driver, network_count)?;
     }
     // Check again after all writes because later fields can change earlier ones.
     for mapping in &preview.suggestions {
         verify_filled_field(driver, preview, &mapping.field_selector)
             .map_err(|error| format!("After filling, {error}"))?;
     }
-    verify_postfill_structure(driver, preview)?;
+    verify_batch_structure(driver, preview, &fresh, true)?;
+    verify_batch_network(driver, network_count)?;
     Ok(preview.suggestions.len())
 }
 
-fn verify_postfill_structure(
+fn verify_batch_network(driver: &mut dyn BrowserDriver, baseline: u64) -> Result<(), String> {
+    match driver.observed_non_read_requests() {
+        Ok(Some(count)) if count == baseline => Ok(()),
+        Ok(Some(count)) if count > baseline => Err(
+            "A non-GET/HEAD request or outgoing WebSocket frame was observed during filling; stopped before the next field. Its purpose and delivery are unknown".into(),
+        ),
+        _ => Err("Network observation was unavailable during filling; requests may have occurred".into()),
+    }
+}
+
+fn verify_batch_structure(
     driver: &mut dyn BrowserDriver,
     preview: &FormPreview,
+    approved: &waypoint_applications::driver::LiveForm,
+    started: bool,
 ) -> Result<(), String> {
+    let phase = if started {
+        "after filling"
+    } else {
+        "before filling"
+    };
     let fresh = driver.inspect_current().map_err(|error| {
-        format!("After filling, the form could not be inspected; review it manually: {error}")
+        format!("The form could not be inspected {phase}; review it manually: {error}")
     })?;
     if fresh.origin != preview.schema.origin
         || fresh.schema != preview.schema
+        || fresh.independent_fields != approved.independent_fields
         || !same_reviewable_walls(preview, &fresh.walls)
     {
-        return Err(
-            "The form changed after filling; inspect the new fields and review it again".into(),
-        );
+        return Err(format!(
+            "The form changed {phase}; inspect the fields and review it again"
+        ));
     }
     Ok(())
 }
@@ -1929,6 +1936,8 @@ mod tests {
             written: String,
             reveal_on_fill: bool,
             network_available: bool,
+            relabel_on_preflight: bool,
+            delayed_request: Option<u64>,
         }
         impl BrowserDriver for FixtureDriver {
             fn check_text_candidate(
@@ -1936,7 +1945,10 @@ mod tests {
                 selector: &str,
                 value: &str,
             ) -> Result<(), DriverError> {
-                if selector == "#name" && !value.is_empty() {
+                if matches!(selector, "#name" | "#later") && !value.is_empty() {
+                    if self.relabel_on_preflight && selector == "#later" {
+                        self.live.schema.fields[0].label = "Referee name".into();
+                    }
                     Ok(())
                 } else {
                     Err(DriverError("invalid fixture text".into()))
@@ -1946,6 +1958,9 @@ mod tests {
                 Ok(self.live.clone())
             }
             fn inspect_current(&mut self) -> Result<LiveForm, DriverError> {
+                if !self.written.is_empty() && self.delayed_request.is_some() {
+                    self.delayed_request = Some(1);
+                }
                 Ok(self.live.clone())
             }
             fn execute(&mut self, command: &BrowserCommand) -> Result<(), DriverError> {
@@ -1977,7 +1992,9 @@ mod tests {
                 }
             }
             fn observed_non_read_requests(&mut self) -> Result<Option<u64>, DriverError> {
-                Ok(self.network_available.then_some(0))
+                Ok(self
+                    .network_available
+                    .then_some(self.delayed_request.unwrap_or(0)))
             }
             fn commit(&mut self) -> Result<SiteAck, DriverError> {
                 panic!("must not submit")
@@ -2011,18 +2028,27 @@ mod tests {
             pattern: None,
             autocomplete: None,
         };
+        let mut later = field.clone();
+        later.selector = "#later".into();
+        later.label = "Next answer".into();
         let schema = FormSchema {
             origin: "https://jobs.ashbyhq.com".into(),
-            fields: vec![field],
+            fields: vec![field, later],
             multi_step: false,
             steps: 1,
         };
         let preview = FormPreview {
             schema: schema.clone(),
-            suggestions: vec![ProposedMapping {
-                field_selector: "#name".into(),
-                value: PacketValue::Text("Fictional".into()),
-            }],
+            suggestions: vec![
+                ProposedMapping {
+                    field_selector: "#name".into(),
+                    value: PacketValue::Text("Fictional".into()),
+                },
+                ProposedMapping {
+                    field_selector: "#later".into(),
+                    value: PacketValue::Text("Must wait for review".into()),
+                },
+            ],
             manual_review: vec![],
             model_review_selectors: Default::default(),
         };
@@ -2036,11 +2062,13 @@ mod tests {
             written: String::new(),
             reveal_on_fill: true,
             network_available: false,
+            relabel_on_preflight: false,
+            delayed_request: None,
         };
         let intent = IntentId::new("fixture-route").unwrap();
         let packet = Sha256Digest::of("fictional profile");
-        let mut grant = ApprovalGrant {
-            id: waypoint_domain::GrantId::new("fixture-route-grant").unwrap(),
+        let approval = |id: &str| ApprovalGrant {
+            id: waypoint_domain::GrantId::new(id).unwrap(),
             intent_id: intent.clone(),
             bound_payload_sha256: fill_payload_digest(&preview, &ReviewedReplacements::new())
                 .unwrap(),
@@ -2049,11 +2077,12 @@ mod tests {
             form_schema_sha256: Sha256Digest::of(&schema.schema_hash_input()),
             destination_origin: schema.origin.clone(),
             operation: GrantOperation::Prefill,
-            nonce: "fixture".into(),
+            nonce: id.into(),
             explicit_user_gesture: true,
             consumed: false,
             expired: false,
         };
+        let mut grant = approval("fixture-route-grant");
         let binding =
             crate::saved_listing_binding::SavedListingBinding::capture(&job, Some(earlier), true)
                 .unwrap();
@@ -2063,6 +2092,7 @@ mod tests {
         let mut completed = Vec::new();
         let mut attempt =
             |ws: &mut Workspace, driver: &mut FixtureDriver, grant: &mut ApprovalGrant| {
+                completed.clear();
                 apply_reviewed_text_fields_with_replacements(
                     ws,
                     &job.id,
@@ -2106,7 +2136,26 @@ mod tests {
         assert!(driver.written.is_empty());
         assert!(!grant.consumed);
         driver.network_available = true;
+        driver.relabel_on_preflight = true;
+        let error = attempt(&mut ws, &mut driver, &mut approval("preflight-change")).unwrap_err();
+        assert!(error.contains("form changed before filling"), "{error}");
+        assert!(driver.written.is_empty());
+        driver.live.schema = schema.clone();
+        driver.relabel_on_preflight = false;
+        driver.reveal_on_fill = false;
+        driver.delayed_request = Some(0);
+        let error = attempt(&mut ws, &mut driver, &mut approval("delayed-request")).unwrap_err();
+        assert!(error.contains("observed during filling"), "{error}");
+        assert_eq!(driver.written, "Fictional");
+        driver.delayed_request = None;
+        driver.reveal_on_fill = true;
+        driver.written.clear();
         let error = attempt(&mut ws, &mut driver, &mut grant).unwrap_err();
+        // The first input reveals another question. The consumed grant covered
+        // the old layout and cannot authorize the next write on the new one.
+        assert_eq!(completed.len(), 1);
+        assert_eq!(completed[0]["selector"], "#name");
+        assert_eq!(completed[0]["verified"], true);
         assert!(error.contains("form changed after filling"), "{error}");
         assert_eq!(driver.written, "Fictional");
         assert!(grant.consumed);
@@ -2147,7 +2196,8 @@ mod tests {
             schema,
             walls: vec![],
         });
-        assert!(verify_postfill_structure(&mut driver, &preview).is_ok());
+        let approved = driver.0.clone();
+        assert!(verify_batch_structure(&mut driver, &preview, &approved, true).is_ok());
         driver
             .0
             .schema
@@ -2165,13 +2215,27 @@ mod tests {
                 pattern: None,
                 autocomplete: None,
             });
-        assert!(verify_postfill_structure(&mut driver, &preview).is_err());
+        assert!(verify_batch_structure(&mut driver, &preview, &approved, true).is_err());
         driver.0.schema = preview.schema.clone();
         driver
             .0
             .walls
             .push("a required custom control needs manual review".into());
-        assert!(verify_postfill_structure(&mut driver, &preview).is_err());
+        assert!(verify_batch_structure(&mut driver, &preview, &approved, true).is_err());
+        let scoped = |id: &str| {
+            LiveForm::from_scoped_inspection(
+                preview.schema.clone(),
+                vec![],
+                vec![],
+                Some(id.into()),
+            )
+        };
+        driver.0 = scoped("replacement-frame");
+        assert!(verify_batch_structure(&mut driver, &preview, &scoped("old-frame"), true).is_err());
+        assert!(
+            verify_batch_structure(&mut driver, &preview, &scoped("replacement-frame"), true)
+                .is_ok()
+        );
     }
 
     #[test]

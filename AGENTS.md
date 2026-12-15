@@ -102,8 +102,9 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   queries carrying PII. Runtime research uses bounded network, privacy and policy tools.
   Retrieved advice cannot create facts, grant authority or weaken the no-send boundary. Validate
   and scope learned corrections before reuse, with expiry, revocation and held-out evidence.
-- Preserve local candidate storage and telemetry-free operation. Inference dials only literal
-  `http://127.0.0.1:<port>` and verifies listener ownership. Keep general public fetches in
+- Preserve local candidate storage and telemetry-free operation. Use private pipes for the
+  owned Strata worker. HTTP inference dials only literal `http://127.0.0.1:<port>` and
+  verifies listener ownership. Keep general public fetches in
   `waypoint_net` and retain separate authority and lifecycle rules for inference, package,
   Gmail and browser clients. Preserve DPAPI and backend-identified sealed envelopes. Add
   migrations after released versions and retain persisted grant consumption and
@@ -113,7 +114,10 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   synthetic records for wildcard listeners. Use fictional fixtures and keep credentials and
   secrets out of code and fixtures. Until prevention of script-triggered external writes is
   verified, keep real employer pages read-only and put all click, type, upload and select tests
-  on fictional loopback forms. Report CAPTCHA and login walls for manual review.
+  on isolated fictional fixtures. Prefer the verified offline file runner with zero browser
+  capabilities and no loopback exemption for script-free controls. Use the dedicated
+  loopback harness for fictional server interactions. Report CAPTCHA and login walls for
+  manual review.
 - Bound loops, research budgets and stopping conditions. Allow at most two drafting repairs. Use
   cheap deterministic filtering before model calls. State-changing features require adversarial
   tests. Keep workspace tests and the [supply-chain
@@ -125,6 +129,8 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   fit, contact mapping and screenshot review. Reuse frozen frames for prompt changes.
   Use the [isolated contact page](docs/LOCAL_VISION_QUALIFICATION.md#mapping-before-entry)
   to distinguish model proposals from exact matches before testing broader entry workflows.
+  For batch changes, check exactly where entry stopped using the
+  [conditional form](docs/LOCAL_VISION_QUALIFICATION.md#a-field-appears-during-entry).
   Run browser qualification when the capture, live state or integration changes, and before
   promoting a workflow. Keep transcription, native agreement and complete journeys separate. Use
   [the runtime contract](docs/RUNTIME_SETUP.md#strata-search-planning) to distinguish each

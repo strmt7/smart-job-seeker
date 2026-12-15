@@ -20,6 +20,18 @@ with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path
 
 
 class StrataProtocolTests(unittest.TestCase):
+    def test_isolated_entry_scenarios_require_strata_and_do_not_mix(self):
+        for flags, message in [
+                (['--conditional-entry'], 'require --strata'),
+                (['--map-contacts'], 'require --strata'),
+                (['--strata', '--conditional-entry', '--map-contacts'], 'not allowed with')]:
+            with self.subTest(flags=flags), patch.object(sys, 'argv', ['runner', *flags]), \
+                    patch.object(sys, 'stderr', io.StringIO()) as errors, \
+                    self.assertRaises(SystemExit) as failure:
+                drafts.main()
+            self.assertEqual(failure.exception.code, 2)
+            self.assertIn(message, errors.getvalue())
+
     def test_mapping_preserves_decisions_for_the_application_validator(self):
         body = '{"decisions":[{"selector":"s1","decision":"email"},{"selector":"s2","decision":"uncertain"}]}'
         output = strata.parse_completion('examined fields</think>' + body, 'mapping')
