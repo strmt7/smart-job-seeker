@@ -25,6 +25,11 @@ const INSPECTION: &str = "fixture-inspection";
 // A file origin cannot pass the navigation route's HTTPS policy. Supply a
 // local response to the existing isolated replay transport. Never fetch it.
 pub(super) fn configure_replay(config: &mut RehearsalConfig, dir: &Path) -> Result<(), String> {
+    let entry = if config.entry == "conditional.html" {
+        ENTRY
+    } else {
+        live_ui::ENTRY
+    };
     let html =
         fs::read_to_string(config.content_root.join(&config.entry)).map_err(|e| e.to_string())?;
     let wire=format!("HTTP/1.1 200 Fictional\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{html}",html.len());
@@ -35,8 +40,8 @@ pub(super) fn configure_replay(config: &mut RehearsalConfig, dir: &Path) -> Resu
     )
     .map_err(|e| e.to_string())?;
     let mut builder =
-        waypoint_browser::rehearsal_capture::SnapshotBuilder::start(&dir.join("offline"), ENTRY)?;
-    builder.add(ENTRY, response)?;
+        waypoint_browser::rehearsal_capture::SnapshotBuilder::start(&dir.join("offline"), entry)?;
+    builder.add(entry, response)?;
     let snapshot = builder.finish()?;
     config.schema = 2;
     config.content_root = snapshot.root;
@@ -552,29 +557,7 @@ pub(super) fn run(
     if url != ENTRY {
         return Err("Conditional qualification requires the exact offline replay".into());
     }
-    let mut ws = Workspace::open(&folder.with_file_name("workspace")).map_err(|e| e.to_string())?;
-    let id = JobIdentityId::new(JOB).unwrap();
-    ws.import_manual_job(
-        waypoint_store::StoredJob {
-            id: id.clone(),
-            title: "Fictional opening".into(),
-            employer: "Example".into(),
-            location: String::new(),
-            state: ApplicationState::Shortlisted,
-            canonical_url: Some(url.into()),
-            content_hash: None,
-            first_seen: None,
-            last_seen: None,
-            remote: false,
-            source: "user_supplied_url".into(),
-            requisition_id: None,
-            posted_at: None,
-        },
-        Some(DESCRIPTION),
-    )
-    .map_err(|e| e.to_string())?;
-    ws.index_next_duplicate_job("").map_err(|e| e.to_string())?;
-    crate::require_duplicate_index_ready(&ws)?;
+    let (ws, id) = fictional_workspace(&folder.with_file_name("workspace"), JOB, url)?;
     let profile = json!({"country":"Finland","city":"Tampere","email":"sara+work@example.invalid"});
     ws.save_candidate_profile(&profile.to_string())
         .map_err(|e| e.to_string())?;
@@ -611,6 +594,37 @@ pub(super) fn run(
     let result = review.exercise(folder, evidence);
     *owner = review.session.map(|session| session.driver);
     result
+}
+
+fn fictional_workspace(
+    directory: &Path,
+    job: &str,
+    url: &str,
+) -> Result<(Workspace, JobIdentityId), String> {
+    let mut ws = Workspace::open(directory).map_err(|e| e.to_string())?;
+    let id = JobIdentityId::new(job).unwrap();
+    ws.import_manual_job(
+        waypoint_store::StoredJob {
+            id: id.clone(),
+            title: "Fictional opening".into(),
+            employer: "Example".into(),
+            location: String::new(),
+            state: ApplicationState::Shortlisted,
+            canonical_url: Some(url.into()),
+            content_hash: None,
+            first_seen: None,
+            last_seen: None,
+            remote: false,
+            source: "user_supplied_url".into(),
+            requisition_id: None,
+            posted_at: None,
+        },
+        Some(DESCRIPTION),
+    )
+    .map_err(|e| e.to_string())?;
+    ws.index_next_duplicate_job("").map_err(|e| e.to_string())?;
+    crate::require_duplicate_index_ready(&ws)?;
+    Ok((ws, id))
 }
 
 fn session(
@@ -654,6 +668,8 @@ fn session(
 
 #[path = "source_closeup_qualification.rs"]
 pub(super) mod closeups;
+#[path = "source_live_review_ui.rs"]
+pub(super) mod live_ui;
 
 // Run in a second test process after the entire first process tree has exited.
 // The retained inspection reason represents a session that ended without the

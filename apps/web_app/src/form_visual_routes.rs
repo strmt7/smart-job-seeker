@@ -370,7 +370,9 @@ fn status(
                 final_screenshot.as_deref(),
             );
             let mut final_signature_status = "not_rechecked";
-            if verified + unconfirmed > 0 && freshness != "changed" {
+            // Unobserved fields may schedule a close-up. Recheck the page
+            // identity even when no native value was eligible to compare.
+            if freshness != "changed" {
                 let final_signature = current.driver.with_review_timeout(|driver| {
                     driver.current_url().ok().and_then(|url| {
                         driver.page_dimensions().ok().map(|(width, height)| {

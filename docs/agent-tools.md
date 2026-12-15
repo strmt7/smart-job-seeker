@@ -443,6 +443,14 @@ entrypoint refuses direct Windows execution. See [evidence](VISUAL_FOLLOWUP.md).
 
 ## Experimental browser qualification
 
+For a repeated-label change, use the [rendered contact procedure](LOCAL_VISION_QUALIFICATION.md#automatic-review-in-the-rendered-workspace)
+after the geometry checks. Reuse a recorded response for display changes.
+Use `--workspace-closeups` to isolate the handlers and `--workspace-ui`
+when the scheduling or persistence contract changes. The latter runs
+the compiled UI with live Strata inference and verifies the archive
+after exit. Run each layout on its own. A resource stop is a failed
+run even if a separate repeat succeeds.
+
 `python -B tools/qualify_history_drafts.py --suite rendered-form-vision
 --native-appdata <private-appdata> --browser-bundle <private-Chromium-directory>`
 uses an owned llama.cpp session and isolated fictional browser-rendered controls.

@@ -1,5 +1,8 @@
 """Native search comparisons must retain failed cases and every artifact identity."""
+import base64
+import hashlib
 import io
+import json
 import os
 import re
 from pathlib import Path
@@ -20,6 +23,59 @@ with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path
 
 
 class StrataProtocolTests(unittest.TestCase):
+    def test_workspace_archive_rejects_replaced_images_readings_and_stale_checks(self):
+        task = 'form-visual-review-b-' + 'a' * 32
+        picture = b'fictional image bytes'
+        capture = dict(type='visual_capture', task_id=task, screenshot='screenshots/0001.png',
+                       result_file=f'visual-result-{task}.json', target_selector=None, page_signature='page')
+        initial = dict(label='Name', status='matches_transcription')
+        checked = dict(initial, dom_status='matches')
+        check = dict(type='visual_freshness_checked', task_id=task, status='same',
+                     final_signature_status='same', comparisons=[checked])
+        report = dict(task_id=task, status='complete', visual_review=dict(comparisons=[initial], observations=[]))
+        rows = [dict(target_selector=None, page_signature='page',
+                     screenshot_hash=hashlib.sha256(base64.b64encode(picture)).hexdigest(),
+                     visual_review=dict(comparisons=[checked], observations=[]))]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder = root / 'workspace/application-records/fictional'
+            (folder / 'screenshots').mkdir(parents=True)
+            files = {'attempt.json': json.dumps(dict(status='manual_review', submitted=None,
+                                                     submitted_by_waypoint=False)).encode(),
+                     capture['screenshot']: picture, capture['result_file']: json.dumps(report).encode(),
+                     'events.jsonl': (json.dumps(capture) + '\n' + json.dumps(check)).encode()}
+            for name, data in files.items():
+                (folder / name).write_bytes(data)
+            drafts.verify_workspace_archive(root, rows)
+            for name, replacement in [
+                (capture['screenshot'], b'replaced'),
+                (capture['result_file'], files[capture['result_file']].replace(b'Name', b'Phone')),
+                ('events.jsonl', files['events.jsonl'].replace(b'same', b'changed')),
+                ('events.jsonl', files['events.jsonl'].replace(b'screenshots/', b'../')),
+                ('attempt.json', files['attempt.json'].replace(b'false', b'true')),
+            ]:
+                with self.subTest(name=name), self.assertRaises(RuntimeError):
+                    (folder / name).write_bytes(replacement)
+                    drafts.verify_workspace_archive(root, rows)
+                (folder / name).write_bytes(files[name])
+
+    def test_live_workspace_requires_each_target_once_and_all_rendered_matches(self):
+        ui = dict(captures=[dict(target_selector=target, visual_review=dict(presence_assisted=bool(target)))
+                            for target in (None, '#email', '#name')],
+                  completed_selectors=['#email', '#name'],
+                  rendered=dict(settled=True, filled=1, followups=2, matches=2, pageMatches=0))
+        result = dict(ui=ui, non_read_requests={'Ok': 0}, browser_close={'Ok': None}, mapping=dict(runtime={}))
+        key = dict(applicant=[['#email'], ['#name']])
+        with patch.object(drafts, 'verify_visual_chain'):
+            drafts.verify_live_workspace(None, result, key)
+            with self.assertRaises(RuntimeError):
+                ui['rendered']['pageMatches'] = 1
+                drafts.verify_live_workspace(None, result, key)
+            ui['rendered']['pageMatches'] = 0
+            with self.assertRaises(RuntimeError):
+                ui['captures'][2]['target_selector'] = '#email'
+                drafts.verify_live_workspace(None, result, key)
+
     def test_workspace_closeups_require_two_visual_receipts_and_the_planners_pack(self):
         profile = drafts.NativeQualificationProfile({}, {'engine': 'Strata', 'vision_device': 'cpu'}, None)
         planner = {'engine': 'Strata', 'verified_completions': 1, 'requests': [{'task': 'form_mapping'}],

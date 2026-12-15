@@ -1046,10 +1046,15 @@ class Container:
             WorkerError: Ownership or preparation checks failed.
         """
         api = self.api
-        scope = capture_scope(os.environ.get('WAYPOINT_REHEARSAL_CAPTURE_ID'))
         self.admission = api.acquire_admission()
         self.state = RecoveryState(api)
         self.recovery = self.state.recover()
+        return self.prepare_admitted(config)
+
+    def prepare_admitted(self, config):
+        """Create a fresh isolated profile after the owner has locked and recovered the account."""
+        api = self.api
+        scope = capture_scope(os.environ.get('WAYPOINT_REHEARSAL_CAPTURE_ID'))
         if api.available_ram() < 6 * 1024**3:
             raise WorkerError('rehearsal_requires_6_gib_available_ram')
         self.receipt = {'schema': 1, 'mechanism': 'windows-job-list-v1', 'profile': self.name,
@@ -1554,7 +1559,7 @@ def validate_config(config):
     return config
 
 
-def run():
+def run(owner=None, channel=None):
     """Run the owned isolated rehearsal and report its terminal cleanup outcome.
 
     Returns:
@@ -1563,9 +1568,21 @@ def run():
     Raises:
         WorkerError: Rehearsal or cleanup could not complete.
     """
-    config = validate_config(parse_json(sys.stdin.buffer.readline(MAX_CONFIG + 1), MAX_CONFIG))
-    api = Windows()
-    owner = Container(api)
+    raw = channel.recv_bytes(MAX_CONFIG) if channel else sys.stdin.buffer.readline(MAX_CONFIG + 1)
+    config = validate_config(parse_json(raw, MAX_CONFIG))
+    if owner is None:
+        owner = Container(Windows())
+    api = owner.api
+
+    def send_host(value):
+        if channel is None:
+            emit(value)
+            return
+        data = json.dumps(value, ensure_ascii=True, separators=(',', ':')).encode('ascii')
+        if len(data) > MAX_FRAME:
+            raise WorkerError('protocol_size_limit')
+        channel.send_bytes(data)
+
     outcome = None
     cleanup = []
     min_available = None
@@ -1613,15 +1630,15 @@ def run():
               'recovery_pending': owner.recovery['retained']}
         if archive:
             ready['replay']={'manifest_sha256':archive.manifest_sha256,'resources':len(archive.resources)}
-        emit(ready)
+        send_host(ready)
         def send(value):
             check_network_policy()
             send_cdp(owner, value)
         if archive:
-            broker=replay_module.Broker(archive,send,emit,discovery=config['schema']==3,
+            broker=replay_module.Broker(archive,send,send_host,discovery=config['schema']==3,
                                         network_isolation=network_isolation,
                                         observe_replay_policy=observe_replay_policy)
-        host_fd = sys.stdin.fileno()
+        host_fd = None if channel else sys.stdin.fileno()
         host = bytearray()
         deadline = time.monotonic() + config['seconds']
         audit_at = resource_at = storage_at = 0
@@ -1652,7 +1669,12 @@ def run():
             for fd, pending, separator, is_host in [
                 (host_fd, host, b'\n', True), (owner.read_fd, browser, b'\0', False)
             ]:
-                if not read_pipe(owner, fd, pending):
+                if is_host and channel is not None:
+                    if not channel.poll():
+                        continue
+                    pending.extend(channel.recv_bytes(MAX_FRAME))
+                    pending.extend(b'\n')
+                elif not read_pipe(owner, fd, pending):
                     closing = True
                     break
                 for value in frames(pending, separator):
@@ -1666,7 +1688,7 @@ def run():
                         if not isinstance(value, dict):
                             raise WorkerError('invalid_browser_message')
                         if not broker or broker.browser(value):
-                            emit(value)
+                            send_host(value)
             time.sleep(.005)
         check_network_policy()
     except (WorkerError, OSError, KeyError, TypeError, ValueError) as error:
@@ -1678,9 +1700,9 @@ def run():
     finally:
         cleanup = owner.close()
         if cleanup:
-            emit({'type': 'worker_error', 'code': 'cleanup_incomplete', 'details': cleanup})
+            send_host({'type': 'worker_error', 'code': 'cleanup_incomplete', 'details': cleanup})
         elif outcome is None:
-            emit({'type': 'closed', 'cleanup_complete': True, 'audited_processes': len(owner.checked_pids),
+            send_host({'type': 'closed', 'cleanup_complete': True, 'audited_processes': len(owner.checked_pids),
                   'peak_job_commit_bytes': owner.peak_commit,
                   'maximum_sampled_profile_bytes': max_profile_bytes,
                   'minimum_sampled_available_ram_bytes': min_available})

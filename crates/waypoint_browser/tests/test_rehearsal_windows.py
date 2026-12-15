@@ -158,8 +158,8 @@ class Session:
         self.process.stdin.write(json.dumps(value).encode('utf-8') + b'\n')
         self.process.stdin.flush()
 
-    def receive(self):
-        value = self.messages.get(timeout=15)
+    def receive(self, timeout=15):
+        value = self.messages.get(timeout=timeout)
         if value.get('type') == 'closed':
             peak = value.get('peak_job_commit_bytes')
             minimum = value.get('minimum_sampled_available_ram_bytes')
@@ -174,7 +174,9 @@ class Session:
         return value
 
     def ready(self, expected='ready'):
-        value = self.receive()
+        # Engine verification, copying and isolation checks share the
+        # application's READINESS_TIMEOUT. Ordinary replies still use 15s.
+        value = self.receive(timeout=60)
         if value.get('type') != expected:
             raise AssertionError('worker did not become ready: ' + str(value.get('code', value.get('type'))))
         name = value['profile_name']
@@ -196,7 +198,8 @@ class Session:
         # The handle pins process identity even if Windows reuses the PID.
         if self.process.poll() is None:
             self.process.kill()
-        self.process.wait(timeout=5)
+        # Wait for the owned handle before the next test can take admission.
+        self.process.wait(timeout=30)
         if self.root_handle:
             if self.api.WaitForSingleObject(self.root_handle, 5000) != 0:
                 raise AssertionError('owned browser survived worker death')

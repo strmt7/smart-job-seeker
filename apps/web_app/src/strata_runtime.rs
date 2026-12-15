@@ -1,5 +1,6 @@
 //! Explicit Windows HIP profile for structured local inference and screenshot review.
-use processkit::{Command, OutputBufferPolicy, ProcessGroup, ProcessGroupOptions, ProcessStdin};
+use crate::owned_runtime::{launch_piped as launch, WorkerPipes};
+use processkit::{Command, ProcessGroup, ProcessGroupOptions, ProcessStdin};
 use serde_json::{json, Value};
 use std::{
     cell::Cell,
@@ -80,37 +81,6 @@ const SCHEMA_HEADER:&str="Return exactly one JSON object conforming to this JSON
 
 fn structured_prompt(prompt: &str, schema: &Value) -> String {
     format!("{prompt}\n{SCHEMA_HEADER}\n{schema}")
-}
-
-struct WorkerPipes {
-    input: Option<ProcessStdin>,
-    reader: DuplexStream,
-    terminal: tokio::task::JoinHandle<processkit::Result<processkit::ProcessResult<String>>>,
-}
-
-fn launch(
-    runtime: &tokio::runtime::Runtime,
-    group: &ProcessGroup,
-    command: Command,
-) -> Result<WorkerPipes, String> {
-    let (writer, reader) = tokio::io::duplex(64 * 1024);
-    let command = command
-        .keep_stdin_open()
-        .stdout_raw_tee(writer)
-        .create_no_window()
-        .output_buffer(OutputBufferPolicy::fail_loud(usize::MAX).with_max_bytes(4 * 1024 * 1024));
-    let mut process = runtime
-        .block_on(group.start(&command))
-        .map_err(|e| e.to_string())?;
-    let input = process.take_stdin();
-    // ProcessKit starts the output pumps when collection is polled. Start
-    // collection before the first exchange or both peers wait for each other.
-    let terminal = runtime.spawn(process.output_string());
-    Ok(WorkerPipes {
-        input,
-        reader,
-        terminal,
-    })
 }
 
 struct Session<'a> {

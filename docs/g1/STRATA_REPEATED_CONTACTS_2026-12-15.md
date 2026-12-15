@@ -193,3 +193,75 @@ exact section names. Different names, duplicate observations and changed
 answer characters remain distinct. The replay simulates the DOM and
 transport. It does not measure live UI timing, a full journey or a
 workflow on an employer's site.
+
+## Automatic review in a headless Windows workspace
+
+The [rendered test](../LOCAL_VISION_QUALIFICATION.md#automatic-review-in-the-rendered-workspace)
+starts with a real Qwen4 contact plan in a fictional preview. It uses
+the compiled workspace at 1440 × 900. One simulated click on **Fill
+reviewed fields** starts the sequence. From there the workspace chooses
+the timing and targets of the visual checks. The test allows one fill
+and only the focus, start and status operations after it. The fixture
+has no delivery control. The Rust session verifies the applicant values
+and checks that the other person's fields remain blank.
+
+The first launch stopped at the second browser's admission check.
+The development harness now holds a single admission through cleanup
+of two separate AppContainer profiles. The ordinary worker still refused
+a second instance. Separate Windows tests passed for that refusal,
+recovery during an active session and profile cleanup on input closure.
+Forced termination of the paired owner remains untested.
+
+On the next run the regions page produced two unobserved values.
+The model read “Candiate” in place of “Candidate”. After 42 polls the
+workspace had no saved transcription and no final page identity check.
+It correctly stopped. The run took 202.002 seconds with 25.04 GiB minimum
+available RAM and 5.21 GiB peak Job commit. Failed report SHA-256
+`bff0fd6027c34fdd91d72374ba2b5f28290e1f3afef74fe2c48255309bf64706`.
+
+A Windows regression reproduced the failed rename under a long attempt
+path. Resolving the validated parent before staging the file lets both
+names use extended paths. The regression also checks refusal to replace
+an existing result. The final page identity check now runs when neither
+answer was legible, provided the frame has not already changed.
+
+The regions repeat preserved the same misspelling in the 988-token
+page reading. The workspace requested the email and name details in
+order. Both matched after 405 and 675 image tokens respectively.
+The workspace settled after 86 polls with one fill. The emergency
+contact stayed empty. The form observer recorded zero non-read
+requests. The attempt stayed in manual review. A separate read after
+shutdown verified all three screenshot hashes, original readings and
+freshness results. The run took 201.55 seconds with 22.47 GiB minimum
+available RAM and 5.22 GiB peak Job commit. Native report SHA-256
+`534b6789310b61fadcb4655e06b3b5a2c3e21e59a5d538c1419f46e31b794d91`.
+
+The first sections attempt stopped during planning when the sampled
+GPU reserve fell below 1 GiB. It recorded no fill or non-read request.
+The failed receipt did not establish the exact adapter peak or its
+cause. Failed report SHA-256
+`1bf1582d6c3cc3d73db430542a8b608c901780dfd45f0f8ebf885eb0093d43e4`.
+
+The repeat kept the same model, limits and layout. The workspace made
+one fill, verified both applicant values on the 988-token image and
+settled after 27 polls with no close-ups. The professional reference
+fields stayed empty. The observer counted zero non-read requests.
+The runner reopened and verified the single archived image and reading.
+The run took 106.186 seconds with 22.14 GiB minimum available RAM and
+5.04 GiB peak Job commit. The highest WDDM sample was 14,472 MiB for
+the adapter, including other workloads. An independent series of 82
+Windows adapter counter samples also peaked at 14,472 MiB.
+Native report SHA-256
+`4600d66ea6a51df0d12c448d9d73c9130bbc60f8d00d7df5d1f30d4f4885e670`.
+
+Across five launches, two passed, one stopped at admission, one could
+not save evidence and one stopped for GPU pressure. Three launches
+used the corrected archive and signature checks. Two of those passed.
+These small development counts include retries on familiar inputs.
+
+The shell uses a separate disposable store. The harness injects the
+prepared preview and bridges requests to the actual Rust handlers.
+This measures UI scheduling and archive persistence. Job selection,
+preview creation over HTTP, a shared store across reloads, section
+changes during inference and full application completion remain open.
+The earlier wrong-email control still failed on the original image.

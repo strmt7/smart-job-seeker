@@ -9,7 +9,13 @@ const {createHash} = require('node:crypto');
 const {isolatedBrowser} = require('./isolated-playwright.cjs');
 const [folder, executable, playwright, python, worker, mode] = process.argv.slice(2);
 const contactScope = mode === '--contact-scope';
-assert.equal(process.env.WAYPOINT_REVIEW_CONTAINED, '1', 'Run tools/qualify_review_ui.py');
+const live = mode === '--live-contacts' ? require('./qualify-live-contacts.cjs').contactsBridge() : null;
+if (live) {
+  assert.equal(process.env.WAYPOINT_HISTORY_DRAFT_CONTAINED, '1');
+  for (const key of Object.keys(process.env)) {
+    if (key !== 'WAYPOINT_UI_HANDOFF' && /^(WAYPOINT_|SJS_STRATA_|LLAMA_ARG_|GGML_)/i.test(key)) delete process.env[key];
+  }
+} else assert.equal(process.env.WAYPOINT_REVIEW_CONTAINED, '1', 'Run tools/qualify_review_ui.py');
 const {chromium} = require(playwright);
 const file = name => path.join(folder, name);
 const recording = fs.existsSync(file('replay.private.json'))
@@ -40,6 +46,7 @@ function start(program, args, env = process.env) {
 async function startWorkspace() {
   const env = {...process.env, WAYPOINT_NO_BROWSER: '1', WAYPOINT_NO_TRAY: '1',
     WAYPOINT_WORKSPACE_DIR: file('workspace')};
+  delete env.WAYPOINT_UI_HANDOFF;
   for (const key of ['APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'USERPROFILE']) {
     env[key] = file(key);
     fs.mkdirSync(env[key]);
@@ -92,6 +99,10 @@ async function check(browser, server, width, height) {
     result.routes.add(routeKey);
     try {
       assert.equal(origin, server.origin);
+      if (live && routeKey.startsWith('POST /api/form/') && pathname !== '/api/form/recapture-pending') {
+        if (pathname === '/api/form/session-status') return await route.fulfill({json:session(null)});
+        return await live.dispatch(route, pathname, current);
+      }
       if (routeKey === 'POST /api/form/session-status') {
         return await route.fulfill({json: current.settled ? replies.after
           : current.stops ? replies.stopping : replies.before});
@@ -138,6 +149,14 @@ async function check(browser, server, width, height) {
     await page.goto(server.origin + '/');
     assert.equal(await page.title(), 'Smart Jobseeker');
     assert.equal(new URL(page.url()).origin, server.origin);
+    if (live) {
+      try {await live.exercise(page, current, file);}
+      catch (error) {
+        await page.screenshot({path:file('failed.png')}).catch(()=>{});
+        throw error;
+      }
+      return;
+    }
     await stop.waitFor();
     await screenshot('initial');
     assert.equal(await stop.count(), 1);
@@ -192,6 +211,7 @@ async function check(browser, server, width, height) {
     const server = contactScope ? null : await startWorkspace();
     browser = await isolatedBrowser({start, python, worker, result, file, chromium});
     if (contactScope) await require('./qualify-contact-scope.cjs').checkContacts(browser, file, result);
+    else if (live) await check(browser, server, 1440, 900);
     else for (const size of [[1440, 900], [390, 844]]) await check(browser, server, ...size);
   } finally {
     try {await browser?.close();}
@@ -200,6 +220,7 @@ async function check(browser, server, width, height) {
       const exits = await Promise.all(children.map(child => child.done));
       save();
       result.exits = exits.map(([code]) => code);
+      live?.close();
       save();
     }
   }
@@ -207,6 +228,7 @@ async function check(browser, server, width, height) {
   assert.deepEqual(result.errors, []);
   assert.equal(result.closed.cleanup_complete, true);
 })().catch(error => {
+  if (live) result.errors.push(error.name + ': ' + error.message.split('\n')[0].slice(0,160).replace(/[0-9a-f]{64}/g, '[private]'));
   save();
   console.error(error.stack?.replace(/[0-9a-f]{64}/g, '[private]'));
   process.exitCode = 1;

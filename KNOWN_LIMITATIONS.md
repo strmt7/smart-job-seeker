@@ -9,8 +9,12 @@ only the applicant fields were filled. Qwen misread a section heading
 on one full image. Both focused readings rejected alternate answers,
 but the original wrong-email check remained unresolved. Both workspace
 close-ups matched the live fields and a changed value stopped the next
-capture. Automatic scheduling was exercised with recorded replies.
-Live end-to-end scheduling remains unverified.
+capture. In a headless workspace, automatic scheduling recovered both
+missed fields on one layout and skipped close-ups on the other. Two of
+three launches after the archive fix passed. One stopped for GPU pressure.
+The test starts at a prepared fictional preview and bridges the workspace
+to live handlers. Full journeys and section changes during review remain
+unverified.
 The conditional case used two simulated
 approvals and reopened saved evidence in a fresh process. A separate run
 stopped a rescan during generation and recovered the partial record.

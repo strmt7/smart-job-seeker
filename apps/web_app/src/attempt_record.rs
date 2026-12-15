@@ -131,6 +131,17 @@ pub(crate) fn record_email_file_at(
         .map_err(|error| format!("Cannot save email record. {error}"))
 }
 
+/// Resolve the existing directory before staging and renaming a file.
+/// On Windows this gives both paths the extended form required by the
+/// native rename operation even if the destination alone crosses MAX_PATH.
+fn archive_write_directory(path: &Path) -> Result<PathBuf, String> {
+    crate::recorded_preview::directory(path)?;
+    #[cfg(windows)]
+    return fs::canonicalize(path).map_err(|e| e.to_string());
+    #[cfg(not(windows))]
+    Ok(path.to_owned())
+}
+
 /// Publishes new receipt bytes without replacing an existing file, or verifies an exact match with
 /// the retained receipt.
 /// # Errors
@@ -142,12 +153,12 @@ pub(crate) fn preserve_attempt_receipt(
 ) -> Result<(), String> {
     use std::io::ErrorKind;
 
-    crate::recorded_preview::directory(dir)?;
+    let dir = archive_write_directory(dir)?;
     let destination = dir.join(filename);
     match fs::symlink_metadata(&destination) {
         Ok(_) => (),
         Err(error) if error.kind() == ErrorKind::NotFound => {
-            let mut file = tempfile::NamedTempFile::new_in(dir)
+            let mut file = tempfile::NamedTempFile::new_in(&dir)
                 .map_err(|_| "Cannot stage the attempt receipt")?;
             file.write_all(bytes)
                 .and_then(|()| file.as_file().sync_all())
@@ -2475,6 +2486,7 @@ impl AttemptRecord {
         }
         let dir = attempt_path(&records, id, attempt_id);
         fs::create_dir(&dir).map_err(|e| format!("Could not create a new attempt folder: {e}"))?;
+        let dir = archive_write_directory(&dir)?;
         // Establish a discoverable incomplete record before writing the rest of
         // the archive. A later failure must not look like a completed snapshot.
         let note = if initial_status == "email_draft_incomplete" {
@@ -3106,7 +3118,8 @@ pub fn write_visual_result(
     result: &Result<Value, String>,
     timestamp: i64,
 ) -> Result<(), String> {
-    let parent = path.parent().ok_or("Invalid visual result path")?;
+    let parent = archive_write_directory(path.parent().ok_or("Invalid visual result path")?)?;
+    let path = parent.join(path.file_name().ok_or("Invalid visual result filename")?);
     let value = match result {
         Ok(review) => {
             json!({"type":"visual_result","time":timestamp,"task_id":task_id,"status":"complete","visual_review":review})
@@ -3115,7 +3128,7 @@ pub fn write_visual_result(
             json!({"type":"visual_result","time":timestamp,"task_id":task_id,"status":"failed","error":error})
         }
     };
-    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+    let mut file = tempfile::NamedTempFile::new_in(&parent).map_err(|e| e.to_string())?;
     serde_json::to_writer_pretty(&mut file, &value).map_err(|e| e.to_string())?;
     file.flush().map_err(|e| e.to_string())?;
     file.persist_noclobber(path).map_err(|e| e.to_string())?;
@@ -4789,6 +4802,25 @@ mod tests {
         assert_eq!(second["attempts"][1]["attempt_id"], "attempt-00");
         assert_eq!(second["has_more"], false);
         assert_eq!(second["unreadable"], 1);
+    }
+
+    #[test]
+    fn visual_result_survives_long_workspace_paths_without_replacing_evidence() {
+        let root = tempfile::tempdir().unwrap();
+        let mut dir = root.path().to_path_buf();
+        while dir.as_os_str().len() < 260 {
+            dir.push("fictional-application-workspace");
+        }
+        std::fs::create_dir_all(&dir).unwrap();
+        let record = AttemptRecord { dir, sequence: 0 };
+        let task = "form-visual-review-b-0123456789abcdef0123456789abcdef";
+        let path = record.visual_result_path(task).unwrap();
+        write_visual_result(&path, task, &Ok(json!({"observations":[]})), 42).unwrap();
+        assert!(write_visual_result(&path, task, &Err("repeat".into()), 43).is_err());
+        let saved: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(saved["task_id"], task);
+        assert_eq!(saved["status"], "complete");
+        root.close().unwrap();
     }
 
     #[test]

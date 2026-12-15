@@ -55,6 +55,10 @@ unexpected populated field.
 - For repeated labels, check [caption geometry](../../../docs/LOCAL_VISION_QUALIFICATION.md#identical-labels-for-different-people)
   before running the model. Verify the untouched group after every edit.
   Keep first readings, focused retries and wrong-answer checks separate.
+  When a close-up was expected but never ran, check the saved capture,
+  freshness event and final page identity before rerunning inference.
+  Reopen the attempt and compare image hashes and both readings. A UI
+  match alone cannot establish that the evidence survived shutdown.
 - Run the production path with the managed local model. Inspect the exact
   request's image digest, observed response, native before/after values and
   every terminal review row. Report grounding, fact matching and completed

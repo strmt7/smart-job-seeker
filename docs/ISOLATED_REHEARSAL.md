@@ -9,6 +9,16 @@ The [current lifecycle checkpoint](g1/OFFLINE_REPLAY_LIFECYCLE_2026-11-10.md)
 explicitly separates cross-site renderers and retires closed session mappings.
 The existing browser memory/process caps and pending qualification gates remain.
 
+The [rendered contact test](LOCAL_VISION_QUALIFICATION.md#automatic-review-in-the-rendered-workspace)
+uses the `paired-ui-test` development feature. One owner holds admission
+and runs recovery once for two isolated profiles, one for the fictional
+form and another for the workspace. Each browser retains its own Job and
+network checks. A private authenticated Windows pipe relays byte frames
+for the second profile. The controller waits for both profiles to close
+before releasing admission. An ordinary second launch still has to wait
+for the owner to exit or fail admission. Do not start a parallel test
+or reuse the handoff. Keep the recovery records after an interrupted run.
+
 Schema 2 adds [recorded-response replay](RECORDED_RESPONSE_REPLAY.md) for explicit
 fictional archives, preserving HTTPS origins with no live-fetch fallback. Its
 separate functional check does not qualify remaining network/broker channels or

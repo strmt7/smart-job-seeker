@@ -459,9 +459,16 @@ mod windows {
                             ProcessGroupOptions::default().max_memory(3 * 1024 * 1024 * 1024),
                         )
                         .map_err(|e| e.to_string())?;
-                        let command = Command::new(&python)
-                            .args(["-I", "-B", "-u"])
-                            .arg(&script)
+                        let command = Command::new(&python).args(["-I", "-B", "-u"]);
+                        // Only the rendered-workspace qualification uses two
+                        // profiles under one admission and the same Job limit.
+                        #[cfg(feature = "paired-ui-test")]
+                        let command = if std::env::var("WAYPOINT_LIVE_REVIEW_UI").as_deref()==Ok("1")
+                            && std::env::var("WAYPOINT_HISTORY_DRAFT_CONTAINED").as_deref()==Ok("1") {
+                            command.arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                                .join("../../tools/qualify_ui_pair.py"))
+                        } else { command };
+                        let command = command.arg(&script)
                             .create_no_window()
                             .keep_stdin_open()
                             .stderr(StdioMode::Null)

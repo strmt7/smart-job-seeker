@@ -132,6 +132,27 @@ code in a simulated DOM. It does not open a window or run a model.
 Keep the original score and the restored observations separate. A
 successful field check cannot confirm the rest of the form.
 
+### Automatic review in the rendered workspace
+
+Build the current debug workspace with `./apps/web_app/scripts/build-windows.ps1`
+and use the Playwright Core installation under `target/layout-qa/node_modules`
+from the UI qualification setup. Keep the approved browser bundle and Strata
+inputs from the grouped contact test. Run each layout separately.
+
+```powershell
+py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts contact-regions --workspace-ui
+```
+
+Replace `contact-regions` with `contact-sections` for the other layout.
+The [paired rehearsal](ISOLATED_REHEARSAL.md) supplies a prepared preview
+to the compiled workspace. The driver clicks **Fill reviewed fields** once.
+The workspace chooses which fields need another reading. A complete first
+reading needs no retry. Inspect the first image, any details and the actual
+rendered result separately. The runner reopens the attempt after shutdown,
+checks the delivery state and matches the archived PNGs, transcriptions
+and final comparisons to the replies. Keep failures even when a later
+run succeeds. This exercise starts after job selection and plan generation.
+
 ### Stop a rescan during generation
 
 Use `--cancel-rescan` in place of `--conditional-entry`. This is a separate

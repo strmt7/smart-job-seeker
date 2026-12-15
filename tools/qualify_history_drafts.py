@@ -1,5 +1,7 @@
 """Qualify drafts, templates and form vision through the owned native model."""
 import argparse
+import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -87,22 +89,95 @@ def strata_profile(args, parser):
 
 def verify_closeup_runtimes(profile, planner, rows):
     """Bind the text plan and both projected images to one monitored Strata pack."""
+    if len(rows) != 2 or any(row['reply']['visual_review'].get('presence_assisted') is not True for row in rows):
+        raise RuntimeError('Missing focused observations')
+    verify_visual_chain(profile, planner, [row['reply']['visual_review'] for row in rows])
+
+
+def verify_visual_chain(profile, planner, reviews):
+    """Verify each image independently of the text-only planning request."""
     common = {key: value for key, value in profile.expected.items() if key != 'vision_device'}
     NativeQualificationProfile({}, common, None).verify_runtime(planner)
     requests = planner.get('requests')
-    if (len(rows) != 2 or planner.get('verified_completions') != 1
+    if (not reviews or planner.get('verified_completions') != 1
             or not isinstance(requests, list) or len(requests) != 1
             or requests[0].get('task') != 'form_mapping'):
         raise RuntimeError('Missing workspace contact planning evidence')
-    for row in rows:
-        result = row['reply']['visual_review']
+    for result in reviews:
         visual = result['inference']
         profile.verify_runtime(visual)
-        if (result.get('presence_assisted') is not True or visual.get('verified_completions') != 1
+        if (visual.get('verified_completions') != 1
                 or not 1 <= visual.get('image_tokens', 0) <= 1024
                 or any(not planner.get(key) or planner[key] != visual.get(key)
                        for key in ('engine_sha256', 'weights_sha256', 'ple_sha256', 'tokenizer_sha256'))):
             raise RuntimeError('Incomplete focused image or inconsistent model pack')
+
+
+def verify_live_workspace(profile, result, key):
+    """Match UI actions and each native capture against the frozen fictional selection."""
+    ui = result['ui']
+    rows = ui['captures']
+    selectors = [entry[0] for entry in key['applicant']]
+    if (not 1 <= len(rows) <= 3 or sorted(ui['completed_selectors']) != sorted(selectors)
+            or ui['rendered']['settled'] is not True or ui['rendered']['filled'] != 1
+            or ui['rendered']['followups'] != len(rows) - 1
+            or ui['rendered']['matches'] != len(rows) - 1
+            or ui['rendered']['pageMatches'] + ui['rendered']['matches'] != len(selectors)
+            or len({row['target_selector'] for row in rows}) != len(rows)
+            or result['non_read_requests'] != {'Ok': 0} or result['browser_close'] != {'Ok': None}):
+        raise RuntimeError('Incomplete rendered workspace evidence')
+    verify_visual_chain(profile, result['mapping']['runtime'], [row['visual_review'] for row in rows])
+    if (rows[0]['target_selector'] is not None or any(row['target_selector'] not in selectors
+            or row['visual_review'].get('presence_assisted') is not True for row in rows[1:])):
+        raise RuntimeError('Wrong workspace review target')
+
+
+def verify_workspace_archive(native, rows):
+    """Reopen the fictional attempt after shutdown and bind each image to its saved readings."""
+    root = native / 'workspace' / 'application-records'
+    journals = list(root.glob('*/events.jsonl'))
+    if len(journals) != 1:
+        raise RuntimeError('Expected exactly one reviewed attempt')
+    folder = journals[0].parent
+
+    def read(name):
+        source = (folder / name).resolve(strict=True)
+        if not source.is_relative_to(native.resolve()) or source.stat().st_size > 16 * 1024**2:
+            raise RuntimeError('Unexpected archive file')
+        return source.read_bytes()
+
+    attempt = json.loads(read('attempt.json'))
+    if (attempt['status'] != 'manual_review' or attempt['submitted'] is not None
+            or attempt['submitted_by_waypoint'] is not False):
+        raise RuntimeError('Unexpected delivery state in fictional archive')
+    events = [json.loads(line) for line in read('events.jsonl').splitlines()]
+    visual = [e for e in events if e['type'] in ('visual_capture', 'visual_freshness_checked')]
+    if not rows or len(visual) != 2 * len(rows):
+        raise RuntimeError('Incomplete archived review sequence')
+    seen = set()
+    for row, capture, check in zip(rows, visual[::2], visual[1::2], strict=True):
+        task = capture['task_id']
+        image = capture['screenshot']
+        if (capture['type'] != 'visual_capture' or check['type'] != 'visual_freshness_checked'
+                or not re.fullmatch(r'form-visual-review-b-[0-9a-f]{32}', task) or task in seen
+                or not re.fullmatch(r'screenshots/[0-9]+[.]png', image) or image in seen
+                or capture['result_file'] != f'visual-result-{task}.json'
+                or check['task_id'] != task or check['status'] != 'same'
+                or check['final_signature_status'] != 'same'
+                or capture['target_selector'] != row['target_selector']
+                or capture['page_signature'] != row['page_signature']):
+            raise RuntimeError('Stale or misbound archived capture')
+        seen.update((task, image))
+        saved = json.loads(read(capture['result_file']))
+        # The image receipt hashes its base64 transport. DOM comparisons are
+        # added only after the immutable transcription has been recorded.
+        if (hashlib.sha256(base64.b64encode(read(image))).hexdigest() != row['screenshot_hash']
+                or saved['task_id'] != task or saved['status'] != 'complete'
+                or saved['visual_review']['comparisons'] != [
+                    {k: v for k, v in comparison.items() if k != 'dom_status'}
+                    for comparison in check['comparisons']]
+                or dict(saved['visual_review'], comparisons=check['comparisons']) != row['visual_review']):
+            raise RuntimeError('Archived pixels or readings differ from the workspace')
 
 
 def main():
@@ -121,7 +196,10 @@ def main():
                        help='Exercise Strata contact planning, entry and live verification on a separate page')
     entry.add_argument('--grouped-contacts', choices=('contact-sections', 'contact-regions'),
                        help='Map identical labels across separately named people and verify untouched fields')
-    parser.add_argument('--workspace-closeups', action='store_true',
+    workspace = parser.add_mutually_exclusive_group()
+    workspace.add_argument('--workspace-ui', action='store_true',
+                           help='Drive one isolated reviewed fill from the rendered workspace')
+    workspace.add_argument('--workspace-closeups', action='store_true',
                         help='Exercise focused workspace review on both grouped applicant fields')
     entry.add_argument('--conditional-entry', action='store_true',
                        help='Verify that a revealed field interrupts the batch and requires a fresh plan')
@@ -143,6 +221,8 @@ def main():
     parser.add_argument('--paired-fixture', type=Path,
                         help='Frozen capture pair and read mode for paired-image-vision')
     args = parser.parse_args()
+    if args.workspace_ui and not args.grouped_contacts:
+        parser.error('--workspace-ui requires --grouped-contacts')
     if args.workspace_closeups and not args.grouped_contacts:
         parser.error('--workspace-closeups requires --grouped-contacts')
     conditional = args.conditional_entry or args.cancel_rescan
@@ -270,6 +350,20 @@ def main():
             env['SJS_STRATA_MAPPING'] = '1'
         if args.grouped_contacts:
             env['WAYPOINT_GROUPED_CONTACTS'] = args.grouped_contacts
+            if args.workspace_ui:
+                exe = (REPO / 'target/debug/waypoint_web.exe').resolve(strict=True)
+                playwright = (REPO / 'target/layout-qa/node_modules/playwright-core').resolve(strict=True)
+                node = shutil.which('node')
+                if not node:
+                    parser.error('Node.js is required for --workspace-ui')
+                scripts = REPO / 'apps/web_app/scripts'
+                ui_inputs = [exe, REPO / 'tools/qualify_ui_pair.py', playwright / 'package.json', scripts / 'qualify-review.cjs',
+                             scripts / 'isolated-playwright.cjs', scripts / 'qualify-live-contacts.cjs']
+                receipt['ui_inputs'] = [digest(file) for file in ui_inputs]
+                receipt['scope'] = 'Rendered workspace, isolated reviewed entry and automatic visual review'
+                env.update(WAYPOINT_LIVE_REVIEW_UI='1', WAYPOINT_UI_HANDOFF=str(folder / 'ui-pair.private'),
+                           WAYPOINT_UI_NODE=node, WAYPOINT_UI_EXE=str(exe),
+                           WAYPOINT_UI_PLAYWRIGHT=str(playwright))
             if args.workspace_closeups:
                 env['WAYPOINT_WORKSPACE_CLOSEUPS'] = '1'
                 receipt['scope'] = 'Strata workspace close-ups, retained evidence and stale value refusal'
@@ -363,7 +457,12 @@ def main():
                     if (plan['applicant_matches'] is not True or plan['referee_held'] is not True
                             or plan['untouched'] != key['untouched']):
                         raise RuntimeError('The repeated contact scope was not verified')
-                if args.workspace_closeups:
+                if args.workspace_ui:
+                    if receipt['ui_inputs'] != [digest(file) for file in ui_inputs]:
+                        raise RuntimeError('Workspace inputs changed during review')
+                    verify_live_workspace(profile, result_data, key)
+                    verify_workspace_archive(native, result_data['ui']['captures'])
+                elif args.workspace_closeups:
                     rows = result_data['closeups']
                     if (result_data['stale_refused'] is not True
                             or [row['selector'] for row in rows] != [entry[0] for entry in key['applicant']]):

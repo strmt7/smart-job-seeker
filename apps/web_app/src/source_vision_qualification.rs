@@ -538,7 +538,27 @@ fn native_runtime_verifies_rendered_form_values() {
         replay_manifest: None,
         attachments: None,
     };
-    if conditional {
+    let live_ui = std::env::var("WAYPOINT_LIVE_REVIEW_UI").as_deref() == Ok("1");
+    if live_ui {
+        assert!(truth.is_some());
+        // The second isolated browser loads the workspace through Playwright.
+        // Its boot file contains no form and grants no network capability.
+        let ui = directory.join("ui");
+        fs::create_dir(&ui).unwrap();
+        let mut shell = config.clone();
+        shell.content_root = ui.join("content");
+        fs::create_dir(&shell.content_root).unwrap();
+        shell.entry = "index.html".into();
+        let blank = "<!doctype html><title>Isolated workspace check</title>";
+        fs::write(shell.content_root.join(&shell.entry), blank).unwrap();
+        shell.content_files = [(shell.entry.clone(), sha256_hex(blank.as_bytes()))].into();
+        fs::write(
+            ui.join("browser.private.json"),
+            serde_json::to_vec(&shell).unwrap(),
+        )
+        .unwrap();
+    }
+    if conditional || live_ui {
         conditional::configure_replay(&mut config, &directory).unwrap();
     }
     let (mut browser, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
@@ -604,6 +624,42 @@ fn native_runtime_verifies_rendered_form_values() {
     } else {
         mapped.then(|| plan_fictional_contacts(entry, &mut mapping, truth.as_ref()))
     };
+    if live_ui {
+        let mut owner = Some(browser);
+        let mut ui = json!({"captures":[]});
+        let run = planned
+            .take()
+            .expect("Missing contact plan")
+            .and_then(|preview| {
+                conditional::live_ui::exercise(
+                    &mut owner,
+                    preview,
+                    truth.as_ref().unwrap(),
+                    &directory,
+                    deadline,
+                    &mut ui,
+                )
+            });
+        let mut driver = owner.expect("The workspace must return the isolated browser");
+        let non_read = driver
+            .observed_non_read_requests()
+            .map_err(|e| e.to_string());
+        let closed = driver
+            .execute(&BrowserCommand::Close)
+            .map_err(|e| e.to_string());
+        let complete = run.is_ok() && non_read == Ok(0) && closed.is_ok();
+        mapping["passed"] = json!(run.is_ok());
+        if run.is_ok() {
+            mapping["untouched"] = json!(truth.as_ref().unwrap().untouched);
+        }
+        fs::write(&output,serde_json::to_vec_pretty(&json!({
+            "complete":complete, "mapping":mapping, "runtime":ui["captures"][0]["visual_review"]["inference"],
+            "ui":ui, "error":run.err(), "non_read_requests":non_read, "browser_close":closed,
+            "source_files":fixture_files, "engine_files":engine_files
+        })).unwrap()).unwrap();
+        assert!(complete, "Live UI qualification failed");
+        return;
+    }
     if std::env::var("WAYPOINT_WORKSPACE_CLOSEUPS").as_deref() == Ok("1") {
         let key = truth.as_ref().expect("Use a grouped contact layout");
         let mut owner = Some(browser);

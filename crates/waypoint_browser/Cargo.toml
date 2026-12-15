@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+paired-ui-test = []
+
 [dependencies]
 waypoint_applications = { path = "../waypoint_applications" }
 waypoint_domain = { path = "../waypoint_domain" }
