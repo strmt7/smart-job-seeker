@@ -236,6 +236,10 @@ session. Follow this browser procedure on the affected runners.
   on the desktop.
   Use Playwright's existing pipe connection for interface and browser-zoom
   checks, including extension setup. Keep those checks in owned headless jobs.
+- For page review UI changes, use the [isolated workspace replay](LOCAL_VISION_QUALIFICATION.md#replay-a-stopped-review-in-the-compiled-workspace).
+  Start with synthetic replies for layout work. Reuse a matching cancellation
+  run for contract checks. The browser worker can carry Playwright's CDP
+  transport directly, so this check needs no debugging port or loopback exemption.
 
 ## Retained artifact copies
 

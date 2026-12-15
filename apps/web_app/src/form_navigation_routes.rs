@@ -139,7 +139,10 @@ fn status(
 ) -> Result<Value, RequestError> {
     let id = body["task_id"].as_str().ok_or("missing task id")?;
     match form_links::poll(id)? {
-        None => Ok(json!({"status":"running"})),
+        None => {
+            let stopping = form_links::pending()?.is_some_and(|p| p.task == id && p.stopping);
+            Ok(json!({"status":"running","stopping":stopping}))
+        }
         Some(Err(error)) => {
             record_navigation_failure(ws, id, &error)?;
             Ok(json!({"status":"failed","error":error.reason}))

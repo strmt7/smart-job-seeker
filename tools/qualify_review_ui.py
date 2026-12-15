@@ -1,0 +1,107 @@
+"""Run the compiled workspace against a fictional review owner inside an isolated browser."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+
+from qualify_rehearsal import REPO, digest, inventory, run
+from qualify_private_rehearsal import source_snapshot
+
+
+def recorded_rescan(directory, engine_sha256):
+    """Return only the review lifecycle replies of a current, independently reopened trial."""
+    root = (REPO / 'target').resolve(strict=True)
+    directory = directory.resolve(strict=True)
+    if directory.parent != root or not directory.name.startswith('rendered-form-vision-run-'):
+        raise ValueError('Select a rendered form run under target')
+    receipt = directory / 'result.private.json'
+    if receipt.is_symlink() or receipt.resolve(strict=True).parent != directory:
+        raise ValueError('Unexpected receipt path')
+    trial = json.loads(receipt.read_bytes())
+    counts = {'executed_tests': 1, 'ignored_tests': 0}
+    if (trial['complete'] is not True or trial['suite'] != 'rendered-form-vision'
+            or trial['engine'] != 'Strata' or trial['browser_sha256'] != engine_sha256
+            or trial['tests'] != counts or trial['reopen']['tests'] != counts
+            or trial['launcher_sha256'] != digest(REPO / 'tools/qualify_history_drafts.py')
+            or trial['sources'] != source_snapshot(REPO)):
+        raise ValueError('The selected source, browser or completed cancellation run does not match')
+    native = Path(trial['native']).resolve(strict=True)
+    path = native / 'results.private.json'
+    if (native.parent != root or not native.name.startswith('rendered-form-vision-native-')
+            or path.is_symlink() or path.resolve(strict=True).parent != native
+            or digest(path) != trial['result_sha256']):
+        raise ValueError('The native result changed or left its private folder')
+    stop = json.loads(path.read_bytes())['mapping']['cancellation']
+    if (stop['browser_closed'] is not True or stop['first_token'] is not True
+            or stop['scratch_removed'] is not True or stop['observed_non_read_requests'] != 0
+            or stop['result']['status'] != 'failed' or stop['workspace']['requested']['status'] != 'stopping'):
+        raise ValueError('Cancellation evidence is incomplete')
+    return {**stop['workspace'], 'result': stop['result']}, trial['result_sha256']
+
+
+def main():
+    """Bind the engine and build, own the process tree and retain each outcome under target."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--browser-bundle', type=Path, required=True)
+    parser.add_argument('--rescan-run', type=Path, help='Replay the verified --cancel-rescan run directory')
+    parser.add_argument('--executable', type=Path, default=REPO / 'target/debug/waypoint_web.exe')
+    parser.add_argument('--playwright', type=Path, default=REPO / 'target/layout-qa/node_modules/playwright-core')
+    args = parser.parse_args()
+    node = shutil.which('node')
+    if not node or sys.platform != 'win32':
+        parser.error('Requires Windows and Node.js')
+    engine = args.browser_bundle.absolute()
+    executable = args.executable.resolve(strict=True)
+    playwright = args.playwright.resolve(strict=True)
+    script = REPO / 'apps/web_app/scripts/qualify-review.cjs'
+    worker = REPO / 'crates/waypoint_browser/src/rehearsal_worker.py'
+    inputs = [Path(__file__), script, worker, playwright / 'package.json', executable]
+    sources = [digest(file) for file in inputs]
+    folder = Path(tempfile.mkdtemp(prefix='review-ui-', dir=REPO / 'target'))
+    print('Review evidence:', folder, flush=True)
+    content = folder / 'content'
+    content.mkdir()
+    entry = content / 'index.html'
+    entry.write_text('<!doctype html><title>Isolated workspace check</title>', encoding='utf-8')
+    config = dict(schema=1, engine_root=str(engine), engine_files=inventory(engine),
+                  content_root=str(content), content_files={entry.name: digest(entry)},
+                  entry=entry.name, seconds=100)
+    (folder / 'browser.private.json').write_text(json.dumps(config), encoding='utf-8')
+    receipt = {'complete': False, 'inputs': dict(zip(map(str, inputs), sources)),
+               'configuration': digest(folder / 'browser.private.json')}
+    try:
+        if args.rescan_run:
+            replies, receipt['native_result_sha256'] = recorded_rescan(
+                args.rescan_run, config['engine_files']['chrome-headless-shell.exe'])
+            (folder / 'replay.private.json').write_text(json.dumps(replies), encoding='utf-8')
+        environment = {k: v for k, v in os.environ.items()
+                       if not k.upper().startswith(('WAYPOINT_', 'SJS_STRATA_', 'LLAMA_ARG_', 'GGML_'))}
+        environment['WAYPOINT_REVIEW_CONTAINED'] = '1'
+        receipt['run'] = run([node, str(script), str(folder), str(executable), str(playwright),
+                              sys.executable, str(worker)], environment, folder / 'native.private.log', 140)
+        if receipt['run']['exit_code'] or [digest(file) for file in inputs] != sources:
+            raise RuntimeError('Review UI check failed or inputs changed')
+        result = json.loads((folder / 'results.private.json').read_bytes())
+        if (result['closed']['cleanup_complete'] is not True or result['errors'] or result['exits'] != [0, 0]
+                or not {'index.html', 'app.js', 'workspace-theme.css'} <= result['assets'].keys()
+                or result['ready']['capabilities'] != 0 or result['ready']['appcontainer'] is not True
+                or result['ready']['network_isolation']['loopback_exempt'] is not False
+                or [case['width'] for case in result['cases']] != [1440, 390]
+                or any(case['settled'] is not True or case['restoredDisabled'] is not True
+                       or case['exposed'] is not True or case['stops'] != 2 or case['polls'] < 2
+                       for case in result['cases'])):
+            raise RuntimeError('Incomplete review UI evidence')
+        receipt['screenshots'] = {
+            p.name: digest(p) for width in (1440, 390) for view in ('initial', 'restored', 'settled')
+            for p in (folder / f'{width}-{view}.png',)}
+        receipt['result_sha256'] = digest(folder / 'results.private.json')
+        receipt['complete'] = True
+    finally:
+        (folder / 'receipt.private.json').write_text(json.dumps(receipt, indent=2), encoding='utf-8')
+
+
+if __name__ == '__main__':
+    main()

@@ -25,6 +25,7 @@ function fixture(replies, beforePoll = null) {
     document: {querySelector(selector) {assert.equal(selector, '#form-inspection-progress'); return panel;}},
     element: (tag, text) => ({
       tag, textContent: text, append(...nodes) {this.children = nodes;},
+      scrollIntoView(options) {assert.equal(options.block, 'start');},
       addEventListener(event, handler) {this[event] = handler;},
       remove() {if (progress === this) progress = null;},
     }),
@@ -61,6 +62,37 @@ test('stopping a review keeps polling until the worker settles and ignores stale
   assert.equal(page.progress(), null);
   assert.equal(page.rendered.length, 0);
   assert.equal(page.values.has(storageKey), false);
+});
+
+test('session recovery refreshes the same task without starting a second poller', async () => {
+  const page = fixture([{status:'failed',error:'Review stopped'}], async ([message, stop]) => {
+    assert.equal(stop.disabled, true);
+    assert.match(message.textContent, /Stopping page review/);
+    await stop.click();
+  });
+  assert.equal(page.recover({active:false, navigation:{task, job, stopping:true}}), false);
+  assert.equal(page.pending().stopping, true);
+  await assert.rejects(page.follow(task, job), /Review stopped/);
+  assert.deepEqual(page.calls.map(c=>c.route), ['/api/form/open-link-status']);
+  assert.equal(page.pending(), null);
+});
+
+test('a later poll confirms a stop even after an incomplete acknowledgement', async () => {
+  let polls = 0;
+  const page = fixture([{}, {status:'running',stopping:true}, {status:'running',stopping:false},
+    {status:'failed',error:'Review stopped'}], async ([message, stop]) => {
+    if (polls++ === 0) {
+      await stop.click();
+      assert.equal(stop.disabled, false);
+      return;
+    }
+    assert.equal(stop.disabled, true);
+    assert.match(message.textContent, /Stopping page review/);
+    await stop.click();
+  });
+  await assert.rejects(page.follow(task, job), /Review stopped/);
+  assert.equal(page.calls.filter(c=>c.route.endsWith('-cancel')).length, 1);
+  assert.equal(polls, 3);
 });
 
 test('a lost stop reply keeps the original task available and never restarts it', async () => {

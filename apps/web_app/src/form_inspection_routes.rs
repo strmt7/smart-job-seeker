@@ -383,7 +383,7 @@ fn session_status(session: Option<&ReviewSession>, body: &Value) -> Result<Value
         None => json!({
             "active": false,
             "inspection": pending_inspection,
-            "navigation": pending_navigation.map(|(task, job)| json!({"task": task, "job": job})),
+            "navigation": pending_navigation,
             "recapture": form_capture_task::pending()?,
         }),
     })

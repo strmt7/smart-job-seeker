@@ -106,14 +106,24 @@ pub fn busy() -> bool {
     TASK.lock().map(|task| task.is_some()).unwrap_or(true)
 }
 
-/// Recover a navigation whose start response was lost while its session is
-/// temporarily owned by the worker.
-pub fn pending() -> Result<Option<(String, String)>, String> {
+/// Recover a review and its stop request from the same registered worker.
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub(crate) struct PendingNavigation {
+    pub task: String,
+    job: String,
+    pub stopping: bool,
+}
+
+pub(crate) fn pending() -> Result<Option<PendingNavigation>, String> {
     Ok(TASK
         .lock()
         .map_err(|_| "Navigation unavailable")?
         .as_ref()
-        .map(|task| (task.id.clone(), task.job_id.as_str().to_owned())))
+        .map(|task| PendingNavigation {
+            task: task.id.clone(),
+            job: task.job_id.as_str().to_owned(),
+            stopping: task.cancelled.load(std::sync::atomic::Ordering::Acquire),
+        }))
 }
 
 /// Returns the registered navigation and inspection pending reasons for the exact job, or an empty
@@ -2093,10 +2103,12 @@ mod tests {
             failure: None,
         });
         assert!(cancel("stale").is_err());
+        assert!(!pending().unwrap().unwrap().stopping);
         assert!(!cancelled.load(std::sync::atomic::Ordering::Acquire));
         assert_eq!(cancel(task).unwrap(), "stopping");
         assert_eq!(cancel(task).unwrap(), "stopping");
         assert!(cancelled.load(std::sync::atomic::Ordering::Acquire));
+        assert!(pending().unwrap().unwrap().stopping);
         assert!(poll(task).unwrap().is_none());
         assert!(protected_reasons(&job)
             .unwrap()
@@ -2151,7 +2163,11 @@ mod tests {
         });
         assert_eq!(
             pending().unwrap(),
-            Some(("fictional-navigation".into(), job_id.as_str().into()))
+            Some(PendingNavigation {
+                task: "fictional-navigation".into(),
+                job: job_id.as_str().into(),
+                stopping: false,
+            })
         );
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -2168,6 +2184,7 @@ mod tests {
         assert_eq!(state["active"], false);
         assert_eq!(state["navigation"]["task"], "fictional-navigation");
         assert_eq!(state["navigation"]["job"], job_id.as_str());
+        assert_eq!(state["navigation"]["stopping"], false);
         assert_eq!(
             protected_reasons(&job_id).unwrap(),
             vec![

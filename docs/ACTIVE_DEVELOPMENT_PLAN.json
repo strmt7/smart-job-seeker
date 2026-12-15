@@ -1809,6 +1809,8 @@
         "tools/qualify_history_drafts.py",
         "apps/web_app/src/source_vision_qualification.rs",
         "apps/web_app/src/source_conditional_qualification.rs",
+        "tools/qualify_review_ui.py",
+        "apps/web_app/scripts/qualify-review.cjs",
         "apps/web_app/tests/fictional-form-vision",
         "tools/form_corpus.py",
         "tools/freeze_form_development_panel.py",
@@ -3115,7 +3117,7 @@
       "Compare prior and Strata reviewers on identical crops, preserving every abstention and incorrect acceptance.",
       "Interrupt the private workflow after the first verified edit and during recapture. Reopen the workspace and verify manual status, partial evidence and absence of automatic retries.",
       "Compare the existing progressive additive-transition checks with the reviewed workspace route on the same fixtures. Reuse verified document and control identity to propose a fresh plan only. Retain the approval boundary and refuse replacement, relabelling or a network change.",
-      "Repeat the completed and interrupted rescans through the rendered workspace on an independent fixture. Check the stop control during slow polling and a lost cancellation response, then verify the partial record after reload.",
+      "Use an independent fixture for completed and interrupted rescans driven directly from the rendered workspace. Compare with the recorded stop replay. Check the partial archive after reload and ensure that an earlier task cannot stop a replacement.",
       "Verify repeated groups, asynchronous section changes, navigation and native changes with identical pixels.",
       "Measure full journeys, recovery, resource use and cancellation before switching more workflows."
     ]

@@ -166,6 +166,7 @@ aside>section,.settings-content>section,.settings-content .local-tools { border-
 .selected-job-status:empty { margin: 0; }
 #applications-title { margin-bottom: 16px; }
 #application-job { padding: 16px; border-radius: 9px; background: var(--accent-soft); }
+#application-job:empty { display: none; }
 #application-job h3 { margin: 0 0 3px; font-size: 20px; }
 #application-job p { margin: 4px 0; }
 #application-job .selected-actions { margin-bottom: 10px; }
@@ -403,6 +404,13 @@ button.secondary-button { background: var(--surface); color: var(--accent); bord
 #form-inspection-progress:empty { display: none; }
 #form-inspection-progress:not(:empty) { margin-bottom: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 #form-inspection-progress p { margin: 0 0 10px; }
+#workspace-pane:has(.navigation-progress) #session-recovery:has(.resume-navigation) { display: none; }
+#form-inspection-progress .navigation-progress {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+  scroll-margin-block-start: min(9rem, 24vh);
+}
+#form-inspection-progress .navigation-progress p { margin: 0; flex: 1 1 18rem; }
+#form-inspection-progress .navigation-progress button { min-height: 44px; margin: 0; }
 
 .source-document-picker { flex: 1 1 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
 .source-document-picker summary { cursor: pointer; font-weight: 600; }

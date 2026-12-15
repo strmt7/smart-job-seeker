@@ -10351,7 +10351,7 @@ async function followFormInspection(task,jobId){
 }
 let formNavigationFollowing=false;
 
-/** @returns {{task: string, job: string}|null} The tab's saved navigation task and job. */
+/** @returns {{task: string, job: string, stopping?: boolean}|null} Last known navigation owner. */
 function pendingFormNavigation() {
   try {
     const pending = JSON.parse(sessionStorage.getItem('waypoint-form-navigation') || 'null');
@@ -10372,9 +10372,13 @@ function recoverNavigationPointer(result) {
   if (result?.active || typeof navigation?.task !== 'string' || !navigation.task.trim()
       || typeof navigation.job !== 'string' || !navigation.job.trim()) return false;
   const previous = pendingFormNavigation();
-  if (previous?.task === navigation.task && previous.job === navigation.job) return false;
-  sessionStorage.setItem('waypoint-form-navigation', JSON.stringify(navigation));
-  return true;
+  const same = previous?.task === navigation.task && previous.job === navigation.job;
+  const owner = {task: navigation.task, job: navigation.job};
+  if (navigation.stopping === true) owner.stopping = true;
+  if (!same || previous.stopping !== owner.stopping) {
+    sessionStorage.setItem('waypoint-form-navigation', JSON.stringify(owner));
+  }
+  return !same;
 }
 
 /**
@@ -10447,23 +10451,30 @@ function formRescanDifference(before, after) {
  */
 async function followFormNavigation(task, jobId, previous = null) {
   if (formNavigationFollowing) throw new Error('Navigation is already being checked');
-  const progress = element('div');
+  const progress = element('div', '', 'navigation-progress');
   const message = element('p', 'Checking the application page. Stopping closes this browser session.', 'footnote');
   const stop = element('button', 'Stop page review', 'button-secondary');
   stop.type = 'button';
   progress.append(message, stop);
   let active = true;
-  stop.addEventListener('click', async () => {
-    if (!active || stop.disabled) return;
+  const owner = pendingFormNavigation();
+  let stopping = owner?.task === task && owner.job === jobId && owner.stopping === true;
+  const showStopping = () => {
     stop.disabled = true;
     message.textContent = 'Stopping page review…';
+  };
+  if (stopping) showStopping();
+  stop.addEventListener('click', async () => {
+    if (!active || stop.disabled) return;
+    showStopping();
     try {
       const reply = await api('/api/form/navigation-cancel', {task_id: task});
-      if (!active) return;
+      if (!active || stopping) return;
       if (reply?.status === 'finished') message.textContent = 'Checking the result…';
       else if (reply?.status !== 'stopping') throw new Error('The stop request was not confirmed.');
+      else stopping = true;
     } catch (error) {
-      if (!active) return;
+      if (!active || stopping) return;
       stop.disabled = false;
       message.textContent = 'Still checking the review status. ' + error.message;
     }
@@ -10471,10 +10482,15 @@ async function followFormNavigation(task, jobId, previous = null) {
   formNavigationFollowing = true;
   try {
     document.querySelector('#form-inspection-progress').append(progress);
+    progress.scrollIntoView({behavior: 'instant', block: 'start'});
     let result;
     do {
       await new Promise(resolve => setTimeout(resolve, 1000));
       result = checkedFormReviewStatus(await api('/api/form/open-link-status', {task_id: task}), 'navigation');
+      if (result.status === 'running' && result.stopping === true) {
+        stopping = true;
+        showStopping();
+      }
     } while (result.status === 'running');
     active = false;
     stop.disabled = true;
@@ -14894,7 +14910,8 @@ async function recoverReviewSession(closing = null) {
         const following = () => navigation ? formNavigationFollowing : formInspectionFollowing;
         setWorkspaceView('applications');
         panel.append(element('p', `A form ${work} is pending. Resume its status check.`, 'review-label'));
-        const retry = element('button', navigation ? 'Resume pending navigation' : 'Resume pending form inspection');
+        const retry = element('button', navigation ? 'Resume pending navigation' : 'Resume pending form inspection',
+          navigation ? 'resume-navigation' : '');
         retry.type = 'button';
         retry.addEventListener('click', async () => {
           if (following()) {

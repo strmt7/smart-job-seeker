@@ -132,6 +132,14 @@ impl Review {
     fn post(&mut self, path: &str, body: &Value) -> Result<Value, String> {
         let mut bytes = Vec::new();
         let reply = match path {
+            "/api/form/session-status" => crate::form_inspection_routes::reply(
+                &mut bytes,
+                &mut self.ws,
+                &mut self.session,
+                path,
+                body,
+                None,
+            ),
             "/api/form/fill" => crate::form_fill_routes::reply(
                 &mut bytes,
                 &mut self.ws,
@@ -389,11 +397,26 @@ impl Review {
             }
             std::thread::sleep(Duration::from_millis(20));
         };
+        let session_status = "/api/form/session-status";
+        let before = self.post(session_status, &json!({}))?;
+        let running = self.post(status, &started)?;
+        if before["navigation"]["task"] != id
+            || before["navigation"]["job"] != job.as_str()
+            || before["navigation"]["stopping"] != false
+            || running["status"] != "running"
+            || running["stopping"] != false
+        {
+            return Err("The workspace did not identify the active rescan".into());
+        }
         let timer = Instant::now();
         let requested = self.post(stop, &started)?;
         let repeated = self.post(stop, &started)?;
+        let stopping = self.post(session_status, &json!({}))?;
         if requested["status"] != "stopping"
             || !matches!(repeated["status"].as_str(), Some("finished" | "stopping"))
+            || stopping["navigation"]["task"] != id
+            || stopping["navigation"]["job"] != job.as_str()
+            || stopping["navigation"]["stopping"] != true
             || !pending(&self.ws)?
         {
             return Err("Cancellation lost the registered rescan".into());
@@ -402,6 +425,9 @@ impl Review {
             let result = self.post(status, &started)?;
             if result["status"] != "running" {
                 break result;
+            }
+            if result["stopping"] != true {
+                return Err("The pending review lost its stop state".into());
             }
             if Instant::now() >= self.deadline {
                 return Err("Rescan did not settle".into());
@@ -412,10 +438,20 @@ impl Review {
         let event: Value =
             serde_json::from_str(events.lines().last().ok_or("No cancellation evidence")?)
                 .map_err(|e| e.to_string())?;
-        evidence["cancellation"] = json!({"first_token":true,"settlement_ms":timer.elapsed().as_millis(),
-            "result":result,"scratch_removed":!scratch.exists(),"browser_closed":event["browser_closed"],
-            "observed_non_read_requests":event["observed_non_read_requests"]});
+        let settled_ms = timer.elapsed().as_millis();
+        let after = self.post(session_status, &json!({}))?;
+        evidence["cancellation"] = json!({
+            "first_token": true, "settlement_ms": settled_ms,
+            "result": result, "scratch_removed": !scratch.exists(), "browser_closed": event["browser_closed"],
+            "observed_non_read_requests": event["observed_non_read_requests"],
+            "workspace": {
+                "before": before, "running": running, "requested": requested, "repeated": repeated,
+                "stopping": stopping, "after": after,
+            }
+        });
         if result["status"] != "failed"
+            || after["active"] != false
+            || after["navigation"] != Value::Null
             || result["error"] != "Form inspection was stopped"
             || scratch.exists()
             || event["type"] != "review_interrupted"

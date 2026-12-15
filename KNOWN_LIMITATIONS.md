@@ -7,8 +7,9 @@ and one [conditional entry and archive recovery case](docs/g1/STRATA_CONDITIONAL
 on one Windows GPU configuration. The conditional case used two simulated
 approvals and reopened saved evidence in a fresh process. A separate run
 stopped a rescan during generation and recovered the partial record.
-Both used application handlers directly. The rendered stop control still
-needs an end-to-end run. Restoring a live browser session or resuming
+The rendered stop control passed a replay of the recorded handler replies
+on desktop and mobile layouts. Driving the live worker from that control,
+restoring a live browser session or resuming
 an interrupted write remains unverified. Some suggestions
 were broad or near duplicates. The profile requires an explicit local engine
 and model pack. Retrieval quality, full live form journeys, document editing, long inputs

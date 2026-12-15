@@ -91,6 +91,40 @@ closure, scratch removal and review reasons in the reopened workspace.
 Only the original requested answers and partial outcome may remain.
 There is no final visual grade or new approval on this path.
 
+### Replay a stopped review in the compiled workspace
+
+On Windows, build the debug workspace with the normal build helper.
+Use Node.js 24 and Playwright Core 1.65.0. If the private layout dependency
+is missing, install it with
+`npm install --prefix target/layout-qa --no-save --ignore-scripts playwright-core@1.65.0`.
+Use the same verified headless shell as the native run. Pass the **run**
+directory printed by the launcher, which contains `result.private.json`.
+
+```powershell
+py -3.13 -B tools/qualify_review_ui.py --browser-bundle $browser --rescan-run $run
+```
+
+The runner binds the native digest, current source snapshot, launcher,
+engine and independent reopen result before replay. Without `--rescan-run`
+it uses synthetic replies for fast interface development. The interface
+runs from the compiled application in a new disposable workspace. Every
+served script, stylesheet and the page itself must match the checkout.
+Use `--executable` and `--playwright` to select other build or module paths.
+
+Playwright connects to the isolated headless engine over the existing
+worker pipes. The browser has no loopback exemption. The controller
+forwards only listed workspace reads and static assets to the fresh
+loopback application. It supplies recorded review responses at the
+session, stop and poll routes. It deliberately withholds the first stop
+acknowledgement and delivers an older poll after the retry. On reload,
+the button must remain disabled and a second resume control must stay
+hidden. After settlement, a further reload must leave no active review.
+
+Inspect the private results, controller log and six screenshots under
+`target/review-ui-*`. Replay measures the user interface independently
+of generation timing. It does not drive a second live model or establish
+that a browser can resume an interrupted write.
+
 ### Previous runtime comparison
 
 Run with the reviewed native model and private Chromium directory under

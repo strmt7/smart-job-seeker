@@ -180,6 +180,46 @@ Python ran 247 tests including two skips. The stop control was tested
 with a simulated UI. The native tests used real application handlers
 and an isolated headless form, with no external employer connection.
 
+## Reload during cancellation
+
+The [compiled workspace test](../LOCAL_VISION_QUALIFICATION.md#replay-a-stopped-review-in-the-compiled-workspace)
+found three interface problems. Reloading while the worker was stopping
+re-enabled the stop button. The recovery panel offered a second way to
+resume an active poll. At 390 × 844, the fixed navigation bar covered the
+button even though its rectangle was within the viewport.
+
+Session recovery now reports the stop flag with the registered job and
+task. A status poll can confirm a stop whose acknowledgement went missing.
+An older running response cannot reverse that confirmation. The workspace
+reveals the progress panel once and hides the redundant resume control
+while polling. The test checks the exposed button with hit testing before
+clicking, including near its upper and lower edges.
+
+The first controller attempted to forward an incompatible CDP envelope.
+The adapter now sends just the fields the pipe accepts. Early tests also
+blocked legitimate startup reads, then overloaded the loopback server
+by forwarding intercepted requests concurrently. The final controller
+lists the required read routes and allows six concurrent forwards.
+
+The native Qwen4 run stopped in 829 ms with zero observed non-read
+requests. A new process recovered two answer files and three screenshots.
+Available physical RAM stayed at or above 30.59 GiB to two decimal places
+across 139 samples. Native report SHA-256
+`fc9a79c4ded95040cb3b6d05b79b5561c7773cf31eac3d359d3d1aff53b79c6c`.
+
+The controller then replayed those responses against the compiled app
+at 1440 × 900 and 390 × 844. Both runs recovered after an incomplete
+acknowledgement, a delayed status reply and reload. The same task
+received two stop requests. After settlement another reload showed no
+pending review. All 12 served assets matched the checkout. The browser
+reported no page errors, console warnings or errors. The isolated engine
+reported complete cleanup and both children exited successfully.
+Workspace result SHA-256
+`64f092195db8a2cd5ebeca184a1ff90ba7bc2b9ceac1adc3a6a34d3fca2d6132`.
+
+The recorded responses test the interface after the native run.
+This does not measure a simultaneous click and live model shutdown.
+
 ## Limits
 
 This is one development fixture. CSS revealed the additional field.
