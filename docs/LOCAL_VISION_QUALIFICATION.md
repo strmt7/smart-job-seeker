@@ -47,15 +47,33 @@ test oracle has no role in the product.
 ### A field appears during entry
 
 Replace `--map-contacts` with `--conditional-entry` on the same command.
-The first plan covers a country selector and an email input. Selecting a
-country reveals a city field through CSS. The test checks that the original
-prefill grant is consumed and neither text input has been touched. It asks
-the planner to inspect the expanded form, grades the new proposal, then
-exercises a second, separately approved batch. Both approvals are simulated
-in the test build, on a private page without scripts or a submission target.
-Inspect the initial, expanded and final images alongside the action log.
-The last step compares a fresh visual reading against all three controls
-and reuses it with a deliberately incorrect email.
+The test supplies a local HTTPS response for a fictional `.invalid` URL
+through the offline replay transport. It creates a private disk workspace,
+indexes its one fictional opening and calls the compiled route handlers
+in process. No HTTP listener or visible browser is required.
+
+1. Grade the country and email proposals before simulating the first review.
+   The country selection reveals a city field through CSS. Both text inputs
+   must still be empty after the first batch stops.
+2. Recapture the same session. Require evidence for the selected country
+   and a failed page comparison. Recapture cannot authorize a new batch.
+3. Rescan the current page. Check the pending record and its settlement,
+   the previous section, the new session identity and all three proposals.
+   Refuse replay of the original request and a request without review.
+4. Simulate a fresh review. Check two new entries, one retained selection
+   and both sets of requested answers and outcomes in the same archive.
+   Compare the final screenshot with native values and challenge the
+   transcription with a deliberately incorrect email.
+5. After the owning process tree exits, start a separate test process.
+   Verify the native report digest and reopen the same workspace. Require
+   the original posting, review reasons, answer history, readable screenshots
+   and unresolved delivery status. Inspect the separate `reopen` result
+   in the launcher's receipt. The first process exiting successfully cannot
+   by itself qualify archive recovery.
+
+Keep all images, workspace files and answer records under the private run
+directory. The test controls polling and both review actions. It measures
+neither an unattended application nor the delivery of a packet.
 
 ### Previous runtime comparison
 

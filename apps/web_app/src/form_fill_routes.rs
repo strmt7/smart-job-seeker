@@ -24,10 +24,21 @@ pub(crate) fn reply(
     path: &str,
     body: &Value,
 ) -> Option<Result<(), RequestError>> {
-    match path {
-        "/api/form/fill" => Some(fill(stream, ws, session, body)),
-        _ => None,
+    if path != "/api/form/fill" {
+        return None;
     }
+    // A later failure (including saving evidence) must never hide uncertainty
+    // about an outgoing request from the workspace.
+    let mut network_uncertain = false;
+    Some(
+        fill(stream, ws, session, body, &mut network_uncertain).map_err(|error| {
+            if network_uncertain {
+                RequestError::FillNetworkUncertain(error.to_string())
+            } else {
+                error
+            }
+        }),
+    )
 }
 
 /// Executes the original explicitly reviewed fill on the exact active session.
@@ -39,6 +50,7 @@ fn fill(
     ws: &mut Workspace,
     session: &mut Option<ReviewSession>,
     body: &Value,
+    network_uncertain: &mut bool,
 ) -> Result<(), RequestError> {
     if body["reviewed"].as_bool() != Some(true) {
         return Err("Explicit review is required".into());
@@ -319,7 +331,19 @@ fn fill(
         .driver
         .with_review_timeout(|driver| driver.observed_non_read_requests())
         .ok();
-    let network_observation = classify_fill_network_observation(network_before, network_after);
+    let network_observation = match (
+        &result,
+        classify_fill_network_observation(network_before, network_after),
+    ) {
+        (Err(form_preview::FillError::Network { observed: true }), _) => {
+            FillNetworkObservation::Observed
+        }
+        (Err(form_preview::FillError::Network { .. }), FillNetworkObservation::NoneObserved) => {
+            FillNetworkObservation::Unavailable
+        }
+        (_, observation) => observation,
+    };
+    *network_uncertain = network_observation != FillNetworkObservation::NoneObserved;
     let observed_request = network_observation == FillNetworkObservation::Observed;
     let network_unavailable = network_observation == FillNetworkObservation::Unavailable;
     let mut network_record_error = None;
@@ -360,6 +384,8 @@ fn fill(
     let filled = match result {
         Ok(count) => count,
         Err(error) => {
+            let changed = matches!(error, form_preview::FillError::FormChanged { .. });
+            let error = error.to_string();
             let mut outcome_error = None;
             let mut capture_incomplete = false;
             if let Some(record) = &mut current.record {
@@ -423,9 +449,19 @@ fn fill(
             } else {
                 ""
             };
-            return Err(format!(
-                "Autofill stopped after {} field actions or matching-value checks; the failing field and earlier fields may have changed. Review the browser: {error}.{attachment_note}{network_note}{network_record_note}{flag_note}{outcome_note}{capture_note}", completed.len()
-            ).into());
+            let progress = match completed.len() {
+                0 => "Autofill stopped before any field was verified.".to_owned(),
+                1 => "Autofill stopped after checking one field.".to_owned(),
+                count => format!("Autofill stopped after checking {count} fields."),
+            };
+            let message = format!(
+                "{progress} {error}. Check the current values before continuing.{attachment_note}{network_note}{network_record_note}{flag_note}{outcome_note}{capture_note}"
+            );
+            return Err(if changed {
+                RequestError::FormChanged(message)
+            } else {
+                message.into()
+            });
         }
     };
     let already_matching = completed

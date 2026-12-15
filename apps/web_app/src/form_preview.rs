@@ -637,6 +637,41 @@ pub fn apply_reviewed_text_fields(
         grant,
         context,
     )
+    .map_err(|error| error.to_string())
+}
+
+/// Recovery decisions must survive changes to the user-facing explanation.
+#[derive(Debug)]
+pub(crate) enum FillError {
+    FormChanged { started: bool },
+    Network { observed: bool },
+    Other(String),
+}
+
+impl std::fmt::Display for FillError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::FormChanged { started } => {
+                let phase = if *started { "after filling" } else { "before filling" };
+                write!(f, "The form changed {phase}; inspect the fields and review it again")
+            }
+            Self::Network { observed: true } => f.write_str("A non-GET/HEAD request or outgoing WebSocket frame was observed during filling; stopped before the next field. Its purpose and delivery are unknown"),
+            Self::Network { observed: false } => f.write_str("Network observation was unavailable during filling; requests may have occurred"),
+            Self::Other(message) => f.write_str(message),
+        }
+    }
+}
+
+impl From<String> for FillError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
+
+impl From<&str> for FillError {
+    fn from(message: &str) -> Self {
+        Self::Other(message.to_owned())
+    }
 }
 
 /// Applies the `review` for `job_id` at `url` to the current `driver` page.
@@ -662,7 +697,7 @@ pub fn apply_reviewed_text_fields_with_replacements(
     ),
     grant: &mut ApprovalGrant,
     context: FillContext<'_>,
-) -> Result<usize, String> {
+) -> Result<usize, FillError> {
     let (preview, replacements, listing_binding) = review;
     let FillContext {
         intent,
@@ -693,7 +728,7 @@ pub fn apply_reviewed_text_fields_with_replacements(
         || fresh.schema != preview.schema
         || fresh.origin != preview.schema.origin
     {
-        return Err("Form changed or requires manual attention; review again".into());
+        return Err(FillError::FormChanged { started: false });
     }
     crate::form_links::check_job_and_destination(&job.source, &fresh.origin, Operation::Prefill)?;
     let mut seen = std::collections::HashSet::new();
@@ -863,13 +898,11 @@ pub fn apply_reviewed_text_fields_with_replacements(
     Ok(preview.suggestions.len())
 }
 
-fn verify_batch_network(driver: &mut dyn BrowserDriver, baseline: u64) -> Result<(), String> {
+fn verify_batch_network(driver: &mut dyn BrowserDriver, baseline: u64) -> Result<(), FillError> {
     match driver.observed_non_read_requests() {
         Ok(Some(count)) if count == baseline => Ok(()),
-        Ok(Some(count)) if count > baseline => Err(
-            "A non-GET/HEAD request or outgoing WebSocket frame was observed during filling; stopped before the next field. Its purpose and delivery are unknown".into(),
-        ),
-        _ => Err("Network observation was unavailable during filling; requests may have occurred".into()),
+        Ok(Some(count)) if count > baseline => Err(FillError::Network { observed: true }),
+        _ => Err(FillError::Network { observed: false }),
     }
 }
 
@@ -878,7 +911,7 @@ fn verify_batch_structure(
     preview: &FormPreview,
     approved: &waypoint_applications::driver::LiveForm,
     started: bool,
-) -> Result<(), String> {
+) -> Result<(), FillError> {
     let phase = if started {
         "after filling"
     } else {
@@ -892,9 +925,7 @@ fn verify_batch_structure(
         || fresh.independent_fields != approved.independent_fields
         || !same_reviewable_walls(preview, &fresh.walls)
     {
-        return Err(format!(
-            "The form changed {phase}; inspect the fields and review it again"
-        ));
+        return Err(FillError::FormChanged { started });
     }
     Ok(())
 }
@@ -2120,7 +2151,10 @@ mod tests {
             waypoint_store::ReviewedDescriptionResult::Updated
         );
         let error = attempt(&mut ws, &mut driver, &mut grant).unwrap_err();
-        assert!(error.contains("Job or destination changed"), "{error}");
+        assert!(
+            error.to_string().contains("Job or destination changed"),
+            "{error}"
+        );
         assert!(driver.written.is_empty());
         assert!(!grant.consumed);
         assert_eq!(
@@ -2130,22 +2164,37 @@ mod tests {
         );
         let error = attempt(&mut ws, &mut driver, &mut grant).unwrap_err();
         assert!(
-            error.contains("Network observation was unavailable before filling"),
+            error
+                .to_string()
+                .contains("Network observation was unavailable before filling"),
             "{error}"
         );
         assert!(driver.written.is_empty());
         assert!(!grant.consumed);
         driver.network_available = true;
+        driver.live.schema.fields[0].label = "Referee name".into();
+        let error = attempt(&mut ws, &mut driver, &mut grant).unwrap_err();
+        assert!(matches!(error, FillError::FormChanged { started: false }));
+        assert!(!grant.consumed);
+        assert!(driver.written.is_empty());
+        driver.live.schema = schema.clone();
         driver.relabel_on_preflight = true;
         let error = attempt(&mut ws, &mut driver, &mut approval("preflight-change")).unwrap_err();
-        assert!(error.contains("form changed before filling"), "{error}");
+        assert!(
+            error.to_string().contains("form changed before filling"),
+            "{error}"
+        );
         assert!(driver.written.is_empty());
         driver.live.schema = schema.clone();
         driver.relabel_on_preflight = false;
         driver.reveal_on_fill = false;
         driver.delayed_request = Some(0);
         let error = attempt(&mut ws, &mut driver, &mut approval("delayed-request")).unwrap_err();
-        assert!(error.contains("observed during filling"), "{error}");
+        assert!(matches!(error, FillError::Network { observed: true }));
+        assert!(
+            error.to_string().contains("observed during filling"),
+            "{error}"
+        );
         assert_eq!(driver.written, "Fictional");
         driver.delayed_request = None;
         driver.reveal_on_fill = true;
@@ -2156,7 +2205,11 @@ mod tests {
         assert_eq!(completed.len(), 1);
         assert_eq!(completed[0]["selector"], "#name");
         assert_eq!(completed[0]["verified"], true);
-        assert!(error.contains("form changed after filling"), "{error}");
+        assert!(matches!(error, FillError::FormChanged { started: true }));
+        assert!(
+            error.to_string().contains("form changed after filling"),
+            "{error}"
+        );
         assert_eq!(driver.written, "Fictional");
         assert!(grant.consumed);
     }

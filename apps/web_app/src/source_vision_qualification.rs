@@ -435,21 +435,21 @@ fn native_runtime_verifies_rendered_form_values() {
         fs::write(fixtures.join(name), html).unwrap();
     }
     let engine_files = crate::job_capture::inventory(&engine).unwrap();
-    let (mut browser, ready) = CdpDriver::launch_rehearsal(
-        &python,
-        RehearsalConfig {
-            schema: 1,
-            engine_root: engine,
-            engine_files: engine_files.clone(),
-            content_root: fixtures.clone(),
-            content_files: fixture_files.clone(),
-            entry: format!("{}.html", cases[0].id),
-            seconds: 1950,
-            replay_manifest: None,
-            attachments: None,
-        },
-    )
-    .unwrap();
+    let mut config = RehearsalConfig {
+        schema: 1,
+        engine_root: engine,
+        engine_files: engine_files.clone(),
+        content_root: fixtures.clone(),
+        content_files: fixture_files.clone(),
+        entry: format!("{}.html", cases[0].id),
+        seconds: 1950,
+        replay_manifest: None,
+        attachments: None,
+    };
+    if conditional {
+        conditional::configure_replay(&mut config, &directory).unwrap();
+    }
+    let (mut browser, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
     assert!(ready.appcontainer && ready.capabilities == 0);
     assert!(!ready.network_isolation.loopback_exempt);
     let entry = browser.open(&ready.entry_url).unwrap();
@@ -477,19 +477,27 @@ fn native_runtime_verifies_rendered_form_values() {
     });
     let request_directory = directory.clone();
     let mut mapping = Value::Null;
-    let mut planned = mapped.then(|| {
-        if conditional {
-            conditional::run(
-                &mut browser,
-                &ready.entry_url,
-                entry,
-                &fixtures,
-                &mut mapping,
-            )
-        } else {
-            plan_fictional_contacts(entry, &mut mapping)
-        }
-    });
+    let mut planned = if conditional {
+        let mut owner = Some(browser);
+        let plan = conditional::run(
+            &mut owner,
+            &ready.entry_url,
+            entry,
+            &fixtures,
+            &mut mapping,
+            deadline,
+        );
+        let Some(returned) = owner else {
+            let failure = json!({"complete":false,"mapping":mapping,"error":plan.err(),
+                "browser_close":"Review session unavailable"});
+            fs::write(&output, failure.to_string()).unwrap();
+            panic!("Conditional review did not return its browser");
+        };
+        browser = returned;
+        Some(plan)
+    } else {
+        mapped.then(|| plan_fictional_contacts(entry, &mut mapping))
+    };
     // A planning failure needs the original diagnostic and browser teardown.
     // Starting another model could mask it with a missing-generation error.
     let planning_error = planned

@@ -1,18 +1,50 @@
-//! Script-free conditional controls on a private file page, with no submission surface.
+//! Script-free fictional application, replayed offline with no submission surface.
 use super::{save_image, Case};
-use crate::form_preview::{
-    apply_reviewed_text_fields, fill_payload_digest, FillContext, FormPreview,
+use crate::{
+    form_preview::FormPreview,
+    form_task::{prepare_mapping, ModelSource},
+    ReviewSession,
 };
-use crate::form_task::{prepare_mapping, ModelSource};
 use serde_json::{json, Value};
-use std::path::Path;
+use std::{
+    fs,
+    path::Path,
+    time::{Duration, Instant},
+};
 use waypoint_applications::driver::{BrowserDriver, LiveForm};
 use waypoint_applications::form_mapping::PacketValue;
-use waypoint_browser::CdpDriver;
-use waypoint_domain::{
-    ApplicationState, ApprovalGrant, GrantId, GrantOperation, IntentId, JobIdentityId, Sha256Digest,
-};
+use waypoint_browser::{rehearsal::RehearsalConfig, CdpDriver};
+use waypoint_domain::{ApplicationState, JobIdentityId, Sha256Digest};
 use waypoint_workspace::Workspace;
+
+const ENTRY: &str = "https://fixture.invalid/conditional.html";
+const DESCRIPTION: &str = "Fictional opening for an engineer to maintain a library catalogue.";
+const JOB: &str = "conditional-fixture";
+const INSPECTION: &str = "fixture-inspection";
+
+// A file origin cannot pass the navigation route's HTTPS policy. Supply a
+// local response to the existing isolated replay transport. Never fetch it.
+pub(super) fn configure_replay(config: &mut RehearsalConfig, dir: &Path) -> Result<(), String> {
+    let html =
+        fs::read_to_string(config.content_root.join(&config.entry)).map_err(|e| e.to_string())?;
+    let wire=format!("HTTP/1.1 200 Fictional\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{html}",html.len());
+    let response = waypoint_net::read_asset_response(
+        &mut std::io::Cursor::new(wire.into_bytes()),
+        "GET",
+        1024 * 1024,
+    )
+    .map_err(|e| e.to_string())?;
+    let mut builder =
+        waypoint_browser::rehearsal_capture::SnapshotBuilder::start(&dir.join("offline"), ENTRY)?;
+    builder.add(ENTRY, response)?;
+    let snapshot = builder.finish()?;
+    config.schema = 2;
+    config.content_root = snapshot.root;
+    config.content_files = snapshot.files;
+    config.entry = snapshot.entry;
+    config.replay_manifest = Some(snapshot.manifest);
+    Ok(())
+}
 
 pub(super) const EMAIL: &str = "Your contact email address";
 const COUNTRY: &str = "Country of your mailing address";
@@ -47,23 +79,12 @@ fn capture(browser: &mut CdpDriver, folder: &Path, name: &str) -> Result<(), Str
 
 // Independently grade the entire proposal before each synthetic approval.
 // The planner only receives the observed form and the fixture profile.
-fn plan(
-    live: LiveForm,
-    profile: &Value,
+fn grade(
+    preview: &FormPreview,
+    runtime: &Value,
     expanded: bool,
     evidence: &mut Value,
-) -> Result<FormPreview, String> {
-    let planned = prepare_mapping(
-        ModelSource::Native(None),
-        live,
-        profile,
-        &[],
-        &Default::default(),
-    )?;
-    let preview = planned.preview;
-    let runtime = planned
-        .inference
-        .ok_or("Missing conditional mapping receipt")?;
+) -> Result<(), String> {
     *evidence = json!({"runtime":runtime, "suggestions":preview.suggestions,
         "warnings":preview.manual_review,"schema":preview.schema});
     let mut expected = vec![
@@ -93,103 +114,451 @@ fn plan(
             "The conditional form or its ordered mappings differed from the independent key".into(),
         );
     }
-    Ok(preview)
+    Ok(())
+}
+
+// Invoke the application's route handlers without opening a network listener.
+struct Review {
+    ws: Workspace,
+    session: Option<ReviewSession>,
+    deadline: Instant,
+}
+impl Review {
+    fn current(&mut self) -> Result<&mut ReviewSession, String> {
+        self.session
+            .as_mut()
+            .ok_or_else(|| "Missing browser session".into())
+    }
+    fn post(&mut self, path: &str, body: &Value) -> Result<Value, String> {
+        let mut bytes = Vec::new();
+        let reply = match path {
+            "/api/form/fill" => crate::form_fill_routes::reply(
+                &mut bytes,
+                &mut self.ws,
+                &mut self.session,
+                path,
+                body,
+            ),
+            "/api/form/recapture-start" | "/api/form/recapture-status" => {
+                crate::form_recapture_routes::reply(
+                    &mut bytes,
+                    &self.ws,
+                    &mut self.session,
+                    path,
+                    body,
+                )
+            }
+            "/api/form/rescan-start" | "/api/form/open-link-status" => {
+                crate::form_navigation_routes::reply(
+                    &mut bytes,
+                    &self.ws,
+                    &mut self.session,
+                    path,
+                    body,
+                )
+            }
+            _ => return Err("Unexpected qualification operation".into()),
+        };
+        if let Err(error) = reply.ok_or("Missing application route")? {
+            error.reply(&mut bytes);
+        }
+        let text = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
+        let (headers, payload) = text
+            .split_once("\r\n\r\n")
+            .ok_or("Malformed route response")?;
+        let data: Value = serde_json::from_str(payload).map_err(|e| e.to_string())?;
+        if !headers.starts_with("HTTP/1.1 200 ") {
+            return Err(format!(
+                "{}: {}",
+                data["code"].as_str().unwrap_or("error"),
+                data["error"].as_str().unwrap_or("Missing error")
+            ));
+        }
+        Ok(data)
+    }
+    fn task(&mut self, start: &str, status: &str) -> Result<Value, String> {
+        let current = self.current()?;
+        let job = current.job_id.clone();
+        let body = json!({"session_id":current.id});
+        let started = self.post(start, &body)?;
+        let task = started["task_id"].as_str().ok_or("Missing task ID")?;
+        let has_marker = |ws: &Workspace| {
+            ws.manual_review_reasons(&job)
+                .map(|items| items.iter().any(|r| r.reason.ends_with(task)))
+                .map_err(|e| e.to_string())
+        };
+        let registered = self.session.is_none() && has_marker(&self.ws)?;
+        loop {
+            let result = self.post(status, &started)?;
+            if result["status"] != "running" {
+                if result["status"] != "complete" {
+                    return Err(format!("{start} failed: {}", result["error"]));
+                }
+                if !registered
+                    || has_marker(&self.ws)?
+                    || result["session_id"] != self.current()?.id
+                {
+                    return Err(format!(
+                        "Task ownership or pending record failed for {start}"
+                    ));
+                }
+                return Ok(result);
+            }
+            if Instant::now() >= self.deadline {
+                return Err("Conditional review timed out".into());
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    fn exercise(&mut self, folder: &Path, evidence: &mut Value) -> Result<FormPreview, String> {
+        let initial = json!({"session_id":self.current()?.id,"reviewed":true});
+        let first = self.post("/api/form/fill", &initial);
+        evidence["initial"]["stop"] = json!(first.as_ref().err());
+        if !first.is_err_and(|e| e.starts_with("form_changed: ")) {
+            return Err("The original review did not stop at the new field".into());
+        }
+        let current = self.current()?;
+        if !current.fill_attempted || !current.filled || current.completed_selectors != ["#nation"]
+        {
+            return Err("Unexpected first batch actions".into());
+        }
+        let record = current
+            .record
+            .as_ref()
+            .ok_or("Missing partial record")?
+            .test_directory()
+            .to_owned();
+        capture(&mut current.driver, folder, "replanned.png")?;
+        for selector in ["#town", "#reply"] {
+            current
+                .driver
+                .verify_text_value(selector, "")
+                .map_err(|e| e.to_string())?;
+        }
+        evidence["initial"]["pending_fields_blank"] = json!(true);
+        let recapture = self.task("/api/form/recapture-start", "/api/form/recapture-status")?;
+        evidence["recapture"] = recapture.clone();
+        if recapture["page_verified"] != false
+            || recapture["fields_checked"] != 1
+            || [
+                "captured",
+                "fields_verified",
+                "context_current",
+                "event_saved",
+                "manual_review_required",
+            ]
+            .iter()
+            .any(|k| recapture[*k] != true)
+        {
+            return Err("Recapture lost partial evidence or accepted a changed layout".into());
+        }
+        if !self
+            .post("/api/form/fill", &initial)
+            .is_err_and(|e| e.contains("already been filled"))
+        {
+            return Err("The consumed review was reusable".into());
+        }
+        let rescan = self.task("/api/form/rescan-start", "/api/form/open-link-status")?;
+        let current = self.current()?;
+        evidence["rescan_warnings"] = json!(current.preview.manual_review);
+        if initial["session_id"] == current.id
+            || !current.fill_attempted
+            || current.filled
+            || !current.completed_selectors.is_empty()
+            || current.prior_sections.last().is_none_or(|s| {
+                s.completed != ["#nation"] || s.inspection_id != initial["session_id"]
+            })
+        {
+            return Err("Rescan lost the previous action or reused stale authority".into());
+        }
+        grade(
+            &current.preview,
+            &rescan["inference"],
+            true,
+            &mut evidence["replanned"],
+        )?;
+        let next = current.id.clone();
+        if !self
+            .post("/api/form/fill", &initial)
+            .is_err_and(|e| e.contains("does not match"))
+            || !self
+                .post("/api/form/fill", &json!({"session_id":next}))
+                .is_err_and(|e| e.contains("Explicit review"))
+        {
+            return Err("Rescan did not require a separate current review".into());
+        }
+        let result = self.post(
+            "/api/form/fill",
+            &json!({"session_id":next,"reviewed":true}),
+        )?;
+        let current = self.current()?;
+        if result["filled"] != 3
+            || result["entered"] != 2
+            || result["already_matching"] != 1
+            || result["non_read_request_observed"] != false
+            || result["network_observation_unavailable"] != false
+            || current
+                .record
+                .as_ref()
+                .is_none_or(|r| r.test_directory() != record)
+        {
+            return Err("Unexpected rescan fill outcome".into());
+        }
+        let preview = current.preview.clone();
+        evidence["archive"] = archive(&record)?;
+        let attempt: Value = serde_json::from_slice(
+            &fs::read(record.join("attempt.json")).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+        evidence["attempt_id"] = attempt["attempt_id"].clone();
+        for (index, stage) in ["initial", "replanned"].iter().enumerate() {
+            if evidence["archive"][index]["requested"] != evidence[*stage]["suggestions"] {
+                return Err("The archived answers differ from the graded proposal".into());
+            }
+        }
+        evidence["passed"] = json!(true);
+        Ok(preview)
+    }
+}
+
+fn archive(dir: &Path) -> Result<Value, String> {
+    let events = fs::read_to_string(dir.join("events.jsonl")).map_err(|e| e.to_string())?;
+    let mut batches = Vec::new();
+    for line in events.lines() {
+        let event: Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        if !matches!(
+            event["type"].as_str(),
+            Some("fill_incomplete" | "fill_commands_verified")
+        ) {
+            continue;
+        }
+        let mut files = Vec::new();
+        for key in ["answer_file", "outcome_file"] {
+            let relative = event[key].as_str().ok_or("Missing archive evidence")?;
+            let path = dir.join(relative);
+            if path.parent() != Some(dir.join("answers").as_path()) {
+                return Err("Unexpected answer path".into());
+            }
+            let file: Value = serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+            files.push(file);
+        }
+        if files[0]["type"] != "fields_requested"
+            || files[1]["type"] != event["type"]
+            || files[1]["completed_commands"] != event["completed_commands"]
+            || files[1]["answer_file"] != event["answer_file"]
+        {
+            return Err("Archive files disagree with the event log".into());
+        }
+        batches.push(json!({"type":event["type"],"requested":files[0]["answers"],"completed":files[1]["completed_commands"]}));
+    }
+    if batches.len() != 2
+        || batches[0]["type"] != "fill_incomplete"
+        || batches[1]["type"] != "fill_commands_verified"
+        || batches[0]["completed"][0]["selector"] != "#nation"
+        || batches[1]["completed"][0]["already_matching"] != true
+    {
+        return Err("Partial and completed outcomes were not preserved".into());
+    }
+    for (index, batch) in batches.iter().enumerate() {
+        let actions = batch["completed"]
+            .as_array()
+            .ok_or("Missing recorded actions")?;
+        if actions.len() != [1, 3][index]
+            || actions.iter().any(|a| a["verified"] != true)
+            || batch["requested"]
+                .as_array()
+                .is_none_or(|a| a.len() != index + 2)
+        {
+            return Err("Wrong archived action counts or verification".into());
+        }
+    }
+    Ok(json!(batches))
 }
 
 pub(super) fn run(
-    browser: &mut CdpDriver,
+    owner: &mut Option<CdpDriver>,
     url: &str,
     entry: LiveForm,
     folder: &Path,
     evidence: &mut Value,
+    deadline: Instant,
 ) -> Result<FormPreview, String> {
-    if !url.starts_with("file:") {
-        return Err("Conditional qualification requires a private file page".into());
-    }
     *evidence = json!({"passed":false});
-    let mut ws = Workspace::in_memory().map_err(|e| e.to_string())?;
-    let id = JobIdentityId::new("conditional-fixture").unwrap();
-    ws.import_job(waypoint_store::StoredJob {
-        id: id.clone(),
-        title: "Fictional opening".into(),
-        employer: "Example".into(),
-        location: String::new(),
-        state: ApplicationState::Shortlisted,
-        canonical_url: Some(url.into()),
-        content_hash: None,
-        first_seen: None,
-        last_seen: None,
-        remote: false,
-        source: "user_supplied_url".into(),
-        requisition_id: None,
-        posted_at: None,
-    })
-    .map_err(|e| e.to_string())?;
-    let profile = json!({"country":"Finland","city":"Tampere","email":"sara+work@example.invalid"});
-    let packet = Sha256Digest::of(&profile.to_string());
-    let mut live = entry;
-    for (stage, expanded) in [("initial", false), ("replanned", true)] {
-        let row = &mut evidence[stage];
-        capture(browser, folder, &format!("{stage}.png"))?;
-        let preview = plan(live, &profile, expanded, row)?;
-        let intent = IntentId::new(format!("review-{stage}")).unwrap();
-        let mut grant = ApprovalGrant {
-            id: GrantId::new(format!("grant-{stage}")).unwrap(),
-            intent_id: intent.clone(),
-            bound_payload_sha256: fill_payload_digest(&preview, &Default::default())?,
-            profile_revision: 1,
-            packet_sha256: packet.clone(),
-            form_schema_sha256: Sha256Digest::of(&preview.schema.schema_hash_input()),
-            destination_origin: preview.schema.origin.clone(),
-            operation: GrantOperation::Prefill,
-            nonce: stage.into(),
-            explicit_user_gesture: true,
-            consumed: false,
-            expired: false,
-        };
-        let mut completed = Vec::new();
-        let result = apply_reviewed_text_fields(
-            &mut ws,
-            &id,
-            browser,
-            url,
-            &preview,
-            &mut grant,
-            FillContext {
-                intent: &intent,
-                packet_digest: &packet,
-                source_reviewed: true,
-                timestamp: crate::now(),
-                completed: &mut completed,
-            },
-        );
-        row["completed"] = json!(completed);
-        row["grant_consumed"] = json!(grant.consumed);
-        row["result"] = json!(result);
-        if !grant.consumed
-            || completed.first().is_none_or(|c| c["selector"] != "#nation")
-            || completed.iter().any(|c| c["verified"] != true)
-        {
-            return Err("Conditional entry did not verify the selected country".into());
-        }
-        if expanded {
-            if result? != 3 || completed.len() != 3 || completed[0]["already_matching"] != true {
-                return Err("Replanned entry must retain the previously selected country".into());
-            }
-            evidence["passed"] = json!(true);
-            return Ok(preview);
-        }
-        if !result.is_err_and(|e| e.contains("form changed after filling")) || completed.len() != 1
-        {
-            return Err("The first plan did not stop at the conditional change".into());
-        }
-        live = browser.inspect_current().map_err(|e| e.to_string())?;
-        for selector in ["#town", "#reply"] {
-            browser
-                .verify_text_value(selector, "")
-                .map_err(|e| e.to_string())?;
-        }
-        row["pending_fields_blank"] = json!(true);
+    if url != ENTRY {
+        return Err("Conditional qualification requires the exact offline replay".into());
     }
-    Err("Missing second review".into())
+    let mut ws = Workspace::open(&folder.with_file_name("workspace")).map_err(|e| e.to_string())?;
+    let id = JobIdentityId::new(JOB).unwrap();
+    ws.import_manual_job(
+        waypoint_store::StoredJob {
+            id: id.clone(),
+            title: "Fictional opening".into(),
+            employer: "Example".into(),
+            location: String::new(),
+            state: ApplicationState::Shortlisted,
+            canonical_url: Some(url.into()),
+            content_hash: None,
+            first_seen: None,
+            last_seen: None,
+            remote: false,
+            source: "user_supplied_url".into(),
+            requisition_id: None,
+            posted_at: None,
+        },
+        Some(DESCRIPTION),
+    )
+    .map_err(|e| e.to_string())?;
+    ws.index_next_duplicate_job("").map_err(|e| e.to_string())?;
+    crate::require_duplicate_index_ready(&ws)?;
+    let profile = json!({"country":"Finland","city":"Tampere","email":"sara+work@example.invalid"});
+    ws.save_candidate_profile(&profile.to_string())
+        .map_err(|e| e.to_string())?;
+    capture(owner.as_mut().unwrap(), folder, "initial.png")?;
+    let planned = prepare_mapping(
+        ModelSource::Native(None),
+        entry,
+        &profile,
+        &[],
+        &Default::default(),
+    )?;
+    grade(
+        &planned.preview,
+        &planned.inference.ok_or("Missing initial inference")?,
+        false,
+        &mut evidence["initial"],
+    )?;
+    let inspection = INSPECTION;
+    let revision = crate::form_task::begin_pending(&ws, &id, inspection, crate::now())?;
+    let session = ReviewSession {
+        id: "fixture-session".into(),
+        job_id: id,
+        inspection_task_id: inspection.into(),
+        navigation_task_id: None,
+        inspection_pending_revision: revision,
+        experience_revisions: vec![],
+        url: url.into(),
+        listing_binding: None,
+        profile_digest: Sha256Digest::of(&profile.to_string()),
+        preview: planned.preview,
+        driver: owner.take().unwrap(),
+        created: Instant::now(),
+        ttl: deadline.saturating_duration_since(Instant::now()),
+        filled: false,
+        fill_attempted: false,
+        completed_selectors: vec![],
+        prior_sections: vec![],
+        prior_sections_omitted: false,
+        selected_choices: vec![],
+        answer_drafts: Default::default(),
+        visible: false,
+        staged_files: vec![],
+        attachments: vec![],
+        pending_choice_visual: None,
+        last_visual_freshness_key: None,
+        record: None,
+    };
+    let mut review = Review {
+        ws,
+        session: Some(session),
+        deadline,
+    };
+    let result = review.exercise(folder, evidence);
+    *owner = review.session.map(|session| session.driver);
+    result
+}
+
+// Run in a second test process after the entire first process tree has exited.
+// The retained inspection reason represents a session that ended without the
+// normal close action. No browser, profile state or model is reconstructed.
+#[test]
+#[ignore = "requires a completed private conditional workflow"]
+fn reopen_conditional_review_archive() {
+    use crate::attempt_record;
+    assert_eq!(
+        std::env::var("WAYPOINT_HISTORY_DRAFT_CONTAINED").as_deref(),
+        Ok("1")
+    );
+    let target = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target")
+        .canonicalize()
+        .unwrap();
+    let native = std::path::PathBuf::from(std::env::var_os("WAYPOINT_CONDITIONAL_REOPEN").unwrap())
+        .canonicalize()
+        .unwrap();
+    assert_eq!(native.parent(), Some(target.as_path()));
+    assert!(native
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with("rendered-form-vision-native-"));
+    let root = native.join("workspace");
+    for path in [&root, &root.join("jobs.sqlite3")] {
+        assert!(!crate::recorded_preview::linked(
+            &fs::symlink_metadata(path).unwrap()
+        ));
+    }
+    let bytes = fs::read(native.join("results.private.json")).unwrap();
+    assert_eq!(
+        waypoint_domain::sha256_hex(&bytes),
+        std::env::var("WAYPOINT_CONDITIONAL_DIGEST").unwrap()
+    );
+    let report: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(report["complete"], true);
+    assert_eq!(report["mapping"]["passed"], true);
+    let attempt = report["mapping"]["attempt_id"].as_str().unwrap();
+    let job = JobIdentityId::new(JOB).unwrap();
+    let ws = Workspace::open(&root).unwrap();
+    let saved = ws.job(&job).unwrap().unwrap();
+    assert_eq!(saved.canonical_url.as_deref(), Some(ENTRY));
+    assert_eq!(saved.state, ApplicationState::Shortlisted);
+    let pending = ws.manual_review_reasons(&job).unwrap();
+    for reason in [
+        crate::form_task::pending_reason(INSPECTION),
+        "Application needs manual review".into(),
+    ] {
+        assert!(pending.iter().any(|r| r.reason == reason));
+    }
+    let dir = attempt_record::attempt_directory(&ws, &job, attempt).unwrap();
+    let read = |name: &str| -> Value {
+        serde_json::from_slice(&fs::read(dir.join(name)).unwrap()).unwrap()
+    };
+    assert_eq!(read("attempt.json")["status"], "manual_review");
+    let original = read("original-job.json");
+    assert_eq!(original["description"], DESCRIPTION);
+    assert_eq!(original["source_url"], ENTRY);
+    assert_eq!(archive(&dir).unwrap(), report["mapping"]["archive"]);
+    let history = attempt_record::answer_history(&ws, &job, attempt, 0).unwrap();
+    assert_eq!(history["unreadable"], 0);
+    let kinds: Vec<_> = history["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["data"]["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "fields_requested",
+            "fill_incomplete",
+            "fields_inspected",
+            "fields_requested",
+            "fill_commands_verified"
+        ]
+    );
+    let screenshots = attempt_record::screenshot_index(&root, &job, attempt, 0).unwrap();
+    assert_eq!(screenshots["unreadable"], 0);
+    let names = screenshots["items"].as_array().unwrap();
+    assert!(names.len() >= 3);
+    for name in names {
+        attempt_record::screenshot_image(&root, &job, attempt, name.as_str().unwrap()).unwrap();
+    }
+    let summary = attempt_record::review_summary(&root, &job, attempt).unwrap();
+    assert_eq!(summary["submission_status"], "not_assessed");
+    println!(
+        "Reopened conditional archive: {} answers, {} screenshots",
+        kinds.len(),
+        names.len()
+    );
 }

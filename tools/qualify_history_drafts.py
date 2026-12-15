@@ -302,6 +302,21 @@ def main():
                 if [case['id'] for case in result_data['cases']] != [
                         scenario, 'counterfactual_reviewed_answer']:
                     raise RuntimeError('The selected entry and negative control cases did not run')
+            if args.conditional_entry:
+                # The browser, application process and model have all exited.
+                # Read the saved attempt in a new process with no model configuration.
+                reopen = receipt['reopen'] = {}
+                check = command.copy()
+                check[check.index('-TestFilter') + 1] = 'reopen_conditional_review_archive'
+                fresh = {key: value for key, value in env.items()
+                         if not key.upper().startswith(('SJS_STRATA_', 'WAYPOINT_NATIVE_'))}
+                fresh.update(WAYPOINT_CONDITIONAL_REOPEN=str(native),
+                             WAYPOINT_CONDITIONAL_DIGEST=receipt['result_sha256'])
+                recovery_log = folder / 'reopen.private.log'
+                run_with_private_scratch(check, fresh, recovery_log, reopen, 180, budget, reserve)
+                if reopen['run']['exit_code'] or digest(result) != receipt['result_sha256']:
+                    raise RuntimeError('Conditional archive recovery failed; inspect ' + str(recovery_log))
+                reopen['tests'] = test_denominator(recovery_log.read_text(encoding='utf-8'), 'rust', 1)
         if frame_mode and (digest(frames) != receipt['frame_input_sha256']
                            or digest(frame_parser) != receipt['frame_parser_sha256']
                            or recorded_frame_vision(args.frame_replay, frame_focus != 'none', frame_focus == 'verified')

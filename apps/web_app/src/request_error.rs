@@ -9,6 +9,8 @@ pub(crate) enum RequestError {
     WorkspaceSnapshotLimit,
     ProfileChanged,
     ListingChanged,
+    FormChanged(String),
+    FillNetworkUncertain(String),
     DraftBatchJobUnavailable(&'static str),
     Message(String),
 }
@@ -25,7 +27,7 @@ impl fmt::Display for RequestError {
                 f.write_str("Personal details changed in another session. Compare your edits with the latest saved profile.")
             }
             Self::DraftBatchJobUnavailable(message) => f.write_str(message),
-            Self::Message(message) => f.write_str(message),
+            Self::Message(message) | Self::FormChanged(message) | Self::FillNetworkUncertain(message) => f.write_str(message),
         }
     }
 }
@@ -104,6 +106,16 @@ impl RequestError {
                 "400 Bad Request",
                 json!({"code":"draft_batch_job_unavailable","error":message}),
             ),
+            Self::FormChanged(message) => crate::json_reply(
+                stream,
+                "409 Conflict",
+                json!({"code":"form_changed","error":message}),
+            ),
+            Self::FillNetworkUncertain(message) => crate::json_reply(
+                stream,
+                "409 Conflict",
+                json!({"code":"fill_network_uncertain","error":message}),
+            ),
             Self::Message(message) => {
                 crate::json_reply(stream, "400 Bad Request", json!({"error":message}));
             }
@@ -118,6 +130,30 @@ mod tests {
     use rusqlite::{Connection, TransactionBehavior};
     use std::time::Duration;
     use waypoint_workspace::Workspace;
+
+    #[test]
+    fn partial_fill_recovery_does_not_depend_on_message_wording() {
+        for (error, code) in [
+            (
+                RequestError::FormChanged("Review required".into()),
+                "form_changed",
+            ),
+            (
+                RequestError::FillNetworkUncertain("Review required".into()),
+                "fill_network_uncertain",
+            ),
+        ] {
+            let mut response = Vec::new();
+            error.reply(&mut response);
+            let text = std::str::from_utf8(&response).unwrap();
+            let (headers, body) = text.split_once("\r\n\r\n").unwrap();
+            assert!(headers.starts_with("HTTP/1.1 409 Conflict"));
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(body).unwrap(),
+                json!({"code":code,"error":"Review required"})
+            );
+        }
+    }
 
     #[test]
     fn profile_change_returns_a_conflict_with_a_stable_code() {

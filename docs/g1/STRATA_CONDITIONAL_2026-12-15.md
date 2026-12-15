@@ -21,7 +21,8 @@ first field. A changed label during preflight must leave all fields blank.
 
 ## Isolated dropdown
 
-Run the [conditional entry case](../LOCAL_VISION_QUALIFICATION.md#a-field-appears-during-entry).
+The initial version of the [conditional entry case](../LOCAL_VISION_QUALIFICATION.md#a-field-appears-during-entry)
+used a private file page. The current runner also exercises the workspace routes.
 The Windows test uses the compiled planner, reviewed batch operation,
 in-memory workspace and a headless browser with a private fictional page.
 The test supplies two separate one-use prefill grants after checking each
@@ -63,12 +64,83 @@ These are different measurements and neither measures dedicated VRAM.
 Native report SHA-256
 `93f26a22c456c8e7e5ad56d286175172e72bc77d47153cdd7478389331999c53`.
 
+## Workspace routes
+
+The next version replaced the direct second planning call with application
+recapture and rescan requests. The same fictional markup was served by
+offline HTTPS replay. A disk workspace retained the original posting,
+answer records and captures. The handlers received in-process requests.
+
+The first launch did not meet the host RAM requirement. After memory
+recovered, the first route run stopped at the duplicate-index gate before
+entering any fields. The fixture now indexes the single saved role through
+the application and checks readiness before starting inference.
+
+The next run took 148.16 seconds. Recapture verified the selected country,
+recorded the changed layout and kept the review open. The old reviewed
+request failed both before and after rescan. The new session also refused
+a request without a review gesture. A new reviewed request retained the
+country and filled city and email. Both tasks recorded and cleared their
+pending reasons. The attempt retained five answer files and seven
+screenshots. The three comparison PNGs were byte-identical to the earlier
+file-based run. The browser reported zero non-read requests.
+Native report SHA-256
+`e89d9a9c8715f455be9f9f964f390122bcb84e5bed3e20306f2dde396dd15781`.
+
+The workspace now distinguishes a changed form from an uncertain network
+event with the HTTP 409 codes `form_changed` and `fill_network_uncertain`.
+The former offers inspection and optional lesson review. The latter takes
+precedence even if the form changed too. Both stop automatic visual review
+against the old plan. A successful rescan still requires fresh approval.
+
+## Reopening the disk workspace
+
+The first run with the restart check passed in 148.50 seconds. The first request returned
+`form_changed` after exactly one verified action. The app retained the
+original description and URL. The two archived answer sets matched the
+independently graded proposals. The final three values matched both
+visually and natively with no focused retry. The alternate email failed
+comparison as expected. The browser recorded zero non-read requests and
+closed successfully.
+
+After that process tree exited, the launcher started a fresh test process
+without the model configuration. It verified the report digest and loaded
+the disk workspace through the application. The same role remained
+shortlisted with the inspection and manual review reasons intact. The
+application readers returned five ordered answer records and seven readable
+screenshots. The original posting and both outcomes were still accessible.
+The attempt status was `manual_review` and submission was `not_assessed`.
+The second launch including the build helper took 1.70 seconds.
+
+The two processes ran serially. The launcher sampled a minimum of 29.47 GiB
+available physical RAM across 363 observations. The first Windows Job peaked
+at 4.91 GiB commit. No retained firewall events matched the project,
+headless browser or Strata identifiers during this run. Native report SHA-256
+`8e965fa6ab2f94462b8043de24412615652647ab6630ae69d6f07ec9cfb36677`.
+
+The final revision also returns the changed-form code if the layout is
+already stale when prefill starts. The scripted test changed the first
+label before admission and verified no write and no grant consumption.
+The isolated route repeat took 155.18 seconds. All three visual and native
+comparisons passed on the first reading, and the negative control passed.
+The fresh process recovered all five answer files and seven screenshots.
+The sampled minimum available RAM was 29.69 GiB across 311 observations.
+The browser closed with zero non-read requests. Native report SHA-256
+`4e5d474b80e6bc010d546812e9197a2cd0596926971dbf87d4732fb32f1e178f`.
+
 ## Limits
 
 This is one development fixture. CSS revealed the additional field.
 The test explicitly performs the second inspection and approval. It
-does not measure autonomous recovery, navigation, persistence of a
-partially completed session or delivery. Inspection and browser actions
-are separate operations. A script can still mutate a page between them.
+does not measure autonomous recovery, navigation or delivery. Reopening
+verified saved evidence after a completed batch. Recovery during an
+in-flight write and browser session restoration remain untested here.
+Inspection and browser actions are separate operations. A script can
+still mutate a page between them.
 Network observation can report an event after it occurred. Keep real
 employer pages read-only during qualification.
+
+The earlier [progressive saved-form workflow](CONDITIONAL_FORM_CONTINUATION_2026-11-14.md)
+has separate native identity checks for additive transitions. Compare the
+two paths on the same inputs before reusing its automatic planning step
+in the workspace. Each new batch still needs its own reviewed approval.

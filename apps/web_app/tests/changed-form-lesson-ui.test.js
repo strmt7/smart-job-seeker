@@ -20,5 +20,5 @@ assert.equal(fields.control.value, 'previous');
 assert.equal(fields.note.value, 'previous');
 assert.match(ctx.experienceStatus.textContent, /No lesson has been saved/);
 assert.ok(ctx.experiencePanel.open);
-assert.ok(source.includes("error.message.includes('The form changed after filling; inspect the new fields and review it again')"));
+assert.ok(source.includes("error.code === 'form_changed'"));
 console.log('Changed-form lesson UI checks passed.');

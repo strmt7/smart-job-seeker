@@ -18,12 +18,13 @@ async function exercise(message, visionFails=false, status={active:true,session_
     notify:message=>events.push(['notify',message]),
     panel:{append:item=>events.push(['warning',item.text])},
     visualPanel:{replaceChildren:item=>events.push(['message',item.text]),append:item=>events.push(['visual-error',item.text])},
-    element:(_tag,text)=>({text}),
+    element:(_tag,text)=>({text,addEventListener:(type,fn)=>events.push([type,fn])}),
+    prepareChangedFormLesson:()=>events.push(['lesson']),
     inspectVisual:async()=>{events.push(['inspect',context.fillInProgress,context.visualButton.disabled]);if(visionFails)throw new Error('fixture unavailable');},
     refresh:async()=>events.push(['refresh']),
   };
   const handle = vm.runInNewContext(`${source.slice(start,end)}; reviewAfterFillFailure`,context);
-  await handle({message},fill);
+  await handle(typeof message==='string'?{message}:message,fill);
   return {context,events,fill};
 }
 (async()=>{
@@ -60,6 +61,19 @@ async function exercise(message, visionFails=false, status={active:true,session_
     assert.ok(stale.events.every(event=>event[0]!=='inspect' && event[0]!=='warning'));
     assert.equal(stale.fill.disabled,true);
     assert.equal(stale.context.fillCompleted,false);
+  }
+  const changed = await exercise({code:'form_changed',message:'A question was added.'});
+  assert.ok(changed.events.some(event=>event[0]==='warning' && event[1].includes('Inspect current page')));
+  assert.ok(changed.events.every(event=>event[0]!=='inspect' && event[0]!=='lesson'));
+  changed.events.find(event=>event[0]==='click')[1]();
+  assert.ok(changed.events.some(event=>event[0]==='lesson'));
+  for (const error of [
+    {code:'fill_network_uncertain',message:'Activity requires review.'},
+    'A non-GET/HEAD request or outgoing WebSocket frame was observed during filling.',
+  ]) {
+    const paused = await exercise(error);
+    assert.ok(paused.events.every(event=>event[0]!=='inspect'));
+    assert.ok(paused.events.some(event=>event[0]==='visual-error' && event[1].includes('Automatic visual review paused')));
   }
   const observed = await exercise('Autofill stopped. A non-GET/HEAD request was observed during filling.');
   assert.ok(observed.events.every(event=>event[0]!=='inspect'));

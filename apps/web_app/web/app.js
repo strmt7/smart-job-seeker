@@ -11341,11 +11341,30 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
   const noFieldsFilled=/^No fields were filled because (?:the attempt record could not be (?:created|written)|an existing value needs review|a replacement answer changed|network observation was unavailable):/.test(error.message) || error.message.startsWith('No fields were filled: the phone-country control needs manual review.');
   const lessonsChanged=/^(?:The lessons used for these suggestions changed(?:; inspect| or expired\. Inspect) the current page again|Form lessons could not be checked; inspect the current page again)(?:;|$)/.test(error.message);
   if(noFieldsFilled||lessonsChanged){visualPanel.replaceChildren(element('p',`${lessonsChanged?'No fields were filled in this attempt. ':''}${error.message} The review session remains open.`, 'review-label'));await refresh().catch(()=>{});fill.disabled=lessonsChanged||error.message.startsWith('No fields were filled because network observation was unavailable:');return;}
-  panel.append(element('p','Fill did not complete. Fields may have changed; inspect the browser before continuing.','review-label'));
-  if(error.message.includes('The form changed after filling; inspect the new fields and review it again')){const lesson=element('button','Review a lesson from this change');lesson.type='button';lesson.addEventListener('click',prepareChangedFormLesson);panel.append(lesson);}
+  const networkUncertain = error.code === 'fill_network_uncertain'
+    || /non-get\/head request(?: or outgoing websocket frame)? was observed|network observation was unavailable/i.test(error.message);
+  const changed = !networkUncertain && (error.code === 'form_changed'
+    || /The form changed (?:before|after) filling;/.test(error.message));
+  if (changed) {
+    panel.append(element('p', 'The form changed. Choose “Inspect current page” to check the new fields and review your answers again.', 'review-label'));
+    const lesson = element('button', 'Review a lesson from this change');
+    lesson.type = 'button';
+    lesson.addEventListener('click', prepareChangedFormLesson);
+    panel.append(lesson);
+  } else {
+    panel.append(element('p','Fill did not complete. Fields may have changed. Check the current page before continuing.','review-label'));
+  }
   fillCompleted=true;fillInProgress=false;visualButton.disabled=false;
   try{const status=await api('/api/form/session-status',{session_id:result.session_id});if(status.active!==true||status.session_id!==result.session_id||!Array.isArray(status.completed_selectors)||status.completed_selectors.length>500||status.completed_selectors.some(selector=>typeof selector!=='string'))throw new Error('Completed fields could not be recovered');const completed=new Set(status.completed_selectors),matched=new Set();fieldFocusSelect.replaceChildren();for(const [index,field] of (result.fields||[]).entries())if(completed.has(field.selector)){fieldFocusSelect.append(new Option(`${field.label} · field ${index+1}`,field.selector));matched.add(field.selector);}fieldFocus.hidden=fieldFocusSelect.options.length===0;if(fieldFocusSelect.options.length)panel.append(element('p','Completed field commands are available for focused review; their current values still need checking.','review-label'));const unmatched=completed.size-matched.size;if(unmatched)panel.append(element('p',`${unmatched} completed ${unmatched===1?'field is':'fields are'} absent from this review. Inspect the live form manually.`, 'review-label'));}catch(e){panel.append(element('p','Completed fields could not be recovered for focused review. Inspect the live form manually.','review-label'));}
-  if((error.message.toLowerCase().includes('non-get/head request was observed') || error.message.toLowerCase().includes('network observation was unavailable')))visualPanel.append(element('p','Automatic visual review paused because a request was observed or network observation was unavailable. Check the employer site before continuing.','review-label'));else try{await inspectVisual();}catch(e){visualPanel.append(element('p',`Visual review could not start: ${e.message}. Inspect the live form manually.`,'review-label'));}
+  if (networkUncertain) {
+    visualPanel.append(element('p','Automatic visual review paused because a request was observed or network observation was unavailable. Check the employer site before continuing.','review-label'));
+  } else if (!changed) {
+    try {
+      await inspectVisual();
+    } catch (e) {
+      visualPanel.append(element('p', `Visual review could not start: ${e.message}. Inspect the live form manually.`, 'review-label'));
+    }
+  }
   await refresh().catch(()=>{});
  }
  visualButton.addEventListener('click',()=>inspectVisual());
