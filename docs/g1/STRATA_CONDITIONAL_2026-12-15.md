@@ -128,6 +128,58 @@ The sampled minimum available RAM was 29.69 GiB across 311 observations.
 The browser closed with zero non-read requests. Native report SHA-256
 `4e5d474b80e6bc010d546812e9197a2cd0596926971dbf87d4732fb32f1e178f`.
 
+## Stop a review during generation
+
+The [interruption test](../LOCAL_VISION_QUALIFICATION.md#stop-a-rescan-during-generation)
+follows the same route through selection and recapture. A test worker
+creates an empty marker when it reads the first valid generated token
+for the new plan. The test refuses a different task ID, requests stop
+twice and waits for the recorded outcome. It checks that the original
+review can no longer be used. The second process reads the saved job,
+attempt, manual review reasons, answer files and screenshots. Cancellation
+does not earn a completed workflow or a visual grading result.
+
+The first attempt found a real teardown failure. After 581 ms the
+browser had closed and the worker reported a scratch cleanup error.
+The directory still existed when the application returned. Cleanup
+by the outer test launcher would have hidden this error. The trial
+did not establish which handle was responsible.
+
+The worker now waits for its process group to drain, releases the
+runtime handles and retries cleanup for up to three seconds within
+its own namespace. A Windows test holds a file open, verifies removal
+fails, then releases the handle. The same test checks that a mismatched
+owner leaves the data in place. If cleanup fails, the user sees the
+original failure as well as the cleanup error.
+
+The first repeat settled in 1,102 ms. The workspace recovered two
+answer files and three screenshots. Available physical RAM reached a
+sampled minimum of 31.13 GiB over 149 samples. Native report SHA-256
+`ca313c88a47a9c318308a79dd0da3e96649ccf9fab8907eadcb0f2567c22654f`.
+
+The final repeat settled in 922 ms. The timer starts at the stop
+request and ends after reading the recorded event. Both successful
+stops closed the browser with zero observed non-read requests, removed
+the scratch directory before returning and retained the same partial
+archive counts. The second repeat sampled at least 31.33 GiB available
+over 147 observations. Native report SHA-256
+`afa328a5e0c0bd24cf8e5a090ca0cf6f148802f4feb2052113452bfcdc742381`.
+
+The uninterrupted control on the same revision took 153.12 seconds
+in the native test. The first visual reading passed, the altered
+answer was rejected and the frame stayed unchanged. Strata used HIP
+for generation and the CPU for the vision projector. A new process
+recovered five answer files and seven screenshots. The sampled minimum
+available RAM was 29.52 GiB over 308 observations. The first Windows
+Job peaked at 4.89 GiB commit. Native report SHA-256
+`b674c81df9015cb0b669aad53e09cbcce0af465cd5cd956dbdd214e68ac8d475`.
+
+The final Windows build passed formatting, lint and 1,135 active app
+tests with 226 opt-in tests excluded. All 199 UI test scripts passed.
+Python ran 247 tests including two skips. The stop control was tested
+with a simulated UI. The native tests used real application handlers
+and an isolated headless form, with no external employer connection.
+
 ## Limits
 
 This is one development fixture. CSS revealed the additional field.

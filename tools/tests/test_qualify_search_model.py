@@ -23,6 +23,8 @@ class StrataProtocolTests(unittest.TestCase):
     def test_isolated_entry_scenarios_require_strata_and_do_not_mix(self):
         for flags, message in [
                 (['--conditional-entry'], 'require --strata'),
+                (['--cancel-rescan'], 'require --strata'),
+                (['--strata', '--conditional-entry', '--cancel-rescan'], 'not allowed with'),
                 (['--map-contacts'], 'require --strata'),
                 (['--strata', '--conditional-entry', '--map-contacts'], 'not allowed with')]:
             with self.subTest(flags=flags), patch.object(sys, 'argv', ['runner', *flags]), \
@@ -45,7 +47,7 @@ class StrataProtocolTests(unittest.TestCase):
 
     def test_isolated_vision_uses_only_the_requested_backend_and_task(self):
         options = dict(suite='rendered-form-vision', rocm_candidate=None, vulkan_device_local=False,
-                       embedded_mtp=False)
+                       embedded_mtp=False, cancel_rescan=False)
         paths = {f'SJS_STRATA_{name}': str(search.REPO / name) for name in ('ENGINE', 'PACK', 'PYTHON')}
 
         def reject(message):
@@ -59,6 +61,8 @@ class StrataProtocolTests(unittest.TestCase):
             self.assertEqual(selected.environment, {**paths, 'SJS_STRATA_VISION': '1',
                                                     'WAYPOINT_PDF_PYTHON': sys.executable})
             selected.verify_runtime(selected.expected)
+            cancelled = profile(cancel_rescan=True)
+            self.assertEqual(cancelled.expected, {k: v for k, v in selected.expected.items() if k != 'vision_device'})
             for key, value in [('backend', 'Vulkan'), ('stopped', False), ('context_tokens', 0),
                                ('vision_device', None), ('reasoning_effort', 'unknown')]:
                 with self.subTest(key=key), self.assertRaises(RuntimeError):
@@ -152,7 +156,12 @@ class StrataProtocolTests(unittest.TestCase):
 
     def test_native_terminal_count_and_eos_must_match(self):
         valid = b'PP 11 11 30 4\nT 17\nT 248046\nSTAT decode_tps=5\nDONE 2 11 3 2 stop 0 0 0 0 0\n'
-        tokens, timing = strata.read_reply(io.BytesIO(valid), 11)
+        signals = []
+        tokens, timing = strata.read_reply(io.BytesIO(valid), 11, on_first_token=lambda: signals.append(True))
+        self.assertEqual(signals, [True])
+        with self.assertRaises(ValueError):
+            strata.read_reply(io.BytesIO(b'T 248320\n'), 11, on_first_token=lambda: signals.append(True))
+        self.assertEqual(signals, [True])
         self.assertEqual(tokens, [17])
         self.assertEqual(timing['tokens'], 2)
         for old, new in [(b'stop', b'length'), (b'stop', b'cancel'), (b'stop', b'nonfinite'),

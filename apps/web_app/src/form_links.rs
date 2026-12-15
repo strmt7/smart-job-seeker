@@ -790,11 +790,36 @@ fn observe_navigation(
     Ok(live)
 }
 
-fn close_navigation(mut session: ReviewSession) -> Result<(), String> {
-    session
+fn close_navigation(mut session: ReviewSession, stopped: bool) -> Result<(), String> {
+    let requests = stopped
+        .then(|| session.driver.observed_non_read_requests().ok())
+        .flatten();
+    let closed = session
         .driver
         .execute(&BrowserCommand::Close)
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string());
+    if stopped {
+        if let Some(record) = session.record.as_mut() {
+            let event = record.event(serde_json::json!({
+                "type": "review_interrupted",
+                "time": crate::now(),
+                "reason": "Page review stopped",
+                "browser_closed": closed.is_ok(),
+                "observed_non_read_requests": requests,
+                "completed_fields": session.completed_selectors.len()
+            }));
+            let status = record.status("manual_review", crate::now());
+            if event.is_err() || status.is_err() {
+                return Err(match closed {
+                    Ok(()) => "The browser closed, but the page review could not be saved.".into(),
+                    Err(error) => format!(
+                        "The page review could not be saved. Browser closure was not confirmed: {error}"
+                    ),
+                });
+            }
+        }
+    }
+    closed
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -912,8 +937,10 @@ fn start_with_destination_check(
                     observed_url,
                 }),
                 Err(mut reason) => {
-                    if let Err(error) = close_navigation(session) {
-                        reason.push_str(&format!(". Browser cleanup was not confirmed: {error}"));
+                    if let Err(error) =
+                        close_navigation(session, stop.load(std::sync::atomic::Ordering::Acquire))
+                    {
+                        reason.push_str(&format!(". Review cleanup failed: {error}"));
                     }
                     Err(reason)
                 }
@@ -921,7 +948,7 @@ fn start_with_destination_check(
             worker_delivery.publish(result, &stop, ttl, (
             NAVIGATION_STOPPED,
             "The navigation result expired before it was collected. Inspect the application again.",
-        ), |finished| close_navigation(finished.session));
+        ), |finished| close_navigation(finished.session, stop.load(std::sync::atomic::Ordering::Acquire)));
         },
     );
     let worker = match worker {
@@ -1015,6 +1042,29 @@ pub fn pending_failure() -> Result<Option<(String, NavigationFailure)>, String> 
     Ok(task
         .settled_failure()?
         .map(|failure| (task.id.clone(), failure)))
+}
+
+/// Request cancellation only for the matching review. Leave the worker and
+/// pending marker registered until status collection verifies its exit.
+/// A lost response can be retried without cancelling a replacement task.
+pub(crate) fn cancel(id: &str) -> Result<&'static str, String> {
+    let tasks = TASK.lock().map_err(|_| "Navigation unavailable")?;
+    if let Some(task) = tasks.as_ref().filter(|task| task.id == id) {
+        if task.failure.is_some() || task.worker.as_ref().is_none_or(JoinHandle::is_finished) {
+            return Ok("finished");
+        }
+        task.delivery.request_stop(&task.cancelled);
+        return Ok("stopping");
+    }
+    if COMPLETED_FAILURE
+        .lock()
+        .map_err(|_| "Navigation unavailable")?
+        .as_ref()
+        .is_some_and(|(task_id, _)| task_id == id)
+    {
+        return Ok("finished");
+    }
+    Err("Page review task not found".into())
 }
 
 /// Requests stop and joins the registered navigation worker when present. Retains failure for
@@ -1996,6 +2046,81 @@ mod tests {
         mark_prior_fills_for_review(&mut preview, &[], &prior);
         mark_prior_fills_for_review(&mut preview, &[], &prior);
         assert_eq!(preview.manual_review, vec![PRIOR_MISSING_FIELDS_REVIEW]);
+    }
+
+    #[test]
+    fn cancel_navigation_only_stops_its_worker_and_retains_failure_until_recorded() {
+        let _guard = crate::email_worker::TEST_LOCK.lock().unwrap();
+        let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
+        let added = crate::manual_job::add(
+            &mut ws,
+            &serde_json::json!({
+                "url":"https://example.invalid/review","title":"Fictional role","employer":"Fixture"
+            }),
+            1,
+        )
+        .unwrap();
+        let job = waypoint_domain::JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        let task = "cancel-navigation";
+        let revision = begin_pending(&ws, &job, task, 1).unwrap();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let delivery = Arc::new(Delivery::default());
+        let worker = {
+            let flag = cancelled.clone();
+            let result = delivery.clone();
+            let (send, recv) = std::sync::mpsc::channel();
+            let thread = std::thread::spawn(move || {
+                recv.recv_timeout(std::time::Duration::from_secs(5))
+                    .unwrap();
+                result.publish(
+                    Err(NAVIGATION_STOPPED.into()),
+                    &flag,
+                    std::time::Duration::from_secs(1),
+                    ("stopped", "expired"),
+                    |_: CompletedNavigation| unreachable!(),
+                );
+            });
+            (send, thread)
+        };
+        *TASK.lock().unwrap() = Some(Task {
+            id: task.into(),
+            job_id: job.clone(),
+            inspection_task_id: "original".into(),
+            pending_revision: revision,
+            delivery,
+            cancelled: cancelled.clone(),
+            worker: Some(worker.1),
+            failure: None,
+        });
+        assert!(cancel("stale").is_err());
+        assert!(!cancelled.load(std::sync::atomic::Ordering::Acquire));
+        assert_eq!(cancel(task).unwrap(), "stopping");
+        assert_eq!(cancel(task).unwrap(), "stopping");
+        assert!(cancelled.load(std::sync::atomic::Ordering::Acquire));
+        assert!(poll(task).unwrap().is_none());
+        assert!(protected_reasons(&job)
+            .unwrap()
+            .contains(&pending_reason(task)));
+        worker.0.send(()).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let failure = loop {
+            if let Some(result) = poll(task).unwrap() {
+                break result.err().unwrap();
+            }
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert_eq!(failure.reason, NAVIGATION_STOPPED);
+        assert!(!failure.review_saved && busy());
+        crate::record_navigation_failure(&ws, task, &failure).unwrap();
+        assert!(!busy());
+        assert_eq!(cancel(task).unwrap(), "finished");
+        assert!(poll(task).unwrap().unwrap().err().unwrap().review_saved);
+        assert!(!ws
+            .manual_review_reasons(&job)
+            .unwrap()
+            .iter()
+            .any(|r| r.reason == pending_reason(task)));
     }
 
     #[test]

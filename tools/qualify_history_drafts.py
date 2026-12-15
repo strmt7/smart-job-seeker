@@ -76,10 +76,13 @@ def strata_profile(args, parser):
         if not selected or not Path(selected).is_absolute():
             parser.error(f'Set {key} to an absolute path')
         env[key] = selected
-    return NativeQualificationProfile(env, {
+    expected = {
         'engine': 'Strata', 'backend': 'HIP', 'context_tokens': 32768,
-        'reasoning_effort': 'xhigh', 'vision_device': 'cpu', 'stopped': True,
-    }, None)
+        'reasoning_effort': 'xhigh', 'stopped': True,
+    }
+    if not args.cancel_rescan:
+        expected['vision_device'] = 'cpu'
+    return NativeQualificationProfile(env, expected, None)
 
 
 def main():
@@ -98,6 +101,8 @@ def main():
                        help='Exercise Strata contact planning, entry and live verification on a separate page')
     entry.add_argument('--conditional-entry', action='store_true',
                        help='Verify that a revealed field interrupts the batch and requires a fresh plan')
+    entry.add_argument('--cancel-rescan', action='store_true',
+                       help='Stop a conditional rescan during real generation and reopen its partial record')
     parser.add_argument('--native-appdata', type=Path,
                         help='Private APPDATA under target with the installed native runtime and managed GGUF')
     parser.add_argument('--suite', choices=SUITES, default='history-drafts')
@@ -114,7 +119,8 @@ def main():
     parser.add_argument('--paired-fixture', type=Path,
                         help='Frozen capture pair and read mode for paired-image-vision')
     args = parser.parse_args()
-    mapping = args.map_contacts or args.conditional_entry
+    conditional = args.conditional_entry or args.cancel_rescan
+    mapping = args.map_contacts or conditional
     if mapping and not args.strata:
         parser.error('Contact entry suites require --strata')
     shell = shutil.which('pwsh') or shutil.which('powershell')
@@ -207,7 +213,9 @@ def main():
                'engine': 'Strata' if args.strata else 'llama.cpp',
                'sources': source_snapshot(REPO), 'launcher_sha256': digest(Path(__file__))}
     receipt['runtime_profile'] = profile.expected
-    if args.conditional_entry:
+    if args.cancel_rescan:
+        receipt['scope'] = 'Strata mapping cancellation and partial evidence recovery without a visual grade'
+    elif args.conditional_entry:
         receipt['scope'] = 'Strata conditional select, stale plan refusal and separately reviewed entry'
     elif args.map_contacts:
         receipt['scope'] = 'Strata contact mapping, typed entry and independent visual and native review'
@@ -224,8 +232,10 @@ def main():
         env.update(profile.environment)
         if mapping:
             env['SJS_STRATA_MAPPING'] = '1'
-        if args.conditional_entry:
+        if conditional:
             env['WAYPOINT_CONDITIONAL_ENTRY'] = '1'
+        if args.cancel_rescan:
+            env['WAYPOINT_CANCEL_RESCAN'] = '1'
         if device_only:
             env['CARGO_BUILD_JOBS'] = '1'
         if frame_mode:
@@ -297,12 +307,18 @@ def main():
                 profile.verify_runtime(result_data['runtime'])
             if mapping and result_data['mapping']['passed'] is not True:
                 raise RuntimeError('The selected contact planning mode did not verify its result')
-            if mapping:
+            if args.cancel_rescan:
+                stop = result_data['mapping']['cancellation']
+                if (stop['first_token'] is not True or stop['browser_closed'] is not True
+                        or stop['observed_non_read_requests'] != 0 or stop['scratch_removed'] is not True
+                        or 'cases' in result_data):
+                    raise RuntimeError('The cancellation could not be verified')
+            elif mapping:
                 scenario = 'conditional' if args.conditional_entry else 'mapped'
                 if [case['id'] for case in result_data['cases']] != [
                         scenario, 'counterfactual_reviewed_answer']:
                     raise RuntimeError('The selected entry and negative control cases did not run')
-            if args.conditional_entry:
+            if conditional:
                 # The browser, application process and model have all exited.
                 # Read the saved attempt in a new process with no model configuration.
                 reopen = receipt['reopen'] = {}

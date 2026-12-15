@@ -10447,20 +10447,48 @@ function formRescanDifference(before, after) {
  */
 async function followFormNavigation(task, jobId, previous = null) {
   if (formNavigationFollowing) throw new Error('Navigation is already being checked');
+  const progress = element('div');
+  const message = element('p', 'Checking the application page. Stopping closes this browser session.', 'footnote');
+  const stop = element('button', 'Stop page review', 'button-secondary');
+  stop.type = 'button';
+  progress.append(message, stop);
+  let active = true;
+  stop.addEventListener('click', async () => {
+    if (!active || stop.disabled) return;
+    stop.disabled = true;
+    message.textContent = 'Stopping page review…';
+    try {
+      const reply = await api('/api/form/navigation-cancel', {task_id: task});
+      if (!active) return;
+      if (reply?.status === 'finished') message.textContent = 'Checking the result…';
+      else if (reply?.status !== 'stopping') throw new Error('The stop request was not confirmed.');
+    } catch (error) {
+      if (!active) return;
+      stop.disabled = false;
+      message.textContent = 'Still checking the review status. ' + error.message;
+    }
+  });
   formNavigationFollowing = true;
   try {
+    document.querySelector('#form-inspection-progress').append(progress);
     let result;
     do {
       await new Promise(resolve => setTimeout(resolve, 1000));
       result = checkedFormReviewStatus(await api('/api/form/open-link-status', {task_id: task}), 'navigation');
     } while (result.status === 'running');
+    active = false;
+    stop.disabled = true;
     if (result.status === 'failed') {
       const pending = pendingFormNavigation();
       if (pending?.task === task && pending.job === jobId) sessionStorage.removeItem('waypoint-form-navigation');
       throw new Error(result.error || 'Navigation failed');
     }
     await renderCompletedFormReview(jobId, result, {task, navigation: true, previous});
-  } finally { formNavigationFollowing = false; }
+  } finally {
+    active = false;
+    formNavigationFollowing = false;
+    progress.remove();
+  }
 }
 /**
  * Formats the website-facing attachment filename or a refresh requirement when unavailable.

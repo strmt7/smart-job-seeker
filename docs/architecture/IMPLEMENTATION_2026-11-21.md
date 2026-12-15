@@ -47,6 +47,49 @@ engines. The current text worker owns no navigation or write authority.
    hashing, load, prefill and decode before optimizing reuse. Never reuse a grant
    or a profile across tasks to save startup time.
 
+### Changed forms and interrupted reviews
+
+The [conditional form trials](../g1/STRATA_CONDITIONAL_2026-12-15.md) exercise
+the application handlers. The workspace follows this protocol. The browser
+that displays the workspace is separate from the isolated form browser.
+
+```mermaid
+sequenceDiagram
+    participant UI as Workspace
+    participant App as Web application
+    participant Worker as Review worker
+    participant Model as Strata job
+    participant Store as Workspace and attempt files
+    UI->>App: Prefill with one reviewed grant
+    App->>Store: Record verified field and changed layout
+    App-->>UI: Stop the batch and request review
+    UI->>App: Recapture, then request rescan
+    App->>Store: Mark review pending
+    App->>Worker: Transfer browser session
+    App-->>UI: Return task ID
+    Worker->>Model: Map observed controls
+    alt Stop reaches a running task
+        UI->>App: Request stop for this task ID
+        App->>Worker: Signal cancellation
+        App-->>UI: Stopping
+        Worker->>Model: Terminate owned process tree and wait
+        Worker->>Worker: Release runtime handles and remove owned scratch
+        Worker->>Store: Record browser closure outcome and partial progress
+        UI->>App: Poll for settlement
+        App->>Store: Replace pending reason with review outcome
+        App-->>UI: Return retained failure after worker exits
+    else New preview collected first
+        Worker-->>App: Return session and fresh preview
+        App-->>UI: Require separate review before more entry
+    end
+```
+
+For the next evaluation, repeat both paths through the rendered workspace
+with a second form. Lose a stop response, retry the same task and reload
+the tab. Verify the saved outcomes from a new process. Fail the trial if a
+replacement task stops, an unapproved edit appears, a consumed grant works
+again or a missing cleanup result is displayed as success.
+
 ## Impact-ranked execution
 
 Reconciled on 26 November 2026 against the source audit and currently observed

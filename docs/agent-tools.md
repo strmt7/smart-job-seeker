@@ -85,6 +85,12 @@ and `docs/g6/` for release audits and the SBOM.
   first attempts. Check saved assessments after restart as well as the generation response.
   Start form perception changes with the [frozen vision checks](RUNTIME_SETUP.md#strata-screenshot-review).
   They isolate the model from browser changes and can run without a browser process.
+- For changes to review cancellation or runtime teardown, run the
+  [interrupted rescan](LOCAL_VISION_QUALIFICATION.md#stop-a-rescan-during-generation)
+  before the longer completed case. Reuse the verified browser bundle, weights and
+  projector. Give each run fresh scratch and a separate workspace. Check the first
+  token, task settlement, archive reopen and process exit independently. An outer
+  launcher removing a directory can hide a worker cleanup failure.
 - Use the owned native runtime for development qualification too. The
   [runtime cutover record](g1/NATIVE_QUALIFICATION_CUTOVER_2026-11-25.md)
   identifies the Git revisions with historical comparison code and results.

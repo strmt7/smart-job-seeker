@@ -5,8 +5,11 @@ search phrase generation, a [frozen job-fit workflow](docs/g1/STRATA_FIT_2026-12
 [isolated contact mapping and visual review](docs/g1/STRATA_LIVE_FIELDS_2026-12-15.md)
 and one [conditional entry and archive recovery case](docs/g1/STRATA_CONDITIONAL_2026-12-15.md)
 on one Windows GPU configuration. The conditional case used two simulated
-approvals and reopened saved evidence in a fresh process. Restoring a live
-browser session or resuming an interrupted write remains unverified. Some suggestions
+approvals and reopened saved evidence in a fresh process. A separate run
+stopped a rescan during generation and recovered the partial record.
+Both used application handlers directly. The rendered stop control still
+needs an end-to-end run. Restoring a live browser session or resuming
+an interrupted write remains unverified. Some suggestions
 were broad or near duplicates. The profile requires an explicit local engine
 and model pack. Retrieval quality, full live form journeys, document editing, long inputs
 and unattended operation remain unqualified for this backend. The experimental

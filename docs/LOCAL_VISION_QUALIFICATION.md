@@ -75,6 +75,22 @@ Keep all images, workspace files and answer records under the private run
 directory. The test controls polling and both review actions. It measures
 neither an unattended application nor the delivery of a packet.
 
+### Stop a rescan during generation
+
+Use `--cancel-rescan` in place of `--conditional-entry`. This is a separate
+cancellation test. It starts with the same reviewed country selection,
+partial record and recapture. The next plan runs on the expanded form.
+The test worker creates an empty marker in its owned scratch directory
+after reading the first valid generated token. The marker contains no
+prompt, answer or token data.
+
+The test rejects a different task ID, requests cancellation twice and
+continues checking the original task until its worker settles. An accepted
+stop request alone cannot pass. Inspect the retained failure, browser
+closure, scratch removal and review reasons in the reopened workspace.
+Only the original requested answers and partial outcome may remain.
+There is no final visual grade or new approval on this path.
+
 ### Previous runtime comparison
 
 Run with the reviewed native model and private Chromium directory under

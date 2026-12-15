@@ -70,7 +70,7 @@ def parse_completion(text, task="search"):
     return result
 
 
-def read_reply(stream, prompt_size, *, image=False):
+def read_reply(stream, prompt_size, *, image=False, on_first_token=None):
     """Collect ordered generated tokens through a stop, rejecting truncated outputs."""
     tokens = []
     image_tokens = 0
@@ -91,6 +91,8 @@ def read_reply(stream, prompt_size, *, image=False):
             if len(tokens) >= OUTPUT or int(row[1]) >= 248320:
                 raise ValueError('Invalid generated token')
             tokens.append(int(row[1]))
+            if len(tokens) == 1 and on_first_token is not None:
+                on_first_token()
         elif row[:1] == [b'DONE']:
             if (len(row) != 11 or row[5] != b'stop' or not tokens
                     or row[1] != str(len(tokens)).encode() or row[2] != str(prompt_size).encode()):
@@ -250,7 +252,13 @@ def generate(engine, paths, task, reserve, vision=None):
                     header = f'GEN {OUTPUT} temperature=0 {attachment}'.encode()
                     child.stdin.write(header + ','.join(map(str, ids)).encode() + b'\n')
                     child.stdin.flush()
-                    tokens, timing = read_reply(child.stdout, len(ids), image=bool(vision))
+                    # The isolated cancellation test needs a real generation boundary,
+                    # without exposing prompt, token or candidate contents.
+                    marker = None
+                    if task == 'mapping' and not count and sys.argv[1:] == ['--observe-first-token']:
+                        marker = (directory / 'generation.started').touch
+                    tokens, timing = read_reply(child.stdout, len(ids), image=bool(vision),
+                                                on_first_token=marker)
                 prompt_size = len(ids) + (timing['image_tokens'] - 1 if vision else 0)
                 image_total += timing.get('image_tokens', 0)
                 count += 1

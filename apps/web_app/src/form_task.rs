@@ -323,7 +323,7 @@ impl<T> Delivery<T> {
         drop(state);
 
         if let Err(error) = close(*finished) {
-            reason.push_str(&format!(" Browser cleanup was not confirmed: {error}"));
+            reason.push_str(&format!(" Review cleanup failed: {error}"));
         }
         *self.state.lock().unwrap_or_else(|error| error.into_inner()) =
             DeliveryState::Failed(reason);

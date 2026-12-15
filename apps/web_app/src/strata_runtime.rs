@@ -13,6 +13,10 @@ use waypoint_inference::{CapabilityReport, Inference, InferenceError, UsageRepor
 const GIB: u64 = 1024u64.pow(3);
 const MIB: u64 = 1024u64.pow(2);
 
+/// Expose only the owned temporary directory to the isolated stop test.
+#[cfg(test)]
+pub(crate) static OBSERVED_MAPPING: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
 fn path(key: &str) -> Result<PathBuf, String> {
     let path = std::env::var_os(key)
         .map(PathBuf::from)
@@ -49,6 +53,29 @@ fn device(sample: &Value) -> Result<(u64, u64), String> {
 
 const WORKER: &str = include_str!("strata_runtime.py");
 const FRAME: u64 = 256 * 1024;
+
+// Windows may briefly retain a child's working directory after its Job drains.
+// Retry only inside the task-bound namespace. Never recursively remove the
+// outer directory, especially after an ownership check fails.
+fn remove_scratch(root: &std::path::Path, task: &str, budget: Duration) -> Result<(), String> {
+    let deadline = Instant::now() + budget;
+    loop {
+        let result = crate::private_inference::cleanup_namespace(root, task).and_then(|()| {
+            match std::fs::remove_dir(root) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(format!(
+                    "Strata temporary folder removal failed ({})",
+                    e.kind()
+                )),
+            }
+        });
+        if result.is_ok() || Instant::now() >= deadline {
+            return result;
+        }
+        std::thread::sleep(Duration::from_millis(40));
+    }
+}
 const SCHEMA_HEADER:&str="Return exactly one JSON object conforming to this JSON Schema. Preserve the property names and enum values exactly.";
 
 fn structured_prompt(prompt: &str, schema: &Value) -> String {
@@ -382,15 +409,23 @@ fn run_session<T>(
         }
         Ok(())
     };
-    let scratch = tempfile::Builder::new()
+    let root = tempfile::Builder::new()
         .prefix("sjs-strata-")
         .tempdir()
         .map_err(|_| "Cannot create the Strata work folder")?;
-    let script = scratch.path().join("strata_runtime.py");
+    let identity = root
+        .path()
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("Missing Strata work folder identity")?
+        .to_owned();
+    crate::private_inference::create_namespace(root.path(), &identity)?;
+    let scratch = root.path().join("model-runtime");
+    let script = scratch.join("strata_runtime.py");
     std::fs::write(&script, WORKER)
         .and_then(|_| {
             std::fs::write(
-                scratch.path().join("local_model_worker.py"),
+                scratch.join("local_model_worker.py"),
                 include_bytes!("local_model_worker.py"),
             )
         })
@@ -403,6 +438,14 @@ fn run_session<T>(
     let group = ProcessGroup::with_options(ProcessGroupOptions::default().max_memory(16 * GIB))
         .map_err(|e| e.to_string())?;
     let command = Command::new(&python).args(["-I", "-B"]).arg(&script);
+    #[cfg(test)]
+    let command =
+        if task == "mapping" && std::env::var("WAYPOINT_CANCEL_RESCAN").as_deref() == Ok("1") {
+            *OBSERVED_MAPPING.lock().unwrap() = Some(root.path().to_owned());
+            command.arg("--observe-first-token")
+        } else {
+            command
+        };
     let WorkerPipes {
         input,
         reader,
@@ -415,7 +458,7 @@ fn run_session<T>(
             .block_on(input.write_line(&config.to_string()))
             .map_err(|_| "Cannot start Strata worker")?;
         let mut session = Session {
-            directory: scratch.path(),
+            directory: &scratch,
             frames: Vec::new(),
             runtime: &runtime,
             input,
@@ -472,9 +515,18 @@ fn run_session<T>(
         async { Ok(terminal.await) },
         &teardown,
     ));
-    scratch
-        .close()
-        .map_err(|_| "Strata scratch cleanup failed")?;
+    let root = root.keep();
+    let drained = crate::owned_runtime::wait_until_drained(&group);
+    drop(group);
+    drop(runtime);
+    if let Err(cleanup) =
+        drained.and_then(|()| remove_scratch(&root, &identity, Duration::from_secs(3)))
+    {
+        return Err(match output {
+            Err(error) => format!("{error}. Strata cleanup: {cleanup}"),
+            Ok(_) => cleanup,
+        });
+    }
     let output = output?
         .map_err(|_| "Strata output reader failed")?
         .map_err(|e| e.to_string())?;
@@ -495,6 +547,36 @@ fn run_session<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scratch_retries_locked_files_but_retains_unowned_data() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = tempfile::Builder::new()
+            .prefix("sjs-strata-")
+            .tempdir()
+            .unwrap();
+        let task = root.path().file_name().unwrap().to_str().unwrap();
+        crate::private_inference::create_namespace(root.path(), task).unwrap();
+        let data = root.path().join("model-runtime").join("fixture");
+        std::fs::write(&data, b"fictional").unwrap();
+        assert!(remove_scratch(root.path(), "another-task", Duration::ZERO).is_err());
+        assert!(data.exists());
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&data)
+            .unwrap();
+        assert!(remove_scratch(root.path(), task, Duration::ZERO).is_err());
+        assert!(data.exists());
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            drop(lock);
+        });
+        let result = remove_scratch(root.path(), task, Duration::from_secs(2));
+        release.join().unwrap();
+        result.unwrap();
+        assert!(!root.path().exists());
+    }
 
     #[test]
     fn caller_schema_preserves_nested_constraints_and_source_text() {

@@ -148,15 +148,15 @@ impl Review {
                     body,
                 )
             }
-            "/api/form/rescan-start" | "/api/form/open-link-status" => {
-                crate::form_navigation_routes::reply(
-                    &mut bytes,
-                    &self.ws,
-                    &mut self.session,
-                    path,
-                    body,
-                )
-            }
+            "/api/form/rescan-start"
+            | "/api/form/open-link-status"
+            | "/api/form/navigation-cancel" => crate::form_navigation_routes::reply(
+                &mut bytes,
+                &self.ws,
+                &mut self.session,
+                path,
+                body,
+            ),
             _ => return Err("Unexpected qualification operation".into()),
         };
         if let Err(error) = reply.ok_or("Missing application route")? {
@@ -211,7 +211,11 @@ impl Review {
         }
     }
 
-    fn exercise(&mut self, folder: &Path, evidence: &mut Value) -> Result<FormPreview, String> {
+    fn exercise(
+        &mut self,
+        folder: &Path,
+        evidence: &mut Value,
+    ) -> Result<Option<FormPreview>, String> {
         let initial = json!({"session_id":self.current()?.id,"reviewed":true});
         let first = self.post("/api/form/fill", &initial);
         evidence["initial"]["stop"] = json!(first.as_ref().err());
@@ -258,6 +262,16 @@ impl Review {
             .is_err_and(|e| e.contains("already been filled"))
         {
             return Err("The consumed review was reusable".into());
+        }
+        let attempt: Value = serde_json::from_slice(
+            &fs::read(record.join("attempt.json")).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+        evidence["attempt_id"] = attempt["attempt_id"].clone();
+        if std::env::var("WAYPOINT_CANCEL_RESCAN").as_deref() == Ok("1") {
+            self.cancel_rescan(&initial, &record, evidence)?;
+            evidence["passed"] = json!(true);
+            return Ok(None);
         }
         let rescan = self.task("/api/form/rescan-start", "/api/form/open-link-status")?;
         let current = self.current()?;
@@ -306,23 +320,126 @@ impl Review {
             return Err("Unexpected rescan fill outcome".into());
         }
         let preview = current.preview.clone();
-        evidence["archive"] = archive(&record)?;
-        let attempt: Value = serde_json::from_slice(
-            &fs::read(record.join("attempt.json")).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
-        evidence["attempt_id"] = attempt["attempt_id"].clone();
+        evidence["archive"] = archive(&record, false)?;
         for (index, stage) in ["initial", "replanned"].iter().enumerate() {
             if evidence["archive"][index]["requested"] != evidence[*stage]["suggestions"] {
                 return Err("The archived answers differ from the graded proposal".into());
             }
         }
         evidence["passed"] = json!(true);
-        Ok(preview)
+        Ok(Some(preview))
+    }
+
+    fn cancel_rescan(
+        &mut self,
+        initial: &Value,
+        record: &Path,
+        evidence: &mut Value,
+    ) -> Result<(), String> {
+        use crate::strata_runtime::OBSERVED_MAPPING;
+        if OBSERVED_MAPPING
+            .lock()
+            .unwrap()
+            .take()
+            .is_none_or(|dir| dir.exists())
+        {
+            return Err("Initial mapping cleanup was not confirmed".into());
+        }
+        let job = self.current()?.job_id.clone();
+        let started = self.post(
+            "/api/form/rescan-start",
+            &json!({"session_id":initial["session_id"]}),
+        )?;
+        let id = started["task_id"].as_str().ok_or("Missing rescan task")?;
+        let marker = crate::form_links::pending_reason(id);
+        let pending = |ws: &Workspace| {
+            ws.manual_review_reasons(&job)
+                .map(|items| items.iter().any(|r| r.reason == marker))
+                .map_err(|e| e.to_string())
+        };
+        if self.session.is_some()
+            || !pending(&self.ws)?
+            || self
+                .post(
+                    "/api/form/navigation-cancel",
+                    &json!({"task_id":"wrong-task"}),
+                )
+                .is_ok()
+        {
+            return Err("Rescan ownership check failed".into());
+        }
+        let status = "/api/form/open-link-status";
+        let stop = "/api/form/navigation-cancel";
+        let scratch = loop {
+            let dir = OBSERVED_MAPPING.lock().unwrap().clone();
+            if let Some(dir) =
+                dir.filter(|dir| dir.join("model-runtime/generation.started").is_file())
+            {
+                break dir;
+            }
+            if Instant::now() >= self.deadline {
+                return Err("Rescan generation did not start in time".into());
+            }
+            let result = self.post(status, &started)?;
+            if result["status"] != "running" {
+                return Err(format!(
+                    "Rescan ended before the first observed token: {}",
+                    result["error"]
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let timer = Instant::now();
+        let requested = self.post(stop, &started)?;
+        let repeated = self.post(stop, &started)?;
+        if requested["status"] != "stopping"
+            || !matches!(repeated["status"].as_str(), Some("finished" | "stopping"))
+            || !pending(&self.ws)?
+        {
+            return Err("Cancellation lost the registered rescan".into());
+        }
+        let result = loop {
+            let result = self.post(status, &started)?;
+            if result["status"] != "running" {
+                break result;
+            }
+            if Instant::now() >= self.deadline {
+                return Err("Rescan did not settle".into());
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        };
+        let events = fs::read_to_string(record.join("events.jsonl")).map_err(|e| e.to_string())?;
+        let event: Value =
+            serde_json::from_str(events.lines().last().ok_or("No cancellation evidence")?)
+                .map_err(|e| e.to_string())?;
+        evidence["cancellation"] = json!({"first_token":true,"settlement_ms":timer.elapsed().as_millis(),
+            "result":result,"scratch_removed":!scratch.exists(),"browser_closed":event["browser_closed"],
+            "observed_non_read_requests":event["observed_non_read_requests"]});
+        if result["status"] != "failed"
+            || result["error"] != "Form inspection was stopped"
+            || scratch.exists()
+            || event["type"] != "review_interrupted"
+            || event["browser_closed"] != true
+            || event["completed_fields"] != 1
+            || event["observed_non_read_requests"] != 0
+            || pending(&self.ws)?
+            || self.session.is_some()
+            || crate::form_links::busy()
+            || self.post(status, &started)? != result
+            || self.post(stop, &started)?["status"] != "finished"
+            || self.post("/api/form/fill", initial).is_ok()
+        {
+            return Err("Cancellation or its retained result was incomplete".into());
+        }
+        evidence["archive"] = archive(record, true)?;
+        if evidence["archive"][0]["requested"] != evidence["initial"]["suggestions"] {
+            return Err("Archived interrupted answers do not match the first plan".into());
+        }
+        Ok(())
     }
 }
 
-fn archive(dir: &Path) -> Result<Value, String> {
+fn archive(dir: &Path, partial: bool) -> Result<Value, String> {
     let events = fs::read_to_string(dir.join("events.jsonl")).map_err(|e| e.to_string())?;
     let mut batches = Vec::new();
     for line in events.lines() {
@@ -353,11 +470,12 @@ fn archive(dir: &Path) -> Result<Value, String> {
         }
         batches.push(json!({"type":event["type"],"requested":files[0]["answers"],"completed":files[1]["completed_commands"]}));
     }
-    if batches.len() != 2
+    if batches.len() != if partial { 1 } else { 2 }
         || batches[0]["type"] != "fill_incomplete"
-        || batches[1]["type"] != "fill_commands_verified"
         || batches[0]["completed"][0]["selector"] != "#nation"
-        || batches[1]["completed"][0]["already_matching"] != true
+        || (!partial
+            && (batches[1]["type"] != "fill_commands_verified"
+                || batches[1]["completed"][0]["already_matching"] != true))
     {
         return Err("Partial and completed outcomes were not preserved".into());
     }
@@ -384,7 +502,7 @@ pub(super) fn run(
     folder: &Path,
     evidence: &mut Value,
     deadline: Instant,
-) -> Result<FormPreview, String> {
+) -> Result<Option<FormPreview>, String> {
     *evidence = json!({"passed":false});
     if url != ENTRY {
         return Err("Conditional qualification requires the exact offline replay".into());
@@ -528,7 +646,23 @@ fn reopen_conditional_review_archive() {
     let original = read("original-job.json");
     assert_eq!(original["description"], DESCRIPTION);
     assert_eq!(original["source_url"], ENTRY);
-    assert_eq!(archive(&dir).unwrap(), report["mapping"]["archive"]);
+    let cancelled = std::env::var("WAYPOINT_CANCEL_RESCAN").as_deref() == Ok("1");
+    assert_eq!(cancelled, report["mapping"]["cancellation"].is_object());
+    if cancelled {
+        assert!(
+            pending
+                .iter()
+                .any(|r| r.reason
+                    == "Application navigation stopped; review the application manually")
+        );
+        assert!(!pending
+            .iter()
+            .any(|r| r.reason.starts_with("Application navigation pending:")));
+    }
+    assert_eq!(
+        archive(&dir, cancelled).unwrap(),
+        report["mapping"]["archive"]
+    );
     let history = attempt_record::answer_history(&ws, &job, attempt, 0).unwrap();
     assert_eq!(history["unreadable"], 0);
     let kinds: Vec<_> = history["items"]
@@ -537,16 +671,14 @@ fn reopen_conditional_review_archive() {
         .iter()
         .map(|row| row["data"]["type"].as_str().unwrap())
         .collect();
-    assert_eq!(
-        kinds,
-        [
-            "fields_requested",
-            "fill_incomplete",
-            "fields_inspected",
-            "fields_requested",
-            "fill_commands_verified"
-        ]
-    );
+    let expected = [
+        "fields_requested",
+        "fill_incomplete",
+        "fields_inspected",
+        "fields_requested",
+        "fill_commands_verified",
+    ];
+    assert_eq!(kinds, &expected[..if cancelled { 2 } else { 5 }]);
     let screenshots = attempt_record::screenshot_index(&root, &job, attempt, 0).unwrap();
     assert_eq!(screenshots["unreadable"], 0);
     let names = screenshots["items"].as_array().unwrap();

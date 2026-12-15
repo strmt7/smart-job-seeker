@@ -29,10 +29,19 @@ pub(crate) fn reply(
     let result = match path {
         "/api/form/open-link-start" => start(ws, session, body, true),
         "/api/form/rescan-start" => start(ws, session, body, false),
+        "/api/form/navigation-cancel" => cancel(body),
         "/api/form/open-link-status" => status(ws, session, body),
         _ => return None,
     };
     Some(result.map(|json| json_reply(stream, "200 OK", json)))
+}
+
+fn cancel(body: &Value) -> Result<Value, RequestError> {
+    let task = body["task_id"]
+        .as_str()
+        .filter(|id| !id.trim().is_empty())
+        .ok_or("Missing page review task")?;
+    Ok(json!({"status":form_links::cancel(task)?}))
 }
 
 /// Starts a navigation task for the live `session` in `body` and returns its task ID.

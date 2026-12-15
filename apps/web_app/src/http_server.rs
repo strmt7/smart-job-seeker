@@ -78,6 +78,7 @@ impl Frame {
                 | "/api/documents/visual-review-cancel"
                 | "/api/documents/suggest-cancel"
                 | "/api/form/inspect-cancel"
+                | "/api/form/navigation-cancel"
                 | "/api/form/history-advice-cancel",
             ) => self.length <= CONTROL_BODY,
             _ => false,

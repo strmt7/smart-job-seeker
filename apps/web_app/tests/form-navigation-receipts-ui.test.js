@@ -16,20 +16,64 @@ const job = 'saved-role';
 const completed = {status: 'complete', session_id: 'next-session', origin: 'https://example.invalid',
   fields: [], suggestions: [], manual_review: []};
 
-function fixture(replies) {
+function fixture(replies, beforePoll = null) {
   const calls = [], rendered = [];
+  let progress;
+  const panel = {append(node) { progress = node; }};
   const values = new Map([[storageKey, JSON.stringify({task, job})]]);
   const context = vm.createContext({
+    document: {querySelector(selector) {assert.equal(selector, '#form-inspection-progress'); return panel;}},
+    element: (tag, text) => ({
+      tag, textContent: text, append(...nodes) {this.children = nodes;},
+      addEventListener(event, handler) {this[event] = handler;},
+      remove() {if (progress === this) progress = null;},
+    }),
     api: async (route, body) => { calls.push({route, body}); return replies.shift(); },
     sessionStorage: {getItem: key => values.get(key), setItem: (key, value) => values.set(key, value),
       removeItem: key => values.delete(key)},
-    setTimeout: callback => queueMicrotask(callback),
+    setTimeout: callback => queueMicrotask(async () => {
+      if (beforePoll) await beforePoll(progress.children);
+      callback();
+    }),
     renderCompletedFormReview: async (_job, result, options) => { rendered.push({result, options}); },
   });
   vm.runInContext(`${statusCheck}\n${source.slice(pointerStart, pointerEnd)}\n${source.slice(statusStart, statusEnd)}`, context);
-  return {calls, values, rendered, follow: context.followFormNavigation, start: context.startFormReview,
+  return {calls, values, rendered, progress: () => progress, follow: context.followFormNavigation, start: context.startFormReview,
     pending: context.pendingFormNavigation, recover: context.recoverNavigationPointer};
 }
+
+test('stopping a review keeps polling until the worker settles and ignores stale clicks', async () => {
+  let clicks = 0, stale;
+  const page = fixture([{status:'stopping'}, {status:'running'}, {status:'failed',error:'Review stopped'}],
+    async ([message, stop]) => {
+      if (clicks++ === 0) {
+        assert.match(message.textContent, /closes this browser session/);
+        stale = stop.click;
+        await Promise.all([stop.click(), stop.click()]);
+      }
+      assert.equal(stop.disabled, true);
+    });
+  await assert.rejects(page.follow(task, job), /Review stopped/);
+  await stale();
+  assert.deepEqual(page.calls.map(c=>c.route), ['/api/form/navigation-cancel',
+    '/api/form/open-link-status','/api/form/open-link-status']);
+  assert.ok(page.calls.every(c=>c.body.task_id===task));
+  assert.equal(page.progress(), null);
+  assert.equal(page.rendered.length, 0);
+  assert.equal(page.values.has(storageKey), false);
+});
+
+test('a lost stop reply keeps the original task available and never restarts it', async () => {
+  const page = fixture([null, null], async ([message, stop]) => {
+    await stop.click();
+    assert.equal(stop.disabled, false);
+    assert.match(message.textContent, /not confirmed/);
+  });
+  await assert.rejects(page.follow(task, job), /incomplete/);
+  assert.deepEqual(JSON.parse(page.values.get(storageKey)), {task,job});
+  assert.equal(page.progress(), null);
+  assert.equal(page.calls.length, 2);
+});
 
 test('an incomplete navigation poll preserves the exact task for a second status read', async () => {
   const page = fixture([{}, completed]);

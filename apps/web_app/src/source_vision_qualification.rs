@@ -487,6 +487,20 @@ fn native_runtime_verifies_rendered_form_values() {
             &mut mapping,
             deadline,
         );
+        if std::env::var("WAYPOINT_CANCEL_RESCAN").as_deref() == Ok("1") {
+            let complete = matches!(plan, Ok(None)) && owner.is_none() && mapping["passed"] == true;
+            if let Some(mut remaining) = owner {
+                let _ = remaining.execute(&BrowserCommand::Close);
+            }
+            let result = json!({"complete":complete,"runtime":mapping["initial"]["runtime"],
+                "mapping":mapping,"error":plan.err(),"engine_files":engine_files,"source_files":fixture_files});
+            fs::write(&output, result.to_string()).unwrap();
+            assert!(
+                complete,
+                "Rescan cancellation failed; see retained evidence"
+            );
+            return;
+        }
         let Some(returned) = owner else {
             let failure = json!({"complete":false,"mapping":mapping,"error":plan.err(),
                 "browser_close":"Review session unavailable"});
@@ -494,7 +508,7 @@ fn native_runtime_verifies_rendered_form_values() {
             panic!("Conditional review did not return its browser");
         };
         browser = returned;
-        Some(plan)
+        Some(plan.and_then(|preview| preview.ok_or_else(|| "Missing conditional plan".to_string())))
     } else {
         mapped.then(|| plan_fictional_contacts(entry, &mut mapping))
     };
