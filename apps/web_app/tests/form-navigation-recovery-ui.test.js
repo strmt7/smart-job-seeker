@@ -59,7 +59,8 @@ Object.assign(context, {
   reviewQueue: ['job', 'next'],
   saveReviewQueue() {},
 });
-const {run, startup} = vm.runInNewContext(`${settle}\n${closeReview}\n${source.slice(start, end)}\n({run: recoverReviewSession, startup: restorePendingReviewWork})`, context);
+const sync = source.match(/^function syncReviewSelection\([^]*?^}/m)[0];
+const {run, startup} = vm.runInNewContext(`${sync}\n${settle}\n${closeReview}\n${source.slice(start, end)}\n({run: recoverReviewSession, startup: restorePendingReviewWork})`, context);
 
 (async () => {
   await run();

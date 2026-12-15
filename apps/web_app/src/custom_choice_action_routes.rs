@@ -3,13 +3,13 @@
 use crate::{
     check_choice_page, choice_attachments_verified, choice_field_scope, choice_option_scope,
     choice_scroll_down, control_vision, custom_choice_action, custom_choice_snapshot,
-    form_admission_id, form_destination_current, form_links, form_preview, json_reply, now,
-    random_id, request_error::RequestError, require_duplicate_index_ready, ReviewSession,
+    form_admission_id, form_links, form_preview, form_review_current, json_reply, now, random_id,
+    request_error::RequestError, require_duplicate_index_ready, ReviewSession,
 };
 use serde_json::{json, Value};
 use std::io::Write;
 use waypoint_applications::driver::BrowserDriver;
-use waypoint_domain::{ApplicationState, Sha256Digest};
+use waypoint_domain::Sha256Digest;
 use waypoint_workspace::Workspace;
 
 /// Dispatches a custom choice action or status request using the decoded
@@ -141,11 +141,7 @@ fn start(
         .job(&current.job_id)
         .map_err(|error| error.to_string())?
         .ok_or("Job not found")?;
-    if !matches!(
-        job.state,
-        ApplicationState::Shortlisted | ApplicationState::Prepared
-    ) || !form_destination_current(ws, &job, &current.url, current.listing_binding.as_ref())?
-    {
+    if !form_review_current(ws, &job, &current.url, current.listing_binding.as_ref())? {
         return Err("Job or destination changed; inspect again".into());
     }
     let profile: Value = match ws.candidate_profile().map_err(|error| error.to_string())? {

@@ -10,7 +10,7 @@ assert.ok(source.includes('catch(e){await reviewAfterFillFailure(e,fill);}'), 't
 async function exercise(message, visionFails=false, status={active:true,session_id:'fixture',completed_selectors:['#a','#foreign']}){
   const events = [], fill = {disabled:true};
   const context = {
-    fillCompleted:false, fillInProgress:true, visualButton:{disabled:true},
+    fillCompleted:false, fillButton:fill, fillInProgress:true, visualButton:{disabled:true},
     result:{session_id:'fixture',fields:[{selector:'#a',label:'Name'},{selector:'#b',label:'Email'}]},
     fieldFocus:{hidden:true},fieldFocusSelect:{options:[],replaceChildren(){this.options=[];},append(option){this.options.push(option);}},
     Option:function(label,value){this.label=label;this.value=value;},
@@ -62,6 +62,12 @@ async function exercise(message, visionFails=false, status={active:true,session_
     assert.equal(stale.fill.disabled,true);
     assert.equal(stale.context.fillCompleted,false);
   }
+  const listing = await exercise({code:'listing_changed',message:'The listing has changed.'});
+  assert.equal(listing.fill.disabled,true);
+  assert.equal(listing.context.fillButton,null);
+  assert.equal(listing.context.fillCompleted,false);
+  assert.ok(listing.events.some(([event,text])=>event==='message' && text.includes('No fields were filled. The saved job changed.')));
+  assert.deepEqual(listing.events.map(([event])=>event),['notify','message','refresh']);
   const changed = await exercise({code:'form_changed',message:'A question was added.'});
   assert.ok(changed.events.some(event=>event[0]==='warning' && event[1].includes('Inspect current page')));
   assert.ok(changed.events.every(event=>event[0]!=='inspect' && event[0]!=='lesson'));

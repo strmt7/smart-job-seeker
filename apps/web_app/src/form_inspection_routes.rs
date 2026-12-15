@@ -2,11 +2,10 @@
 
 use crate::{
     application_check, attempt_record, candidate_task, custom_choice_action,
-    experience_selection_current, form_capture_task, form_destination_current, form_hint_inventory,
-    form_links,
+    experience_selection_current, form_capture_task, form_hint_inventory, form_links,
     form_review_context::{self, CompletedReviewPage},
-    form_task, history_advice, interrupt_session, job_capture, json_reply, model_preferences, now,
-    random_id, record_inspection_failure,
+    form_review_current, form_task, history_advice, interrupt_session, job_capture, json_reply,
+    model_preferences, now, random_id, record_inspection_failure,
     request_error::RequestError,
     saved_listing_binding::SavedListingBinding,
     workspace_read, ReviewSession, SESSION_TTL, VISIBLE_SESSION_TTL,
@@ -77,7 +76,7 @@ pub(crate) fn reply(
 
 /// Starts inspection for the saved job in `body` and returns the task ID.
 /// Uses the workspace `ws` to bind the listing and record a pending reason.
-/// The existing `session` is interrupted only after admission succeeds.
+/// Only an expired `session` can be replaced without an explicit close.
 /// Test builds may supply a `fixture`.
 fn start(
     ws: &mut Workspace,
@@ -96,12 +95,13 @@ fn start(
         return Err("Wait for the current browser inspection to finish".into());
     }
     let queued = body["queued_review"].as_bool() == Some(true);
-    if (queued || body["require_no_session"].as_bool() == Some(true))
-        && session
-            .as_ref()
-            .is_some_and(|current| current.created.elapsed() <= current.ttl)
+    // Every client must close a live review explicitly, even after a tab switch
+    // or when an older workspace omits the optional no-session hint.
+    if session
+        .as_ref()
+        .is_some_and(|current| current.created.elapsed() <= current.ttl)
     {
-        return Err("Close the active review session before opening the next queued job".into());
+        return Err("Close the active review session before starting another inspection".into());
     }
     let id =
         JobIdentityId::new(body["id"].as_str().ok_or("missing id")?).map_err(|e| e.to_string())?;
@@ -374,14 +374,12 @@ fn rejection_reason(
         else {
             return Ok(Some("Job no longer exists".into()));
         };
-        let current = workspace_read::review_queue_status(ws, &job)?
-            == workspace_read::ReviewQueueStatus::Ready
-            && form_destination_current(
-                ws,
-                &job,
-                &inspection.url,
-                inspection.listing_binding.as_ref(),
-            )?;
+        let current = form_review_current(
+            ws,
+            &job,
+            &inspection.url,
+            inspection.listing_binding.as_ref(),
+        )?;
         Ok((!current).then(|| "Job or destination changed. Inspect the application again.".into()))
     })
 }

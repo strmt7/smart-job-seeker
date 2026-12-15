@@ -17,10 +17,18 @@ use waypoint_applications::driver::BrowserDriver;
 use waypoint_browser::CdpDriver;
 
 pub(super) const ENTRY: &str = "https://fixture.invalid/repeated-contacts.html";
+pub(super) const OTHER: &str = "second-ui";
+pub(super) const OTHER_URL: &str = "https://other.invalid/designer";
 const FILL: &str = "/api/form/fill";
 const FOCUS: &str = "/api/form/visual-focus";
 const START: &str = "/api/form/visual-review-start";
 const STATUS: &str = "/api/form/visual-review-status";
+
+pub(super) const UPDATED: &str = "Revised opening for an engineer to maintain a railway timetable.";
+
+pub(in super::super) fn stale_listing() -> bool {
+    std::env::var("WAYPOINT_STALE_LISTING").as_deref() == Ok("1")
+}
 
 pub(in super::super) fn replace_control() -> bool {
     std::env::var("WAYPOINT_REPLACE_CONTROL").as_deref() == Ok("1")
@@ -127,7 +135,28 @@ pub(in super::super) fn exercise(
         return Err("Workspace requires the exact isolated replay".into());
     }
     key.verify_untouched(driver)?;
-    let (ws, _) = fictional_workspace(&root.join("workspace"), "grouped-ui", ENTRY)?;
+    let (mut ws, id) = fictional_workspace(&root.join("workspace"), "grouped-ui", ENTRY)?;
+    let mut other = ws
+        .job(&id)
+        .map_err(|e| e.to_string())?
+        .ok_or("Missing first job")?;
+    other.id = waypoint_domain::JobIdentityId::new(OTHER).unwrap();
+    other.title = "Product designer".into();
+    other.employer = "Studio Example".into();
+    other.canonical_url = Some(OTHER_URL.into());
+    other.content_hash = None;
+    ws.import_manual_job(
+        other,
+        Some("Create illustrations and accessible product designs."),
+    )
+    .map_err(|e| e.to_string())?;
+    for _ in 0..2 {
+        if !ws.duplicate_index_pending().map_err(|e| e.to_string())? {
+            break;
+        }
+        ws.index_next_duplicate_job("").map_err(|e| e.to_string())?;
+    }
+    crate::require_duplicate_index_ready(&ws)?;
     let profile = json!({"full_name":"Elena Example","email":"elena+careers@example.invalid"});
     ws.save_candidate_profile(&profile.to_string())
         .map_err(|e| e.to_string())?;
@@ -156,7 +185,7 @@ fn drive(
     let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let token = format!("{}{}", crate::random_id()?, crate::random_id()?);
-    let seed = json!({"origin":format!("http://127.0.0.1:{port}"),"token":token,"swap":change_requested()});
+    let seed = json!({"origin":format!("http://127.0.0.1:{port}"),"token":token,"swap":change_requested(),"stale":stale_listing()});
     let access = http_server::Access::new(port, token, |path| crate::public_asset(path).is_some());
     let mut transport = http_server::Server::new(listener, access).map_err(|e| e.to_string())?;
     let required = |name| {
@@ -258,11 +287,34 @@ fn drive(
         || report["errors"] != json!([])
         || report["exits"] != json!([0])
         || ui["rendered"]["inspected"] != 1
+        || ui["rendered"]["switched"] != true
         || report["ready"]["appcontainer"] != true
         || report["ready"]["capabilities"] != 0
         || report["ready"]["network_isolation"]["loopback_exempt"] != false
     {
         return Err("Workspace isolation or cleanup failed".into());
+    }
+    if ui["rejected_job_bindings"] != 2 {
+        return Err("Missing cross-job refusal evidence".into());
+    }
+    if stale_listing() {
+        let current = review.current()?;
+        if ui["listing_refused"] != true
+            || ui["rendered"]["listingStop"] != true
+            || ui["captures"] != json!([])
+            || current.filled
+            || current.fill_attempted
+            || !current.completed_selectors.is_empty()
+        {
+            return Err("Changed listing allowed entry or follow-up".into());
+        }
+        for (selector, _, _) in key.applicant {
+            current
+                .driver
+                .verify_text_value(selector, "")
+                .map_err(|e| e.to_string())?;
+        }
+        return key.verify_untouched(&mut current.driver);
     }
     if seed["swap"] == true {
         grade_swap(ui)?;

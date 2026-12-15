@@ -1,13 +1,13 @@
 //! HTTP admission and settlement of existing application review recaptures.
 use crate::{
     answer_task, application_check, candidate_task, choice_advice, control_rank, control_vision,
-    custom_choice_action, form_capture_task, form_destination_current, form_links, form_task,
+    custom_choice_action, form_capture_task, form_links, form_review_current, form_task,
     job_capture, json_reply, link_rank, now, random_id, request_error::RequestError, visual_review,
     ReviewSession,
 };
 use serde_json::{json, Value};
 use std::io::Write;
-use waypoint_domain::{ApplicationState, Sha256Digest};
+use waypoint_domain::Sha256Digest;
 use waypoint_workspace::Workspace;
 
 /// Handles the recapture pending, start and status requests against `ws` and
@@ -62,10 +62,7 @@ fn start(
         .job(&current.job_id)
         .map_err(|e| e.to_string())?
         .ok_or("Job not found")?;
-    if !matches!(
-        saved_job.state,
-        ApplicationState::Shortlisted | ApplicationState::Prepared
-    ) || !form_destination_current(
+    if !form_review_current(
         ws,
         &saved_job,
         &current.url,
@@ -145,10 +142,7 @@ pub(crate) fn settle(
         form_capture_task::Poll::Complete(mut returned, mut value, revision) => {
             let job = returned.job_id.clone();
             let context_current = ws.job(&job).ok().flatten().is_some_and(|current_job| {
-                matches!(
-                    current_job.state,
-                    ApplicationState::Shortlisted | ApplicationState::Prepared
-                ) && form_destination_current(
+                form_review_current(
                     ws,
                     &current_job,
                     &returned.url,

@@ -2,11 +2,9 @@
 
 use crate::{
     attempt_record, form_destination_current, form_hint_inventory, form_links, form_preview,
-    form_review_context::CompletedReviewPage,
-    form_task, json_reply, model_preferences, now, protect_navigation_experience_snapshot,
-    random_id, record_navigation_failure, remaining_session_seconds,
-    request_error::RequestError,
-    workspace_read::{review_queue_status, ReviewQueueStatus},
+    form_review_context::CompletedReviewPage, form_task, json_reply, model_preferences, now,
+    protect_navigation_experience_snapshot, random_id, record_navigation_failure,
+    remaining_session_seconds, request_error::RequestError, workspace_read::review_queue_status,
     ReviewSession,
 };
 use serde_json::{json, Value};
@@ -240,13 +238,7 @@ fn current_review_inputs(ws: &Workspace, current: &ReviewSession) -> Result<bool
     ws.read_snapshot(|ws| {
         let job = ws.job(&current.job_id).map_err(|error| error.to_string())?;
         let job_current = if let Some(job) = job.as_ref() {
-            review_queue_status(ws, job)? == ReviewQueueStatus::Ready
-                && form_destination_current(
-                    ws,
-                    job,
-                    &current.url,
-                    current.listing_binding.as_ref(),
-                )?
+            crate::form_review_current(ws, job, &current.url, current.listing_binding.as_ref())?
         } else {
             false
         };

@@ -7,7 +7,7 @@ use crate::{
         fit_listing_excerpt, fit_listing_text, fit_reviewed_facts, fit_semantic_pool,
         load_fit_profile,
     },
-    form_admission_id, form_destination_current, form_preview, history_answer_source, json_reply,
+    form_admission_id, form_preview, form_review_current, history_answer_source, json_reply,
     model_preferences,
     request_error::{self, RequestError},
     verify_selected_choices, ReviewSession, SavedFormAnswer,
@@ -15,7 +15,7 @@ use crate::{
 use serde_json::{json, Value};
 use std::io::Write;
 use waypoint_applications::driver::BrowserDriver;
-use waypoint_domain::{ApplicationState, JobIdentityId, Sha256Digest};
+use waypoint_domain::{JobIdentityId, Sha256Digest};
 use waypoint_workspace::Workspace;
 
 /// Handles one live-answer POST at `path`, returning None for unrelated routes.
@@ -200,11 +200,7 @@ pub(crate) fn answer_inputs(
     }
     let (job, description, remote, all_facts, profile) = ws.read_snapshot(|ws| {
         let job = ws.job(&session.job_id)?.ok_or("Job not found")?;
-        if !matches!(
-            job.state,
-            ApplicationState::Shortlisted | ApplicationState::Prepared
-        ) || !form_destination_current(ws, &job, &session.url, session.listing_binding.as_ref())?
-        {
+        if !form_review_current(ws, &job, &session.url, session.listing_binding.as_ref())? {
             return Err("Job changed; inspect the form again".into());
         }
         let all_facts = fit_reviewed_facts(ws)?;

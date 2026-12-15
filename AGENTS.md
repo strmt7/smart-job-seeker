@@ -38,7 +38,10 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   controls. Freeze held-out cases, retain difficult and failed cases, and report
   complete-workflow rates, manual walls and field accuracy separately. Keep generic DOM/visual
   reasoning and typed actions applicable across sites and models. Keep fixture-specific answers
-  out of production behavior.
+  out of production behavior. For review changes, trace selection, session, saved listing and
+  browser identity separately. Start with the shared eligibility check and the nearest existing
+  scenario in [rendered qualification](docs/LOCAL_VISION_QUALIFICATION.md#automatic-review-in-the-rendered-workspace)
+  before adding a new harness.
 - At capability and design checkpoints, review primary sources from leading open-source and
   commercial systems. Apply useful findings generically and evaluate on matched and held-out
   inputs. Preserve provenance and licenses. Support claims with measured product evidence and

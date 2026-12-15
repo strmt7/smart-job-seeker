@@ -1474,7 +1474,7 @@ mod tests {
             &mut ws,
             &mut session,
             "/api/form/fill",
-            json!({"session_id":resumed_session,"reviewed":true}),
+            json!({"session_id":resumed_session,"job_id":"choice-fixture","reviewed":true}),
         )
         .unwrap_err();
         assert!(error.contains("previously selected choice"), "{error}");

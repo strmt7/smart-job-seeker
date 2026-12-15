@@ -8,7 +8,9 @@ fn call(
     session: &mut Option<ReviewSession>,
     body: &Value,
 ) -> (Result<(), String>, Value) {
-    call_path(ws, session, body, "/api/form/fill")
+    let mut request = body.clone();
+    request["job_id"] = json!("fictional-history-answer-sources");
+    call_path(ws, session, &request, "/api/form/fill")
 }
 pub(crate) fn call_path(
     ws: &mut Workspace,

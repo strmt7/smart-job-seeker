@@ -23,19 +23,21 @@ function contactsBridge() {
   routes.add('POST /api/jobs/selected');
   return {
     routes,
-    server: seed.then(({origin, token}) => {
+    server: seed.then(({origin, token, stale}) => {
       assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
       assert.ok(/^[a-f0-9]{64}$/.test(token));
-      return {origin, token};
+      return {origin, token, stale};
     }),
     observe(request, path, current) {
       if (path === '/api/form/inspect-start') {
         const body = request.postDataJSON();
         assert.equal(body.id, 'grouped-ui');
         assert.equal(body.visible, false);
+        assert.equal(body.require_no_session, true);
         assert.equal(++current.inspected, 1);
       }
       if (path === '/api/form/fill') {
+        assert.equal(request.postDataJSON().job_id, 'grouped-ui');
         assert.equal(request.postDataJSON().reviewed, true);
         assert.equal(++current.filled, 1);
       }
@@ -58,9 +60,49 @@ function contactsBridge() {
         fill.waitFor({timeout: 1500000})]);
       assert.equal(current.inspected, 1);
       assert.equal(await page.evaluate(() => sessionStorage.getItem('waypoint-form-inspection')), null);
+      const review = panel.locator('.form-session-content');
+      const original = await review.elementHandle();
+      const session = await review.getAttribute('data-session-id');
+      assert.ok(session);
+      const toggle = review.locator('.field-selection input[type="checkbox"]:checked').first();
+      const checked = await toggle.elementHandle();
+      await checked.uncheck();
+      await page.getByRole('button', {name:'Show details for Product designer at Studio Example', exact:true}).click();
+      await page.getByRole('button', {name:'Open application preparation', exact:true}).click();
+      assert.equal(await selected.getAttribute('data-job-id'), 'second-ui');
+      assert.ok(await review.isHidden());
+      assert.ok(await review.evaluate(node => node.inert));
+      assert.ok(await fill.isHidden());
+      assert.equal(current.filled, 0);
+      const resume = panel.getByRole('button', {name:'Return to Fictional opening at Example', exact:true});
+      await resume.scrollIntoViewIfNeeded();
+      await page.screenshot({path:file('switched.png')});
+      await resume.click();
+      await fill.waitFor();
+      assert.equal(await selected.getAttribute('data-job-id'), 'grouped-ui');
+      assert.equal(await review.getAttribute('data-session-id'), session);
+      assert.ok(await review.evaluate((node, before) => node === before && !node.inert, original));
+      assert.equal(await checked.isChecked(), false);
+      await checked.check();
+      assert.equal(current.inspected, 1);
+      current.switched = true;
       await fill.scrollIntoViewIfNeeded();
       await page.screenshot({path:file('review.png')});
       await fill.click();
+      if ((await seed).stale) {
+        const warning = panel.getByText(/^No fields were filled\. The saved job changed\./);
+        await warning.scrollIntoViewIfNeeded();
+        await page.waitForLoadState('networkidle');
+        assert.equal(current.conflict, 'listing_changed');
+        assert.equal(current.filled, 1);
+        assert.equal(current.followups, 0);
+        assert.equal(current.polls, 0);
+        assert.ok(await fill.isDisabled());
+        assert.ok(await warning.isVisible());
+        current.listingStop = current.settled = true;
+        await page.screenshot({path:file('stale.png')});
+        return;
+      }
       // All subsequent operations must be scheduled by the workspace.
       await Promise.race([interrupted.promise.then(() => { throw Error('Review controller stopped'); }),
         page.waitForFunction(() => {

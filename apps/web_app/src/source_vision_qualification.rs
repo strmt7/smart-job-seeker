@@ -684,11 +684,18 @@ fn native_runtime_verifies_rendered_form_values() {
         if run.is_ok() {
             mapping["untouched"] = json!(truth.as_ref().unwrap().untouched);
         }
-        fs::write(&output,serde_json::to_vec_pretty(&json!({
-            "complete":complete, "mapping":mapping, "runtime":ui["captures"][0]["visual_review"]["inference"],
-            "ui":ui, "error":run.err(), "non_read_requests":non_read, "browser_close":closed,
-            "source_files":fixture_files, "engine_files":engine_files
-        })).unwrap()).unwrap();
+        fs::write(
+            &output,
+            serde_json::to_vec_pretty(&json!({
+                "complete":complete, "mapping":mapping,
+                "runtime":if conditional::live_ui::stale_listing() { &mapping["runtime"] }
+                    else { &ui["captures"][0]["visual_review"]["inference"] },
+                "ui":ui, "error":run.err(), "non_read_requests":non_read, "browser_close":closed,
+                "source_files":fixture_files, "engine_files":engine_files
+            }))
+            .unwrap(),
+        )
+        .unwrap();
         assert!(complete, "Live UI qualification failed");
         return;
     }

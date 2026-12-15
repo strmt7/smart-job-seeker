@@ -94,15 +94,22 @@ def verify_closeup_runtimes(profile, planner, rows):
     verify_visual_chain(profile, planner, [row['reply']['visual_review'] for row in rows])
 
 
-def verify_visual_chain(profile, planner, reviews):
-    """Verify each image independently of the text-only planning request."""
+def verify_planner(profile, planner):
+    """Check the text planning request even when entry and visual review must not run."""
     common = {key: value for key, value in profile.expected.items() if key != 'vision_device'}
     NativeQualificationProfile({}, common, None).verify_runtime(planner)
     requests = planner.get('requests')
-    if (not reviews or planner.get('verified_completions') != 1
+    if (planner.get('verified_completions') != 1
             or not isinstance(requests, list) or len(requests) != 1
             or requests[0].get('task') != 'form_mapping'):
         raise RuntimeError('Missing workspace contact planning evidence')
+
+
+def verify_visual_chain(profile, planner, reviews):
+    """Verify each image independently of the text-only planning request."""
+    verify_planner(profile, planner)
+    if not reviews:
+        raise RuntimeError('Missing visual evidence')
     for result in reviews:
         visual = result['inference']
         profile.verify_runtime(visual)
@@ -151,6 +158,18 @@ def verify_inspected_job(read, folder, attempt, events, ui, key):
             or hashlib.sha256(listing).hexdigest() != source['description_sha256']
             or not listing or ui['context_checked'] is not True or ui['rendered']['inspected'] != 1):
         raise RuntimeError('Inspection archive differs from the original job or session')
+    if ui.get('listing_refused'):
+        allowed = {'page_capture_started', 'page_capture_segment', 'page_capture'}
+        if [e['type'] for e in events if e['type'] not in allowed] != ['fields_inspected', 'page_inspected']:
+            raise RuntimeError('Unexpected activity after inspection')
+        fields, page = [e for e in events if e['type'] not in allowed]
+        observed = json.loads(read(fields['answer_file']))
+        controls = {entry[0] for entry in key['applicant']}.union(key['untouched'])
+        if (observed['type'] != 'fields_inspected' or {f['selector'] for f in observed['fields']} != controls
+                or list((folder / 'answers').iterdir()) != [folder / fields['answer_file']]
+                or hashlib.sha256(base64.b64encode(read(page['screenshot']))).hexdigest() != ui['inspection_image']):
+            raise RuntimeError('Stale listing must retain only original inspection evidence')
+        return
     order = ['fields_inspected', 'page_inspected', 'fields_requested', 'fill_commands_verified', 'fields_filled']
     stages = [event for event in events if event['type'] in order]
     if ([e['type'] for e in stages] != order or not any(e['type'] == 'visual_capture' for e in events)
@@ -182,7 +201,7 @@ def verify_workspace_archive(native, rows, swapped_viewport=None, *, inspection=
     """Reopen the fictional attempt after shutdown and bind each image to its saved readings."""
     root = native / 'workspace' / 'application-records'
     journals = list(root.glob('*/events.jsonl'))
-    if len(journals) != 1:
+    if len(journals) != 1 or [p for p in root.iterdir() if p.is_dir()] != [journals[0].parent]:
         raise RuntimeError('Expected exactly one reviewed attempt')
     folder = journals[0].parent
 
@@ -193,12 +212,15 @@ def verify_workspace_archive(native, rows, swapped_viewport=None, *, inspection=
         return source.read_bytes()
 
     attempt = json.loads(read('attempt.json'))
+    stale = inspection is not None and inspection[0].get('listing_refused')
     if (attempt['status'] != 'manual_review' or attempt['submitted'] is not None
             or attempt['submitted_by_waypoint'] is not False):
         raise RuntimeError('Unexpected delivery state in fictional archive')
     events = [json.loads(line) for line in read('events.jsonl').splitlines()]
     if inspection is not None:
         verify_inspected_job(read, folder, attempt, events, *inspection)
+        if stale:
+            return
     visual = [e for e in events if e['type'] in ('visual_capture', 'visual_freshness_checked')]
     if not rows or len(visual) != 2 * len(rows):
         raise RuntimeError('Incomplete archived review sequence')
@@ -281,6 +303,8 @@ def main():
     parser.add_argument('--paired-fixture', type=Path,
                         help='Frozen capture pair and read mode for paired-image-vision')
     mutation = parser.add_mutually_exclusive_group()
+    mutation.add_argument('--stale-listing', action='store_true',
+                          help='Change the saved description after inspection and require refusal before entry')
     mutation.add_argument('--swap-sections', action='store_true',
                         help='Reassign the fictional captions after capture and require a manual stop')
     mutation.add_argument('--check-reload', action='store_true',
@@ -288,6 +312,8 @@ def main():
     mutation.add_argument('--replace-control', action='store_true',
                           help='Replace one input without changing its schema or pixels during full-page review')
     args = parser.parse_args()
+    if args.stale_listing and not args.workspace_ui:
+        parser.error('--stale-listing requires --workspace-ui')
     if args.check_reload and not args.conditional_entry:
         parser.error('--check-reload requires --conditional-entry')
     if args.replace_control and (not args.workspace_ui or args.grouped_contacts != 'contact-sections'):
@@ -433,6 +459,9 @@ def main():
                              scripts / 'isolated-playwright.cjs', scripts / 'qualify-live-contacts.cjs']
                 receipt['ui_inputs'] = [digest(file) for file in ui_inputs]
                 receipt['scope'] = 'One HTTP workspace, saved job, isolated inspection, reviewed entry and automatic visual review'
+                if args.stale_listing:
+                    env['WAYPOINT_STALE_LISTING'] = '1'
+                    receipt['scope'] = 'Two saved jobs, changed description and refused entry with inspection-only evidence'
                 if args.replace_control:
                     env['WAYPOINT_REPLACE_CONTROL'] = '1'
                     receipt['scope'] = 'Rendered workspace, replaced input with unchanged schema, values and pixels'
@@ -518,7 +547,11 @@ def main():
             result_data = json.loads(result.read_bytes())
             if args.suite != 'history-drafts' and result_data['complete'] is not True:
                 raise RuntimeError('Model criteria or runtime teardown were not verified')
-            if args.suite == 'grounded-answers' or args.strata:
+            if args.stale_listing:
+                if result_data['runtime'] != result_data['mapping']['runtime']:
+                    raise RuntimeError('Unexpected additional model activity')
+                verify_planner(profile, result_data['runtime'])
+            elif args.suite == 'grounded-answers' or args.strata:
                 profile.verify_runtime(result_data['runtime'])
             if mapping and result_data['mapping']['passed'] is not True:
                 raise RuntimeError('The selected contact planning mode did not verify its result')
@@ -548,7 +581,18 @@ def main():
                     mutation_kind = scenario if args.swap_sections else None
                     if args.replace_control:
                         mutation_kind = 'control'
-                    verify_live_workspace(profile, result_data, key, mutation_kind)
+                    ui = result_data['ui']
+                    if (ui['rendered']['switched'] is not True or ui['rejected_job_bindings'] != 2
+                            or bool(ui.get('listing_refused')) != args.stale_listing):
+                        raise RuntimeError('Missing job binding evidence')
+                    if args.stale_listing:
+                        if (ui['captures'] or ui['rendered']['listingStop'] is not True
+                                or ui['rendered']['conflict'] != 'listing_changed'
+                                or result_data['non_read_requests'] != {'Ok': 0}
+                                or result_data['browser_close'] != {'Ok': None}):
+                            raise RuntimeError('Missing proof of pre-entry refusal')
+                    else:
+                        verify_live_workspace(profile, result_data, key, mutation_kind)
                     verify_workspace_archive(native, result_data['ui']['captures'],
                                              result_data['ui'].get('viewport_hash'), inspection=(result_data['ui'], key))
                 elif args.workspace_closeups:

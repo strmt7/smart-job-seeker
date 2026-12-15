@@ -12,9 +12,10 @@ close-ups matched the live fields and a changed value stopped the next
 capture. In a headless workspace, automatic scheduling recovered both
 missed fields on one layout and skipped close-ups on the other. Two of
 three launches after the archive fix passed. One stopped for GPU pressure.
-The [single-workspace HTTP test](docs/g1/STRATA_WORKSPACE_HTTP_2026-12-15.md)
-starts with one saved fictional job. It uses a restricted request loop
-and a sealed browser. Multiple concurrent job changes and the installed
+The [two-job exercise](docs/g1/STRATA_MULTI_JOB_2026-12-15.md) covers
+switching jobs with a pending edit and replacing a description before
+entry. It uses a restricted HTTP loop and sealed browsers. Reloading can
+lose unsaved edits. Concurrent updates during entry and the installed
 scheduler remain unqualified. [Reassigning section captions](docs/g1/STRATA_SECTION_CHANGES_2026-12-15.md)
 without changing the image stopped acceptance on the full page and
 during an automatic close-up. [Replacing one filled input](docs/g1/STRATA_NATIVE_IDENTITY_2026-12-15.md)

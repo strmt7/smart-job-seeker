@@ -277,7 +277,7 @@ impl Review {
         folder: &Path,
         evidence: &mut Value,
     ) -> Result<Option<FormPreview>, String> {
-        let initial = json!({"session_id":self.current()?.id,"reviewed":true});
+        let initial = json!({"session_id":self.current()?.id,"reviewed":true,"job_id":JOB});
         let first = self.post("/api/form/fill", &initial);
         evidence["initial"]["stop"] = json!(first.as_ref().err());
         if !first.is_err_and(|e| e.starts_with("form_changed: ")) {
@@ -365,7 +365,7 @@ impl Review {
         }
         let result = self.post(
             "/api/form/fill",
-            &json!({"session_id":next,"reviewed":true}),
+            &json!({"session_id":next,"reviewed":true,"job_id":JOB}),
         )?;
         let current = self.current()?;
         if result["filled"] != 3
@@ -753,6 +753,12 @@ fn reopen_conditional_review_archive() {
         let job = JobIdentityId::new("grouped-ui").unwrap();
         let ws = Workspace::open(&root).unwrap();
         let saved = ws.job(&job).unwrap().unwrap();
+        assert_eq!(report["ui"]["rendered"]["switched"], true);
+        let other = JobIdentityId::new(live_ui::OTHER).unwrap();
+        let untouched = ws.job(&other).unwrap().unwrap();
+        assert_eq!(untouched.canonical_url.as_deref(), Some(live_ui::OTHER_URL));
+        assert_eq!(untouched.state, ApplicationState::Shortlisted);
+        assert!(ws.manual_review_reasons(&other).unwrap().is_empty());
         assert_eq!(saved.canonical_url.as_deref(), Some(live_ui::ENTRY));
         assert_eq!(saved.state, ApplicationState::Shortlisted);
         let pending = ws.manual_review_reasons(&job).unwrap();
@@ -764,6 +770,16 @@ fn reopen_conditional_review_archive() {
             .any(|r| r.reason == crate::form_task::pending_reason(inspection)
                 && r.revision == revision));
         assert_eq!(report["ui"]["context_checked"], true);
+        assert_eq!(
+            report["ui"]["listing_refused"] == true,
+            live_ui::stale_listing()
+        );
+        let expected = if live_ui::stale_listing() {
+            live_ui::UPDATED
+        } else {
+            DESCRIPTION
+        };
+        assert_eq!(ws.job_description(&job).unwrap().as_deref(), Some(expected));
         let changed = report["ui"]["swapped"] == true;
         assert_eq!(changed, live_ui::change_requested());
         assert_eq!(

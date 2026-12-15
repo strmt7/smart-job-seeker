@@ -1,13 +1,13 @@
 //! Reviewed history advice HTTP admission, exact value readback and settlement.
 use crate::{
-    candidate_history, form_admission_id, form_destination_current, history_advice,
+    candidate_history, form_admission_id, form_review_current, history_advice,
     history_answer_source, history_batch, history_record_choice, json_reply, local_advice,
     model_preferences, remaining_session_seconds, request_error::RequestError, suggestions,
     ReviewSession,
 };
 use serde_json::{json, Value};
 use std::{io::Write, time::Instant};
-use waypoint_domain::{ApplicationState, Sha256Digest};
+use waypoint_domain::Sha256Digest;
 use waypoint_workspace::Workspace;
 
 /// Handles one reviewed history route at `path`; returns None for unrelated paths.
@@ -200,11 +200,7 @@ pub(crate) fn history_inputs(
             .job(&session.job_id)
             .map_err(|error| error.to_string())?
             .ok_or("Job not found")?;
-        if !matches!(
-            job.state,
-            ApplicationState::Shortlisted | ApplicationState::Prepared
-        ) || !form_destination_current(ws, &job, &session.url, session.listing_binding.as_ref())?
-        {
+        if !form_review_current(ws, &job, &session.url, session.listing_binding.as_ref())? {
             return Err("Job or destination changed; inspect again".into());
         }
         let raw_profile = ws.candidate_profile().map_err(|error| error.to_string())?;

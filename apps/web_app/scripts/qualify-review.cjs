@@ -76,6 +76,12 @@ async function check(browser, server, width, height) {
   page.setDefaultTimeout(7500);
   page.on('pageerror', error => result.errors.push(error.name));
   page.on('console', message => {
+    if (current.conflict === 'listing_changed' && !current.conflictLogged &&
+        message.location().url === server.origin + '/api/form/fill' &&
+        /^Failed to load resource: the server responded with a status of 409\b/.test(message.text())) {
+      current.conflictLogged = true;
+      return;
+    }
     if (['error','warning'].includes(message.type())) result.errors.push(message.text().slice(0, 180));
   });
   const session = navigation => ({active: false, inspection: null, navigation, recapture: {active: false}});
@@ -127,7 +133,14 @@ async function check(browser, server, width, height) {
       connections[slot] = fetch.then(() => undefined, () => undefined);
       const response = await fetch;
       try {
-        assert.equal(response.status(), 200, routeKey);
+        if (live && server.stale && routeKey === 'POST /api/form/fill') {
+          assert.equal(response.status(), 409);
+          const failure = await response.json();
+          assert.equal(failure.code, 'listing_changed');
+          current.conflict = failure.code;
+        } else {
+          assert.equal(response.status(), 200, routeKey);
+        }
         if (pathname === '/' || pathname.endsWith('.js') || pathname.endsWith('.css')) {
           const asset = pathname === '/' ? 'index.html' : pathname.slice(1);
           const hash = bytes => createHash('sha256').update(bytes).digest('hex');

@@ -64,8 +64,12 @@ async function exercise(failure, sourceRoute = false, closeReply = {ok: true}) {
   const start = source.indexOf('if(formRequiresVisibleBrowser(result)){');
   const end = source.indexOf('\n const image=', start);
   assert.ok(start >= 0 && end > start);
-  const nodes = [], actions = [], fakePanel = {disabled: false, append: (...items) => nodes.push(...items)};
+  const nodes = [], actions = [], fakePanel = {dataset:{reviewJobId:"job"}, disabled: false, append: (...items) => nodes.push(...items)};
+  const sync = source.match(/^function syncReviewSelection\([^]*?^}/m)[0];
+  const notice = {hidden:false};
   const display = {
+    activeJobId:'other',
+    document:{querySelector:selector => selector.endsWith('.form-session-content') ? fakePanel : notice},
     result: {visible: false, fields: [], manual_review: ['overlay'], session_id: 'session'},
     job: {id: 'job'}, panel: fakePanel, root: {append: item => nodes.push(item)},
     element: (tag, text) => ({tag, text, setAttribute() {}, addEventListener: (_event, handler) => { if (tag === 'button') display.click = handler; }}),
@@ -77,6 +81,7 @@ async function exercise(failure, sourceRoute = false, closeReply = {ok: true}) {
     reopenVisibleFormReview: async (job, session, onClosed) => { actions.push(['reopen', job, session]); onClosed(); },
   };
   vm.createContext(display);
+  vm.runInContext(sync,display);
   vm.runInContext(source.slice(start, end), display);
   display.fillInProgress = true;
   await display.click();
@@ -105,6 +110,8 @@ async function exercise(failure, sourceRoute = false, closeReply = {ok: true}) {
   display.activeReviewSession = 'session';
   await display.click();
   assert.ok(nodes.some(item => item.textContent?.includes('Visible inspection did not complete')));
+  assert.equal(notice.hidden,true);
+  assert.equal(fakePanel.inert,true);
   const closeListener = source.match(/^ const close = element\('button', 'Close review session'\);[^]*?^ panel\.append\(close\);/m)?.[0];
   assert.ok(closeListener);
   const closeCalls = [];
@@ -117,7 +124,12 @@ async function exercise(failure, sourceRoute = false, closeReply = {ok: true}) {
     api: async (...args) => { closeCalls.push(['api', ...args]); return {ok: true}; },
     recoverReviewSession: async () => { closeCalls.push(['recover']); },
   };
+  notice.hidden = false;
+  closeContext.activeJobId = 'other';
+  closeContext.panel.dataset = {reviewJobId:'job'};
+  closeContext.document = {querySelector:selector => selector.endsWith('.form-session-content') ? closeContext.panel : notice};
   vm.createContext(closeContext);
+  vm.runInContext(sync,closeContext);
   vm.runInContext(`${closeReview}\n${closeListener}`, closeContext);
   await closeContext.click();
   assert.ok(!closeCalls.some(call => call[0] === 'confirm' || call[0] === 'api'));
@@ -129,6 +141,8 @@ async function exercise(failure, sourceRoute = false, closeReply = {ok: true}) {
   await closeContext.click();
   assert.ok(closeCalls.some(call => call[0] === 'api' && call[1] === '/api/form/close'));
   assert.equal(closeContext.activeReviewSession, null);
+  assert.equal(notice.hidden,true);
+  assert.equal(closeContext.panel.inert,true);
   closeContext.activeReviewSession = 'session';
   closeContext.panel.disabled = false;
   closeContext.api = async () => ({});

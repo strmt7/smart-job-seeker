@@ -1,9 +1,5 @@
 //! Reopen the current form review with the saved job, profile and file names it uses.
-use crate::{
-    request_error::RequestError,
-    workspace_read::{document_entries, review_queue_status, ReviewQueueStatus},
-    ReviewSession,
-};
+use crate::{request_error::RequestError, workspace_read::document_entries, ReviewSession};
 use serde_json::{json, Value};
 use waypoint_applications::driver::PageLink;
 use waypoint_domain::Sha256Digest;
@@ -75,8 +71,7 @@ pub(super) fn read(
             .transpose()
             .map_err(|_| "Stored profile is invalid")?
             .unwrap_or_else(|| json!({}));
-        let current = review_queue_status(ws, &job)? == ReviewQueueStatus::Ready
-            && crate::form_destination_current(ws,&job,&session.url,session.listing_binding.as_ref())?
+        let current = crate::form_review_current(ws,&job,&session.url,session.listing_binding.as_ref())?
             && Sha256Digest::of(&profile.to_string()) == session.profile_digest;
         let needs_documents = current && session.preview.schema.fields.iter()
             .any(|field| session.preview.is_reviewable_file_field(field));

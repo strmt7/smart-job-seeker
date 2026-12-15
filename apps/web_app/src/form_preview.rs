@@ -7,9 +7,7 @@ use waypoint_applications::driver::BrowserDriver;
 use waypoint_applications::form_mapping::{
     BrowserCommand, FormField, FormFieldType, FormSchema, PacketValue, ProposedMapping,
 };
-use waypoint_domain::{
-    ApplicationState, ApprovalGrant, GrantOperation, IntentId, JobIdentityId, Sha256Digest,
-};
+use waypoint_domain::{ApprovalGrant, GrantOperation, IntentId, JobIdentityId, Sha256Digest};
 use waypoint_inference::Inference;
 use waypoint_policy::Operation;
 use waypoint_workspace::Workspace;
@@ -713,10 +711,8 @@ pub fn apply_reviewed_text_fields_with_replacements(
         .job(job_id)
         .map_err(|e| e.to_string())?
         .ok_or("Job not found")?;
-    if !matches!(
-        job.state,
-        ApplicationState::Shortlisted | ApplicationState::Prepared
-    ) || !crate::form_destination_current(ws, &job, url, listing_binding)?
+    if !crate::form_review_current(ws, &job, url, listing_binding)
+        .map_err(|error| error.to_string())?
     {
         return Err("Job or destination changed; review again".into());
     }
@@ -1497,6 +1493,7 @@ mod tests {
     use serde_json::json;
     use waypoint_applications::driver::{DriverError, LiveForm, SiteAck};
     use waypoint_applications::form_mapping::BrowserCommand;
+    use waypoint_domain::ApplicationState;
     use waypoint_inference::{CapabilityReport, InferenceError, UsageReport};
 
     #[test]

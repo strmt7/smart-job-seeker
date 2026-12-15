@@ -2,8 +2,8 @@
 use crate::{
     attempt_record, capture_field_label, classify_fill_network_observation,
     current_attachment_groups, document_context::verified_visual_review, document_read_routes,
-    document_visual, draft_review::draft_context_digest, email_draft, form_destination_current,
-    form_links, form_preview, json_reply, now, random_id, record_generated_evidence,
+    document_visual, draft_review::draft_context_digest, email_draft, form_links, form_preview,
+    form_review_current, json_reply, now, random_id, record_generated_evidence,
     request_error::RequestError, require_duplicate_index_ready, required_attempt_record,
     staged_attachments_unchanged, staged_file_matches, verify_selected_choices,
     FillNetworkObservation, GeneratedEvidenceLink, ReviewSession, MAX_DOCUMENT,
@@ -11,7 +11,7 @@ use crate::{
 use serde_json::{json, Value};
 use std::{io::Write, time::Instant};
 use waypoint_applications::driver::BrowserDriver;
-use waypoint_domain::{ApplicationState, Sha256Digest};
+use waypoint_domain::Sha256Digest;
 use waypoint_workspace::Workspace;
 
 /// Handles the original explicit attachment request at `path`.
@@ -67,11 +67,7 @@ fn attach(
         .job(&current.job_id)
         .map_err(|e| e.to_string())?
         .ok_or("Job not found")?;
-    if !matches!(
-        job.state,
-        ApplicationState::Shortlisted | ApplicationState::Prepared
-    ) || !form_destination_current(ws, &job, &current.url, current.listing_binding.as_ref())?
-    {
+    if !form_review_current(ws, &job, &current.url, current.listing_binding.as_ref())? {
         return Err("Job or destination changed; inspect again".into());
     }
     let live = current

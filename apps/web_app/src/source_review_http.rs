@@ -1,5 +1,5 @@
 //! Drive the production HTTP parser, request dispatcher and response writer.
-//! Restrict the test to one saved fictional job and one isolated browser.
+//! Allow one isolated inspection among two saved fictional jobs.
 //! No request can create another browser, contact an employer or deliver a packet.
 use super::{
     change_requested, swap_and_check, CdpDriver, ContactTruth, Review, FILL, FOCUS, START, STATUS,
@@ -135,14 +135,24 @@ impl<'a> Journey<'a> {
             let body: Value = serde_json::from_slice(&request.body).map_err(|e| e.to_string())?;
             self.authorize(&path, &body)?
         };
-        crate::serve_request(
+        let result = crate::serve_request(
             &mut response,
             request,
             &mut self.review.ws,
             &mut self.review.session,
             fixture,
-        )
-        .map_err(|e| format!("{path}: {e}"))?;
+        );
+        if path == FILL && super::stale_listing() {
+            match result {
+                Err(error @ crate::request_error::RequestError::ListingChanged) => {
+                    error.reply(&mut response);
+                    self.ui["listing_refused"] = json!(true);
+                    return Ok(response);
+                }
+                _ => return Err("Expected a changed-listing refusal".into()),
+            }
+        }
+        result.map_err(|e| format!("{path}: {e}"))?;
         if read {
             return Ok(response);
         }
@@ -164,6 +174,7 @@ impl<'a> Journey<'a> {
         if path == INSPECT
             && body["id"] == JOB
             && body["visible"] == false
+            && body["require_no_session"] == true
             && body["source_application"].is_null()
             && self.review.session.is_none()
         {
@@ -184,6 +195,7 @@ impl<'a> Journey<'a> {
         match path {
             CONTEXT if body["job_id"] == JOB && !self.filled => {}
             FILL if !self.filled
+                && body["job_id"] == JOB
                 && self.ui["context_checked"] == true
                 && body["reviewed"] == true =>
             {
@@ -199,9 +211,55 @@ impl<'a> Journey<'a> {
                 {
                     return Err("Workspace selection differs from the frozen applicant".into());
                 }
+                // Exercise the real handler with a valid session and both a missing
+                // and a different job. The isolated browser has no delivery surface.
+                let id = current.job_id.clone();
+                for wrong in [None, Some(super::OTHER)] {
+                    let mut probe = body.clone();
+                    if let Some(other) = wrong {
+                        probe["job_id"] = json!(other);
+                    } else {
+                        probe.as_object_mut().unwrap().remove("job_id");
+                    }
+                    let mut output = Vec::new();
+                    let refusal = crate::form_fill_routes::reply(
+                        &mut output,
+                        &mut self.review.ws,
+                        &mut self.review.session,
+                        FILL,
+                        &probe,
+                    )
+                    .ok_or("Missing fill handler")?;
+                    let session = self.review.current()?;
+                    if !matches!(refusal, Err(crate::request_error::RequestError::Message(reason))
+                        if reason == "Form session does not match the selected job")
+                        || !output.is_empty()
+                        || session.filled
+                        || session.fill_attempted
+                        || !session.completed_selectors.is_empty()
+                    {
+                        return Err("Wrong job reached entry".into());
+                    }
+                }
+                self.ui["rejected_job_bindings"] = json!(2);
+                if super::stale_listing() {
+                    let updated = self
+                        .review
+                        .ws
+                        .replace_reviewed_description(
+                            &id,
+                            Some(super::super::DESCRIPTION),
+                            super::UPDATED,
+                            &crate::now().to_string(),
+                        )
+                        .map_err(|e| e.to_string())?;
+                    if !matches!(updated, waypoint_store::ReviewedDescriptionResult::Updated) {
+                        return Err("Fictional listing did not change".into());
+                    }
+                }
                 self.filled = true;
             }
-            START | FOCUS | STATUS if self.filled => {}
+            START | FOCUS | STATUS if self.filled && !super::stale_listing() => {}
             _ => return Err(format!("Unexpected operation {path}")),
         }
         Ok(None)

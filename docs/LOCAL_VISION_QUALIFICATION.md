@@ -144,13 +144,24 @@ py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strat
 ```
 
 Replace `contact-regions` with `contact-sections` for the other layout.
-The [paired rehearsal](ISOLATED_REHEARSAL.md) starts with one saved
-fictional job and profile. The driver selects the job, opens application
-preparation and clicks **Inspect form**. The production inspection task
-receives the isolated browser at launch and generates its own preview.
-The test checks the selected job, task, session, model proposals and
-withheld fields before allowing one **Fill reviewed fields** action.
-The workspace chooses which fields need another reading.
+The [paired rehearsal](ISOLATED_REHEARSAL.md) starts with two saved
+fictional jobs and one profile. The driver selects the first job and
+clicks **Inspect form**. The production inspection task receives the
+isolated browser at launch and generates its own preview. The driver
+unchecks a suggestion, changes jobs, checks that the first review is
+hidden and inert, then returns to the same review. The unchecked answer
+must still be unchecked. The driver restores the selection before entry.
+The test requires the fill handler to reject both a missing job ID and
+the second job ID with the correct session. Only the original job may
+receive a reviewed entry. The workspace chooses which fields need
+another reading.
+
+Add `--stale-listing` to replace the saved description after inspection.
+Require HTTP 409 with `listing_changed`, no browser edits, no visual
+follow-ups and no requested answers or fill records. Compare the updated
+description in the reopened store with the original ad in the archive.
+This case exercises the text mapper only. A refusal cannot count as a
+successful visual review.
 
 Inspect the saved selection, initial review and final UI separately.
 After shutdown, compare the listing text, field inventory, starting

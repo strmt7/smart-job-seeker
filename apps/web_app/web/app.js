@@ -3291,11 +3291,27 @@ function sortByFitAttention() { return sortSavedFit(true); }
 function setActiveJob(jobId) {
   if (activeJobId === jobId) return false;
   activeJobId = jobId;
+  syncReviewSelection();
   try {
     if (jobId) sessionStorage.setItem(activeJobKey, jobId);
     else sessionStorage.removeItem(activeJobKey);
   } catch (_) { /* Selection still works without browser storage. */ }
   return true;
+}
+
+/**
+ * Keep a mounted review and its unsaved answers with their original job.
+ * Changing selection never re-enables an expired or completed review.
+ * @returns {void}
+ */
+function syncReviewSelection() {
+  const panel = document.querySelector('#form-preview .form-session-content');
+  if (!panel?.dataset?.reviewJobId) return;
+  const away = activeJobId !== panel.dataset.reviewJobId;
+  panel.hidden = away;
+  panel.inert = away;
+  const notice = document.querySelector('#form-preview .form-review-switch');
+  if (notice) notice.hidden = !away || panel.disabled;
 }
 
 /**
@@ -3905,7 +3921,7 @@ function preparationActions(job, refreshJob) {
     inspect.disabled = true;
     notify('Inspecting application form…');
     try {
-      const task = await startFormReview('/api/form/inspect-start', {id: job.id, visible: manualBrowser.checked}, job.id);
+      const task = await startFormReview('/api/form/inspect-start', {id: job.id, visible: manualBrowser.checked, require_no_session: true}, job.id);
       await followFormInspection(task, job.id);
     } catch (error) {
       notify(error.message);
@@ -11440,6 +11456,15 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
   */
  async function reviewAfterFillFailure(error,fill){
   notify(error.message);
+  if (error.code === 'listing_changed') {
+    // No later visual or control inspection may re-enable this plan.
+    fillButton = null;
+    fill.disabled = true;
+    visualPanel.replaceChildren(element('p',
+      'No fields were filled. The saved job changed. Close this review and inspect the updated listing.', 'review-label'));
+    await refresh().catch(problem => notify(problem.message));
+    return;
+  }
   const noFieldsFilled=/^No fields were filled because (?:the attempt record could not be (?:created|written)|an existing value needs review|a replacement answer changed|network observation was unavailable):/.test(error.message) || error.message.startsWith('No fields were filled: the phone-country control needs manual review.');
   const lessonsChanged=/^(?:The lessons used for these suggestions changed(?:; inspect| or expired\. Inspect) the current page again|Form lessons could not be checked; inspect the current page again)(?:;|$)/.test(error.message);
   if(noFieldsFilled||lessonsChanged){visualPanel.replaceChildren(element('p',`${lessonsChanged?'No fields were filled in this attempt. ':''}${error.message} The review session remains open.`, 'review-label'));await refresh().catch(()=>{});fill.disabled=lessonsChanged||error.message.startsWith('No fields were filled because network observation was unavailable:');return;}
@@ -11491,9 +11516,11 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
  appendFormReviewReasons(panel,visibleFormReviewReasons(result));
  if(formAllowsFill(result)){const history=globalThis.HistoryMapping?.control(result,manualAnswers,context.profile,{onExpiry:updateSessionEstimate});if(history)panel.append(history);}
  if(!result.fields.length)panel.append(element('p','No fields were detected. Manual review may be needed.'));
- if(formRequiresVisibleBrowser(result)){panel.append(element('p','Manual review may require a visible browser. Reopening closes this session and starts from the selected starting page; unsaved site changes and unsent answers in this panel may be lost.','review-label'));const reopen=element('button','Close session and reopen visibly');reopen.type='button';reopen.addEventListener('click',async()=>{if(fillInProgress || visualButton.disabled){notify('Finish the current action before reopening the browser.');return;}const warning=(fillCompleted || fillAttempted?'Fields may have been filled. ':'')+'Reopening closes this session and starts at the selected starting page; unsaved site changes and unsent answers in this panel may be lost. Continue?';if(!window.confirm(warning))return;reopen.disabled=true;let closed=false,restartStatus=null;try{await reopenVisibleFormReview(job.id,result.session_id,()=>{closed=true;if(activeReviewSession===result.session_id)activeReviewSession=null;renderReviewQueue();clearInterval(sessionTimer);panel.disabled=true;restartStatus=element('p','Session closed; starting a visible inspection.','review-label');restartStatus.setAttribute('role','status');root.append(restartStatus);},result.source_route===true);}catch(error){notify(error.message);if(!closed)reopen.disabled=false;else if(restartStatus)restartStatus.textContent='Session closed. Visible inspection did not complete; use session recovery or start again.';await recoverReviewSession().catch(()=>{});}});panel.append(reopen);}
+ if(formRequiresVisibleBrowser(result)){panel.append(element('p','Manual review may require a visible browser. Reopening closes this session and starts from the selected starting page; unsaved site changes and unsent answers in this panel may be lost.','review-label'));const reopen=element('button','Close session and reopen visibly');reopen.type='button';reopen.addEventListener('click',async()=>{if(fillInProgress || visualButton.disabled){notify('Finish the current action before reopening the browser.');return;}const warning=(fillCompleted || fillAttempted?'Fields may have been filled. ':'')+'Reopening closes this session and starts at the selected starting page; unsaved site changes and unsent answers in this panel may be lost. Continue?';if(!window.confirm(warning))return;reopen.disabled=true;let closed=false,restartStatus=null;try{await reopenVisibleFormReview(job.id,result.session_id,()=>{closed=true;if(activeReviewSession===result.session_id)activeReviewSession=null;renderReviewQueue();clearInterval(sessionTimer);panel.disabled=true;syncReviewSelection();restartStatus=element('p','Session closed; starting a visible inspection.','review-label');restartStatus.setAttribute('role','status');root.append(restartStatus);},result.source_route===true);}catch(error){notify(error.message);if(!closed)reopen.disabled=false;else if(restartStatus)restartStatus.textContent='Session closed. Visible inspection did not complete; use session recovery or start again.';await recoverReviewSession().catch(()=>{});}});panel.append(reopen);}
  const image=document.createElement('img');image.alt='Application form screenshot';image.className='form-screenshot';if(result.screenshot){image.src=`data:image/png;base64,${result.screenshot}`;panel.append(image);}
- if(formAllowsFill(result) && (result.suggestions.length || manualAnswers.length)){panel.append(element('p',`Destination: ${result.origin}. Review every suggested value before filling. The current page is checked again before filling. Rich text editors receive plain text and may lose formatting.`));const fill=element('button','Fill reviewed fields');fillButton=fill;fill.type='button';fill.addEventListener('click',async()=>{if(fillInProgress || visualButton.disabled)return;fillInProgress=true;fill.disabled=true;visualButton.disabled=true;visualPanel.replaceChildren(element('p','Filling fields; earlier visual observations are no longer current.','review-label'));try{const reviewed_replacements=[];for(const approval of replacementApprovals.values()){const desired=desiredSelection(approval.selector);if(!desired)continue;if(desired!==approval.expected)throw new Error('No fields were filled because a replacement answer changed: inspect and approve that selection again');reviewed_replacements.push({selector:approval.selector,digest:approval.digest,reviewed:true});}fillAttempted=true;const outcome=await api('/api/form/fill',{session_id:result.session_id,reviewed:true,reviewed_replacements,selectors:selections.filter(item=>item.box.checked && !formSuggestionUsesAnswerPayload(item)).map(item=>item.box.value),answers:[...selections.filter(item=>item.box.checked && item.input.value.trim() && formSuggestionUsesAnswerPayload(item)).map(item=>formAnswerPayload({selector:item.box.value,input:item.input,kind:'text'})),...manualAnswers.filter(item=>item.kind==='multi_select'?item.input._selected.size>0:item.input.value.trim()).map(formAnswerPayload)]});updateSessionEstimate(outcome.expires_in_seconds);panel.append(element('p',`${prefillOutcomeSummary(outcome)} Smart Jobseeker did not press submit.`));if(outcome.filled_fields?.length)panel.append(element('p',`Fields checked at entry: ${outcome.filled_fields.join(', ')}.`));if(outcome.required_not_filled?.length)panel.append(element('p',`Required fields needing review: ${outcome.required_not_filled.join(', ')}. They may have been entered or attached separately; check the browser.`,'review-label'));for(const reason of outcome.manual_review || [])panel.append(element('p',reason,'review-label'));if(formRequiresVisibleBrowser({visible:result.visible,fields:result.fields,manual_review:outcome.manual_review}))panel.append(element('p','Manual review may require the visible browser. Closing this headless session may discard unsaved site changes; inspect them before closing.','review-label'));panel.append(element('p','The site may change or clear fields after filling. Review the current page and any later steps.','footnote'));image.src=`data:image/png;base64,${outcome.screenshot}`;if(!image.isConnected)panel.append(image);const completed=new Set(outcome.completed_selectors || []);fieldFocusSelect.replaceChildren();for(const [index,field] of (result.fields || []).entries())if(completed.has(field.selector))fieldFocusSelect.append(new Option(`${field.label} · field ${index+1}`,field.selector));fieldFocus.hidden=fieldFocusSelect.options.length===0;fillCompleted=true;fillInProgress=false;visualButton.disabled=false;if(outcome.non_read_request_observed===true || outcome.network_observation_unavailable===true)visualPanel.append(element('p','Automatic visual review paused because a request was observed or network observation was unavailable. Check the employer site before continuing.','review-label'));else try{await inspectVisual();}catch(e){visualPanel.append(element('p',`Visual review could not start: ${e.message}. Inspect the live form manually.`,'review-label'));}await refresh().catch(e=>notify(`Fields were filled, but the workspace could not refresh: ${e.message}`));}catch(e){await reviewAfterFillFailure(e,fill);}finally{fillInProgress=false;visualButton.disabled=false;}});panel.append(fill);}
+ if(formAllowsFill(result) && (result.suggestions.length || manualAnswers.length)){panel.append(element('p',`Destination: ${result.origin}. Review every suggested value before filling. The current page is checked again before filling. Rich text editors receive plain text and may lose formatting.`));const fill=element('button','Fill reviewed fields');fillButton=fill;fill.type='button';fill.addEventListener('click',async()=>{if(fillInProgress || fillButton !== fill || visualButton.disabled || panel.disabled || !panel.isConnected ||
+    activeReviewSession !== result.session_id || activeJobId !== job.id)return;
+  fillInProgress=true;fill.disabled=true;visualButton.disabled=true;visualPanel.replaceChildren(element('p','Filling fields; earlier visual observations are no longer current.','review-label'));try{const reviewed_replacements=[];for(const approval of replacementApprovals.values()){const desired=desiredSelection(approval.selector);if(!desired)continue;if(desired!==approval.expected)throw new Error('No fields were filled because a replacement answer changed: inspect and approve that selection again');reviewed_replacements.push({selector:approval.selector,digest:approval.digest,reviewed:true});}fillAttempted=true;const outcome=await api('/api/form/fill',{session_id:result.session_id,job_id:job.id,reviewed:true,reviewed_replacements,selectors:selections.filter(item=>item.box.checked && !formSuggestionUsesAnswerPayload(item)).map(item=>item.box.value),answers:[...selections.filter(item=>item.box.checked && item.input.value.trim() && formSuggestionUsesAnswerPayload(item)).map(item=>formAnswerPayload({selector:item.box.value,input:item.input,kind:'text'})),...manualAnswers.filter(item=>item.kind==='multi_select'?item.input._selected.size>0:item.input.value.trim()).map(formAnswerPayload)]});updateSessionEstimate(outcome.expires_in_seconds);panel.append(element('p',`${prefillOutcomeSummary(outcome)} Smart Jobseeker did not press submit.`));if(outcome.filled_fields?.length)panel.append(element('p',`Fields checked at entry: ${outcome.filled_fields.join(', ')}.`));if(outcome.required_not_filled?.length)panel.append(element('p',`Required fields needing review: ${outcome.required_not_filled.join(', ')}. They may have been entered or attached separately; check the browser.`,'review-label'));for(const reason of outcome.manual_review || [])panel.append(element('p',reason,'review-label'));if(formRequiresVisibleBrowser({visible:result.visible,fields:result.fields,manual_review:outcome.manual_review}))panel.append(element('p','Manual review may require the visible browser. Closing this headless session may discard unsaved site changes; inspect them before closing.','review-label'));panel.append(element('p','The site may change or clear fields after filling. Review the current page and any later steps.','footnote'));image.src=`data:image/png;base64,${outcome.screenshot}`;if(!image.isConnected)panel.append(image);const completed=new Set(outcome.completed_selectors || []);fieldFocusSelect.replaceChildren();for(const [index,field] of (result.fields || []).entries())if(completed.has(field.selector))fieldFocusSelect.append(new Option(`${field.label} · field ${index+1}`,field.selector));fieldFocus.hidden=fieldFocusSelect.options.length===0;fillCompleted=true;fillInProgress=false;visualButton.disabled=false;if(outcome.non_read_request_observed===true || outcome.network_observation_unavailable===true)visualPanel.append(element('p','Automatic visual review paused because a request was observed or network observation was unavailable. Check the employer site before continuing.','review-label'));else try{await inspectVisual();}catch(e){visualPanel.append(element('p',`Visual review could not start: ${e.message}. Inspect the live form manually.`,'review-label'));}await refresh().catch(e=>notify(`Fields were filled, but the workspace could not refresh: ${e.message}`));}catch(e){await reviewAfterFillFailure(e,fill);}finally{fillInProgress=false;visualButton.disabled=false;}});panel.append(fill);}
  panel.append(fieldFocus,visualButton,element('p','The model can mistake placeholder text for an entered value. A visual match is only confirmed when the live field value also matches; inspect uncertain fields yourself.','footnote'),visualPanel);
  const rescan = element('button', 'Inspect current page');
  rescan.type = 'button';
@@ -11533,6 +11560,7 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
      if (panel.isConnected) {
        panel.disabled = true;
        clearInterval(sessionTimer);
+       syncReviewSelection();
        const status = element('p', 'Review session closed. The displayed answers are retained for reference; start a new inspection to continue.', 'review-label');
        status.setAttribute('role', 'status');
        root.append(status);
@@ -11545,6 +11573,33 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
  });
  panel.append(close);
  panel.dataset.sessionId = result.session_id;
+ panel.dataset.reviewJobId = job.id;
+ const notice = element('div', '', 'form-review-switch');
+ notice.append(element('p', 'Another job has an open review. Return to it or close it before starting a new one.', 'review-label'));
+ const resume = element('button', 'Return to ' + job.title + ' at ' + job.employer);
+ resume.type = 'button';
+ resume.addEventListener('click', async () => {
+   const previous = activeJobId;
+   const current = () => panel.isConnected && !panel.disabled && activeJobId === previous;
+   try {
+     if (openScopedSavedJob || !state.jobs.some(row => row.job.id === job.id)) {
+       await openConfirmedSavedJob(job.id, current);
+       if (activeJobId !== job.id || !panel.isConnected) return;
+     }
+     openApplicationJob(job.id);
+     heading.focus();
+   } catch (error) {
+     notify(error.message);
+   }
+ });
+ const discard = element('button', 'Close other review');
+ discard.type = 'button';
+ discard.addEventListener('click', () => close.click());
+ const controls = element('div', '', 'selected-actions');
+ controls.append(resume, discard);
+ notice.append(controls);
+ root.append(notice);
+ syncReviewSelection();
 }
 /**
  * Creates the shared typed editor for text, email, number and date/time fields.
@@ -14911,6 +14966,7 @@ async function recoverReviewSession(closing = null) {
     activeReviewSession = result.active ? result.session_id : result.recapture?.active ? result.recapture.session_id : null;
     if (preview?.dataset.sessionId && preview.dataset.sessionId !== activeReviewSession && !preview.disabled) {
       preview.disabled = true;
+      syncReviewSelection();
       const notice = element('p', 'This review is no longer open. The displayed answers are retained for reference.', 'review-label');
       notice.setAttribute('role', 'status');
       preview.after(notice);

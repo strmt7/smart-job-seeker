@@ -59,6 +59,20 @@ fn fill(
     let current = session
         .as_mut()
         .ok_or("Form session expired; inspect it again")?;
+    if current.id != requested || body["job_id"].as_str() != Some(current.job_id.as_str()) {
+        return Err("Form session does not match the selected job".into());
+    }
+    // Reject stale plans before recording answers, staging files or consuming a grant.
+    // The browser entry path independently rechecks the destination after preparation.
+    ws.read_snapshot(|ws| -> Result<(), RequestError> {
+        let job = ws
+            .job(&current.job_id)?
+            .ok_or(RequestError::ListingChanged)?;
+        if !crate::form_review_current(ws, &job, &current.url, current.listing_binding.as_ref())? {
+            return Err(RequestError::ListingChanged);
+        }
+        Ok(())
+    })?;
     if ws
         .has_duplicate_hold(&current.job_id)
         .map_err(|e| e.to_string())?
@@ -66,9 +80,6 @@ fn fill(
         return Err("Review possible duplicate jobs before filling this application".into());
     }
     require_duplicate_index_ready(ws)?;
-    if current.id != requested {
-        return Err("Form session does not match".into());
-    }
     if current.filled {
         return Err("This session has already been filled; inspect again to start over".into());
     }

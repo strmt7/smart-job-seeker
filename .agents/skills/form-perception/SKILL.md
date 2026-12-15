@@ -63,9 +63,12 @@ unexpected populated field.
   When a close-up was expected but never ran, check the saved capture,
   freshness event and final page identity before rerunning inference.
   For a [rendered review](../../../docs/LOCAL_VISION_QUALIFICATION.md#automatic-review-in-the-rendered-workspace),
-  open the job through the saved list. Check the listing, inspection,
-  requested and completed answers, image hashes and both readings after
-  shutdown. Keep injected previews scoped to component tests.
+  switch saved jobs with an unsaved edit and return before entry. Check
+  the original ad, requested and completed answers, image hashes and both
+  readings after shutdown. The other job must have no attempt. Pair changes
+  to admission with `--stale-listing` on the same layout. Expect inspection
+  evidence only and check the new description after reopening. Keep injected
+  previews scoped to component tests.
 - Run the production path with the managed local model. Inspect the exact
   request's image digest, observed response, native before/after values and
   every terminal review row. Report grounding, fact matching and completed

@@ -386,6 +386,23 @@ struct ReviewSession {
     record: Option<attempt_record::AttemptRecord>,
 }
 
+/// Recheck the saved job when admitting or returning a form action. Callers
+/// with other workspace inputs should read them in the same snapshot.
+///
+/// # Errors
+/// Returns the workspace error if activity or destination evidence is unavailable.
+fn form_review_current(
+    ws: &Workspace,
+    job: &waypoint_store::StoredJob,
+    url: &str,
+    binding: Option<&saved_listing_binding::SavedListingBinding>,
+) -> Result<bool, request_error::RequestError> {
+    Ok(
+        workspace_read::review_queue_status(ws, job)? == workspace_read::ReviewQueueStatus::Ready
+            && form_destination_current(ws, job, url, binding)?,
+    )
+}
+
 fn form_destination_current(
     ws: &Workspace,
     job: &waypoint_store::StoredJob,
@@ -7455,6 +7472,19 @@ mod tests {
             saved_listing_binding::SavedListingBinding::capture(&job, None, false).unwrap();
         assert!(form_destination_current(&ws, &job, route, Some(&binding)).unwrap());
         assert!(form_destination_current(&ws, &job, listing, Some(&direct)).unwrap());
+        // A valid destination alone does not authorize actions for a saved job.
+        assert!(!form_review_current(&ws, &job, route, Some(&binding)).unwrap());
+        ws.set_state(&job.id, waypoint_domain::ApplicationState::Shortlisted)
+            .unwrap();
+        let job = ws.job(&job.id).unwrap().unwrap();
+        assert!(form_review_current(&ws, &job, route, Some(&binding)).unwrap());
+        ws.set_job_visibility(&job.id, true, 0).unwrap();
+        for (destination, captured) in [(listing, &direct), (route, &binding)] {
+            assert!(form_destination_current(&ws, &job, destination, Some(captured)).unwrap());
+            assert!(!form_review_current(&ws, &job, destination, Some(captured)).unwrap());
+        }
+        ws.set_job_visibility(&job.id, false, 1).unwrap();
+        assert!(form_review_current(&ws, &job, listing, Some(&direct)).unwrap());
         assert!(!form_destination_current(
             &ws,
             &job,
@@ -7870,7 +7900,7 @@ mod tests {
                        session: &mut Option<ReviewSession>,
                        selectors: Value|
          -> Result<Value, String> {
-            let body=json!({"session_id":"phone-session","reviewed":true,"selectors":selectors,"answers":[]}).to_string();
+            let body=json!({"job_id":"phone-hold-fixture","session_id":"phone-session","reviewed":true,"selectors":selectors,"answers":[]}).to_string();
             let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
             write!(client,"POST /api/form/fill HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: test-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
             let (mut server, _) = listener.accept().unwrap();
@@ -8024,7 +8054,7 @@ mod tests {
             serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1)
                 .map_err(|e| e.to_string())
         };
-        let fill = |selectors: Value, replacements: Value| json!({"session_id":"existing-session","reviewed":true,"selectors":selectors,"answers":[],"reviewed_replacements":replacements});
+        let fill = |selectors: Value, replacements: Value| json!({"session_id":"existing-session","job_id":"existing-value-endpoint","reviewed":true,"selectors":selectors,"answers":[],"reviewed_replacements":replacements});
         use waypoint_workspace::form_experience::{
             Control, Experience, Observation, Outcome, Response, Stage,
         };
@@ -8510,7 +8540,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        let body = json!({"session_id":"fictional-session","reviewed":true,"selectors":["#given", "#family"],"answers":[]}).to_string();
+        let body = json!({"job_id":"fictional-network-observation","session_id":"fictional-session","reviewed":true,"selectors":["#given", "#family"],"answers":[]}).to_string();
         write!(client, "POST /api/form/fill HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
         let (mut stream, _) = listener.accept().unwrap();
         let result = serve(&mut stream, &mut ws, &mut session, "fixture-token", port);
@@ -9898,7 +9928,7 @@ mod tests {
             );
             assert!(std::fs::read_dir(record.join("materials")).unwrap().count() >= 1);
         });
-        let pending = r##"{"session_id":"test-session","reviewed":true,"selectors":["#candidate"],"answers":[]}"##;
+        let pending = r##"{"job_id":"fixture-web","session_id":"test-session","reviewed":true,"selectors":["#candidate"],"answers":[]}"##;
         let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
         write!(stream, "POST /api/form/fill HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: test-token\r\nContent-Length: {}\r\n\r\n{pending}", pending.len()).unwrap();
         let mut response = String::new();
@@ -9907,19 +9937,19 @@ mod tests {
             response.contains("Duplicate checks are still running"),
             "{response}"
         );
-        let body = r#"{"id":"fixture-web","require_no_session":true}"#;
+        let body = r#"{"id":"fixture-web"}"#;
         let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
         write!(stream, "POST /api/form/inspect-start HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: test-token\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
         assert!(response.contains("Close the active review session"));
-        let body = r##"{"session_id":"test-session","reviewed":true,"selectors":["#country"],"answers":[{"selector":"#candidate","value":"Revised","draft_id":"fixture-draft"},{"selector":"#email","value":"manual@example.invalid","letter_draft_id":"fixture-letter"},{"selector":"#available","value":"2029-02-28"},{"selector":"#travel","value":true},{"selector":"#onsite","value":"Remote"},{"selector":"#skills","value":["Rust","Python"]}]}"##;
+        let body = r##"{"job_id":"fixture-web","session_id":"test-session","reviewed":true,"selectors":["#country"],"answers":[{"selector":"#candidate","value":"Revised","draft_id":"fixture-draft"},{"selector":"#email","value":"manual@example.invalid","letter_draft_id":"fixture-letter"},{"selector":"#available","value":"2029-02-28"},{"selector":"#travel","value":true},{"selector":"#onsite","value":"Remote"},{"selector":"#skills","value":["Rust","Python"]}]}"##;
         let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
         write!(stream, "POST /api/form/fill HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: test-token\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
         assert!(response.contains("Profile changed"), "{response}");
-        let invalid = r##"{"session_id":"test-session","reviewed":true,"selectors":["#country"],"answers":[{"selector":"#available","value":"not-a-date"}]}"##;
+        let invalid = r##"{"job_id":"fixture-web","session_id":"test-session","reviewed":true,"selectors":["#country"],"answers":[{"selector":"#available","value":"not-a-date"}]}"##;
         let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
         write!(stream, "POST /api/form/fill HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: test-token\r\nContent-Length: {}\r\n\r\n{invalid}", invalid.len()).unwrap();
         let mut response = String::new();
@@ -10028,7 +10058,7 @@ mod tests {
                 ["attachment_name"],
             staged_name
         );
-        let body = r##"{"session_id":"test-session","reviewed":true,"selectors":["#candidate"],"answers":[{"selector":"#later-answer","value":"Changed"}]}"##;
+        let body = r##"{"job_id":"fixture-web","session_id":"test-session","reviewed":true,"selectors":["#candidate"],"answers":[{"selector":"#later-answer","value":"Changed"}]}"##;
         let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
         write!(stream, "POST /api/form/fill HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: test-token\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
         let mut response = String::new();
@@ -10037,7 +10067,7 @@ mod tests {
             response.contains("400 Bad Request") && response.contains("Given name"),
             "{response}"
         );
-        let body = r##"{"session_id":"test-session","reviewed":true,"selectors":[],"answers":[{"selector":"#clear-attachment","value":"Changed"}]}"##;
+        let body = r##"{"job_id":"fixture-web","session_id":"test-session","reviewed":true,"selectors":[],"answers":[{"selector":"#clear-attachment","value":"Changed"}]}"##;
         let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
         write!(stream, "POST /api/form/fill HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: test-token\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
         let mut response = String::new();
