@@ -91,6 +91,13 @@ py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strat
 py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts conditional-contact --workspace-ui --stop-rescan
 ```
 
+The first command also runs [two model-free checks](g1/STRATA_RESCAN_CONTINUITY_2026-12-16.md)
+before the rendered comparison. Inspect `remount` and `earlier-answer`
+separately from `workspace` in the private evidence. The first two use
+fixture proposals. Only the workspace uses the actual model. Require
+matching screenshots for the replacement and no second requested batch
+in either negative case.
+
 A name reveals a required city input. Require exactly one verified edit,
 an unchanged blank applicant email and no entry in the emergency contact
 section. Inspect the blank native values directly. A required blank input

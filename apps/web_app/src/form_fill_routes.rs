@@ -113,6 +113,32 @@ fn fill(
             return Err(error.into());
         }
     }
+    if current
+        .preview
+        .manual_review
+        .iter()
+        .any(|r| r == form_preview::CHANGED_INFORMATIONAL_PREVIEW)
+    {
+        return Err(RequestError::FormChanged(
+            form_preview::CHANGED_INFORMATIONAL_PREVIEW.into(),
+        ));
+    }
+    if current.rescan.is_some() && !crate::form_links::page_is_current(current, None) {
+        // This review cannot become actionable again if the page reverts.
+        current.preview.invalidate_changed_page();
+        let mut reason = "The updated form or an earlier answer changed. No fields were filled in this attempt. Inspect the page again.".to_string();
+        if let Some(record) = &mut current.record {
+            if let Err(error) = record.event(json!({"type":"rescan_invalidated","time":now(),"task_id":current.navigation_task_id})) {
+                reason.push_str(&format!(" Review evidence could not be saved: {error}"));
+            }
+        }
+        if let Err(error) =
+            ws.mark_manual_review(&current.job_id, "Application needs manual review", now())
+        {
+            reason.push_str(&format!(" Manual review could not be saved: {error}"));
+        }
+        return Err(RequestError::FormChanged(reason));
+    }
     verify_selected_choices(current)?;
     let (prepared, omitted) = prepare_reviewed_fill(&current.preview, body)?;
     let mut phone_check = prepared.clone();

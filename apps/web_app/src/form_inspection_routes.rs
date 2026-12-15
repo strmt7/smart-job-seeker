@@ -326,6 +326,7 @@ fn status(
         job_id,
         inspection_task_id: task_id.to_owned(),
         navigation_task_id: None,
+        rescan: None,
         inspection_pending_revision: pending_revision,
         experience_revisions,
         url,

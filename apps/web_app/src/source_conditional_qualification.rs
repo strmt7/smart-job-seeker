@@ -707,6 +707,7 @@ fn session(
         job_id: id,
         inspection_task_id: INSPECTION.into(),
         navigation_task_id: None,
+        rescan: None,
         inspection_pending_revision: revision,
         experience_revisions: vec![],
         url: url.into(),

@@ -191,6 +191,26 @@ def verify_rescan(profile, result, key, *, stopped):
     verify_live_workspace(profile, result, key)
 
 
+def verify_rescan_guards(native, ui):
+    """Check the isolated preflight records separately from the model's real review."""
+    original = (native / 'before-remount.png').read_bytes()
+    if not original.startswith(b'\x89PNG\r\n\x1a\n') or original != (native / 'after-remount.png').read_bytes():
+        raise RuntimeError('The remounted field did not preserve its pixels')
+    for scenario, reason in [('remount', 'navigation_invalidated'), ('earlier-answer', 'rescan_invalidated')]:
+        probe = ui['rescan_guards'][scenario]
+        journal, = (native / scenario / 'application-records').glob('*/events.jsonl')
+        rows = [json.loads(line) for line in journal.read_bytes().splitlines()]
+        relevant = {'fields_requested', 'fill_incomplete', 'fields_filled', 'navigation_invalidated',
+                    'navigation_mapping', 'fill_commands_verified', 'rescan_invalidated', 'capture_incomplete'}
+        actions = [row for row in rows if row['type'] in relevant]
+        if ([row['type'] for row in actions] != ['fields_requested', 'fill_incomplete', reason]
+                or probe != {'event': reason, 'task': actions[-1]['task_id']}
+                or not re.fullmatch('[a-f0-9]{32}', probe['task'])
+                or [row['selector'] for row in actions[1]['completed_commands']] != ['#p8']
+                or actions[1]['completed_commands'][0]['verified'] is not True):
+            raise RuntimeError('Unexpected edit, stale publication or missing invalidation')
+
+
 def verify_rescan_archive(read, folder, events, ui, truth):
     """Check all requested, entered and retained answers against the precommitted fixture."""
     stopped = ui.get('stop_verified') is True
@@ -764,6 +784,8 @@ def main():
                         raise RuntimeError('Missing job binding evidence')
                     if addition:
                         verify_rescan(profile, result_data, key, stopped=args.stop_rescan)
+                        if not args.stop_rescan:
+                            verify_rescan_guards(native, ui)
                     elif args.stale_listing:
                         if (ui['captures'] or ui['rendered']['listingStop'] is not True
                                 or ui['rendered']['conflict'] != 'listing_changed'

@@ -165,89 +165,127 @@ fn status(
             Ok(json!({"status":"failed","error":error.reason}))
         }
         Some(Ok(mut completed)) => {
-            let page_unchanged = completed.page_is_current();
-            let mut current = completed.session;
-            let pending_revision = completed.pending_revision;
-            current.experience_revisions = completed.experience_revisions;
-            let mut inference = completed.inference;
-            if !current.experience_revisions.is_empty() {
-                let lessons = ws.form_experiences();
-                if !protect_navigation_experience_snapshot(
-                    &mut current.preview,
-                    &current.experience_revisions,
-                    lessons.as_deref().ok(),
-                ) {
-                    inference = None;
-                }
-            }
-            if !current_review_inputs(ws, &current)? {
-                inference = None;
-                current.preview.suggestions.clear();
-                current
-                    .preview
-                    .manual_review
-                    .push("The job or profile changed during inspection; inspect again".into());
-            }
-            if !page_unchanged {
-                inference = None;
-                current.preview.suggestions.clear();
-                current
-                    .preview
-                    .manual_review
-                    .push(form_preview::CHANGED_INFORMATIONAL_PREVIEW.into());
-            }
-            let (links, other_links, other_links_available) = form_links::links_for_review(
+            let page = completed.capture();
+            completed.publish(ws, session, id, page)
+        }
+    }
+}
+
+impl form_links::CompletedNavigation {
+    /// Collect observations before deciding whether the plan can still be used.
+    pub(crate) fn capture(&mut self) -> CompletedReviewPage {
+        let current = &mut self.session;
+        let (links, other_links, other_links_available) =
+            form_links::links_for_review(&mut current.driver, &mut current.preview.manual_review);
+        let screenshot = current.driver.screenshot_base64().ok();
+        if screenshot.is_none() {
+            current
+                .preview
+                .manual_review
+                .push("Inspection screenshot is unavailable".into());
+        }
+        if let Some(record) = &mut current.record {
+            if let Err(error) = attempt_record::capture_inspection(
                 &mut current.driver,
-                &mut current.preview.manual_review,
-            );
-            let screenshot = current.driver.screenshot_base64().ok();
-            if screenshot.is_none() {
+                record,
+                &current.preview.schema.origin,
+                &current.preview.manual_review,
+                &current.preview.fields_for_review(),
+                screenshot.as_deref(),
+                now(),
+            ) {
                 current
                     .preview
                     .manual_review
-                    .push("Inspection screenshot is unavailable".into());
+                    .push(format!("Inspection evidence incomplete: {error}"));
             }
-            if let Some(record) = &mut current.record {
-                if let Err(error) = attempt_record::capture_inspection(
-                    &mut current.driver,
-                    record,
-                    &current.preview.schema.origin,
-                    &current.preview.manual_review,
-                    &current.preview.fields_for_review(),
-                    screenshot.as_deref(),
-                    now(),
-                ) {
+        }
+        CompletedReviewPage {
+            screenshot,
+            links,
+            other_links,
+            other_links_available,
+            inference: self.inference.take(),
+        }
+    }
+
+    /// Revalidate the page and stored inputs after capturing evidence. A stale
+    /// inspection stays available for reference without actions or mapping credit.
+    pub(crate) fn publish(
+        self,
+        ws: &Workspace,
+        session: &mut Option<ReviewSession>,
+        id: &str,
+        mut page: CompletedReviewPage,
+    ) -> Result<Value, RequestError> {
+        let mut current = self.session;
+        let pending_revision = self.pending_revision;
+        current.experience_revisions = self.experience_revisions;
+        // Capturing page segments can run long enough for a framework to
+        // redraw controls. Recheck after the last capture before crediting
+        // the mapping or exposing actions to the workspace.
+        if !current.experience_revisions.is_empty() {
+            let lessons = ws.form_experiences();
+            if !protect_navigation_experience_snapshot(
+                &mut current.preview,
+                &current.experience_revisions,
+                lessons.as_deref().ok(),
+            ) {
+                page.inference = None;
+            }
+        }
+        if !current_review_inputs(ws, &current)? {
+            page.inference = None;
+            current.preview.suggestions.clear();
+            current
+                .preview
+                .manual_review
+                .push("The job or profile changed during inspection; inspect again".into());
+        }
+        let page_unchanged =
+            form_links::page_is_current(&mut current, self.observed_url.as_deref());
+        if !page_unchanged {
+            page.inference = None;
+            page.links.clear();
+            page.other_links.clear();
+            page.other_links_available = false;
+            current.preview.invalidate_changed_page();
+        }
+        if let Some(record) = &mut current.record {
+            let event = if !page_unchanged {
+                Some(json!({
+                    "type":"navigation_invalidated", "time":now(), "task_id":id,
+                    "reason":form_preview::CHANGED_INFORMATIONAL_PREVIEW,
+                }))
+            } else {
+                page.inference.as_ref().map(|receipt| {
+                    json!({
+                        "type":"navigation_mapping", "time":now(), "task_id":id,
+                        "inference":receipt,
+                    })
+                })
+            };
+            if let Some(event) = event {
+                if let Err(error) = record.event(event) {
                     current
                         .preview
                         .manual_review
-                        .push(format!("Inspection evidence incomplete: {error}"));
-                }
-                if let Some(receipt) = &inference {
-                    if let Err(error) = record.event(json!({"type":"navigation_mapping","time":now(),"task_id":id,"inference":receipt})) {
-                        current.preview.manual_review.push(format!("Mapping evidence could not be saved: {error}"));
-                    }
+                        .push(format!("Navigation evidence could not be saved: {error}"));
                 }
             }
-            if !current.preview.manual_review.is_empty() {
-                ws.mark_manual_review(&current.job_id, "Application needs manual review", now())
-                    .map_err(|e| e.to_string())?;
-            }
-            form_links::finish_pending(ws, &current.job_id, id, pending_revision)?;
-            current.navigation_task_id = Some(id.to_owned());
-            let response = CompletedReviewPage {
-                screenshot,
-                links,
-                other_links,
-                other_links_available,
-                inference,
-            }
-            .response(
-                &current,
-                remaining_session_seconds(current.ttl, current.created.elapsed()),
-            );
-            *session = Some(current);
-            Ok(response)
         }
+        if !current.preview.manual_review.is_empty() {
+            ws.mark_manual_review(&current.job_id, "Application needs manual review", now())
+                .map_err(|e| e.to_string())?;
+        }
+        form_links::finish_pending(ws, &current.job_id, id, pending_revision)?;
+        current.navigation_task_id = Some(id.to_owned());
+        let response = page.response(
+            &current,
+            remaining_session_seconds(current.ttl, current.created.elapsed()),
+        );
+        *session = Some(current);
+        Ok(response)
     }
 }
 

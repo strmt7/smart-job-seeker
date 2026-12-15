@@ -40,6 +40,7 @@ fn exact_existing_value_snapshots_preserve_the_original_reader_digest_and_field_
         job_id: job,
         inspection_task_id: "fixture-inspection".into(),
         navigation_task_id: None,
+        rescan: None,
         inspection_pending_revision: 0,
         experience_revisions: vec![],
         url,

@@ -125,9 +125,27 @@ pub(crate) fn guard_phone_country_picker(
 }
 
 impl FormPreview {
+    /// Preserve the field list for manual review but retire all proposed actions.
+    pub(crate) fn invalidate_changed_page(&mut self) {
+        self.suggestions.clear();
+        // Keep model flags. Removing one could make a held file field eligible.
+        if !self
+            .manual_review
+            .iter()
+            .any(|r| r == CHANGED_INFORMATIONAL_PREVIEW)
+        {
+            self.manual_review
+                .push(CHANGED_INFORMATIONAL_PREVIEW.into());
+        }
+    }
+
     /// Returns whether `field` can offer a saved PDF in this form review.
     pub(crate) fn is_reviewable_file_field(&self, field: &FormField) -> bool {
         matches!(field.field_type, FormFieldType::File)
+            && !self
+                .manual_review
+                .iter()
+                .any(|r| r == CHANGED_INFORMATIONAL_PREVIEW)
             && !field.sensitive
             && !self.model_review_selectors.contains(&field.selector)
     }
@@ -4055,6 +4073,7 @@ origin: "https://example.invalid".into(),
             job_id: JobIdentityId::new(job["id"].as_str().unwrap()).unwrap(),
             inspection_task_id: "fixture".into(),
             navigation_task_id: None,
+            rescan: None,
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url: url.to_string(),
@@ -4502,6 +4521,7 @@ origin: "https://example.invalid".into(),
             job_id: JobIdentityId::new(job["id"].as_str().unwrap()).unwrap(),
             inspection_task_id: "fixture".into(),
             navigation_task_id: None,
+            rescan: None,
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url: url.to_string(),
@@ -4703,6 +4723,7 @@ origin: "https://example.invalid".into(),
             job_id: JobIdentityId::new(job["id"].as_str().unwrap()).unwrap(),
             inspection_task_id: "fixture".into(),
             navigation_task_id: None,
+            rescan: None,
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url: url.to_string(),

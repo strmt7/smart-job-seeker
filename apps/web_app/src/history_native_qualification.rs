@@ -107,6 +107,7 @@ fn native_history_api_preserves_checked_records_and_cancellation() {
         job_id,
         inspection_task_id: "fixture".into(),
         navigation_task_id: None,
+        rescan: None,
         inspection_pending_revision: 0,
         experience_revisions: vec![],
         url: url.into(),

@@ -139,6 +139,217 @@ pub(in super::super) fn check_swap(
     Ok(())
 }
 
+/// Isolate the browser and route decisions from model quality. Each probe
+/// gets its own workspace, reviewed answers, journal and fresh document.
+fn check_rescan_guards(
+    owner: &mut Option<CdpDriver>,
+    root: &Path,
+    deadline: Instant,
+    ui: &mut Value,
+) -> Result<(), String> {
+    use crate::{form_links, form_preview};
+    use waypoint_applications::form_mapping::{BrowserCommand, PacketValue, ProposedMapping};
+
+    let key = addition_key();
+    let preview =
+        |live: &waypoint_applications::driver::LiveForm, expanded| form_preview::FormPreview {
+            schema: live.schema.clone(),
+            suggestions: key
+                .truth(expanded)
+                .applicant
+                .into_iter()
+                .map(|(selector, _, answer)| ProposedMapping {
+                    field_selector: selector.into(),
+                    value: PacketValue::Text(answer.into()),
+                })
+                .collect(),
+            manual_review: live.walls.clone(),
+            model_review_selectors: Default::default(),
+        };
+    let profile = json!(key.profile);
+    for scenario in ["remount", "earlier-answer"] {
+        let directory = root.join(scenario);
+        let (ws, job) = fictional_workspace(&directory, "probe", ENTRY)?;
+        ws.save_candidate_profile(&profile.to_string())
+            .map_err(|e| e.to_string())?;
+        let revision = crate::form_task::begin_pending(&ws, &job, super::INSPECTION, crate::now())?;
+        let mut driver = owner.take().ok_or("Missing probe browser")?;
+        let initial = driver.inspect_current().map_err(|e| e.to_string())?;
+        let session = super::session(
+            driver,
+            preview(&initial, false),
+            job,
+            ENTRY,
+            &profile,
+            revision,
+            deadline,
+        );
+        let mut review = Review {
+            ws,
+            session: Some(session),
+            deadline,
+        };
+        let first = review.post(
+            FILL,
+            &json!({"session_id":"fixture-session","reviewed":true,"job_id":"probe"}),
+        );
+        if !matches!(&first, Err(error) if error.starts_with("questions_added: ")) {
+            return Err(format!(
+                "Missing first stop during {scenario}: {:?}",
+                first.err()
+            ));
+        }
+        let mut current = review
+            .session
+            .take()
+            .ok_or("Probe lost the partial session")?;
+        key.verify_partial(&mut current.driver)?;
+        current.rescan = form_links::Rescan::begin(&mut current)?;
+        let live = current
+            .driver
+            .inspect_current()
+            .map_err(|e| e.to_string())?;
+        current.driver.bind_form_review();
+        form_links::remember_prior_section(&mut current);
+        current.preview = preview(&live, true);
+        current.completed_selectors.clear();
+        current.filled = false;
+        current.id = crate::random_id()?;
+        if current.rescan.is_none() || !form_links::page_is_current(&mut current, Some(ENTRY)) {
+            return Err(format!("Stable {scenario} page was refused"));
+        }
+        let task = crate::random_id()?;
+        let pending_revision =
+            form_links::begin_pending(&review.ws, &current.job_id, &task, crate::now())?;
+        let mut completed = form_links::CompletedNavigation {
+            session: current,
+            pending_revision,
+            experience_revisions: vec![],
+            inference: None,
+            observed_url: Some(ENTRY.into()),
+        };
+        let page = completed.capture();
+        if page.screenshot.is_none() {
+            return Err("Missing probe image".into());
+        }
+        let driver = &mut completed.session.driver;
+        if scenario == "remount" {
+            let (width, height) = driver.page_dimensions().map_err(|e| e.to_string())?;
+            let before = driver
+                .screenshot_tile(0., 0., width, height)
+                .map_err(|e| e.to_string())?;
+            driver
+                .replace_revealed_control()
+                .map_err(|e| e.to_string())?;
+            let after = driver
+                .screenshot_tile(0., 0., width, height)
+                .map_err(|e| e.to_string())?;
+            super::save_image(&root.join("before-remount.png"), &before)?;
+            super::save_image(&root.join("after-remount.png"), &after)?;
+            if before != after
+                || driver.inspect_current().map_err(|e| e.to_string())? != live
+                || !driver.review_binding_changed()
+            {
+                return Err(
+                    "Required a different native node with identical pixels and schema".into(),
+                );
+            }
+        }
+        let reply = completed
+            .publish(&review.ws, &mut review.session, &task, page)
+            .map_err(|e| e.to_string())?;
+        let current = review.current()?;
+        let name = key.profile["full_name"];
+        let change_name = |driver: &mut CdpDriver, value: &str| -> Result<(), String> {
+            driver
+                .execute(&BrowserCommand::Fill {
+                    selector: "#p8".into(),
+                    value: PacketValue::Text(value.into()),
+                })
+                .map_err(|e| e.to_string())?;
+            driver
+                .verify_text_value("#p8", value)
+                .map_err(|e| e.to_string())
+        };
+        let invalidation = if scenario == "remount" {
+            if reply["suggestions"] != json!([])
+                || !reply["inference"].is_null()
+                || !current
+                    .preview
+                    .manual_review
+                    .iter()
+                    .any(|r| r == form_preview::CHANGED_INFORMATIONAL_PREVIEW)
+            {
+                return Err("A replacement input inherited the proposal".into());
+            }
+            "navigation_invalidated"
+        } else {
+            if current.preview.suggestions.len() != 3 {
+                return Err("Stable rescan lost its suggestions".into());
+            }
+            change_name(&mut current.driver, "Other Example")?;
+            "rescan_invalidated"
+        };
+        // Deliberately omit the prior answer. Reverting the page must not
+        // reactivate a stale approval or create another requested batch.
+        let request = json!({"session_id":current.id,"job_id":"probe","reviewed":true,"selectors":["#p2","#p5"]});
+        for pass in 0..2 {
+            if pass == 1 && scenario == "earlier-answer" {
+                change_name(&mut review.current()?.driver, name)?;
+            }
+            let refused = review.post(FILL, &request);
+            if !matches!(&refused,Err(error) if error.starts_with("form_changed: ")) {
+                return Err(format!(
+                    "Stale fill was not rejected for {scenario}: {:?}",
+                    refused.err()
+                ));
+            }
+        }
+        let current = review.current()?;
+        key.verify_partial(&mut current.driver)?;
+        let path = current
+            .record
+            .as_ref()
+            .ok_or("Missing probe journal")?
+            .test_directory()
+            .join("events.jsonl");
+        let events = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        let rows: Vec<Value> = events
+            .lines()
+            .map(serde_json::from_str)
+            .collect::<Result<_, _>>()
+            .map_err(|e| e.to_string())?;
+        if rows
+            .iter()
+            .filter(|e| e["type"] == "fields_requested")
+            .count()
+            != 1
+            || rows
+                .iter()
+                .filter(|e| e["type"] == invalidation && e["task_id"] == task)
+                .count()
+                != 1
+            || rows.iter().any(|e| {
+                matches!(
+                    e["type"].as_str(),
+                    Some("fields_filled" | "navigation_mapping" | "capture_incomplete")
+                )
+            })
+            || current
+                .driver
+                .observed_non_read_requests()
+                .map_err(|e| e.to_string())?
+                != 0
+        {
+            return Err(format!("Invalid probe evidence for {scenario}"));
+        }
+        ui["rescan_guards"][scenario] = json!({"event":invalidation,"task":task});
+        current.driver.open(ENTRY).map_err(|e| e.to_string())?;
+        *owner = review.session.map(|s| s.driver);
+    }
+    Ok(())
+}
+
 pub(in super::super) fn exercise(
     owner: &mut Option<CdpDriver>,
     mapping: &mut Value,
@@ -152,6 +363,9 @@ pub(in super::super) fn exercise(
         return Err("Workspace requires the exact isolated replay".into());
     }
     key.verify_untouched(driver)?;
+    if addition() && !stop_rescan() {
+        check_rescan_guards(owner, root, deadline, ui)?;
+    }
     let (mut ws, id) = fictional_workspace(&root.join("workspace"), "grouped-ui", ENTRY)?;
     let mut other = ws
         .job(&id)

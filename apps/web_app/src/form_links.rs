@@ -30,8 +30,7 @@ pub struct CompletedNavigation {
     pub pending_revision: i64,
     pub experience_revisions: Vec<(String, u64)>,
     pub inference: Option<serde_json::Value>,
-    observed_url: Option<String>,
-    extension: Option<(String, Box<waypoint_browser::ReviewExtension>)>,
+    pub(crate) observed_url: Option<String>,
 }
 
 /// Require a complete fresh readback. The first selector anchors the
@@ -49,43 +48,118 @@ pub(crate) fn retained_answers_match(
     })
 }
 
-impl CompletedNavigation {
-    /// Checks the bound observed URL, live schema, origin and reviewable walls before and after a
-    /// native read. With no observed URL binding, returns true without a read.
-    pub(crate) fn page_is_current(&mut self) -> bool {
-        if let Some((prior, _)) = &self.extension {
-            let Some(section) = self.session.prior_sections.last() else {
-                return false;
-            };
-            if section.inspection_id != *prior
-                || !retained_answers_match(
-                    &mut self.session.driver,
-                    &section.preview,
-                    &section.completed,
-                )
-            {
-                return false;
-            }
+/// Proof for a single expanded form. Only the latest browser snapshot is
+/// retained, together with the reviewed answers across consecutive additions.
+pub(crate) struct Rescan {
+    source_session: String,
+    proof: Box<waypoint_browser::ReviewExtension>,
+    answers: form_preview::FormPreview,
+    selectors: Vec<String>,
+}
+
+/// Merge completed answers only. A later reviewed edit supersedes an earlier
+/// answer for the same control. An unchecked field retains its previous value.
+fn carried_answers(
+    previous: Option<form_preview::FormPreview>,
+    batch: &form_preview::FormPreview,
+    completed: &[String],
+) -> Option<form_preview::FormPreview> {
+    if completed.is_empty() {
+        return None;
+    }
+    let mut mappings = previous.map(|p| p.suggestions).unwrap_or_default();
+    mappings.retain(|m| !completed.contains(&m.field_selector));
+    for selector in completed {
+        let mut candidates = batch
+            .suggestions
+            .iter()
+            .filter(|m| &m.field_selector == selector);
+        let mapping = candidates.next()?;
+        if candidates.next().is_some() || mappings.iter().any(|m| &m.field_selector == selector) {
+            return None;
         }
-        self.observed_url.as_ref().is_none_or(|expected| {
-            let preview = &self.session.preview;
-            self.session.driver.with_review_timeout(|driver| {
-                driver.current_url().ok().as_ref() == Some(expected)
-                    && driver.inspect_current().is_ok_and(|live| {
-                        live.schema == preview.schema
-                            && live.origin == preview.schema.origin
-                            && form_preview::same_reviewable_walls(preview, &live.walls)
-                            && self
-                                .extension
-                                .as_ref()
-                                .is_none_or(|(_, proof)| proof.matches(driver, &live))
-                    })
-                    && !driver.review_binding_changed()
-                    && driver.current_url().ok().as_ref() == Some(expected)
-            })
-        })
+        mappings.push(mapping.clone());
+    }
+    Some(form_preview::FormPreview {
+        schema: batch.schema.clone(),
+        suggestions: mappings,
+        manual_review: Vec::new(),
+        model_review_selectors: Default::default(),
+    })
+}
+
+impl Rescan {
+    pub(crate) fn begin(session: &mut ReviewSession) -> Result<Option<Box<Self>>, String> {
+        let prior = session.rescan.take();
+        let Some(proof) = session.driver.take_review_extension() else {
+            // Ordinary navigation or a manual inspection starts a new scope.
+            return Ok(None);
+        };
+        let answers = carried_answers(
+            prior.map(|previous| previous.answers),
+            &session.preview,
+            &session.completed_selectors,
+        )
+        .ok_or("Earlier answers are incomplete. Inspect the application again.")?;
+        let selectors = answers
+            .suggestions
+            .iter()
+            .map(|m| m.field_selector.clone())
+            .collect();
+        Ok(Some(Box::new(Self {
+            source_session: session.id.clone(),
+            proof,
+            answers,
+            selectors,
+        })))
+    }
+
+    fn matches(
+        &self,
+        driver: &mut waypoint_browser::CdpDriver,
+        live: &waypoint_applications::driver::LiveForm,
+    ) -> bool {
+        retained_answers_match(driver, &self.answers, &self.selectors)
+            && driver.with_review_timeout(|driver| self.proof.matches(driver, live))
     }
 }
+
+/// Check the current page after evidence collection and again before a new
+/// fill on an expanded form. A selection can omit previously entered fields.
+pub(crate) fn page_is_current(session: &mut ReviewSession, expected: Option<&str>) -> bool {
+    if expected.is_none() && session.rescan.is_none() {
+        return true;
+    }
+    let preview = &session.preview;
+    let driver = &mut session.driver;
+    if expected.is_some_and(|url| {
+        !driver
+            .with_review_timeout(|d| d.current_url())
+            .is_ok_and(|current| current == url)
+    }) {
+        return false;
+    }
+    let Ok(live) = driver.with_review_timeout(|driver| driver.inspect_current()) else {
+        return false;
+    };
+    live.schema == preview.schema
+        && live.origin == preview.schema.origin
+        && form_preview::same_reviewable_walls(preview, &live.walls)
+        && !driver.review_binding_changed()
+        && session.rescan.as_ref().is_none_or(|guard| {
+            session
+                .prior_sections
+                .last()
+                .is_some_and(|prior| prior.inspection_id == guard.source_session)
+                && guard.matches(driver, &live)
+        })
+        && expected.is_none_or(|url| {
+            driver
+                .with_review_timeout(|d| d.current_url())
+                .is_ok_and(|current| current == url)
+        })
+}
+
 #[derive(Clone)]
 pub struct NavigationFailure {
     pub job_id: waypoint_domain::JobIdentityId,
@@ -525,7 +599,7 @@ fn recheck_navigation_preview(
 const MAX_PRIOR_SECTIONS: usize = 16;
 const MAX_PRIOR_SECTION_BYTES: usize = 256 * 1024;
 
-fn remember_prior_section(session: &mut ReviewSession) {
+pub(crate) fn remember_prior_section(session: &mut ReviewSession) {
     let attachment_groups =
         crate::current_attachment_groups(&session.attachments, &session.id).len();
     if session.completed_selectors.is_empty() && attachment_groups == 0 {
@@ -909,11 +983,8 @@ fn start_with_destination_check(
         session,
         "application-navigation",
         move |mut session| {
-            let extension = session
-                .driver
-                .take_review_extension()
-                .map(|proof| (session.id.clone(), proof));
             let navigation = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            session.rescan = Rescan::begin(&mut session)?;
             form_task::check_cancel(&stop)?;
             let mut capture_warning = None;
             let mut observed_url = None;
@@ -921,9 +992,8 @@ fn start_with_destination_check(
             let mut experience_revisions = Vec::new();
             let observed = observe_navigation(&mut session, target.as_deref(), allow_other, reviewed_label.as_deref(), destination_check, &mut capture_warning);
             let mut preview = match observed.and_then(|live| {
-                if let Some((_, proof)) = &extension {
-                    if !retained_answers_match(&mut session.driver, &session.preview, &session.completed_selectors)
-                        || !session.driver.with_review_timeout(|driver| proof.matches(driver, &live)) {
+                if let Some(guard) = &session.rescan {
+                    if !guard.matches(&mut session.driver, &live) {
                         return Err("The new questions or earlier answers changed. Inspect the current page manually.".into());
                     }
                 }
@@ -1000,7 +1070,6 @@ fn start_with_destination_check(
                     experience_revisions,
                     inference,
                     observed_url,
-                    extension,
                 }),
                 Err(mut reason) => {
                     if let Err(error) =
@@ -1245,6 +1314,7 @@ mod tests {
             job_id: JobIdentityId::new("preflight-job").unwrap(),
             inspection_task_id: "preflight-inspection".into(),
             navigation_task_id: None,
+            rescan: None,
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url: url.clone(),
@@ -1704,6 +1774,7 @@ mod tests {
             job_id,
             inspection_task_id: "wizard-inspection".into(),
             navigation_task_id: None,
+            rescan: None,
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url,
@@ -2089,6 +2160,48 @@ mod tests {
         preview.manual_review.clear();
         mark_prior_capture_for_review(&mut preview, &["unrelated review".into()]);
         assert!(preview.manual_review.is_empty());
+    }
+
+    #[test]
+    fn consecutive_additions_preserve_skipped_answers_and_only_replace_reviewed_values() {
+        use waypoint_applications::form_mapping::{FormSchema, PacketValue, ProposedMapping};
+        let batch = |answers: &[(&str, &str)]| form_preview::FormPreview {
+            schema: FormSchema {
+                origin: "https://fixture.invalid".into(),
+                fields: vec![],
+                multi_step: false,
+                steps: 1,
+            },
+            suggestions: answers
+                .iter()
+                .map(|(selector, answer)| ProposedMapping {
+                    field_selector: (*selector).into(),
+                    value: PacketValue::Text((*answer).into()),
+                })
+                .collect(),
+            manual_review: vec![],
+            model_review_selectors: Default::default(),
+        };
+        let first = batch(&[("a", "initial"), ("b", "unapproved")]);
+        let retained = carried_answers(None, &first, &["a".into()]).unwrap();
+        assert_eq!(retained.suggestions.len(), 1);
+        let second = batch(&[("a", "ignored"), ("b", "added")]);
+        let retained = carried_answers(Some(retained), &second, &["b".into()]).unwrap();
+        assert_eq!(
+            retained.suggestions,
+            batch(&[("a", "initial"), ("b", "added")]).suggestions
+        );
+        let correction = batch(&[("a", "revised")]);
+        let retained = carried_answers(Some(retained), &correction, &["a".into()]).unwrap();
+        assert_eq!(
+            retained.suggestions,
+            batch(&[("b", "added"), ("a", "revised")]).suggestions
+        );
+        for rejected in [vec![], vec!["absent".into()], vec!["a".into(), "a".into()]] {
+            assert!(carried_answers(None, &first, &rejected).is_none());
+        }
+        let ambiguous = batch(&[("a", "first"), ("a", "second")]);
+        assert!(carried_answers(None, &ambiguous, &["a".into()]).is_none());
     }
 
     #[test]

@@ -39,6 +39,7 @@ fn history_advice_binding_rejects_changed_information_and_late_results() {
         job_id: id,
         inspection_task_id: "fixture".into(),
         navigation_task_id: None,
+        rescan: None,
         inspection_pending_revision: 0,
         experience_revisions: vec![],
         url,

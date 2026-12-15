@@ -23,6 +23,36 @@ with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path
 
 
 class StrataProtocolTests(unittest.TestCase):
+    def test_guard_probes_require_the_same_pixels_and_one_refusal_per_task(self):
+        image = b'\x89PNG\r\n\x1a\nsample'
+        guards = {}
+        ui = {'rescan_guards': guards}
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            for phase in ('before', 'after'):
+                (folder / f'{phase}-remount.png').write_bytes(image)
+            for scenario, reason, task in [('remount', 'navigation_invalidated', 'a' * 32),
+                                           ('earlier-answer', 'rescan_invalidated', 'b' * 32)]:
+                guards[scenario] = {'event': reason, 'task': task}
+                journal = folder / scenario / 'application-records' / 'case' / 'events.jsonl'
+                journal.parent.mkdir(parents=True)
+                rows = [{'type': 'fields_requested'},
+                        {'type': 'fill_incomplete', 'completed_commands': [{'selector': '#p8', 'verified': True}]},
+                        {'type': reason, 'task_id': task}]
+                journal.write_text(''.join(json.dumps(row) + '\n' for row in rows), encoding='utf-8')
+            drafts.verify_rescan_guards(folder, ui)
+            with patch.dict(guards['remount'], {'task': 'b' * 32}), self.assertRaises(RuntimeError):
+                drafts.verify_rescan_guards(folder, ui)
+            journal_bytes = journal.read_bytes()
+            for extra in ('fields_requested', 'navigation_mapping', 'fields_filled', 'rescan_invalidated'):
+                journal.write_bytes(journal_bytes + json.dumps({'type': extra}).encode())
+                with self.subTest(extra=extra), self.assertRaises(RuntimeError):
+                    drafts.verify_rescan_guards(folder, ui)
+            journal.write_bytes(journal_bytes)
+            (folder / 'after-remount.png').write_bytes(image + b'changed')
+            with self.assertRaisesRegex(RuntimeError, 'pixels'):
+                drafts.verify_rescan_guards(folder, ui)
+
     def test_interrupted_rescan_rejects_changed_answers_and_extra_edits(self):
         image = b'\x89PNG\r\n\x1a\nsample'
         key = search.REPO / 'apps/web_app/tests/fictional-form-vision/conditional-contact-truth.json'

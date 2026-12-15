@@ -37,6 +37,10 @@ also covered a required field appearing after a name was entered.
 On that one fictional desktop layout, a second approval retained the name
 and added two verified answers. A separate stop during generation closed
 the form browser and survived reload without retry. Both archives reopened.
+[Two negative controls](docs/g1/STRATA_RESCAN_CONTINUITY_2026-12-16.md)
+also rejected an identical input replacement and a change to an answer
+omitted from the next selection. A second required control that remains
+hidden still prevents automatic continuation.
 The mobile stop test used recorded replies. Live mobile recovery, restoring
 the employer browser and resuming an interrupted write remain unverified.
 Some suggestions

@@ -211,6 +211,17 @@ impl CdpDriver {
     /// must preserve the native value without assigning an answer.
     #[cfg(all(windows, feature = "paired-ui-test"))]
     pub fn replace_rehearsal_control(&mut self) -> Result<(), super::DriverError> {
+        self.remount_contact("q9")
+    }
+
+    /// Replace the newly visible input in the isolated conditional fixture.
+    #[cfg(all(windows, feature = "paired-ui-test"))]
+    pub fn replace_revealed_control(&mut self) -> Result<(), super::DriverError> {
+        self.remount_contact("p2")
+    }
+
+    #[cfg(all(windows, feature = "paired-ui-test"))]
+    fn remount_contact(&mut self, id: &str) -> Result<(), super::DriverError> {
         use super::{derr, BrowserOwner, DriverError};
         use serde_json::json;
         if !matches!(self.browser, BrowserOwner::Rehearsal(_))
@@ -219,7 +230,7 @@ impl CdpDriver {
             return Err(DriverError("Expected the isolated contact fixture".into()));
         }
         let node = self
-            .node_id("#q9")?
+            .node_id(&format!("#{id}"))?
             .ok_or_else(|| DriverError("Missing contact input".into()))?;
         let resolved = self
             .cdp
@@ -232,9 +243,10 @@ impl CdpDriver {
             "Runtime.callFunctionOn",
             json!({
                 "objectId":object, "returnByValue":true,
-                "functionDeclaration":r#"function() {
+                "arguments":[{"value":id}],
+                "functionDeclaration":r#"function(id) {
                 if (!(this instanceof HTMLInputElement) || this === document.activeElement ||
-                    !this.isConnected || this.form || this.id !== 'q9') return false;
+                    !this.isConnected || this.form || this.id !== id) return false;
                 const next = this.cloneNode(true);
                 if (next.value !== this.value) return false;
                 this.replaceWith(next);

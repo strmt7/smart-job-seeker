@@ -29,6 +29,7 @@ fn choice_inventory_routes_return_the_exact_native_inventory_and_scope() {
             job_id: JobIdentityId::new("fictional-choice-job").unwrap(),
             inspection_task_id: "fixture".into(),
             navigation_task_id: None,
+            rescan: None,
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url,
