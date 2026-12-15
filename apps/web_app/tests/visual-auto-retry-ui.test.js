@@ -15,9 +15,21 @@ async function run(options={}){
  if(ambiguous)expected[0].ambiguous=true;
  if(duplicate)fields.push({...fields[1],selector:'#other'});
  let focusedSelector=null,clock=0,nonce=0;const starts=new Map();
- const context={element,Date:{now:()=>clock},performance:{now:()=>0},newDraftRequestId:()=>'b-'+(++nonce).toString(16).padStart(32,'0'),visualPanel:root,visualButton:{disabled:false},fieldVisionButton:{disabled:false,click(){}},fieldFocusSelect:{value:'',options:fields.map(field=>({value:field.selector}))},result:{session_id:'fixture',fields},fillInProgress:false,fillButton:null,fillCompleted:true,refresh:async()=>{},recoverFormVision(){},setTimeout:fn=>fn(),document:{createElement:tag=>element(tag)},sessionStorage:{getItem:key=>storage.get(key)||null,setItem:(key,v)=>storage.set(key,v),removeItem:key=>storage.delete(key)},api:async(path,body)=>{
+ const context={job:{id:'saved-job'},element,Date:{now:()=>clock},performance:{now:()=>0},newDraftRequestId:()=>'b-'+(++nonce).toString(16).padStart(32,'0'),visualPanel:root,visualButton:{disabled:false},fieldVisionButton:{disabled:false,click(){}},fieldFocusSelect:{value:'',options:fields.map(field=>({value:field.selector}))},result:{session_id:'fixture',fields},fillInProgress:false,fillButton:null,fillCompleted:true,refresh:async()=>{},recoverFormVision(){},setTimeout:fn=>fn(),document:{createElement:tag=>element(tag)},sessionStorage:{getItem:key=>storage.get(key)||null,setItem:(key,v)=>storage.set(key,v),removeItem:key=>storage.delete(key)},api:async(path,body)=>{
   calls.push([path,body]);
-  if(path.endsWith('visual-focus')){focusedSelector=body.selector;return {value_retained:retained,unverified_count:0,failed_fields:[],record_saved:focusSaved,failed_attachments:0,unverified_attachments:0};}
+  if(path.endsWith('visual-followup-stop')){
+   assert.equal(body.job_id,'saved-job');
+   assert.equal(body.session_id,'fixture');
+   assert.equal(starts.get(body.task_id).target_selector,focusedSelector);
+   assert.equal(body.target_selector,focusedSelector);
+   if(options.failedStop)throw Error('journal failure');
+   if(options.oldReceipt)return {session_id:'other',task_id:body.task_id,recorded:true};
+   return {session_id:'fixture',task_id:body.task_id,recorded:true};
+  }
+  if(path.endsWith('visual-focus')){
+   focusedSelector=body.selector;
+   if(options.stopDuringFocus)walk(root).find(node=>node.text==='Stop remaining close-ups').listeners.click();
+   return {value_retained:retained,unverified_count:0,failed_fields:[],record_saved:focusSaved,failed_attachments:0,unverified_attachments:0};}
   if(path.endsWith('visual-review-start')){const task=`form-visual-review-${body.request_id}`;starts.set(task,body);assert.equal(JSON.parse(storage.get('waypoint-form-vision')).task,task);assert.equal(JSON.parse(storage.get('waypoint-form-vision')).capture_metadata_known,false);if(startAck==='lost')throw Error('Interrupted transport');if(startAck==='empty')return {};if(startAck==='foreign')return {task_id:'foreign'};if(startAck==='refused')throw Object.assign(Error('Form session expired'),{httpStatus:400});return {task_id:task,segments:1,segment:0,half:null,target_selector:body.target_selector,coverage_complete:body.target_selector?false:coverage,page_signature:'fictional',screenshot:'fictional',record_saved:true};}
   if(path.endsWith('visual-review-status')){
    const capture=starts.get(body.task_id);assert.ok(capture);assert.equal(body.target_selector,capture.target_selector);const full=capture.target_selector===null;
@@ -93,7 +105,18 @@ async function replayContacts(fullFile,detailFile){
  assert.equal(walk(x.root).find(node=>node.text==='Stop remaining close-ups').hidden,true);
  assert.ok(walk(x.root).some(node=>node.text==='This close-up checks only the selected field.'));
  assert.equal(x.calls.length,5);assert.equal(x.outcome.followup.checked,0);assert.equal(x.outcome.followup.attempted,1);assert.equal(x.outcome.followup.stopped,true);
- x=await run({cancel:true});assert.equal(x.calls.length,5);assert.equal(x.outcome.followup.checked,1);assert.equal(x.outcome.followup.remaining,2);assert.equal(x.outcome.followup.stopped,true);
+ x=await run({cancel:true});assert.equal(x.calls.length,6);assert.equal(x.outcome.followup.checked,1);assert.equal(x.outcome.followup.remaining,2);assert.equal(x.outcome.followup.stopped,true);
+ assert.ok(walk(x.root).some(node=>node.text==='Stop recorded in the application history.'));
+ x=await run({stopDuringFocus:true});
+ assert.equal(x.outcome.followup.attempted,1);
+ assert.equal(x.calls.filter(([path])=>path.endsWith('visual-followup-stop')).length,1);
+ assert.ok(walk(x.root).some(node=>node.text==='Stop recorded in the application history.'));
+ for(const failure of [{failedStop:true},{oldReceipt:true}]){
+ x=await run({cancel:true,...failure});
+ assert.equal(x.outcome.followup.attempted,1);
+ assert.equal(x.calls.filter(([path])=>path.endsWith('visual-followup-stop')).length,1);
+ assert.ok(walk(x.root).some(node=>node.text.includes('could not be confirmed')));
+ }
  x=await run({detach:true});assert.equal(x.calls.length,5);assert.equal(x.outcome.followup.checked,0);assert.equal(x.storage.size,1);
  x=await run({alreadySaved:true});assert.equal(x.outcome.followup.resolved,3);assert.ok(!walk(x.root).some(n=>n.text.includes('capture check was not saved')));
  x=await run({expire:true});assert.equal(x.outcome.followup.checked,1);assert.equal(x.outcome.followup.remaining,2);

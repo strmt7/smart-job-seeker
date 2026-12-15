@@ -23,6 +23,11 @@ const FILL: &str = "/api/form/fill";
 const FOCUS: &str = "/api/form/visual-focus";
 const START: &str = "/api/form/visual-review-start";
 const STATUS: &str = "/api/form/visual-review-status";
+const STOP: &str = "/api/form/visual-followup-stop";
+
+pub(super) fn stop_closeups() -> bool {
+    std::env::var("WAYPOINT_STOP_CLOSEUPS").as_deref() == Ok("1")
+}
 
 pub(super) const UPDATED: &str = "Revised opening for an engineer to maintain a railway timetable.";
 
@@ -185,7 +190,7 @@ fn drive(
     let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let token = format!("{}{}", crate::random_id()?, crate::random_id()?);
-    let seed = json!({"origin":format!("http://127.0.0.1:{port}"),"token":token,"swap":change_requested(),"stale":stale_listing()});
+    let seed = json!({"origin":format!("http://127.0.0.1:{port}"),"token":token,"swap":change_requested(),"stale":stale_listing(),"stopCloseups":stop_closeups()});
     let access = http_server::Access::new(port, token, |path| crate::public_asset(path).is_some());
     let mut transport = http_server::Server::new(listener, access).map_err(|e| e.to_string())?;
     let required = |name| {
@@ -382,6 +387,18 @@ fn grade(ui: &Value, key: &ContactTruth<'_>) -> Result<(), String> {
     {
         return Err("Missing, stale or incomplete visual evidence".into());
     }
+    let stopped = stop_closeups();
+    if stopped
+        && (rows.len() != 2
+            || ui["rendered"]["stoppedAndReopened"] != true
+            || ui["rendered"]["pageMatches"] != 0
+            || ui["rendered"]["matches"] != 1
+            || !ui["stop_task"].is_string()
+            || ui["stop_task"] != ui["running_detail"]
+            || rows[1]["target_selector"] != key.applicant[0].0)
+    {
+        return Err("Missing stopped review or extra close-up".into());
+    }
     let mut resolved = 0;
     for (selector, label, answer) in key.applicant {
         let matching = |v: &Value| {
@@ -396,6 +413,9 @@ fn grade(ui: &Value, key: &ContactTruth<'_>) -> Result<(), String> {
             .iter()
             .any(matching)
         {
+            continue;
+        }
+        if stopped && selector == key.applicant[1].0 {
             continue;
         }
         let detail = rows[1..]

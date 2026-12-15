@@ -68,7 +68,9 @@ unexpected populated field.
   readings after shutdown. The other job must have no attempt. Pair changes
   to admission with `--stale-listing` on the same layout. Expect inspection
   evidence only and check the new description after reopening. Keep injected
-  previews scoped to component tests.
+  previews scoped to component tests. For close-up scheduling changes,
+  compare `contact-regions` with and without `--stop-closeups`. Require
+  identical common inputs and preserve the unchecked field on reload.
 - Run the production path with the managed local model. Inspect the exact
   request's image digest, observed response, native before/after values and
   every terminal review row. Report grounding, fact matching and completed

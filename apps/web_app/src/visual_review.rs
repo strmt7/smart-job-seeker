@@ -51,6 +51,82 @@ struct AdmissionReceipt {
     id: String,
     digest: String,
     response: Value,
+    stop: Option<Result<(), String>>,
+}
+
+impl AdmissionReceipt {
+    /// Bind one stop to the latest admitted focused capture. Cache even a partial write
+    /// failure so a delayed reply cannot append a second event or bump a review revision.
+    fn record_stop(
+        &mut self,
+        id: &str,
+        digest: &str,
+        persist: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        if self.id != id
+            || self.digest != digest
+            || !self.response["target_selector"].is_string()
+            || self.response["record_saved"] != true
+        {
+            return Err("The close-up no longer matches this review".into());
+        }
+        self.stop.get_or_insert_with(persist).clone()
+    }
+}
+
+/// Record a request to stop scheduling further checks without discarding the
+/// current observation. The writer only touches the workspace and attempt journal.
+/// # Errors
+/// Returns a stale binding or the original persistence error on replay.
+pub(crate) fn record_followup_stop(
+    id: &str,
+    digest: &str,
+    persist: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    ADMISSION
+        .lock()
+        .map_err(|_| "Visual review unavailable")?
+        .as_mut()
+        .ok_or("Missing close-up receipt")?
+        .record_stop(id, digest, persist)
+}
+
+#[test]
+fn stop_is_scoped_to_one_saved_closeup_even_after_a_partial_write() {
+    for outcome in [Ok(()), Err("partial".to_owned())] {
+        let mut receipt = AdmissionReceipt {
+            id: "current".into(),
+            digest: "scope".into(),
+            response: json!({"target_selector":"#name","record_saved":true}),
+            stop: None,
+        };
+        for (id, scope) in [("prior", "scope"), ("current", "other")] {
+            assert!(receipt
+                .record_stop(id, scope, || panic!("wrong capture"))
+                .is_err());
+        }
+        for invalid in [
+            json!({"target_selector":null,"record_saved":true}),
+            json!({"target_selector":"#name","record_saved":false}),
+        ] {
+            let valid = std::mem::replace(&mut receipt.response, invalid);
+            assert!(receipt
+                .record_stop("current", "scope", || panic!("missing evidence"))
+                .is_err());
+            receipt.response = valid;
+        }
+        assert_eq!(
+            receipt.record_stop("current", "scope", || outcome.clone()),
+            outcome
+        );
+        assert_eq!(
+            receipt.record_stop("current", "scope", || panic!("duplicate write")),
+            outcome
+        );
+        assert!(receipt
+            .record_stop("current", "other", || panic!("bad replay"))
+            .is_err());
+    }
 }
 static ADMISSION: Mutex<Option<AdmissionReceipt>> = Mutex::new(None);
 
@@ -99,6 +175,7 @@ pub(crate) fn remember_admission(id: &str, digest: String, response: Value) -> R
         id: id.into(),
         digest,
         response,
+        stop: None,
     });
     Ok(())
 }

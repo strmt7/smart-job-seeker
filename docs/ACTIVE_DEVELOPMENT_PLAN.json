@@ -3119,7 +3119,8 @@
       "docs/g1/STRATA_SECTION_CHANGES_2026-12-15.md",
       "docs/g1/STRATA_NATIVE_IDENTITY_2026-12-15.md",
       "docs/g1/STRATA_WORKSPACE_HTTP_2026-12-15.md",
-      "docs/g1/STRATA_MULTI_JOB_2026-12-15.md"
+      "docs/g1/STRATA_MULTI_JOB_2026-12-15.md",
+      "docs/g1/STRATA_STOP_CLOSEUPS_2026-12-15.md"
     ],
     "whole_workflow_qualification": false,
     "model_promotion": false,
@@ -3131,7 +3132,7 @@
       "Use an independent fixture for completed and interrupted rescans driven directly from the rendered workspace. Compare with the recorded stop replay. Check the partial archive after reload and ensure that an earlier task cannot stop a replacement.",
       "Extend the two static contact layouts to repeated work histories after redraw. Verify asynchronous section changes, navigation and native changes with identical pixels.",
       "Exercise the paired two-job scenario under the Windows scheduler with all network writes disabled. Compare expiry and archive reads while the duplicate index advances, then change the listing between preflight and entry. Preserve partial records and check the untouched job after reopening.",
-      "Interrupt during an automatic close-up. Reopen the same workspace and verify the partial record and zero retries. Compare with the uninterrupted run using the same inputs.",
+      "Exercise unexpected worker exit during a focused reading using an owned isolated process. Distinguish it from the verified cooperative stop. Reopen the workspace, require an incomplete record without visual credit and verify no automatic retries or retained workers.",
       "Replace an embedded owner with identical pixels and schema during review. Pair with a stable frame and a harmless redraw of unrelated content. Verify stale fields cannot become verified or receive an additional edit. Measure unnecessary stops before narrowing the identity comparison.",
       "Measure full journeys, recovery, resource use and cancellation before switching more workflows."
     ]

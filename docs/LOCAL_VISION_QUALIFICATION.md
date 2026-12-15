@@ -172,6 +172,23 @@ The test exercises the HTTP parser, server, dispatcher and browser UI.
 Its restricted request loop takes the place of the installed process's
 general background work scheduler. No live employer page is opened.
 
+### Stopping automatic close-ups
+
+Run the `contact-regions` workspace case with `--stop-closeups`, then
+repeat without that option. Keep the profile, model, projector, browser,
+fixture and UI bytes unchanged. The controller waits for a running
+response from the first focused task before clicking **Stop remaining
+close-ups**. It must not issue its own visual requests.
+
+The active field check finishes. The stopped run must retain the page,
+one focused reading, one marked screenshot and an explicit manual-review
+reason. Reload the page, verify that it offers session recovery and check
+that no new entry or capture starts. Reopen the encrypted store in a
+separate process and compare the history with the captured task ID. A
+failed save must leave the stop effective in the current page and show
+an explicit warning. This procedure tests a cooperative stop between
+fields. A process kill during a capture requires separate evidence.
+
 ### Section changes with identical pixels
 
 Append `--swap-sections` to the rendered test above. The paired test

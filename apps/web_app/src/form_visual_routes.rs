@@ -122,10 +122,73 @@ pub(crate) fn reply(
     let response = match path {
         "/api/form/visual-review-start" => start(ws, session, body),
         "/api/form/visual-review-status" => status(ws, session, body),
+        "/api/form/visual-followup-stop" => stop_followups(ws, session.as_mut(), body),
         "/api/form/visual-focus" => focus(ws, session, body),
         _ => return None,
     };
     Some(response.map(|value| json_reply(stream, "200 OK", value)))
+}
+
+pub(crate) const STOP_REASON: &str = "Automatic close-ups stopped. Review any unchecked fields.";
+
+/// The same immutable identity is used at admission and when stopping later checks.
+fn capture_digest(
+    session: &str,
+    segment: u64,
+    half: Option<usize>,
+    target: Option<&str>,
+) -> String {
+    Sha256Digest::of(
+        &json!({"session":session,"segment":segment,"half":half,"target_selector":target})
+            .to_string(),
+    )
+    .as_str()
+    .to_owned()
+}
+
+/// Save the user's stop against a completed field on the active job. This is
+/// a scheduling decision only. Never cancel, poll or grade the current capture.
+/// # Errors
+/// Refuses stale sessions, unrelated fields and unavailable evidence.
+fn stop_followups(
+    ws: &Workspace,
+    session: Option<&mut ReviewSession>,
+    body: &Value,
+) -> Result<Value, RequestError> {
+    let current = session
+        .filter(|review| {
+            review.created.elapsed() <= review.ttl
+                && body["session_id"] == review.id
+                && body["job_id"] == review.job_id.as_str()
+        })
+        .ok_or("The active review changed")?;
+    let task = body["task_id"]
+        .as_str()
+        .filter(|id| visual_review::valid_task_id(id))
+        .ok_or("Missing close-up task")?;
+    let selector = body["target_selector"]
+        .as_str()
+        .filter(|s| current.completed_selectors.iter().any(|field| field == *s))
+        .ok_or("Missing completed field")?;
+    let digest = capture_digest(&current.id, 0, None, Some(selector));
+    visual_review::record_followup_stop(task, &digest, || {
+        let timestamp = now();
+        let event = current
+            .record
+            .as_mut()
+            .ok_or_else(|| "Missing application record".to_string())
+            .and_then(|record| {
+                record.event(json!({"type":"visual_followup_stop_requested",
+                "time":timestamp, "task_id":task}))
+            });
+        let reason = ws
+            .mark_manual_review(&current.job_id, STOP_REASON, timestamp)
+            .map_err(|error| error.to_string());
+        event?;
+        reason?;
+        Ok(())
+    })?;
+    Ok(json!({"recorded":true, "task_id":task, "session_id":current.id}))
 }
 
 /// Captures the page segment or filled field identified by `body` in the
@@ -162,12 +225,7 @@ fn start(
             }
             _ => return Err("Invalid targeted visual review".into()),
         };
-        let digest = Sha256Digest::of(
-            &json!({"session":id,"segment":segment,"half":half,"target_selector":target})
-                .to_string(),
-        )
-        .as_str()
-        .to_owned();
+        let digest = capture_digest(id, segment, half, target);
         if let Some(receipt) = visual_review::replay_admission(&task_id, &digest)? {
             return Ok(receipt);
         }

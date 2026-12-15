@@ -793,6 +793,27 @@ fn reopen_conditional_review_archive() {
             changed
         );
         assert_eq!(report["ui"]["rendered"]["settled"], true);
+        let stopped = live_ui::stop_closeups();
+        assert_eq!(
+            pending
+                .iter()
+                .any(|r| r.reason == crate::form_visual_routes::STOP_REASON),
+            stopped
+        );
+        if stopped {
+            let folder = report["ui"]["attempt"].as_str().unwrap();
+            let (_, attempt) = folder.rsplit_once('-').unwrap();
+            let images = attempt_record::screenshot_index(&root, &job, attempt, 0).unwrap();
+            let marked: Vec<_> = images["contexts"]
+                .as_object()
+                .unwrap()
+                .values()
+                .filter(|context| context["followup_stop_requested"] == true)
+                .collect();
+            assert_eq!(marked.len(), 1);
+            assert_eq!(marked[0]["visual_task_id"], report["ui"]["stop_task"]);
+            assert_eq!(marked[0]["visual_followup"]["status"], "same");
+        }
         return;
     }
     let attempt = report["mapping"]["attempt_id"].as_str().unwrap();

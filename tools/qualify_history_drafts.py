@@ -120,16 +120,21 @@ def verify_visual_chain(profile, planner, reviews):
             raise RuntimeError('Incomplete focused image or inconsistent model pack')
 
 
-def verify_live_workspace(profile, result, key, swap=None):
+def verify_live_workspace(profile, result, key, swap=None, *, stopped=False):
     """Match UI actions and each native capture against the frozen fictional selection."""
     ui = result['ui']
     rows = ui['captures']
     selectors = [entry[0] for entry in key['applicant']]
+    if stopped and (len(rows) != 2 or ui['rendered'].get('stoppedAndReopened') is not True
+                    or ui['rendered']['stops'] != 1 or ui['rendered']['visualStarts'] != 2
+                    or rows[1]['target_selector'] != selectors[0]
+                    or not ui.get('stop_task') or ui['stop_task'] != ui['running_detail']):
+        raise RuntimeError('Missing proof of one stopped close-up and no retry')
     if (not 1 <= len(rows) <= 3 or sorted(ui['completed_selectors']) != sorted(selectors)
             or ui['rendered']['settled'] is not True or ui['rendered']['filled'] != 1
             or ui['rendered']['followups'] != len(rows) - 1
             or ui['rendered']['matches'] != (0 if swap else len(rows) - 1)
-            or ui['rendered']['pageMatches'] + ui['rendered']['matches'] != (0 if swap else len(selectors))
+            or ui['rendered']['pageMatches'] + ui['rendered']['matches'] != (0 if swap else len(selectors) - int(stopped))
             or bool(ui.get('swapped')) != bool(swap)
             or bool(ui.get('control_replaced')) != (swap == 'control')
             or len({row['target_selector'] for row in rows}) != len(rows)
@@ -221,6 +226,15 @@ def verify_workspace_archive(native, rows, swapped_viewport=None, *, inspection=
         verify_inspected_job(read, folder, attempt, events, *inspection)
         if stale:
             return
+    stops = [e for e in events if e['type'] == 'visual_followup_stop_requested']
+    task = inspection[0].get('stop_task') if inspection else None
+    if [event['task_id'] for event in stops] != ([task] if task else []):
+        raise RuntimeError('Missing, duplicate or unexpected stop in the saved attempt')
+    if stops:
+        trace = [e['type'] for e in events if e.get('task_id') == task]
+        if (trace != ['visual_capture', 'visual_followup_stop_requested', 'visual_freshness_checked']
+                or len([e for e in events if e['type'] == 'visual_focus_capture']) != 1):
+            raise RuntimeError('Expected the stop during the first and only focused check')
     visual = [e for e in events if e['type'] in ('visual_capture', 'visual_freshness_checked')]
     if not rows or len(visual) != 2 * len(rows):
         raise RuntimeError('Incomplete archived review sequence')
@@ -303,6 +317,8 @@ def main():
     parser.add_argument('--paired-fixture', type=Path,
                         help='Frozen capture pair and read mode for paired-image-vision')
     mutation = parser.add_mutually_exclusive_group()
+    mutation.add_argument('--stop-closeups', action='store_true',
+                          help='Stop further automatic close-ups during a running field check and reopen')
     mutation.add_argument('--stale-listing', action='store_true',
                           help='Change the saved description after inspection and require refusal before entry')
     mutation.add_argument('--swap-sections', action='store_true',
@@ -312,6 +328,8 @@ def main():
     mutation.add_argument('--replace-control', action='store_true',
                           help='Replace one input without changing its schema or pixels during full-page review')
     args = parser.parse_args()
+    if args.stop_closeups and (not args.workspace_ui or args.grouped_contacts != 'contact-regions'):
+        parser.error('--stop-closeups requires --workspace-ui --grouped-contacts contact-regions')
     if args.stale_listing and not args.workspace_ui:
         parser.error('--stale-listing requires --workspace-ui')
     if args.check_reload and not args.conditional_entry:
@@ -459,6 +477,9 @@ def main():
                              scripts / 'isolated-playwright.cjs', scripts / 'qualify-live-contacts.cjs']
                 receipt['ui_inputs'] = [digest(file) for file in ui_inputs]
                 receipt['scope'] = 'One HTTP workspace, saved job, isolated inspection, reviewed entry and automatic visual review'
+                if args.stop_closeups:
+                    env['WAYPOINT_STOP_CLOSEUPS'] = '1'
+                    receipt['scope'] = 'Stop a running close-up sequence after one field and verify the partial record'
                 if args.stale_listing:
                     env['WAYPOINT_STALE_LISTING'] = '1'
                     receipt['scope'] = 'Two saved jobs, changed description and refused entry with inspection-only evidence'
@@ -592,7 +613,7 @@ def main():
                                 or result_data['browser_close'] != {'Ok': None}):
                             raise RuntimeError('Missing proof of pre-entry refusal')
                     else:
-                        verify_live_workspace(profile, result_data, key, mutation_kind)
+                        verify_live_workspace(profile, result_data, key, mutation_kind, stopped=args.stop_closeups)
                     verify_workspace_archive(native, result_data['ui']['captures'],
                                              result_data['ui'].get('viewport_hash'), inspection=(result_data['ui'], key))
                 elif args.workspace_closeups:

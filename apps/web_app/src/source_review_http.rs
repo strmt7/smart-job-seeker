@@ -3,6 +3,7 @@
 //! No request can create another browser, contact an employer or deliver a packet.
 use super::{
     change_requested, swap_and_check, CdpDriver, ContactTruth, Review, FILL, FOCUS, START, STATUS,
+    STOP,
 };
 use crate::{
     form_inspection_routes::Fixture,
@@ -259,7 +260,18 @@ impl<'a> Journey<'a> {
                 }
                 self.filled = true;
             }
-            START | FOCUS | STATUS if self.filled && !super::stale_listing() => {}
+            STOP if super::stop_closeups()
+                && self.ui["captures"]
+                    .as_array()
+                    .is_some_and(|rows| rows.len() == 1)
+                && self.ui["stop_task"].is_null()
+                && self.ui["running_detail"].is_string()
+                && body["task_id"] == self.ui["running_detail"]
+                && body["job_id"] == JOB
+                && body["target_selector"] == self.key.applicant[0].0 => {}
+            START | FOCUS
+                if self.filled && !super::stale_listing() && self.ui["stop_task"].is_null() => {}
+            STATUS if self.filled && !super::stale_listing() => {}
             _ => return Err(format!("Unexpected operation {path}")),
         }
         Ok(None)
@@ -334,6 +346,9 @@ impl<'a> Journey<'a> {
                 }
             }
             START => {
+                if super::stop_closeups() && reply["target_selector"].is_string() {
+                    ui["admitted_detail"] = reply["task_id"].clone();
+                }
                 if reply["record_saved"] != true {
                     return Err("Missing start receipt".into());
                 }
@@ -351,7 +366,21 @@ impl<'a> Journey<'a> {
                     ui["viewport_hash"] = json!(digest);
                 }
             }
-            STATUS if reply["status"] == "running" => return Ok(()),
+            STOP => {
+                if reply["recorded"] != true
+                    || reply["task_id"] != ui["running_detail"]
+                    || reply["session_id"] != ui["session"]
+                {
+                    return Err("Stop receipt does not match the running close-up".into());
+                }
+                ui["stop_task"] = reply["task_id"].clone();
+            }
+            STATUS if reply["status"] == "running" => {
+                if super::stop_closeups() && reply["target_selector"] == self.key.applicant[0].0 {
+                    ui["running_detail"] = ui["admitted_detail"].clone();
+                }
+                return Ok(());
+            }
             STATUS => ui["captures"].as_array_mut().unwrap().push(reply),
             FOCUS => {}
             _ => return Err("Unexpected route".into()),

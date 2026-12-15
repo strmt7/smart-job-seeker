@@ -2059,6 +2059,14 @@ fn screenshot_context(
             continue;
         };
         let outcome = match value["type"].as_str() {
+            Some("visual_followup_stop_requested") => {
+                for context in contexts.values_mut() {
+                    if context["visual_task_id"].as_str() == Some(task_id) {
+                        context["followup_stop_requested"] = json!(true);
+                    }
+                }
+                continue;
+            }
             Some("visual_page_changed") => json!({"status":"page_changed"}),
             Some("visual_freshness_checked") => {
                 let Some(status) = value["status"]
@@ -3902,6 +3910,9 @@ mod tests {
         let visual_id = "form-visual-review-b-0123456789abcdef0123456789abcdef";
         let omitted_labels: Vec<_> = (0..22).map(|n| format!("Field {n}")).collect();
         record.event(json!({"type":"visual_capture","time":127,"task_id":visual_id,"screenshot":"screenshots/0003.png","coverage_complete":false,"comparisons_truncated":true,"omitted_labels":omitted_labels})).unwrap();
+        record
+            .event(json!({"type":"visual_followup_stop_requested","task_id":visual_id}))
+            .unwrap();
         record.event(json!({"type":"visual_freshness_checked","task_id":visual_id,"status":"same","live_values_verified":1,"live_values_unconfirmed":0,"screenshot":null})).unwrap();
         record
             .event(json!({"type":"page_inspected","screenshot":"screenshots/9999.png"}))
@@ -3935,6 +3946,11 @@ mod tests {
         );
         assert_eq!(first["contexts"]["0007.png"]["capture_outcome"], "partial");
         assert_eq!(first["contexts"]["0003.png"]["visual_task_id"], visual_id);
+        assert_eq!(
+            first["contexts"]["0003.png"]["followup_stop_requested"],
+            true
+        );
+        assert!(first["contexts"]["0002.png"]["followup_stop_requested"].is_null());
         assert_eq!(first["contexts"]["0003.png"]["coverage_complete"], false);
         assert_eq!(first["contexts"]["0003.png"]["comparisons_truncated"], true);
         assert_eq!(
