@@ -138,7 +138,9 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   that reaches the changed boundary. Use the handler case for isolated entry checks.
   For changes spanning selection, entry and persistence, drive the rendered controls
   and reopen the saved attempt. A passing integrated run can cover overlapping checks
-  on the same inputs. Keep independent and negative cases.
+  on the same inputs. Keep independent and negative cases. For successive
+  reveals use the [three-review case](docs/LOCAL_VISION_QUALIFICATION.md#consecutive-required-questions).
+  Run GPU qualification separately from builds and other model workloads.
   Qualify workflows before promotion. Report transcription, native agreement
   and complete journeys separately. Use
   [the runtime contract](docs/RUNTIME_SETUP.md#strata-search-planning) to distinguish each

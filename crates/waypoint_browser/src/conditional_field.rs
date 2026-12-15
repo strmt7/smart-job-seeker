@@ -271,19 +271,18 @@ fn option_refresh(before: &FormField, after: &FormField) -> bool {
     } == *after
 }
 
-/// Identify a strict addition and return the number of hidden required
-/// controls whose native identities the browser must still prove. Only those
-/// review flags may disappear. This grants no permission to enter answers.
+/// Identify a strict addition and return the original hidden count for
+/// independent native verification. If any required controls were hidden,
+/// at least one must become visible. Only typed hidden warnings can remain.
 pub fn review_addition(before: &LiveForm, after: &LiveForm) -> Option<usize> {
     let count = before.hidden_required_review_count()?;
-    if !after.walls.is_empty() || after.schema.fields.len() <= before.schema.fields.len() {
+    let revealed = count.checked_sub(after.hidden_required_review_count()?)?;
+    if after.schema.fields.len() <= before.schema.fields.len() || (count > 0 && revealed == 0) {
         return None;
     }
-    if count > 0 {
-        let required = |form: &LiveForm| form.schema.fields.iter().filter(|f| f.required).count();
-        if required(after).checked_sub(required(before))? < count {
-            return None;
-        }
+    let required = |form: &LiveForm| form.schema.fields.iter().filter(|f| f.required).count();
+    if required(after).checked_sub(required(before))? < revealed {
+        return None;
     }
     conditional_controls(before, after, &HashSet::new(), |_| false).then_some(count)
 }
@@ -477,6 +476,20 @@ mod tests {
         assert_eq!(before.walls.len(), 1);
         assert_eq!(before.hidden_required_review_count(), Some(2));
         assert_eq!(review_addition(&before, &after), None);
+        let remaining = |reviews| LiveForm::from_inspection(after.schema.clone(), vec![], reviews);
+        let middle = remaining(vec![HiddenRequiredControl]);
+        assert_eq!(review_addition(&before, &middle), Some(2));
+        let end = inspected(vec![field("#old"), field("#new"), field("#last")], None);
+        assert_eq!(review_addition(&middle, &end), Some(1));
+        for blocked in [
+            remaining(vec![HiddenRequiredControl, HiddenRequiredControl]),
+            remaining(vec![ChallengeSupportReference]),
+            remaining(vec![ChallengeSupportReference, HiddenRequiredControl]),
+            LiveForm::from_inspection(after.schema.clone(), middle.walls.clone(), vec![]),
+        ] {
+            assert_eq!(review_addition(&before, &blocked), None);
+        }
+        assert_eq!(review_addition(&first, &middle), None);
         // Schema alone cannot prove which nodes were revealed.
         assert!(!conditional_recorded_form(
             &before,

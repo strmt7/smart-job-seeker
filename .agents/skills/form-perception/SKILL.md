@@ -58,7 +58,10 @@ unexpected populated field.
   for recapture or the [rendered decisions](../../../docs/LOCAL_VISION_QUALIFICATION.md#run-both-decisions-in-the-workspace)
   for handoff and stop behavior. Verify control identity across hidden and
   visible states. Preserve partial evidence and require a fresh review
-  when the approved scope changes.
+  when the approved scope changes. Use the [three-review case](../../../docs/LOCAL_VISION_QUALIFICATION.md#consecutive-required-questions)
+  for changes to retained answers or successive reveals. Check the exact
+  surviving nodes and completed answers at every step. An earlier answer
+  can remain binding even when omitted from the latest selection.
 - Pair a small positive case with at least one plausible nearby wrong answer
   or stale observation. Cover clipping, conflicting text and unknown facts
   when they explain the failure.

@@ -586,6 +586,7 @@ fn native_runtime_verifies_rendered_form_values() {
     let strata = std::env::var("SJS_STRATA_VISION").as_deref() == Ok("1");
     let mapped = strata && std::env::var("SJS_STRATA_MAPPING").as_deref() == Ok("1");
     let conditional = mapped && std::env::var("WAYPOINT_CONDITIONAL_ENTRY").as_deref() == Ok("1");
+    let progressive = conditional && conditional::progressive::enabled();
     let grouped = std::env::var("WAYPOINT_GROUPED_CONTACTS").ok();
     let mut truth = None;
     let mut cases = if let Some(name) = grouped.as_deref() {
@@ -593,6 +594,14 @@ fn native_runtime_verifies_rendered_form_values() {
         let (case, key) = grouped_contacts(name);
         truth = Some(key);
         vec![case]
+    } else if progressive {
+        vec![Case {
+            id: "conditional",
+            html: include_str!("../tests/fictional-form-vision/progressive-address.html"),
+            expected: vec![],
+            matches: true,
+            manual_allowed: false,
+        }]
     } else if conditional {
         vec![conditional::case()]
     } else if mapped {
@@ -709,6 +718,35 @@ fn native_runtime_verifies_rendered_form_values() {
     });
     let request_directory = directory.clone();
     let mut mapping = Value::Null;
+    if progressive {
+        assert_eq!(ready.entry_url, conditional::ENTRY);
+        let mut owner = Some(browser);
+        let run =
+            conditional::progressive::run(&mut owner, entry, &directory, deadline, &mut mapping);
+        let driver = owner.as_mut().ok_or("Browser not returned");
+        let (non_read, closed) = match driver {
+            Ok(driver) => (
+                driver
+                    .observed_non_read_requests()
+                    .map_err(|e| e.to_string()),
+                driver
+                    .execute(&BrowserCommand::Close)
+                    .map_err(|e| e.to_string()),
+            ),
+            Err(error) => (Err(error.to_owned()), Err(error.to_owned())),
+        };
+        let complete = run.is_ok() && non_read == Ok(0) && closed.is_ok();
+        mapping["passed"] = json!(complete);
+        let result = json!({"complete":complete,"runtime":mapping["visual"]["visual_review"]["inference"],
+            "mapping":mapping,"error":run.err(),"engine_files":engine_files,"source_files":fixture_files,
+            "non_read_requests":non_read,"browser_close":closed});
+        fs::write(&output, result.to_string()).unwrap();
+        assert!(
+            complete,
+            "Progressive address qualification failed; see retained evidence"
+        );
+        return;
+    }
     let mut planned = if conditional {
         let mut owner = Some(browser);
         let plan = conditional::run(

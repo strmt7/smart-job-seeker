@@ -80,6 +80,21 @@ Keep all images, workspace files and answer records under the private run
 directory. The test controls polling and both review actions. It measures
 neither an unattended application nor the delivery of a packet.
 
+### Consecutive required questions
+
+Use `--progressive-address` in place of `--conditional-entry` for changes
+to hidden control tracking or answer continuity. This runs the compiled
+handlers with an isolated browser. The independent [answer key](../apps/web_app/tests/fictional-form-vision/progressive-address-truth.json)
+defines three reviews. Enter only the newly approved field in each of
+the first two. Omit the country from the second approval. On the third,
+select the full current address and verify two existing answers and one
+new entry. Require the previous address to remain blank throughout.
+
+The launcher compares the three saved requests and outcomes with the key,
+checks a wrong postal code against the original screenshot reading and
+reopens the archive without a model. See the [measured result](g1/STRATA_PROGRESSIVE_ADDRESS_2026-12-16.md).
+Use the rendered case below when the workspace handoff or Stop action changes.
+
 ### Run both decisions in the workspace
 
 Use the [frozen form and answer key](../apps/web_app/tests/fictional-form-vision/)

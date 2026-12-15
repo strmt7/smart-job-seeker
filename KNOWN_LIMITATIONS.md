@@ -39,8 +39,11 @@ and added two verified answers. A separate stop during generation closed
 the form browser and survived reload without retry. Both archives reopened.
 [Two negative controls](docs/g1/STRATA_RESCAN_CONTINUITY_2026-12-16.md)
 also rejected an identical input replacement and a change to an answer
-omitted from the next selection. A second required control that remains
-hidden still prevents automatic continuation.
+omitted from the next selection. In a separate [three-review handler test](docs/g1/STRATA_PROGRESSIVE_ADDRESS_2026-12-16.md),
+two required fields appeared one at a time. This path requires the same
+document, a verified reduction in hidden required fields and a fresh
+approval for each expanded form. Redrawn controls, unrelated hidden
+fields and unfamiliar multi-page layouts remain unqualified.
 The mobile stop test used recorded replies. Live mobile recovery, restoring
 the employer browser and resuming an interrupted write remain unverified.
 Some suggestions

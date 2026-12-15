@@ -31,24 +31,33 @@ impl Document {
         self.fields.push((selector.to_owned(), backend, required));
     }
 
+    /// Account for every original hidden input exactly once. A remaining
+    /// control stays in the same document, in order, and outside the visible
+    /// controls. A revealed input must be bound to a visible required field.
     fn revealed_required(&self, next: &Self) -> bool {
-        if !next.hidden_required.is_empty() {
-            return false;
-        }
         if self.hidden_required.is_empty() {
-            return true;
+            return next.hidden_required.is_empty();
         }
         let mut hidden: std::collections::HashSet<_> =
             self.hidden_required.iter().copied().collect();
         if hidden.len() != self.hidden_required.len()
             || hidden.contains(&0)
             || self.controls.iter().any(|id| hidden.contains(id))
+            || self.fields.iter().any(|(_, id, _)| hidden.contains(id))
         {
             return false;
         }
-        for (_, backend, required) in &next.fields {
-            if *required {
-                hidden.remove(backend);
+        let original = hidden.clone();
+        let visible: std::collections::HashSet<_> = next.controls.iter().copied().collect();
+        let mut retained = self.hidden_required.iter();
+        for id in &next.hidden_required {
+            if visible.contains(id) || !retained.any(|prior| prior == id) || !hidden.remove(id) {
+                return false;
+            }
+        }
+        for (_, id, required) in &next.fields {
+            if original.contains(id) && (!required || !visible.contains(id) || !hidden.remove(id)) {
+                return false;
             }
         }
         hidden.is_empty()
@@ -171,7 +180,13 @@ impl CdpDriver {
             .sum::<usize>()
             != hidden_required
             || !old.retained_in(next)
-            || !live.walls.is_empty()
+            || live.hidden_required_review_count()
+                != Some(
+                    next.documents
+                        .iter()
+                        .map(|d| d.hidden_required.len())
+                        .sum::<usize>(),
+                )
             || next.documents.iter().map(|d| d.fields.len()).sum::<usize>()
                 != live.schema.fields.len()
         {
@@ -324,6 +339,39 @@ mod tests {
                 _ => original.controls.push(40),
             }
             assert!(!original.retained_in(&next));
+        }
+    }
+
+    #[test]
+    fn required_inputs_can_appear_one_at_a_time_without_losing_their_identity() {
+        let mut before = document(1, 10).unwrap();
+        before.hidden_required = vec![40, 50, 60];
+        let mut middle = document(2, 10).unwrap();
+        middle.controls.push(50);
+        middle.bind_field("#city", 50, true);
+        middle.hidden_required = vec![40, 60];
+        assert!(before.retained_in(&middle));
+        let mut end = middle.clone();
+        end.hidden_required.clear();
+        end.controls.extend([40, 60]);
+        end.bind_field("#code", 40, true);
+        end.bind_field("#country", 60, true);
+        assert!(middle.retained_in(&end));
+        for change in 0..10 {
+            let mut next = middle.clone();
+            match change {
+                0 => next.hidden_required.clear(),
+                1 => next.hidden_required[0] = 45,
+                2 => next.hidden_required.reverse(),
+                3 => next.hidden_required.push(60),
+                4 => next.controls.push(40),
+                5 => next.fields[0].2 = false,
+                6 => next.bind_field("#alias", 50, true),
+                7 => next.bind_field("#hidden", 40, true),
+                8 => next.controls.retain(|id| *id != 50),
+                _ => next.hidden_required.push(0),
+            }
+            assert!(!before.retained_in(&next), "change {change}");
         }
     }
 

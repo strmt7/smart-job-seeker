@@ -17,7 +17,7 @@ use waypoint_browser::{rehearsal::RehearsalConfig, CdpDriver};
 use waypoint_domain::{ApplicationState, JobIdentityId, Sha256Digest};
 use waypoint_workspace::Workspace;
 
-const ENTRY: &str = "https://fixture.invalid/conditional.html";
+pub(super) const ENTRY: &str = "https://fixture.invalid/conditional.html";
 const DESCRIPTION: &str = "Fictional opening for an engineer to maintain a library catalogue.";
 const JOB: &str = "conditional-fixture";
 const INSPECTION: &str = "fixture-inspection";
@@ -554,7 +554,7 @@ impl Review {
     }
 }
 
-fn archive(dir: &Path, partial: bool) -> Result<Value, String> {
+fn recorded_batches(dir: &Path) -> Result<Vec<Value>, String> {
     let events = fs::read_to_string(dir.join("events.jsonl")).map_err(|e| e.to_string())?;
     let mut batches = Vec::new();
     for line in events.lines() {
@@ -585,6 +585,11 @@ fn archive(dir: &Path, partial: bool) -> Result<Value, String> {
         }
         batches.push(json!({"type":event["type"],"requested":files[0]["answers"],"completed":files[1]["completed_commands"]}));
     }
+    Ok(batches)
+}
+
+fn archive(dir: &Path, partial: bool) -> Result<Value, String> {
+    let batches = recorded_batches(dir)?;
     if batches.len() != if partial { 1 } else { 2 }
         || batches[0]["type"] != "fill_incomplete"
         || batches[0]["completed"][0]["selector"] != "#nation"
@@ -737,6 +742,8 @@ fn session(
 pub(super) mod closeups;
 #[path = "source_live_review_ui.rs"]
 pub(super) mod live_ui;
+#[path = "source_progressive_qualification.rs"]
+pub(super) mod progressive;
 
 // Run in a second test process after the entire first process tree has exited.
 // The retained inspection reason represents a session that ended without the
@@ -952,10 +959,13 @@ fn reopen_conditional_review_archive() {
             .iter()
             .any(|r| r.reason.starts_with("Application navigation pending:")));
     }
-    assert_eq!(
-        archive(&dir, cancelled).unwrap(),
-        report["mapping"]["archive"]
-    );
+    let progressive = progressive::enabled();
+    let batches = if progressive {
+        json!(recorded_batches(&dir).unwrap())
+    } else {
+        archive(&dir, cancelled).unwrap()
+    };
+    assert_eq!(batches, report["mapping"]["archive"]);
     let history = attempt_record::answer_history(&ws, &job, attempt, 0).unwrap();
     assert_eq!(history["unreadable"], 0);
     let kinds: Vec<_> = history["items"]
@@ -971,7 +981,14 @@ fn reopen_conditional_review_archive() {
         "fields_requested",
         "fill_commands_verified",
     ];
-    assert_eq!(kinds, &expected[..if cancelled { 2 } else { 5 }]);
+    if progressive {
+        assert_eq!(kinds, [&expected[..3], &expected].concat());
+        assert!(!pending
+            .iter()
+            .any(|r| r.reason.starts_with("Application navigation pending:")));
+    } else {
+        assert_eq!(kinds, &expected[..if cancelled { 2 } else { 5 }]);
+    }
     let screenshots = attempt_record::screenshot_index(&root, &job, attempt, 0).unwrap();
     assert_eq!(screenshots["unreadable"], 0);
     let names = screenshots["items"].as_array().unwrap();

@@ -415,6 +415,32 @@ def verify_workspace_archive(native, rows, swapped_viewport=None, *, inspection=
             raise RuntimeError('Archived pixels or readings differ from the workspace')
 
 
+def verify_progressive(profile, native, result):
+    """Check all approvals and native commands against the independent address fixture."""
+    fixture = REPO / 'apps/web_app/tests/fictional-form-vision/progressive-address-truth.json'
+    key = json.loads(fixture.read_bytes())
+    mapping = result['mapping']
+    visual = mapping['visual']
+    if (len({stage['inspection'] for stage in mapping['stages']}) != len(key['reviews'])
+            or mapping['negative']['comparisons'][0]['status'] != 'differs_from_transcription'):
+        raise RuntimeError('Missing fresh inspections or wrong postal code accepted')
+    for stage, batch, expected in zip(mapping['stages'], mapping['archive'], key['reviews'], strict=True):
+        verify_visual_chain(profile, stage['runtime'], [visual['visual_review']])
+        last = not expected['hidden_required']
+        selectors = (expected['retain'] if last else []) + expected['enter']
+        if (batch['type'] != ('fill_commands_verified' if last else 'fill_incomplete')
+                or [r['field_selector'] for r in batch['requested']] != selectors
+                or [r['selector'] for r in batch['completed']] != selectors):
+            raise RuntimeError('Incorrect address approval or command sequence')
+        for action, request in zip(batch['completed'], batch['requested'], strict=True):
+            selector = action['selector']
+            if (action['verified'] is not True or selector in key['never_enter']
+                    or action.get('already_matching', False) != (selector in expected['retain'])
+                    or request['value'] != {'text': key['profile'][key['profile_keys'][selector]]}):
+                raise RuntimeError('Unexpected saved value or repeated address entry')
+    verify_workspace_archive(native, [visual])
+
+
 def main():
     """Run the selected fictional saved-history drafting qualification.
 
@@ -436,6 +462,8 @@ def main():
                            help='Drive one isolated reviewed fill from the rendered workspace')
     workspace.add_argument('--workspace-closeups', action='store_true',
                         help='Exercise focused workspace review on both grouped applicant fields')
+    entry.add_argument('--progressive-address', action='store_true',
+                       help='Review three successive address fields and verify the saved responses')
     entry.add_argument('--conditional-entry', action='store_true',
                        help='Verify that a revealed field interrupts the batch and requires a fresh plan')
     entry.add_argument('--cancel-rescan', action='store_true',
@@ -492,7 +520,7 @@ def main():
         parser.error('--workspace-ui requires --grouped-contacts')
     if args.workspace_closeups and not args.grouped_contacts:
         parser.error('--workspace-closeups requires --grouped-contacts')
-    conditional = args.conditional_entry or args.cancel_rescan
+    conditional = args.conditional_entry or args.cancel_rescan or args.progressive_address
     mapping = args.map_contacts or conditional or args.grouped_contacts is not None
     if mapping and not args.strata:
         parser.error('Contact entry suites require --strata')
@@ -592,6 +620,8 @@ def main():
     receipt['runtime_profile'] = profile.expected
     if args.cancel_rescan:
         receipt['scope'] = 'Strata mapping cancellation and partial evidence recovery without a visual grade'
+    elif args.progressive_address:
+        receipt['scope'] = 'Strata consecutive required address reveals and retained native values'
     elif args.conditional_entry:
         receipt['scope'] = 'Strata conditional select, stale plan refusal and separately reviewed entry'
     elif args.grouped_contacts:
@@ -659,6 +689,8 @@ def main():
             env['WAYPOINT_CHECK_RELOAD'] = '1'
         if conditional:
             env['WAYPOINT_CONDITIONAL_ENTRY'] = '1'
+        if args.progressive_address:
+            env['WAYPOINT_PROGRESSIVE_ADDRESS'] = '1'
         if args.cancel_rescan:
             env['WAYPOINT_CANCEL_RESCAN'] = '1'
         if device_only:
@@ -746,6 +778,8 @@ def main():
                         or stop['observed_non_read_requests'] != 0 or stop['scratch_removed'] is not True
                         or 'cases' in result_data):
                     raise RuntimeError('The cancellation could not be verified')
+            elif args.progressive_address:
+                verify_progressive(profile, native, result_data)
             elif mapping:
                 if args.check_reload:
                     first = (native / 'before-reload.png').read_bytes()

@@ -333,9 +333,40 @@ class StrataProtocolTests(unittest.TestCase):
         for sample in ((7 * gib, 10 * gib), (9 * gib, 7 * gib)):
             self.assertIn('under 8 GiB', strata.memory_stop((20 * gib, 24 * gib), sample, 12))
 
+    def test_progressive_archive_rejects_replayed_review_wrong_address_and_lost_zeros(self):
+        def batch(*entries, final=False):
+            return {
+                'type': 'fill_commands_verified' if final else 'fill_incomplete',
+                'requested': [{'field_selector': s, 'value': {'text': value}} for s, value in entries],
+                'completed': [{'selector': s, 'verified': True, 'already_matching': final and i < 2}
+                              for i, (s, _) in enumerate(entries)],
+            }
+
+        country, city, code = ('#r4', 'Finland'), ('#r9', 'Helsinki'), ('#r6', '00100')
+        archive = [batch(country), batch(city), batch(country, city, code, final=True)]
+        stages = [{'inspection': str(i), 'runtime': {}} for i in range(3)]
+        negative = {'status': 'differs_from_transcription'}
+        result = {'mapping': {'archive': archive, 'stages': stages, 'visual': {'visual_review': {}},
+                              'negative': {'comparisons': [negative]}}}
+        with patch.object(drafts, 'verify_visual_chain') as chain, patch.object(drafts, 'verify_workspace_archive'):
+            drafts.verify_progressive(None, None, result)
+            self.assertEqual(chain.call_count, 3)
+            for record, changes in [
+                    (stages[2], {'inspection': '0'}),
+                    (archive[1], batch(country, city)),
+                    (archive[1]['completed'][0], {'selector': '#r7'}),
+                    (archive[2]['requested'][2], {'value': {'text': '100'}}),
+                    (archive[2]['completed'][0], {'already_matching': False}),
+                    (archive[2]['completed'][1], {'verified': False}),
+                    (negative, {'status': 'matches_transcription'})]:
+                with self.subTest(changes=changes), patch.dict(record, changes), self.assertRaises(RuntimeError):
+                    drafts.verify_progressive(None, None, result)
+
     def test_isolated_entry_scenarios_require_strata_and_do_not_mix(self):
         for flags, message in [
                 (['--conditional-entry'], 'require --strata'),
+                (['--progressive-address'], 'require --strata'),
+                (['--strata', '--progressive-address', '--conditional-entry'], 'not allowed with'),
                 (['--cancel-rescan'], 'require --strata'),
                 (['--strata', '--conditional-entry', '--cancel-rescan'], 'not allowed with'),
                 (['--map-contacts'], 'require --strata'),
