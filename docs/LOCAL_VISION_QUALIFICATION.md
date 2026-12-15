@@ -101,6 +101,26 @@ checks a wrong postal code against the original screenshot reading and
 reopens the archive without a model. See the [measured result](g1/STRATA_PROGRESSIVE_ADDRESS_2026-12-16.md).
 Use the rendered case below when the workspace handoff or Stop action changes.
 
+### Three reviews in a narrow workspace
+
+To check the rendered selection, review, archive and cancellation paths
+together, use the same verified browser directory as above. Run separately.
+
+```powershell
+py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts progressive-address --workspace-ui
+py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts progressive-address --workspace-ui --stop-rescan
+```
+
+The workspace runs at 390 × 844. The isolated form browser retains its own
+viewport. Inspect the screenshots under the native report’s private
+`ui` folder. Check the separate `reopen` result for each command. On a
+complete review require a city-only middle selection, two distinct
+rescans, three fresh sessions and explicit review holds on the former
+address throughout. On Stop require one partial batch, an interrupted
+review, no further entry and no automatic restart on reload.
+The [measured cases](g1/STRATA_NARROW_ADDRESS_2026-12-16.md) distinguish
+these outcomes from the browser-only replacement probes above.
+
 ### Run both decisions in the workspace
 
 Use the [frozen form and answer key](../apps/web_app/tests/fictional-form-vision/)

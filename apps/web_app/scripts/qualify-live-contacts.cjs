@@ -25,10 +25,10 @@ function contactsBridge() {
   routes.add('POST /api/jobs/selected');
   return {
     routes,
-    server: seed.then(({origin, token, stale, addition}) => {
+    server: seed.then(({origin, token, stale, transitions}) => {
       assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
       assert.ok(/^[a-f0-9]{64}$/.test(token));
-      return {origin, token, stale, addition};
+      return {origin, token, stale, transitions};
     }),
     observe(request, path, current) {
       if (path === '/api/form/inspect-start') {
@@ -41,13 +41,13 @@ function contactsBridge() {
       if (path === '/api/form/fill') {
         assert.equal(request.postDataJSON().job_id, 'grouped-ui');
         assert.equal(request.postDataJSON().reviewed, true);
-        assert.equal(++current.filled, current.expanded ? 2 : 1);
+        assert.equal(++current.filled, current.rescans + 1);
       }
       if (path === '/api/form/rescan-start') {
         assert.equal(request.postDataJSON().after_addition, true);
         assert.equal(request.postDataJSON().job_id, 'grouped-ui');
         assert.equal(current.conflict, 'questions_added');
-        assert.equal(++current.rescans, 1);
+        assert.equal(++current.rescans, current.filled);
       }
       if (path === '/api/form/navigation-cancel') {
         assert.equal(current.rescans, 1);
@@ -122,18 +122,20 @@ function contactsBridge() {
         await page.screenshot({path:file('stale.png')});
         return;
       }
-      const {addition, stopRescan} = await seed;
-      if (addition) {
+      const {addition, stopRescan, transitions} = await seed;
+      let prior = original;
+      const sessions = new Set([session]);
+      for (let step = 1; step <= transitions; step++) {
         const stopped = interrupted.promise.then(() => { throw Error('Rescan controller stopped'); });
         const progress = page.locator('#form-inspection-progress');
         const cancel = progress.getByRole('button', {name:'Stop page review', exact:true});
         await Promise.race([stopped, cancel.waitFor({timeout:90000})]);
-        assert.equal(current.filled,1);
-        assert.equal(current.rescans,1);
+        assert.equal(current.filled, step);
+        assert.equal(current.rescans, step);
         assert.equal(current.visualStarts,0);
         assert.ok(await review.isHidden());
         assert.match(await progress.innerText(), /Checking the updated form/);
-        await page.screenshot({path:file('rescanning.png')});
+        await page.screenshot({path:file(step === 1 ? 'rescanning.png' : 'rescanning-again.png')});
         if (stopRescan) {
           // A real running status is required after the native first-token marker.
           const observed = page.waitForResponse(async response => {
@@ -170,13 +172,24 @@ function contactsBridge() {
           return;
         }
         await Promise.race([stopped, panel.locator('#form-rescan-difference').waitFor({timeout:1500000})]);
-        assert.equal(current.filled,1);
-        assert.notEqual(await review.getAttribute('data-session-id'),session);
+        assert.equal(current.filled, step);
+        const next = await review.getAttribute('data-session-id');
+        assert.ok(next && !sessions.has(next));
+        sessions.add(next);
         assert.equal(await page.evaluate(() => sessionStorage.getItem('waypoint-form-navigation')), null);
-        assert.equal(await original.evaluate(node => node.isConnected),false);
+        assert.equal(await prior.evaluate(node => node.isConnected),false);
+        prior = await review.elementHandle();
         await fill.waitFor();
+        if (step < transitions) {
+          const country = review.locator('.field-selection').filter({hasText:'Current residence — Country'})
+            .locator('input[type="checkbox"]');
+          assert.equal(await country.count(), 1);
+          assert.equal(await country.isChecked(), true);
+          await country.uncheck();
+          assert.equal(await country.isChecked(), false);
+        }
         await fill.scrollIntoViewIfNeeded();
-        await page.screenshot({path:file('expanded.png')});
+        await page.screenshot({path:file(step < transitions ? 'middle.png' : 'expanded.png')});
         current.expanded = true;
         await fill.click();
       }
@@ -243,8 +256,9 @@ function contactsBridge() {
         assert.equal(current.pageMatches, addition ? 3 : 2);
         await panel.getByText('The final rechecks are sequential', {exact:false}).scrollIntoViewIfNeeded();
       }
-      assert.equal(current.filled, addition ? 2 : 1);
-      const entry = addition ? /^At entry, 2 fields were filled and 1 field already matched\./
+      assert.equal(current.filled, transitions + 1);
+      const entry = transitions === 2 ? /^At entry, 1 field was filled and 2 fields already matched\./
+        : addition ? /^At entry, 2 fields were filled and 1 field already matched\./
         : /^At entry, 2 fields were filled\./;
       assert.equal(await panel.getByText(entry).count(), 1);
       assert.equal(await panel.getByText(/^Verified 2 fields/).count(), 0);

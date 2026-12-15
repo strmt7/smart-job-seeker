@@ -26,7 +26,50 @@ const STATUS: &str = "/api/form/visual-review-status";
 const STOP: &str = "/api/form/visual-followup-stop";
 
 pub(in super::super) fn addition() -> bool {
-    std::env::var("WAYPOINT_GROUPED_CONTACTS").as_deref() == Ok("conditional-contact")
+    matches!(
+        std::env::var("WAYPOINT_GROUPED_CONTACTS").as_deref(),
+        Ok("conditional-contact" | "progressive-address")
+    )
+}
+
+pub(in super::super) fn progressive() -> bool {
+    std::env::var("WAYPOINT_GROUPED_CONTACTS").as_deref() == Ok("progressive-address")
+}
+
+fn transitions() -> usize {
+    if progressive() {
+        2
+    } else {
+        usize::from(addition())
+    }
+}
+
+fn stage_truth(stage: usize) -> ContactTruth<'static> {
+    if progressive() {
+        super::progressive::key().truth(stage)
+    } else {
+        addition_key().truth(stage > 0)
+    }
+}
+
+fn partial_edits(stage: usize) -> Vec<&'static str> {
+    if progressive() {
+        super::progressive::key()
+            .edits(stage)
+            .iter()
+            .map(String::as_str)
+            .collect()
+    } else {
+        addition_key().initial_edits.clone()
+    }
+}
+
+fn verify_partial(driver: &mut CdpDriver, stage: usize) -> Result<(), String> {
+    if progressive() {
+        super::progressive::key().verify_reveal(driver, stage)
+    } else {
+        addition_key().verify_partial(driver)
+    }
 }
 
 pub(in super::super) fn stop_rescan() -> bool {
@@ -363,7 +406,7 @@ pub(in super::super) fn exercise(
         return Err("Workspace requires the exact isolated replay".into());
     }
     key.verify_untouched(driver)?;
-    if addition() && !stop_rescan() {
+    if addition() && !progressive() && !stop_rescan() {
         check_rescan_guards(owner, root, deadline, ui)?;
     }
     let (mut ws, id) = fictional_workspace(&root.join("workspace"), "grouped-ui", ENTRY)?;
@@ -388,7 +431,9 @@ pub(in super::super) fn exercise(
         ws.index_next_duplicate_job("").map_err(|e| e.to_string())?;
     }
     crate::require_duplicate_index_ready(&ws)?;
-    let profile = if addition() {
+    let profile = if progressive() {
+        super::progressive::key().profile()
+    } else if addition() {
         json!(addition_key().profile)
     } else {
         json!({"full_name":"Elena Example","email":"elena+careers@example.invalid"})
@@ -422,7 +467,7 @@ fn drive(
     let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let token = format!("{}{}", crate::random_id()?, crate::random_id()?);
-    let seed = json!({"origin":format!("http://127.0.0.1:{port}"),"token":token,"addition":addition(),"stopRescan":stop_rescan(),"swap":change_requested(),"stale":stale_listing(),"stopCloseups":stop_closeups(),"exitCloseup":exit_closeup()});
+    let seed = json!({"origin":format!("http://127.0.0.1:{port}"),"token":token,"addition":addition(),"transitions":transitions(),"stopRescan":stop_rescan(),"swap":change_requested(),"stale":stale_listing(),"stopCloseups":stop_closeups(),"exitCloseup":exit_closeup()});
     let access = http_server::Access::new(port, token, |path| crate::public_asset(path).is_some());
     let mut transport = http_server::Server::new(listener, access).map_err(|e| e.to_string())?;
     let required = |name| {
@@ -531,7 +576,11 @@ fn drive(
     {
         return Err("Workspace isolation or cleanup failed".into());
     }
-    let expected_refusals = if addition() && !stop_rescan() { 4 } else { 2 };
+    let expected_refusals = if stop_rescan() {
+        2
+    } else {
+        2 * (1 + transitions())
+    };
     if ui["rejected_job_bindings"] != expected_refusals {
         return Err("Missing cross-job refusal evidence".into());
     }
@@ -567,7 +616,7 @@ fn drive(
         ui["stop_verified"] = json!(true);
         return Ok(());
     }
-    let expanded = addition().then(|| addition_key().truth(true));
+    let expanded = addition().then(|| stage_truth(transitions()));
     let key = expanded.as_ref().unwrap_or(key);
     if seed["swap"] == true {
         grade_swap(ui)?;
@@ -581,8 +630,14 @@ fn drive(
         let &(selector, label, _) = key
             .applicant
             .iter()
-            .find(|(_, _, value)| value.contains('@'))
-            .ok_or("Missing email")?;
+            .find(|(_, label, value)| {
+                if progressive() {
+                    label.ends_with("Postal code")
+                } else {
+                    value.contains('@')
+                }
+            })
+            .ok_or("Missing negative control field")?;
         let rows = ui["captures"].as_array().unwrap();
         let image = rows
             .iter()
@@ -592,13 +647,22 @@ fn drive(
             &image["visual_review"],
             &[(
                 label.to_string(),
-                addition_key().incorrect_expected_email.to_string(),
+                if progressive() {
+                    super::progressive::key().incorrect_code()
+                } else {
+                    addition_key().incorrect_expected_email
+                }
+                .to_string(),
             )],
         )?;
         if negative["comparisons"][0]["status"] != "differs_from_transcription" {
-            return Err("Wrong expected email was not distinguished".into());
+            return Err("Wrong expected value was not distinguished".into());
         }
-        ui["wrong_email"] = negative;
+        ui[if progressive() {
+            "wrong_postal_code"
+        } else {
+            "wrong_email"
+        }] = negative;
     }
     let current = review.current()?;
     for &(selector, _, answer) in &key.applicant {
@@ -748,7 +812,7 @@ fn grade(ui: &Value, key: &ContactTruth<'_>) -> Result<(), String> {
     }
     if rows.len() != resolved + 1
         || ui["rendered"]["followups"] != resolved
-        || ui["rendered"]["filled"] != if addition() { 2 } else { 1 }
+        || ui["rendered"]["filled"] != transitions() + 1
     {
         return Err("Unexpected extra capture or missing rendered result".into());
     }

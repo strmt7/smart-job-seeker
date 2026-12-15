@@ -1265,6 +1265,13 @@ fn build_preview(
     if !model_review_selectors.is_empty() {
         manual_review.push("Sign-in or authentication fields require manual review.".into());
     }
+    if blocked {
+        crate::suggestions::hold_address_history(
+            &live.schema,
+            &mut model_review_selectors,
+            &mut manual_review,
+        );
+    }
     model_review_selectors.extend(scope.deferred.iter().cloned());
     let mut candidate_decisions = HashSet::new();
     let mut suggestions = if !blocked {
@@ -1285,6 +1292,11 @@ fn build_preview(
                 if recorded_scope.is_some() {
                     return Err(error);
                 }
+                crate::suggestions::hold_address_history(
+                    &live.schema,
+                    &mut model_review_selectors,
+                    &mut manual_review,
+                );
                 manual_review.push(format!(
                     "{error}; only exact labels or standard autocomplete hints are suggested"
                 ));

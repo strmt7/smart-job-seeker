@@ -103,6 +103,7 @@ pub(super) struct Journey<'a> {
     owner: &'a mut Option<CdpDriver>,
     folder: &'a Path,
     filled: bool,
+    stage: usize,
     expanded: Option<ContactTruth<'static>>,
     generation: Option<std::path::PathBuf>,
 }
@@ -122,6 +123,7 @@ impl<'a> Journey<'a> {
             owner,
             folder,
             filled: false,
+            stage: 0,
             expanded: None,
             generation: None,
         }
@@ -150,19 +152,23 @@ impl<'a> Journey<'a> {
             &mut self.review.session,
             fixture,
         );
-        if path == FILL && super::addition() && self.expanded.is_none() {
+        if path == FILL && self.stage < super::transitions() {
             match result {
                 Err(error @ crate::request_error::RequestError::QuestionsAdded(_)) => {
                     let current = self.review.current()?;
                     if !current.filled
                         || !current.fill_attempted
-                        || current.completed_selectors != super::addition_key().initial_edits
+                        || current.completed_selectors != super::partial_edits(self.stage)
                         || !current.driver.has_review_extension()
                     {
                         return Err("First approval did not stop at the new question".into());
                     }
-                    super::addition_key().verify_partial(&mut current.driver)?;
-                    self.ui["initial_edits"] = json!(current.completed_selectors);
+                    super::verify_partial(&mut current.driver, self.stage)?;
+                    self.ui[if self.stage == 0 {
+                        "initial_edits"
+                    } else {
+                        "middle_edits"
+                    }] = json!(current.completed_selectors);
                     error.reply(&mut response);
                     return Ok(response);
                 }
@@ -235,14 +241,18 @@ impl<'a> Journey<'a> {
         }
         match path {
             RESCAN
-                if super::addition()
+                if self.stage < super::transitions()
                     && self.filled
-                    && self.ui["rescan"].is_null()
-                    && self.ui["initial_edits"].is_array()
+                    && self.ui[if self.stage == 0 {
+                        "initial_edits"
+                    } else {
+                        "middle_edits"
+                    }]
+                    .is_array()
                     && body["job_id"] == JOB
                     && body["after_addition"] == true =>
             {
-                super::addition_key().verify_partial(&mut current.driver)?;
+                super::verify_partial(&mut current.driver, self.stage)?;
                 if super::stop_rescan()
                     && crate::strata_runtime::OBSERVED_MAPPING
                         .lock()
@@ -261,8 +271,13 @@ impl<'a> Journey<'a> {
             {
                 let (prepared, _) = crate::prepare_reviewed_fill(&current.preview, body)?;
                 let key = self.expanded.as_ref().unwrap_or(self.key);
-                if prepared.suggestions.len() != key.applicant.len()
-                    || !key.applicant.iter().all(|&(selector, _, value)| {
+                let mut selected = key.applicant.clone();
+                if self.stage > 0 && self.stage < super::transitions() {
+                    let new_fields = super::partial_edits(self.stage);
+                    selected.retain(|(selector, _, _)| new_fields.contains(selector));
+                }
+                if prepared.suggestions.len() != selected.len()
+                    || !selected.iter().all(|&(selector, _, value)| {
                         prepared.suggestions.iter().any(|m| {
                             m.field_selector == selector
                                 && crate::visual_review::expected_value(&m.value).as_deref()
@@ -302,8 +317,7 @@ impl<'a> Journey<'a> {
                         return Err("Wrong job reached entry".into());
                     }
                 }
-                self.ui["rejected_job_bindings"] =
-                    json!(if self.expanded.is_some() { 4 } else { 2 });
+                self.ui["rejected_job_bindings"] = json!(2 * (self.stage + 1));
                 if super::stale_listing() {
                     let updated = self
                         .review
@@ -321,7 +335,7 @@ impl<'a> Journey<'a> {
                 }
                 self.filled = true;
             }
-            START | FOCUS | STATUS if super::addition() && self.expanded.is_none() => {
+            START | FOCUS | STATUS if self.stage < super::transitions() => {
                 return Err("Automatic verification started on stale answers".into());
             }
             START | FOCUS if super::exit_closeup() && self.ui["admitted_detail"].is_string() => {
@@ -368,6 +382,15 @@ impl<'a> Journey<'a> {
                     return Err("An unrelated stop reached the new inspection".into());
                 }
                 ui["wrong_stop_refused"] = json!(true);
+                if self.stage > 0 {
+                    if ui["rescan"] == task {
+                        return Err("Reused rescan task".into());
+                    }
+                    ui["middle_rescan"] = ui["rescan"].take();
+                    ui["middle_mapping"] = ui["expanded_mapping"].take();
+                    ui["middle_image"] = ui["expanded_image"].take();
+                    ui["middle_session"] = ui["expanded_session"].take();
+                }
                 ui["rescan"] = json!(task);
                 return Ok(());
             }
@@ -429,6 +452,7 @@ impl<'a> Journey<'a> {
                 let current = self.review.current()?;
                 if reply["status"] != "complete"
                     || current.id == ui["session"]
+                    || current.id == ui["middle_session"]
                     || current.navigation_task_id.as_deref() != ui["rescan"].as_str()
                     || reply["session_id"] != current.id
                     || current.inspection_task_id != ui["inspection"]
@@ -436,13 +460,18 @@ impl<'a> Journey<'a> {
                     || current.filled
                     || !current.completed_selectors.is_empty()
                     || current.prior_sections.last().is_none_or(|section| {
-                        section.completed != super::addition_key().initial_edits
-                            || section.inspection_id != ui["session"]
+                        section.completed != super::partial_edits(self.stage)
+                            || section.inspection_id
+                                != ui[if self.stage == 0 {
+                                    "session"
+                                } else {
+                                    "middle_session"
+                                }]
                     })
                 {
                     return Err("Missing fresh session or retained first answer".into());
                 }
-                super::addition_key().verify_partial(&mut current.driver)?;
+                super::verify_partial(&mut current.driver, self.stage)?;
                 ui["expanded_session"] = json!(current.id);
                 ui["expanded_image"] = json!(waypoint_domain::Sha256Digest::of(
                     reply["screenshot"]
@@ -451,7 +480,8 @@ impl<'a> Journey<'a> {
                 )
                 .as_str());
                 ui["inference"] = reply["inference"].clone();
-                self.expanded = Some(super::addition_key().truth(true));
+                self.stage += 1;
+                self.expanded = Some(super::stage_truth(self.stage));
                 self.filled = false;
                 ui["context_checked"] = json!(false);
             }
@@ -520,8 +550,8 @@ impl<'a> Journey<'a> {
             }
             FILL => {
                 if super::addition()
-                    && (reply["entered"] != 2
-                        || reply["already_matching"] != 1
+                    && (reply["entered"] != if super::progressive() { 1 } else { 2 }
+                        || reply["already_matching"] != if super::progressive() { 2 } else { 1 }
                         || reply["filled"] != 3
                         || self.expanded.is_none())
                 {

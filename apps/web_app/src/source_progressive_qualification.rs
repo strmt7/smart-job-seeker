@@ -7,7 +7,7 @@ pub(in super::super) fn enabled() -> bool {
 }
 
 #[derive(serde::Deserialize)]
-struct Key {
+pub(in super::super) struct Key {
     profile: BTreeMap<String, String>,
     profile_keys: BTreeMap<String, String>,
     never_enter: Vec<String>,
@@ -23,7 +23,57 @@ struct Stage {
     enter: Vec<String>,
 }
 
+pub(in super::super) fn key() -> &'static Key {
+    static KEY: std::sync::OnceLock<Key> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        serde_json::from_str(include_str!(
+            "../tests/fictional-form-vision/progressive-address-truth.json"
+        ))
+        .unwrap()
+    })
+}
+
 impl Key {
+    pub(super) fn profile(&self) -> Value {
+        json!(self.profile)
+    }
+    pub(super) fn incorrect_code(&self) -> &str {
+        &self.incorrect_expected_postal_code
+    }
+
+    pub(super) fn edits(&self, stage: usize) -> &[String] {
+        &self.reviews[stage].enter
+    }
+
+    pub(in super::super) fn truth(
+        &'static self,
+        stage: usize,
+    ) -> super::super::ContactTruth<'static> {
+        let row = &self.reviews[stage];
+        let applicant = row
+            .retain
+            .iter()
+            .chain(&row.enter)
+            .map(|s| {
+                let label = match self.profile_keys[s].as_str() {
+                    "country" => "Current residence — Country",
+                    "city" => "Current residence — City",
+                    "postal_code" => "Current residence — Postal code",
+                    _ => panic!("Missing fixture label"),
+                };
+                (s.as_str(), label, self.value(s))
+            })
+            .collect();
+        super::super::ContactTruth {
+            applicant,
+            untouched: self.never_enter.iter().map(String::as_str).collect(),
+        }
+    }
+
+    pub(super) fn verify_reveal(&self, driver: &mut CdpDriver, stage: usize) -> Result<(), String> {
+        self.verify_address(driver, &self.reviews[stage + 1], false, false)
+    }
+
     fn value(&self, selector: &str) -> &str {
         &self.profile[&self.profile_keys[selector]]
     }
@@ -34,7 +84,16 @@ impl Key {
         stage: &Stage,
         complete: bool,
     ) -> Result<(), String> {
-        let driver = &mut current.driver;
+        self.verify_address(&mut current.driver, stage, complete, true)
+    }
+
+    fn verify_address(
+        &self,
+        driver: &mut CdpDriver,
+        stage: &Stage,
+        complete: bool,
+        pinned: bool,
+    ) -> Result<(), String> {
         let live = driver.inspect_current().map_err(|e| e.to_string())?;
         if live.hidden_required_review_count() != Some(stage.hidden_required.len())
             || !live
@@ -43,7 +102,7 @@ impl Key {
                 .iter()
                 .map(|f| &f.selector)
                 .eq(&stage.visible)
-            || driver.review_binding_changed()
+            || (pinned && driver.review_binding_changed())
         {
             return Err("Unexpected page identity, warning or field sequence".into());
         }
@@ -314,10 +373,7 @@ pub(in super::super) fn run(
     out: &mut Value,
 ) -> Result<(), String> {
     *out = json!({"passed":false,"stages":[]});
-    let key: Key = serde_json::from_str(include_str!(
-        "../tests/fictional-form-vision/progressive-address-truth.json"
-    ))
-    .map_err(|e| e.to_string())?;
+    let key = key();
     let entry = hidden_changes(
         owner.as_mut().ok_or("Missing address browser")?,
         entry,

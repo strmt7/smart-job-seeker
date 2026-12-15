@@ -53,6 +53,53 @@ class StrataProtocolTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'pixels'):
                 drafts.verify_rescan_guards(folder, ui)
 
+    def test_middle_approval_requires_its_own_image_task_answers_and_commands(self):
+        truth = drafts.read_rescan_key(search.REPO / 'apps/web_app/tests/fictional-form-vision/progressive-address-truth.json')
+        ui = {'captures': [{}]}
+        events = []
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            (folder / 'answers').mkdir()
+            for index, stage in enumerate(truth['reviews']):
+                image = b'\x89PNG\r\n\x1a\n' + bytes([index])
+                (folder / f'{index}.png').write_bytes(image)
+                scope = ['inspection', 'middle', 'expanded'][index]
+                ui[scope + '_image'] = hashlib.sha256(base64.b64encode(image)).hexdigest()
+                fields = dict(type='fields_inspected', answer_file=f'answers/{index}-fields.json',
+                              fields=[dict(selector=s, question=truth['labels'][s]) for s in stage['visible']])
+                events.extend([fields, dict(type='page_inspected', screenshot=f'{index}.png')])
+                if index:
+                    runtime = {'sequence': index}
+                    ui['middle_rescan' if index == 1 else 'rescan'] = str(index)
+                    ui[scope + '_mapping'] = {'runtime': runtime}
+                    events.append(dict(type='navigation_mapping', task_id=str(index), inference=runtime))
+                final = not stage['hidden_required']
+                selectors = (stage['retain'] if final else []) + stage['enter']
+                request = dict(type='fields_requested', answer_file=f'answers/{index}-request.json',
+                               answers=[dict(field_selector=s, value=dict(text=truth['profile'][truth['profile_keys'][s]]))
+                                        for s in selectors])
+                outcome = dict(type='fill_commands_verified' if final else 'fill_incomplete',
+                               answer_file=request['answer_file'], outcome_file=f'answers/{index}-outcome.json',
+                               completed_commands=[dict(selector=s, label=truth['labels'][s], verified=True,
+                                                        already_matching=s in stage['retain']) for s in selectors])
+                events.extend([request, outcome])
+                for item in (fields, request, outcome):
+                    (folder / (item.get('outcome_file') or item['answer_file'])).write_text(json.dumps(item))
+            events.extend([dict(type='fields_filled', already_matching_count=2, entered_count=1),
+                           dict(type='visual_capture')])
+
+            def verify():
+                drafts.verify_rescan_archive(lambda path: (folder / path).read_bytes(), folder, events, ui, truth)
+
+            verify()
+            for item, change in [(events[5], {'screenshot': '0.png'}), (events[6], {'task_id': '2'}),
+                                 (events[6], {'inference': {'sequence': 2}}),
+                                 (events[7], {'answer_file': events[2]['answer_file']}),
+                                 (events[8], {'completed_commands': events[3]['completed_commands']}),
+                                 (events[-2], {'already_matching_count': 1})]:
+                with self.subTest(change=change), patch.dict(item, change), self.assertRaises(RuntimeError):
+                    verify()
+
     def test_interrupted_rescan_rejects_changed_answers_and_extra_edits(self):
         image = b'\x89PNG\r\n\x1a\nsample'
         key = search.REPO / 'apps/web_app/tests/fictional-form-vision/conditional-contact-truth.json'

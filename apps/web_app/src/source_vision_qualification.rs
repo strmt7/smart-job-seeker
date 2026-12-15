@@ -417,6 +417,24 @@ impl AdditionKey<'static> {
 }
 
 fn grouped_contacts(id: &str) -> (Case, ContactTruth<'static>) {
+    if id == "progressive-address" {
+        assert!(conditional::live_ui::progressive());
+        let truth = conditional::progressive::key().truth(0);
+        return (
+            Case {
+                id: "progressive-address",
+                html: include_str!("../tests/fictional-form-vision/progressive-address.html"),
+                expected: truth
+                    .applicant
+                    .iter()
+                    .map(|&(_, label, value)| (label, value))
+                    .collect(),
+                matches: true,
+                manual_allowed: false,
+            },
+            truth,
+        );
+    }
     if id == "conditional-contact" {
         assert!(conditional::live_ui::addition());
         let truth = addition_key().truth(false);

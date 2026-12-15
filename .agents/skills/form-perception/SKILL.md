@@ -61,7 +61,11 @@ unexpected populated field.
   when the approved scope changes. Use the [three-review case](../../../docs/LOCAL_VISION_QUALIFICATION.md#consecutive-required-questions)
   for changes to retained answers or successive reveals. Check the exact
   surviving nodes and completed answers at every step. An earlier answer
-  can remain binding even when omitted from the latest selection.
+  can remain binding even when omitted from the latest selection. Use the
+  [narrow workspace](../../../docs/LOCAL_VISION_QUALIFICATION.md#three-reviews-in-a-narrow-workspace)
+  to check the actual selections. For a wrong subject or time period,
+  distinguish an omitted suggestion from an explicit review hold. Test
+  misleading autocomplete hints with and without model inference.
 - Pair a small positive case with at least one plausible nearby wrong answer
   or stale observation. Cover clipping, conflicting text and unknown facts
   when they explain the failure.

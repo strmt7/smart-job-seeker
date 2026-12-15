@@ -133,11 +133,12 @@ async function check(browser, server, width, height) {
       connections[slot] = fetch.then(() => undefined, () => undefined);
       const response = await fetch;
       try {
-        if (live && (server.stale || server.addition) && current.filled === 1 && routeKey === 'POST /api/form/fill') {
+        if (live && (server.stale ? current.filled === 1 : current.filled <= server.transitions) && routeKey === 'POST /api/form/fill') {
           assert.equal(response.status(), 409);
           const failure = await response.json();
           assert.equal(failure.code, server.stale ? 'listing_changed' : 'questions_added');
           current.conflict = failure.code;
+          current.conflictLogged = false;
         } else {
           assert.equal(response.status(), 200, routeKey);
         }
@@ -225,6 +226,7 @@ async function check(browser, server, width, height) {
     const server = contactScope ? null : live ? await live.server : await startWorkspace();
     browser = await isolatedBrowser({start, python, worker, result, file, chromium});
     if (contactScope) await require('./qualify-contact-scope.cjs').checkContacts(browser, file, result);
+    else if (live && server.transitions === 2) await check(browser, server, 390, 844);
     else if (live) await check(browser, server, 1440, 900);
     else for (const size of [[1440, 900], [390, 844]]) await check(browser, server, ...size);
   } finally {

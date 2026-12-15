@@ -547,6 +547,83 @@ pub(crate) fn names_other_person(label: &str) -> bool {
     subject_flags(label).0
 }
 
+/// Current contact facts cannot establish earlier residences. Check visible
+/// labels and section ancestry even when an autocomplete hint looks exact.
+/// Conflicting time scopes require a separate answer.
+fn historical_address(field: &FormField) -> bool {
+    let mut historical = false;
+    let mut address = matches!(
+        autocomplete_profile_key(field),
+        Some(
+            "address"
+                | "address_line1"
+                | "address_line2"
+                | "address_line3"
+                | "postal_code"
+                | "city"
+                | "region"
+                | "country"
+        )
+    );
+    for label in
+        std::iter::once(&field.label).chain(field.context.sections.iter().map(|s| &s.label))
+    {
+        let lower = label.to_lowercase();
+        let mut previous = "";
+        for word in lower
+            .split(|ch: char| !ch.is_alphabetic())
+            .filter(|w| !w.is_empty())
+        {
+            historical |= matches!(
+                word,
+                "prior" | "former" | "previous" | "previously" | "formerly" | "past"
+            ) || (word == "history"
+                && matches!(
+                    previous,
+                    "address" | "residence" | "residential" | "housing"
+                ));
+            address |= matches!(
+                word,
+                "address"
+                    | "addresses"
+                    | "residence"
+                    | "residences"
+                    | "residential"
+                    | "lived"
+                    | "resided"
+                    | "city"
+                    | "town"
+                    | "postcode"
+                    | "postal"
+                    | "zip"
+                    | "country"
+            );
+            previous = word;
+        }
+    }
+    historical && address
+}
+
+/// Hold past addresses before proposing answers, including when inference
+/// is unavailable. Explain the decision once per form.
+pub(crate) fn hold_address_history(
+    schema: &FormSchema,
+    held: &mut HashSet<String>,
+    warnings: &mut Vec<String>,
+) {
+    let before = held.len();
+    held.extend(
+        schema
+            .fields
+            .iter()
+            .filter(|field| historical_address(field))
+            .map(|field| field.selector.clone()),
+    );
+    if held.len() > before {
+        warnings.push("Review past addresses separately. We won’t suggest your current address for those fields.".into());
+    }
+}
+
 fn names_third_party(label: &str) -> bool {
     let (other_person, organization) = subject_flags(label);
     other_person || organization
@@ -595,7 +672,11 @@ pub fn suggest_exact(schema: &FormSchema, profile: &Value) -> Result<Vec<Propose
     let profile = profile.as_object().ok_or("Profile must be an object")?;
     let mut result = Vec::new();
     for field in &schema.fields {
-        if field.sensitive || credential_autocomplete(field) || names_third_party(&field.label) {
+        if field.sensitive
+            || credential_autocomplete(field)
+            || historical_address(field)
+            || names_third_party(&field.label)
+        {
             continue;
         }
         let keys: Vec<_> = profile
@@ -934,13 +1015,18 @@ pub(crate) fn plan_contacts(
         .map(|field| field.selector.clone())
         .collect();
     let credential_count = model_review_selectors.len();
+    let mut warnings = Vec::new();
+    hold_address_history(schema, &mut model_review_selectors, &mut warnings);
     model_review_selectors.extend(scope.deferred.iter().cloned());
     let fields: Vec<_> = schema
         .fields
         .iter()
-        .filter(|field| eligible_for_mapping(field) && !scope.excludes(&field.selector))
+        .filter(|field| {
+            eligible_for_mapping(field)
+                && !model_review_selectors.contains(&field.selector)
+                && !scope.excludes(&field.selector)
+        })
         .collect();
-    let mut warnings = Vec::new();
     if credential_count > 0 {
         warnings.push(format!(
             "{credential_count} sign-in or authentication field(s) need manual review"
@@ -1405,6 +1491,7 @@ pub(crate) fn plan_contacts(
             ));
         } else if model_review_selectors.contains(&field.selector)
             && !scope.deferred.contains(&field.selector)
+            && !historical_address(field)
         {
             warnings.push(format!(
                 "Model flagged a field for manual review: {}",
@@ -1745,6 +1832,7 @@ fn validate_suggestions(
                 .find(|field| field.selector == selector)?;
             if field.sensitive
                 || credential_autocomplete(field)
+                || historical_address(field)
                 || names_third_party(&field.label)
                 || !contact_key(key)
                 || address_line_component(field).is_some_and(|component| component != key)
@@ -3079,6 +3167,90 @@ mod tests {
             .iter()
             .any(|w| w.contains("1 required field(s) have no suggestion")));
     }
+    #[test]
+    fn address_history_never_borrows_a_current_contact_value() {
+        use waypoint_applications::{driver::LiveForm, form_mapping::FormSection};
+        let profile = json!({"city":"Example City"});
+        let mut schema = form();
+        schema.fields.truncate(1);
+        let mut model = FakeInference {
+            response: json!({"mappings":[]}),
+            last_prompt: String::new(),
+        };
+        for (section, label) in [
+            ("Earlier details", "City of prior residence"),
+            ("Address history", "City"),
+            ("Former home", "City"),
+            ("", "Where did you previously live? City"),
+            ("Previous mailing address", "City"),
+        ] {
+            let field = &mut schema.fields[0];
+            field.label = label.into();
+            field.context.sections = vec![FormSection {
+                id: "s".into(),
+                label: section.into(),
+                inferred: false,
+            }];
+            field.autocomplete = Some("section-other address-level2".into());
+            assert!(suggest_exact(&schema, &profile).unwrap().is_empty());
+            let (mapped, invalid, _) = validate_suggestions(
+                &schema,
+                profile.as_object().unwrap(),
+                &json!({"mappings":[{"selector":"#candidate","profile_key":"city"}]}),
+            )
+            .unwrap();
+            assert!(mapped.is_empty() && invalid.contains("#candidate"));
+            let (mappings, _, held) = suggest_with_review(&mut model, &schema, &profile).unwrap();
+            assert!(
+                mappings.is_empty() && held.contains("#candidate") && model.last_prompt.is_empty()
+            );
+            let live = LiveForm::from_inspection(schema.clone(), vec![], vec![]);
+            let preview =
+                crate::form_preview::suggest_without_model(live, &profile, "Offline").unwrap();
+            assert!(
+                preview.suggestions.is_empty()
+                    && preview.model_review_selectors.contains("#candidate")
+            );
+        }
+        let field = &mut schema.fields[0];
+        let mut current = field.clone();
+        current.selector = "#current".into();
+        current.context.sections[0].label = "Current address".into();
+        schema.fields.push(current);
+        model.response =
+            json!({"mappings":[{"selector":"#current","profile_key":"city"}],"manual_review":[]});
+        let (mapped, warnings, held) = suggest_with_review(&mut model, &schema, &profile).unwrap();
+        assert_eq!(held, HashSet::from(["#candidate".to_string()]));
+        assert_eq!(mapped.len(), 1);
+        assert_eq!(mapped[0].field_selector, "#current");
+        assert_eq!(
+            warnings
+                .iter()
+                .filter(|w| w.contains("past addresses"))
+                .count(),
+            1
+        );
+        assert!(!warnings.iter().any(|w| w.contains("Model flagged")));
+        assert!(!model.last_prompt.contains("Previous mailing address"));
+        schema.fields.truncate(1);
+        let field = &mut schema.fields[0];
+        field.context.sections[0].label = "Current mailing address".into();
+        assert_eq!(suggest_exact(&schema, &profile).unwrap().len(), 1);
+        let field = &mut schema.fields[0];
+        field.context = Default::default();
+        field.autocomplete = None;
+        for label in [
+            "Prior experience",
+            "Employment history",
+            "Current city",
+            "Preferred location",
+            "Years at this address",
+        ] {
+            field.label = label.into();
+            assert!(!historical_address(field), "{label}");
+        }
+    }
+
     #[test]
     fn third_party_contact_labels_cannot_use_applicant_profile_values() {
         let mut schema = form();

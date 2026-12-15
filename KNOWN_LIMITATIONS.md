@@ -45,8 +45,12 @@ document, a verified reduction in hidden required fields and a fresh
 approval for each expanded form. The browser rejected replacement and
 removal of a still-hidden input on that layout. Continuing across redraws,
 unrelated hidden fields and unfamiliar multi-page layouts remains unqualified.
-The mobile stop test used recorded replies. Live mobile recovery, restoring
-the employer browser and resuming an interrupted write remain unverified.
+A [narrow workspace run](docs/g1/STRATA_NARROW_ADDRESS_2026-12-16.md)
+exercised both continued review and Stop with actual model responses.
+This used a desktop browser at 390 × 844 with a fictional form. Past-address
+detection uses English wording and section context. Unclear or multilingual
+questions still need review. Mobile devices, restoring an employer browser
+and resuming an interrupted write remain unverified.
 Some suggestions
 were broad or near duplicates. The profile requires an explicit local engine
 and model pack. Retrieval quality, full live form journeys, document editing, long inputs

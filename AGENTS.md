@@ -139,7 +139,9 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   For changes spanning selection, entry and persistence, drive the rendered controls
   and reopen the saved attempt. A passing integrated run can cover overlapping checks
   on the same inputs. Keep independent and negative cases. For successive
-  reveals use the [three-review case](docs/LOCAL_VISION_QUALIFICATION.md#consecutive-required-questions).
+  reveals use the [handler case](docs/LOCAL_VISION_QUALIFICATION.md#consecutive-required-questions)
+  for native identity changes and the [narrow workspace](docs/LOCAL_VISION_QUALIFICATION.md#three-reviews-in-a-narrow-workspace)
+  for approval and recovery changes.
   Run GPU qualification separately from builds and other model workloads.
   Qualify workflows before promotion. Report transcription, native agreement
   and complete journeys separately. Use
