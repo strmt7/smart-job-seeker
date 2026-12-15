@@ -42,7 +42,7 @@ def private_environment(folder, workspace):
         A child environment with private directories and no inherited app overrides.
     """
     env = {key: value for key, value in os.environ.items()
-           if not key.upper().startswith(("WAYPOINT_", "LLAMA_ARG_", "GGML_"))}
+           if not key.upper().startswith(("WAYPOINT_", "LLAMA_ARG_", "GGML_", "SJS_STRATA_"))}
     for key, name in {"APPDATA": "appdata", "LOCALAPPDATA": "localappdata",
                       "USERPROFILE": "profile", "TEMP": "temp", "TMP": "temp"}.items():
         location = folder / name

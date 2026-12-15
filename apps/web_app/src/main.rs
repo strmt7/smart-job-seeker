@@ -181,6 +181,8 @@ mod source_research_qualification;
 #[cfg(all(test, windows))]
 mod source_vision_qualification;
 mod storage_settings;
+#[cfg(windows)]
+mod strata_runtime;
 mod suggestions;
 mod task_slot;
 mod template_admission;

@@ -2359,8 +2359,8 @@
         "apps/web_app/src/saved_listing_binding.rs",
         "apps/web_app/src/saved_listing_evidence.rs",
         "apps/web_app/src/search_planner.rs",
-        "apps/web_app/src/strata_search.rs",
-        "apps/web_app/src/strata_search.py",
+        "apps/web_app/src/strata_runtime.rs",
+        "apps/web_app/src/strata_runtime.py",
         "tools/qualify_search_model.py",
         "tools/train_search_preferences.py",
         "apps/web_app/src/web_search.rs",
@@ -2430,6 +2430,9 @@
       "title": "Fit calibration and near-duplicate/application exclusion",
       "paths": [
         "apps/web_app/src/fit_task.rs",
+        "apps/web_app/src/strata_runtime.rs",
+        "apps/web_app/src/strata_runtime.py",
+        "tools/qualify_fit_workflow.py",
         "crates/waypoint_search/src/lib.rs",
         "crates/waypoint_store/src/duplicates.rs",
         "tools/qualify_duplicate_review.py",
@@ -2442,6 +2445,7 @@
         "False merge/missed duplicate and restart/application-alias evidence"
       ],
       "evidence": [
+        "docs/g1/STRATA_FIT_2026-12-15.md",
         "docs/g1/LLAMA_CPP_JOB_REVIEW_2026-11-22.md",
         "docs/g1/CPU_DUPLICATE_REVIEW_2026-12-02.md",
         "docs/g1/PAIRED_JOB_FIT_SCORING_2026-11-23.md",

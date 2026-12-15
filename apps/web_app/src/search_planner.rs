@@ -8,10 +8,6 @@ use std::sync::{
 };
 use waypoint_inference::Inference;
 
-#[cfg(windows)]
-#[path = "strata_search.rs"]
-mod strata;
-
 const STOPPED: &str = "Search planning stopped";
 struct Task {
     id: String,
@@ -54,7 +50,7 @@ fn run_native(
             return Err("Set SJS_STRATA_SEARCH to 1 or remove it".into());
         }
         let prompt = search_prompt(facts, instructions)?;
-        let (response, receipt) = match strata::run(&prompt, cancelled) {
+        let (response, receipt) = match crate::strata_runtime::search(&prompt, cancelled, STOPPED) {
             Err(error) if error == STOPPED => return Ok(None),
             other => other?,
         };

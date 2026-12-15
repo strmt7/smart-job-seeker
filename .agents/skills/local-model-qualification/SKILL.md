@@ -19,6 +19,13 @@ process exit and memory reserve. A settings label or an engine's throughput line
 cannot establish the model's task accuracy. Separate base-weight training, adapter training,
 learned ranking and prompt examples in all reports.
 
+Run native qualification separately from builds, linkers and index refreshes.
+The host monitor measures system-wide changes as well as the owned Job. Keep
+stopped trials and compare the same inputs after other work finishes. Verify
+that a caller's response schema actually reaches the adapter, especially
+when the inference trait supplies a generic default implementation. Include
+an unrelated fact change in the evaluation and check unaffected judgments.
+
 Bind the weight/projector digests, imported model manifest, runtime version,
 renderer/parser, context, sampling and actual generation settings. Imported
 weights can advertise vision/tools/thinking while lacking the native parser

@@ -1,4 +1,4 @@
-"""Qualify Strata Qwen4 on fictional, loopback-only job search plans."""
+"""Qualify Strata Qwen4 on fictional, loopback-only search and fit tasks."""
 import argparse
 import json
 import os
@@ -106,16 +106,30 @@ def grade(case, queries):
             'passed': not (missing or flags or private) and len(set(phrases)) == len(phrases)}
 
 
+def assess(folder, app, env, report, lifecycle):
+    """Reuse the frozen fit workflow and optionally repeat with changed evidence."""
+    import qualify_fit_workflow as fit
+    env['SJS_STRATA_FIT'] = '1'
+
+    def open_workspace(log, observer):
+        return headless_workspace(app, folder, env, log, observer, fit.ROUTES)
+
+    fit.replay_case(folder, open_workspace, report, engine='Strata', with_model=True, check_licence=lifecycle)
+
+
 def execute(folder, settings, report):
     """Run the active model probe and planner against one private fictional profile."""
     case = settings['case']
-    facts, instruction, _, _ = CASES[case]
     env = private_environment(folder, folder / 'workspace')
     app = Path(settings['app'])
     if digest(app) != settings['app_sha256']:
         raise ValueError('Compiled build changed')
-    env.update(SJS_STRATA_SEARCH='1', SJS_STRATA_ENGINE=settings['engine'],
+    env.update(SJS_STRATA_ENGINE=settings['engine'],
                SJS_STRATA_PYTHON=settings['python'], SJS_STRATA_PACK=settings['pack'])
+    if case == 'fit':
+        return assess(folder, app, env, report, settings["lifecycle"])
+    env['SJS_STRATA_SEARCH'] = '1'
+    facts, instruction, _, _ = CASES[case]
     with headless_workspace(app, folder, env, 'app', report, ROUTES) as request:
         profile = request('/api/profile', method='GET')
         request('/api/profile', {'_expected_profile_revision': profile['profile_revision'],
@@ -157,8 +171,8 @@ def main():
     """Stage an isolated app and retain results including failed or interrupted runs."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build', type=Path, default=REPO / 'target/debug')
-    parser.add_argument('--case', choices=CASES, default='backend')
-    parser.add_argument('--lifecycle', action='store_true', help='Also verify cancellation, restart and stale inputs')
+    parser.add_argument('--case', choices=[*CASES, 'fit'], default='backend')
+    parser.add_argument('--lifecycle', action='store_true', help='Verify search cancellation and stale inputs, or re-score the changed fit profile')
     parser.add_argument('--engine', type=Path)
     parser.add_argument('--pack', type=Path)
     parser.add_argument('--python', type=Path, help='Use an existing tokenizer interpreter instead of private setup')
@@ -191,10 +205,12 @@ def main():
                   python=str(args.python.resolve(strict=True) if args.python else prepare_python(folder)))
     (folder / 'inputs.private.json').write_text(json.dumps(inputs, indent=2), encoding='utf-8')
     owner = {}
+    deadline = (3060 if args.lifecycle else 1560) if args.case == "fit" else 720
     try:
         run_with_private_scratch([sys.executable, '-B', __file__, '--worker', str(folder)],
                                  {**os.environ, 'SJS_SEARCH_OWNER': folder.name},
-                                 folder / 'worker.private.log', owner, 720, 18 * GIB, 8 * GIB)
+                                 folder / 'worker.private.log', owner, deadline,
+                                 18 * GIB, 8 * GIB)
     finally:
         (folder / 'owner.private.json').write_text(json.dumps(owner, indent=2), encoding='utf-8')
     if owner['run']['exit_code'] or digest(app) != inputs['app_sha256']:
@@ -202,7 +218,7 @@ def main():
     report = json.loads((folder / 'result.private.json').read_bytes())
     print(json.dumps(report['grade']))
     if not report['grade']['passed']:
-        raise SystemExit('Search phrases need review')
+        raise SystemExit('Model output needs review')
 
 
 if __name__ == '__main__':

@@ -130,6 +130,20 @@ impl Progress {
         });
     }
 
+    #[cfg(windows)]
+    pub(super) fn observe_strata(&self, schema: &str, usage: &UsageReport) {
+        let mut state = self.state();
+        if let Some(active) = state.active.as_mut().filter(|call| call.schema == schema) {
+            active.native = Some(NativeCompletion {
+                context_tokens: 32768,
+                finish_reason: "stop",
+                reasoning_observed: true,
+                prompt_tokens: Some(usage.prompt_tokens),
+                completion_tokens: Some(usage.completion_tokens),
+            });
+        }
+    }
+
     fn finish_call(&self, result: &Result<(Value, UsageReport), InferenceError>) {
         let mut state = self.state();
         if let Some(call) = state.active.take() {

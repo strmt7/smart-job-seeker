@@ -1,0 +1,473 @@
+//! Explicit Windows HIP profile for local structured text workflows.
+use processkit::{Command, OutputBufferPolicy, ProcessGroup, ProcessGroupOptions, ProcessStdin};
+use serde_json::{json, Value};
+use std::{
+    cell::Cell,
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader, DuplexStream};
+use waypoint_inference::{CapabilityReport, Inference, InferenceError, UsageReport};
+
+const GIB: u64 = 1024u64.pow(3);
+const MIB: u64 = 1024u64.pow(2);
+
+fn path(key: &str) -> Result<PathBuf, String> {
+    let path = std::env::var_os(key)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .ok_or_else(|| format!("Set {key} to an absolute local path"))?;
+    if !matches!(path.components().next(), Some(std::path::Component::Prefix(prefix))
+        if matches!(prefix.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)))
+    {
+        return Err("Use a local Windows drive for Strata".into());
+    }
+    Ok(path)
+}
+
+fn device(sample: &Value) -> Result<(u64, u64), String> {
+    let card = &sample["adapters"][0];
+    if sample["state"] != "sampled"
+        || sample["reported_adapters"] != 1
+        || card["name"] != "AMD Radeon RX 9070 XT"
+    {
+        return Err("This Strata profile needs one verified RX 9070 XT adapter".into());
+    }
+    let used = card["used_bytes"]
+        .as_u64()
+        .ok_or("Missing dedicated memory usage")?;
+    let total = card["total_bytes"]
+        .as_u64()
+        .ok_or("Missing dedicated memory capacity")?
+        .min(16 * GIB);
+    if used.saturating_add(GIB) > total {
+        return Err("Strata requires 1 GiB of dedicated memory in reserve".into());
+    }
+    Ok((used, total))
+}
+
+const WORKER: &str = include_str!("strata_runtime.py");
+const FRAME: u64 = 256 * 1024;
+const SCHEMA_HEADER:&str="Return exactly one JSON object conforming to this JSON Schema. Preserve the property names and enum values exactly.";
+
+fn structured_prompt(prompt: &str, schema: &Value) -> String {
+    format!("{prompt}\n{SCHEMA_HEADER}\n{schema}")
+}
+
+struct WorkerPipes {
+    input: Option<ProcessStdin>,
+    reader: DuplexStream,
+    terminal: tokio::task::JoinHandle<processkit::Result<processkit::ProcessResult<String>>>,
+}
+
+fn launch(
+    runtime: &tokio::runtime::Runtime,
+    group: &ProcessGroup,
+    command: Command,
+) -> Result<WorkerPipes, String> {
+    let (writer, reader) = tokio::io::duplex(64 * 1024);
+    let command = command
+        .keep_stdin_open()
+        .stdout_raw_tee(writer)
+        .create_no_window()
+        .output_buffer(OutputBufferPolicy::fail_loud(usize::MAX).with_max_bytes(4 * 1024 * 1024));
+    let mut process = runtime
+        .block_on(group.start(&command))
+        .map_err(|e| e.to_string())?;
+    let input = process.take_stdin();
+    // ProcessKit starts the output pumps when collection is polled. Start
+    // collection before the first exchange or both peers wait for each other.
+    let terminal = runtime.spawn(process.output_string());
+    Ok(WorkerPipes {
+        input,
+        reader,
+        terminal,
+    })
+}
+
+struct Session<'a> {
+    runtime: &'a tokio::runtime::Runtime,
+    input: ProcessStdin,
+    output: BufReader<DuplexStream>,
+    check: &'a dyn Fn() -> Result<(), String>,
+    count: u64,
+    invalid: u64,
+    failed: Option<String>,
+    observe: &'a dyn Fn(&str, &UsageReport),
+}
+
+impl Session<'_> {
+    fn exchange(&mut self, data: &Value) -> Result<Value, String> {
+        (self.check)()?;
+        let line = data.to_string();
+        if line.len() >= FRAME as usize {
+            return Err("The complete local request exceeds the worker frame".into());
+        }
+        let io = async {
+            self.input
+                .write_line(&line)
+                .await
+                .map_err(|_| "Cannot write to the Strata worker")?;
+            let mut raw = Vec::new();
+            (&mut self.output)
+                .take(FRAME)
+                .read_until(b'\n', &mut raw)
+                .await
+                .map_err(|_| "Cannot read the Strata worker")?;
+            if !raw.ends_with(b"\n") {
+                return Err("Strata response missing or incomplete".to_string());
+            }
+            let reply: Value =
+                serde_json::from_slice(&raw).map_err(|_| "Malformed Strata frame")?;
+            if let Some(error) = reply["error"].as_str() {
+                return Err(error.to_string());
+            }
+            Ok(reply)
+        };
+        self.runtime.block_on(async {
+            tokio::pin!(io);
+            loop {
+                tokio::select! {
+                    result = &mut io => return result,
+                    _ = tokio::time::sleep(Duration::from_millis(100)) => (self.check)()?,
+                }
+            }
+        })
+    }
+
+    fn generate(&mut self, schema: &str, prompt: &str) -> Result<(Value, UsageReport), String> {
+        let start = Instant::now();
+        let reply = self.exchange(&json!({"sequence":self.count+1, "prompt":prompt}))?;
+        let usage = verify_generation(&reply, self.count + 1, start.elapsed())?;
+        self.count += 1;
+        if reply["invalid_answer"] == true {
+            self.invalid += 1;
+        }
+        (self.observe)(schema, &usage);
+        Ok((reply["response"].clone(), usage))
+    }
+}
+
+fn verify_generation(
+    reply: &Value,
+    sequence: u64,
+    elapsed: Duration,
+) -> Result<UsageReport, String> {
+    let prompt = reply["prompt_tokens"].as_u64().unwrap_or_default();
+    let completion = reply["timing"]["tokens"].as_u64().unwrap_or_default();
+    if reply["sequence"] != sequence
+        || !matches!(
+            (reply.get("response"), reply["invalid_answer"].as_bool()),
+            (Some(Value::Object(_)), Some(false)) | (Some(Value::Null), Some(true))
+        )
+        || reply["reasoning_present"] != true
+        || !(1..=32768 - 4096).contains(&prompt)
+        || !(1..=4096).contains(&completion)
+    {
+        return Err("Incomplete or out-of-order Strata generation".into());
+    }
+    Ok(UsageReport {
+        prompt_tokens: prompt,
+        completion_tokens: completion,
+        wall_time_ms: elapsed.as_millis() as u64,
+    })
+}
+
+impl Inference for Session<'_> {
+    fn probe(&mut self) -> Result<CapabilityReport, InferenceError> {
+        Err(InferenceError::ReasoningUnavailable)
+    }
+    fn generate_structured(
+        &mut self,
+        schema: &str,
+        prompt: &str,
+        _tokens: u32,
+    ) -> Result<(Value, UsageReport), InferenceError> {
+        if let Some(error) = &self.failed {
+            return Err(InferenceError::RuntimeUnreachable(error.clone()));
+        }
+        let pair = self.generate(schema, prompt).map_err(|error| {
+            self.failed = Some(error.clone());
+            InferenceError::RuntimeUnreachable(error)
+        })?;
+        if pair.0.is_null() {
+            return Err(InferenceError::StructuredOutputFailed(
+                "Expected one complete JSON object".into(),
+            ));
+        }
+        Ok(pair)
+    }
+
+    fn generate_structured_with_schema(
+        &mut self,
+        name: &str,
+        prompt: &str,
+        tokens: u32,
+        schema: &Value,
+    ) -> Result<(Value, UsageReport), InferenceError> {
+        // Strata accepts token IDs, not an out-of-band JSON grammar. The
+        // caller still validates the object and its citations independently.
+        self.generate_structured(name, &structured_prompt(prompt, schema), tokens)
+    }
+}
+
+/// Generate a single search plan without changing the saved model selection.
+pub(crate) fn search(
+    prompt: &str,
+    cancelled: &AtomicBool,
+    stopped: &str,
+) -> Result<(Value, Value), String> {
+    run("search", cancelled, stopped, &|_, _| {}, |model| {
+        model
+            .generate_structured("job_search_queries", prompt, 800)
+            .map(|pair| pair.0)
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// Keep one verified pack resident for one workflow. No state crosses tasks.
+/// # Errors
+/// A failed frame, resource guard or shutdown invalidates the entire operation.
+pub(crate) fn run<T>(
+    task: &str,
+    cancelled: &AtomicBool,
+    stopped: &str,
+    observe: &dyn Fn(&str, &UsageReport),
+    operation: impl FnOnce(&mut dyn Inference) -> Result<T, String>,
+) -> Result<(T, Value), String> {
+    let deadline = Instant::now()
+        + Duration::from_secs(match task {
+            "search" => 600,
+            "fit" => 1440,
+            _ => return Err("Unsupported Strata task".into()),
+        });
+    let python = path("SJS_STRATA_PYTHON")?;
+    let engine = path("SJS_STRATA_ENGINE")?;
+    let pack = path("SJS_STRATA_PACK")?;
+    let (baseline, total) = device(&crate::gpu_resources::sample())?;
+    let reserve = baseline.div_ceil(MIB) + 2304;
+    let last = Cell::new(Instant::now());
+    let peak = Cell::new(baseline);
+    let check = || {
+        crate::runtime_start::check_shutting_down()?;
+        if cancelled.load(Ordering::Acquire) {
+            return Err(stopped.into());
+        }
+        if Instant::now() >= deadline {
+            return Err("Strata workflow deadline reached".into());
+        }
+        if last.get().elapsed() >= Duration::from_millis(500) {
+            let (used, capacity) = device(&crate::gpu_resources::sample())?;
+            if total != capacity {
+                return Err("GPU capacity changed during inference".into());
+            }
+            peak.set(peak.get().max(used));
+            last.set(Instant::now());
+        }
+        Ok(())
+    };
+    let scratch = tempfile::Builder::new()
+        .prefix("sjs-strata-")
+        .tempdir()
+        .map_err(|_| "Cannot create the Strata work folder")?;
+    let script = scratch.path().join("strata_runtime.py");
+    std::fs::write(&script, WORKER)
+        .and_then(|_| {
+            std::fs::write(
+                scratch.path().join("local_model_worker.py"),
+                include_bytes!("local_model_worker.py"),
+            )
+        })
+        .map_err(|_| "Cannot stage the private Strata worker")?;
+    check()?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let group = ProcessGroup::with_options(ProcessGroupOptions::default().max_memory(16 * GIB))
+        .map_err(|e| e.to_string())?;
+    let command = Command::new(&python).args(["-I", "-B"]).arg(&script);
+    let WorkerPipes {
+        input,
+        reader,
+        terminal,
+    } = launch(&runtime, &group, command)?;
+    let result = (|| {
+        let mut input = input.ok_or("Missing Strata input pipe")?;
+        let config = json!({"engine":engine,"pack":pack,"task":task,"reserve_mib":reserve});
+        runtime
+            .block_on(input.write_line(&config.to_string()))
+            .map_err(|_| "Cannot start Strata worker")?;
+        let mut session = Session {
+            runtime: &runtime,
+            input,
+            output: BufReader::new(reader),
+            check: &check,
+            count: 0,
+            invalid: 0,
+            failed: None,
+            observe,
+        };
+        let result = operation(&mut session);
+        if let Some(error) = session.failed {
+            return Err(error);
+        }
+        let reply = session.exchange(&json!({"finish":true}))?;
+        let receipt = &reply["inference"];
+        if session.count == session.invalid
+            || receipt["invalid_completions"] != session.invalid
+            || receipt["verified_completions"] != session.count - session.invalid
+            || receipt["stopped"] != true
+            || receipt["engine"] != "Strata"
+            || receipt["context_tokens"] != 32768
+            || receipt["reasoning_effort"] != "xhigh"
+            || receipt["reasoning_present"] != true
+        {
+            return Err("Strata inference evidence was incomplete".into());
+        }
+        result.map(|value| (value, receipt.clone()))
+    })();
+    let teardown = || {
+        check()?;
+        if let Err(error) = &result {
+            return Err(error.clone());
+        }
+        Ok(())
+    };
+    let output = runtime.block_on(crate::owned_runtime::complete_guarded(
+        &group,
+        async { Ok(terminal.await) },
+        &teardown,
+    ));
+    scratch
+        .close()
+        .map_err(|_| "Strata scratch cleanup failed")?;
+    let output = output?
+        .map_err(|_| "Strata output reader failed")?
+        .map_err(|e| e.to_string())?;
+    let (value, mut receipt) = result?;
+    if output.code() != Some(0) || output.truncated() || output.timed_out() {
+        return Err("Strata worker exit could not be verified".into());
+    }
+    let identity = json!({"worker":waypoint_domain::Sha256Digest::of(WORKER).as_str(),
+        "task":task,"schema_header":SCHEMA_HEADER,"engine":receipt["engine_sha256"],"model":receipt["weights_sha256"],
+        "ple":receipt["ple_sha256"],"tokenizer":receipt["tokenizer_sha256"]});
+    receipt["profile_sha256"] =
+        json!(waypoint_domain::Sha256Digest::of(&identity.to_string()).as_str());
+    receipt["baseline_gpu_bytes"] = json!(baseline);
+    receipt["peak_sampled_gpu_bytes"] = json!(peak.get());
+    Ok((value, receipt))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn caller_schema_preserves_nested_constraints_and_source_text() {
+        let schema = json!({"type":"object","properties":{"evidence":{"type":["string","null"]},
+            "basis":{"enum":["direct","unknown"]}},"required":["basis","evidence"],"additionalProperties":false});
+        let text = "Compare two excerpts.\nQuoted text: {\"example\":true}";
+        let prompt = structured_prompt(text, &schema);
+        let (source, tail) = prompt.split_once(SCHEMA_HEADER).unwrap();
+        assert_eq!(source.trim_end(), text);
+        assert_eq!(serde_json::from_str::<Value>(tail).unwrap(), schema);
+    }
+
+    #[test]
+    #[ignore = "private child for the two-way pipe regression"]
+    fn pipe_child() {
+        use std::io::Write;
+        assert_eq!(std::env::var("SJS_STRATA_PIPE_TEST").as_deref(), Ok("1"));
+        for expected in ["first", "second"] {
+            let mut line = String::new();
+            std::io::stdin().read_line(&mut line).unwrap();
+            assert_eq!(line.trim(), expected);
+            println!("\nreceived-{expected}");
+            std::io::stdout().flush().unwrap();
+        }
+    }
+
+    #[test]
+    fn worker_replies_before_input_closes() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let group =
+            ProcessGroup::with_options(ProcessGroupOptions::default().max_memory(512 * MIB))
+                .unwrap();
+        let command = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "strata_runtime::tests::pipe_child",
+                "--ignored",
+                "--exact",
+                "--nocapture",
+            ])
+            .env("SJS_STRATA_PIPE_TEST", "1");
+        let WorkerPipes {
+            input,
+            reader,
+            terminal,
+        } = launch(&runtime, &group, command).unwrap();
+        let mut writer = input.unwrap();
+        let mut lines = BufReader::new(reader).lines();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let result = runtime.block_on(crate::owned_runtime::complete_guarded(
+            &group,
+            async {
+                for value in ["first", "second"] {
+                    writer.write_line(value).await.unwrap();
+                    loop {
+                        let line = lines
+                            .next_line()
+                            .await
+                            .unwrap()
+                            .expect("worker ended early");
+                        if line == format!("received-{value}") {
+                            break;
+                        }
+                    }
+                }
+                drop(writer);
+                terminal.await.unwrap()
+            },
+            &|| {
+                if Instant::now() < deadline {
+                    Ok(())
+                } else {
+                    Err("No interactive reply".into())
+                }
+            },
+        ));
+        assert_eq!(result.unwrap().code(), Some(0));
+    }
+
+    #[test]
+    fn generation_rejects_replayed_missing_and_oversized_evidence() {
+        let reply = json!({"sequence":2,"response":{},"invalid_answer":false,"reasoning_present":true,"prompt_tokens":12,"timing":{"tokens":128}});
+        assert!(verify_generation(&reply, 2, Duration::ZERO).is_ok());
+        for (key, value) in [
+            ("sequence", json!(1)),
+            ("response", Value::Null),
+            ("reasoning_present", json!(false)),
+            ("prompt_tokens", json!(28673)),
+            ("timing", json!({"tokens":4097})),
+        ] {
+            let mut invalid = reply.clone();
+            invalid[key] = value;
+            assert!(verify_generation(&invalid, 2, Duration::ZERO).is_err());
+        }
+    }
+    #[test]
+    fn device_requires_a_known_single_adapter_and_headroom() {
+        let mut sample = json!({"state":"sampled","reported_adapters":1,"adapters":[{"name":"AMD Radeon RX 9070 XT","total_bytes":16*GIB,"used_bytes":15*GIB}]});
+        assert!(device(&sample).is_ok());
+        sample["adapters"][0]["used_bytes"] = json!(15 * GIB + 1);
+        assert!(device(&sample).is_err());
+        sample["adapters"][0]["used_bytes"] = json!(0);
+        sample["reported_adapters"] = json!(2);
+        assert!(device(&sample).is_err());
+    }
+}

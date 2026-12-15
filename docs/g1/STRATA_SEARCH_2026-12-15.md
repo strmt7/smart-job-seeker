@@ -13,7 +13,7 @@ The [development setup](../RUNTIME_SETUP.md#strata-search-planning) uses the
 and Strata 0.1.79 HIP on one RX 9070 XT. The engine is selected separately from
 the [upstream protocol source](https://github.com/Niko1221/Strata/blob/v0.2.30/engine/src/q4lite/q4_serve.hpp).
 The adapter verifies the manifest, engine files, Compact weights, Q4 PLE and
-tokenizer against the [pinned inventory](../../apps/web_app/src/strata_search.py).
+tokenizer against the [pinned inventory](../../apps/web_app/src/strata_runtime.py).
 The single-turn renderer requests xhigh effort. It requires a separate nonempty
 reasoning segment, end token, native stop and complete structured answer.
 Reasoning presence does not measure reasoning quality.

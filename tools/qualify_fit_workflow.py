@@ -124,7 +124,32 @@ def workspace(folder, config, log, observer):
     return headless_workspace(folder / "SmartJobseeker.exe", folder, env, log, observer, ROUTES)
 
 
-def collect_assessment(request, job, path, with_model):
+def validate_strata_calls(terminal):
+    """Reconcile every observed call with the aggregate for the short frozen case."""
+    native = terminal["assessment"]["inference"]
+    progress = terminal["progress"]
+    calls = progress["recent_calls"]
+    if (not calls or progress["active_call"] is not None or progress["omitted_calls"]
+            or progress["calls_started"] != len(calls) or native["invalid_completions"] != 0
+            or native["verified_completions"] != len(calls) or native["backend"] != "HIP"
+            or native["model"] != terminal["model"] or native["reasoning_present"] is not True):
+        raise ValueError("Incomplete Strata call evidence for the frozen case")
+    prompts = outputs = 0
+    for sequence, call in enumerate(calls, 1):
+        usage, observed = call["usage"], call["native"]
+        if (call["sequence"] != sequence or call["outcome"] != "returned" or call["failure"] is not None
+                or not usage or not observed or observed["context_tokens"] != native["context_tokens"]
+                or observed["reasoning_observed"] is not True or observed["finish_reason"] != "stop"
+                or any(type(usage[key]) is not int or usage[key] <= 0 or usage[key] != observed[key]
+                       for key in ("prompt_tokens", "completion_tokens"))):
+            raise ValueError("Missing or conflicting Strata generation receipt")
+        prompts += usage["prompt_tokens"]
+        outputs += usage["completion_tokens"]
+    if prompts != native["prompt_tokens"] or outputs != native["decode_timing"]["tokens"]:
+        raise ValueError("Strata token totals do not match call evidence")
+
+
+def collect_assessment(request, job, path, with_model, *, engine="llama.cpp"):
     """Collect the selected retained assessment result and its exact local evidence.
 
     Args:
@@ -132,6 +157,7 @@ def collect_assessment(request, job, path, with_model):
         job: Fictional saved job identity.
         path: Retained observation output path.
         with_model: Whether native model use is admitted for this qualification.
+        engine: Expected runtime for this workflow.
 
     Returns:
         Terminal assessment observation.
@@ -152,10 +178,12 @@ def collect_assessment(request, job, path, with_model):
         assert terminal["job_id"] == job["id"] and re.fullmatch("[a-f0-9]{64}", terminal["input_digest"])
         fit = terminal["assessment"]
         native = fit["inference"]
-        assert fit["model_identity_verified"] and native["stopped"] and native["engine"] == "llama.cpp"
-        assert native["context_tokens"] == terminal["context_length"] == 65_536
+        assert fit["model_identity_verified"] and native["stopped"] and native["engine"] == engine
+        assert native["context_tokens"] == terminal["context_length"] == {"llama.cpp": 65_536, "Strata": 32_768}[engine]
         assert native["reasoning_effort"] == "xhigh" and native["verified_completions"] > 0
         assert native["profile_sha256"] == terminal["model_digest"]
+        if engine == "Strata":
+            validate_strata_calls(terminal)
     return terminal
 
 
@@ -169,45 +197,61 @@ def replay(folder):
         None; retains matching workflow and runtime observations.
     """
     config, _ = read_json(folder / "configuration.private.json", 16384)
+
+    def open_workspace(log, observer):
+        return workspace(folder, config, log, observer)
+
+    replay_case(folder, open_workspace, {}, engine="llama.cpp", with_model=config["gpu_check"],
+                check_licence=config.get("licence_control", False))
+
+
+def replay_case(folder, open_workspace, report, *, engine, with_model, check_licence):
+    """Run the same frozen inputs, grading, reopen and evidence changes across engines."""
+    if not __debug__:
+        raise RuntimeError("Qualification requires active assertions")
     data, truth, binding = frozen_case()
-    fact, revised_truth, control_digest = licence_control(truth, binding)
+    licence_fact, revised_truth, control_digest = licence_control(truth, binding)
+    if licence_fact in data["facts"]:
+        raise ValueError("The changed licence must be absent from the baseline")
     listing = data["job"]["description"]
-    report = {"complete": False, "fixture": binding, "teardown": {}}
+    report.update(complete=False, fixture=binding, teardown={})
     try:
-        with workspace(folder, config, "assessment", report["teardown"]) as request:
+        with open_workspace("assessment", report["teardown"]) as request:
             for fact in data["facts"]:
                 assert request("/api/facts", {"text": fact})["id"]
             job = {"id": request("/api/jobs/add", data["job"])["id"]}
             assert request("/api/fit/read", job)["status"] == "missing"
-            terminal = collect_assessment(request, job, folder / "terminal.private.json", config["gpu_check"])
+            terminal = collect_assessment(request, job, folder / "terminal.private.json", with_model, engine=engine)
             report["status"] = terminal["status"]
-            if not config["gpu_check"]:
+            if not with_model:
                 assert terminal["status"] == "failed" and terminal.get("assessment") is None
                 assert request("/api/fit/read", job)["status"] == "missing"
             else:
                 fit = terminal["assessment"]
                 report["grade"] = grade(fit, truth, listing)
-        with workspace(folder, config, "reopened", report["teardown"]) as request:
+                report["inference"] = fit["inference"]
+        with open_workspace("reopened", report["teardown"]) as request:
             saved = request("/api/fit/read", job)
-            if config["gpu_check"]:
+            if with_model:
                 assert saved["status"] == "current"
                 for key in ("score", "score_range", "rubric", "scoring_basis"):
                     assert saved["assessment"][key] == fit[key]
                 report["reopened_grade"] = grade(saved["assessment"], truth, listing)
                 assert report["reopened_grade"] == report["grade"]
-                changed = request("/api/facts", {"text": fact})
+                changed = request("/api/facts", {"text": licence_fact})
                 assert changed["id"]
                 reread = request("/api/fit/read", job)
                 assert reread == {"status": "stale"} and request("/api/fit/pending", {})["active"] is False
                 report["after_new_licence_fact"] = reread["status"]
-                if config.get("licence_control"):
+                if check_licence:
                     report["licence_control_sha256"] = control_digest
-                    revised = collect_assessment(request, job, folder / "licence-terminal.private.json", True)
+                    revised = collect_assessment(request, job, folder / "licence-terminal.private.json", True, engine=engine)
                     assert revised["input_digest"] != terminal["input_digest"]
                     assert revised["model_digest"] == terminal["model_digest"]
                     updated = request("/api/fit/read", job)
                     assert updated["status"] == "current"
                     report["licence_grade"] = grade(revised["assessment"], revised_truth, listing)
+                    report["licence_inference"] = revised["assessment"]["inference"]
                     assert grade(updated["assessment"], revised_truth, listing) == report["licence_grade"]
                     assert report["licence_grade"]["passed"]
                 assert report["grade"]["passed"]

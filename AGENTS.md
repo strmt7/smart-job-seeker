@@ -121,7 +121,7 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
 
 ## Required scope references
 
-- **Models and learned procedures.** Prioritize Qwen4 on Strata for search development. Use
+- **Models and learned procedures.** Prioritize Qwen4 on Strata for search and fit development. Use
   [the runtime contract](docs/RUNTIME_SETUP.md#strata-search-planning) to distinguish each
   backend's qualified tasks and memory limits. The existing multimodal runtime remains available
   for workflows awaiting replacement. Use the current suitable Qwen release as the

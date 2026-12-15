@@ -29,8 +29,13 @@ engines. The current text worker owns no navigation or write authority.
    Repeat against free public providers without transmitting candidate details.
    Keep the learned ranking offline until it improves held-out relevance without
    reducing coverage or hiding constraints.
-3. **R03–R06 require evidence per capability.** Share the owned worker lifecycle
-   where applicable. Add typed fit assessment first, then grounded drafting.
+3. **R03–R06 and R08 require evidence per capability.** Search and fit now use
+   the same owned Strata worker. Extend the [paired fit test](../g1/STRATA_FIT_2026-12-15.md)
+   to varied roles, negated qualifications, ambiguous dates, multilingual evidence
+   and profiles requiring batch selection. Compare each changed judgment and
+   its evidence independently. Distinguish changes caused by new facts from
+   unrelated regressions. For drafting, retain per-sentence claim bindings
+   and preserve approved text when an unrelated claim changes.
    Gate visual inspection on actual current-frame and rendered-PDF input, independent
    expected values and accurate abstention. Preserve review on ambiguity. A text
    response alone can never certify a form or PDF. Disable any migration that

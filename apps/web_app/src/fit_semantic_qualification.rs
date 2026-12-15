@@ -12,6 +12,74 @@ use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, Arc};
 use std::time::Instant;
 
+/// Exercise the source-bound evidence check in isolation on the existing
+/// fictional panel. No expected status or oracle metadata enters a prompt.
+#[test]
+#[ignore = "requires an explicitly configured private Strata fit runtime on Windows"]
+fn strata_evidence_panel() {
+    assert_eq!(std::env::var("SJS_STRATA_FIT").as_deref(), Ok("1"));
+    let input = include_bytes!("../../../tools/tests/fixtures/fit/assessment-cases.json");
+    let cases: Vec<Case> = serde_json::from_slice(input).unwrap();
+    let oracle: Value = serde_json::from_str(include_str!(
+        "../../../tools/tests/fixtures/fit/assessment-oracle.json"
+    ))
+    .unwrap();
+    assert_eq!(oracle["fixture_sha256"], waypoint_domain::sha256_hex(input));
+    assert_eq!(cases.len(), oracle["cases"].as_object().unwrap().len());
+    let mut observed = Vec::new();
+    let (_, receipt) = crate::strata_runtime::run(
+        "fit",
+        &AtomicBool::new(false),
+        "cancelled",
+        &|_, _| {},
+        |model| {
+            for case in &cases {
+                let items = oracle["cases"][&case.id].as_array().unwrap();
+                for item in items {
+                    let requirement = item["text"].as_str().unwrap();
+                    // Both missing-credential controls contain a related workshop.
+                    // Present this plausible distractor, never a fabricated fact.
+                    let index = match item["fact_index"].as_u64() {
+                        Some(index) => index as usize,
+                        None => {
+                            assert_eq!(item["status"], "unknown");
+                            assert_eq!(case.facts.len(), 3);
+                            3
+                        }
+                    };
+                    let result = case.probe(
+                        model,
+                        &ReviewProbe::Evidence {
+                            requirement: requirement.into(),
+                            fact_index: index,
+                        },
+                    );
+                    let status = result
+                        .as_ref()
+                        .ok()
+                        .and_then(|v| v["status"].as_str())
+                        .unwrap_or("invalid");
+                    let passed = item["status"] == status;
+                    observed.push(passed);
+                    println!(
+                        "{} pair={} expected={} observed={status}",
+                        case.id,
+                        observed.len(),
+                        item["status"]
+                    );
+                }
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+    let correct = observed.iter().filter(|v| **v).count();
+    println!("correct={correct}/{} runtime={receipt}", observed.len());
+    assert_eq!(receipt["verified_completions"], observed.len());
+    assert_eq!(observed.len(), 15);
+    assert_eq!(correct, observed.len());
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Case {

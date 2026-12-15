@@ -93,7 +93,8 @@ checks. [Mixed workload and recovery evidence](g1/MIXED_NATIVE_REHEARSAL_2026-11
 ## Strata search planning
 
 The development profile runs Qwen4-35B-A3B Unbound Compact locally for **search
-phrases** on Windows x64 with one RX 9070 XT. It has no network listener. The
+phrases** and **job-fit assessments** on Windows x64 with one RX 9070 XT.
+It has no network listener. The
 worker reads a selected engine and pack in place. Do not copy model files into
 the repository. No other project, model service or background task is required.
 
@@ -138,6 +139,24 @@ loading, cancellation and exit share a ten-minute worker deadline. A failed
 check stops planning and leaves manual search available. This text path has no
 vision or tool qualification. Search execution still requires review.
 [Measurements and limitations](g1/STRATA_SEARCH_2026-12-15.md)
+
+### Job-fit assessments
+
+Use the same engine, pack and tokenizer as above. Run the independent fit
+fixture before enabling this second override. The extra lifecycle check
+adds one fictional qualification and scores the job again.
+
+```powershell
+py -3.13 -B tools/qualify_search_model.py --engine $engine --pack $pack --case fit --lifecycle
+```
+
+In the configured shell, set `$env:SJS_STRATA_FIT = '1'` for local fit
+assessments. Each switch is independent. The fit worker keeps one process
+for all calls in an assessment under a shared 24-minute deadline. Each
+call receives its own prompt. Only the reviewed facts and cited listing
+passages accepted by the existing rubric can affect the score. The model
+does not choose the percentage. A result becomes stale when the evidence
+changes. [Fit evaluation](g1/STRATA_FIT_2026-12-15.md)
 
 ## Native model installation
 

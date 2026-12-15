@@ -1,5 +1,6 @@
 """Native search comparisons must retain failed cases and every artifact identity."""
 import io
+import os
 import re
 from pathlib import Path
 import sys
@@ -9,13 +10,39 @@ from unittest.mock import patch
 
 with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.path]):
     import qualify_search_model as search
+    import qualify_fit_workflow as fit
     import train_search_preferences as training
 
 with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path]):
-    import strata_search as strata
+    import strata_runtime as strata
 
 
 class StrataProtocolTests(unittest.TestCase):
+    def test_fit_allows_only_a_single_structured_answer_after_reasoning(self):
+        body = '{"criteria":[{"status":"unknown"}]}'
+        prefix = 'fixture</think>'
+        fenced = '```json\n' + body + '\n```'
+        for answer in (body, fenced):
+            self.assertEqual(strata.parse_completion(prefix + answer, 'fit'),
+                             {'criteria': [{'status': 'unknown'}]})
+        for answer in ('[]', 'prose ' + body, fenced + ' note', body + body,
+                       '{"score":5,"score":0}', '```json\n' + body):
+            with self.assertRaises(strata.InvalidAnswer):
+                strata.parse_completion(prefix + answer, 'fit')
+        with self.assertRaises(ValueError) as error:
+            strata.parse_completion(body, 'fit')
+        self.assertNotIsInstance(error.exception, strata.InvalidAnswer)
+
+    def test_bounded_frames_retain_order_and_refuse_missing_or_ambiguous_values(self):
+        with patch.object(sys, 'stdin') as stdin:
+            stdin.buffer = io.BytesIO(b'{"sequence":1}\n{"finish":true}\n')
+            self.assertEqual(strata.receive(), {'sequence': 1})
+            self.assertEqual(strata.receive(), {'finish': True})
+            for raw in (b'', b'{}', b'[]\n', b'{"a":1,"a":2}\n', b' ' * 262144 + b'{}\n'):
+                stdin.buffer = io.BytesIO(raw)
+                with self.assertRaises(ValueError):
+                    strata.receive()
+
     def test_inventory_rejects_non_manifest_paths_and_wrong_types(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(
                 sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path]):
@@ -115,8 +142,19 @@ class SearchModelTests(unittest.TestCase):
             search.grade('lab', [])
 
     def test_no_external_action_or_search_execution_route(self):
+        self.assertEqual(fit.ROUTES, {
+            '/api/facts', '/api/jobs/add', '/api/fit/start', '/api/fit/status',
+            '/api/fit/read', '/api/fit/pending',
+        })
         self.assertEqual(search.ROUTES, {
             '/api/profile', '/api/facts',
             '/api/search-plan/start',
             '/api/search-plan/status', '/api/search-plan/current', '/api/search-plan/cancel',
         })
+
+    def test_other_qualifications_do_not_inherit_the_model_override(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+                os, 'environ', {**os.environ, 'SJS_STRATA_FIT': '1', 'SJS_STRATA_PACK': 'example'}):
+            folder = Path(directory)
+            env = search.private_environment(folder, folder / 'workspace')
+            self.assertFalse(any(key.upper().startswith('SJS_STRATA_') for key in env))

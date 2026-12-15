@@ -1,4 +1,4 @@
-"""Read-only Qwen4 Compact search inference over private Strata child pipes."""
+"""Read-only Qwen4 Compact text inference over private Strata child pipes."""
 import contextlib
 import ctypes
 import hashlib
@@ -25,7 +25,7 @@ ARTIFACTS = (
 def render(prompt):
     """Render the pinned v1.4 template for one user turn with no tools or media."""
     if not isinstance(prompt, str) or not prompt.strip() or '<|' in prompt or '|>' in prompt:
-        raise ValueError('Unsupported token delimiter in the search instructions')
+        raise ValueError('Unsupported token delimiter in the model input')
     return ('<|im_start|>system\nReasoning effort is set to xhigh.<|im_end|>\n'
             f'<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n<think>')
 
@@ -34,20 +34,31 @@ def unique(items):
     """Refuse ambiguous duplicate fields in a structured completion."""
     result = dict(items)
     if len(result) != len(items):
-        raise ValueError('Duplicate search response field')
+        raise ValueError('Duplicate local model field')
     return result
 
 
-def parse_completion(text):
-    """Require separate nonempty reasoning and a single, complete phrase object."""
+class InvalidAnswer(ValueError):
+    """A naturally stopped generation with a malformed final answer."""
+
+
+def parse_completion(text, task="search"):
+    """Require separate nonempty reasoning and one complete JSON object."""
     reasoning, boundary, final = text.partition('</think>')
     if not boundary or not reasoning.strip() or '<think>' in text or '<|' in final:
         raise ValueError('Missing Qwen4 reasoning or final-answer boundary')
+    final = final.strip()
+    if task == 'fit' and final.startswith('```json\n') and final.endswith('\n```'):
+        final = final[8:-4]
     try:
         result = json.loads(final, object_pairs_hook=unique)
-    except json.JSONDecodeError:
-        raise ValueError('Qwen4 did not return a complete search object') from None
-    if (not isinstance(result, dict) or set(result) != {'queries'}
+    except ValueError:
+        raise InvalidAnswer('Qwen4 did not return a complete JSON object') from None
+    if task == 'fit':
+        if not isinstance(result, dict):
+            raise InvalidAnswer('Expected one fit object')
+        return result
+    if (task != 'search' or not isinstance(result, dict) or set(result) != {'queries'}
             or not isinstance(result['queries'], list) or not 1 <= len(result['queries']) <= 10
             or not all(isinstance(item, str) for item in result['queries'])):
         raise ValueError('Unexpected Qwen4 search response')
@@ -146,14 +157,11 @@ def available():
             (perf.commit_limit - perf.commit_total) * perf.page_size)
 
 
-def generate(engine, paths, prompt, reserve):
+def generate(engine, paths, task, reserve):
     """Run one private HIP child inside the application-owned Windows Job."""
     from tokenizers import Tokenizer
     weights, ple, vocab = paths
     tokenizer = Tokenizer.from_file(str(vocab))
-    ids = tokenizer.encode(render(prompt), add_special_tokens=False).ids
-    if not ids or len(ids) + OUTPUT > CONTEXT:
-        raise ValueError('The complete search prompt exceeds the Strata context')
     directory = Path(__file__).resolve().parent
     win = Path(os.environ['SystemRoot'])
     env = dict(SystemRoot=str(win), WINDIR=str(win), TEMP=str(directory), TMP=str(directory),
@@ -192,9 +200,41 @@ def generate(engine, paths, prompt, reserve):
                     or b'arch=qwen4exp_q4_lite' not in info
                     or child.stdout.readline(256).split() != [b'READY', b'32768', b'stop']):
                 raise ValueError('Strata did not confirm its Qwen4 context')
-            child.stdin.write(f'GEN {OUTPUT} temperature=0 '.encode() + ','.join(map(str, ids)).encode() + b'\n')
-            child.stdin.flush()
-            tokens, timing = read_reply(child.stdout, len(ids))
+            count = invalid = 0
+            totals = {'tokens': 0, 'elapsed_ms': 0., 'prefill_ms': 0.}
+            prompts = 0
+            while True:
+                request = receive()
+                if request == {'finish': True}:
+                    break
+                if task == 'search' and count:
+                    raise ValueError('Search accepts one generation only')
+                if set(request) != {'prompt', 'sequence'} or request['sequence'] != count + 1:
+                    raise ValueError('Invalid Strata request sequence')
+                prompt = request['prompt']
+                if task == 'fit':
+                    prompt += ('\nAfter reasoning, return one valid JSON object in the requested shape. '
+                               'Use double quotes, no comments, no Markdown and no surrounding prose.')
+                ids = tokenizer.encode(render(prompt), add_special_tokens=False).ids
+                if not ids or len(ids) + OUTPUT > CONTEXT:
+                    raise ValueError('The complete prompt exceeds the Strata context')
+                child.stdin.write(f'GEN {OUTPUT} temperature=0 '.encode() + ','.join(map(str, ids)).encode() + b'\n')
+                child.stdin.flush()
+                tokens, timing = read_reply(child.stdout, len(ids))
+                count += 1
+                prompts += len(ids)
+                for key in totals:
+                    totals[key] += timing[key]
+                try:
+                    parsed = parse_completion(tokenizer.decode(tokens, skip_special_tokens=False), task)
+                except InvalidAnswer:
+                    if task != 'fit':
+                        raise
+                    # Only the existing application validator can decide to repair.
+                    invalid += 1
+                    parsed = None
+                send({'sequence': count, 'response': parsed, 'prompt_tokens': len(ids),
+                      'invalid_answer': parsed is None, 'timing': timing, 'reasoning_present': True})
             child.stdin.write(b'QUIT\n')
             child.stdin.flush()
             try:
@@ -211,19 +251,21 @@ def generate(engine, paths, prompt, reserve):
                 child.wait(timeout=5)
             if stopped.is_set():
                 raise ValueError('Strata host memory reserve was reached or unavailable')
-    parsed = parse_completion(tokenizer.decode(tokens, skip_special_tokens=False))
-    return {'response': parsed, 'inference': {
+    if not count:
+        raise ValueError('Strata finished without a generation')
+    return {'inference': {
         'engine': 'Strata', 'version': '0.1.79', 'engine_sha256': ENGINE, 'backend': 'HIP',
         'weights_sha256': ARTIFACTS[0][2], 'ple_sha256': ARTIFACTS[1][2], 'tokenizer_sha256': ARTIFACTS[2][2],
         'model': 'Qwen4-35B-A3B-Unbound-Compact', 'context_tokens': CONTEXT,
         'reasoning_effort': 'xhigh', 'reasoning_present': True, 'kv': 'int8', 'ple_io': 'mmap',
-        'prompt_tokens': len(ids), 'verified_completions': 1, 'decode_timing': timing,
+        'prompt_tokens': prompts, 'verified_completions': count - invalid,
+        'invalid_completions': invalid, 'decode_timing': totals,
         'vram_reserve_mib': reserve, 'minimum_free_ram': minima[0], 'minimum_free_commit': minima[1],
         'stopped': True}}
 
 
 def execute(request):
-    """Admit one local search request from the Rust owner, with no network or data writes."""
+    """Admit one local workflow from the Rust owner, without a network listener."""
     from local_model_worker import root
     try:
         import tokenizers
@@ -233,14 +275,37 @@ def execute(request):
         raise ValueError('This Strata profile requires tokenizers 0.23.3')
     if min(available()) < 24 * GIB:
         raise ValueError('Strata needs 24 GiB free RAM and commit capacity to start')
-    render(request['prompt'])
+    if request.get('task') not in ('fit', 'search'):
+        raise ValueError('Unsupported local model task')
     with contextlib.ExitStack() as stack:
         engine = root(request['engine'])
         paths = verify(stack, engine, root(request['pack']))
-        return generate(engine, paths, request['prompt'], request['reserve_mib'])
+        return generate(engine, paths, request['task'], request['reserve_mib'])
+
+
+def receive():
+    """Read one bounded UTF-8 frame from the owning process."""
+    raw = sys.stdin.buffer.readline(256 * 1024 + 1)
+    if not raw.endswith(b'\n') or len(raw) > 256 * 1024:
+        raise ValueError('Invalid or incomplete Strata request')
+    request = json.loads(raw, object_pairs_hook=unique)
+    if not isinstance(request, dict):
+        raise ValueError('Invalid Strata request')
+    return request
+
+
+def send(result):
+    """Emit only complete structured results and numeric generation evidence."""
+    print(json.dumps(result, allow_nan=False, separators=(',', ':')), flush=True)
 
 
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from local_model_worker import serve
-    serve(execute, limit=160 * 1024)
+    try:
+        send(execute(receive()))
+    except ValueError as error:
+        send({'error': str(error)[:300]})
+        sys.exit(1)
+    except Exception:
+        send({'error': 'Local Strata execution failed. Check the runtime and model pack.'})
+        sys.exit(1)

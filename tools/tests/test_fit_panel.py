@@ -1,6 +1,7 @@
 """The frozen panel keeps provenance, uncertainty and incomplete trials visible."""
 
 import copy
+from contextlib import nullcontext
 import hashlib
 import json
 from pathlib import Path
@@ -60,6 +61,67 @@ class FitWorkflowTests(unittest.TestCase):
                 self.assertEqual(after, before)
         with self.assertRaisesRegex(ValueError, "original frozen baseline"):
             workflow.licence_control(baseline, {**binding, "input": "different"})
+
+    def test_strata_requires_matching_per_call_receipts_even_with_correct_score(self):
+        counts = {"prompt_tokens": 15, "completion_tokens": 25}
+        call = {"sequence": 1, "outcome": "returned", "failure": None, "usage": counts,
+                "native": {**counts, "context_tokens": 32768, "finish_reason": "stop",
+                           "reasoning_observed": True}}
+        inference = {"backend": "HIP", "model": "fixture", "context_tokens": 32768,
+                     "reasoning_present": True, "verified_completions": 1, "invalid_completions": 0,
+                     "prompt_tokens": 15, "decode_timing": {"tokens": 25}}
+        terminal = {"model": "fixture", "assessment": {"score": 55, "inference": inference},
+                    "progress": {"active_call": None, "omitted_calls": 0,
+                                 "calls_started": 1, "recent_calls": [call]}}
+        workflow.validate_strata_calls(terminal)
+        for mutation in (
+            lambda t: t["assessment"]["inference"].update(invalid_completions=1),
+            lambda t: t["assessment"]["inference"]["decode_timing"].update(tokens=26),
+            lambda t: t["progress"].update(omitted_calls=1),
+            lambda t: t["progress"]["recent_calls"][0].update(sequence=2),
+            lambda t: t["progress"]["recent_calls"][0]["native"].update(reasoning_observed=False),
+            lambda t: t["progress"]["recent_calls"][0]["native"].update(finish_reason="length"),
+        ):
+            altered = copy.deepcopy(terminal)
+            mutation(altered)
+            with self.assertRaises(ValueError):
+                workflow.validate_strata_calls(altered)
+
+    def test_reopened_workflow_adds_only_the_new_control_fact_before_rescoring(self):
+        data, truth, binding = workflow.frozen_case()
+        licence, _, _ = workflow.licence_control(truth, binding)
+        facts = []
+        calls = []
+        assessment = dict(score=55, score_range={}, rubric=[], scoring_basis={}, inference={})
+
+        def request(route, body):
+            if route == "/api/facts":
+                self.assertNotIn(body["text"], facts)
+                facts.append(body["text"])
+                return {"id": len(facts)}
+            if route == "/api/jobs/add":
+                return {"id": "job"}
+            if route == "/api/fit/pending":
+                return {"active": False}
+            self.assertEqual(route, "/api/fit/read")
+            if not calls:
+                return {"status": "missing"}
+            if facts != calls[-1]:
+                return {"status": "stale"}
+            return {"status": "current", "assessment": assessment}
+
+        def collect(*_args, engine):
+            self.assertEqual(engine, "Strata")
+            calls.append(facts.copy())
+            return {"status": "complete", "input_digest": str(len(facts)),
+                    "model_digest": "same", "assessment": assessment}
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(
+                workflow, "collect_assessment", side_effect=collect), patch.object(
+                workflow, "grade", return_value={"passed": True}):
+            workflow.replay_case(Path(folder), lambda *_: nullcontext(request), {},
+                                 engine="Strata", with_model=True, check_licence=True)
+        self.assertEqual(calls, [data["facts"], [*data["facts"], licence]])
 
     def test_frozen_workflow_requires_per_criterion_evidence_and_unique_coverage(self):
         data, truth, _ = workflow.frozen_case()
