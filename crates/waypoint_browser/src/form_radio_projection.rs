@@ -199,6 +199,7 @@ mod tests {
 
     fn control(node: u64, name: Option<&str>) -> Control {
         Control {
+            backend: Some(node),
             node_id: node,
             tag: "input".into(),
             attrs: name

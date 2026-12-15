@@ -366,7 +366,8 @@ pub(crate) fn check_answer_page(session: &mut ReviewSession) -> Result<(), Strin
         .driver
         .inspect_current()
         .map_err(|e| e.to_string())?;
-    if !form_preview::same_reviewable_walls(&session.preview, &live.walls)
+    if session.driver.review_binding_changed()
+        || !form_preview::same_reviewable_walls(&session.preview, &live.walls)
         || live.schema != session.preview.schema
         || live.origin != session.preview.schema.origin
     {

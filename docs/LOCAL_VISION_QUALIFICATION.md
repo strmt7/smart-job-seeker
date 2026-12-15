@@ -174,6 +174,28 @@ section invalidates the crop geometry, the recorded viewport is marked
 `viewport_fallback`. Never compare that viewport as if it were the crop.
 Run the unchanged case separately to check for unnecessary stops.
 
+### Identical replacement controls
+
+Use `--conditional-entry --check-reload` to check document replacement.
+Before model loading, reload the sealed document at the same URL. Require
+equal full-page PNGs and equal inspected forms. The old review must fail
+the native identity check. Publish a fresh baseline for the conditional
+entry case. This fixture has no named sections whose opaque keys would
+change on reload.
+
+Use `--grouped-contacts contact-sections --workspace-ui --replace-control`
+to check an individual input. Use a separate run for `--swap-sections`.
+Check the replacement on the blank page before spending a generation.
+
+After entry and full-page capture, replace the unfocused name input with
+a clone. Its current value must survive without an assignment. The new
+control must have the original selector, schema and pixels. Require the
+same stop, archive and reopened workspace checks as a caption change.
+Run the identical command without the mutation for the positive case.
+Record the reload and filled-page image digests separately. The reload
+tests the browser binding before entry. Only the single input replacement
+is timed against a live visual response.
+
 ### Stop a rescan during generation
 
 Use `--cancel-rescan` in place of `--conditional-entry`. This is a separate

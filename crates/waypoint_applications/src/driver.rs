@@ -427,6 +427,13 @@ pub struct ChoiceSnapshot {
 }
 
 pub trait BrowserDriver {
+    /// Report a failure of a previously pinned native review after the
+    /// latest inspection. Drivers without an active binding have no veto.
+    /// This check alone never establishes permission to fill.
+    fn review_binding_changed(&self) -> bool {
+        false
+    }
+
     /// Open the destination and describe the live form.
     fn open(&mut self, url: &str) -> Result<LiveForm, DriverError>;
     /// Inspect the current page without navigating or resetting the form.

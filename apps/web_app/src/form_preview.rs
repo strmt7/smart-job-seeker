@@ -724,7 +724,8 @@ pub fn apply_reviewed_text_fields_with_replacements(
         return Err("Destination review is required".into());
     }
     let fresh = driver.inspect_current().map_err(|e| e.to_string())?;
-    if !same_reviewable_walls(preview, &fresh.walls)
+    if driver.review_binding_changed()
+        || !same_reviewable_walls(preview, &fresh.walls)
         || fresh.schema != preview.schema
         || fresh.origin != preview.schema.origin
     {
@@ -920,7 +921,8 @@ fn verify_batch_structure(
     let fresh = driver.inspect_current().map_err(|error| {
         format!("The form could not be inspected {phase}; review it manually: {error}")
     })?;
-    if fresh.origin != preview.schema.origin
+    if driver.review_binding_changed()
+        || fresh.origin != preview.schema.origin
         || fresh.schema != preview.schema
         || fresh.independent_fields != approved.independent_fields
         || !same_reviewable_walls(preview, &fresh.walls)
@@ -2216,8 +2218,11 @@ mod tests {
 
     #[test]
     fn postfill_inspection_requires_review_for_new_fields_and_walls() {
-        struct InspectDriver(LiveForm);
+        struct InspectDriver(LiveForm, bool);
         impl BrowserDriver for InspectDriver {
+            fn review_binding_changed(&self) -> bool {
+                self.1
+            }
             fn open(&mut self, _: &str) -> Result<LiveForm, DriverError> {
                 unreachable!()
             }
@@ -2243,14 +2248,25 @@ mod tests {
             manual_review: vec![],
             model_review_selectors: Default::default(),
         };
-        let mut driver = InspectDriver(LiveForm {
-            independent_fields: None,
-            origin: schema.origin.clone(),
-            schema,
-            walls: vec![],
-        });
+        let mut driver = InspectDriver(
+            LiveForm {
+                independent_fields: None,
+                origin: schema.origin.clone(),
+                schema,
+                walls: vec![],
+            },
+            false,
+        );
         let approved = driver.0.clone();
         assert!(verify_batch_structure(&mut driver, &preview, &approved, true).is_ok());
+        driver.1 = true;
+        for started in [false, true] {
+            assert!(
+                matches!(verify_batch_structure(&mut driver, &preview, &approved, started),
+                Err(FillError::FormChanged { started: phase }) if phase == started)
+            );
+        }
+        driver.1 = false;
         driver
             .0
             .schema

@@ -42,6 +42,11 @@ unexpected populated field.
 
 ## Verify the change
 
+- Treat a matching screenshot, schema and answer as insufficient evidence
+  of native identity. Pair an [identical replacement](../../../docs/LOCAL_VISION_QUALIFICATION.md#identical-replacement-controls)
+  with an unchanged run. Check stable backend identifiers across ordinary
+  reads, document loads and individual control replacements before model
+  loading. Keep those identifiers inside the browser session.
 - For a conditional form, reproduce timing failures with a scripted driver
   first. Change a field during preflight, reveal a control on the first edit
   and report a delayed network event between edits in separate cases. Check

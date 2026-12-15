@@ -146,6 +146,7 @@ mod tests {
     use super::*;
     fn control(node: u64, attrs: &[(&str, &str)]) -> Control {
         Control {
+            backend: Some(node),
             node_id: node,
             tag: "input".into(),
             attrs: attrs

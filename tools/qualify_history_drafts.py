@@ -124,6 +124,7 @@ def verify_live_workspace(profile, result, key, swap=None):
             or ui['rendered']['matches'] != (0 if swap else len(rows) - 1)
             or ui['rendered']['pageMatches'] + ui['rendered']['matches'] != (0 if swap else len(selectors))
             or bool(ui.get('swapped')) != bool(swap)
+            or bool(ui.get('control_replaced')) != (swap == 'control')
             or len({row['target_selector'] for row in rows}) != len(rows)
             or result['non_read_requests'] != {'Ok': 0} or result['browser_close'] != {'Ok': None}):
         raise RuntimeError('Incomplete rendered workspace evidence')
@@ -131,7 +132,7 @@ def verify_live_workspace(profile, result, key, swap=None):
                  or len(rows) != (2 if swap == 'contact-regions' else 1)
                  or rows[-1]['form_identity_status'] != 'changed'
                  or not re.fullmatch('[a-f0-9]{64}', ui['viewport_hash'])):
-        raise RuntimeError('Missing workspace stop after section swap')
+        raise RuntimeError('Missing workspace stop after form change')
     verify_visual_chain(profile, result['mapping']['runtime'], [row['visual_review'] for row in rows])
     if (rows[0]['target_selector'] is not None or any(row['target_selector'] not in selectors
             or row['visual_review'].get('presence_assisted') is not True for row in rows[1:])):
@@ -185,7 +186,7 @@ def verify_workspace_archive(native, rows, swapped_viewport=None):
                     or check['live_values_unconfirmed'] != len(check['comparisons'])
                     or check['viewport_fallback'] != bool(row['target_selector'])
                     or hashlib.sha256(base64.b64encode(read(final))).hexdigest() != swapped_viewport):
-                raise RuntimeError('Missing independent image or stale matches retained after section swap')
+                raise RuntimeError('Missing independent image or stale matches retained after form change')
         saved = json.loads(read(capture['result_file']))
         # The image receipt hashes its base64 transport. DOM comparisons are
         # added only after the immutable transcription has been recorded.
@@ -238,9 +239,18 @@ def main():
                         help='Use the two literal reads from the retained comparison')
     parser.add_argument('--paired-fixture', type=Path,
                         help='Frozen capture pair and read mode for paired-image-vision')
-    parser.add_argument('--swap-sections', action='store_true',
+    mutation = parser.add_mutually_exclusive_group()
+    mutation.add_argument('--swap-sections', action='store_true',
                         help='Reassign the fictional captions after capture and require a manual stop')
+    mutation.add_argument('--check-reload', action='store_true',
+                          help='Check a same-URL document replacement before conditional entry')
+    mutation.add_argument('--replace-control', action='store_true',
+                          help='Replace one input without changing its schema or pixels during full-page review')
     args = parser.parse_args()
+    if args.check_reload and not args.conditional_entry:
+        parser.error('--check-reload requires --conditional-entry')
+    if args.replace_control and (not args.workspace_ui or args.grouped_contacts != 'contact-sections'):
+        parser.error('--replace-control requires --workspace-ui --grouped-contacts contact-sections')
     if args.swap_sections and not args.workspace_ui:
         parser.error('--swap-sections requires --workspace-ui')
     if args.workspace_ui and not args.grouped_contacts:
@@ -383,6 +393,9 @@ def main():
                              scripts / 'isolated-playwright.cjs', scripts / 'qualify-live-contacts.cjs']
                 receipt['ui_inputs'] = [digest(file) for file in ui_inputs]
                 receipt['scope'] = 'Rendered workspace, isolated reviewed entry and automatic visual review'
+                if args.replace_control:
+                    env['WAYPOINT_REPLACE_CONTROL'] = '1'
+                    receipt['scope'] = 'Rendered workspace, replaced input with unchanged schema, values and pixels'
                 if args.swap_sections:
                     env['WAYPOINT_SWAP_SECTIONS'] = '1'
                     receipt['scope'] = 'Rendered workspace, unchanged pixels and reassigned section labels'
@@ -392,6 +405,8 @@ def main():
             if args.workspace_closeups:
                 env['WAYPOINT_WORKSPACE_CLOSEUPS'] = '1'
                 receipt['scope'] = 'Strata workspace close-ups, retained evidence and stale value refusal'
+        if args.check_reload:
+            env['WAYPOINT_CHECK_RELOAD'] = '1'
         if conditional:
             env['WAYPOINT_CONDITIONAL_ENTRY'] = '1'
         if args.cancel_rescan:
@@ -474,6 +489,11 @@ def main():
                         or 'cases' in result_data):
                     raise RuntimeError('The cancellation could not be verified')
             elif mapping:
+                if args.check_reload:
+                    first = (native / 'before-reload.png').read_bytes()
+                    if not first.startswith(b'\x89PNG\r\n\x1a\n') or first != (native / 'after-reload.png').read_bytes():
+                        raise RuntimeError('The document replacement changed the image')
+                    receipt['reload_image_sha256'] = hashlib.sha256(first).hexdigest()
                 scenario = args.grouped_contacts or ('conditional' if args.conditional_entry else 'mapped')
                 if args.grouped_contacts:
                     truth_file = REPO / 'apps/web_app/tests/fictional-form-vision/contact-truth.json'
@@ -485,7 +505,10 @@ def main():
                 if args.workspace_ui:
                     if receipt['ui_inputs'] != [digest(file) for file in ui_inputs]:
                         raise RuntimeError('Workspace inputs changed during review')
-                    verify_live_workspace(profile, result_data, key, scenario if args.swap_sections else None)
+                    mutation_kind = scenario if args.swap_sections else None
+                    if args.replace_control:
+                        mutation_kind = 'control'
+                    verify_live_workspace(profile, result_data, key, mutation_kind)
                     verify_workspace_archive(native, result_data['ui']['captures'],
                                              result_data['ui'].get('viewport_hash'))
                 elif args.workspace_closeups:

@@ -48,6 +48,7 @@ mod recorded_caption_qualification;
 mod recorded_navigation_qualification;
 #[cfg(all(test, windows))]
 mod recorded_number_qualification;
+mod review_identity;
 pub use captured_frame::{
     CapturedFrame, CapturedFrames, RecordedControlIdentity, RecordedFieldCapture,
     RecordedFieldKind, RecordedFieldObservation, RecordedFieldWitness, RecordedInputPanes,
@@ -88,6 +89,7 @@ use waypoint_applications::receipt::ReceiptKind;
 use cdp::{BrowserProcess, Cdp, CdpError};
 
 struct InspectedForm {
+    native_documents: Vec<Option<review_identity::Document>>,
     schema: waypoint_applications::form_mapping::FormSchema,
     walls: Vec<String>,
     reviews: Vec<waypoint_applications::driver::CompletionReview>,
@@ -100,6 +102,7 @@ struct ResolvedControlNode {
 }
 
 struct InspectedDocument {
+    native: Option<review_identity::Document>,
     schema: waypoint_applications::form_mapping::FormSchema,
     walls: Vec<String>,
     reviews: Vec<waypoint_applications::driver::CompletionReview>,
@@ -758,6 +761,7 @@ pub struct CdpDriver {
     // One owned inspector sheet per main-frame document, empty outside captures.
     capture_sheet: Option<(String, String, String)>,
     captured_scope: Option<captured_frame::CapturedScope>,
+    review_identity: review_identity::Binding,
 }
 
 struct NativeTextSnapshot {
@@ -2112,6 +2116,7 @@ impl CdpDriver {
             document_status: None,
             capture_sheet: None,
             captured_scope: None,
+            review_identity: Default::default(),
         };
         driver.cdp.call("Page.enable", json!({})).map_err(derr)?;
         driver.cdp.call("DOM.enable", json!({})).map_err(derr)?;
@@ -3353,23 +3358,31 @@ impl CdpDriver {
     }
 
     fn inspect_current_once(&mut self) -> Result<LiveForm, DriverError> {
+        self.review_identity.latest = None;
         let current_url = self.current_url()?;
         let InspectedForm {
+            native_documents,
             schema,
             mut walls,
             reviews,
             scope_identity,
         } = self.read_form(&current_url)?;
+        let frame_tree = self.cdp.call("Page.getFrameTree", json!({})).ok();
+        let frame = frame_tree
+            .as_ref()
+            .and_then(|tree| tree.pointer("/frameTree/frame/id"))
+            .and_then(Value::as_str);
+        let loader = frame_tree
+            .as_ref()
+            .and_then(|tree| tree.pointer("/frameTree/frame/loaderId"))
+            .and_then(Value::as_str);
+        self.review_identity.latest = review_identity::Snapshot::new(
+            frame,
+            loader,
+            native_documents,
+            scope_identity.as_deref(),
+        );
         if current_url.starts_with("https://") || current_url.starts_with("http://") {
-            let frame_tree = self.cdp.call("Page.getFrameTree", json!({})).ok();
-            let frame = frame_tree
-                .as_ref()
-                .and_then(|tree| tree.pointer("/frameTree/frame/id"))
-                .and_then(Value::as_str);
-            let loader = frame_tree
-                .as_ref()
-                .and_then(|tree| tree.pointer("/frameTree/frame/loaderId"))
-                .and_then(Value::as_str);
             let status = frame.zip(loader).and_then(|(frame, loader)| {
                 let observed = self.cdp.events.iter().rev().find_map(|(name, event)| {
                     (name == "Network.responseReceived"
@@ -4129,11 +4142,13 @@ impl CdpDriver {
     fn read_form(&mut self, url: &str) -> Result<InspectedForm, DriverError> {
         let root = self.document_with_frames(true)?;
         let InspectedDocument {
+            native,
             mut schema,
             mut walls,
             mut reviews,
             mut pending_frames,
         } = self.read_form_document(url, &root)?;
+        let mut native_documents = vec![native];
         let mut inline_inspections = frame_identity::InlineFrameInspections::default();
         // The queue owns only the root and the few documents actually inspected.
         // Each selector binds every frame and document along its path.
@@ -4215,11 +4230,15 @@ impl CdpDriver {
                     let Some(child) = child else { continue };
                     inspected_count += 1;
                     let InspectedDocument {
+                        native,
                         schema: mut embedded,
                         walls: mut embedded_walls,
                         reviews: mut embedded_reviews,
                         pending_frames: child_pending,
                     } = self.read_form_document(url, &child)?;
+                    if !embedded.fields.is_empty() {
+                        native_documents.push(native);
+                    }
                     pending_frames |= child_pending;
                     if schema.fields.len().saturating_add(embedded.fields.len()) > 160 {
                         return Err(DriverError("Form has too many controls for one inspection; manual review is needed".into()));
@@ -4340,11 +4359,15 @@ impl CdpDriver {
                     };
                     inspected_count += 1;
                     let InspectedDocument {
+                        native,
                         schema: mut embedded,
                         walls: mut embedded_walls,
                         reviews: mut embedded_reviews,
                         pending_frames: child_pending,
                     } = self.read_form_document(url, &child)?;
+                    if !embedded.fields.is_empty() {
+                        native_documents.push(native);
+                    }
                     pending_frames |= child_pending;
                     inline_inspections.inspected(frame_backend, document_backend);
                     if schema.fields.len().saturating_add(embedded.fields.len()) > 160 {
@@ -4415,6 +4438,7 @@ impl CdpDriver {
         walls.sort();
         walls.dedup();
         Ok(InspectedForm {
+            native_documents,
             schema,
             walls,
             reviews,
@@ -4460,6 +4484,7 @@ impl CdpDriver {
             radio_scopes,
             pending_frames,
         } = self.read_rendered_form_inventory(root, owned_rehearsal)?;
+        let native = review_identity::Document::new(root, &controls);
 
         let wanted =
             form_field_context::name_references(&controls, &radio_containers, &field_containers);
@@ -4793,6 +4818,7 @@ impl CdpDriver {
             steps: 1,
         };
         Ok(InspectedDocument {
+            native,
             schema,
             walls,
             reviews,
@@ -6203,6 +6229,10 @@ impl BrowserDriver for CdpDriver {
         Ok(self.bind_captured_form(form))
     }
 
+    fn review_binding_changed(&self) -> bool {
+        self.review_identity.changed()
+    }
+
     fn text_value_snapshot(
         &mut self,
         selector: &str,
@@ -6645,6 +6675,7 @@ enum RenderedFormLabel {
 
 #[derive(Debug, Clone)]
 struct Control {
+    backend: Option<u64>,
     node_id: u64,
     tag: String,
     attrs: HashMap<String, String>,

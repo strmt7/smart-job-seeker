@@ -293,6 +293,7 @@ fn status(
         ws.mark_manual_review(&job_id, "Application needs manual review", now())
             .map_err(|e| e.to_string())?;
     }
+    driver.bind_form_review();
     let review = ReviewSession {
         id: session_id,
         job_id,

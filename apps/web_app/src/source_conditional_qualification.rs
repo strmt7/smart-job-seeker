@@ -55,6 +55,45 @@ pub(super) const EMAIL: &str = "Your contact email address";
 const COUNTRY: &str = "Country of your mailing address";
 const CITY: &str = "City of residence";
 
+/// A flat page has no ancestor section keys that would change the schema
+/// on reload. Check the browser identity separately from schema equality.
+pub(super) fn check_reload(
+    driver: &mut CdpDriver,
+    original: &LiveForm,
+    folder: &Path,
+) -> Result<(), String> {
+    driver.bind_form_review();
+    // Force a new document from the same sealed response before entry.
+    // No answers are present, so the load cannot clear evidence of a write.
+    if driver.current_url().map_err(|e| e.to_string())? != ENTRY
+        || driver.inspect_current().map_err(|e| e.to_string())? != *original
+        || driver.review_binding_changed()
+    {
+        return Err("Missing stable conditional document before reload".into());
+    }
+    let (width, height) = driver.page_dimensions().map_err(|e| e.to_string())?;
+    let before = driver
+        .screenshot_tile(0., 0., width, height)
+        .map_err(|e| e.to_string())?;
+    save_image(&folder.join("before-reload.png"), &before)?;
+    let reloaded = driver.open(ENTRY).map_err(|e| e.to_string())?;
+    let after = driver
+        .screenshot_tile(0., 0., width, height)
+        .map_err(|e| e.to_string())?;
+    save_image(&folder.join("after-reload.png"), &after)?;
+    if !driver.review_binding_changed() {
+        return Err("The previous review survived document replacement".into());
+    }
+    if *original != reloaded
+        || before != after
+        || driver.current_url().map_err(|e| e.to_string())? != ENTRY
+    {
+        return Err("Reload changed the conditional form, its image or its URL".into());
+    }
+    driver.bind_form_review();
+    Ok(())
+}
+
 pub(super) fn case() -> Case {
     Case {
         id: "conditional",
@@ -628,7 +667,7 @@ fn fictional_workspace(
 }
 
 fn session(
-    driver: CdpDriver,
+    mut driver: CdpDriver,
     preview: FormPreview,
     id: JobIdentityId,
     url: &str,
@@ -636,6 +675,7 @@ fn session(
     revision: i64,
     deadline: Instant,
 ) -> ReviewSession {
+    driver.bind_form_review();
     ReviewSession {
         id: "fixture-session".into(),
         job_id: id,
@@ -720,9 +760,10 @@ fn reopen_conditional_review_archive() {
             .iter()
             .any(|r| r.reason == crate::form_task::pending_reason(INSPECTION)));
         let changed = report["ui"]["swapped"] == true;
+        assert_eq!(changed, live_ui::change_requested());
         assert_eq!(
-            changed,
-            std::env::var("WAYPOINT_SWAP_SECTIONS").as_deref() == Ok("1")
+            report["ui"]["control_replaced"] == true,
+            live_ui::replace_control()
         );
         assert_eq!(
             pending

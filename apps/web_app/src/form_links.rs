@@ -46,6 +46,7 @@ impl CompletedNavigation {
                             && live.origin == preview.schema.origin
                             && form_preview::same_reviewable_walls(preview, &live.walls)
                     })
+                    && !driver.review_binding_changed()
                     && driver.current_url().ok().as_ref() == Some(expected)
             })
         })
@@ -761,7 +762,7 @@ fn observe_navigation(
         destination_check(&fresh.origin, Operation::Read)?;
         return Ok(fresh);
     };
-    if !fresh.walls.is_empty() {
+    if session.driver.review_binding_changed() || !fresh.walls.is_empty() {
         return Err("The current page requires manual review".into());
     }
     if !reviewed_target_present(session, target, allow_other, reviewed_label)? {
@@ -928,6 +929,7 @@ fn start_with_destination_check(
             if !session.attachments.is_empty() {
                 preview.manual_review.push("Attachments from earlier inspections require review; a matching-layout check is only advisory. Check them in the application before submitting".into());
             }
+            session.driver.bind_form_review();
             session.id = new_id;
             session.answer_drafts.clear();
             session.profile_digest = Sha256Digest::of(&profile.to_string());

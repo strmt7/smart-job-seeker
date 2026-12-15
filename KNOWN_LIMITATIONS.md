@@ -15,7 +15,9 @@ three launches after the archive fix passed. One stopped for GPU pressure.
 The test starts at a prepared fictional preview and bridges the workspace
 to live handlers. [Reassigning section captions](docs/g1/STRATA_SECTION_CHANGES_2026-12-15.md)
 without changing the image stopped acceptance on the full page and
-during an automatic close-up. Identical-schema replacement, changes
+during an automatic close-up. [Replacing one filled input](docs/g1/STRATA_NATIVE_IDENTITY_2026-12-15.md)
+without changing its schema or image stopped verification. The unchanged
+case verified both answers. Live embedded owner replacement, changes
 between observations and full journeys remain unverified.
 The conditional case used two simulated
 approvals and reopened saved evidence in a fresh process. A separate run

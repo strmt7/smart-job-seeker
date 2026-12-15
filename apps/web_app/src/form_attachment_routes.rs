@@ -78,7 +78,8 @@ fn attach(
         .driver
         .inspect_current()
         .map_err(|e| e.to_string())?;
-    if !form_preview::same_reviewable_walls(&current.preview, &live.walls)
+    if current.driver.review_binding_changed()
+        || !form_preview::same_reviewable_walls(&current.preview, &live.walls)
         || live.schema != current.preview.schema
         || live.origin != current.preview.schema.origin
     {

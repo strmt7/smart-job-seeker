@@ -1285,7 +1285,8 @@ fn check_choice_page(session: &mut ReviewSession) -> Result<(), String> {
         .driver
         .inspect_current()
         .map_err(|e| e.to_string())?;
-    if !form_preview::same_choice_reviewable_walls(&session.preview, &live.walls)
+    if session.driver.review_binding_changed()
+        || !form_preview::same_choice_reviewable_walls(&session.preview, &live.walls)
         || live.schema != session.preview.schema
         || live.origin != session.preview.schema.origin
     {
@@ -1301,6 +1302,9 @@ fn custom_choice_snapshot(
     let live = driver
         .inspect_current()
         .map_err(|error| error.to_string())?;
+    if driver.review_binding_changed() {
+        return Err("The form changed. Inspect it again before reviewing choices.".into());
+    }
     let url = driver.current_url().map_err(|error| error.to_string())?;
     let choices = driver
         .page_custom_choices()
@@ -1317,6 +1321,9 @@ fn custom_radio_snapshot(
     let live = driver
         .inspect_current()
         .map_err(|error| error.to_string())?;
+    if driver.review_binding_changed() {
+        return Err("The form changed. Inspect it again before reviewing choices.".into());
+    }
     let url = driver.current_url().map_err(|error| error.to_string())?;
     let groups = driver
         .page_custom_radio_groups()

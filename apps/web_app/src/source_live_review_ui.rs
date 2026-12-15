@@ -20,6 +20,14 @@ const FOCUS: &str = "/api/form/visual-focus";
 const START: &str = "/api/form/visual-review-start";
 const STATUS: &str = "/api/form/visual-review-status";
 
+pub(in super::super) fn replace_control() -> bool {
+    std::env::var("WAYPOINT_REPLACE_CONTROL").as_deref() == Ok("1")
+}
+
+pub(in super::super) fn change_requested() -> bool {
+    replace_control() || std::env::var("WAYPOINT_SWAP_SECTIONS").as_deref() == Ok("1")
+}
+
 fn headings(detail: bool) -> [&'static str; 2] {
     if detail {
         ["g4", "g8"]
@@ -34,14 +42,24 @@ fn swap_and_check(
     detail: bool,
     folder: &Path,
 ) -> Result<String, String> {
+    let original = driver.inspect_current().map_err(|e| e.to_string())?;
+    if driver.review_binding_changed() {
+        return Err("The form changed before the scheduled replacement".into());
+    }
     let (width, height) = driver.page_dimensions().map_err(|e| e.to_string())?;
     let before = driver
         .screenshot_tile(0., 0., width, height)
         .map_err(|e| e.to_string())?;
     super::save_image(&folder.join("before-swap.png"), &before)?;
-    driver
-        .swap_rehearsal_headings(headings(detail))
-        .map_err(|e| e.to_string())?;
+    if replace_control() {
+        driver
+            .replace_rehearsal_control()
+            .map_err(|e| e.to_string())?;
+    } else {
+        driver
+            .swap_rehearsal_headings(headings(detail))
+            .map_err(|e| e.to_string())?;
+    }
     let after = driver
         .screenshot_tile(0., 0., width, height)
         .map_err(|e| e.to_string())?;
@@ -50,15 +68,21 @@ fn swap_and_check(
     if before != after {
         return Err("Viewport changed during reassignment".into());
     }
-    for (selector, label, _) in key.applicant {
-        let field = changed
-            .schema
-            .fields
-            .iter()
-            .find(|field| field.selector == selector)
-            .ok_or("Applicant control disappeared during reassignment")?;
-        if field.label == label {
-            return Err("Applicant label stayed the same during reassignment".into());
+    if replace_control() {
+        if !driver.review_binding_changed() || original != changed {
+            return Err("Expected only the native input identity to change".into());
+        }
+    } else {
+        for (selector, label, _) in key.applicant {
+            let field = changed
+                .schema
+                .fields
+                .iter()
+                .find(|field| field.selector == selector)
+                .ok_or("Applicant control disappeared during reassignment")?;
+            if field.label == label {
+                return Err("Applicant label stayed the same during reassignment".into());
+            }
         }
     }
     Ok(waypoint_domain::Sha256Digest::of(&after)
@@ -74,13 +98,17 @@ pub(in super::super) fn check_swap(
     original: &waypoint_applications::driver::LiveForm,
     folder: &Path,
 ) -> Result<(), String> {
+    driver.bind_form_review();
     swap_and_check(driver, key, detail, folder)?;
-    driver
-        .swap_rehearsal_headings(headings(detail))
-        .map_err(|e| e.to_string())?;
+    if !replace_control() {
+        driver
+            .swap_rehearsal_headings(headings(detail))
+            .map_err(|e| e.to_string())?;
+    }
     if driver.inspect_current().map_err(|e| e.to_string())?.schema != original.schema {
         return Err("The initial schema was not restored".into());
     }
+    driver.bind_form_review();
     Ok(())
 }
 
@@ -120,7 +148,7 @@ pub(in super::super) fn exercise(
         deadline,
     );
     let response = page.response(&live, live.ttl.as_secs());
-    let swap = std::env::var("WAYPOINT_SWAP_SECTIONS").as_deref() == Ok("1");
+    let swap = change_requested();
     let seed = json!({"swap":swap,"job":{"id":live.job_id.as_str(),"employer":"Example","title":"Fictional opening"},
                     "context":{"profile":profile,"documents":[],"unreadable_documents":0},
                     "result":response});
@@ -244,6 +272,7 @@ fn drive(
             if swap && path == START && reply["target_selector"].is_string() == detail {
                 let digest = swap_and_check(&mut review.current()?.driver, key, detail, folder)?;
                 ui["swapped"] = json!(true);
+                ui["control_replaced"] = json!(replace_control());
                 ui["viewport_hash"] = json!(digest);
             }
             if path == STATUS && reply["status"] != "running" {
@@ -340,7 +369,7 @@ fn grade_swap(ui: &Value) -> Result<(), String> {
                 || row["freshness_record_saved"] != true
         })
     {
-        return Err("Section reassignment was not safely retained".into());
+        return Err("Form change was not safely retained".into());
     }
     Ok(())
 }

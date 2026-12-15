@@ -100,6 +100,23 @@ class StrataProtocolTests(unittest.TestCase):
                 ui['captures'][2]['target_selector'] = '#email'
                 drafts.verify_live_workspace(None, result, key)
 
+    def test_control_replacement_must_stop_even_with_an_identical_image(self):
+        rendered = dict(settled=True, filled=1, followups=0, matches=0, pageMatches=0, identityStop=True)
+        row = dict(target_selector=None, form_identity_status='changed', visual_review={})
+        ui = dict(swapped=True, control_replaced=True, viewport_hash='a' * 64, rendered=rendered,
+                  completed_selectors=['#email', '#name'], captures=[row])
+        result = dict(ui=ui, non_read_requests={'Ok': 0}, browser_close={'Ok': None}, mapping=dict(runtime={}))
+        key = dict(applicant=[['#email'], ['#name']])
+        with patch.object(drafts, 'verify_visual_chain'):
+            drafts.verify_live_workspace(None, result, key, 'control')
+            for other in (None, 'contact-sections'):
+                with self.assertRaises(RuntimeError):
+                    drafts.verify_live_workspace(None, result, key, other)
+            for target, name, value in ((ui, 'control_replaced', False), (rendered, 'pageMatches', 1),
+                                        (rendered, 'identityStop', False), (row, 'form_identity_status', 'same')):
+                with patch.dict(target, {name: value}), self.assertRaises(RuntimeError):
+                    drafts.verify_live_workspace(None, result, key, 'control')
+
     def test_workspace_closeups_require_two_visual_receipts_and_the_planners_pack(self):
         profile = drafts.NativeQualificationProfile({}, {'engine': 'Strata', 'vision_device': 'cpu'}, None)
         planner = {'engine': 'Strata', 'verified_completions': 1, 'requests': [{'task': 'form_mapping'}],

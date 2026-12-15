@@ -29,7 +29,11 @@ fn form_status(current: &mut ReviewSession) -> &'static str {
         .driver
         .with_review_timeout(|driver| driver.inspect_current())
     {
-        Ok(live) if same_form(&current.preview, &live) => "same",
+        Ok(live)
+            if same_form(&current.preview, &live) && !current.driver.review_binding_changed() =>
+        {
+            "same"
+        }
         Ok(_) => "changed",
         Err(_) => "unavailable",
     }
@@ -674,7 +678,8 @@ fn focus(
         .driver
         .inspect_current()
         .map_err(|e| e.to_string())?;
-    if !same_form(&current.preview, &fresh)
+    if current.driver.review_binding_changed()
+        || !same_form(&current.preview, &fresh)
         || !form_preview::same_reviewable_walls(&current.preview, &fresh.walls)
     {
         return Err("Form changed or requires manual attention; inspect again".into());

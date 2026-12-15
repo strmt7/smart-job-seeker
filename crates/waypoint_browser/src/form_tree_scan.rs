@@ -443,6 +443,7 @@ pub(super) fn scan(root: &Value, owned_rehearsal: bool) -> FormTreeScan {
                     None
                 };
                 let control = Control {
+                    backend: node["backendNodeId"].as_u64(),
                     node_id: node
                         .get("nodeId")
                         .and_then(Value::as_u64)
