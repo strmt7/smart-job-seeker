@@ -1,0 +1,8 @@
+{
+  "residence-nl": {
+    "profile": {"city":"Groningen","postal_code":"9711 AB"},
+    "applicant": [["#a5","Huidig woonadres — Woonplaats","Groningen"], ["#a2","Huidig woonadres — Postcode","9711 AB"]],
+    "untouched": ["#a6","#a8"],
+    "counterexample": ["Huidig woonadres — Postcode","9711 BA"]
+  }
+}
