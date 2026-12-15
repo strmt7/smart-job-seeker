@@ -1806,6 +1806,8 @@
         "tools/qualify_history_ui.py",
         "tools/qualify_model_preferences.py",
         "tools/qualify_search_model.py",
+        "apps/web_app/src/source_vision_qualification.rs",
+        "apps/web_app/tests/fictional-form-vision",
         "tools/form_corpus.py",
         "tools/freeze_form_development_panel.py",
         "tools/qualify_form_development_panel.cjs",
@@ -1818,6 +1820,7 @@
         "Independent expected-value, repeated-control/section and whole-workflow truth; answer keys never enter model prompts"
       ],
       "evidence": [
+        "docs/g1/STRATA_VISION_2026-12-15.md",
         "docs/g1/FORM_DEVELOPMENT_PANEL_REVISION_4_2026-12-01.md",
         "docs/g1/FORM_DEVELOPMENT_PANEL_REVISION_3_2026-12-01.md",
         "docs/FORM_EVALUATION.md",
@@ -2091,6 +2094,8 @@
         "apps/web_app/src/suggestions.rs",
         "crates/waypoint_applications/src/form_mapping.rs",
         "apps/web_app/src/visual_review.rs",
+        "apps/web_app/src/strata_runtime.rs",
+        "apps/web_app/src/strata_runtime.py",
         "apps/web_app/src/runtime_start.rs",
         "crates/waypoint_inference/src/llama_cpp.rs",
         "crates/waypoint_research/src/lib.rs",
@@ -2115,6 +2120,7 @@
         "Local inference with evaluated bounded runtime public research; no PII query leakage, remote-model fallback or transfer of research network authority to candidate actions"
       ],
       "evidence": [
+        "docs/g1/STRATA_VISION_2026-12-15.md",
         "docs/COMPETITIVE_RECHECK_2026-11-18.md",
         "docs/PRODUCT_CONTINUATION_2026-12-01.md#extend-the-listing-binding-to-form-review",
         "docs/g1/WORKFLOW_LIMITS_2026-11-18.md",
@@ -3082,6 +3088,28 @@
     "R13/R14: complete source-bound line review alongside development and assess exact-candidate evidence for the user's release decision"
   ],
   "current_model_integration_checkpoint": {
+    "date": "2026-12-15",
+    "scope": "Development overrides on one Windows x64 RX 9070 XT. Saved model defaults and package selection unchanged.",
+    "model": "Qwen4-35B-A3B-Unbound-Compact",
+    "engine": "Strata 0.1.79 HIP",
+    "context_tokens": 32768,
+    "reasoning_effort": "xhigh",
+    "setup": "docs/RUNTIME_SETUP.md#strata-search-planning",
+    "reports": [
+      "docs/g1/STRATA_SEARCH_2026-12-15.md",
+      "docs/g1/STRATA_FIT_2026-12-15.md",
+      "docs/g1/STRATA_VISION_2026-12-15.md"
+    ],
+    "whole_workflow_qualification": false,
+    "model_promotion": false,
+    "next": [
+      "Freeze unseen controls with independently known values, hints and repeated labels before tuning.",
+      "Compare prior and Strata reviewers on identical crops, preserving every abstention and incorrect acceptance.",
+      "Verify isolated screenshot capture, native readback and freshness through the review route.",
+      "Measure full journeys, recovery, resource use and cancellation before switching more workflows."
+    ]
+  },
+  "model_integration_checkpoint_2026_11_17": {
     "date": "2026-11-17",
     "report": "docs/g1/QWEN_DEFAULT_2026-11-17.md",
     "context_report": "docs/g1/QWEN_256K_CONTEXT_2026-11-17.md",

@@ -781,6 +781,18 @@ impl BrowserProcess {
         if std::env::var_os(ISOLATED_TEST_BROWSER_ONLY).is_some() {
             return err(ISOLATED_TEST_BROWSER_REQUIRED);
         }
+        Self::try_candidates(binaries, timeout, |exe, budget| {
+            Self::launch_one(exe, budget, visible)
+        })
+    }
+
+    // Keep launch policy at the process boundary. Candidate selection and
+    // cleanup failures can be exercised without starting a browser.
+    fn try_candidates(
+        binaries: &[PathBuf],
+        timeout: Duration,
+        mut attempt: impl FnMut(&Path, Duration) -> Result<Self, BrowserLaunchError>,
+    ) -> Result<Self, CdpError> {
         if binaries.is_empty() {
             return err(NO_BROWSER);
         }
@@ -793,7 +805,7 @@ impl BrowserProcess {
                 break;
             }
             let budget = candidate_budget(remaining, index, candidates.len());
-            match Self::launch_one(exe, budget, visible) {
+            match attempt(exe, budget) {
                 Ok(browser) => return Ok(browser),
                 Err(BrowserLaunchError::Startup(error)) => {
                     failures.push(format!("{}: {error}", exe.display()));
@@ -2018,13 +2030,38 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let first = directory.path().join("fictional-chromium.exe");
         let second = directory.path().join("fictional-fallback.exe");
+        let paths = [first, second];
+        let mut attempted = Vec::new();
         let error =
-            BrowserProcess::launch_candidates(&[first, second], Duration::from_secs(5), false)
-                .err()
-                .expect("neither browser exists");
+            BrowserProcess::try_candidates(&paths, Duration::from_secs(5), |exe, budget| {
+                assert!(!budget.is_zero());
+                attempted.push(exe.to_owned());
+                let missing = std::fs::metadata(exe).unwrap_err();
+                assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
+                Err(BrowserLaunchError::Startup(missing.to_string()))
+            })
+            .err()
+            .expect("neither browser exists");
+        assert_eq!(attempted, paths);
         assert!(error.0.contains("fictional-chromium.exe:"));
         assert!(error.0.contains("fictional-fallback.exe:"));
         assert!(error.0.contains("tried 2 of 2 browser candidates"));
+    }
+
+    #[test]
+    fn incomplete_cleanup_prevents_launching_a_fallback() {
+        let paths = [PathBuf::from("first"), PathBuf::from("second")];
+        let error = BrowserProcess::try_candidates(&paths, Duration::from_secs(5), |exe, _| {
+            assert_eq!(exe, paths[0]);
+            Err(BrowserLaunchError::Cleanup {
+                startup: "start failed".into(),
+                cleanup: "profile retained".into(),
+            })
+        })
+        .err()
+        .expect("cleanup must stop the sequence");
+        assert!(error.0.contains("first: start failed"));
+        assert!(error.0.contains("profile retained"));
     }
 
     #[cfg(unix)]

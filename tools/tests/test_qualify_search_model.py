@@ -75,6 +75,28 @@ class StrataProtocolTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 strata.parse_completion(invalid)
 
+    def test_vision_owns_the_single_placeholder_and_accepts_structured_results(self):
+        placeholder = '<|vision_start|><|image_pad|><|vision_end|>'
+        self.assertIn('user\n' + placeholder + 'Read', strata.render('Read', image=True))
+        self.assertNotIn(placeholder, strata.render('Read'))
+        with self.assertRaises(ValueError):
+            strata.render('Read' + placeholder, image=True)
+        self.assertEqual(strata.parse_completion('verified</think>{"observations":[]}', 'vision'),
+                         {'observations': []})
+
+    def test_vision_requires_one_image_before_first_token_and_expanded_prompt_count(self):
+        ack = b'IMG 1 32\n'
+        output = b'T 17\nT 248046\nDONE 2 42 3 2 stop 0 0 0 0 0\n'
+        tokens, timing = strata.read_reply(io.BytesIO(ack + output), 11, image=True)
+        self.assertEqual((tokens, timing['image_tokens']), ([17], 32))
+        for data in (output, ack + ack + output, b'IMG 2 32\n' + output,
+                     b'IMG 1 0\n' + output, b'IMG 1 1025\n' + output,
+                     b'T 17\n' + ack + output, ack + output.replace(b'42', b'11')):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                strata.read_reply(io.BytesIO(data), 11, image=True)
+        with self.assertRaises(ValueError):
+            strata.read_reply(io.BytesIO(ack + output), 11)
+
     def test_native_terminal_count_and_eos_must_match(self):
         valid = b'PP 11 11 30 4\nT 17\nT 248046\nSTAT decode_tps=5\nDONE 2 11 3 2 stop 0 0 0 0 0\n'
         tokens, timing = strata.read_reply(io.BytesIO(valid), 11)

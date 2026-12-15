@@ -38,6 +38,40 @@ class FixtureSource:
 
 
 class NativeDownloadTests(unittest.TestCase):
+    def test_strata_vision_uses_shared_files_then_private_resumable_cache(self):
+        setup = runpy.run_path(str(ROOT / 'tools/prepare_strata_vision.py'))
+        prepare = setup['prepare']
+        data = self.projector
+        sha = hashlib.sha256(data).hexdigest()
+        name = 'fixture.strata'
+        shared = self.root / 'shared'
+        shared.mkdir()
+        cache = self.root / 'target' / ('strata-vision-' + sha)
+        offset = 5
+        source = FixtureSource([Response(data[offset:], len(data)-offset, 206,
+                                         f'bytes {offset}-{len(data)-1}/{len(data)}')])
+        with patch.dict(prepare.__globals__, REPO=self.root, VISION=(name, len(data), sha)), \
+                patch('urllib.request.build_opener', return_value=source):
+            with self.assertRaisesRegex(ValueError, 'missing'):
+                prepare(shared)
+            self.assertFalse(cache.exists())
+            (shared / name).write_bytes(data)
+            self.assertEqual(prepare(shared, download=True), shared)
+            (shared / name).write_bytes(b'x' * len(data))
+            with self.assertRaises(ValueError):
+                prepare(shared, download=True)
+            self.assertEqual((shared / name).read_bytes(), b'x' * len(data))
+            self.assertEqual(source.requests, [])
+            (shared / name).unlink()
+            cache.mkdir(parents=True)
+            (cache / (name + '.partial')).write_bytes(data[:offset])
+            self.assertEqual(prepare(shared, download=True), cache)
+            self.assertEqual((cache / name).read_bytes(), data)
+            self.assertEqual(prepare(shared), cache)
+            self.assertEqual(list(shared.iterdir()), [])
+            self.assertEqual(len(source.requests), 1)
+            self.assertEqual(source.requests[0][1], 'bytes=5-')
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory(prefix='native-install-test-', dir=ROOT / 'target')
         self.addCleanup(folder.cleanup)

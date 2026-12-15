@@ -126,6 +126,155 @@ fn rendered_cases() -> Vec<Case> {
 }
 
 #[test]
+#[ignore = "requires the pinned Strata pack, vision weights and frozen rendered screenshots"]
+fn strata_reads_frozen_rendered_forms() {
+    use std::{collections::BTreeMap, fs};
+    use waypoint_domain::sha256_hex;
+    assert_eq!(std::env::var("SJS_STRATA_VISION").unwrap(), "1");
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fictional-form-vision");
+    let cases = rendered_cases();
+    let images: Vec<_> = cases
+        .iter()
+        .map(|case| fs::read(dir.join(format!("{}.png", case.id))).unwrap())
+        .collect();
+    let manifest: BTreeMap<_, _> = cases
+        .iter()
+        .zip(&images)
+        .map(|(case, bytes)| (case.id, sha256_hex(bytes)))
+        .collect();
+    assert_eq!(
+        sha256_hex(&serde_json::to_vec(&manifest).unwrap()),
+        "28fde7f0888ad7026c12c89f8785234184b0254fc03404de8dbf4b232385f0fa"
+    );
+    let (failures, receipt) = crate::strata_runtime::vision(&|| Ok(()), |read| {
+        let mut failures = Vec::new();
+        for (case, bytes) in cases.iter().zip(&images) {
+            let image = base64::engine::general_purpose::STANDARD.encode(bytes);
+            let expected: Vec<_> = case
+                .expected
+                .iter()
+                .map(|&(label, value)| (label.to_string(), value.to_string()))
+                .collect();
+            let result = crate::visual_review::analyze_strata_image(read, &image, &expected, None)?;
+            let passed = criterion(case, &result, false);
+            println!(
+                "{} pass={passed} observations={} comparisons={}",
+                case.id, result["observations"], result["comparisons"]
+            );
+            if !passed {
+                failures.push(case.id);
+            }
+        }
+        Ok(failures)
+    })
+    .unwrap();
+    let frames = receipt["frames"].as_array().unwrap();
+    assert_eq!(frames.len(), cases.len());
+    for (case, frame) in cases.iter().zip(frames) {
+        assert_eq!(frame["png_sha256"], manifest[case.id]);
+    }
+    println!("receipt={receipt}");
+    assert!(failures.is_empty(), "failed criteria: {failures:?}");
+}
+
+#[test]
+#[ignore = "requires the pinned Strata pack and vision weights"]
+fn strata_review_task_binds_results_to_the_original_capture() {
+    use crate::visual_review::{poll_scoped, start, ExpectedFields, Scope};
+    use std::time::Duration;
+    use waypoint_domain::sha256_hex;
+    assert_eq!(std::env::var("SJS_STRATA_VISION").unwrap(), "1");
+    let cases = [
+        (
+            "mixed",
+            include_bytes!("../tests/fictional-form.png").as_slice(),
+            "d07cc1468c9ad100d0bbf9985340d32dba7b786a1eb9cdbe5b1b5db9130708d4",
+            [
+                ("Full name", "Avery Example"),
+                ("Email", "avery@example.invalid"),
+                ("Location", "Berlin"),
+                ("Available to travel", "checked"),
+            ]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect::<Vec<_>>(),
+        ),
+        (
+            "dense",
+            include_bytes!("../tests/fictional-dense-form.png").as_slice(),
+            "de8310338c0257db2f0cc57517dd0eee675b0d10ef71f0486189c5473d65f68e",
+            (1..=16)
+                .map(|i| (format!("Question {i:02}"), format!("Value {i:02}")))
+                .collect(),
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (id, png, digest, values) in cases {
+        assert_eq!(sha256_hex(png), digest);
+        let count = values.len();
+        let expected = ExpectedFields {
+            values,
+            ambiguous_labels: vec![],
+            omitted_labels: vec![],
+        };
+        let image = base64::engine::general_purpose::STANDARD.encode(png);
+        let encoded_hash = sha256_hex(image.as_bytes());
+        start(
+            id.into(),
+            "fictional".into(),
+            ("page".into(), 0, None, "job".into(), 1),
+            None,
+            image,
+            (expected, None),
+            None,
+        )
+        .unwrap();
+        let scope = |segment| {
+            Some(Scope {
+                session: "fictional",
+                segment,
+                half: None,
+                target_selector: Some(None),
+            })
+        };
+        assert!(poll_scoped(id, scope(1)).is_err());
+        let deadline = Instant::now() + Duration::from_secs(630);
+        let result = loop {
+            let reply = poll_scoped(id, scope(0)).unwrap();
+            if reply["status"] != "running" {
+                break reply;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        assert_eq!(result["status"], "complete", "{}", result["error"]);
+        assert_eq!(result, poll_scoped(id, scope(0)).unwrap());
+        assert!(poll_scoped(id, scope(1)).is_err());
+        let review = &result["visual_review"];
+        let receipt = &review["inference"];
+        assert_eq!(receipt["engine"], "Strata");
+        assert_eq!(receipt["verified_completions"], 1);
+        let frame = &receipt["frames"][0];
+        assert_eq!(frame["png_sha256"], digest);
+        assert_eq!(frame["image_base64_sha256"], encoded_hash);
+        assert_eq!(result["screenshot_hash"], encoded_hash);
+        let compared = review["comparisons"].as_array().unwrap();
+        let correct = compared
+            .iter()
+            .filter(|item| item["status"] == "matches_transcription")
+            .count();
+        println!("{id} {correct}/{count} {review}");
+        if compared.len() != count
+            || correct != count
+            || review["observations"].as_array().unwrap().len() != count
+        {
+            failures.push(id);
+        }
+    }
+    assert!(failures.is_empty(), "failed layouts: {failures:?}");
+}
+
+#[test]
 #[ignore = "requires tools/qualify_history_drafts.py --suite rendered-form-vision"]
 fn native_runtime_verifies_rendered_form_values() {
     use crate::source_frame_vision_qualification::retain_call;

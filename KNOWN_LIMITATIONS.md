@@ -1,10 +1,11 @@
 # Known limitations register (T050)
 
 The [Qwen4 Strata trials](docs/g1/STRATA_SEARCH_2026-12-15.md) cover local
-search phrase generation and a [frozen job-fit workflow](docs/g1/STRATA_FIT_2026-12-15.md)
+search phrase generation, a [frozen job-fit workflow](docs/g1/STRATA_FIT_2026-12-15.md)
+and [fictional screenshot review](docs/g1/STRATA_VISION_2026-12-15.md)
 on one Windows GPU configuration. Some suggestions
 were broad or near duplicates. The profile requires an explicit local engine
-and model pack. Retrieval quality, form vision, document editing, long inputs
+and model pack. Retrieval quality, full live form journeys, document editing, long inputs
 and unattended operation remain unqualified for this backend. The experimental
 preference ranker runs offline and leaves the application and model weights unchanged.
 

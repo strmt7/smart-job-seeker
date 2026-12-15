@@ -121,7 +121,10 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
 
 ## Required scope references
 
-- **Models and learned procedures.** Prioritize Qwen4 on Strata for search and fit development. Use
+- **Models and learned procedures.** Prioritize the shared Qwen4 Strata profile for search,
+  fit and screenshot review. Reuse the frozen fictional frames for renderer or prompt changes.
+  Run browser qualification when the capture, live state or integration changes, and before
+  promoting a workflow. Keep transcription, native agreement and complete journeys separate. Use
   [the runtime contract](docs/RUNTIME_SETUP.md#strata-search-planning) to distinguish each
   backend's qualified tasks and memory limits. The existing multimodal runtime remains available
   for workflows awaiting replacement. Use the current suitable Qwen release as the

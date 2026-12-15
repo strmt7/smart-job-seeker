@@ -26,6 +26,13 @@ that a caller's response schema actually reaches the adapter, especially
 when the inference trait supplies a generic default implementation. Include
 an unrelated fact change in the evaluation and check unaffected judgments.
 
+For screenshot review, run the [frozen form checks](../../../docs/RUNTIME_SETUP.md#strata-screenshot-review)
+before launching a new capture. Bind the actual PNG, rendered request, projector,
+ordered image acknowledgment and expanded token count. Keep the answer key out
+of the request. Record wrong matches, correct differences and abstentions separately.
+Retain the original outcomes after tuning. Repeat on untouched cases and verify
+live control state before claiming workflow coverage.
+
 Bind the weight/projector digests, imported model manifest, runtime version,
 renderer/parser, context, sampling and actual generation settings. Imported
 weights can advertise vision/tools/thinking while lacking the native parser

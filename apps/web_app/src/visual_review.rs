@@ -1190,15 +1190,19 @@ fn analyze_native(
 ) -> Result<Value, String> {
     #[cfg(windows)]
     {
-        let (mut report, receipt) =
+        let target = target_label.map(|label| (label, false));
+        let (mut report, receipt) = if let Some(enabled) = std::env::var_os("SJS_STRATA_VISION") {
+            if enabled != "1" {
+                return Err("Set SJS_STRATA_VISION to 1 or leave it unset".into());
+            }
+            crate::strata_runtime::vision(&|| lifetime.check(), |read| {
+                analyze_strata_image(read, image, expected, target)
+            })?
+        } else {
             crate::llama_cpp_runtime::run_guarded(model, lifetime.request_guard(), |client| {
-                analyze_native_image(
-                    client,
-                    image,
-                    expected,
-                    target_label.map(|label| (label, false)),
-                )
-            })?;
+                analyze_native_image(client, image, expected, target)
+            })?
+        };
         lifetime.check()?;
         report["inference"] = receipt;
         Ok(report)
@@ -1222,12 +1226,40 @@ pub(crate) fn analyze_native_image(
     target: Option<(&str, bool)>,
 ) -> Result<Value, String> {
     let schema = transcription_schema();
-    let mut transcribe = |prompt: &str| {
+    analyze_with_transcriber(expected, target, |prompt| {
         client
             .generate_png_structured(prompt, image, &schema, 4096)
             .map(|(value, _)| value)
             .map_err(|error| error.to_string())
-    };
+    })
+}
+
+#[cfg(windows)]
+/// Compares an independently transcribed screenshot with the supplied field expectations.
+/// Returns an error for unverified inference or invalid observations.
+pub(crate) fn analyze_strata_image(
+    read: &mut crate::strata_runtime::Transcribe<'_>,
+    image: &str,
+    expected: &[(String, String)],
+    target: Option<(&str, bool)>,
+) -> Result<Value, String> {
+    let schema = transcription_schema();
+    analyze_with_transcriber(expected, target, |prompt| {
+        let guidance = if target.is_some_and(|(_, verified)| verified) {
+            ""
+        } else {
+            " Before copying text, compare the ink of each text input with the label and other controls. +             Muted, grey or noticeably lower-contrast text inside a box may be a placeholder even if +             it looks like a complete answer. Omit the entire observation for a possible hint, +             a clipped entry or an uncertain text state. If none qualify, return an empty observations array."
+        };
+        read(&format!("{prompt}{guidance}"), image, &schema)
+    })
+}
+
+#[cfg(windows)]
+fn analyze_with_transcriber(
+    expected: &[(String, String)],
+    target: Option<(&str, bool)>,
+    mut transcribe: impl FnMut(&str) -> Result<Value, String>,
+) -> Result<Value, String> {
     if let Some((label, verified_text_present)) = target {
         let options = TargetOptions {
             verified_text_present,

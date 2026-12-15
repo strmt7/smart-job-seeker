@@ -8,6 +8,13 @@ and `start_requirements` identify the next work. The
 implementation order. The [release status and implementation plan](RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
 links current results, reproducible checks and open gates.
 
+For Qwen4 work, start with the [Strata setup](RUNTIME_SETUP.md#strata-search-planning)
+and [screenshot results](g1/STRATA_VISION_2026-12-15.md). A checkout includes
+fictional images and independent expected fields. It contains no local engine,
+model weights or private paths. On a CPU runner, exercise the protocol and
+setup with the Python tests below. Native measurements require the Windows
+hardware profile. Run one model workload at a time, separately from builds.
+
 The November 30 R02 development panel adds three reproducible fictional
 archives across an attachment workflow, a manual handoff and a delayed
 locality picker. Each passed independent Linux headless fixture checks.

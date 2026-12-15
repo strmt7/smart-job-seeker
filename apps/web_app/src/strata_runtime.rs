@@ -1,4 +1,4 @@
-//! Explicit Windows HIP profile for local structured text workflows.
+//! Explicit Windows HIP profile for structured local inference and screenshot review.
 use processkit::{Command, OutputBufferPolicy, ProcessGroup, ProcessGroupOptions, ProcessStdin};
 use serde_json::{json, Value};
 use std::{
@@ -87,6 +87,8 @@ fn launch(
 }
 
 struct Session<'a> {
+    directory: &'a std::path::Path,
+    frames: Vec<Value>,
     runtime: &'a tokio::runtime::Runtime,
     input: ProcessStdin,
     output: BufReader<DuplexStream>,
@@ -98,6 +100,47 @@ struct Session<'a> {
 }
 
 impl Session<'_> {
+    fn image(&mut self, prompt: &str, image: &str, schema: &Value) -> Result<Value, String> {
+        use std::io::Write;
+        if self.failed.is_some() {
+            return Err("The visual session already failed".into());
+        }
+        (self.check)()?;
+        let bytes = screenshot(image)?;
+        let digest = waypoint_domain::sha256_hex(&bytes);
+        let sequence = self.count + 1;
+        let path = self.directory.join(format!("frame-{sequence}.png"));
+        std::fs::File::create_new(&path)
+            .and_then(|mut file| file.write_all(&bytes))
+            .map_err(|_| "Could not stage the local screenshot")?;
+        let start = Instant::now();
+        let prompt = structured_prompt(prompt, schema);
+        let reply = self.exchange(&json!({
+            "sequence": sequence, "prompt": prompt, "png_sha256": digest, "png_bytes": bytes.len()
+        }));
+        if reply.is_ok() {
+            std::fs::remove_file(&path).map_err(|_| "Could not release the local screenshot")?;
+        }
+        let mut reply = reply?;
+        let usage = verify_generation(&reply, sequence, start.elapsed())?;
+        let image_tokens = reply["timing"]["image_tokens"].as_u64().unwrap_or_default();
+        if reply["png_sha256"] != digest
+            || !is_digest(&reply["rendered_sha256"])
+            || !(1..=1024).contains(&image_tokens)
+            || image_tokens >= usage.prompt_tokens
+            || reply["invalid_answer"] != false
+        {
+            return Err("Strata did not confirm the requested image".into());
+        }
+        self.frames
+            .push(json!({"sequence":sequence,"png_sha256":digest,
+            "image_base64_sha256":waypoint_domain::sha256_hex(image.as_bytes()),
+            "rendered_sha256":reply["rendered_sha256"],
+            "image_tokens":image_tokens,"usage":usage}));
+        self.count = sequence;
+        Ok(reply["response"].take())
+    }
+
     fn exchange(&mut self, data: &Value) -> Result<Value, String> {
         (self.check)()?;
         let line = data.to_string();
@@ -147,6 +190,32 @@ impl Session<'_> {
         (self.observe)(schema, &usage);
         Ok((reply["response"].clone(), usage))
     }
+}
+
+fn is_digest(value: &Value) -> bool {
+    value
+        .as_str()
+        .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+fn screenshot(image: &str) -> Result<Vec<u8>, String> {
+    use base64::Engine as _;
+    if image.is_empty() || image.len() > 4 * 1024 * 1024 {
+        return Err("Screenshot missing or too large".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(image)
+        .map_err(|_| "Invalid screenshot encoding")?;
+    let reader = png::Decoder::new(std::io::Cursor::new(&bytes))
+        .read_info()
+        .map_err(|_| "Invalid PNG screenshot")?;
+    let info = reader.info();
+    if info.animation_control.is_some()
+        || u64::from(info.width) * u64::from(info.height) > 16_777_216
+    {
+        return Err("Expected one bounded screenshot".into());
+    }
+    Ok(bytes)
 }
 
 fn verify_generation(
@@ -236,24 +305,69 @@ pub(crate) fn run<T>(
     observe: &dyn Fn(&str, &UsageReport),
     operation: impl FnOnce(&mut dyn Inference) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
+    if !matches!(task, "search" | "fit") {
+        return Err("Expected a text task".into());
+    }
+    run_session(
+        task,
+        &|| {
+            if cancelled.load(Ordering::Acquire) {
+                Err(stopped.into())
+            } else {
+                Ok(())
+            }
+        },
+        observe,
+        |session| operation(session),
+    )
+}
+
+pub(crate) type Transcribe<'a> = dyn FnMut(&str, &str, &Value) -> Result<Value, String> + 'a;
+
+/// Run a screenshot-only workflow under the originating review's lifetime.
+/// A lost frame or transport failure invalidates the entire visual result.
+pub(crate) fn vision<T>(
+    guard: &dyn Fn() -> Result<(), String>,
+    operation: impl FnOnce(&mut Transcribe<'_>) -> Result<T, String>,
+) -> Result<(T, Value), String> {
+    run_session("vision", guard, &|_, _| {}, |session| {
+        operation(&mut |prompt, image, schema| {
+            let result = session.image(prompt, image, schema);
+            if let Err(error) = &result {
+                session.failed.get_or_insert_with(|| error.clone());
+            }
+            result
+        })
+    })
+}
+
+fn run_session<T>(
+    task: &str,
+    guard: &dyn Fn() -> Result<(), String>,
+    observe: &dyn Fn(&str, &UsageReport),
+    operation: impl FnOnce(&mut Session<'_>) -> Result<T, String>,
+) -> Result<(T, Value), String> {
     let deadline = Instant::now()
         + Duration::from_secs(match task {
-            "search" => 600,
+            "search" | "vision" => 600,
             "fit" => 1440,
             _ => return Err("Unsupported Strata task".into()),
         });
     let python = path("SJS_STRATA_PYTHON")?;
     let engine = path("SJS_STRATA_ENGINE")?;
     let pack = path("SJS_STRATA_PACK")?;
+    let vision_dir = if task == "vision" && std::env::var_os("SJS_STRATA_VISION_DIR").is_some() {
+        path("SJS_STRATA_VISION_DIR")?
+    } else {
+        pack.clone()
+    };
     let (baseline, total) = device(&crate::gpu_resources::sample())?;
     let reserve = baseline.div_ceil(MIB) + 2304;
     let last = Cell::new(Instant::now());
     let peak = Cell::new(baseline);
     let check = || {
         crate::runtime_start::check_shutting_down()?;
-        if cancelled.load(Ordering::Acquire) {
-            return Err(stopped.into());
-        }
+        guard()?;
         if Instant::now() >= deadline {
             return Err("Strata workflow deadline reached".into());
         }
@@ -295,11 +409,13 @@ pub(crate) fn run<T>(
     } = launch(&runtime, &group, command)?;
     let result = (|| {
         let mut input = input.ok_or("Missing Strata input pipe")?;
-        let config = json!({"engine":engine,"pack":pack,"task":task,"reserve_mib":reserve});
+        let config = json!({"engine":engine,"pack":pack,"task":task,"reserve_mib":reserve,"vision_dir":vision_dir});
         runtime
             .block_on(input.write_line(&config.to_string()))
             .map_err(|_| "Cannot start Strata worker")?;
         let mut session = Session {
+            directory: scratch.path(),
+            frames: Vec::new(),
             runtime: &runtime,
             input,
             output: BufReader::new(reader),
@@ -314,7 +430,22 @@ pub(crate) fn run<T>(
             return Err(error);
         }
         let reply = session.exchange(&json!({"finish":true}))?;
-        let receipt = &reply["inference"];
+        let mut receipt = reply["inference"].clone();
+        if task == "vision" {
+            let total: u64 = session
+                .frames
+                .iter()
+                .filter_map(|frame| frame["image_tokens"].as_u64())
+                .sum();
+            if session.frames.len() as u64 != session.count
+                || receipt["image_tokens"] != total
+                || !is_digest(&receipt["vision_sha256"])
+                || receipt["vision_device"] != "cpu"
+            {
+                return Err("Visual generation evidence is incomplete".into());
+            }
+            receipt["frames"] = Value::Array(session.frames);
+        }
         if session.count == session.invalid
             || receipt["invalid_completions"] != session.invalid
             || receipt["verified_completions"] != session.count - session.invalid
@@ -326,7 +457,7 @@ pub(crate) fn run<T>(
         {
             return Err("Strata inference evidence was incomplete".into());
         }
-        result.map(|value| (value, receipt.clone()))
+        result.map(|value| (value, receipt))
     })();
     let teardown = || {
         check()?;
@@ -352,7 +483,7 @@ pub(crate) fn run<T>(
     }
     let identity = json!({"worker":waypoint_domain::Sha256Digest::of(WORKER).as_str(),
         "task":task,"schema_header":SCHEMA_HEADER,"engine":receipt["engine_sha256"],"model":receipt["weights_sha256"],
-        "ple":receipt["ple_sha256"],"tokenizer":receipt["tokenizer_sha256"]});
+        "ple":receipt["ple_sha256"],"tokenizer":receipt["tokenizer_sha256"],"vision":receipt["vision_sha256"]});
     receipt["profile_sha256"] =
         json!(waypoint_domain::Sha256Digest::of(&identity.to_string()).as_str());
     receipt["baseline_gpu_bytes"] = json!(baseline);
@@ -442,6 +573,26 @@ mod tests {
             },
         ));
         assert_eq!(result.unwrap().code(), Some(0));
+    }
+
+    #[test]
+    fn image_requires_a_bounded_png_and_well_formed_evidence() {
+        use base64::Engine as _;
+        let bytes = include_bytes!("../tests/fictional-form-vision/baseline.png");
+        let encoder = base64::engine::general_purpose::STANDARD;
+        assert_eq!(screenshot(&encoder.encode(bytes)).unwrap(), bytes);
+        for value in [
+            String::new(),
+            "??".into(),
+            encoder.encode(b"image"),
+            "A".repeat(4 * 1024 * 1024 + 1),
+        ] {
+            assert!(screenshot(&value).is_err());
+        }
+        assert!(is_digest(&json!(waypoint_domain::sha256_hex(bytes))));
+        for value in [Value::Null, json!("0".repeat(63)), json!("z".repeat(64))] {
+            assert!(!is_digest(&value));
+        }
     }
 
     #[test]

@@ -1,4 +1,4 @@
-"""Read-only Qwen4 Compact text inference over private Strata child pipes."""
+"""Read-only Qwen4 Compact inference over private Strata child pipes."""
 import contextlib
 import ctypes
 import hashlib
@@ -15,6 +15,8 @@ OUTPUT = 4096
 GIB = 1024**3
 MANIFEST = '3e67c147e916eb9732ae23bf98d031974ac00643f88a9f713693ccdfbbf6e1a0'
 ENGINE = '40dcc4d0a42f0a35575d5fc24e09d5006a569bb0401567fbb902e8546decd270'
+VISION = ('Qwen4-35B-A3B-Vision.strata', 893190144,
+          '950cf1924f70cc7022d77a8608e2530441c877c4668095571392ded39f2005b0')
 ARTIFACTS = (
     ('Qwen4-35B-A3B-Unbound-Compact.strata', 11489329152, 'fc4e14c2f7c2fae269152f50611104eb1759eac58b8af8b63a221b715cab6f36'),
     ('Qwen4-35B-A3B-PLE-Q4.gguf', 11520226288, '2d98fe1c307fa80497dfc5e10ac47afddee0154a210f420431fe51831cda2c60'),
@@ -22,10 +24,12 @@ ARTIFACTS = (
 )
 
 
-def render(prompt):
-    """Render the pinned v1.4 template for one user turn with no tools or media."""
+def render(prompt, image=False):
+    """Render one turn with an optional image placeholder owned by the adapter."""
     if not isinstance(prompt, str) or not prompt.strip() or '<|' in prompt or '|>' in prompt:
         raise ValueError('Unsupported token delimiter in the model input')
+    if image:
+        prompt = '<|vision_start|><|image_pad|><|vision_end|>' + prompt
     return ('<|im_start|>system\nReasoning effort is set to xhigh.<|im_end|>\n'
             f'<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n<think>')
 
@@ -48,15 +52,15 @@ def parse_completion(text, task="search"):
     if not boundary or not reasoning.strip() or '<think>' in text or '<|' in final:
         raise ValueError('Missing Qwen4 reasoning or final-answer boundary')
     final = final.strip()
-    if task == 'fit' and final.startswith('```json\n') and final.endswith('\n```'):
+    if task in ('fit', 'vision') and final.startswith('```json\n') and final.endswith('\n```'):
         final = final[8:-4]
     try:
         result = json.loads(final, object_pairs_hook=unique)
     except ValueError:
         raise InvalidAnswer('Qwen4 did not return a complete JSON object') from None
-    if task == 'fit':
+    if task in ('fit', 'vision'):
         if not isinstance(result, dict):
-            raise InvalidAnswer('Expected one fit object')
+            raise InvalidAnswer('Expected one result object')
         return result
     if (task != 'search' or not isinstance(result, dict) or set(result) != {'queries'}
             or not isinstance(result['queries'], list) or not 1 <= len(result['queries']) <= 10
@@ -65,15 +69,24 @@ def parse_completion(text, task="search"):
     return result
 
 
-def read_reply(stream, prompt_size):
+def read_reply(stream, prompt_size, *, image=False):
     """Collect ordered generated tokens through a stop, rejecting truncated outputs."""
     tokens = []
+    image_tokens = 0
     for _ in range(OUTPUT + CONTEXT + 8):
         line = stream.readline(4097)
         if not line.endswith(b'\n') or len(line) > 4096:
             raise ValueError('Strata ended without a complete response')
         row = line.split()
-        if row[:1] == [b'T'] and len(row) == 2 and row[1].isdigit():
+        if row[:1] == [b'IMG']:
+            if (not image or image_tokens or tokens or len(row) != 3 or row[1] != b'1'
+                    or not row[2].isdigit() or not 1 <= int(row[2]) <= 1024):
+                raise ValueError('Invalid native image acknowledgment')
+            image_tokens = int(row[2])
+            prompt_size += image_tokens - 1
+        elif row[:1] == [b'T'] and len(row) == 2 and row[1].isdigit():
+            if image and not image_tokens:
+                raise ValueError('Strata did not confirm the image before generation')
             if len(tokens) >= OUTPUT or int(row[1]) >= 248320:
                 raise ValueError('Invalid generated token')
             tokens.append(int(row[1]))
@@ -89,7 +102,10 @@ def read_reply(stream, prompt_size):
                 raise ValueError('Missing native timings')
             if tokens[-1] not in (248046, 248044) or any(t in (248046, 248044) for t in tokens[:-1]):
                 raise ValueError('Missing or misplaced Qwen4 end token')
-            return tokens[:-1], {'tokens': len(tokens), 'elapsed_ms': decode, 'prefill_ms': prefill}
+            timing = {'tokens': len(tokens), 'elapsed_ms': decode, 'prefill_ms': prefill}
+            if image:
+                timing['image_tokens'] = image_tokens
+            return tokens[:-1], timing
         elif row[:1] not in ([b'PP'], [b'STAT']):
             raise ValueError('Unexpected Strata generation status')
     raise ValueError('Excessive Strata response')
@@ -157,7 +173,7 @@ def available():
             (perf.commit_limit - perf.commit_total) * perf.page_size)
 
 
-def generate(engine, paths, task, reserve):
+def generate(engine, paths, task, reserve, vision=None):
     """Run one private HIP child inside the application-owned Windows Job."""
     from tokenizers import Tokenizer
     weights, ple, vocab = paths
@@ -171,6 +187,8 @@ def generate(engine, paths, task, reserve):
             '--ple-gguf', str(ple), '--max-ctx', str(CONTEXT), '--device', '0',
             '--kv', 'int8', '--ram-budget-mib', '16384', '--ram-reserve-mib', '8192',
             '--usage-profile', 'off', '--vram-reserve', str(reserve), '--ple-io', 'mmap']
+    if vision:
+        args.extend(['--vision', str(vision), '--vision-device', 'cpu'])
     before = available()
     if min(before) < 24 * GIB:
         raise ValueError('Strata needs 24 GiB free RAM and commit capacity to start')
@@ -198,31 +216,44 @@ def generate(engine, paths, task, reserve):
             info = child.stdout.readline(4097)
             if (not info.startswith(b'INFO engine=strata-q4-lite-serve-0 ')
                     or b'arch=qwen4exp_q4_lite' not in info
+                    or (vision and b'images=1' not in info.split())
                     or child.stdout.readline(256).split() != [b'READY', b'32768', b'stop']):
                 raise ValueError('Strata did not confirm its Qwen4 context')
             count = invalid = 0
             totals = {'tokens': 0, 'elapsed_ms': 0., 'prefill_ms': 0.}
             prompts = 0
+            image_total = 0
             while True:
                 request = receive()
                 if request == {'finish': True}:
                     break
                 if task == 'search' and count:
                     raise ValueError('Search accepts one generation only')
-                if set(request) != {'prompt', 'sequence'} or request['sequence'] != count + 1:
+                fields = {'prompt', 'sequence', 'png_sha256', 'png_bytes'} if vision else {'prompt', 'sequence'}
+                if set(request) != fields or request['sequence'] != count + 1:
                     raise ValueError('Invalid Strata request sequence')
                 prompt = request['prompt']
-                if task == 'fit':
+                if task in ('fit', 'vision'):
                     prompt += ('\nAfter reasoning, return one valid JSON object in the requested shape. '
                                'Use double quotes, no comments, no Markdown and no surrounding prose.')
-                ids = tokenizer.encode(render(prompt), add_special_tokens=False).ids
-                if not ids or len(ids) + OUTPUT > CONTEXT:
+                rendered = render(prompt, bool(vision))
+                ids = tokenizer.encode(rendered, add_special_tokens=False).ids
+                if not ids or len(ids) + OUTPUT + (1023 if vision else 0) > CONTEXT:
                     raise ValueError('The complete prompt exceeds the Strata context')
-                child.stdin.write(f'GEN {OUTPUT} temperature=0 '.encode() + ','.join(map(str, ids)).encode() + b'\n')
-                child.stdin.flush()
-                tokens, timing = read_reply(child.stdout, len(ids))
+                with contextlib.ExitStack() as frame:
+                    attachment = ''
+                    if vision:
+                        name = f'frame-{count + 1}.png'
+                        hold(frame, directory, name, request['png_bytes'], request['png_sha256'])
+                        attachment = f'image={name} '
+                    header = f'GEN {OUTPUT} temperature=0 {attachment}'.encode()
+                    child.stdin.write(header + ','.join(map(str, ids)).encode() + b'\n')
+                    child.stdin.flush()
+                    tokens, timing = read_reply(child.stdout, len(ids), image=bool(vision))
+                prompt_size = len(ids) + (timing['image_tokens'] - 1 if vision else 0)
+                image_total += timing.get('image_tokens', 0)
                 count += 1
-                prompts += len(ids)
+                prompts += prompt_size
                 for key in totals:
                     totals[key] += timing[key]
                 try:
@@ -233,7 +264,9 @@ def generate(engine, paths, task, reserve):
                     # Only the existing application validator can decide to repair.
                     invalid += 1
                     parsed = None
-                send({'sequence': count, 'response': parsed, 'prompt_tokens': len(ids),
+                send({'sequence': count, 'response': parsed, 'prompt_tokens': prompt_size,
+                      **({'png_sha256': request['png_sha256'],
+                          'rendered_sha256': hashlib.sha256(rendered.encode()).hexdigest()} if vision else {}),
                       'invalid_answer': parsed is None, 'timing': timing, 'reasoning_present': True})
             child.stdin.write(b'QUIT\n')
             child.stdin.flush()
@@ -255,6 +288,7 @@ def generate(engine, paths, task, reserve):
         raise ValueError('Strata finished without a generation')
     return {'inference': {
         'engine': 'Strata', 'version': '0.1.79', 'engine_sha256': ENGINE, 'backend': 'HIP',
+        **({'vision_sha256': VISION[2], 'image_tokens': image_total, 'vision_device': 'cpu'} if vision else {}),
         'weights_sha256': ARTIFACTS[0][2], 'ple_sha256': ARTIFACTS[1][2], 'tokenizer_sha256': ARTIFACTS[2][2],
         'model': 'Qwen4-35B-A3B-Unbound-Compact', 'context_tokens': CONTEXT,
         'reasoning_effort': 'xhigh', 'reasoning_present': True, 'kv': 'int8', 'ple_io': 'mmap',
@@ -275,12 +309,13 @@ def execute(request):
         raise ValueError('This Strata profile requires tokenizers 0.23.3')
     if min(available()) < 24 * GIB:
         raise ValueError('Strata needs 24 GiB free RAM and commit capacity to start')
-    if request.get('task') not in ('fit', 'search'):
+    if request.get('task') not in ('fit', 'search', 'vision'):
         raise ValueError('Unsupported local model task')
     with contextlib.ExitStack() as stack:
         engine = root(request['engine'])
         paths = verify(stack, engine, root(request['pack']))
-        return generate(engine, paths, request['task'], request['reserve_mib'])
+        vision = hold(stack, root(request['vision_dir']), *VISION) if request['task'] == 'vision' else None
+        return generate(engine, paths, request['task'], request['reserve_mib'], vision)
 
 
 def receive():

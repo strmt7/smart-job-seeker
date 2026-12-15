@@ -1,6 +1,15 @@
 # Local visual field-review qualification
 
-## Current native runner
+## Frozen Strata review
+
+For changes to the Qwen4 worker, prompt or comparison, start with the
+[Strata screenshot checks](RUNTIME_SETUP.md#strata-screenshot-review).
+They replay seven frozen images and exercise the background review on
+two further layouts. [Results and limits](g1/STRATA_VISION_2026-12-15.md)
+include the first incorrect acceptance. This route does not measure live
+DOM agreement, scrolling, focus recovery or changed page state.
+
+## Isolated browser runner
 
 Run with the reviewed native model and private Chromium directory under
 `target/`.

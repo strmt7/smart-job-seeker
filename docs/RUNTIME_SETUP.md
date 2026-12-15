@@ -93,7 +93,8 @@ checks. [Mixed workload and recovery evidence](g1/MIXED_NATIVE_REHEARSAL_2026-11
 ## Strata search planning
 
 The development profile runs Qwen4-35B-A3B Unbound Compact locally for **search
-phrases** and **job-fit assessments** on Windows x64 with one RX 9070 XT.
+phrases**, **job-fit assessments** and **form screenshot review** on Windows
+x64 with one RX 9070 XT.
 It has no network listener. The
 worker reads a selected engine and pack in place. Do not copy model files into
 the repository. No other project, model service or background task is required.
@@ -157,6 +158,34 @@ call receives its own prompt. Only the reviewed facts and cited listing
 passages accepted by the existing rubric can affect the score. The model
 does not choose the percentage. A result becomes stale when the evidence
 changes. [Fit evaluation](g1/STRATA_FIT_2026-12-15.md)
+
+### Strata screenshot review
+
+Start with the configured PowerShell session above. The additional
+`Qwen4-35B-A3B-Vision.strata` file is 893,190,144 bytes. Setup verifies the
+selected folder first. You can point `--pack` at a different directory
+containing the projector without moving the other files. If the file is absent,
+`--download` resumes a pinned download into a separate cache under `target`.
+Omit that flag for offline use. A failed verification preserves the original
+file and stops setup.
+
+```powershell
+$vision = py -3.13 -B tools/prepare_strata_vision.py --pack $env:SJS_STRATA_PACK --download
+if ($LASTEXITCODE -ne 0) { throw 'Vision setup failed' }
+$env:SJS_STRATA_VISION_DIR = $vision
+$env:SJS_STRATA_VISION = '1'
+./apps/web_app/scripts/build-windows.ps1 -Test -Ignored -TestFilter source_vision_qualification::strata_ -NoCapture
+```
+
+The tests use fictional screenshots from the repository. They run sequentially
+without opening a browser. Let them finish before launching the app. Each
+review uses the HIP language model and a CPU vision encoder. The review fails
+if the engine does not confirm the image, the review session ends or the
+worker cannot verify a complete response. A matching transcription still
+requires independent live readback and screenshot freshness checks. Set this
+override only for development. It covers interactive screenshot review.
+Other visual workflows, including document layout and recorded journeys,
+retain their existing runtime. [Measured scope](g1/STRATA_VISION_2026-12-15.md)
 
 ## Native model installation
 
