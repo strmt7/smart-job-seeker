@@ -85,6 +85,26 @@ def strata_profile(args, parser):
     return NativeQualificationProfile(env, expected, None)
 
 
+def verify_closeup_runtimes(profile, planner, rows):
+    """Bind the text plan and both projected images to one monitored Strata pack."""
+    common = {key: value for key, value in profile.expected.items() if key != 'vision_device'}
+    NativeQualificationProfile({}, common, None).verify_runtime(planner)
+    requests = planner.get('requests')
+    if (len(rows) != 2 or planner.get('verified_completions') != 1
+            or not isinstance(requests, list) or len(requests) != 1
+            or requests[0].get('task') != 'form_mapping'):
+        raise RuntimeError('Missing workspace contact planning evidence')
+    for row in rows:
+        result = row['reply']['visual_review']
+        visual = result['inference']
+        profile.verify_runtime(visual)
+        if (result.get('presence_assisted') is not True or visual.get('verified_completions') != 1
+                or not 1 <= visual.get('image_tokens', 0) <= 1024
+                or any(not planner.get(key) or planner[key] != visual.get(key)
+                       for key in ('engine_sha256', 'weights_sha256', 'ple_sha256', 'tokenizer_sha256'))):
+            raise RuntimeError('Incomplete focused image or inconsistent model pack')
+
+
 def main():
     """Run the selected fictional saved-history drafting qualification.
 
@@ -101,6 +121,8 @@ def main():
                        help='Exercise Strata contact planning, entry and live verification on a separate page')
     entry.add_argument('--grouped-contacts', choices=('contact-sections', 'contact-regions'),
                        help='Map identical labels across separately named people and verify untouched fields')
+    parser.add_argument('--workspace-closeups', action='store_true',
+                        help='Exercise focused workspace review on both grouped applicant fields')
     entry.add_argument('--conditional-entry', action='store_true',
                        help='Verify that a revealed field interrupts the batch and requires a fresh plan')
     entry.add_argument('--cancel-rescan', action='store_true',
@@ -121,6 +143,8 @@ def main():
     parser.add_argument('--paired-fixture', type=Path,
                         help='Frozen capture pair and read mode for paired-image-vision')
     args = parser.parse_args()
+    if args.workspace_closeups and not args.grouped_contacts:
+        parser.error('--workspace-closeups requires --grouped-contacts')
     conditional = args.conditional_entry or args.cancel_rescan
     mapping = args.map_contacts or conditional or args.grouped_contacts is not None
     if mapping and not args.strata:
@@ -246,6 +270,9 @@ def main():
             env['SJS_STRATA_MAPPING'] = '1'
         if args.grouped_contacts:
             env['WAYPOINT_GROUPED_CONTACTS'] = args.grouped_contacts
+            if args.workspace_closeups:
+                env['WAYPOINT_WORKSPACE_CLOSEUPS'] = '1'
+                receipt['scope'] = 'Strata workspace close-ups, retained evidence and stale value refusal'
         if conditional:
             env['WAYPOINT_CONDITIONAL_ENTRY'] = '1'
         if args.cancel_rescan:
@@ -336,7 +363,13 @@ def main():
                     if (plan['applicant_matches'] is not True or plan['referee_held'] is not True
                             or plan['untouched'] != key['untouched']):
                         raise RuntimeError('The repeated contact scope was not verified')
-                if [case['id'] for case in result_data['cases']] != [
+                if args.workspace_closeups:
+                    rows = result_data['closeups']
+                    if (result_data['stale_refused'] is not True
+                            or [row['selector'] for row in rows] != [entry[0] for entry in key['applicant']]):
+                        raise RuntimeError('The focused workspace controls did not verify')
+                    verify_closeup_runtimes(profile, plan['runtime'], rows)
+                elif [case['id'] for case in result_data['cases']] != [
                         scenario, 'counterfactual_reviewed_answer']:
                     raise RuntimeError('The selected entry and negative control cases did not run')
             if conditional:

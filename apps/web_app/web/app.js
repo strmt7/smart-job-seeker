@@ -1699,7 +1699,31 @@ function visualComparisonStatus(item,expected,observations,allFresh,segmentCompa
  * @returns {object} Matching expected items, observed items and checks.
  */
 function visualFieldEvidence(item,expected,observations,segmentComparisons=[]){
- const normalize=label=>label.replace(/[\u0009-\u000d\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/g,' ').replace(/^ | $/g,'').toLowerCase(),label=normalize(item.label),leaf=label.split('—').at(-1).trim(),same=expected.filter(other=>{const name=normalize(other.label);return label.includes('—')?(name===label||(!name.includes('—')&&name===leaf)):name.split('—').at(-1).trim()===leaf;}),matches=observations.filter(other=>{const name=normalize(other.label);return name===label||(!label.includes('—')&&name.includes('—')&&name.split('—').at(-1).trim()===label);}),checks=[item,...segmentComparisons.filter(other=>normalize(other.label)===label && other.expected===item.expected)];
+ // Mirror the backend's scoped-label comparison. Alternate dash punctuation
+ // is meaningful only between complete expected section components.
+ const normalize=label=>label.split('—').map(part=>part
+  .replace(/[\u0009-\u000d\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/g,' ')
+  .replace(/^ | $/g,'').toLowerCase()).join(' — ');
+ const label=normalize(item.label),parts=label.split(' — '),scoped=parts.length>1,leaf=parts.at(-1);
+ const matchesScope=name=>{
+  for(let index=0;index<parts.length-1;index++){
+   if(!name.startsWith(parts[index]))return false;
+   name=name.slice(parts[index].length);
+   const separator=[' — ',' – ',' -- ',' - '].find(text=>name.startsWith(text));
+   if(!separator)return false;
+   name=name.slice(separator.length);
+  }
+  return name===leaf;
+ };
+ const same=expected.filter(other=>{
+  const name=normalize(other.label);
+  return scoped?matchesScope(name)||(!name.includes('—')&&name===leaf):name.split(' — ').at(-1)===leaf;
+ });
+ const matches=observations.filter(other=>{
+  const name=normalize(other.label);
+  return matchesScope(name)||(!scoped&&name.includes('—')&&name.split(' — ').at(-1)===label);
+ });
+ const checks=[item,...segmentComparisons.filter(other=>normalize(other.label)===label&&other.expected===item.expected)];
  return {same,matches,checks};
 }
 /**

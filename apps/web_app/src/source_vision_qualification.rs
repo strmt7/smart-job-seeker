@@ -604,6 +604,52 @@ fn native_runtime_verifies_rendered_form_values() {
     } else {
         mapped.then(|| plan_fictional_contacts(entry, &mut mapping, truth.as_ref()))
     };
+    if std::env::var("WAYPOINT_WORKSPACE_CLOSEUPS").as_deref() == Ok("1") {
+        let key = truth.as_ref().expect("Use a grouped contact layout");
+        let mut owner = Some(browser);
+        let mut reports = Vec::new();
+        let run = planned
+            .take()
+            .expect("Missing contact plan")
+            .and_then(|preview| {
+                conditional::closeups::exercise(
+                    &mut owner,
+                    preview,
+                    key,
+                    &directory,
+                    deadline,
+                    &mut reports,
+                )
+            });
+        let mut driver = owner.expect("The workspace must return the isolated browser");
+        let non_read = driver
+            .observed_non_read_requests()
+            .map_err(|e| e.to_string());
+        let closed = driver
+            .execute(&BrowserCommand::Close)
+            .map_err(|e| e.to_string());
+        let complete = run.is_ok() && non_read == Ok(0) && closed.is_ok();
+        mapping["passed"] = json!(run.is_ok());
+        if run.is_ok() {
+            mapping["untouched"] = json!(key.untouched);
+        }
+        let vision = reports
+            .first()
+            .map(|report| &report["reply"]["visual_review"]["inference"]);
+        fs::write(
+            &output,
+            serde_json::to_vec_pretty(&json!({
+                "complete":complete, "mapping":mapping, "runtime":vision,
+                "closeups":reports, "error":run.err(), "stale_refused":complete,
+                "non_read_requests":non_read, "browser_close":closed, "source_files":fixture_files,
+                "engine_files":engine_files
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(complete, "Workspace close-up qualification failed");
+        return;
+    }
     // A planning failure needs the original diagnostic and browser teardown.
     // Starting another model could mask it with a missing-generation error.
     let planning_error = planned
@@ -727,15 +773,21 @@ fn native_runtime_verifies_rendered_form_values() {
                             .iter()
                             .find(|field| field.selector == mapping.field_selector)
                             .ok_or("Missing field for focused transcription")?;
-                        let crop = browser
-                            .screenshot_review_field(field)
-                            .map_err(|err| err.to_string())?;
+                        let (focus_expected, _) = crate::visual_review::expected_from_preview(
+                            &preview,
+                            std::slice::from_ref(&field.selector),
+                        );
+                        let (crop, detail) = crate::visual_review::capture_target(
+                            &mut browser,
+                            field,
+                            &focus_expected,
+                        )?;
                         save_image(
                             &fixtures.join(format!("{}-focused-{index}.png", case.id)),
                             &crop,
                         )?;
                         let hash = sha256_hex(crop.as_bytes());
-                        let assist = matches!(&mapping.value, PacketValue::Text(_));
+                        let assist = detail.verified_text_present;
                         requests.push((hash.clone(), assist));
                         let mut result = read(
                             &crop,

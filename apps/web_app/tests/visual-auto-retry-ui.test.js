@@ -5,6 +5,12 @@ const walk=root=>[root,...root.children.flatMap(child=>walk(child))];
 async function run(options={}){
  const {mismatches=3,coverage=true,retained=true,focusSaved=true,statusSaved=true,fresh='same',focusFresh='same',badFocused=false,cancel=false,detach=false,alreadySaved=false,unobserved=false,duplicate=false,domUnconfirmed=false,expire=false,running=false,startAck='normal',missing=false,ambiguous=false,inconsistent=false}=options;
  const calls=[],root=element('div'),storage=new Map(),expected=Array.from({length:mismatches+1},(_,i)=>({label:`Employment ${i} — Company`,expected:`Fictional ${i}`,status:i===0?'matches_transcription':'differs_from_transcription',dom_status:domUnconfirmed&&i===0?'unconfirmed':'matches'})),fields=expected.map((item,i)=>({label:item.label,selector:`#f${i}`}));
+ // The optional replay retains the original misspelt heading and supplies
+ // only the two handler results recorded against identical crop hashes.
+ if(options.replay){
+  expected.splice(0,expected.length,...options.replay.page.comparisons);
+  fields.splice(0,fields.length,...options.replay.fields);
+ }
  if(missing){expected[0].status=inconsistent?'differs_from_transcription':'unobserved';if(!domUnconfirmed)delete expected[0].dom_status;}
  if(ambiguous)expected[0].ambiguous=true;
  if(duplicate)fields.push({...fields[1],selector:'#other'});
@@ -14,7 +20,15 @@ async function run(options={}){
   if(path.endsWith('visual-focus')){focusedSelector=body.selector;return {value_retained:retained,unverified_count:0,failed_fields:[],record_saved:focusSaved,failed_attachments:0,unverified_attachments:0};}
   if(path.endsWith('visual-review-start')){const task=`form-visual-review-${body.request_id}`;starts.set(task,body);assert.equal(JSON.parse(storage.get('waypoint-form-vision')).task,task);assert.equal(JSON.parse(storage.get('waypoint-form-vision')).capture_metadata_known,false);if(startAck==='lost')throw Error('Interrupted transport');if(startAck==='empty')return {};if(startAck==='foreign')return {task_id:'foreign'};if(startAck==='refused')throw Object.assign(Error('Form session expired'),{httpStatus:400});return {task_id:task,segments:1,segment:0,half:null,target_selector:body.target_selector,coverage_complete:body.target_selector?false:coverage,page_signature:'fictional',screenshot:'fictional',record_saved:true};}
   if(path.endsWith('visual-review-status')){
-   const capture=starts.get(body.task_id);assert.ok(capture);assert.equal(body.target_selector,capture.target_selector);const full=capture.target_selector===null,i=full?0:Number(focusedSelector.slice(2)),items=full?expected:[{...expected[i],status:'matches_transcription',dom_status:'matches'}];
+   const capture=starts.get(body.task_id);assert.ok(capture);assert.equal(body.target_selector,capture.target_selector);const full=capture.target_selector===null;
+   if(options.replay){
+    if(full)return {status:'complete',session_id:'fixture',segment:0,half:null,target_selector:null,
+     visual_freshness:'same',record_saved:true,freshness_record_saved:true,visual_review:options.replay.page};
+    const recorded=options.replay.closeups.find(entry=>entry.selector===focusedSelector);
+    assert.ok(recorded);
+    return {...recorded.reply,session_id:'fixture'};
+   }
+   const i=full?0:Number(focusedSelector.slice(2)),items=full?expected:[{...expected[i],status:'matches_transcription',dom_status:'matches'}];
    if(expire&&!full)clock=120001;
    if(cancel&&!full)walk(root).find(node=>node.text==='Stop remaining close-ups').listeners.click();
    if(detach&&!full)for(const node of walk(root))node.isConnected=false;
@@ -25,7 +39,41 @@ async function run(options={}){
  vm.createContext(context);vm.runInContext(helpers+'\n'+focus+'\n'+visual,context);
  const outcome=await context.inspectVisual();return {calls,root,outcome,context,storage};
 }
+// Use only the private results of the two fictional grouped-contact suites.
+// The full-page case can have a failed negative control. It must still be
+// marked unresolved after the recovered fields are shown.
+async function replayContacts(fullFile,detailFile){
+ const read=file=>JSON.parse(fs.readFileSync(file,'utf8'));
+ const full=read(fullFile),detail=read(detailFile),first=full.cases[0];
+ assert.ok(['contact-sections','contact-regions'].includes(first.id));
+ assert.equal(first.frame_unchanged,true);
+ assert.equal(first.raw_criterion_passed,false);
+ assert.equal(first.focused.length,2);
+ assert.equal(detail.complete,true);
+ assert.equal(detail.stale_refused,true);
+ assert.deepEqual(full.source_files,detail.source_files);
+ assert.deepEqual(full.engine_files,detail.engine_files);
+ assert.deepEqual(full.mapping.fields,detail.mapping.fields);
+ assert.equal(detail.closeups.length,2);
+ for(const [index,row] of detail.closeups.entries()){
+  assert.equal(row.image_sha256,first.focused[index].image_base64_sha256);
+  assert.equal(row.reply.screenshot_hash,row.image_sha256);
+  assert.equal(row.reply.target_selector,row.selector);
+  assert.equal(row.reply.visual_review.presence_assisted,true);
+ }
+ const replay={page:first.raw.Ok,fields:full.mapping.fields,closeups:detail.closeups};
+ const {calls,outcome,storage}=await run({replay});
+ assert.deepEqual(calls.filter(([path])=>path.endsWith('visual-focus')).map(([,body])=>body.selector),
+  detail.closeups.map(row=>row.selector));
+ assert.equal(outcome.comparisons.length,2);
+ assert.ok(outcome.comparisons.every(item=>item.status==='not uniquely observed'));
+ assert.equal(outcome.followup.resolved,2);
+ assert.equal(outcome.followup.unchecked,0);
+ assert.equal(storage.size,0);
+ console.log('Replayed both captured fields. Original readings remain unresolved.');
+}
 (async()=>{
+ if(process.argv[2]==='--contact-replay')await replayContacts(process.argv[3],process.argv[4]);
  let x=await run();assert.equal(x.calls.length,11);assert.deepEqual(x.calls.filter(c=>c[0].endsWith('visual-focus')).map(c=>c[1].selector),['#f1','#f2','#f3']);assert.equal(x.outcome.followup.resolved,3);assert.equal(x.outcome.followup.remaining,0);assert.ok(!walk(x.root).some(node=>node.text.includes('Full capture coverage is not established')));assert.ok(walk(x.root).some(n=>n.text.includes('earlier page captures historical')));
  x=await run({missing:true,mismatches:1});assert.deepEqual(x.calls.filter(c=>c[0].endsWith('visual-focus')).map(c=>c[1].selector),['#f0','#f1']);assert.equal(x.outcome.followup.resolved,2);assert.equal(x.outcome.followup.remaining,0);assert.equal(x.outcome.comparisons[0].status,'not uniquely observed');
  x=await run({missing:true,mismatches:4});assert.equal(x.outcome.followup.checked,3);assert.equal(x.outcome.followup.remaining,2);

@@ -1106,6 +1106,75 @@ pub fn segment_half_geometry(
     }
 }
 
+/// A focused transcription can include native presence evidence only
+/// for the exact non-sensitive text field surrounding the capture.
+#[derive(Clone)]
+pub(crate) struct ReviewTarget {
+    pub selector: String,
+    pub label: String,
+    pub verified_text_present: bool,
+}
+
+fn eligible_text<'a>(
+    field: &waypoint_applications::form_mapping::FormField,
+    expected: &'a ExpectedFields,
+) -> Option<&'a str> {
+    use waypoint_applications::form_mapping::FormFieldType;
+    let [(label, value)] = expected.values.as_slice() else {
+        return None;
+    };
+    if field.sensitive
+        || !matches!(
+            field.field_type,
+            FormFieldType::Text | FormFieldType::Email | FormFieldType::TextArea
+        )
+        || !expected.omitted_labels.is_empty()
+        || !expected.ambiguous_labels.is_empty()
+        || label != &field.label
+        || value.trim().is_empty()
+        || label.to_lowercase().contains(&value.trim().to_lowercase())
+    {
+        return None;
+    }
+    Some(value)
+}
+
+/// Read the exact native value on both sides of the focused screenshot.
+/// A changed value invalidates the capture before any model can use it.
+/// Only the field label and a presence flag can enter the targeted prompt.
+pub(crate) fn capture_target(
+    driver: &mut waypoint_browser::CdpDriver,
+    field: &waypoint_applications::form_mapping::FormField,
+    expected: &ExpectedFields,
+) -> Result<(String, ReviewTarget), String> {
+    use waypoint_applications::driver::BrowserDriver;
+    validate_target_field(field)?;
+    let value = eligible_text(field, expected);
+    let verify = |driver: &mut waypoint_browser::CdpDriver| -> Result<(), String> {
+        if let Some(text) = value {
+            driver
+                .verify_text_value(&field.selector, text)
+                .map_err(|_| {
+                    "The field value changed or could not be verified. Inspect the form again."
+                })?;
+        }
+        Ok(())
+    };
+    verify(driver)?;
+    let image = driver
+        .screenshot_review_field(field)
+        .map_err(|err| err.to_string())?;
+    verify(driver)?;
+    Ok((
+        image,
+        ReviewTarget {
+            selector: field.selector.clone(),
+            label: field.label.clone(),
+            verified_text_present: value.is_some(),
+        },
+    ))
+}
+
 /// Registers a visual review task bound to the supplied session, capture metadata, image, model
 /// and expected target. Starts its worker and retains the optional result destination.
 /// # Errors
@@ -1117,7 +1186,7 @@ pub fn start(
     capture: (String, usize, Option<usize>, String, i64),
     model: Option<NativeSelection>,
     image: String,
-    review: (ExpectedFields, Option<(String, String)>),
+    review: (ExpectedFields, Option<ReviewTarget>),
     result_path: Option<std::path::PathBuf>,
 ) -> Result<(), String> {
     if image.len() > 4 * 1024 * 1024 || image.is_empty() {
@@ -1144,7 +1213,7 @@ pub fn start(
         page_signature: capture.0,
         segment: capture.1,
         half: capture.2,
-        target_selector: target.as_ref().map(|(selector, _)| selector.clone()),
+        target_selector: target.as_ref().map(|field| field.selector.clone()),
         screenshot_hash: waypoint_domain::Sha256Digest::of(&image)
             .as_str()
             .to_owned(),
@@ -1155,7 +1224,9 @@ pub fn start(
     });
     let worker = std::thread::Builder::new().spawn(move || {
         let result = std::panic::catch_unwind(|| {
-            let target_label = target.as_ref().map(|(_, label)| label.as_str());
+            let target_label = target
+                .as_ref()
+                .map(|field| (field.label.as_str(), field.verified_text_present));
             let mut result =
                 analyze_native(model, &lifetime, &image, target_label, &expected.values)?;
             mark_ambiguous(&mut result, &expected.ambiguous_labels);
@@ -1185,12 +1256,12 @@ fn analyze_native(
     model: Option<NativeSelection>,
     lifetime: &Lifetime,
     image: &str,
-    target_label: Option<&str>,
+    target_label: Option<(&str, bool)>,
     expected: &[(String, String)],
 ) -> Result<Value, String> {
     #[cfg(windows)]
     {
-        let target = target_label.map(|label| (label, false));
+        let target = target_label;
         let (mut report, receipt) = if let Some(enabled) = std::env::var_os("SJS_STRATA_VISION") {
             if enabled != "1" {
                 return Err("Set SJS_STRATA_VISION to 1 or leave it unset".into());
@@ -1205,6 +1276,7 @@ fn analyze_native(
         };
         lifetime.check()?;
         report["inference"] = receipt;
+        report["presence_assisted"] = json!(target.is_some_and(|(_, verified)| verified));
         Ok(report)
     }
     #[cfg(not(windows))]
@@ -3553,6 +3625,49 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn focused_presence_needs_one_unambiguous_non_sensitive_text_value() {
+        use waypoint_applications::form_mapping::{FormField, FormFieldType};
+        let mut field: FormField = serde_json::from_value(json!({
+            "selector":"#test", "label":"Applicant — Email", "field_type":"email",
+            "required":false, "sensitive":false
+        }))
+        .unwrap();
+        let mut expected = ExpectedFields {
+            values: vec![(field.label.clone(), "reader@example.invalid".into())],
+            ambiguous_labels: vec![],
+            omitted_labels: vec![],
+        };
+        assert_eq!(
+            eligible_text(&field, &expected),
+            Some("reader@example.invalid")
+        );
+        let prompt = targeted_prompt(&field.label, &expected.values, true).unwrap();
+        assert!(prompt.contains("Applicant — Email"));
+        assert!(!prompt.contains("reader@example.invalid"));
+        field.sensitive = true;
+        assert!(eligible_text(&field, &expected).is_none());
+        field.sensitive = false;
+        field.field_type = FormFieldType::Checkbox;
+        assert!(eligible_text(&field, &expected).is_none());
+        field.field_type = FormFieldType::Text;
+        expected.omitted_labels.push("Unidentified field".into());
+        assert!(eligible_text(&field, &expected).is_none());
+        expected.omitted_labels.clear();
+        expected.ambiguous_labels.push(field.label.clone());
+        assert!(eligible_text(&field, &expected).is_none());
+        expected.ambiguous_labels.clear();
+        expected.values.push(expected.values[0].clone());
+        assert!(eligible_text(&field, &expected).is_none());
+        expected.values.pop();
+        for value in [" ", "EMAIL"] {
+            expected.values[0].1 = value.into();
+            assert!(eligible_text(&field, &expected).is_none());
+        }
+        expected.values[0] = ("Other — Email".into(), "reader@example.invalid".into());
+        assert!(eligible_text(&field, &expected).is_none());
     }
 
     #[test]

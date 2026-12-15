@@ -104,7 +104,6 @@ fn start(
                 .iter()
                 .find(|field| &field.selector == selector)
                 .ok_or("Field is no longer present")?;
-            visual_review::validate_target_field(field)?;
             Some(field)
         }
         _ => return Err("Invalid targeted visual review".into()),
@@ -123,26 +122,29 @@ fn start(
         });
     let url = current.driver.current_url().map_err(|e| e.to_string())?;
     let signature = visual_review::page_signature(&url, width, height);
-    let screenshot = if let Some(field) = target_field {
-        current.driver.screenshot_review_field(field)
-    } else {
-        current
-            .driver
-            .screenshot_tile(x, y, clip_width, clip_height)
-    }
-    .map_err(|e| e.to_string())?;
     let task_id = match admission.as_ref() {
         Some((id, _)) => id.clone(),
         None => random_id()?,
     };
-    let target = target_field.map(|field| (field.selector.clone(), field.label.clone()));
-    let target_selectors = target.as_ref().map(|(selector, _)| vec![selector.clone()]);
+    let target_selectors = target_field.map(|field| std::slice::from_ref(&field.selector));
     let (expected, comparisons_truncated) = visual_review::expected_from_preview(
         &current.preview,
-        target_selectors
-            .as_ref()
-            .unwrap_or(&current.completed_selectors),
+        target_selectors.unwrap_or(&current.completed_selectors),
     );
+    let (screenshot, target) = if let Some(field) = target_field {
+        let (image, detail) = current.driver.with_review_timeout(|driver| {
+            visual_review::capture_target(driver, field, &expected)
+        })?;
+        (image, Some(detail))
+    } else {
+        (
+            current
+                .driver
+                .screenshot_tile(x, y, clip_width, clip_height)
+                .map_err(|e| e.to_string())?,
+            None,
+        )
+    };
     let omitted_labels = expected.omitted_labels.clone();
     let result_path = current
         .record
@@ -170,13 +172,13 @@ fn start(
     }
     let field_label = target
         .as_ref()
-        .and_then(|(selector, _)| capture_field_label(&current.preview.schema, selector));
+        .and_then(|field| capture_field_label(&current.preview.schema, &field.selector));
     let record_saved = current.record.as_mut().is_some_and(|record| {
         record.screenshot_with_name(&screenshot).and_then(|name| {
-            record.event(json!({"type":"visual_capture","time":now(),"task_id":task_id,"target_selector":target.as_ref().map(|(selector, _)| selector),"field_label":field_label,"segment":segment,"half":half,"clip":if target.is_none() { json!({"x":x,"y":y,"width":clip_width,"height":clip_height}) } else { Value::Null },"segments":if target.is_some() { 1 } else { total },"coverage_complete":coverage_complete,"comparisons_truncated":comparisons_truncated,"omitted_labels":omitted_labels,"page_signature":signature.as_str(),"screenshot":format!("screenshots/{name}"),"result_file":format!("visual-result-{task_id}.json")}))
+            record.event(json!({"type":"visual_capture","presence_assisted":target.as_ref().is_some_and(|field|field.verified_text_present),"time":now(),"task_id":task_id,"target_selector":target.as_ref().map(|field| &field.selector),"field_label":field_label,"segment":segment,"half":half,"clip":if target.is_none() { json!({"x":x,"y":y,"width":clip_width,"height":clip_height}) } else { Value::Null },"segments":if target.is_some() { 1 } else { total },"coverage_complete":coverage_complete,"comparisons_truncated":comparisons_truncated,"omitted_labels":omitted_labels,"page_signature":signature.as_str(),"screenshot":format!("screenshots/{name}"),"result_file":format!("visual-result-{task_id}.json")}))
         }).is_ok()
     });
-    let response = json!({"task_id":task_id,"screenshot":screenshot,"target_selector":target.as_ref().map(|(selector, _)| selector),"segment":segment,"half":half,"segments":if target.is_some() { 1 } else { total },"coverage_complete":coverage_complete,"comparisons_truncated":comparisons_truncated,"omitted_labels":omitted_labels,"page_signature":signature.as_str(),"record_saved":record_saved});
+    let response = json!({"task_id":task_id,"screenshot":screenshot,"target_selector":target.as_ref().map(|field| &field.selector),"segment":segment,"half":half,"segments":if target.is_some() { 1 } else { total },"coverage_complete":coverage_complete,"comparisons_truncated":comparisons_truncated,"omitted_labels":omitted_labels,"page_signature":signature.as_str(),"record_saved":record_saved});
     if let Some((_, digest)) = admission {
         visual_review::remember_admission(&task_id, digest, response.clone())?;
     }

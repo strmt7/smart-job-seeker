@@ -7,7 +7,10 @@ and one [conditional entry and archive recovery case](docs/g1/STRATA_CONDITIONAL
 on one Windows GPU configuration. On [two repeated contact layouts](docs/g1/STRATA_REPEATED_CONTACTS_2026-12-15.md),
 only the applicant fields were filled. Qwen misread a section heading
 on one full image. Both focused readings rejected alternate answers,
-but the original wrong-email check remained unresolved.
+but the original wrong-email check remained unresolved. Both workspace
+close-ups matched the live fields and a changed value stopped the next
+capture. Automatic scheduling was exercised with recorded replies.
+Live end-to-end scheduling remains unverified.
 The conditional case used two simulated
 approvals and reopened saved evidence in a fresh process. A separate run
 stopped a rescan during generation and recovered the partial record.

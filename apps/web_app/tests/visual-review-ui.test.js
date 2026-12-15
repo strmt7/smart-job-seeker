@@ -68,3 +68,27 @@ assert.equal(status({...month,normalization:{...month.normalization,canonical_va
 assert.equal(status({...month,normalization:{...month.normalization,field_type:'text'}},[month],monthObserved,true),'transcription differs from reviewed answer');
 assert.equal(status(month,[month],monthObserved,false),'capture changed or freshness could not be confirmed');
 console.log('Typed native-display comparison requires exact source observation, canonical value, type and live verification.');
+
+// Treat separators as structure only between exact components of a known scoped label.
+const nested = {label:'Applicant — Work history — E-mail',expected:'A@example.invalid',status:'matches_transcription',dom_status:'matches'};
+const reading = label => ({label,visible_value:nested.expected});
+const confirmed = 'transcription and live value match reviewed answer';
+for(const label of ['Applicant—Work history—E-mail','Applicant – Work history - E-mail','Applicant -- Work history — E-mail']){
+  assert.equal(status(nested,[nested],[reading(label)],true),confirmed);
+}
+for(const label of ['Applicant – Employment - E-mail','Reference — Work history — E-mail','Applicant — Work history — Email','Work history — E-mail','Applicant-Work history-E-mail']){
+  assert.equal(status(nested,[nested],[reading(label)],true),'not uniquely observed');
+}
+const alternate = reading('Applicant - Work history - E-mail');
+assert.equal(status(nested,[nested],[alternate,reading(nested.label)],true),'not uniquely observed');
+assert.equal(status(nested,[nested,{...nested,label:alternate.label}],[alternate],true),'not uniquely observed');
+assert.equal(status(nested,[nested],[{...alternate,visible_value:'a@example.invalid'}],true),'transcription differs from reviewed answer');
+assert.equal(status(nested,[nested],[alternate],false),'capture changed or freshness could not be confirmed');
+const missingScoped = {label:'Candidate — Email',expected:'A@example.invalid',status:'unobserved'};
+const otherScoped = {label:'Candidate — Full name',expected:'A Example',status:'unobserved'};
+const grouped = [missingScoped,otherScoped];
+const groupedFields = grouped.map(({label},i)=>({label,selector:'#contact'+i}));
+const groupedOptions = groupedFields.map(({selector})=>({value:selector}));
+const misread = grouped.map(({label,expected})=>({label:label.replace('Candidate','Candide'),visible_value:expected}));
+assert.deepEqual(Array.from(autoRetry(grouped,misread,true,true,grouped,groupedFields,groupedOptions).selectors),['#contact0','#contact1']);
+assert.equal(autoRetry(grouped,misread,false,true,grouped,groupedFields,groupedOptions).total,0);

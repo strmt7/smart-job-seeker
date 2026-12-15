@@ -132,6 +132,15 @@ impl Review {
     fn post(&mut self, path: &str, body: &Value) -> Result<Value, String> {
         let mut bytes = Vec::new();
         let reply = match path {
+            "/api/form/visual-focus"
+            | "/api/form/visual-review-start"
+            | "/api/form/visual-review-status" => crate::form_visual_routes::reply(
+                &mut bytes,
+                &self.ws,
+                &mut self.session,
+                path,
+                body,
+            ),
             "/api/form/session-status" => crate::form_inspection_routes::reply(
                 &mut bytes,
                 &mut self.ws,
@@ -585,18 +594,46 @@ pub(super) fn run(
     )?;
     let inspection = INSPECTION;
     let revision = crate::form_task::begin_pending(&ws, &id, inspection, crate::now())?;
-    let session = ReviewSession {
+    let session = session(
+        owner.take().unwrap(),
+        planned.preview,
+        id,
+        url,
+        &profile,
+        revision,
+        deadline,
+    );
+    let mut review = Review {
+        ws,
+        session: Some(session),
+        deadline,
+    };
+    let result = review.exercise(folder, evidence);
+    *owner = review.session.map(|session| session.driver);
+    result
+}
+
+fn session(
+    driver: CdpDriver,
+    preview: FormPreview,
+    id: JobIdentityId,
+    url: &str,
+    profile: &Value,
+    revision: i64,
+    deadline: Instant,
+) -> ReviewSession {
+    ReviewSession {
         id: "fixture-session".into(),
         job_id: id,
-        inspection_task_id: inspection.into(),
+        inspection_task_id: INSPECTION.into(),
         navigation_task_id: None,
         inspection_pending_revision: revision,
         experience_revisions: vec![],
         url: url.into(),
         listing_binding: None,
         profile_digest: Sha256Digest::of(&profile.to_string()),
-        preview: planned.preview,
-        driver: owner.take().unwrap(),
+        preview,
+        driver,
         created: Instant::now(),
         ttl: deadline.saturating_duration_since(Instant::now()),
         filled: false,
@@ -612,16 +649,11 @@ pub(super) fn run(
         pending_choice_visual: None,
         last_visual_freshness_key: None,
         record: None,
-    };
-    let mut review = Review {
-        ws,
-        session: Some(session),
-        deadline,
-    };
-    let result = review.exercise(folder, evidence);
-    *owner = review.session.map(|session| session.driver);
-    result
+    }
 }
+
+#[path = "source_closeup_qualification.rs"]
+pub(super) mod closeups;
 
 // Run in a second test process after the entire first process tree has exited.
 // The retained inspection reason represents a session that ended without the

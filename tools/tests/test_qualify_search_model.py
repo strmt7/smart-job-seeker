@@ -20,6 +20,24 @@ with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path
 
 
 class StrataProtocolTests(unittest.TestCase):
+    def test_workspace_closeups_require_two_visual_receipts_and_the_planners_pack(self):
+        profile = drafts.NativeQualificationProfile({}, {'engine': 'Strata', 'vision_device': 'cpu'}, None)
+        planner = {'engine': 'Strata', 'verified_completions': 1, 'requests': [{'task': 'form_mapping'}],
+                   'engine_sha256': 'a', 'weights_sha256': 'b', 'ple_sha256': 'c', 'tokenizer_sha256': 'd'}
+        visual = dict(planner, vision_device='cpu', image_tokens=405)
+
+        def row(receipt):
+            return {'reply': {'visual_review': {'inference': receipt, 'presence_assisted': True}}}
+
+        rows = [row(visual), row(dict(visual, image_tokens=675))]
+        drafts.verify_closeup_runtimes(profile, planner, rows)
+        for invalid in [planner, dict(visual, image_tokens=0), dict(visual, weights_sha256='different'),
+                        dict(visual, verified_completions=2)]:
+            with self.assertRaises(RuntimeError):
+                drafts.verify_closeup_runtimes(profile, planner, [rows[0], row(invalid)])
+        with self.assertRaises(RuntimeError):
+            drafts.verify_closeup_runtimes(profile, dict(planner, requests=[]), rows)
+
     def test_strata_reserves_physical_and_commit_headroom_for_both_job_sizes(self):
         for budget in (12, 16):
             floor = (budget + 8) * 1024**3

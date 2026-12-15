@@ -104,6 +104,34 @@ Every focused reading must also distinguish a different answer for the
 same person. The first transcription keeps its own wrong-email check.
 Report a rejected plan separately from a failed visual reading.
 
+### Workspace close-ups
+
+Run the grouped case above first. For a missed heading, keep that
+run's private `results.private.json` as `$pageReport`, including a
+failed original negative control. Exercise the workspace independently.
+
+```powershell
+py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts contact-regions --workspace-closeups
+```
+
+The second run opens a private workspace and an isolated fictional page.
+It uses the actual focus, start and status handlers on each filled field.
+Every repeated start must return the original receipt. The final deliberate
+edit must prevent another assisted capture. Keep both vision receipts and
+the separate text planning receipt. Save the second native report path as
+`$detailReport`. If both fields originally needed close-ups, check the
+workspace JavaScript against the recorded evidence.
+
+```powershell
+node apps/web_app/tests/visual-auto-retry-ui.test.js --contact-replay $pageReport $detailReport
+```
+
+The replay checks fixture and browser inventories, field identity and
+both crop hashes. It supplies retained model responses to the workspace
+code in a simulated DOM. It does not open a window or run a model.
+Keep the original score and the restored observations separate. A
+successful field check cannot confirm the rest of the form.
+
 ### Stop a rescan during generation
 
 Use `--cancel-rescan` in place of `--conditional-entry`. This is a separate

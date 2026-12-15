@@ -153,3 +153,43 @@ a sampled minimum of 26.36 GiB available. The browser closed with zero
 observed non-read requests. Native report SHA-256
 `50cd3739391ddd752bc20d092e420ddc65d6041bc88e410ee8faddf45a5e88db`.
 These regression results are separate from the two new layouts.
+
+## Workspace follow-up on the reversed layout
+
+The [handler and UI checks](../LOCAL_VISION_QUALIFICATION.md#workspace-close-ups)
+use the frozen regions page. The existing workspace already selected
+fields for another look. Its visual worker always omitted the verified
+text presence available in the isolated test. Both paths now check the
+same reviewed text immediately before and after the close-up. The prompt
+can identify a non-sensitive text field by its label when both checks
+succeed. It receives no answer from the comparison key. Ambiguous,
+omitted and empty values cannot authorize a presence hint.
+
+On the first run the two real handler results matched and a different
+email stopped a third capture. The outer verifier rejected the run.
+It had used the text planner's receipt as the primary vision receipt.
+The planner has no image projector. The retained native report has
+SHA-256 `de1bef159f508dfb1d2de759e74dc3089ef203399cd3ba7c0795f9ceba5a494e`.
+
+The corrected verifier checks the text plan separately and requires both
+image receipts to match the engine, weights, PLE and tokenizer digests of
+that plan. On 15 December 2026 the full repeat passed on Windows with
+the 12 GiB test worker. Both captures had stable before and after images
+and matching native readback. Repeating each start returned the same
+receipt. The two calls consumed 405 and 675 image tokens respectively.
+The deliberately changed email prevented a fresh assisted capture.
+The emergency contact remained blank. The browser closed with zero
+observed non-read requests. The run took 176.676 seconds. The Job
+peaked at 4.94 GiB of commit. The minimum sampled available RAM was
+21.87 GiB. Native report SHA-256
+`5ffe9e1fcb0e55daf61fe3d3ec5c55d2ae452ece353340eb4c8936005afcb6e5`.
+
+Both image digests matched the original detail images from the failed
+regions run. The JavaScript replay used that run's misspelt whole-page
+reading and the two new handler replies. It scheduled both selectors,
+showed two matches and kept the two initial comparisons unresolved.
+The UI now accepts the backend's limited separator variants between
+exact section names. Different names, duplicate observations and changed
+answer characters remain distinct. The replay simulates the DOM and
+transport. It does not measure live UI timing, a full journey or a
+workflow on an employer's site.
