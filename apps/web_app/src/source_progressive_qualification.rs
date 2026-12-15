@@ -225,6 +225,87 @@ impl Key {
     }
 }
 
+/// Prove that the still-hidden node matters even when its removal or
+/// replacement is invisible. No planner receives the probe responses.
+fn hidden_changes(
+    driver: &mut CdpDriver,
+    mut initial: LiveForm,
+    root: &Path,
+    out: &mut Value,
+) -> Result<LiveForm, String> {
+    use waypoint_applications::form_mapping::BrowserCommand;
+    for (name, remove) in [("remount", false), ("drop", true)] {
+        driver.bind_form_review();
+        driver
+            .execute(&BrowserCommand::Fill {
+                selector: "#r4".into(),
+                value: PacketValue::Text("Example".into()),
+            })
+            .map_err(|e| e.to_string())?;
+        driver
+            .verify_text_value("#r4", "Example")
+            .map_err(|e| e.to_string())?;
+        let middle = driver.inspect_current().map_err(|e| e.to_string())?;
+        if waypoint_browser::review_addition(&initial, &middle) != Some(2)
+            || middle.hidden_required_review_count() != Some(1)
+            || !driver.offer_review_extension(middle.clone(), 2, ENTRY.to_owned(), 0)
+        {
+            return Err("Missing stable address extension".into());
+        }
+        let proof = driver
+            .take_review_extension()
+            .ok_or("Missing address proof")?;
+        if !proof.matches(driver, &middle) {
+            return Err("Stable address failed its identity check".into());
+        }
+        let (width, height) = driver.page_dimensions().map_err(|e| e.to_string())?;
+        let image = |driver: &mut CdpDriver| {
+            driver
+                .screenshot_tile(0., 0., width, height)
+                .map_err(|e| e.to_string())
+        };
+        let before = image(driver)?;
+        driver
+            .change_hidden_address_input(remove)
+            .map_err(|e| e.to_string())?;
+        let after = image(driver)?;
+        save_image(&root.join(format!("{name}-before.png")), &before)?;
+        save_image(&root.join(format!("{name}-after.png")), &after)?;
+        let changed = driver.inspect_current().map_err(|e| e.to_string())?;
+        if before != after
+            || changed.schema != middle.schema
+            || changed.hidden_required_review_count() != Some(usize::from(!remove))
+            || (!remove && changed != middle)
+            || proof.matches(driver, &changed)
+            || driver.offer_review_extension(changed, 2, ENTRY.to_owned(), 0)
+            || driver.has_review_extension()
+            || !driver
+                .text_value_snapshot("#r9")
+                .map_err(|e| e.to_string())?
+                .value
+                .is_empty()
+            || driver
+                .observed_non_read_requests()
+                .map_err(|e| e.to_string())?
+                != 0
+        {
+            return Err(format!("Inconclusive hidden address {name}"));
+        }
+        out["hidden_changes"][name] = json!({"rejected":true,"remaining":usize::from(!remove)});
+        initial = driver.open(ENTRY).map_err(|e| e.to_string())?;
+        if initial.hidden_required_review_count() != Some(2)
+            || !driver
+                .text_value_snapshot("#r4")
+                .map_err(|e| e.to_string())?
+                .value
+                .is_empty()
+        {
+            return Err("Address fixture did not reset".into());
+        }
+    }
+    Ok(initial)
+}
+
 pub(in super::super) fn run(
     owner: &mut Option<CdpDriver>,
     entry: LiveForm,
@@ -237,6 +318,12 @@ pub(in super::super) fn run(
         "../tests/fictional-form-vision/progressive-address-truth.json"
     ))
     .map_err(|e| e.to_string())?;
+    let entry = hidden_changes(
+        owner.as_mut().ok_or("Missing address browser")?,
+        entry,
+        root,
+        out,
+    )?;
     let (ws, id) = fictional_workspace(&root.join("workspace"), JOB, ENTRY)?;
     let profile = json!(key.profile);
     ws.save_candidate_profile(&profile.to_string())

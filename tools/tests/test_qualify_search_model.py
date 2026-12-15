@@ -348,10 +348,19 @@ class StrataProtocolTests(unittest.TestCase):
         negative = {'status': 'differs_from_transcription'}
         result = {'mapping': {'archive': archive, 'stages': stages, 'visual': {'visual_review': {}},
                               'negative': {'comparisons': [negative]}}}
-        with patch.object(drafts, 'verify_visual_chain') as chain, patch.object(drafts, 'verify_workspace_archive'):
-            drafts.verify_progressive(None, None, result)
+        changes = {'drop': {'rejected': True, 'remaining': 0}, 'remount': {'rejected': True, 'remaining': 1}}
+        result['mapping']['hidden_changes'] = changes
+        with tempfile.TemporaryDirectory() as folder, patch.object(drafts, 'verify_visual_chain') as chain, \
+                patch.object(drafts, 'verify_workspace_archive'):
+            native = Path(folder)
+            for name in changes:
+                for side in ['before', 'after']:
+                    (native / f'{name}-{side}.png').write_bytes(b'\x89PNG\r\n\x1a\nsample')
+            drafts.verify_progressive(None, native, result)
             self.assertEqual(chain.call_count, 3)
-            for record, changes in [
+            for record, mutation in [
+                    (changes['remount'], {'rejected': False}),
+                    (changes['drop'], {'remaining': 1}),
                     (stages[2], {'inspection': '0'}),
                     (archive[1], batch(country, city)),
                     (archive[1]['completed'][0], {'selector': '#r7'}),
@@ -359,8 +368,11 @@ class StrataProtocolTests(unittest.TestCase):
                     (archive[2]['completed'][0], {'already_matching': False}),
                     (archive[2]['completed'][1], {'verified': False}),
                     (negative, {'status': 'matches_transcription'})]:
-                with self.subTest(changes=changes), patch.dict(record, changes), self.assertRaises(RuntimeError):
-                    drafts.verify_progressive(None, None, result)
+                with self.subTest(changes=mutation), patch.dict(record, mutation), self.assertRaises(RuntimeError):
+                    drafts.verify_progressive(None, native, result)
+            (native / 'drop-after.png').write_bytes(b'changed')
+            with self.assertRaisesRegex(RuntimeError, 'identical-pixel'):
+                drafts.verify_progressive(None, native, result)
 
     def test_isolated_entry_scenarios_require_strata_and_do_not_mix(self):
         for flags, message in [

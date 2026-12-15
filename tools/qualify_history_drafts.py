@@ -421,6 +421,12 @@ def verify_progressive(profile, native, result):
     key = json.loads(fixture.read_bytes())
     mapping = result['mapping']
     visual = mapping['visual']
+    for name, remaining in [('remount', 1), ('drop', 0)]:
+        before = (native / f'{name}-before.png').read_bytes()
+        if (mapping['hidden_changes'][name] != {'rejected': True, 'remaining': remaining}
+                or not before.startswith(b'\x89PNG\r\n\x1a\n') or len(before) <= 8
+                or before != (native / f'{name}-after.png').read_bytes()):
+            raise RuntimeError('Missing identical-pixel hidden input refusal')
     if (len({stage['inspection'] for stage in mapping['stages']}) != len(key['reviews'])
             or mapping['negative']['comparisons'][0]['status'] != 'differs_from_transcription'):
         raise RuntimeError('Missing fresh inspections or wrong postal code accepted')

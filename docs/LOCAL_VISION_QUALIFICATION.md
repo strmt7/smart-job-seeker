@@ -83,8 +83,14 @@ neither an unattended application nor the delivery of a packet.
 ### Consecutive required questions
 
 Use `--progressive-address` in place of `--conditional-entry` for changes
-to hidden control tracking or answer continuity. This runs the compiled
-handlers with an isolated browser. The independent [answer key](../apps/web_app/tests/fictional-form-vision/progressive-address-truth.json)
+to hidden control tracking or answer continuity. Before model loading,
+the browser checks that a stable reveal can be reviewed. It then replaces
+or removes the still-hidden required field in separate replays. Both must
+invalidate the saved observation and refuse a fresh extension despite
+identical pixels. The launcher checks both image pairs.
+
+The browser reloads the untouched fixture for the compiled route handlers.
+The independent [answer key](../apps/web_app/tests/fictional-form-vision/progressive-address-truth.json)
 defines three reviews. Enter only the newly approved field in each of
 the first two. Omit the country from the second approval. On the third,
 select the full current address and verify two existing answers and one

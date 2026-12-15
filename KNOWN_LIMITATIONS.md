@@ -42,8 +42,9 @@ also rejected an identical input replacement and a change to an answer
 omitted from the next selection. In a separate [three-review handler test](docs/g1/STRATA_PROGRESSIVE_ADDRESS_2026-12-16.md),
 two required fields appeared one at a time. This path requires the same
 document, a verified reduction in hidden required fields and a fresh
-approval for each expanded form. Redrawn controls, unrelated hidden
-fields and unfamiliar multi-page layouts remain unqualified.
+approval for each expanded form. The browser rejected replacement and
+removal of a still-hidden input on that layout. Continuing across redraws,
+unrelated hidden fields and unfamiliar multi-page layouts remains unqualified.
 The mobile stop test used recorded replies. Live mobile recovery, restoring
 the employer browser and resuming an interrupted write remain unverified.
 Some suggestions

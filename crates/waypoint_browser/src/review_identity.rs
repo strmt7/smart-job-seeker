@@ -226,27 +226,36 @@ impl CdpDriver {
     /// must preserve the native value without assigning an answer.
     #[cfg(all(windows, feature = "paired-ui-test"))]
     pub fn replace_rehearsal_control(&mut self) -> Result<(), super::DriverError> {
-        self.remount_contact("q9")
+        self.change_fixture_input("q9", false)
     }
 
     /// Replace the newly visible input in the isolated conditional fixture.
     #[cfg(all(windows, feature = "paired-ui-test"))]
     pub fn replace_revealed_control(&mut self) -> Result<(), super::DriverError> {
-        self.remount_contact("p2")
+        self.change_fixture_input("p2", false)
+    }
+
+    /// Change the still-hidden required input on the script-free address replay.
+    #[cfg(all(windows, feature = "paired-ui-test"))]
+    pub fn change_hidden_address_input(&mut self, remove: bool) -> Result<(), super::DriverError> {
+        self.change_fixture_input("r6", remove)
     }
 
     #[cfg(all(windows, feature = "paired-ui-test"))]
-    fn remount_contact(&mut self, id: &str) -> Result<(), super::DriverError> {
+    fn change_fixture_input(&mut self, id: &str, remove: bool) -> Result<(), super::DriverError> {
         use super::{derr, BrowserOwner, DriverError};
         use serde_json::json;
-        if !matches!(self.browser, BrowserOwner::Rehearsal(_))
-            || self.current_url()? != "https://fixture.invalid/repeated-contacts.html"
-        {
-            return Err(DriverError("Expected the isolated contact fixture".into()));
+        let url = match (id, remove) {
+            ("q9" | "p2", false) => "https://fixture.invalid/repeated-contacts.html",
+            ("r6", _) => "https://fixture.invalid/conditional.html",
+            _ => return Err(DriverError("Unknown fixture change".into())),
+        };
+        if !matches!(self.browser, BrowserOwner::Rehearsal(_)) || self.current_url()? != url {
+            return Err(DriverError("Expected the isolated fixture".into()));
         }
         let node = self
             .node_id(&format!("#{id}"))?
-            .ok_or_else(|| DriverError("Missing contact input".into()))?;
+            .ok_or_else(|| DriverError("Missing fixture input".into()))?;
         let resolved = self
             .cdp
             .call("DOM.resolveNode", json!({"nodeId":node}))
@@ -258,10 +267,15 @@ impl CdpDriver {
             "Runtime.callFunctionOn",
             json!({
                 "objectId":object, "returnByValue":true,
-                "arguments":[{"value":id}],
-                "functionDeclaration":r#"function(id) {
+                "arguments":[{"value":id},{"value":remove}],
+                "functionDeclaration":r#"function(id, remove) {
                 if (!(this instanceof HTMLInputElement) || this === document.activeElement ||
                     !this.isConnected || this.form || this.id !== id) return false;
+                if (id === "r6" && (!this.required || this.value || this.getClientRects().length)) return false;
+                if (remove) {
+                    this.remove();
+                    return !this.isConnected && !document.getElementById(id);
+                }
                 const next = this.cloneNode(true);
                 if (next.value !== this.value) return false;
                 this.replaceWith(next);
@@ -273,7 +287,7 @@ impl CdpDriver {
             .call("Runtime.releaseObject", json!({"objectId":object}))
             .map_err(derr)?;
         if result.map_err(derr)?["result"]["value"] != true {
-            return Err(DriverError("Contact replacement failed".into()));
+            return Err(DriverError("Fixture change failed".into()));
         }
         Ok(())
     }
