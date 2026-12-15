@@ -14,6 +14,96 @@ use waypoint_applications::driver::BrowserDriver;
 use waypoint_domain::{JobIdentityId, Sha256Digest};
 use waypoint_workspace::Workspace;
 
+/// Bind reviewed answers to the current controls even if a changed label
+/// association has no effect on the screenshot or native input values.
+fn same_form(
+    preview: &form_preview::FormPreview,
+    live: &waypoint_applications::driver::LiveForm,
+) -> bool {
+    live.schema == preview.schema && live.origin == preview.schema.origin
+}
+
+/// Inspect without changing fields. A failed read cannot establish continuity.
+fn form_status(current: &mut ReviewSession) -> &'static str {
+    match current
+        .driver
+        .with_review_timeout(|driver| driver.inspect_current())
+    {
+        Ok(live) if same_form(&current.preview, &live) => "same",
+        Ok(_) => "changed",
+        Err(_) => "unavailable",
+    }
+}
+
+/// Keep the transcription as historical evidence. A value in a control
+/// that now belongs to another question cannot verify a reviewed answer.
+fn invalidate_matches(review: &mut Value) {
+    if let Some(items) = review["comparisons"].as_array_mut() {
+        for item in items {
+            if item["dom_status"] == "matches" {
+                item["dom_status"] = json!("unconfirmed");
+            }
+        }
+    }
+}
+
+#[test]
+fn visual_identity_includes_section_and_origin_even_with_the_same_caption() {
+    use waypoint_applications::{
+        driver::LiveForm,
+        form_mapping::{FormField, FormFieldType, FormSchema, FormSection},
+    };
+    let mut field: FormField = serde_json::from_value(json!({
+        "selector":"#city", "label":"City", "field_type":FormFieldType::Text,
+        "required":true,"sensitive":false
+    }))
+    .unwrap();
+    field.context.sections.push(FormSection {
+        id: "employment-1".into(),
+        label: "Employer".into(),
+        inferred: false,
+    });
+    let schema = FormSchema {
+        origin: "https://fixture.invalid".into(),
+        fields: vec![field],
+        multi_step: false,
+        steps: 1,
+    };
+    let preview = form_preview::FormPreview {
+        schema: schema.clone(),
+        suggestions: vec![],
+        manual_review: vec![],
+        model_review_selectors: Default::default(),
+    };
+    let mut live = LiveForm {
+        origin: schema.origin.clone(),
+        schema,
+        walls: vec![],
+        independent_fields: None,
+    };
+    assert!(same_form(&preview, &live));
+    live.schema.fields[0].context.sections[0].id = "employment-2".into();
+    assert!(!same_form(&preview, &live));
+    live.schema = preview.schema.clone();
+    live.origin = "https://other.invalid".into();
+    assert!(!same_form(&preview, &live));
+}
+
+#[test]
+fn invalidating_current_values_preserves_the_original_readings() {
+    let mut review = json!({"comparisons":[
+        {"status":"matches_transcription","dom_status":"matches"},
+        {"status":"unobserved"},
+        {"status":"differs"}
+    ]});
+    let mut expected = review.clone();
+    expected["comparisons"][0]["dom_status"] = json!("unconfirmed");
+    invalidate_matches(&mut review);
+    assert_eq!(review, expected);
+    invalidate_matches(&mut review);
+    assert_eq!(review, expected);
+}
+
 /// Routes page/targeted visual reviews and completed-field focus using `body`,
 /// the current `session` and workspace `ws`. Returns `None` for unrelated paths.
 /// # Errors
@@ -85,6 +175,18 @@ fn start(
         .as_mut()
         .filter(|s| s.id == id && s.created.elapsed() <= s.ttl)
         .ok_or("Form session expired")?;
+    if !current.completed_selectors.is_empty() && form_status(current) != "same" {
+        ws.mark_manual_review(
+            &current.job_id,
+            "Form could not be verified before visual review",
+            now(),
+        )
+        .map_err(|error| error.to_string())?;
+        return Err(
+            "The reviewed form could not be verified. Inspect it again before checking answers."
+                .into(),
+        );
+    }
     let model = model_preferences::for_native(ws)?;
     let segment = body["segment"].as_u64().unwrap_or(0);
     if segment > 5 {
@@ -351,7 +453,7 @@ fn status(
                 }
             };
             let fresh_screenshot = current.driver.with_review_timeout(capture);
-            let (verified, unconfirmed) = current.driver.with_review_timeout(|driver| {
+            let (mut verified, mut unconfirmed) = current.driver.with_review_timeout(|driver| {
                 visual_review::crosscheck_live_values(
                     driver,
                     &current.preview,
@@ -396,6 +498,28 @@ fn status(
                     freshness = "unavailable";
                 }
             }
+            let identity = form_status(current);
+            if identity != "same" {
+                invalidate_matches(&mut result["visual_review"]);
+                unconfirmed += verified;
+                verified = 0;
+                if freshness != "changed" {
+                    freshness = identity;
+                }
+            }
+            result["form_identity_status"] = json!(identity);
+            // After a section swap the original crop may no longer be valid.
+            // Retain a separate viewport image without grading it as that crop.
+            let fallback = if identity == "changed"
+                && fresh_screenshot.is_none()
+                && final_screenshot.is_none()
+            {
+                current
+                    .driver
+                    .with_review_timeout(|driver| driver.screenshot_base64().ok())
+            } else {
+                None
+            };
             let changed_image = if visual_review::image_freshness(
                 result["screenshot_hash"].as_str(),
                 final_screenshot.as_deref(),
@@ -403,7 +527,7 @@ fn status(
             {
                 final_screenshot.as_deref()
             } else {
-                fresh_screenshot.as_deref()
+                fresh_screenshot.as_deref().or(fallback.as_deref())
             };
             result["visual_freshness"] = json!(freshness);
             result["final_signature_status"] = json!(final_signature_status);
@@ -482,14 +606,23 @@ fn status(
                     final_screenshot.as_deref()
                 },
             );
-            let freshness_key = Sha256Digest::of(&json!({"image_key":image_key,"final_signature_status":final_signature_status,"comparisons":result["visual_review"]["comparisons"]}).to_string()).as_str().to_owned();
+            let freshness_key = Sha256Digest::of(&json!({"image_key":image_key,"final_signature_status":final_signature_status,"form_identity_status":identity,"comparisons":result["visual_review"]["comparisons"]}).to_string()).as_str().to_owned();
             if current.last_visual_freshness_key.as_deref() != Some(freshness_key.as_str()) {
                 let saved = current.record.as_mut().is_some_and(|record| {
                     let captured = if freshness == "changed" {
                         changed_image.and_then(|image| record.screenshot_with_name(image).ok())
                     } else { None };
                     if freshness == "changed" && captured.is_none() { return false; }
-                    record.event(json!({"type":"visual_freshness_checked","time":now(),"task_id":id,"status":freshness,"final_signature_status":final_signature_status,"screenshot":captured.map(|name| format!("screenshots/{name}")),"live_values_verified":verified,"live_values_unconfirmed":unconfirmed,"comparisons":result["visual_review"]["comparisons"],"note":"Image and live-value checks do not prove correctness; values can change."})).is_ok()
+                    record.event(json!({
+                        "type":"visual_freshness_checked","time":now(),"task_id":id,
+                        "status":freshness,"form_identity_status":identity,
+                        "final_signature_status":final_signature_status,
+                        "viewport_fallback":fallback.is_some(),
+                        "screenshot":captured.map(|name| format!("screenshots/{name}")),
+                        "live_values_verified":verified,"live_values_unconfirmed":unconfirmed,
+                        "comparisons":result["visual_review"]["comparisons"],
+                        "note":"Image and live-value checks do not prove correctness; values can change."
+                    })).is_ok()
                 });
                 if saved {
                     current.last_visual_freshness_key = Some(freshness_key);
@@ -541,8 +674,7 @@ fn focus(
         .driver
         .inspect_current()
         .map_err(|e| e.to_string())?;
-    if fresh.schema != current.preview.schema
-        || fresh.origin != current.preview.schema.origin
+    if !same_form(&current.preview, &fresh)
         || !form_preview::same_reviewable_walls(&current.preview, &fresh.walls)
     {
         return Err("Form changed or requires manual attention; inspect again".into());

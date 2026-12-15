@@ -675,7 +675,7 @@ pub(super) mod live_ui;
 // The retained inspection reason represents a session that ended without the
 // normal close action. No browser, profile state or model is reconstructed.
 #[test]
-#[ignore = "requires a completed private conditional workflow"]
+#[ignore = "requires a completed private conditional or rendered contact workflow"]
 fn reopen_conditional_review_archive() {
     use crate::attempt_record;
     assert_eq!(
@@ -709,6 +709,30 @@ fn reopen_conditional_review_archive() {
     let report: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(report["complete"], true);
     assert_eq!(report["mapping"]["passed"], true);
+    if std::env::var("WAYPOINT_LIVE_REVIEW_UI").as_deref() == Ok("1") {
+        let job = JobIdentityId::new("grouped-ui").unwrap();
+        let ws = Workspace::open(&root).unwrap();
+        let saved = ws.job(&job).unwrap().unwrap();
+        assert_eq!(saved.canonical_url.as_deref(), Some(live_ui::ENTRY));
+        assert_eq!(saved.state, ApplicationState::Shortlisted);
+        let pending = ws.manual_review_reasons(&job).unwrap();
+        assert!(pending
+            .iter()
+            .any(|r| r.reason == crate::form_task::pending_reason(INSPECTION)));
+        let changed = report["ui"]["swapped"] == true;
+        assert_eq!(
+            changed,
+            std::env::var("WAYPOINT_SWAP_SECTIONS").as_deref() == Ok("1")
+        );
+        assert_eq!(
+            pending
+                .iter()
+                .any(|r| r.reason == "Form changed during visual review"),
+            changed
+        );
+        assert_eq!(report["ui"]["rendered"]["settled"], true);
+        return;
+    }
     let attempt = report["mapping"]["attempt_id"].as_str().unwrap();
     let job = JobIdentityId::new(JOB).unwrap();
     let ws = Workspace::open(&root).unwrap();

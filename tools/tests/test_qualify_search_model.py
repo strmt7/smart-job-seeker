@@ -30,10 +30,10 @@ class StrataProtocolTests(unittest.TestCase):
                        result_file=f'visual-result-{task}.json', target_selector=None, page_signature='page')
         initial = dict(label='Name', status='matches_transcription')
         checked = dict(initial, dom_status='matches')
-        check = dict(type='visual_freshness_checked', task_id=task, status='same',
+        check = dict(type='visual_freshness_checked', task_id=task, status='same', form_identity_status='same',
                      final_signature_status='same', comparisons=[checked])
         report = dict(task_id=task, status='complete', visual_review=dict(comparisons=[initial], observations=[]))
-        rows = [dict(target_selector=None, page_signature='page',
+        rows = [dict(target_selector=None, page_signature='page', visual_freshness='same', form_identity_status='same',
                      screenshot_hash=hashlib.sha256(base64.b64encode(picture)).hexdigest(),
                      visual_review=dict(comparisons=[checked], observations=[]))]
         with tempfile.TemporaryDirectory() as temp:
@@ -58,6 +58,30 @@ class StrataProtocolTests(unittest.TestCase):
                     (folder / name).write_bytes(replacement)
                     drafts.verify_workspace_archive(root, rows)
                 (folder / name).write_bytes(files[name])
+
+            # A reassigned section can leave every pixel unchanged. Both
+            # observations must survive with the stale answer unconfirmed.
+            checked['dom_status'] = 'unconfirmed'
+            rows[0].update(visual_freshness='changed', form_identity_status='changed')
+            check.update(status='changed', form_identity_status='changed', viewport_fallback=False,
+                         screenshot='screenshots/0002.png', live_values_verified=0, live_values_unconfirmed=1)
+            final = folder / check['screenshot']
+            final.write_bytes(picture)
+            journal = folder / 'events.jsonl'
+            journal.write_text(json.dumps(capture) + '\n' + json.dumps(check))
+            viewport = rows[0]['screenshot_hash']
+            drafts.verify_workspace_archive(root, rows, viewport)
+            with self.assertRaises(RuntimeError):
+                drafts.verify_workspace_archive(root, rows)
+            final.write_bytes(b'changed')
+            with self.assertRaises(RuntimeError):
+                drafts.verify_workspace_archive(root, rows, viewport)
+            final.write_bytes(picture)
+            for change in (dict(live_values_verified=1), dict(screenshot=capture['screenshot']),
+                           dict(form_identity_status='same'), dict(viewport_fallback=True)):
+                journal.write_text(json.dumps(capture) + '\n' + json.dumps(dict(check, **change)))
+                with self.subTest(change=change), self.assertRaises(RuntimeError):
+                    drafts.verify_workspace_archive(root, rows, viewport)
 
     def test_live_workspace_requires_each_target_once_and_all_rendered_matches(self):
         ui = dict(captures=[dict(target_selector=target, visual_review=dict(presence_assisted=bool(target)))

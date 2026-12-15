@@ -20,6 +20,70 @@ const FOCUS: &str = "/api/form/visual-focus";
 const START: &str = "/api/form/visual-review-start";
 const STATUS: &str = "/api/form/visual-review-status";
 
+fn headings(detail: bool) -> [&'static str; 2] {
+    if detail {
+        ["g4", "g8"]
+    } else {
+        ["title-a", "title-b"]
+    }
+}
+
+fn swap_and_check(
+    driver: &mut CdpDriver,
+    key: &ContactTruth<'_>,
+    detail: bool,
+    folder: &Path,
+) -> Result<String, String> {
+    let (width, height) = driver.page_dimensions().map_err(|e| e.to_string())?;
+    let before = driver
+        .screenshot_tile(0., 0., width, height)
+        .map_err(|e| e.to_string())?;
+    super::save_image(&folder.join("before-swap.png"), &before)?;
+    driver
+        .swap_rehearsal_headings(headings(detail))
+        .map_err(|e| e.to_string())?;
+    let after = driver
+        .screenshot_tile(0., 0., width, height)
+        .map_err(|e| e.to_string())?;
+    super::save_image(&folder.join("after-swap.png"), &after)?;
+    let changed = driver.inspect_current().map_err(|e| e.to_string())?;
+    if before != after {
+        return Err("Viewport changed during reassignment".into());
+    }
+    for (selector, label, _) in key.applicant {
+        let field = changed
+            .schema
+            .fields
+            .iter()
+            .find(|field| field.selector == selector)
+            .ok_or("Applicant control disappeared during reassignment")?;
+        if field.label == label {
+            return Err("Applicant label stayed the same during reassignment".into());
+        }
+    }
+    Ok(waypoint_domain::Sha256Digest::of(&after)
+        .as_str()
+        .to_owned())
+}
+
+/// Prove the fixture can change identity without a redraw before loading the model.
+pub(in super::super) fn check_swap(
+    driver: &mut CdpDriver,
+    key: &ContactTruth<'_>,
+    detail: bool,
+    original: &waypoint_applications::driver::LiveForm,
+    folder: &Path,
+) -> Result<(), String> {
+    swap_and_check(driver, key, detail, folder)?;
+    driver
+        .swap_rehearsal_headings(headings(detail))
+        .map_err(|e| e.to_string())?;
+    if driver.inspect_current().map_err(|e| e.to_string())?.schema != original.schema {
+        return Err("The initial schema was not restored".into());
+    }
+    Ok(())
+}
+
 pub(in super::super) fn exercise(
     owner: &mut Option<CdpDriver>,
     preview: FormPreview,
@@ -56,7 +120,8 @@ pub(in super::super) fn exercise(
         deadline,
     );
     let response = page.response(&live, live.ttl.as_secs());
-    let seed = json!({"job":{"id":live.job_id.as_str(),"employer":"Example","title":"Fictional opening"},
+    let swap = std::env::var("WAYPOINT_SWAP_SECTIONS").as_deref() == Ok("1");
+    let seed = json!({"swap":swap,"job":{"id":live.job_id.as_str(),"employer":"Example","title":"Fictional opening"},
                     "context":{"profile":profile,"documents":[],"unreadable_documents":0},
                     "result":response});
     let mut review = Review {
@@ -101,10 +166,12 @@ fn drive(
     let pipes = owned_runtime::launch_piped(&runtime, &group, command)?;
     let mut reader = BufReader::new(pipes.reader);
     let deadline = review.deadline;
+    let mut input = pipes.input.ok_or("Missing workspace pipe")?;
     let run = (|| {
-        let mut input = pipes.input.ok_or("Missing workspace pipe")?;
         let mut reply = seed.clone();
         let mut filled = false;
+        let swap = seed["swap"] == true;
+        let detail = std::env::var("WAYPOINT_GROUPED_CONTACTS").as_deref() == Ok("contact-regions");
         loop {
             let frame = runtime.block_on(async {
                 let mut line = Vec::new();
@@ -136,6 +203,9 @@ fn drive(
             }
             let path = frame["path"].as_str().ok_or("Missing UI operation")?;
             let body = &frame["body"];
+            if ui["swapped"] == true && path != STATUS {
+                return Err("Workspace continued after section reassignment".into());
+            }
             if body["session_id"] != seed["result"]["session_id"] {
                 return Err("Unexpected session".into());
             }
@@ -171,6 +241,11 @@ fn drive(
             if path == START && reply["record_saved"] != true {
                 return Err("Missing start receipt".into());
             }
+            if swap && path == START && reply["target_selector"].is_string() == detail {
+                let digest = swap_and_check(&mut review.current()?.driver, key, detail, folder)?;
+                ui["swapped"] = json!(true);
+                ui["viewport_hash"] = json!(digest);
+            }
             if path == STATUS && reply["status"] != "running" {
                 ui["captures"].as_array_mut().unwrap().push(reply.clone());
             }
@@ -180,6 +255,17 @@ fn drive(
         }
         Ok::<(), String>(())
     })();
+    if let Err(error) = &run {
+        ui["driver_error"] = json!(error);
+        let _ = runtime.block_on(async {
+            tokio::time::timeout(
+                Duration::from_secs(2),
+                input.write_line(r#"{"abort":true}"#),
+            )
+            .await
+        });
+    }
+    drop(input);
     let stop = Instant::now() + Duration::from_secs(15);
     let output = runtime.block_on(owned_runtime::complete_guarded(
         &group,
@@ -213,7 +299,11 @@ fn drive(
     {
         return Err("Workspace isolation or cleanup failed".into());
     }
-    grade(ui, key)?;
+    if seed["swap"] == true {
+        grade_swap(ui)?;
+    } else {
+        grade(ui, key)?;
+    }
     let current = review.current()?;
     for (selector, _, answer) in key.applicant {
         current
@@ -222,6 +312,37 @@ fn drive(
             .map_err(|e| e.to_string())?;
     }
     key.verify_untouched(&mut current.driver)
+}
+
+fn grade_swap(ui: &Value) -> Result<(), String> {
+    let rows = ui["captures"].as_array().ok_or("Missing captures")?;
+    let last = rows.last().ok_or("Missing changed form capture")?;
+    let rendered = &ui["rendered"];
+    if ui["swapped"] != true
+        || rendered["identityStop"] != true
+        || rendered["matches"] != 0
+        || rendered["pageMatches"] != 0
+        || rows.len() != 1 + usize::from(last["target_selector"].is_string())
+        || last["form_identity_status"] != "changed"
+        || last["visual_freshness"] != "changed"
+        || last["final_signature_status"] != "same"
+        || last["visual_review"]["comparisons"]
+            .as_array()
+            .is_none_or(|checks| {
+                checks.is_empty()
+                    || checks.iter().any(|c| {
+                        c["dom_status"] != "unconfirmed" || c["status"] != "matches_transcription"
+                    })
+            })
+        || rows.iter().any(|row| {
+            row["status"] != "complete"
+                || row["record_saved"] != true
+                || row["freshness_record_saved"] != true
+        })
+    {
+        return Err("Section reassignment was not safely retained".into());
+    }
+    Ok(())
 }
 
 fn grade(ui: &Value, key: &ContactTruth<'_>) -> Result<(), String> {
@@ -235,6 +356,7 @@ fn grade(ui: &Value, key: &ContactTruth<'_>) -> Result<(), String> {
             != Some(2)
         || rows.iter().any(|row| {
             row["status"] != "complete"
+                || row["form_identity_status"] != "same"
                 || row["visual_freshness"] != "same"
                 || row["final_signature_status"] != "same"
                 || row["record_saved"] != true

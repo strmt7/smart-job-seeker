@@ -113,7 +113,7 @@ def verify_visual_chain(profile, planner, reviews):
             raise RuntimeError('Incomplete focused image or inconsistent model pack')
 
 
-def verify_live_workspace(profile, result, key):
+def verify_live_workspace(profile, result, key, swap=None):
     """Match UI actions and each native capture against the frozen fictional selection."""
     ui = result['ui']
     rows = ui['captures']
@@ -121,18 +121,24 @@ def verify_live_workspace(profile, result, key):
     if (not 1 <= len(rows) <= 3 or sorted(ui['completed_selectors']) != sorted(selectors)
             or ui['rendered']['settled'] is not True or ui['rendered']['filled'] != 1
             or ui['rendered']['followups'] != len(rows) - 1
-            or ui['rendered']['matches'] != len(rows) - 1
-            or ui['rendered']['pageMatches'] + ui['rendered']['matches'] != len(selectors)
+            or ui['rendered']['matches'] != (0 if swap else len(rows) - 1)
+            or ui['rendered']['pageMatches'] + ui['rendered']['matches'] != (0 if swap else len(selectors))
+            or bool(ui.get('swapped')) != bool(swap)
             or len({row['target_selector'] for row in rows}) != len(rows)
             or result['non_read_requests'] != {'Ok': 0} or result['browser_close'] != {'Ok': None}):
         raise RuntimeError('Incomplete rendered workspace evidence')
+    if swap and (ui['rendered'].get('identityStop') is not True
+                 or len(rows) != (2 if swap == 'contact-regions' else 1)
+                 or rows[-1]['form_identity_status'] != 'changed'
+                 or not re.fullmatch('[a-f0-9]{64}', ui['viewport_hash'])):
+        raise RuntimeError('Missing workspace stop after section swap')
     verify_visual_chain(profile, result['mapping']['runtime'], [row['visual_review'] for row in rows])
     if (rows[0]['target_selector'] is not None or any(row['target_selector'] not in selectors
             or row['visual_review'].get('presence_assisted') is not True for row in rows[1:])):
         raise RuntimeError('Wrong workspace review target')
 
 
-def verify_workspace_archive(native, rows):
+def verify_workspace_archive(native, rows, swapped_viewport=None):
     """Reopen the fictional attempt after shutdown and bind each image to its saved readings."""
     root = native / 'workspace' / 'application-records'
     journals = list(root.glob('*/events.jsonl'))
@@ -156,18 +162,30 @@ def verify_workspace_archive(native, rows):
         raise RuntimeError('Incomplete archived review sequence')
     seen = set()
     for row, capture, check in zip(rows, visual[::2], visual[1::2], strict=True):
+        swapped = bool(swapped_viewport) and row is rows[-1]
+        expected = 'changed' if swapped else 'same'
         task = capture['task_id']
         image = capture['screenshot']
         if (capture['type'] != 'visual_capture' or check['type'] != 'visual_freshness_checked'
                 or not re.fullmatch(r'form-visual-review-b-[0-9a-f]{32}', task) or task in seen
                 or not re.fullmatch(r'screenshots/[0-9]+[.]png', image) or image in seen
                 or capture['result_file'] != f'visual-result-{task}.json'
-                or check['task_id'] != task or check['status'] != 'same'
+                or check['task_id'] != task or check['status'] != expected
+                or row['visual_freshness'] != expected or row['form_identity_status'] != expected
+                or check['form_identity_status'] != expected
                 or check['final_signature_status'] != 'same'
                 or capture['target_selector'] != row['target_selector']
                 or capture['page_signature'] != row['page_signature']):
             raise RuntimeError('Stale or misbound archived capture')
         seen.update((task, image))
+        if swapped:
+            final = check['screenshot']
+            if (not re.fullmatch(r'screenshots/[0-9]+[.]png', final) or final in seen
+                    or check['live_values_verified'] != 0
+                    or check['live_values_unconfirmed'] != len(check['comparisons'])
+                    or check['viewport_fallback'] != bool(row['target_selector'])
+                    or hashlib.sha256(base64.b64encode(read(final))).hexdigest() != swapped_viewport):
+                raise RuntimeError('Missing independent image or stale matches retained after section swap')
         saved = json.loads(read(capture['result_file']))
         # The image receipt hashes its base64 transport. DOM comparisons are
         # added only after the immutable transcription has been recorded.
@@ -220,7 +238,11 @@ def main():
                         help='Use the two literal reads from the retained comparison')
     parser.add_argument('--paired-fixture', type=Path,
                         help='Frozen capture pair and read mode for paired-image-vision')
+    parser.add_argument('--swap-sections', action='store_true',
+                        help='Reassign the fictional captions after capture and require a manual stop')
     args = parser.parse_args()
+    if args.swap_sections and not args.workspace_ui:
+        parser.error('--swap-sections requires --workspace-ui')
     if args.workspace_ui and not args.grouped_contacts:
         parser.error('--workspace-ui requires --grouped-contacts')
     if args.workspace_closeups and not args.grouped_contacts:
@@ -361,6 +383,9 @@ def main():
                              scripts / 'isolated-playwright.cjs', scripts / 'qualify-live-contacts.cjs']
                 receipt['ui_inputs'] = [digest(file) for file in ui_inputs]
                 receipt['scope'] = 'Rendered workspace, isolated reviewed entry and automatic visual review'
+                if args.swap_sections:
+                    env['WAYPOINT_SWAP_SECTIONS'] = '1'
+                    receipt['scope'] = 'Rendered workspace, unchanged pixels and reassigned section labels'
                 env.update(WAYPOINT_LIVE_REVIEW_UI='1', WAYPOINT_UI_HANDOFF=str(folder / 'ui-pair.private'),
                            WAYPOINT_UI_NODE=node, WAYPOINT_UI_EXE=str(exe),
                            WAYPOINT_UI_PLAYWRIGHT=str(playwright))
@@ -460,8 +485,9 @@ def main():
                 if args.workspace_ui:
                     if receipt['ui_inputs'] != [digest(file) for file in ui_inputs]:
                         raise RuntimeError('Workspace inputs changed during review')
-                    verify_live_workspace(profile, result_data, key)
-                    verify_workspace_archive(native, result_data['ui']['captures'])
+                    verify_live_workspace(profile, result_data, key, scenario if args.swap_sections else None)
+                    verify_workspace_archive(native, result_data['ui']['captures'],
+                                             result_data['ui'].get('viewport_hash'))
                 elif args.workspace_closeups:
                     rows = result_data['closeups']
                     if (result_data['stale_refused'] is not True
@@ -471,7 +497,7 @@ def main():
                 elif [case['id'] for case in result_data['cases']] != [
                         scenario, 'counterfactual_reviewed_answer']:
                     raise RuntimeError('The selected entry and negative control cases did not run')
-            if conditional:
+            if conditional or args.workspace_ui:
                 # The browser, application process and model have all exited.
                 # Read the saved attempt in a new process with no model configuration.
                 reopen = receipt['reopen'] = {}
@@ -484,7 +510,7 @@ def main():
                 recovery_log = folder / 'reopen.private.log'
                 run_with_private_scratch(check, fresh, recovery_log, reopen, 180, budget, reserve)
                 if reopen['run']['exit_code'] or digest(result) != receipt['result_sha256']:
-                    raise RuntimeError('Conditional archive recovery failed; inspect ' + str(recovery_log))
+                    raise RuntimeError('Workspace archive recovery failed; inspect ' + str(recovery_log))
                 reopen['tests'] = test_denominator(recovery_log.read_text(encoding='utf-8'), 'rust', 1)
         if frame_mode and (digest(frames) != receipt['frame_input_sha256']
                            or digest(frame_parser) != receipt['frame_parser_sha256']

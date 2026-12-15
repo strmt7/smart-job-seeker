@@ -32,7 +32,7 @@ async function run(options={}){
    if(expire&&!full)clock=120001;
    if(cancel&&!full)walk(root).find(node=>node.text==='Stop remaining close-ups').listeners.click();
    if(detach&&!full)for(const node of walk(root))node.isConnected=false;
-   return {status:running?'running':'complete',session_id:'fixture',segment:0,half:null,target_selector:full?null:focusedSelector,visual_freshness:full?fresh:focusFresh,record_saved:statusSaved,freshness_record_saved:!alreadySaved,freshness_record_status:alreadySaved?'already_saved':'saved',visual_review:{comparisons:items,observations:items.filter((_,index)=>!(unobserved||missing)||!full||index!==0).map((item,index)=>({label:item.label,visible_value:full&&expected.indexOf(item)>0||!full&&badFocused?'misread':item.expected}))}};
+   return {status:running?'running':'complete',session_id:'fixture',segment:0,half:null,target_selector:full?null:focusedSelector,visual_freshness:full?fresh:focusFresh,form_identity_status:full?options.pageIdentity:options.detailIdentity,record_saved:statusSaved,freshness_record_saved:!alreadySaved,freshness_record_status:alreadySaved?'already_saved':'saved',visual_review:{comparisons:items,observations:items.filter((_,index)=>!(unobserved||missing)||!full||index!==0).map((item,index)=>({label:item.label,visible_value:full&&expected.indexOf(item)>0||!full&&badFocused?'misread':item.expected}))}};
   }
   throw Error('Unexpected endpoint');
  }};
@@ -83,6 +83,12 @@ async function replayContacts(fullFile,detailFile){
  x=await run({mismatches:5});assert.equal(x.outcome.followup.checked,3);assert.equal(x.outcome.followup.remaining,2);assert.ok(walk(x.root).some(n=>n.text.includes('limit was reached')));
  for(const options of [{coverage:false},{fresh:'changed'},{statusSaved:false},{unobserved:true},{duplicate:true},{domUnconfirmed:true}]){x=await run(options);assert.equal(x.calls.length,2,JSON.stringify(options));assert.equal(x.outcome.followup,undefined);}
  for(const options of [{retained:false},{focusSaved:false}]){x=await run(options);assert.equal(x.calls.length,3);assert.equal(x.outcome.followup.stopped,true);assert.equal(x.outcome.followup.remaining,2);}
+ for(const identity of ['changed','unavailable']){
+  x=await run({pageIdentity:identity});assert.equal(x.calls.length,2);assert.equal(x.outcome.status,'incomplete');
+  assert.equal(x.storage.size,0);assert.ok(walk(x.root).some(n=>n.text.includes('Visual review incomplete')));
+  x=await run({detailIdentity:identity});assert.equal(x.calls.length,5);assert.equal(x.outcome.followup.stopped,true);
+  assert.equal(x.outcome.followup.checked,0);assert.equal(x.outcome.followup.remaining,2);assert.equal(x.storage.size,0);
+ }
  x=await run({focusFresh:'changed'});assert.equal(x.calls.length,5);assert.equal(x.outcome.followup.checked,0);assert.equal(x.outcome.followup.attempted,1);assert.equal(x.outcome.followup.stopped,true);
  x=await run({cancel:true});assert.equal(x.calls.length,5);assert.equal(x.outcome.followup.checked,1);assert.equal(x.outcome.followup.remaining,2);assert.equal(x.outcome.followup.stopped,true);
  x=await run({detach:true});assert.equal(x.calls.length,5);assert.equal(x.outcome.followup.checked,0);assert.equal(x.storage.size,1);

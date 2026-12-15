@@ -2033,6 +2033,52 @@ impl CdpDriver {
         Ok((driver, evidence))
     }
 
+    /// Simulate a silent reassignment of two section captions on the
+    /// offline contact fixture. Neither text nor input values are edited.
+    #[cfg(all(windows, feature = "paired-ui-test"))]
+    pub fn swap_rehearsal_headings(&mut self, ids: [&str; 2]) -> Result<(), DriverError> {
+        if !matches!(self.browser, BrowserOwner::Rehearsal(_))
+            || self.current_url()? != "https://fixture.invalid/repeated-contacts.html"
+            || ids[0] == ids[1]
+            || ids.iter().any(|id| {
+                id.is_empty() || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+            })
+        {
+            return Err(DriverError("Expected the isolated contact fixture".into()));
+        }
+        let root = self.document_with_frames(false)?;
+        let mut nodes = Vec::new();
+        for id in ids {
+            let selector = format!(r#"[aria-labelledby="{id}"]"#);
+            let result = self
+                .cdp
+                .call(
+                    "DOM.querySelectorAll",
+                    json!({
+                        "nodeId":root["nodeId"],"selector":selector
+                    }),
+                )
+                .map_err(derr)?;
+            let node = result["nodeIds"]
+                .as_array()
+                .filter(|nodes| nodes.len() == 1)
+                .and_then(|nodes| nodes[0].as_u64())
+                .ok_or_else(|| DriverError("Expected one named section".into()))?;
+            nodes.push(node);
+        }
+        for (node, id) in nodes.into_iter().zip(ids.into_iter().rev()) {
+            self.cdp
+                .call(
+                    "DOM.setAttributeValue",
+                    json!({
+                        "nodeId":node,"name":"aria-labelledby","value":id
+                    }),
+                )
+                .map_err(derr)?;
+        }
+        Ok(())
+    }
+
     /// Experimental replay accounting; never a delivery or server-validation receipt.
     #[cfg(windows)]
     pub fn rehearsal_replay_report(&mut self) -> Result<Value, DriverError> {

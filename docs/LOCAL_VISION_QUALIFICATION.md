@@ -153,6 +153,27 @@ checks the delivery state and matches the archived PNGs, transcriptions
 and final comparisons to the replies. Keep failures even when a later
 run succeeds. This exercise starts after job selection and plan generation.
 
+### Section changes with identical pixels
+
+Append `--swap-sections` to the rendered test above. The paired test
+driver changes the two `aria-labelledby` associations on the private
+replay. It compares the viewport bytes before and after the change,
+then checks that both applicant controls have different accessible
+labels. It never writes an answer as part of the change.
+
+| Fixture | When the association changes | Required result |
+| --- | --- | --- |
+| `contact-sections` | After the full image is saved | Neither value remains verified. No close-up starts. |
+| `contact-regions` | After the first automatic close-up is saved | The original page remains historical. The second close-up must not start. |
+
+Both runs require a real transcription of the original values and a
+visible stop in the rendered workspace. After exit, check the unchanged
+answers, empty unrelated fields, original capture, independent after
+image and zero verified values on the changed receipt. If a changed
+section invalidates the crop geometry, the recorded viewport is marked
+`viewport_fallback`. Never compare that viewport as if it were the crop.
+Run the unchanged case separately to check for unnecessary stops.
+
 ### Stop a rescan during generation
 
 Use `--cancel-rescan` in place of `--conditional-entry`. This is a separate

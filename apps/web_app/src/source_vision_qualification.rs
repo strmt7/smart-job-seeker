@@ -565,6 +565,20 @@ fn native_runtime_verifies_rendered_form_values() {
     assert!(ready.appcontainer && ready.capabilities == 0);
     assert!(!ready.network_isolation.loopback_exempt);
     let entry = browser.open(&ready.entry_url).unwrap();
+    if live_ui && std::env::var("WAYPOINT_SWAP_SECTIONS").as_deref() == Ok("1") {
+        if let Err(error) = conditional::live_ui::check_swap(
+            &mut browser,
+            truth.as_ref().unwrap(),
+            grouped.as_deref() == Some("contact-regions"),
+            &entry,
+            &directory,
+        ) {
+            let close = browser
+                .execute(&BrowserCommand::Close)
+                .map_err(|e| e.to_string());
+            panic!("Section preflight failed: {error}. Browser close: {close:?}");
+        }
+    }
     let entry_url = url::Url::parse(&ready.entry_url).unwrap();
 
     let hidden: Vec<_> = cases
