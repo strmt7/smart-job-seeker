@@ -1,0 +1,10 @@
+{
+  "contact-sections": {
+    "applicant": [["#q9", "Job applicant — Full name", "Elena Example"], ["#q4", "Job applicant — Email address", "elena+careers@example.invalid"]],
+    "untouched": ["#q7", "#q2"]
+  },
+  "contact-regions": {
+    "applicant": [["#v3", "Candidate — Email address", "elena+careers@example.invalid"], ["#v6", "Candidate — Full name", "Elena Example"]],
+    "untouched": ["#v1", "#v5"]
+  }
+}
