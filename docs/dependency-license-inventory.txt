@@ -1,6 +1,6 @@
 Rust dependency license inventory
 Scope: cargo metadata --locked --all-features; all resolved target platforms.
-Cargo.lock SHA-256 (LF-normalized): c10817c03eb9a25a9833708443b8f66f1a724d174be391d05a0890d529d16cfd
+Cargo.lock SHA-256 (LF-normalized): bcec437d2f7aa509d7071a7173f4e9eb86f1497fa5ac8029a69a59a8201c1803
 Packages: 393 total; 16 workspace; 377 external.
 License expressions are preserved verbatim, including OR alternatives and AND obligations.
 This inventory is not the full license text or a declaration that every alternative is permitted.

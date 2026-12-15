@@ -155,7 +155,10 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   `layout.js`. Use standard mouse-drag grips, functional settings and evidence-based status.
   Review screenshots as well as geometry at narrow widths and browser zoom. Run every
   `*-ui.test.js` after startup or script-global changes in `app.js`.
-- **Build and package.** Use [the commands and
+- **Build and package.** When Cargo.lock changes, regenerate and verify the
+  [embedded license inventory](docs/agent-tools.md#embedded-rust-license-inventory)
+  before building. Its digest covers even dependency changes with identical package lists.
+  Use [the commands and
   boundaries](docs/agent-tools.md#build-test-and-qualification-commands) for Windows/MSVC, the
   verified private OpenSSL SDK, bounded tests and opt-in network suites. Keep WSL and Docker
   outside product requirements. Retain the web workspace and Windows tray as the shipped
