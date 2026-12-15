@@ -1,0 +1,28 @@
+{
+  "profile": {
+    "full_name": "Ari Example",
+    "city": "Turku",
+    "email": "ari+work@example.invalid"
+  },
+  "labels": {
+    "#p8": "Applicant — Full name",
+    "#p2": "Applicant — City of residence",
+    "#p5": "Applicant — Email address",
+    "#p1": "Emergency contact — Email address"
+  },
+  "profile_keys": {
+    "#p8": "full_name",
+    "#p2": "city",
+    "#p5": "email"
+  },
+  "initial_visible": ["#p8", "#p5", "#p1"],
+  "expanded_visible": ["#p8", "#p2", "#p5", "#p1"],
+  "initial_proposals": ["#p8", "#p5"],
+  "initial_edits": ["#p8"],
+  "blank_after_first_batch": ["#p2", "#p5", "#p1"],
+  "expanded_proposals": ["#p8", "#p2", "#p5"],
+  "retained": ["#p8"],
+  "second_edits_after_new_review": ["#p2", "#p5"],
+  "never_enter": ["#p1"],
+  "incorrect_expected_email": "ari+other@example.invalid"
+}
