@@ -11,6 +11,41 @@ DOM agreement, scrolling, focus recovery or changed page state.
 
 ## Isolated browser runner
 
+For Qwen4, follow the [Strata setup](RUNTIME_SETUP.md#strata-screenshot-review)
+first. Set `$browser` to an extracted, verified Chromium headless shell
+directory under `target`. The launcher creates private application data,
+admits the vision configuration, and runs the compiled Windows test in
+an owned Job. Do not mix this profile with the GGUF runtime options.
+
+```powershell
+py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser
+```
+
+The browser must report AppContainer isolation with zero capabilities and
+no loopback exemption. The original seven pages are rendered from local
+fictional markup. The Strata suite also enters reviewed values on a blank
+page, checks them against fresh pixels and native controls, changes one
+answer and restores it. A change during the verification interval must
+invalidate the old result even after restoration. A final negative control
+compares a different expected answer against an existing transcription.
+Keep this comparison separate from the count of actual image generations.
+These fixtures provide their own mappings and have no submission controls.
+
+### Mapping before entry
+
+Use the same isolated runner with `--strata --map-contacts` to replace the
+above cases with one separate contact page. This route uses the app's
+contact planner. Its input contains the available contact keys and form
+descriptions. Only the application resolves returned keys to profile values.
+The test rejects a nonempty exact-match baseline, a missing model receipt,
+an unexpected proposal or a referee field that was not held for review.
+Only after those checks can the driver fill the fictional applicant fields.
+It then verifies the blank referee control, transcribes a fresh screenshot
+and checks each applicant answer against the live field. The independent
+test oracle has no role in the product.
+
+### Previous runtime comparison
+
 Run with the reviewed native model and private Chromium directory under
 `target/`.
 

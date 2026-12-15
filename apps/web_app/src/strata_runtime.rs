@@ -305,7 +305,7 @@ pub(crate) fn run<T>(
     observe: &dyn Fn(&str, &UsageReport),
     operation: impl FnOnce(&mut dyn Inference) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
-    if !matches!(task, "search" | "fit") {
+    if !matches!(task, "search" | "fit" | "mapping") {
         return Err("Expected a text task".into());
     }
     run_session(
@@ -350,6 +350,7 @@ fn run_session<T>(
     let deadline = Instant::now()
         + Duration::from_secs(match task {
             "search" | "vision" => 600,
+            "mapping" => 900,
             "fit" => 1440,
             _ => return Err("Unsupported Strata task".into()),
         });

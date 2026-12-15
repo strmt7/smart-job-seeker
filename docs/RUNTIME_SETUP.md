@@ -93,7 +93,7 @@ checks. [Mixed workload and recovery evidence](g1/MIXED_NATIVE_REHEARSAL_2026-11
 ## Strata search planning
 
 The development profile runs Qwen4-35B-A3B Unbound Compact locally for **search
-phrases**, **job-fit assessments** and **form screenshot review** on Windows
+phrases**, **job-fit assessments**, **contact mapping** and **form screenshot review** on Windows
 x64 with one RX 9070 XT.
 It has no network listener. The
 worker reads a selected engine and pack in place. Do not copy model files into
@@ -158,6 +158,17 @@ call receives its own prompt. Only the reviewed facts and cited listing
 passages accepted by the existing rubric can affect the score. The model
 does not choose the percentage. A result becomes stale when the evidence
 changes. [Fit evaluation](g1/STRATA_FIT_2026-12-15.md)
+
+### Strata contact mapping
+
+In the configured shell, set `$env:SJS_STRATA_MAPPING = '1'` to use Qwen4
+for contact suggestions during form inspection. This is separate from
+the screenshot switch. The model chooses among supplied profile keys,
+review categories and unresolved decisions. The app checks returned
+selectors and decisions and resolves the keys locally. The existing
+manual review and sensitive-field rules still apply. The model has no
+browser commands. One worker serves the mapping batches under a shared
+15-minute deadline. An interrupted worker cannot return an accepted plan.
 
 ### Strata screenshot review
 

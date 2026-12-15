@@ -274,6 +274,93 @@ fn strata_review_task_binds_results_to_the_original_capture() {
     assert!(failures.is_empty(), "failed layouts: {failures:?}");
 }
 
+type RenderedReader<'a> =
+    dyn FnMut(&str, &[(String, String)], Option<(&str, bool)>) -> Result<Value, String> + 'a;
+
+// Edit only the isolated fictional control. Reusing the prior transcription
+// must fail both the native check and the independent pixel freshness check.
+fn check_changed_answer(
+    browser: &mut waypoint_browser::CdpDriver,
+    preview: &crate::form_preview::FormPreview,
+    hash: &str,
+    original: &Value,
+) -> Result<Value, String> {
+    let completed: Vec<_> = preview
+        .suggestions
+        .iter()
+        .map(|m| m.field_selector.clone())
+        .collect();
+    let selector = completed.last().ok_or("Missing checkbox")?;
+    let mut capture = |checked| {
+        let command = BrowserCommand::Fill {
+            selector: selector.clone(),
+            value: PacketValue::Bool(checked),
+        };
+        browser.execute(&command).map_err(|e| e.to_string())?;
+        browser.verify_choice(&command).map_err(|e| e.to_string())?;
+        let image = browser
+            .screenshot_tile(0.0, 0.0, 900.0, 620.0)
+            .map_err(|e| e.to_string())?;
+        let mut report = original.clone();
+        let counts =
+            crate::visual_review::crosscheck_live_values(browser, preview, &completed, &mut report);
+        Ok::<_, String>((image, report, counts))
+    };
+    let (changed, stale, rejected) = capture(false)?;
+    let (restored, _, accepted) = capture(true)?;
+    let freshness =
+        crate::visual_review::interval_freshness(Some(hash), Some(&changed), Some(&restored));
+    let last = &stale["comparisons"][completed.len() - 1];
+    let passed = freshness == "changed"
+        && crate::visual_review::image_freshness(Some(hash), Some(&restored)) == "same"
+        && rejected == (completed.len() - 1, 1)
+        && accepted == (completed.len(), 0)
+        && last["status"] == "unobserved"
+        && last["dom_status"] == "unconfirmed";
+    Ok(
+        json!({"passed":passed, "changed_hash":waypoint_domain::sha256_hex(changed.as_bytes()),
+              "restored_hash":waypoint_domain::sha256_hex(restored.as_bytes()),
+              "interval":freshness, "changed_counts":rejected, "restored_counts":accepted}),
+    )
+}
+
+// No answer key enters the planner. Compare the returned proposals against an
+// independent oracle before allowing any entry on this isolated page.
+fn plan_fictional_contacts(
+    live: waypoint_applications::driver::LiveForm,
+    evidence: &mut Value,
+) -> Result<crate::form_preview::FormPreview, String> {
+    let profile = json!({"full_name":"Elena Example","email":"elena+careers@example.invalid"});
+    let exact = crate::suggestions::suggest_exact(&live.schema, &profile)?;
+    let plan = crate::form_task::prepare_mapping(
+        crate::form_task::ModelSource::Native(None),
+        live,
+        &profile,
+        &[],
+        &Default::default(),
+    )?;
+    let preview = plan.preview;
+    let runtime = plan.inference.ok_or("Missing model contact plan")?;
+    let held = preview
+        .schema
+        .fields
+        .iter()
+        .find(|f| f.label == "Your referee's full name")
+        .is_some_and(|field| preview.model_review_selectors.contains(&field.selector));
+    let passed = held
+        && exact.is_empty()
+        && runtime["engine"] == "Strata"
+        && runtime["stopped"] == true
+        && runtime["invalid_completions"] == 0
+        && runtime["requests"][0]["task"] == "form_mapping";
+    *evidence = json!({"runtime":runtime,"exact_candidates":exact.len(),"referee_held":held,
+        "suggestions":preview.suggestions,"warnings":preview.manual_review,"passed":false});
+    if !passed {
+        return Err("The mapping did not independently distinguish the referee".into());
+    }
+    Ok(preview)
+}
+
 #[test]
 #[ignore = "requires tools/qualify_history_drafts.py --suite rendered-form-vision"]
 fn native_runtime_verifies_rendered_form_values() {
@@ -307,7 +394,31 @@ fn native_runtime_verifies_rendered_form_values() {
         .filter(|path| path.is_absolute())
         .expect("The private installation requires a configured Python worker");
     let output = directory.join("results.private.json");
-    let cases = rendered_cases();
+    let strata = std::env::var("SJS_STRATA_VISION").as_deref() == Ok("1");
+    let mapped = strata && std::env::var("SJS_STRATA_MAPPING").as_deref() == Ok("1");
+    let mut cases = if mapped {
+        vec![Case {
+            id: "mapped",
+            html: r#"<label for="f1">Your full name for correspondence</label><input id="f1"><label for="f2">Where can we email you?</label><input id="f2"><label for="f3">Your referee's full name</label><input id="f3">"#,
+            expected: vec![
+                ("Your full name for correspondence", "Elena Example"),
+                ("Where can we email you?", "elena+careers@example.invalid"),
+            ],
+            matches: true,
+            manual_allowed: false,
+        }]
+    } else {
+        rendered_cases()
+    };
+    if strata && !mapped {
+        cases.push(Case {
+            id: "entered",
+            html: r#"<label for="city">Home city</label><input id="city"><label for="trade">Occupation</label><input id="trade"><label class="check"><input type="checkbox">Available for relocation</label>"#,
+            expected: vec![("Home city","Zürich"), ("Occupation","Survey technician"), ("Available for relocation","checked")],
+            matches: true,
+            manual_allowed: false,
+        });
+    }
     let fixtures = directory.join("vision-fixtures");
     fs::create_dir(&fixtures).unwrap();
     let mut fixture_files = std::collections::BTreeMap::new();
@@ -326,7 +437,7 @@ fn native_runtime_verifies_rendered_form_values() {
             engine_files: engine_files.clone(),
             content_root: fixtures.clone(),
             content_files: fixture_files.clone(),
-            entry: "baseline.html".into(),
+            entry: format!("{}.html", cases[0].id),
             seconds: 1950,
             replay_manifest: None,
             attachments: None,
@@ -335,7 +446,7 @@ fn native_runtime_verifies_rendered_form_values() {
     .unwrap();
     assert!(ready.appcontainer && ready.capabilities == 0);
     assert!(!ready.network_isolation.loopback_exempt);
-    browser.open(&ready.entry_url).unwrap();
+    let entry = browser.open(&ready.entry_url).unwrap();
     let entry_url = url::Url::parse(&ready.entry_url).unwrap();
 
     let hidden: Vec<_> = cases
@@ -359,101 +470,224 @@ fn native_runtime_verifies_rendered_form_values() {
             .ok_or_else(|| "Rendered form review exceeded its workflow deadline".into())
     });
     let request_directory = directory.clone();
+    let mut mapping = Value::Null;
+    let mut planned = mapped.then(|| plan_fictional_contacts(entry, &mut mapping));
+    // A planning failure needs the original diagnostic and browser teardown.
+    // Starting another model could mask it with a missing-generation error.
+    let planning_error = planned
+        .as_ref()
+        .and_then(|result| result.as_ref().err())
+        .cloned();
     let _lease = crate::doc_suggest::lease().unwrap();
-    let run = crate::llama_cpp_runtime::run_extended(None, check, |model| {
-        model.with_generation_tracking(
-            move |task, response, request, context| {
-                let mut retained = retained_calls.lock().unwrap();
-                if task != "visual_observation" || retained.len() >= max_requests {
-                    retained.push(Err("Unexpected rendered form vision request".into()));
-                    return;
+    let mut evaluate = |read: &mut RenderedReader<'_>| {
+        for case in &cases {
+            let expected: Vec<_> = case
+                .expected
+                .iter()
+                .map(|(label, value)| (label.to_string(), value.to_string()))
+                .collect();
+            let url = entry_url
+                .join(&format!("{}.html", case.id))
+                .map_err(|err| err.to_string())?;
+            let preview = if let Some(plan) = planned.take() {
+                let preview = plan?;
+                let truth = reviewed_preview(preview.schema.clone(), &expected)?;
+                if preview.suggestions.len() != truth.suggestions.len()
+                    || truth.suggestions.iter().any(|m| {
+                        !preview.suggestions.contains(m)
+                            || preview.model_review_selectors.contains(&m.field_selector)
+                    })
+                {
+                    return Err(
+                        "Contact proposals differ from independent expected controls".into(),
+                    );
                 }
-                let path = request_directory.join(format!("request-{:02}.private.json", retained.len()));
-                retained.push(retain_call(&path, request, response, context, &hidden));
-            },
-            None,
-            |model| {
-                for case in &cases {
-                    let expected: Vec<_> = case
-                        .expected
-                        .iter()
-                        .map(|(label, value)| (label.to_string(), value.to_string()))
-                        .collect();
-                    let url = entry_url
-                        .join(&format!("{}.html", case.id))
-                        .map_err(|err| err.to_string())?;
-                    let form = browser.open(url.as_str()).map_err(|err| err.to_string())?;
-                    let preview = reviewed_preview(form.schema, &expected)?;
-                    let image = browser
-                        .screenshot_tile(0.0, 0.0, 900.0, 620.0)
-                        .map_err(|err| err.to_string())?;
-                    save_image(&fixtures.join(format!("{}.png", case.id)), &image)?;
-                    let hash = sha256_hex(image.as_bytes());
-                    requests.push((hash.clone(), false));
-                    let raw = crate::visual_review::analyze_native_image(model, &image, &expected, None);
-                    if case.id == "baseline" {
-                        baseline = raw.as_ref().ok().cloned();
-                    }
-                    let raw_passed = raw.as_ref().is_ok_and(|value| criterion(case, value, false));
-                    let same_image = browser
-                        .screenshot_tile(0.0, 0.0, 900.0, 620.0)
-                        .is_ok_and(|fresh| fresh == image);
-                    let mut reviewed = raw.clone();
-                    let mut focused = Vec::new();
-                    if let Some(value) = reviewed.as_mut().ok().filter(|_| same_image) {
-                        let completed: Vec<_> = preview.suggestions.iter().map(|m| m.field_selector.clone()).collect();
-                        crate::visual_review::crosscheck_live_values(&mut browser, &preview, &completed, value);
-                        if case.matches {
-                            let comparisons = value["comparisons"].as_array_mut().unwrap();
-                            for (index, ((label, text), mapping)) in expected.iter().zip(&preview.suggestions).enumerate() {
-                                if focus_budget == 0 || comparisons[index]["dom_status"] == "matches" {
-                                    continue;
-                                }
-                                let has_native_value = match &mapping.value {
-                                    PacketValue::Text(value) => browser.verify_text_value(&mapping.field_selector, value),
-                                    PacketValue::Bool(_) => browser.verify_choice(&BrowserCommand::Fill {
-                                        selector: mapping.field_selector.clone(),
-                                        value: mapping.value.clone(),
-                                    }),
-                                    _ => unreachable!(),
-                                }
-                                .is_ok();
-                                if !has_native_value {
-                                    continue;
-                                }
-                                focus_budget -= 1;
-                                let crop = browser.screenshot_field_context(&mapping.field_selector)
-                                    .map_err(|err| err.to_string())?;
-                                save_image(&fixtures.join(format!("{}-focused-{index}.png", case.id)), &crop)?;
-                                let hash = sha256_hex(crop.as_bytes());
-                                let assist = matches!(&mapping.value, PacketValue::Text(_));
-                                requests.push((hash.clone(), assist));
-                                let mut result = crate::visual_review::analyze_native_image(
-                                    model, &crop, &[(label.clone(), text.clone())], Some((label, assist)),
-                                );
-                                if let Ok(check) = &mut result {
-                                    crate::visual_review::crosscheck_live_values(&mut browser, &preview, &completed, check);
-                                    if let Some(item) = check["comparisons"].get(0).filter(|item| item["label"] == *label) {
-                                        comparisons[index] = item.clone();
-                                    }
-                                }
-                                focused.push(json!({"result":result,"image_base64_sha256":hash,"presence_assisted":assist}));
+                preview
+            } else {
+                let form = browser.open(url.as_str()).map_err(|err| err.to_string())?;
+                reviewed_preview(form.schema, &expected)?
+            };
+            if mapped || case.id == "entered" {
+                for mapping in &preview.suggestions {
+                    browser
+                        .execute(&BrowserCommand::Fill {
+                            selector: mapping.field_selector.clone(),
+                            value: mapping.value.clone(),
+                        })
+                        .map_err(|error| error.to_string())?;
+                }
+            }
+            if mapped {
+                let referee = preview
+                    .schema
+                    .fields
+                    .iter()
+                    .find(|f| f.label == "Your referee's full name")
+                    .ok_or("Missing referee field")?;
+                browser
+                    .verify_text_value(&referee.selector, "")
+                    .map_err(|e| e.to_string())?;
+                mapping["passed"] = json!(true);
+            }
+            let image = browser
+                .screenshot_tile(0.0, 0.0, 900.0, 620.0)
+                .map_err(|err| err.to_string())?;
+            save_image(&fixtures.join(format!("{}.png", case.id)), &image)?;
+            let hash = sha256_hex(image.as_bytes());
+            requests.push((hash.clone(), false));
+            let raw = read(&image, &expected, None);
+            if mapped || case.id == "baseline" {
+                baseline = raw.as_ref().ok().cloned();
+            }
+            let raw_passed = raw
+                .as_ref()
+                .is_ok_and(|value| criterion(case, value, false));
+            let first_capture = browser.screenshot_tile(0.0, 0.0, 900.0, 620.0).ok();
+            let same_image = first_capture.as_ref() == Some(&image);
+            let mut reviewed = raw.clone();
+            let mut focused = Vec::new();
+            if let Some(value) = reviewed.as_mut().ok().filter(|_| same_image) {
+                let completed: Vec<_> = preview
+                    .suggestions
+                    .iter()
+                    .map(|m| m.field_selector.clone())
+                    .collect();
+                crate::visual_review::crosscheck_live_values(
+                    &mut browser,
+                    &preview,
+                    &completed,
+                    value,
+                );
+                if case.matches {
+                    let comparisons = value["comparisons"].as_array_mut().unwrap();
+                    for (index, ((label, text), mapping)) in
+                        expected.iter().zip(&preview.suggestions).enumerate()
+                    {
+                        if focus_budget == 0 || comparisons[index]["dom_status"] == "matches" {
+                            continue;
+                        }
+                        let has_native_value = match &mapping.value {
+                            PacketValue::Text(value) => {
+                                browser.verify_text_value(&mapping.field_selector, value)
+                            }
+                            PacketValue::Bool(_) => browser.verify_choice(&BrowserCommand::Fill {
+                                selector: mapping.field_selector.clone(),
+                                value: mapping.value.clone(),
+                            }),
+                            _ => unreachable!(),
+                        }
+                        .is_ok();
+                        if !has_native_value {
+                            continue;
+                        }
+                        focus_budget -= 1;
+                        let crop = browser
+                            .screenshot_field_context(&mapping.field_selector)
+                            .map_err(|err| err.to_string())?;
+                        save_image(
+                            &fixtures.join(format!("{}-focused-{index}.png", case.id)),
+                            &crop,
+                        )?;
+                        let hash = sha256_hex(crop.as_bytes());
+                        let assist = matches!(&mapping.value, PacketValue::Text(_));
+                        requests.push((hash.clone(), assist));
+                        let mut result = read(
+                            &crop,
+                            &[(label.clone(), text.clone())],
+                            Some((label, assist)),
+                        );
+                        if let Ok(check) = &mut result {
+                            crate::visual_review::crosscheck_live_values(
+                                &mut browser,
+                                &preview,
+                                &completed,
+                                check,
+                            );
+                            if let Some(item) = check["comparisons"]
+                                .get(0)
+                                .filter(|item| item["label"] == *label)
+                            {
+                                comparisons[index] = item.clone();
                             }
                         }
+                        focused.push(json!({"result":result,"image_base64_sha256":hash,"presence_assisted":assist}));
                     }
-                    let passed = same_image && reviewed.as_ref().is_ok_and(|value| criterion(case, value, true));
-                    rows.push(json!({
-                        "id":case.id,"expected":expected,"raw_criterion_passed":raw_passed,
-                        "criterion_passed":passed,"image_base64_sha256":hash,"frame_unchanged":same_image,
-                        "raw":raw,"reviewed":reviewed,"focused":focused
-                    }));
-                    fs::write(&output, json!({"complete":false,"cases":rows}).to_string())
-                        .map_err(|err| err.to_string())?;
                 }
-                Ok(())
-            },
-        )
-    });
+            }
+            let after = browser.screenshot_tile(0.0, 0.0, 900.0, 620.0).ok();
+            let same_image = crate::visual_review::interval_freshness(
+                Some(&hash),
+                first_capture.as_deref(),
+                after.as_deref(),
+            ) == "same";
+            let stale = if case.id == "entered" {
+                Some(check_changed_answer(
+                    &mut browser,
+                    &preview,
+                    &hash,
+                    reviewed.as_ref().map_err(Clone::clone)?,
+                )?)
+            } else {
+                None
+            };
+            let passed = stale.as_ref().is_none_or(|value| value["passed"] == true)
+                && same_image
+                && reviewed
+                    .as_ref()
+                    .is_ok_and(|value| criterion(case, value, true));
+            rows.push(json!({
+                "id":case.id,"expected":expected,"raw_criterion_passed":raw_passed,
+                "criterion_passed":passed,"image_base64_sha256":hash,"frame_unchanged":same_image,
+                "raw":raw,"reviewed":reviewed,"focused":focused,"changed_answer":stale
+            }));
+            fs::write(&output, json!({"complete":false,"cases":rows}).to_string())
+                .map_err(|err| err.to_string())?;
+        }
+        Ok(())
+    };
+    let run = if let Some(error) = planning_error {
+        Err(error)
+    } else if strata {
+        crate::strata_runtime::vision(&*check, |send| {
+            let mut observed = |prompt: &str, image: &str, schema: &Value| {
+                if hidden.iter().any(|answer| prompt.contains(answer)) {
+                    return Err("Reviewed answer appeared in the visual prompt".to_owned());
+                }
+                send(prompt, image, schema)
+            };
+            evaluate(&mut |image, expected, target| {
+                crate::visual_review::analyze_strata_image(&mut observed, image, expected, target)
+            })
+        })
+    } else {
+        let native_hidden = hidden;
+        crate::llama_cpp_runtime::run_extended(None, check, |model| {
+            model.with_generation_tracking(
+                move |task, response, request, context| {
+                    let mut retained = retained_calls.lock().unwrap();
+                    if task != "visual_observation" || retained.len() >= max_requests {
+                        retained.push(Err("Unexpected rendered form vision request".into()));
+                        return;
+                    }
+                    let path = request_directory
+                        .join(format!("request-{:02}.private.json", retained.len()));
+                    retained.push(retain_call(
+                        &path,
+                        request,
+                        response,
+                        context,
+                        &native_hidden,
+                    ));
+                },
+                None,
+                |model| {
+                    evaluate(&mut |image, expected, target| {
+                        crate::visual_review::analyze_native_image(model, image, expected, target)
+                    })
+                },
+            )
+        })
+    };
     let non_read_requests = browser
         .observed_non_read_requests()
         .map_err(|err| err.to_string());
@@ -463,7 +697,15 @@ fn native_runtime_verifies_rendered_form_values() {
     let counterfactual = baseline.as_ref().map(|value| {
         crate::visual_review::compare_saved_observations(
             value,
-            &[("Email".into(), "avery@example.invalid".into())],
+            &[(
+                if mapped {
+                    "Where can we email you?"
+                } else {
+                    "Email"
+                }
+                .into(),
+                "avery@example.invalid".into(),
+            )],
         )
     });
     let passed = counterfactual.as_ref().is_some_and(|value| {
@@ -472,7 +714,7 @@ fn native_runtime_verifies_rendered_form_values() {
             .is_ok_and(|value| value["comparisons"][0]["status"] == "differs_from_transcription")
     });
     rows.push(json!({
-        "id":"counterfactual_reviewed_answer","reuses_image_and_transcription":"baseline",
+        "id":"counterfactual_reviewed_answer","reuses_image_and_transcription":cases[0].id,
         "raw_criterion_passed":passed,"criterion_passed":passed,"result":counterfactual
     }));
     let (runtime, error) = match run {
@@ -480,18 +722,29 @@ fn native_runtime_verifies_rendered_form_values() {
         Err(error) => (Value::Null, Some(error)),
     };
     let retained = calls.lock().unwrap();
-    let prompts_verified = retained.len() == requests.len()
-        && retained
-            .iter()
-            .zip(&requests)
-            .all(|(call, (hash, assist))| {
-                call.as_ref().is_ok_and(|call| {
-                    call.images_sha256.as_slice() == std::slice::from_ref(hash)
-                        && call.presence_assisted == *assist
-                        && call.prompt_clear
-                        && call.context == 65_536
+    let prompts_verified = if strata {
+        retained.is_empty()
+            && runtime["frames"].as_array().is_some_and(|frames| {
+                frames.len() == requests.len()
+                    && frames.iter().zip(&requests).all(|(frame, (hash, _))| {
+                        frame["image_base64_sha256"] == *hash
+                            && frame["image_tokens"].as_u64().is_some_and(|n| n > 0)
+                    })
+            })
+    } else {
+        retained.len() == requests.len()
+            && retained
+                .iter()
+                .zip(&requests)
+                .all(|(call, (hash, assist))| {
+                    call.as_ref().is_ok_and(|call| {
+                        call.images_sha256.as_slice() == std::slice::from_ref(hash)
+                            && call.presence_assisted == *assist
+                            && call.prompt_clear
+                            && call.context == 65_536
+                    })
                 })
-            });
+    };
     let raw_count = rows
         .iter()
         .filter(|row| row["raw_criterion_passed"] == true)
@@ -501,21 +754,22 @@ fn native_runtime_verifies_rendered_form_values() {
         .filter(|row| row["criterion_passed"] == true)
         .count();
     let complete = error.is_none()
+        && (!mapped || mapping["passed"] == true)
         && closed.is_ok()
         && non_read_requests == Ok(0)
         && prompts_verified
-        && runtime["engine"] == "llama.cpp"
-        && runtime["context_tokens"] == 65_536
+        && runtime["engine"] == if strata { "Strata" } else { "llama.cpp" }
+        && runtime["context_tokens"] == if strata { 32768 } else { 65_536 }
         && runtime["reasoning_effort"] == "xhigh"
         && runtime["stopped"] == true
-        && runtime["verified_completions"] == json!(retained.len())
+        && runtime["verified_completions"] == json!(requests.len())
         && reviewed_count == cases.len() + 1;
     fs::write(
         output,
         serde_json::to_vec_pretty(&json!({
-            "complete":complete,"runtime":runtime,"error":error,"browser_close":closed,
+            "complete":complete,"runtime":runtime,"mapping":mapping,"error":error,"browser_close":closed,
             "non_read_requests":non_read_requests,"prompts_verified":prompts_verified,
-            "native_prompts":retained.len(),"raw_criteria_passed":raw_count,"criteria_passed":reviewed_count,
+            "native_prompts":requests.len(),"raw_criteria_passed":raw_count,"criteria_passed":reviewed_count,
             "criteria_total":cases.len()+1,"cases":rows,"source_files":fixture_files,"engine_files":engine_files,
             "call_errors":retained.iter().filter_map(|call| call.as_ref().err()).collect::<Vec<_>>()
         })).unwrap(),

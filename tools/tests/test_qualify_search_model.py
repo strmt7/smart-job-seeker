@@ -5,12 +5,14 @@ import re
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.path]):
     import qualify_search_model as search
     import qualify_fit_workflow as fit
+    import qualify_history_drafts as drafts
     import train_search_preferences as training
 
 with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path]):
@@ -18,6 +20,45 @@ with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path
 
 
 class StrataProtocolTests(unittest.TestCase):
+    def test_mapping_preserves_decisions_for_the_application_validator(self):
+        body = '{"decisions":[{"selector":"s1","decision":"email"},{"selector":"s2","decision":"uncertain"}]}'
+        output = strata.parse_completion('examined fields</think>' + body, 'mapping')
+        self.assertEqual(output['decisions'], [{'selector': 's1', 'decision': 'email'},
+                                               {'selector': 's2', 'decision': 'uncertain'}])
+        for invalid in (body + body, '[]', '{"decisions":[],"decisions":[]}', body[:-1]):
+            with self.subTest(invalid=invalid), self.assertRaises(strata.InvalidAnswer):
+                strata.parse_completion('examined fields</think>' + invalid, 'mapping')
+        with self.assertRaises(ValueError):
+            strata.parse_completion(body, 'mapping')
+
+    def test_isolated_vision_uses_only_the_requested_backend_and_task(self):
+        options = dict(suite='rendered-form-vision', rocm_candidate=None, vulkan_device_local=False,
+                       embedded_mtp=False)
+        paths = {f'SJS_STRATA_{name}': str(search.REPO / name) for name in ('ENGINE', 'PACK', 'PYTHON')}
+
+        def reject(message):
+            raise ValueError(message)
+
+        def profile(**override):
+            return drafts.strata_profile(SimpleNamespace(**{**options, **override}), SimpleNamespace(error=reject))
+
+        with patch.dict(os.environ, {**paths, 'SJS_STRATA_SEARCH': '1'}, clear=True):
+            selected = profile()
+            self.assertEqual(selected.environment, {**paths, 'SJS_STRATA_VISION': '1',
+                                                    'WAYPOINT_PDF_PYTHON': sys.executable})
+            selected.verify_runtime(selected.expected)
+            for key, value in [('backend', 'Vulkan'), ('stopped', False), ('context_tokens', 0),
+                               ('vision_device', None), ('reasoning_effort', 'unknown')]:
+                with self.subTest(key=key), self.assertRaises(RuntimeError):
+                    selected.verify_runtime({**selected.expected, key: value})
+            for option in ({'suite': 'history-drafts'}, {'embedded_mtp': True},
+                           {'rocm_candidate': 'candidate'}, {'vulkan_device_local': True}):
+                with self.subTest(option=option), self.assertRaises(ValueError):
+                    profile(**option)
+            for key in (*paths, 'SJS_STRATA_VISION_DIR'):
+                with self.subTest(key=key), patch.dict(os.environ, {key: 'relative'}), self.assertRaises(ValueError):
+                    profile()
+
     def test_fit_allows_only_a_single_structured_answer_after_reasoning(self):
         body = '{"criteria":[{"status":"unknown"}]}'
         prefix = 'fixture</think>'

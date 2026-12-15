@@ -884,6 +884,13 @@ pub fn suggest_with_review(
     Ok((plan.suggestions, plan.warnings, plan.review_selectors))
 }
 
+/// Whether this field can enter a contact or sensitivity review prompt.
+pub(crate) fn eligible_for_mapping(field: &FormField) -> bool {
+    !field.sensitive
+        && !credential_autocomplete(field)
+        && !matches!(&field.field_type, FormFieldType::Select { options } if options.is_empty())
+}
+
 /// Produces contact mapping advice for the captured form, supplied profile and explicit planning
 /// scope using checked exact mappings and advisory inference.
 ///
@@ -931,12 +938,7 @@ pub(crate) fn plan_contacts(
     let fields: Vec<_> = schema
         .fields
         .iter()
-        .filter(|field| {
-            !field.sensitive
-                && !credential_autocomplete(field)
-                && !scope.excludes(&field.selector)
-                && !matches!(&field.field_type, FormFieldType::Select { options } if options.is_empty())
-        })
+        .filter(|field| eligible_for_mapping(field) && !scope.excludes(&field.selector))
         .collect();
     let mut warnings = Vec::new();
     if credential_count > 0 {

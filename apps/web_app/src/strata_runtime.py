@@ -12,6 +12,7 @@ import threading
 
 CONTEXT = 32768
 OUTPUT = 4096
+OBJECT_TASKS = ('fit', 'vision', 'mapping')
 GIB = 1024**3
 MANIFEST = '3e67c147e916eb9732ae23bf98d031974ac00643f88a9f713693ccdfbbf6e1a0'
 ENGINE = '40dcc4d0a42f0a35575d5fc24e09d5006a569bb0401567fbb902e8546decd270'
@@ -52,13 +53,13 @@ def parse_completion(text, task="search"):
     if not boundary or not reasoning.strip() or '<think>' in text or '<|' in final:
         raise ValueError('Missing Qwen4 reasoning or final-answer boundary')
     final = final.strip()
-    if task in ('fit', 'vision') and final.startswith('```json\n') and final.endswith('\n```'):
+    if task in OBJECT_TASKS and final.startswith('```json\n') and final.endswith('\n```'):
         final = final[8:-4]
     try:
         result = json.loads(final, object_pairs_hook=unique)
     except ValueError:
         raise InvalidAnswer('Qwen4 did not return a complete JSON object') from None
-    if task in ('fit', 'vision'):
+    if task in OBJECT_TASKS:
         if not isinstance(result, dict):
             raise InvalidAnswer('Expected one result object')
         return result
@@ -233,7 +234,7 @@ def generate(engine, paths, task, reserve, vision=None):
                 if set(request) != fields or request['sequence'] != count + 1:
                     raise ValueError('Invalid Strata request sequence')
                 prompt = request['prompt']
-                if task in ('fit', 'vision'):
+                if task in OBJECT_TASKS:
                     prompt += ('\nAfter reasoning, return one valid JSON object in the requested shape. '
                                'Use double quotes, no comments, no Markdown and no surrounding prose.')
                 rendered = render(prompt, bool(vision))
@@ -309,7 +310,7 @@ def execute(request):
         raise ValueError('This Strata profile requires tokenizers 0.23.3')
     if min(available()) < 24 * GIB:
         raise ValueError('Strata needs 24 GiB free RAM and commit capacity to start')
-    if request.get('task') not in ('fit', 'search', 'vision'):
+    if request.get('task') not in (*OBJECT_TASKS, 'search'):
         raise ValueError('Unsupported local model task')
     with contextlib.ExitStack() as stack:
         engine = root(request['engine'])

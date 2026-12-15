@@ -122,7 +122,9 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
 ## Required scope references
 
 - **Models and learned procedures.** Prioritize the shared Qwen4 Strata profile for search,
-  fit and screenshot review. Reuse the frozen fictional frames for renderer or prompt changes.
+  fit, contact mapping and screenshot review. Reuse frozen frames for prompt changes.
+  Use the [isolated contact page](docs/LOCAL_VISION_QUALIFICATION.md#mapping-before-entry)
+  to distinguish model proposals from exact matches before testing broader entry workflows.
   Run browser qualification when the capture, live state or integration changes, and before
   promoting a workflow. Keep transcription, native agreement and complete journeys separate. Use
   [the runtime contract](docs/RUNTIME_SETUP.md#strata-search-planning) to distinguish each

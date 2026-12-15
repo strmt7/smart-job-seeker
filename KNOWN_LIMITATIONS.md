@@ -2,7 +2,7 @@
 
 The [Qwen4 Strata trials](docs/g1/STRATA_SEARCH_2026-12-15.md) cover local
 search phrase generation, a [frozen job-fit workflow](docs/g1/STRATA_FIT_2026-12-15.md)
-and [fictional screenshot review](docs/g1/STRATA_VISION_2026-12-15.md)
+and [isolated contact mapping, entry and screenshot review](docs/g1/STRATA_LIVE_FIELDS_2026-12-15.md)
 on one Windows GPU configuration. Some suggestions
 were broad or near duplicates. The profile requires an explicit local engine
 and model pack. Retrieval quality, full live form journeys, document editing, long inputs

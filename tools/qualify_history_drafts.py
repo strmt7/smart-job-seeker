@@ -5,9 +5,10 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sys
 import tempfile
 from owned_process import available_physical_bytes
-from native_qualification_profile import add_profile_arguments, select_profile
+from native_qualification_profile import NativeQualificationProfile, add_profile_arguments, select_profile
 from qualify_history_ui import RamSamples
 from qualify_private_rehearsal import digest, source_snapshot
 from qualify_rehearsal import run_with_private_scratch, test_denominator
@@ -63,6 +64,24 @@ SUITES = {
 }
 
 
+def strata_profile(args, parser):
+    """Admit only the explicit vision profile to this isolated rendering suite."""
+    if args.suite != 'rendered-form-vision' or args.rocm_candidate or args.vulkan_device_local or args.embedded_mtp:
+        parser.error('--strata requires rendered-form-vision without GGUF profile options')
+    env = {'WAYPOINT_PDF_PYTHON': sys.executable, 'SJS_STRATA_VISION': '1'}
+    for key in ('SJS_STRATA_ENGINE', 'SJS_STRATA_PACK', 'SJS_STRATA_PYTHON', 'SJS_STRATA_VISION_DIR'):
+        selected = os.environ.get(key)
+        if not selected and key == 'SJS_STRATA_VISION_DIR':
+            continue
+        if not selected or not Path(selected).is_absolute():
+            parser.error(f'Set {key} to an absolute path')
+        env[key] = selected
+    return NativeQualificationProfile(env, {
+        'engine': 'Strata', 'backend': 'HIP', 'context_tokens': 32768,
+        'reasoning_effort': 'xhigh', 'vision_device': 'cpu', 'stopped': True,
+    }, None)
+
+
 def main():
     """Run the selected fictional saved-history drafting qualification.
 
@@ -73,7 +92,10 @@ def main():
         SystemExit: Invalid CLI arguments.
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--native-appdata', type=Path, required=True,
+    parser.add_argument('--strata', action='store_true', help='Use the configured Strata vision profile')
+    parser.add_argument('--map-contacts', action='store_true',
+                        help='Exercise Strata contact planning, entry and live verification on a separate page')
+    parser.add_argument('--native-appdata', type=Path,
                         help='Private APPDATA under target with the installed native runtime and managed GGUF')
     parser.add_argument('--suite', choices=SUITES, default='history-drafts')
     add_profile_arguments(parser)
@@ -89,15 +111,24 @@ def main():
     parser.add_argument('--paired-fixture', type=Path,
                         help='Frozen capture pair and read mode for paired-image-vision')
     args = parser.parse_args()
+    if args.map_contacts and not args.strata:
+        parser.error('--map-contacts requires --strata')
     shell = shutil.which('pwsh') or shutil.which('powershell')
     if os.name != 'nt' or not shell:
         parser.error('Windows and PowerShell are required')
-    appdata = args.native_appdata.resolve(strict=True)
-    if (not appdata.is_relative_to(REPO / 'target') or not appdata.is_dir()
-            or args.native_appdata.is_symlink() or args.native_appdata.is_junction()):
-        parser.error('Select an ordinary private APPDATA directory under target')
+    if args.strata:
+        if args.native_appdata:
+            parser.error('Strata uses a fresh private APPDATA directory')
+        profile = strata_profile(args, parser)
+    else:
+        if not args.native_appdata:
+            parser.error('--native-appdata is required for the selected runtime')
+        appdata = args.native_appdata.resolve(strict=True)
+        if (not appdata.is_relative_to(REPO / 'target') or not appdata.is_dir()
+                or args.native_appdata.is_symlink() or args.native_appdata.is_junction()):
+            parser.error('Select an ordinary private APPDATA directory under target')
+        profile = select_profile(args, parser, REPO / 'target')
     device_only = args.suite == 'rocm-device'
-    profile = select_profile(args, parser, REPO / 'target')
     if device_only and not args.rocm_candidate:
         parser.error('The ROCm device check requires --rocm-candidate')
     if device_only and args.embedded_mtp:
@@ -144,10 +175,12 @@ def main():
             parser.error('Select a bounded paired image fixture under target')
         pair_bytes = original_pair.read_bytes()
     gib = 1024**3
-    reserve = 6 * gib
+    reserve = (8 if args.strata else 6) * gib
     available = available_physical_bytes()
     if device_only:
         budget = 6 * gib
+    elif args.strata:
+        budget = 20 * gib
     elif args.suite == 'grounded-answers':
         # Prior compiled answer runs peaked below 17 GiB. The measured
         # device-local replay peaked at 17.40 GiB of native Job commit.
@@ -160,22 +193,30 @@ def main():
         parser.error(f'This qualification needs a {budget // gib} GiB job and 6 GiB host reserve')
     test, evidence, scope = SUITES[args.suite]
     folder = Path(tempfile.mkdtemp(prefix=f'{args.suite}-run-', dir=REPO / 'target'))
+    if args.strata:
+        appdata = folder / 'appdata'
+        appdata.mkdir()
     print('Draft qualification:', folder, flush=True)
     # Keep the controlled app environment and record the same build scope as rehearsal.
     receipt = {'complete': False, 'scope': scope, 'suite': args.suite,
-               'engine': 'llama.cpp', 'sources': source_snapshot(REPO), 'launcher_sha256': digest(Path(__file__))}
+               'engine': 'Strata' if args.strata else 'llama.cpp',
+               'sources': source_snapshot(REPO), 'launcher_sha256': digest(Path(__file__))}
     receipt['runtime_profile'] = profile.expected
+    if args.map_contacts:
+        receipt['scope'] = 'Strata contact mapping, typed entry and independent visual and native review'
     if profile.recipe_sha256 is not None:
         receipt['rocm_recipe_sha256'] = profile.recipe_sha256
     memory = RamSamples()
     memory.thread.start()
     try:
         env = {key: value for key, value in os.environ.items()
-               if not key.upper().startswith(('WAYPOINT_', 'LLAMA_ARG_', 'GGML_'))}
+               if not key.upper().startswith(('WAYPOINT_', 'LLAMA_ARG_', 'GGML_', 'SJS_STRATA_'))}
         env.update(APPDATA=str(appdata), WAYPOINT_HISTORY_DRAFT_CONTAINED='1',
                    CARGO_BUILD_JOBS='2', RUST_TEST_THREADS='1',
                    CARGO_TERM_COLOR='never', PYTHONUTF8='1')
         env.update(profile.environment)
+        if args.map_contacts:
+            env['SJS_STRATA_MAPPING'] = '1'
         if device_only:
             env['CARGO_BUILD_JOBS'] = '1'
         if frame_mode:
@@ -243,8 +284,10 @@ def main():
             result_data = json.loads(result.read_bytes())
             if args.suite != 'history-drafts' and result_data['complete'] is not True:
                 raise RuntimeError('Model criteria or runtime teardown were not verified')
-            if args.suite == 'grounded-answers':
+            if args.suite == 'grounded-answers' or args.strata:
                 profile.verify_runtime(result_data['runtime'])
+            if args.map_contacts and result_data['mapping']['passed'] is not True:
+                raise RuntimeError('The selected contact planning mode did not verify its result')
         if frame_mode and (digest(frames) != receipt['frame_input_sha256']
                            or digest(frame_parser) != receipt['frame_parser_sha256']
                            or recorded_frame_vision(args.frame_replay, frame_focus != 'none', frame_focus == 'verified')

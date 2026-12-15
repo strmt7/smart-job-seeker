@@ -940,6 +940,36 @@ pub(crate) fn prepare_mapping(
         #[cfg(windows)]
         ModelSource::Native(choice) => {
             use crate::llama_cpp_runtime::RunFailure;
+            if let Some(enabled) = std::env::var_os("SJS_STRATA_MAPPING") {
+                if enabled != "1" {
+                    return Err("Set SJS_STRATA_MAPPING to 1 or leave it unset".into());
+                }
+                if !live
+                    .schema
+                    .fields
+                    .iter()
+                    .any(crate::suggestions::eligible_for_mapping)
+                {
+                    return without_model("No fields are eligible for local model review");
+                }
+                let calls = std::cell::RefCell::new(Vec::new());
+                let record = |name: &str, usage: &waypoint_inference::UsageReport| {
+                    calls
+                        .borrow_mut()
+                        .push(serde_json::json!({"task": name, "usage": usage}));
+                };
+                let (mut mapping, mut receipt) = crate::strata_runtime::run(
+                    "mapping",
+                    flag,
+                    "Form inspection was stopped",
+                    &record,
+                    |llm| suggest_with_lessons(llm, live.clone(), profile, lessons),
+                )?;
+                check_cancel(flag)?;
+                receipt["requests"] = serde_json::Value::Array(calls.into_inner());
+                mapping.inference = Some(receipt);
+                return Ok(mapping);
+            }
             let stop = flag.clone();
             let started = Instant::now();
             let guard = Arc::new(move || {
