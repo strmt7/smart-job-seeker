@@ -46,7 +46,9 @@ def main():
     """Bind the engine and build, own the process tree and retain each outcome under target."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser-bundle', type=Path, required=True)
-    parser.add_argument('--rescan-run', type=Path, help='Replay the verified --cancel-rescan run directory')
+    scenario = parser.add_mutually_exclusive_group()
+    scenario.add_argument('--rescan-run', type=Path, help='Replay the verified --cancel-rescan run directory')
+    scenario.add_argument('--contact-scope', action='store_true', help='Check field caption geometry without a model')
     parser.add_argument('--executable', type=Path, default=REPO / 'target/debug/waypoint_web.exe')
     parser.add_argument('--playwright', type=Path, default=REPO / 'target/layout-qa/node_modules/playwright-core')
     args = parser.parse_args()
@@ -54,11 +56,18 @@ def main():
     if not node or sys.platform != 'win32':
         parser.error('Requires Windows and Node.js')
     engine = args.browser_bundle.absolute()
-    executable = args.executable.resolve(strict=True)
+    executable = args.executable.resolve(strict=not args.contact_scope)
     playwright = args.playwright.resolve(strict=True)
     script = REPO / 'apps/web_app/scripts/qualify-review.cjs'
     worker = REPO / 'crates/waypoint_browser/src/rehearsal_worker.py'
-    inputs = [Path(__file__), script, worker, playwright / 'package.json', executable]
+    inputs = [Path(__file__), script, script.with_name('isolated-playwright.cjs'), worker, playwright / 'package.json']
+    if args.contact_scope:
+        inputs.extend([script.with_name('qualify-contact-scope.cjs'),
+                       worker.with_name('field_label_context.js')])
+        inputs.extend(REPO / f'apps/web_app/tests/fictional-form-vision/contact-{kind}.html'
+                      for kind in ('sections', 'regions'))
+    else:
+        inputs.append(executable)
     sources = [digest(file) for file in inputs]
     folder = Path(tempfile.mkdtemp(prefix='review-ui-', dir=REPO / 'target'))
     print('Review evidence:', folder, flush=True)
@@ -80,23 +89,37 @@ def main():
         environment = {k: v for k, v in os.environ.items()
                        if not k.upper().startswith(('WAYPOINT_', 'SJS_STRATA_', 'LLAMA_ARG_', 'GGML_'))}
         environment['WAYPOINT_REVIEW_CONTAINED'] = '1'
-        receipt['run'] = run([node, str(script), str(folder), str(executable), str(playwright),
-                              sys.executable, str(worker)], environment, folder / 'native.private.log', 140)
+        command = [node, str(script), str(folder), str(executable), str(playwright), sys.executable, str(worker)]
+        if args.contact_scope:
+            command.append('--contact-scope')
+        receipt['run'] = run(command, environment, folder / 'native.private.log', 140)
         if receipt['run']['exit_code'] or [digest(file) for file in inputs] != sources:
             raise RuntimeError('Review UI check failed or inputs changed')
         result = json.loads((folder / 'results.private.json').read_bytes())
-        if (result['closed']['cleanup_complete'] is not True or result['errors'] or result['exits'] != [0, 0]
-                or not {'index.html', 'app.js', 'workspace-theme.css'} <= result['assets'].keys()
+        if (result['closed']['cleanup_complete'] is not True or result['errors']
                 or result['ready']['capabilities'] != 0 or result['ready']['appcontainer'] is not True
-                or result['ready']['network_isolation']['loopback_exempt'] is not False
+                or result['ready']['network_isolation']['loopback_exempt'] is not False):
+            raise RuntimeError('Missing isolation or cleanup evidence')
+        if args.contact_scope:
+            ids = ['contact-sections', 'contact-regions']
+            if (result['exits'] != [0] or [case['id'] for case in result['cases']] != ids
+                    or result['invalid'] != dict(hidden=False, ambiguous=False, missing=False)
+                    or any(len(case['rows']) != 4 or any(row[name] is not True
+                           for row in case['rows'] for name in ('caption', 'label', 'control', 'stable'))
+                           for case in result['cases'])):
+                raise RuntimeError('Incomplete contact scope evidence')
+            receipt['screenshots'] = {name: digest(folder / f'{name}.png') for name in ids}
+        elif (result['exits'] != [0, 0]
+                or not {'index.html', 'app.js', 'workspace-theme.css'} <= result['assets'].keys()
                 or [case['width'] for case in result['cases']] != [1440, 390]
                 or any(case['settled'] is not True or case['restoredDisabled'] is not True
                        or case['exposed'] is not True or case['stops'] != 2 or case['polls'] < 2
                        for case in result['cases'])):
             raise RuntimeError('Incomplete review UI evidence')
-        receipt['screenshots'] = {
-            p.name: digest(p) for width in (1440, 390) for view in ('initial', 'restored', 'settled')
-            for p in (folder / f'{width}-{view}.png',)}
+        else:
+            receipt['screenshots'] = {
+                p.name: digest(p) for width in (1440, 390) for view in ('initial', 'restored', 'settled')
+                for p in (folder / f'{width}-{view}.png',)}
         receipt['result_sha256'] = digest(folder / 'results.private.json')
         receipt['complete'] = True
     finally:

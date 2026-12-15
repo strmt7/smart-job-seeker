@@ -255,7 +255,28 @@ struct FieldLabelContextBounds {
     focus: [f64; 4],
     label_focus: Option<[f64; 4]>,
     section_focus: Vec<[f64; 4]>,
+    section_text: Vec<String>,
     adjacent_caption: Option<String>,
+}
+
+impl FieldLabelContextBounds {
+    fn confirms_sections(
+        &self,
+        sections: &[waypoint_applications::form_mapping::FormSection],
+    ) -> bool {
+        self.label_focus.is_some()
+            && !self.section_focus.is_empty()
+            && self.section_focus.len() == self.section_text.len()
+            && self.section_text.iter().all(|text| !text.trim().is_empty())
+            && sections
+                .iter()
+                .filter(|section| !section.inferred)
+                .map(|section| section.label.split_whitespace().collect::<Vec<_>>())
+                .eq(self
+                    .section_text
+                    .iter()
+                    .map(|text| text.split_whitespace().collect::<Vec<_>>()))
+    }
 }
 
 // A radio's question and option text usually extend beyond its tiny input box.
@@ -2388,6 +2409,27 @@ impl CdpDriver {
     /// into view. The crop may omit a distant label or obscured content.
     pub fn screenshot_field_context(&mut self, selector: &str) -> Result<String, DriverError> {
         self.screenshot_element(selector, true, false)
+    }
+
+    /// Captures a focused review without losing the explicit section names
+    /// that disambiguate repeated labels. Inferred headings grant no identity.
+    /// Returns an error when the named sections cannot be verified in order.
+    pub fn screenshot_review_field(&mut self, field: &FormField) -> Result<String, DriverError> {
+        if field
+            .context
+            .sections
+            .iter()
+            .all(|section| section.inferred)
+        {
+            return self.screenshot_field_context(&field.selector);
+        }
+        let (image, bounds) = self.screenshot_field_detail_with_labels(&field.selector, false)?;
+        if !bounds.is_some_and(|geometry| geometry.confirms_sections(&field.context.sections)) {
+            return Err(DriverError(
+                "The field label and section headings could not be verified together. Review this field manually.".into(),
+            ));
+        }
+        Ok(image)
     }
 
     /// Capture a native-associated label/control region without changing focus.
@@ -7493,6 +7535,40 @@ mod traversal_tests {
     }
 
     use super::*;
+
+    #[test]
+    fn focused_section_crop_checks_label_and_ordered_captions() {
+        use waypoint_applications::form_mapping::FormSection;
+        let make = |label: &str| FormSection {
+            id: label.into(),
+            label: label.into(),
+            inferred: false,
+        };
+        let mut sections = [make("Job applicant"), make("Home address")];
+        let mut bounds = FieldLabelContextBounds {
+            bounds: [0.; 8],
+            viewport: [1.; 2],
+            focus: [0.; 4],
+            label_focus: Some([0.; 4]),
+            section_focus: vec![[0.; 4]; 2],
+            section_text: vec!["Job  applicant".into(), "Home address".into()],
+            adjacent_caption: None,
+        };
+        assert!(bounds.confirms_sections(&sections));
+        sections.swap(0, 1);
+        assert!(!bounds.confirms_sections(&sections));
+        sections.swap(0, 1);
+        sections[0].inferred = true;
+        assert!(!bounds.confirms_sections(&sections));
+        sections[0] = make("Emergency contact");
+        assert!(!bounds.confirms_sections(&sections));
+        sections[0] = make("Job applicant");
+        bounds.label_focus = None;
+        assert!(!bounds.confirms_sections(&sections));
+        bounds.label_focus = Some([0.; 4]);
+        bounds.section_focus.pop();
+        assert!(!bounds.confirms_sections(&sections));
+    }
 
     #[test]
     fn group_walk_shares_a_finite_budget_and_reports_incomplete() {

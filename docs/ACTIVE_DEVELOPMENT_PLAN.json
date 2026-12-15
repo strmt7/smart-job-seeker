@@ -1811,6 +1811,9 @@
         "apps/web_app/src/source_conditional_qualification.rs",
         "tools/qualify_review_ui.py",
         "apps/web_app/scripts/qualify-review.cjs",
+        "apps/web_app/scripts/isolated-playwright.cjs",
+        "apps/web_app/scripts/qualify-contact-scope.cjs",
+        "crates/waypoint_browser/src/field_label_context.js",
         "apps/web_app/tests/fictional-form-vision",
         "tools/form_corpus.py",
         "tools/freeze_form_development_panel.py",
@@ -1824,6 +1827,7 @@
         "Independent expected-value, repeated-control/section and whole-workflow truth; answer keys never enter model prompts"
       ],
       "evidence": [
+        "docs/g1/STRATA_REPEATED_CONTACTS_2026-12-15.md",
         "docs/g1/STRATA_CONDITIONAL_2026-12-15.md",
         "docs/g1/STRATA_LIVE_FIELDS_2026-12-15.md",
         "docs/g1/STRATA_VISION_2026-12-15.md",
@@ -3108,7 +3112,8 @@
       "docs/g1/STRATA_FIT_2026-12-15.md",
       "docs/g1/STRATA_VISION_2026-12-15.md",
       "docs/g1/STRATA_LIVE_FIELDS_2026-12-15.md",
-      "docs/g1/STRATA_CONDITIONAL_2026-12-15.md"
+      "docs/g1/STRATA_CONDITIONAL_2026-12-15.md",
+      "docs/g1/STRATA_REPEATED_CONTACTS_2026-12-15.md"
     ],
     "whole_workflow_qualification": false,
     "model_promotion": false,
@@ -3118,7 +3123,7 @@
       "Interrupt the private workflow after the first verified edit and during recapture. Reopen the workspace and verify manual status, partial evidence and absence of automatic retries.",
       "Compare the existing progressive additive-transition checks with the reviewed workspace route on the same fixtures. Reuse verified document and control identity to propose a fresh plan only. Retain the approval boundary and refuse replacement, relabelling or a network change.",
       "Use an independent fixture for completed and interrupted rescans driven directly from the rendered workspace. Compare with the recorded stop replay. Check the partial archive after reload and ensure that an earlier task cannot stop a replacement.",
-      "Verify repeated groups, asynchronous section changes, navigation and native changes with identical pixels.",
+      "Extend the two static contact layouts to repeated work histories after redraw. Verify asynchronous section changes, navigation and native changes with identical pixels.",
       "Measure full journeys, recovery, resource use and cancellation before switching more workflows."
     ]
   },

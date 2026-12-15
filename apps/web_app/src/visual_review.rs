@@ -1248,7 +1248,10 @@ pub(crate) fn analyze_strata_image(
         let guidance = if target.is_some_and(|(_, verified)| verified) {
             ""
         } else {
-            " Before copying text, compare the ink of each text input with the label and other controls. +             Muted, grey or noticeably lower-contrast text inside a box may be a placeholder even if +             it looks like a complete answer. Omit the entire observation for a possible hint, +             a clipped entry or an uncertain text state. If none qualify, return an empty observations array."
+            " Before copying text, compare the ink of each text input with the label and other controls. \
+             Muted, grey or noticeably lower-contrast text inside a box may be a placeholder even if \
+             it looks like a complete answer. Omit the entire observation for a possible hint, \
+             a clipped entry or an uncertain text state. If none qualify, return an empty observations array."
         };
         read(&format!("{prompt}{guidance}"), image, &schema)
     })

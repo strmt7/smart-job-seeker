@@ -176,7 +176,29 @@ def available():
             (perf.commit_limit - perf.commit_total) * perf.page_size)
 
 
-def generate(engine, paths, task, reserve, vision=None):
+def check_headroom(sample, ram_gib):
+    """Reserve physical headroom and the original system commit allowance independently."""
+    if type(ram_gib) is not int or ram_gib not in (12, 16):
+        raise ValueError('Invalid Strata memory budget')
+    ram, commit = sample
+    if ram < (ram_gib + 8) * GIB:
+        raise ValueError(f'Strata needs {ram_gib + 8} GiB free physical RAM to start')
+    if commit < 24 * GIB:
+        raise ValueError('Strata needs 24 GiB free system commit capacity to start')
+
+
+def memory_stop(before, current, ram_gib):
+    """Identify a breached host limit without attributing global totals to one process."""
+    for label, start, free, ceiling in zip(('physical RAM', 'system commit'),
+                                           before, current, (ram_gib, 16), strict=True):
+        if free < 8 * GIB:
+            return f'Strata stopped with under 8 GiB available {label}'
+        if start - free > ceiling * GIB:
+            return f'Strata stopped after available {label} fell by more than {ceiling} GiB'
+    return None
+
+
+def generate(engine, paths, task, reserve, ram_gib, vision=None):
     """Run one private HIP child inside the application-owned Windows Job."""
     from tokenizers import Tokenizer
     weights, ple, vocab = paths
@@ -188,29 +210,31 @@ def generate(engine, paths, task, reserve, vision=None):
                PATH=os.pathsep.join(map(str, (engine, engine / 'rocm/bin', win / 'System32', win))))
     args = [str(engine / 'strata-q4-lite.exe'), '--serve', '--model', str(weights),
             '--ple-gguf', str(ple), '--max-ctx', str(CONTEXT), '--device', '0',
-            '--kv', 'int8', '--ram-budget-mib', '16384', '--ram-reserve-mib', '8192',
+            '--kv', 'int8', '--ram-budget-mib', str(ram_gib * 1024), '--ram-reserve-mib', '8192',
             '--usage-profile', 'off', '--vram-reserve', str(reserve), '--ple-io', 'mmap']
     if vision:
         args.extend(['--vision', str(vision), '--vision-device', 'cpu'])
     before = available()
-    if min(before) < 24 * GIB:
-        raise ValueError('Strata needs 24 GiB free RAM and commit capacity to start')
+    check_headroom(before, ram_gib)
     with subprocess.Popen(args, cwd=directory, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW) as child:
         finished = threading.Event()
-        stopped = threading.Event()
+        stop_reason = None
         minima = list(before)
 
         def watch():
+            nonlocal stop_reason
             try:
                 while not finished.wait(.5):
                     current = available()
                     for i, value in enumerate(current):
                         minima[i] = min(minima[i], value)
-                        if value < 8 * GIB or before[i] - value > 16 * GIB:
-                            raise ValueError('Memory reserve exhausted')
+                    stop_reason = memory_stop(before, current, ram_gib)
+                    if stop_reason:
+                        break
             except Exception:
-                stopped.set()
+                stop_reason = 'Strata stopped because host memory could not be measured'
+            if stop_reason:
                 child.kill()
 
         monitor = threading.Thread(target=watch)
@@ -291,8 +315,8 @@ def generate(engine, paths, task, reserve, vision=None):
             if child.poll() is None:
                 child.kill()
                 child.wait(timeout=5)
-            if stopped.is_set():
-                raise ValueError('Strata host memory reserve was reached or unavailable')
+            if stop_reason:
+                raise ValueError(stop_reason)
     if not count:
         raise ValueError('Strata finished without a generation')
     return {'inference': {
@@ -303,6 +327,8 @@ def generate(engine, paths, task, reserve, vision=None):
         'reasoning_effort': 'xhigh', 'reasoning_present': True, 'kv': 'int8', 'ple_io': 'mmap',
         'prompt_tokens': prompts, 'verified_completions': count - invalid,
         'invalid_completions': invalid, 'decode_timing': totals,
+        'ram_budget_gib': ram_gib, 'ram_reserve_gib': 8,
+        'initial_free_ram': before[0], 'initial_free_commit': before[1],
         'vram_reserve_mib': reserve, 'minimum_free_ram': minima[0], 'minimum_free_commit': minima[1],
         'stopped': True}}
 
@@ -316,15 +342,15 @@ def execute(request):
         raise ValueError('Select a local Python with tokenizers 0.23.3 installed') from None
     if tokenizers.__version__ != '0.23.3':
         raise ValueError('This Strata profile requires tokenizers 0.23.3')
-    if min(available()) < 24 * GIB:
-        raise ValueError('Strata needs 24 GiB free RAM and commit capacity to start')
+    ram_gib = request['ram_budget_gib']
+    check_headroom(available(), ram_gib)
     if request.get('task') not in (*OBJECT_TASKS, 'search'):
         raise ValueError('Unsupported local model task')
     with contextlib.ExitStack() as stack:
         engine = root(request['engine'])
         paths = verify(stack, engine, root(request['pack']))
         vision = hold(stack, root(request['vision_dir']), *VISION) if request['task'] == 'vision' else None
-        return generate(engine, paths, request['task'], request['reserve_mib'], vision)
+        return generate(engine, paths, request['task'], request['reserve_mib'], ram_gib, vision)
 
 
 def receive():

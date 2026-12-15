@@ -6,8 +6,9 @@ const path = require('node:path');
 const {spawn} = require('node:child_process');
 const {once} = require('node:events');
 const {createHash} = require('node:crypto');
-const {createInterface} = require('node:readline');
-const [folder, executable, playwright, python, worker] = process.argv.slice(2);
+const {isolatedBrowser} = require('./isolated-playwright.cjs');
+const [folder, executable, playwright, python, worker, mode] = process.argv.slice(2);
+const contactScope = mode === '--contact-scope';
 assert.equal(process.env.WAYPOINT_REVIEW_CONTAINED, '1', 'Run tools/qualify_review_ui.py');
 const {chromium} = require(playwright);
 const file = name => path.join(folder, name);
@@ -58,41 +59,6 @@ async function startWorkspace() {
     });
     server.done.then(() => reject(Error('Workspace stopped during startup')));
   });
-}
-
-// Playwright's transport overload accepts CDP messages without a port or WebSocket.
-async function isolatedBrowser() {
-  const child = start(python, ['-I', '-B', worker]);
-  const send = message => child.stdin.write(JSON.stringify(message) + '\n');
-  const transport = {
-    send({id, method, params, sessionId}) {
-      result.lastCommand = {id, method, attached: Boolean(sessionId)};
-      send({id, method, params: params ?? {}, ...(sessionId ? {sessionId} : {})});
-    },
-    close() {if (child.stdin.writable) child.stdin.end('{"op":"close"}\n');},
-  };
-  const lines = createInterface({input: child.stdout});
-  const ready = new Promise((resolve, reject) => {
-    lines.on('line', line => {
-      const event = JSON.parse(line);
-      if (event.type === 'ready') resolve(event);
-      else if (event.type === 'closed') result.closed = event;
-      else if (event.type) {
-        result.errors.push(event.code || event.type);
-        reject(Error('Unexpected isolation event'));
-      } else transport.onmessage?.(event);
-    });
-    child.done.then(() => {
-      transport.onclose?.();
-      reject(Error('Isolated engine exited before readiness'));
-    });
-  });
-  send(JSON.parse(fs.readFileSync(file('browser.private.json'))));
-  result.ready = await ready;
-  assert.equal(result.ready.appcontainer, true);
-  assert.equal(result.ready.capabilities, 0);
-  assert.equal(result.ready.network_isolation.loopback_exempt, false);
-  return chromium.connectOverCDP(transport, {timeout: 15000});
 }
 
 async function check(browser, server, width, height) {
@@ -223,9 +189,10 @@ async function check(browser, server, width, height) {
 (async () => {
   let browser;
   try {
-    const server = await startWorkspace();
-    browser = await isolatedBrowser();
-    for (const size of [[1440, 900], [390, 844]]) await check(browser, server, ...size);
+    const server = contactScope ? null : await startWorkspace();
+    browser = await isolatedBrowser({start, python, worker, result, file, chromium});
+    if (contactScope) await require('./qualify-contact-scope.cjs').checkContacts(browser, file, result);
+    else for (const size of [[1440, 900], [390, 844]]) await check(browser, server, ...size);
   } finally {
     try {await browser?.close();}
     finally {
@@ -236,7 +203,7 @@ async function check(browser, server, width, height) {
       save();
     }
   }
-  assert.deepEqual(result.exits, [0, 0]);
+  assert.deepEqual(result.exits, contactScope ? [0] : [0, 0]);
   assert.deepEqual(result.errors, []);
   assert.equal(result.closed.cleanup_complete, true);
 })().catch(error => {

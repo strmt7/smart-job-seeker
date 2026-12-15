@@ -435,8 +435,19 @@ fn run_session<T>(
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    let group = ProcessGroup::with_options(ProcessGroupOptions::default().max_memory(16 * GIB))
-        .map_err(|e| e.to_string())?;
+    // The smaller limit is under qualification on isolated, rendered forms.
+    // Never change a user's profile or reduce the host reserve to admit a test.
+    let ram_gib = if cfg!(test)
+        && matches!(task, "mapping" | "vision")
+        && std::env::var("WAYPOINT_STRATA_FORM_BUDGET_GIB").as_deref() == Ok("12")
+    {
+        12
+    } else {
+        16
+    };
+    let group =
+        ProcessGroup::with_options(ProcessGroupOptions::default().max_memory(ram_gib * GIB))
+            .map_err(|e| e.to_string())?;
     let command = Command::new(&python).args(["-I", "-B"]).arg(&script);
     #[cfg(test)]
     let command =
@@ -453,7 +464,8 @@ fn run_session<T>(
     } = launch(&runtime, &group, command)?;
     let result = (|| {
         let mut input = input.ok_or("Missing Strata input pipe")?;
-        let config = json!({"engine":engine,"pack":pack,"task":task,"reserve_mib":reserve,"vision_dir":vision_dir});
+        let config = json!({"engine":engine,"pack":pack,"task":task,"reserve_mib":reserve,
+            "ram_budget_gib":ram_gib,"vision_dir":vision_dir});
         runtime
             .block_on(input.write_line(&config.to_string()))
             .map_err(|_| "Cannot start Strata worker")?;
@@ -495,6 +507,8 @@ fn run_session<T>(
             || receipt["verified_completions"] != session.count - session.invalid
             || receipt["stopped"] != true
             || receipt["engine"] != "Strata"
+            || receipt["ram_budget_gib"] != ram_gib
+            || receipt["ram_reserve_gib"] != 8
             || receipt["context_tokens"] != 32768
             || receipt["reasoning_effort"] != "xhigh"
             || receipt["reasoning_present"] != true

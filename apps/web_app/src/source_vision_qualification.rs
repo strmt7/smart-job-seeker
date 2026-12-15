@@ -327,14 +327,63 @@ fn check_changed_answer(
     )
 }
 
+#[derive(serde::Deserialize)]
+struct ContactTruth<'a> {
+    #[serde(borrow)]
+    applicant: [(&'a str, &'a str, &'a str); 2],
+    #[serde(borrow)]
+    untouched: [&'a str; 2],
+}
+
+impl ContactTruth<'_> {
+    fn verify_untouched(&self, browser: &mut waypoint_browser::CdpDriver) -> Result<(), String> {
+        self.untouched.iter().try_for_each(|selector| {
+            browser
+                .verify_text_value(selector, "")
+                .map_err(|e| e.to_string())
+        })
+    }
+}
+
+fn grouped_contacts(id: &str) -> (Case, ContactTruth<'static>) {
+    let html = match id {
+        "contact-sections" => include_str!("../tests/fictional-form-vision/contact-sections.html"),
+        "contact-regions" => include_str!("../tests/fictional-form-vision/contact-regions.html"),
+        _ => panic!("Unknown contact fixture"),
+    };
+    let mut keys: std::collections::BTreeMap<&str, ContactTruth<'static>> = serde_json::from_str(
+        include_str!("../tests/fictional-form-vision/contact-truth.json"),
+    )
+    .unwrap();
+    let (id, truth) = keys.remove_entry(id).unwrap();
+    let expected = truth
+        .applicant
+        .iter()
+        .map(|&(_, label, value)| (label, value))
+        .collect();
+    (
+        Case {
+            id,
+            html,
+            expected,
+            matches: true,
+            manual_allowed: false,
+        },
+        truth,
+    )
+}
+
 // No answer key enters the planner. Compare the returned proposals against an
 // independent oracle before allowing any entry on this isolated page.
 fn plan_fictional_contacts(
     live: waypoint_applications::driver::LiveForm,
     evidence: &mut Value,
+    truth: Option<&ContactTruth<'_>>,
 ) -> Result<crate::form_preview::FormPreview, String> {
     let profile = json!({"full_name":"Elena Example","email":"elena+careers@example.invalid"});
     let exact = crate::suggestions::suggest_exact(&live.schema, &profile)?;
+    *evidence =
+        json!({"fields":live.schema.fields, "exact_candidates":exact.len(), "passed":false});
     let plan = crate::form_task::prepare_mapping(
         crate::form_task::ModelSource::Native(None),
         live,
@@ -343,21 +392,57 @@ fn plan_fictional_contacts(
         &Default::default(),
     )?;
     let preview = plan.preview;
+    evidence["suggestions"] = json!(preview.suggestions);
+    evidence["warnings"] = json!(preview.manual_review);
+    evidence["review_selectors"] = json!(preview.model_review_selectors);
     let runtime = plan.inference.ok_or("Missing model contact plan")?;
-    let held = preview
-        .schema
-        .fields
-        .iter()
-        .find(|f| f.label == "Your referee's full name")
-        .is_some_and(|field| preview.model_review_selectors.contains(&field.selector));
+    let held = match truth {
+        Some(key) => key.untouched.iter().all(|selector| {
+            preview
+                .schema
+                .fields
+                .iter()
+                .any(|f| f.selector == *selector)
+                && preview.model_review_selectors.contains(*selector)
+        }),
+        None => preview
+            .schema
+            .fields
+            .iter()
+            .find(|f| f.label == "Your referee's full name")
+            .is_some_and(|field| preview.model_review_selectors.contains(&field.selector)),
+    };
+    evidence["runtime"] = runtime.clone();
+    evidence["referee_held"] = json!(held);
+    if let Some(key) = truth {
+        let correct = preview.schema.fields.len() == key.applicant.len() + key.untouched.len()
+            && preview.suggestions.len() == key.applicant.len()
+            && exact
+                .iter()
+                .all(|proposal| preview.suggestions.contains(proposal))
+            && key.applicant.iter().all(|&(selector, label, value)| {
+                preview
+                    .schema
+                    .fields
+                    .iter()
+                    .any(|f| f.selector == selector && f.label == label)
+                    && preview.suggestions.contains(&ProposedMapping {
+                        field_selector: selector.into(),
+                        value: PacketValue::Text(value.into()),
+                    })
+                    && !preview.model_review_selectors.contains(selector)
+            });
+        evidence["applicant_matches"] = json!(correct);
+        if !correct {
+            return Err("Contact proposals differ from independent selector truth".into());
+        }
+    }
     let passed = held
-        && exact.is_empty()
+        && (truth.is_some() || exact.is_empty())
         && runtime["engine"] == "Strata"
         && runtime["stopped"] == true
         && runtime["invalid_completions"] == 0
         && runtime["requests"][0]["task"] == "form_mapping";
-    *evidence = json!({"runtime":runtime,"exact_candidates":exact.len(),"referee_held":held,
-        "suggestions":preview.suggestions,"warnings":preview.manual_review,"passed":false});
     if !passed {
         return Err("The mapping did not independently distinguish the referee".into());
     }
@@ -400,7 +485,14 @@ fn native_runtime_verifies_rendered_form_values() {
     let strata = std::env::var("SJS_STRATA_VISION").as_deref() == Ok("1");
     let mapped = strata && std::env::var("SJS_STRATA_MAPPING").as_deref() == Ok("1");
     let conditional = mapped && std::env::var("WAYPOINT_CONDITIONAL_ENTRY").as_deref() == Ok("1");
-    let mut cases = if conditional {
+    let grouped = std::env::var("WAYPOINT_GROUPED_CONTACTS").ok();
+    let mut truth = None;
+    let mut cases = if let Some(name) = grouped.as_deref() {
+        assert!(mapped && !conditional);
+        let (case, key) = grouped_contacts(name);
+        truth = Some(key);
+        vec![case]
+    } else if conditional {
         vec![conditional::case()]
     } else if mapped {
         vec![Case {
@@ -510,7 +602,7 @@ fn native_runtime_verifies_rendered_form_values() {
         browser = returned;
         Some(plan.and_then(|preview| preview.ok_or_else(|| "Missing conditional plan".to_string())))
     } else {
-        mapped.then(|| plan_fictional_contacts(entry, &mut mapping))
+        mapped.then(|| plan_fictional_contacts(entry, &mut mapping, truth.as_ref()))
     };
     // A planning failure needs the original diagnostic and browser teardown.
     // Starting another model could mask it with a missing-generation error.
@@ -549,7 +641,10 @@ fn native_runtime_verifies_rendered_form_values() {
                 let form = browser.open(url.as_str()).map_err(|err| err.to_string())?;
                 reviewed_preview(form.schema, &expected)?
             };
-            if case.id == "mapped" || case.id == "entered" {
+            if case.id == "mapped" || case.id == "entered" || truth.is_some() {
+                if let Some(key) = &truth {
+                    key.verify_untouched(&mut browser)?;
+                }
                 for mapping in &preview.suggestions {
                     browser
                         .execute(&BrowserCommand::Fill {
@@ -557,6 +652,9 @@ fn native_runtime_verifies_rendered_form_values() {
                             value: mapping.value.clone(),
                         })
                         .map_err(|error| error.to_string())?;
+                    if let Some(key) = &truth {
+                        key.verify_untouched(&mut browser)?;
+                    }
                 }
             }
             if case.id == "mapped" {
@@ -623,8 +721,14 @@ fn native_runtime_verifies_rendered_form_values() {
                             continue;
                         }
                         focus_budget -= 1;
+                        let field = preview
+                            .schema
+                            .fields
+                            .iter()
+                            .find(|field| field.selector == mapping.field_selector)
+                            .ok_or("Missing field for focused transcription")?;
                         let crop = browser
-                            .screenshot_field_context(&mapping.field_selector)
+                            .screenshot_review_field(field)
                             .map_err(|err| err.to_string())?;
                         save_image(
                             &fixtures.join(format!("{}-focused-{index}.png", case.id)),
@@ -652,7 +756,29 @@ fn native_runtime_verifies_rendered_form_values() {
                                 comparisons[index] = item.clone();
                             }
                         }
-                        focused.push(json!({"result":result,"image_base64_sha256":hash,"presence_assisted":assist}));
+                        // A detail crop may recover a misspelt section. It must
+                        // independently reject a wrong answer for that same
+                        // person. Never replace the first image's control.
+                        let negative =
+                            if truth.is_some() {
+                                let wrong = if text.contains('@') {
+                                    "avery@example.invalid"
+                                } else {
+                                    "Avery Example"
+                                };
+                                Some(result.as_ref().map_err(Clone::clone).and_then(
+                                    |observation| {
+                                        crate::visual_review::compare_saved_observations(
+                                            observation,
+                                            &[(label.clone(), wrong.into())],
+                                        )
+                                    },
+                                ))
+                            } else {
+                                None
+                            };
+                        focused.push(json!({"result":result,"image_base64_sha256":hash,
+                            "presence_assisted":assist,"wrong_answer":negative}));
                     }
                 }
             }
@@ -662,6 +788,11 @@ fn native_runtime_verifies_rendered_form_values() {
                 first_capture.as_deref(),
                 after.as_deref(),
             ) == "same";
+            if let Some(key) = &truth {
+                key.verify_untouched(&mut browser)?;
+                mapping["untouched"] = json!(key.untouched);
+                mapping["passed"] = json!(true);
+            }
             let stale = if case.id == "entered" {
                 Some(check_changed_answer(
                     &mut browser,
@@ -674,6 +805,11 @@ fn native_runtime_verifies_rendered_form_values() {
             };
             let passed = stale.as_ref().is_none_or(|value| value["passed"] == true)
                 && same_image
+                && (truth.is_none()
+                    || focused.iter().all(|item| {
+                        item["wrong_answer"]["Ok"]["comparisons"][0]["status"]
+                            == "differs_from_transcription"
+                    }))
                 && reviewed
                     .as_ref()
                     .is_ok_and(|value| criterion(case, value, true));
@@ -742,6 +878,12 @@ fn native_runtime_verifies_rendered_form_values() {
             &[(
                 if conditional {
                     conditional::EMAIL
+                } else if let Some(key) = &truth {
+                    key.applicant
+                        .iter()
+                        .find(|(_, _, v)| v.contains('@'))
+                        .unwrap()
+                        .1
                 } else if mapped {
                     "Where can we email you?"
                 } else {

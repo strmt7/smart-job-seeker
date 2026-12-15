@@ -20,12 +20,36 @@ with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path
 
 
 class StrataProtocolTests(unittest.TestCase):
+    def test_strata_reserves_physical_and_commit_headroom_for_both_job_sizes(self):
+        for budget in (12, 16):
+            floor = (budget + 8) * 1024**3
+            commit = 24 * 1024**3
+            strata.check_headroom((floor, commit), budget)
+            for sample in ((floor - 1, commit), (floor, commit - 1)):
+                with self.assertRaises(ValueError):
+                    strata.check_headroom(sample, budget)
+        for invalid in (False, 12.0, 0, 8, 17):
+            with self.assertRaises(ValueError):
+                strata.check_headroom((64 * 1024**3,) * 2, invalid)
+
+    def test_strata_keeps_commit_guard_independent_of_physical_job_limit(self):
+        gib = 1024**3
+        start = (24 * gib, 40 * gib)
+        self.assertIsNone(strata.memory_stop(start, (12 * gib, 24 * gib), 12))
+        self.assertIn('physical RAM', strata.memory_stop(start, (12 * gib - 1, 40 * gib), 12))
+        self.assertIn('system commit', strata.memory_stop(start, (20 * gib, 24 * gib - 1), 12))
+        for sample in ((7 * gib, 10 * gib), (9 * gib, 7 * gib)):
+            self.assertIn('under 8 GiB', strata.memory_stop((20 * gib, 24 * gib), sample, 12))
+
     def test_isolated_entry_scenarios_require_strata_and_do_not_mix(self):
         for flags, message in [
                 (['--conditional-entry'], 'require --strata'),
                 (['--cancel-rescan'], 'require --strata'),
                 (['--strata', '--conditional-entry', '--cancel-rescan'], 'not allowed with'),
                 (['--map-contacts'], 'require --strata'),
+                (['--grouped-contacts', 'contact-sections'], 'require --strata'),
+                (['--strata', '--grouped-contacts', 'contact-regions'], 'require --suite'),
+                (['--strata', '--grouped-contacts', 'contact-regions', '--map-contacts'], 'not allowed with'),
                 (['--strata', '--conditional-entry', '--map-contacts'], 'not allowed with')]:
             with self.subTest(flags=flags), patch.object(sys, 'argv', ['runner', *flags]), \
                     patch.object(sys, 'stderr', io.StringIO()) as errors, \

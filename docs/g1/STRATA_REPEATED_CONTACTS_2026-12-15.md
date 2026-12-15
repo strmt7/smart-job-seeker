@@ -1,0 +1,155 @@
+# Repeated contact fields
+
+The [procedure](../LOCAL_VISION_QUALIFICATION.md#identical-labels-for-different-people)
+uses two fictional pages frozen with their independent selector keys in
+`a8aad6dd`. The first places a professional reference above the applicant.
+The second places the candidate above an emergency contact and reverses the
+order of the two questions. Each page has two name and two email fields.
+No live employer site participates. Both pages are development cases once
+examined and cannot count as untouched promotion evidence.
+
+## What the camera could see
+
+On the initial run the browser located all eight controls. None of the
+eight detail results supplied the associated section and label boxes.
+The schema reader recognized named regions and sections, while the
+crop query recognized fieldsets and groups but skipped those ancestors.
+The workspace also used a generic rectangle for a targeted review.
+
+The shared capture query now includes explicitly labelled sections and
+regions. A targeted review of a field with explicit section names checks
+the label, caption boxes and ordered names before using the detail image.
+The crop geometry and captions are measured again after capture. The
+same path is used to check the result against a fresh frame.
+
+The instrumented browser check found all eight controls, labels and
+captions after the change. Native and recorded queries agreed. A hidden
+heading, a duplicated reference ID and a missing target all failed to
+produce a section box. The first repeat stopped at the worker deadline
+while inserting the test script. Direct evaluation of the same read-only
+query completed. The isolated browser reported cleanup. Geometry report
+SHA-256 `0a9b09632103f305b2a08ecc475f1d87a0433ecd3841b4dfb611949cea5dae04`.
+
+## Memory and admission
+
+The first launch was refused before inference with 20.80 GiB of RAM
+available. Ten previous rendered-form trials included eight completed
+runs. Their highest Windows Job commit was 4.91 GiB. This measurement
+excludes some system-wide allocation and file caching, so it cannot
+replace a host reserve.
+
+The first experimental limit was 12 GiB of aggregate Job commit,
+including an 8 GiB worker. Each experiment kept 8 GiB of RAM outside
+the Job. The pack, projector, KV type, context, reasoning effort and
+device remained the same.
+
+The first smaller run stopped before returning a plan. The original
+monitor combined physical and commit diagnostics so the exact trigger
+was unknown. The sampled physical minimum was 21.41 GiB. The browser
+closed with zero observed non-read requests. Native report SHA-256
+`1bc50ae23b92ffddc6abce9dce5b88419851bb46969d2af6e3b5941077cfcde3`.
+
+The monitor now distinguishes a missing sample, a reserve breach and a
+drop in each resource. Physical RAM may fall by at most the selected
+worker budget. System commit retains the original 24 GiB startup
+requirement and 16 GiB maximum fall. Both retain an 8 GiB reserve.
+These are whole-host observations, including unrelated changes.
+
+The second 8 GiB trial mapped the two applicant controls correctly,
+held the two reference fields and left them empty during entry. During
+mapping, available system commit fell by 12.52 GiB while physical
+availability fell by 2.87 GiB. The visual worker returned an incomplete
+response. The outer Job peaked at 8.61 GiB, which does not establish
+which allocation or operation caused the incomplete response. The
+case failed. Native report SHA-256
+`2e9f2cef54bbe79774fa4e48e8494756cdacd56d19a5b4a3be4e6b2d5fa07a49`.
+
+The 8 GiB worker setting was removed. The revised test profile uses
+a 12 GiB worker in a 16 GiB Job when available RAM is at least 24 GiB
+but below 28 GiB. With more headroom the original 16 GiB worker and
+20 GiB Job apply. This change only applies to isolated Strata rendered
+form tests. Production memory limits remain unchanged.
+
+## What happened with the two people
+
+The 12 GiB worker ran Qwen4 under Strata on HIP, with the shared pack,
+32,768 tokens of context, xhigh reasoning and the CPU projector. The
+fixtures contain no submission controls. A scoped plan must identify
+both applicant selectors and hold both other controls for review.
+Each page then requires independent readback and visual comparison.
+The wrong-email check requires a positive disagreement with the first
+transcription. An unobserved answer fails that check.
+
+The named sections passed on the first full image with no exact
+suggestions. The worker filled both applicant fields, left both
+reference fields blank and rejected the wrong email. The run took
+122.964 seconds including compilation. The minimum sampled free
+RAM was 22.03 GiB. Native report SHA-256
+`459aeebfe5da0a8f25fd8ff0b5c3b7c78cd698477817472edac0b7e328cbdf15`.
+
+The regions had two exact suggestions. The applicant entries and
+untouched emergency contact were correct. The first transcription
+read “Candidate” as “Candide” twice. Two section-aware detail images
+recovered both labels and values. The saved first transcription
+still could not establish a disagreement for the alternate email,
+so the run failed. It took 104.947 seconds with at least 22.32 GiB
+free in the samples. Native report SHA-256
+`3e93664acc8b3b54b36f8a74b1a3da41d107ccd644ba512c0b6e294ee9b60a28`.
+
+A second regions run removed stray plus signs in the transcription
+instructions and added a spelling reminder. It repeated the same
+mistake, recovery and failed wrong-email check in 170.743 seconds.
+The minimum sampled free RAM was 21.35 GiB. Native report SHA-256
+`23e58cc2180e8c7d7e7897965820fc7a2aaf61c148698c948c6f010450b524b5`.
+The spelling reminder was removed. The prompt cleanup remains.
+
+A larger full image at 1125 × 775 pixels instead of 900 × 620 produced
+“Candiate”. The two detail crops again recovered both fields, but the
+original wrong-email check failed. The trial took 162.211 seconds and
+the minimum sampled free RAM was 20.91 GiB. Native report SHA-256
+`1ddaa82ad3c4647436af952507345fb8f852c158cccf5b3ca53a791bcc77edc3`.
+The scaling experiment was removed. None of these trials establishes
+that changing a single parameter caused a particular spelling.
+
+## Separate checks for the recovered readings
+
+The final regions run kept the original full-page check. The first
+transcription again reported “Candide”. Its wrong-email check remained
+unobserved and **the run failed**. The qualification harness then
+evaluated each focused reading against both the actual answer and a
+different answer for the same person. Both focused readings matched
+the native values. Both rejected their alternate answers. The crop
+prompts had verified text presence and received no answer. The other
+person's controls remained blank. The run took 229.718 seconds including
+compilation and the minimum sampled free RAM was 21.92 GiB. Native
+report SHA-256
+`9612dea596fb211e27c5b90ebe728e5a0afdce7b51fdd86679e2cc40d84866cf`.
+
+The final sections run had enough headroom for the normal 16 GiB
+worker. The two applicant answers matched on the first image, the
+other two fields stayed blank and the wrong email was rejected.
+The run took 138.378 seconds with a sampled minimum of 24.08 GiB
+free. Native report SHA-256
+`9dbcf0066b3a5353a1f4b338aa8d0c50fd6d7532d287e536e104c424528b3587`.
+Both final runs closed the browser and observed zero non-read requests.
+The final score across the two layouts is 4/4 correct entries,
+4/4 untouched controls, 2/4 first-image matches, 4/4 matches after
+review and 1/2 layouts passing every criterion.
+
+The isolated harness schedules the close-ups. The workspace supports
+targeted review but these measurements do not establish automatic
+workspace recovery. Retain the uncertain first reading. Do not equate
+similar headings or infer identity from a matching email. A later
+workspace test should change the group between captures, keep the same
+visible value, and require a new observation before accepting it.
+
+## Regression panel
+
+The [eight existing pages](STRATA_LIVE_FIELDS_2026-12-15.md) passed
+all nine criteria on the first reading with the final code. The run
+used eight visual calls, no detail retries and the original saved
+transcription for the alternate email. It took 160.115 seconds with
+a sampled minimum of 26.36 GiB available. The browser closed with zero
+observed non-read requests. Native report SHA-256
+`50cd3739391ddd752bc20d092e420ddc65d6041bc88e410ee8faddf45a5e88db`.
+These regression results are separate from the two new layouts.

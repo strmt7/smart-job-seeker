@@ -99,6 +99,8 @@ def main():
     entry = parser.add_mutually_exclusive_group()
     entry.add_argument('--map-contacts', action='store_true',
                        help='Exercise Strata contact planning, entry and live verification on a separate page')
+    entry.add_argument('--grouped-contacts', choices=('contact-sections', 'contact-regions'),
+                       help='Map identical labels across separately named people and verify untouched fields')
     entry.add_argument('--conditional-entry', action='store_true',
                        help='Verify that a revealed field interrupts the batch and requires a fresh plan')
     entry.add_argument('--cancel-rescan', action='store_true',
@@ -120,9 +122,11 @@ def main():
                         help='Frozen capture pair and read mode for paired-image-vision')
     args = parser.parse_args()
     conditional = args.conditional_entry or args.cancel_rescan
-    mapping = args.map_contacts or conditional
+    mapping = args.map_contacts or conditional or args.grouped_contacts is not None
     if mapping and not args.strata:
         parser.error('Contact entry suites require --strata')
+    if mapping and args.suite != 'rendered-form-vision':
+        parser.error('Contact entry suites require --suite rendered-form-vision')
     shell = shutil.which('pwsh') or shutil.which('powershell')
     if os.name != 'nt' or not shell:
         parser.error('Windows and PowerShell are required')
@@ -187,10 +191,12 @@ def main():
     gib = 1024**3
     reserve = (8 if args.strata else 6) * gib
     available = available_physical_bytes()
+    form_budget = 12 if rendered_mode and args.strata and available < 28 * gib else 16
     if device_only:
         budget = 6 * gib
     elif args.strata:
-        budget = 20 * gib
+        # Reserve four GiB for the build helper, app and isolated browser.
+        budget = (form_budget + 4) * gib
     elif args.suite == 'grounded-answers':
         # Prior compiled answer runs peaked below 17 GiB. The measured
         # device-local replay peaked at 17.40 GiB of native Job commit.
@@ -217,6 +223,9 @@ def main():
         receipt['scope'] = 'Strata mapping cancellation and partial evidence recovery without a visual grade'
     elif args.conditional_entry:
         receipt['scope'] = 'Strata conditional select, stale plan refusal and separately reviewed entry'
+    elif args.grouped_contacts:
+        receipt['scope'] = 'Strata repeated contact labels and independent selector checks'
+        receipt['fixture'] = args.grouped_contacts
     elif args.map_contacts:
         receipt['scope'] = 'Strata contact mapping, typed entry and independent visual and native review'
     if profile.recipe_sha256 is not None:
@@ -230,8 +239,13 @@ def main():
                    CARGO_BUILD_JOBS='2', RUST_TEST_THREADS='1',
                    CARGO_TERM_COLOR='never', PYTHONUTF8='1')
         env.update(profile.environment)
+        if rendered_mode and args.strata:
+            receipt['form_worker_budget_gib'] = form_budget
+            env['WAYPOINT_STRATA_FORM_BUDGET_GIB'] = str(form_budget)
         if mapping:
             env['SJS_STRATA_MAPPING'] = '1'
+        if args.grouped_contacts:
+            env['WAYPOINT_GROUPED_CONTACTS'] = args.grouped_contacts
         if conditional:
             env['WAYPOINT_CONDITIONAL_ENTRY'] = '1'
         if args.cancel_rescan:
@@ -314,7 +328,14 @@ def main():
                         or 'cases' in result_data):
                     raise RuntimeError('The cancellation could not be verified')
             elif mapping:
-                scenario = 'conditional' if args.conditional_entry else 'mapped'
+                scenario = args.grouped_contacts or ('conditional' if args.conditional_entry else 'mapped')
+                if args.grouped_contacts:
+                    truth_file = REPO / 'apps/web_app/tests/fictional-form-vision/contact-truth.json'
+                    key = json.loads(truth_file.read_bytes())[scenario]
+                    plan = result_data['mapping']
+                    if (plan['applicant_matches'] is not True or plan['referee_held'] is not True
+                            or plan['untouched'] != key['untouched']):
+                        raise RuntimeError('The repeated contact scope was not verified')
                 if [case['id'] for case in result_data['cases']] != [
                         scenario, 'counterfactual_reviewed_answer']:
                     raise RuntimeError('The selected entry and negative control cases did not run')

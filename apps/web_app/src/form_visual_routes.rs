@@ -91,7 +91,7 @@ fn start(
         return Err("Visual segment is outside the capture limit".into());
     }
     let half = capture_half(body)?;
-    let target = match body.get("target_selector") {
+    let target_field = match body.get("target_selector") {
         None | Some(Value::Null) => None,
         Some(Value::String(selector)) if segment == 0 && half.is_none() => {
             if !current.completed_selectors.contains(selector) {
@@ -105,7 +105,7 @@ fn start(
                 .find(|field| &field.selector == selector)
                 .ok_or("Field is no longer present")?;
             visual_review::validate_target_field(field)?;
-            Some((selector.clone(), field.label.clone()))
+            Some(field)
         }
         _ => return Err("Invalid targeted visual review".into()),
     };
@@ -115,7 +115,7 @@ fn start(
         .map_err(|e| e.to_string())?;
     let (x, clip_width, y, clip_height, total, page_coverage_complete) =
         visual_review::segment_half_geometry(width, height, segment as usize, half)?;
-    let coverage_complete = target.is_none()
+    let coverage_complete = target_field.is_none()
         && page_coverage_complete
         && !current.preview.manual_review.iter().any(|reason| {
             reason == waypoint_browser::UNINSPECTED_FRAME_REVIEW
@@ -123,8 +123,8 @@ fn start(
         });
     let url = current.driver.current_url().map_err(|e| e.to_string())?;
     let signature = visual_review::page_signature(&url, width, height);
-    let screenshot = if let Some((selector, _)) = &target {
-        current.driver.screenshot_field_context(selector)
+    let screenshot = if let Some(field) = target_field {
+        current.driver.screenshot_review_field(field)
     } else {
         current
             .driver
@@ -135,6 +135,7 @@ fn start(
         Some((id, _)) => id.clone(),
         None => random_id()?,
     };
+    let target = target_field.map(|field| (field.selector.clone(), field.label.clone()));
     let target_selectors = target.as_ref().map(|(selector, _)| vec![selector.clone()]);
     let (expected, comparisons_truncated) = visual_review::expected_from_preview(
         &current.preview,
@@ -327,7 +328,13 @@ fn status(
                 .and_then(|h| usize::try_from(h).ok());
             let capture = |driver: &mut waypoint_browser::CdpDriver| {
                 if let Some(selector) = capture_target.as_deref() {
-                    driver.screenshot_field_context(selector).ok()
+                    let field = current
+                        .preview
+                        .schema
+                        .fields
+                        .iter()
+                        .find(|field| field.selector == selector)?;
+                    driver.screenshot_review_field(field).ok()
                 } else {
                     let segment = capture_segment?;
                     let (x, clip_width, y, clip_height, _, _) =

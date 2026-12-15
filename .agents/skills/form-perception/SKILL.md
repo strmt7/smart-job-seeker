@@ -52,6 +52,9 @@ unexpected populated field.
 - Pair a small positive case with at least one plausible nearby wrong answer
   or stale observation. Cover clipping, conflicting text and unknown facts
   when they explain the failure.
+- For repeated labels, check [caption geometry](../../../docs/LOCAL_VISION_QUALIFICATION.md#identical-labels-for-different-people)
+  before running the model. Verify the untouched group after every edit.
+  Keep first readings, focused retries and wrong-answer checks separate.
 - Run the production path with the managed local model. Inspect the exact
   request's image digest, observed response, native before/after values and
   every terminal review row. Report grounding, fact matching and completed

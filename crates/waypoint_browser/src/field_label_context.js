@@ -92,9 +92,10 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
                         if (!['none', 'normal', '""', "''"].includes(content)) return null;
                     }
                 }
-                if (node.nodeType !== Node.TEXT_NODE || !node.textContent.trim()) continue;
+                if (node.nodeType !== Node.TEXT_NODE) continue;
                 characters += node.textContent.length;
                 if (characters > 8192 || !node.parentElement) return null;
+                if (!node.textContent.trim()) continue;
                 const range = document.createRange(); range.selectNodeContents(node);
                 const bounds = Array.from(range.getClientRects());
                 if (!bounds.length) return null;
@@ -161,7 +162,10 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
     while (ancestor && depth++ < 64) {
         const fieldset = ancestor.localName === 'fieldset';
         const role = ancestor.getAttribute('role')?.toLowerCase();
-        if (fieldset || role === 'group' || role === 'radiogroup') {
+        // Include explicit region and section names from the form inventory.
+        // A nearby unlinked heading is not an associated caption.
+        const section = role === 'region' || (ancestor.localName === 'section' && role === undefined);
+        if (fieldset || section || role === 'group' || role === 'radiogroup') {
             const linked = references(ancestor);
             if (!linked) return null;
             let caption = linked;
@@ -224,19 +228,22 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
     const relative = box => [(box.left-left)/(right-left), (box.top-top)/(bottom-top),
         (box.right-left)/(right-left), (box.bottom-top)/(bottom-top)];
     const inside = box => box && box.left >= left && box.top >= top && box.right <= right && box.bottom <= bottom;
-    const sectionFocus = [];
+    const sectionFocus = [], sectionText = [];
     if (captionsAvailable && captions.length <= 16) {
         for (const caption of captions) {
             const box = measure(textRegions(caption, false), 'text');
             if (!inside(box)) {
                 sectionFocus.length = 0;
+                sectionText.length = 0;
                 break;
             }
             sectionFocus.push(relative(box));
+            // Only read text from the bounded, painted caption nodes above.
+            sectionText.push(caption.map(node => node.textContent).join(' ').trim().replace(/\s+/g, ' '));
         }
     }
     let labelFocus = null;
-    if (mode === 'recorded' && (sectionFocus.length || tightFileLabels)) {
+    if (sectionFocus.length || (mode === 'recorded' && tightFileLabels)) {
         const label = measure(textRegions(directLabels, false), 'text');
         if (inside(label)) labelFocus = relative(label);
     }
@@ -271,5 +278,6 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
     }
     if (!view) return null;
     return {bounds:[left,top,right,top,right,bottom,left,bottom], viewport:[view.innerWidth,view.innerHeight],
-        focus, label_focus:labelFocus, section_focus:sectionFocus, adjacent_caption:adjacent?.text ?? null};
+        focus, label_focus:labelFocus, section_focus:sectionFocus, section_text:sectionText,
+        adjacent_caption:adjacent?.text ?? null};
 }

@@ -141,6 +141,13 @@ check stops planning and leaves manual search available. This text path has no
 vision or tool qualification. Search execution still requires review.
 [Measurements and limitations](g1/STRATA_SEARCH_2026-12-15.md)
 
+The [isolated rendered form runner](g1/STRATA_REPEATED_CONTACTS_2026-12-15.md)
+can use a smaller Windows Job for testing. It still requires 24 GiB
+of available system commit capacity and 8 GiB of host reserve. Its
+worker reports available RAM and commit separately at startup and
+at their sampled minima. The smaller limit is unavailable in the
+shipped application.
+
 ### Job-fit assessments
 
 Use the same engine, pack and tokenizer as above. Run the independent fit

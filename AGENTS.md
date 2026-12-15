@@ -129,6 +129,8 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   fit, contact mapping and screenshot review. Reuse frozen frames for prompt changes.
   Use the [isolated contact page](docs/LOCAL_VISION_QUALIFICATION.md#mapping-before-entry)
   to distinguish model proposals from exact matches before testing broader entry workflows.
+  For repeated labels, run the [caption check](docs/LOCAL_VISION_QUALIFICATION.md#identical-labels-for-different-people)
+  first. Resolve missing or ambiguous crops before spending a model run.
   For batch changes, check exactly where entry stopped using the
   [conditional form](docs/LOCAL_VISION_QUALIFICATION.md#a-field-appears-during-entry).
   Run browser qualification when the capture, live state or integration changes, and before

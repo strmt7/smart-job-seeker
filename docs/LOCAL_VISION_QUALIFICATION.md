@@ -75,6 +75,35 @@ Keep all images, workspace files and answer records under the private run
 directory. The test controls polling and both review actions. It measures
 neither an unattended application nor the delivery of a packet.
 
+### Identical labels for different people
+
+The [frozen contact layouts](../apps/web_app/tests/fictional-form-vision/)
+put the same two questions under different named sections. The two
+layouts reverse the people and field order. The first includes matching
+autocomplete hints on both people. The second uses named regions.
+The [answer key](../apps/web_app/tests/fictional-form-vision/contact-truth.json)
+is separate from both forms.
+
+Start with the model-free geometry check. It uses the same isolated
+Playwright transport and engine bundle as the workspace replay below.
+Then run each model case separately with the Strata environment configured.
+
+```powershell
+py -3.13 -B tools/qualify_review_ui.py --browser-bundle $browser --contact-scope
+py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts contact-sections
+py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts contact-regions
+```
+
+Geometry checks compare native and recorded query results, hit-test
+the three boxes against the intended caption, label and input, and reject
+hidden, ambiguous or missing references. These checks do not grade Qwen.
+The model run separately checks selectors, labels, values, review decisions,
+untouched controls before and after each edit, native readback and screenshot
+transcription. The independent key cannot supply missing suggestions.
+Every focused reading must also distinguish a different answer for the
+same person. The first transcription keeps its own wrong-email check.
+Report a rejected plan separately from a failed visual reading.
+
 ### Stop a rescan during generation
 
 Use `--cancel-rescan` in place of `--conditional-entry`. This is a separate
