@@ -11501,7 +11501,17 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
   if(noFieldsFilled||lessonsChanged){visualPanel.replaceChildren(element('p',`${lessonsChanged?'No fields were filled in this attempt. ':''}${error.message} The review session remains open.`, 'review-label'));await refresh().catch(()=>{});fill.disabled=lessonsChanged||error.message.startsWith('No fields were filled because network observation was unavailable:');return;}
   const networkUncertain = error.code === 'fill_network_uncertain'
     || /non-get\/head request(?: or outgoing websocket frame)? was observed|network observation was unavailable/i.test(error.message);
-  const changed = !networkUncertain && (error.code === 'form_changed'
+  const addition = error.code === 'questions_added';
+  if (addition && !networkUncertain && panel.isConnected && !panel.hidden &&
+      activeReviewSession === result.session_id && activeJobId === job.id && !rescan.disabled) {
+    fillCompleted = true;
+    visualPanel.replaceChildren(element('p',
+      'New questions appeared. Checking the updated form. Review the new suggestions before filling any more fields.',
+      'review-label'));
+    await inspectCurrentPage(true);
+    return;
+  }
+  const changed = !networkUncertain && (addition || error.code === 'form_changed'
     || /The form changed (?:before|after) filling;/.test(error.message));
   if (changed) {
     panel.append(element('p', 'The form changed. Choose “Inspect current page” to check the new fields and review your answers again.', 'review-label'));
@@ -11555,11 +11565,20 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
  panel.append(fieldFocus,visualButton,element('p','The model can mistake placeholder text for an entered value. A visual match is only confirmed when the live field value also matches; inspect uncertain fields yourself.','footnote'),visualPanel);
  const rescan = element('button', 'Inspect current page');
  rescan.type = 'button';
- rescan.addEventListener('click', async () => {
-  const ownedFocus = document.activeElement === rescan;
+ /**
+  * Request a fresh review only. The new form requires its own selection and approval.
+  * @param {boolean} automatic Whether the server identified additional questions after entry.
+  * @returns {Promise<void>} Publishes the review or recovers the open session.
+  */
+ async function inspectCurrentPage(automatic) {
+  if (rescan.disabled || (!automatic && fillInProgress) || !panel.isConnected ||
+      activeReviewSession !== result.session_id || activeJobId !== job.id) return;
+  const ownedFocus = !automatic && document.activeElement === rescan;
   rescan.disabled = true;
   try {
-   const task = await startFormReview('/api/form/rescan-start', {session_id: result.session_id}, job.id);
+   const body = {session_id: result.session_id};
+   if (automatic) Object.assign(body, {after_addition: true, job_id: job.id});
+   const task = await startFormReview('/api/form/rescan-start', body, job.id);
    notify('Inspecting the current page');
    await followFormNavigation(task, job.id, result);
    if (ownedFocus && !panel.isConnected && document.activeElement === document.body) {
@@ -11568,10 +11587,13 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
   } catch (error) {
    notify(error.message);
    rescan.disabled = false;
+   if (automatic && panel.isConnected) visualPanel.replaceChildren(element('p',
+     'The updated form could not be verified. Check the current page before continuing.', 'review-label'));
    if (ownedFocus && rescan.isConnected && document.activeElement === document.body) rescan.focus();
    await recoverReviewSession();
   }
- });
+ }
+ rescan.addEventListener('click', () => inspectCurrentPage(false));
  const navigationHelp = element('p', result.visible ? 'After moving to another section in the visible browser, inspect the current page again.' : 'Inspect the current page again to refresh its fields.', 'footnote');
  panel.insertBefore(navigationHelp, sessionAlert.nextSibling);
  panel.insertBefore(rescan, navigationHelp.nextSibling);

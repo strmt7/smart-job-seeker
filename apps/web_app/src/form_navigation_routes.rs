@@ -72,6 +72,19 @@ fn start(
     if current.id != requested || current.created.elapsed() > current.ttl {
         return Err("Form session expired or does not match".into());
     }
+    let automatic = match body.get("after_addition") {
+        None => false,
+        Some(Value::Bool(true))
+            if !open_link
+                && current.filled
+                && current.fill_attempted
+                && body["job_id"] == current.job_id.as_str()
+                && current.driver.has_review_extension() =>
+        {
+            true
+        }
+        _ => return Err("No matching review for newly added questions".into()),
+    };
     let allow_other = open_link && body["allow_other"].as_bool() == Some(true);
     let (profile, reviewed_label, experiences) =
         ws.read_snapshot(|ws| -> Result<_, RequestError> {
@@ -102,10 +115,16 @@ fn start(
             };
             Ok((profile, reviewed_label, form_hint_inventory(ws)?))
         })?;
+    if automatic && Sha256Digest::of(&profile.to_string()) != current.profile_digest {
+        return Err(RequestError::ProfileChanged);
+    }
     let model = model_preferences::for_native(ws)?;
     let task_id = random_id()?;
     let pending_revision = form_links::begin_pending(ws, &current.job_id, &task_id, now())?;
-    let current = session.take().ok_or("Form session expired")?;
+    let mut current = session.take().ok_or("Form session expired")?;
+    if !automatic {
+        current.driver.take_review_extension();
+    }
     if let Err((current, error)) = form_links::start(
         task_id.clone(),
         current,

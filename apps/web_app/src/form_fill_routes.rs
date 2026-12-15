@@ -286,6 +286,10 @@ fn fill(
             return Err(format!("No fields were filled because the attempt record could not be written: {error}. The review session remains open.{note}").into());
         }
     }
+    let entry_url = current
+        .driver
+        .with_review_timeout(|driver| driver.current_url())
+        .ok();
     let network_before = match current
         .driver
         .with_review_timeout(|driver| driver.observed_non_read_requests())
@@ -395,8 +399,32 @@ fn fill(
     let filled = match result {
         Ok(count) => count,
         Err(error) => {
-            let changed = matches!(error, form_preview::FillError::FormChanged { .. });
-            let error = error.to_string();
+            let changed = matches!(
+                error,
+                form_preview::FillError::FormChanged { .. }
+                    | form_preview::FillError::QuestionsAdded(_)
+            );
+            let message = error.to_string();
+            // The grant is already spent. This candidate only permits a new
+            // inspection. Any uncertainty leaves the ordinary manual path.
+            let added =
+                if let (form_preview::FillError::QuestionsAdded(live), Some(url), Some(count)) =
+                    (error, entry_url, network_before)
+                {
+                    !*network_uncertain
+                        && current.record.is_some()
+                        && current.attachments.is_empty()
+                        && current.selected_choices.is_empty()
+                        && current.pending_choice_visual.is_none()
+                        && completed.iter().all(|row| row["verified"] == true)
+                        && completed.iter().any(|row| row["already_matching"] != true)
+                        && current.driver.with_review_timeout(|driver| {
+                            driver.offer_review_extension(*live, url, count)
+                        })
+                } else {
+                    false
+                };
+            let error = message;
             let mut outcome_error = None;
             let mut capture_incomplete = false;
             if let Some(record) = &mut current.record {
@@ -429,6 +457,18 @@ fn fill(
             let review_error = ws
                 .mark_manual_review(&current.job_id, "Application needs manual review", now())
                 .err();
+            let offer = added
+                && review_error.is_none()
+                && outcome_error.is_none()
+                && !capture_incomplete
+                && crate::form_links::retained_answers_match(
+                    &mut current.driver,
+                    &current.preview,
+                    &current.completed_selectors,
+                );
+            if !offer {
+                current.driver.take_review_extension();
+            }
             current.created = Instant::now();
             *session = Some(current);
             let flag_note = review_error
@@ -468,7 +508,9 @@ fn fill(
             let message = format!(
                 "{progress} {error}. Check the current values before continuing.{attachment_note}{network_note}{network_record_note}{flag_note}{outcome_note}{capture_note}"
             );
-            return Err(if changed {
+            return Err(if offer {
+                RequestError::QuestionsAdded(message)
+            } else if changed {
                 RequestError::FormChanged(message)
             } else {
                 message.into()

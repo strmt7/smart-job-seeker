@@ -240,7 +240,11 @@ impl Review {
     fn task(&mut self, start: &str, status: &str) -> Result<Value, String> {
         let current = self.current()?;
         let job = current.job_id.clone();
-        let body = json!({"session_id":current.id});
+        let body = if start == "/api/form/rescan-start" {
+            json!({"session_id":current.id, "job_id":JOB, "after_addition":true})
+        } else {
+            json!({"session_id":current.id})
+        };
         let started = self.post(start, &body)?;
         let task = started["task_id"].as_str().ok_or("Missing task ID")?;
         let has_marker = |ws: &Workspace| {
@@ -280,8 +284,19 @@ impl Review {
         let initial = json!({"session_id":self.current()?.id,"reviewed":true,"job_id":JOB});
         let first = self.post("/api/form/fill", &initial);
         evidence["initial"]["stop"] = json!(first.as_ref().err());
-        if !first.is_err_and(|e| e.starts_with("form_changed: ")) {
+        if !first.is_err_and(|e| e.starts_with("questions_added: ")) {
             return Err("The original review did not stop at the new field".into());
+        }
+        if !self
+            .post(
+                "/api/form/rescan-start",
+                &json!({
+                    "session_id":initial["session_id"],"job_id":"unrelated","after_addition":true
+                }),
+            )
+            .is_err_and(|error| error.contains("No matching review"))
+        {
+            return Err("An unrelated job could request the new plan".into());
         }
         let current = self.current()?;
         if !current.fill_attempted || !current.filled || current.completed_selectors != ["#nation"]
@@ -355,6 +370,17 @@ impl Review {
         )?;
         let next = current.id.clone();
         if !self
+            .post(
+                "/api/form/rescan-start",
+                &json!({
+                    "session_id":next,"job_id":JOB,"after_addition":true
+                }),
+            )
+            .is_err_and(|error| error.contains("No matching review"))
+        {
+            return Err("The new plan reused an earlier extension".into());
+        }
+        if !self
             .post("/api/form/fill", &initial)
             .is_err_and(|e| e.contains("does not match"))
             || !self
@@ -409,7 +435,7 @@ impl Review {
         let job = self.current()?.job_id.clone();
         let started = self.post(
             "/api/form/rescan-start",
-            &json!({"session_id":initial["session_id"]}),
+            &json!({"session_id":initial["session_id"],"job_id":JOB,"after_addition":true}),
         )?;
         let id = started["task_id"].as_str().ok_or("Missing rescan task")?;
         let marker = crate::form_links::pending_reason(id);

@@ -67,6 +67,8 @@ pub use captured_frame::{
     RecordedDocumentTransition, RecordedSectionChoice, RecordedSectionIntent,
     RecordedSectionOption, RecordedSectionReviewer,
 };
+pub use conditional_field::only_questions_added;
+pub use review_identity::ReviewExtension;
 pub mod capture_discovery;
 pub mod capture_privacy;
 pub mod capture_session;
@@ -4484,7 +4486,7 @@ impl CdpDriver {
             radio_scopes,
             pending_frames,
         } = self.read_rendered_form_inventory(root, owned_rehearsal)?;
-        let native = review_identity::Document::new(root, &controls);
+        let mut native = review_identity::Document::new(root, &controls);
 
         let wanted =
             form_field_context::name_references(&controls, &radio_containers, &field_containers);
@@ -4792,6 +4794,7 @@ impl CdpDriver {
             } else {
                 ChoiceSource::Native
             };
+            let backend = control.backend;
             fields.push(project_form_field(
                 control,
                 &input_type,
@@ -4799,6 +4802,11 @@ impl CdpDriver {
                 identity,
                 &mut walls,
             ));
+            if let (Some(document), Some(backend), Some(field)) =
+                (&mut native, backend, fields.last())
+            {
+                document.bind_field(&field.selector, backend);
+            }
         }
 
         let mut selectors = std::collections::HashSet::new();

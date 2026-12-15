@@ -10,6 +10,7 @@ pub(crate) enum RequestError {
     ProfileChanged,
     ListingChanged,
     FormChanged(String),
+    QuestionsAdded(String),
     FillNetworkUncertain(String),
     DraftBatchJobUnavailable(&'static str),
     Message(String),
@@ -27,7 +28,7 @@ impl fmt::Display for RequestError {
                 f.write_str("Personal details changed in another session. Compare your edits with the latest saved profile.")
             }
             Self::DraftBatchJobUnavailable(message) => f.write_str(message),
-            Self::Message(message) | Self::FormChanged(message) | Self::FillNetworkUncertain(message) => f.write_str(message),
+            Self::Message(message) | Self::QuestionsAdded(message) | Self::FormChanged(message) | Self::FillNetworkUncertain(message) => f.write_str(message),
         }
     }
 }
@@ -106,6 +107,11 @@ impl RequestError {
                 "400 Bad Request",
                 json!({"code":"draft_batch_job_unavailable","error":message}),
             ),
+            Self::QuestionsAdded(message) => crate::json_reply(
+                stream,
+                "409 Conflict",
+                json!({"code":"questions_added","error":message}),
+            ),
             Self::FormChanged(message) => crate::json_reply(
                 stream,
                 "409 Conflict",
@@ -134,6 +140,10 @@ mod tests {
     #[test]
     fn partial_fill_recovery_does_not_depend_on_message_wording() {
         for (error, code) in [
+            (
+                RequestError::QuestionsAdded("Review required".into()),
+                "questions_added",
+            ),
             (
                 RequestError::FormChanged("Review required".into()),
                 "form_changed",

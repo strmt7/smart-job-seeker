@@ -54,12 +54,17 @@ in process. No HTTP listener or visible browser is required.
 
 1. Grade the country and email proposals before simulating the first review.
    The country selection reveals a city field through CSS. Both text inputs
-   must still be empty after the first batch stops.
+   must still be empty after the first batch stops. Require the
+   `questions_added` conflict, then try the conditional rescan with
+   a different job. Refusal must preserve the eligible review.
 2. Recapture the same session. Require evidence for the selected country
    and a failed page comparison. Recapture cannot authorize a new batch.
-3. Rescan the current page. Check the pending record and its settlement,
-   the previous section, the new session identity and all three proposals.
-   Refuse replay of the original request and a request without review.
+3. Request the same read-only rescan as the workspace with
+   `after_addition: true`, the job and the original session. Check the
+   pending record and its settlement, the previous section, the new
+   session identity and all three proposals. Refuse a second automatic
+   rescan on the new session, replay of the old fill and a new fill
+   without review.
 4. Simulate a fresh review. Check two new entries, one retained selection
    and both sets of requested answers and outcomes in the same archive.
    Compare the final screenshot with native values and challenge the

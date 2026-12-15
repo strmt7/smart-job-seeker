@@ -1,13 +1,14 @@
 //! Native identities used only inside one browser process. CDP frontend
 //! node IDs can change on each DOM read. Backend IDs identify the nodes
 //! themselves and stay out of the model prompt and portable form schema.
-use super::{CdpDriver, Control};
+use super::{CdpDriver, Control, LiveForm};
 use serde_json::Value;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Document {
     root: u64,
     controls: Vec<u64>,
+    fields: Vec<(String, u64)>,
 }
 
 impl Document {
@@ -17,7 +18,29 @@ impl Document {
             .iter()
             .map(|c| c.backend.filter(|id| *id != 0))
             .collect::<Option<Vec<_>>>()?;
-        Some(Self { root, controls })
+        Some(Self {
+            root,
+            controls,
+            fields: Vec::new(),
+        })
+    }
+
+    pub(super) fn bind_field(&mut self, selector: &str, backend: u64) {
+        self.fields.push((selector.to_owned(), backend));
+    }
+
+    fn retained_in(&self, next: &Self) -> bool {
+        // Preserve DOM order as well as identity. Inserting a new sibling
+        // must not redirect an old path onto a different backend node.
+        fn retained<T: PartialEq>(prior: &[T], next: &[T]) -> bool {
+            let mut remaining = next.iter();
+            prior
+                .iter()
+                .all(|item| remaining.any(|candidate| candidate == item))
+        }
+        self.root == next.root
+            && retained(&self.controls, &next.controls)
+            && retained(&self.fields, &next.fields)
     }
 }
 
@@ -30,6 +53,18 @@ pub(super) struct Snapshot {
 }
 
 impl Snapshot {
+    fn retained_in(&self, next: &Self) -> bool {
+        self.frame == next.frame
+            && self.loader == next.loader
+            && self.embedded == next.embedded
+            && self.documents.len() == next.documents.len()
+            && self
+                .documents
+                .iter()
+                .zip(&next.documents)
+                .all(|(a, b)| a.retained_in(b))
+    }
+
     pub(super) fn new(
         frame: Option<&str>,
         loader: Option<&str>,
@@ -52,11 +87,13 @@ impl Snapshot {
 pub(super) struct Binding {
     pub(super) latest: Option<Snapshot>,
     pinned: Option<Snapshot>,
+    extension: Option<Box<ReviewExtension>>,
     active: bool,
 }
 
 impl Binding {
     fn pin(&mut self) {
+        self.extension = None;
         self.active = true;
         self.pinned.clone_from(&self.latest);
     }
@@ -66,7 +103,65 @@ impl Binding {
     }
 }
 
+/// One observed extension of an already reviewed page. This is local to
+/// the current browser and conveys no authority to edit any control.
+pub struct ReviewExtension {
+    native: Snapshot,
+    live: LiveForm,
+    url: String,
+    network: u64,
+}
+
+impl ReviewExtension {
+    /// Compare the latest inspection, exact destination and request counter.
+    /// The caller also checks answers using its retained reviewed mappings.
+    pub fn matches(&self, driver: &mut CdpDriver, live: &LiveForm) -> bool {
+        live == &self.live
+            && driver.review_identity.latest.as_ref() == Some(&self.native)
+            && driver.current_url().is_ok_and(|url| url == self.url)
+            && driver.observed_non_read_requests().ok() == Some(self.network)
+    }
+}
+
 impl CdpDriver {
+    /// Remember a candidate solely for a fresh read-only plan. The caller
+    /// must first establish a strict schema addition and verified edits.
+    pub fn offer_review_extension(&mut self, live: LiveForm, url: String, network: u64) -> bool {
+        let binding = &mut self.review_identity;
+        binding.extension = None;
+        let (Some(old), Some(next)) = (&binding.pinned, &binding.latest) else {
+            return false;
+        };
+        if !old.retained_in(next)
+            || !live.walls.is_empty()
+            || next.documents.iter().map(|d| d.fields.len()).sum::<usize>()
+                != live.schema.fields.len()
+        {
+            return false;
+        }
+        let offered = ReviewExtension {
+            native: next.clone(),
+            live,
+            url,
+            network,
+        };
+        if !offered.matches(self, &offered.live) {
+            return false;
+        }
+        self.review_identity.extension = Some(Box::new(offered));
+        true
+    }
+
+    /// Whether a stopped batch retained a candidate for this browser.
+    pub fn has_review_extension(&self) -> bool {
+        self.review_identity.extension.is_some()
+    }
+
+    /// Take the single pending plan candidate before a new inspection.
+    pub fn take_review_extension(&mut self) -> Option<Box<ReviewExtension>> {
+        self.review_identity.extension.take()
+    }
+
     /// Pin the most recent inspection when publishing a fresh review.
     /// A missing identity blocks entry and verification until a new
     /// inspection is published. Ordinary rechecks never move the pin.
@@ -134,6 +229,29 @@ mod tests {
             select_prompt: None,
         };
         Document::new(&json!({"backendNodeId":1}), &[input])
+    }
+
+    #[test]
+    fn additions_need_the_same_ordered_controls_and_field_bindings() {
+        let mut original = document(2, 7).unwrap();
+        original.controls.push(9);
+        original.bind_field("#a", 7);
+        original.bind_field("#b", 9);
+        let mut expanded = original.clone();
+        expanded.controls.insert(1, 8);
+        expanded.fields.insert(1, ("#new".into(), 8));
+        assert!(original.retained_in(&expanded));
+        for change in 0..5 {
+            let mut next = expanded.clone();
+            match change {
+                0 => next.root += 1,
+                1 => next.controls[0] = 4,
+                2 => next.fields[2].1 = 8,
+                3 => next.controls.swap(0, 2),
+                _ => next.fields[0].0 = "#other".into(),
+            }
+            assert!(!original.retained_in(&next));
+        }
     }
 
     #[test]

@@ -271,6 +271,15 @@ fn option_refresh(before: &FormField, after: &FormField) -> bool {
     } == *after
 }
 
+/// A strict subset of the recorded-form transition rules. Only additional
+/// questions are allowed. A new review still needs native node continuity,
+/// completed value readback and independent checks for network activity.
+pub fn only_questions_added(before: &LiveForm, after: &LiveForm) -> bool {
+    before.walls.is_empty()
+        && after.walls.is_empty()
+        && conditional_recorded_form(before, after, &HashSet::new(), |_| false)
+}
+
 fn conditional_recorded_form(
     before: &LiveForm,
     after: &LiveForm,
@@ -337,9 +346,6 @@ mod tests {
             vec![],
             scope.map(str::to_owned),
         )
-    }
-    fn additive_recorded_form(before: &LiveForm, after: &LiveForm) -> bool {
-        conditional_recorded_form(before, after, &HashSet::new(), |_| false)
     }
 
     #[test]
@@ -441,9 +447,9 @@ mod tests {
     fn additions_preserve_all_existing_descriptors_and_current_scope() {
         let before = inspected(vec![field("#first")], Some("native-a"));
         let after = inspected(vec![field("#first"), field("#second")], Some("native-a"));
-        assert!(additive_recorded_form(&before, &after));
-        assert!(!additive_recorded_form(&before, &before));
-        assert!(!additive_recorded_form(&after, &before));
+        assert!(only_questions_added(&before, &after));
+        assert!(!only_questions_added(&before, &before));
+        assert!(!only_questions_added(&after, &before));
         for changed in ["label", "selector", "required", "sensitive", "context"] {
             let mut value = serde_json::to_value(&after.schema.fields[0]).unwrap();
             value[changed] = match changed {
@@ -458,7 +464,7 @@ mod tests {
             candidate.schema.fields[0] = serde_json::from_value(value).unwrap();
             // Reconstruct inspection rather than credit stale manufactured evidence.
             let candidate = inspected(candidate.schema.fields, Some("native-a"));
-            assert!(!additive_recorded_form(&before, &candidate), "{changed}");
+            assert!(!only_questions_added(&before, &candidate), "{changed}");
         }
     }
     #[test]
@@ -466,22 +472,22 @@ mod tests {
         let before = inspected(vec![field("#first")], Some("native-a"));
         let after = inspected(vec![field("#first"), field("#second")], Some("native-a"));
         let changed = inspected(after.schema.fields.clone(), Some("native-b"));
-        assert!(!additive_recorded_form(&before, &changed));
-        assert!(!additive_recorded_form(
+        assert!(!only_questions_added(&before, &changed));
+        assert!(!only_questions_added(
             &before,
             &inspected(after.schema.fields.clone(), None)
         ));
         let mut stale = after.clone();
         stale.schema.fields.push(field("#third"));
-        assert!(!additive_recorded_form(&before, &stale));
+        assert!(!only_questions_added(&before, &stale));
         let mut duplicate = after.schema.fields.clone();
         duplicate.push(field("#first"));
-        assert!(!additive_recorded_form(
+        assert!(!only_questions_added(
             &before,
             &inspected(duplicate, Some("native-a"))
         ));
         let mut wall = after;
         wall.walls.push("Uninspected scope".into());
-        assert!(!additive_recorded_form(&before, &wall));
+        assert!(!only_questions_added(&before, &wall));
     }
 }

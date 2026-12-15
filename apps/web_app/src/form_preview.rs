@@ -642,6 +642,7 @@ pub fn apply_reviewed_text_fields(
 #[derive(Debug)]
 pub(crate) enum FillError {
     FormChanged { started: bool },
+    QuestionsAdded(Box<waypoint_applications::driver::LiveForm>),
     Network { observed: bool },
     Other(String),
 }
@@ -649,6 +650,7 @@ pub(crate) enum FillError {
 impl std::fmt::Display for FillError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::QuestionsAdded(_) => f.write_str("The form changed after filling; additional questions need a new review"),
             Self::FormChanged { started } => {
                 let phase = if *started { "after filling" } else { "before filling" };
                 write!(f, "The form changed {phase}; inspect the fields and review it again")
@@ -923,6 +925,9 @@ fn verify_batch_structure(
         || fresh.independent_fields != approved.independent_fields
         || !same_reviewable_walls(preview, &fresh.walls)
     {
+        if started && waypoint_browser::only_questions_added(approved, &fresh) {
+            return Err(FillError::QuestionsAdded(Box::new(fresh)));
+        }
         return Err(FillError::FormChanged { started });
     }
     Ok(())

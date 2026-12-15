@@ -3,11 +3,14 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const start = source.indexOf(' async function reviewAfterFillFailure(');
+const rescanStart = source.indexOf(' async function inspectCurrentPage(');
+const rescanEnd = source.indexOf('\n rescan.addEventListener',rescanStart);
+assert.ok(rescanStart > start && rescanEnd > rescanStart);
 const end = source.indexOf('\n visualButton.addEventListener', start);
 assert.ok(start >= 0 && end > start);
 assert.ok(source.includes('catch(e){await reviewAfterFillFailure(e,fill);}'), 'the form fill handler must route failures to visual review');
 
-async function exercise(message, visionFails=false, status={active:true,session_id:'fixture',completed_selectors:['#a','#foreign']}){
+async function exercise(message, visionFails=false, status={active:true,session_id:'fixture',completed_selectors:['#a','#foreign']}, extra={}){
   const events = [], fill = {disabled:true};
   const context = {
     fillCompleted:false, fillButton:fill, fillInProgress:true, visualButton:{disabled:true},
@@ -16,14 +19,18 @@ async function exercise(message, visionFails=false, status={active:true,session_
     Option:function(label,value){this.label=label;this.value=value;},
     api:async()=>status,
     notify:message=>events.push(['notify',message]),
-    panel:{append:item=>events.push(['warning',item.text])},
+    panel:{isConnected:true,append:item=>events.push(['warning',item.text])},
+    job:{id:'saved'},activeJobId:'saved', activeReviewSession:'fixture',
+    rescan:{disabled:false}, recoverReviewSession:async()=>events.push(['recover']),
+    startFormReview:async(route,body,job)=>{events.push(['start',route,{...body},job]);return 'new-task';},
+    followFormNavigation:async(task,job,previous)=>events.push(['follow',task,job,previous.session_id]),
     visualPanel:{replaceChildren:item=>events.push(['message',item.text]),append:item=>events.push(['visual-error',item.text])},
     element:(_tag,text)=>({text,addEventListener:(type,fn)=>events.push([type,fn])}),
     prepareChangedFormLesson:()=>events.push(['lesson']),
     inspectVisual:async()=>{events.push(['inspect',context.fillInProgress,context.visualButton.disabled]);if(visionFails)throw new Error('fixture unavailable');},
-    refresh:async()=>events.push(['refresh']),
+    refresh:async()=>events.push(['refresh']),...extra,
   };
-  const handle = vm.runInNewContext(`${source.slice(start,end)}; reviewAfterFillFailure`,context);
+  const handle = vm.runInNewContext(`${source.slice(start,end) + source.slice(rescanStart,rescanEnd)}; reviewAfterFillFailure`,context);
   await handle(typeof message==='string'?{message}:message,fill);
   return {context,events,fill};
 }
@@ -68,6 +75,27 @@ async function exercise(message, visionFails=false, status={active:true,session_
   assert.equal(listing.context.fillCompleted,false);
   assert.ok(listing.events.some(([event,text])=>event==='message' && text.includes('No fields were filled. The saved job changed.')));
   assert.deepEqual(listing.events.map(([event])=>event),['notify','message','refresh']);
+  const added = {code:'questions_added',message:'A new question appeared.'};
+  const proposed = await exercise(added);
+  assert.deepEqual(proposed.events.filter(([type])=>type==='start'||type==='follow'),[
+    ['start','/api/form/rescan-start',{session_id:'fixture',after_addition:true,job_id:'saved'},'saved'],
+    ['follow','new-task','saved','fixture']
+  ]);
+  assert.equal(proposed.context.fillCompleted,true);
+  assert.equal(proposed.fill.disabled,true);
+  assert.ok(!proposed.events.some(([type])=>type==='inspect'));
+  for (const extra of [{activeJobId:'other'}, {activeReviewSession:'replacement'}, {rescan:{disabled:true}}]) {
+    const paused = await exercise(added,false,undefined,extra);
+    assert.ok(!paused.events.some(([type])=>type==='start'||type==='inspect'));
+  }
+  const conflict = await exercise({...added,message:'Network observation was unavailable'});
+  assert.ok(!conflict.events.some(([type])=>type==='start'));
+  const failed = await exercise(added,false,undefined,{
+    startFormReview:async()=>{throw Error('The previous answer changed');}
+  });
+  assert.equal(failed.context.rescan.disabled,false);
+  assert.equal(failed.events.at(-1)[0],'recover');
+  assert.ok(failed.events.some(([type,message])=>type==='message' && message.includes('could not be verified')));
   const changed = await exercise({code:'form_changed',message:'A question was added.'});
   assert.ok(changed.events.some(event=>event[0]==='warning' && event[1].includes('Inspect current page')));
   assert.ok(changed.events.every(event=>event[0]!=='inspect' && event[0]!=='lesson'));

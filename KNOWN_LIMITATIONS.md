@@ -29,8 +29,10 @@ during an automatic close-up. [Replacing one filled input](docs/g1/STRATA_NATIVE
 without changing its schema or image stopped verification. The unchanged
 case verified both answers. Live embedded owner replacement, changes
 between observations and full journeys remain unverified.
-The conditional case used two simulated
-approvals and reopened saved evidence in a fresh process. A separate run
+The [added-question workflow](docs/g1/STRATA_ADDED_QUESTIONS_2026-12-15.md)
+requests a fresh plan for strict additions only. The handler case used
+two simulated approvals and reopened saved evidence in a fresh process.
+The UI scheduling check ran separately from native inference. A separate run
 stopped a rescan during generation and recovered the partial record.
 The rendered stop control passed a replay of the recorded handler replies
 on desktop and mobile layouts. Driving the live worker from that control,

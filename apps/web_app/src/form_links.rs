@@ -31,12 +31,42 @@ pub struct CompletedNavigation {
     pub experience_revisions: Vec<(String, u64)>,
     pub inference: Option<serde_json::Value>,
     observed_url: Option<String>,
+    extension: Option<(String, Box<waypoint_browser::ReviewExtension>)>,
+}
+
+/// Require a complete fresh readback. The first selector anchors the
+/// bounded native check. A cutoff or missing mapping fails the whole check.
+pub(crate) fn retained_answers_match(
+    driver: &mut waypoint_browser::CdpDriver,
+    preview: &form_preview::FormPreview,
+    completed: &[String],
+) -> bool {
+    completed.first().is_some_and(|first| {
+        let checked = driver.with_review_timeout(|driver| {
+            form_preview::verify_completed_fields(driver, preview, completed, first)
+        });
+        checked.verified == completed.len() && require_checked_previous_answers(&checked).is_ok()
+    })
 }
 
 impl CompletedNavigation {
     /// Checks the bound observed URL, live schema, origin and reviewable walls before and after a
     /// native read. With no observed URL binding, returns true without a read.
     pub(crate) fn page_is_current(&mut self) -> bool {
+        if let Some((prior, _)) = &self.extension {
+            let Some(section) = self.session.prior_sections.last() else {
+                return false;
+            };
+            if section.inspection_id != *prior
+                || !retained_answers_match(
+                    &mut self.session.driver,
+                    &section.preview,
+                    &section.completed,
+                )
+            {
+                return false;
+            }
+        }
         self.observed_url.as_ref().is_none_or(|expected| {
             let preview = &self.session.preview;
             self.session.driver.with_review_timeout(|driver| {
@@ -45,6 +75,10 @@ impl CompletedNavigation {
                         live.schema == preview.schema
                             && live.origin == preview.schema.origin
                             && form_preview::same_reviewable_walls(preview, &live.walls)
+                            && self
+                                .extension
+                                .as_ref()
+                                .is_none_or(|(_, proof)| proof.matches(driver, &live))
                     })
                     && !driver.review_binding_changed()
                     && driver.current_url().ok().as_ref() == Some(expected)
@@ -875,13 +909,26 @@ fn start_with_destination_check(
         session,
         "application-navigation",
         move |mut session| {
+            let extension = session
+                .driver
+                .take_review_extension()
+                .map(|proof| (session.id.clone(), proof));
             let navigation = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             form_task::check_cancel(&stop)?;
             let mut capture_warning = None;
             let mut observed_url = None;
             let mut inference = None;
             let mut experience_revisions = Vec::new();
-            let mut preview = match observe_navigation(&mut session, target.as_deref(), allow_other, reviewed_label.as_deref(), destination_check, &mut capture_warning) {
+            let observed = observe_navigation(&mut session, target.as_deref(), allow_other, reviewed_label.as_deref(), destination_check, &mut capture_warning);
+            let mut preview = match observed.and_then(|live| {
+                if let Some((_, proof)) = &extension {
+                    if !retained_answers_match(&mut session.driver, &session.preview, &session.completed_selectors)
+                        || !session.driver.with_review_timeout(|driver| proof.matches(driver, &live)) {
+                        return Err("The new questions or earlier answers changed. Inspect the current page manually.".into());
+                    }
+                }
+                Ok(live)
+            }) {
                 Ok(live) => {
                     let url = session.driver.current_url().map_err(|error| error.to_string())?;
                     let initial_walls = live.walls.clone();
@@ -953,6 +1000,7 @@ fn start_with_destination_check(
                     experience_revisions,
                     inference,
                     observed_url,
+                    extension,
                 }),
                 Err(mut reason) => {
                     if let Err(error) =
