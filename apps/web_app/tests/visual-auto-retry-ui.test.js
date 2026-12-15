@@ -89,7 +89,10 @@ async function replayContacts(fullFile,detailFile){
   x=await run({detailIdentity:identity});assert.equal(x.calls.length,5);assert.equal(x.outcome.followup.stopped,true);
   assert.equal(x.outcome.followup.checked,0);assert.equal(x.outcome.followup.remaining,2);assert.equal(x.storage.size,0);
  }
- x=await run({focusFresh:'changed'});assert.equal(x.calls.length,5);assert.equal(x.outcome.followup.checked,0);assert.equal(x.outcome.followup.attempted,1);assert.equal(x.outcome.followup.stopped,true);
+ x=await run({focusFresh:'changed'});
+ assert.equal(walk(x.root).find(node=>node.text==='Stop remaining close-ups').hidden,true);
+ assert.ok(walk(x.root).some(node=>node.text==='This close-up checks only the selected field.'));
+ assert.equal(x.calls.length,5);assert.equal(x.outcome.followup.checked,0);assert.equal(x.outcome.followup.attempted,1);assert.equal(x.outcome.followup.stopped,true);
  x=await run({cancel:true});assert.equal(x.calls.length,5);assert.equal(x.outcome.followup.checked,1);assert.equal(x.outcome.followup.remaining,2);assert.equal(x.outcome.followup.stopped,true);
  x=await run({detach:true});assert.equal(x.calls.length,5);assert.equal(x.outcome.followup.checked,0);assert.equal(x.storage.size,1);
  x=await run({alreadySaved:true});assert.equal(x.outcome.followup.resolved,3);assert.ok(!walk(x.root).some(n=>n.text.includes('capture check was not saved')));

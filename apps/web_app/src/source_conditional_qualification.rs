@@ -756,9 +756,14 @@ fn reopen_conditional_review_archive() {
         assert_eq!(saved.canonical_url.as_deref(), Some(live_ui::ENTRY));
         assert_eq!(saved.state, ApplicationState::Shortlisted);
         let pending = ws.manual_review_reasons(&job).unwrap();
+        let inspection = report["ui"]["inspection"].as_str().unwrap();
+        let revision = report["ui"]["revision"].as_i64().unwrap();
+        assert_eq!(inspection.len(), 32);
         assert!(pending
             .iter()
-            .any(|r| r.reason == crate::form_task::pending_reason(INSPECTION)));
+            .any(|r| r.reason == crate::form_task::pending_reason(inspection)
+                && r.revision == revision));
+        assert_eq!(report["ui"]["context_checked"], true);
         let changed = report["ui"]["swapped"] == true;
         assert_eq!(changed, live_ui::change_requested());
         assert_eq!(

@@ -134,24 +134,32 @@ successful field check cannot confirm the rest of the form.
 
 ### Automatic review in the rendered workspace
 
-Build the current debug workspace with `./apps/web_app/scripts/build-windows.ps1`
-and use the Playwright Core installation under `target/layout-qa/node_modules`
-from the UI qualification setup. Keep the approved browser bundle and Strata
-inputs from the grouped contact test. Run each layout separately.
+Use the Playwright Core installation under `target/layout-qa/node_modules`
+from the UI qualification setup. The runner compiles the workspace test
+binary with the current UI assets. Keep the approved browser bundle and
+Strata inputs from the grouped contact test. Run each layout separately.
 
 ```powershell
 py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts contact-regions --workspace-ui
 ```
 
 Replace `contact-regions` with `contact-sections` for the other layout.
-The [paired rehearsal](ISOLATED_REHEARSAL.md) supplies a prepared preview
-to the compiled workspace. The driver clicks **Fill reviewed fields** once.
-The workspace chooses which fields need another reading. A complete first
-reading needs no retry. Inspect the first image, any details and the actual
-rendered result separately. The runner reopens the attempt after shutdown,
-checks the delivery state and matches the archived PNGs, transcriptions
-and final comparisons to the replies. Keep failures even when a later
-run succeeds. This exercise starts after job selection and plan generation.
+The [paired rehearsal](ISOLATED_REHEARSAL.md) starts with one saved
+fictional job and profile. The driver selects the job, opens application
+preparation and clicks **Inspect form**. The production inspection task
+receives the isolated browser at launch and generates its own preview.
+The test checks the selected job, task, session, model proposals and
+withheld fields before allowing one **Fill reviewed fields** action.
+The workspace chooses which fields need another reading.
+
+Inspect the saved selection, initial review and final UI separately.
+After shutdown, compare the listing text, field inventory, starting
+image, requested answers, verified edits and visual receipts in the
+same attempt. The fresh process must find the same pending inspection
+and revision in the encrypted store. Preserve failed runs separately.
+The test exercises the HTTP parser, server, dispatcher and browser UI.
+Its restricted request loop takes the place of the installed process's
+general background work scheduler. No live employer page is opened.
 
 ### Section changes with identical pixels
 

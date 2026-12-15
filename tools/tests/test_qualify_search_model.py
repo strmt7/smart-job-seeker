@@ -23,6 +23,51 @@ with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path
 
 
 class StrataProtocolTests(unittest.TestCase):
+    def test_selected_job_rejects_mixed_inspection_answers_and_origin(self):
+        image = b'\x89PNG\r\n\x1a\nsample'
+        listing = b'Fictional description'
+        url = 'https://fixture.invalid/repeated-contacts.html'
+        folder = Path('folder-' + 'b' * 32)
+        attempt = dict(job_id='grouped-ui', job_url=url, attempt_id='b' * 32)
+        source = dict(job_id='grouped-ui', source_url=url, description=listing.decode(),
+                      description_sha256=hashlib.sha256(listing).hexdigest())
+        key = dict(applicant=[['#a', 'Name', 'Example']], untouched=['#b'])
+        ui = dict(attempt=folder.name, context_checked=True, rendered=dict(inspected=1),
+                  inspection_image=hashlib.sha256(base64.b64encode(image)).hexdigest())
+        events = [dict(type='fields_inspected', answer_file='questions'),
+                  dict(type='page_inspected', screenshot='picture'),
+                  dict(type='fields_requested', answer_file='answers'),
+                  dict(type='fill_commands_verified', outcome_file='outcome', answer_file='answers'),
+                  dict(type='fields_filled', entered_count=1), dict(type='visual_capture')]
+        answer = dict(field_selector='#a', value=dict(text='Example'))
+        completed = dict(selector='#a', label='Name', verified=True)
+        files = {'original-job.txt': listing, 'picture': image}
+
+        def read(name):
+            if name in files:
+                return files[name]
+            return json.dumps({
+                'original-job.json': source,
+                'questions': dict(fields=[dict(selector='#a', question='Name'), dict(selector='#b')]),
+                'answers': dict(answers=[answer]),
+                'outcome': dict(answer_file='answers', completed_commands=[completed]),
+            }[name]).encode()
+
+        def verify():
+            drafts.verify_inspected_job(read, folder, attempt, events, ui, key)
+
+        verify()
+        for target, change in [(source, dict(source_url=url + '?other')), (attempt, dict(job_id='other')),
+                               (ui, dict(attempt='other')), (events[3], dict(answer_file='other')),
+                               (files, {'original-job.txt': b'changed'}), (files, dict(picture=image + b'x')),
+                               (answer, dict(field_selector='#b')), (answer, dict(value=dict(text='Other'))),
+                               (completed, dict(verified=False)), (completed, dict(selector='#b'))]:
+            with self.subTest(change=change), patch.dict(target, change), self.assertRaises(RuntimeError):
+                verify()
+        events.insert(3, events[2])
+        with self.assertRaises(RuntimeError):
+            verify()
+
     def test_workspace_archive_rejects_replaced_images_readings_and_stale_checks(self):
         task = 'form-visual-review-b-' + 'a' * 32
         picture = b'fictional image bytes'

@@ -12,8 +12,10 @@ close-ups matched the live fields and a changed value stopped the next
 capture. In a headless workspace, automatic scheduling recovered both
 missed fields on one layout and skipped close-ups on the other. Two of
 three launches after the archive fix passed. One stopped for GPU pressure.
-The test starts at a prepared fictional preview and bridges the workspace
-to live handlers. [Reassigning section captions](docs/g1/STRATA_SECTION_CHANGES_2026-12-15.md)
+The [single-workspace HTTP test](docs/g1/STRATA_WORKSPACE_HTTP_2026-12-15.md)
+starts with one saved fictional job. It uses a restricted request loop
+and a sealed browser. Multiple concurrent job changes and the installed
+scheduler remain unqualified. [Reassigning section captions](docs/g1/STRATA_SECTION_CHANGES_2026-12-15.md)
 without changing the image stopped acceptance on the full page and
 during an automatic close-up. [Replacing one filled input](docs/g1/STRATA_NATIVE_IDENTITY_2026-12-15.md)
 without changing its schema or image stopped verification. The unchanged

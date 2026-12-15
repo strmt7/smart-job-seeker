@@ -24,9 +24,28 @@ struct InspectionInputs {
     experiences: Vec<ExperienceMatch>,
 }
 
+/// Test-only worker inputs. An offline browser is moved exactly once.
+#[cfg(test)]
+pub(crate) enum Fixture {
+    Readiness(std::net::SocketAddr),
+    #[cfg(windows)]
+    Replay(Box<waypoint_browser::CdpDriver>),
+}
+
+#[cfg(test)]
+impl Fixture {
+    pub(crate) fn readiness(&self) -> Option<std::net::SocketAddr> {
+        match self {
+            Self::Readiness(address) => Some(*address),
+            #[cfg(windows)]
+            Self::Replay(_) => None,
+        }
+    }
+}
+
 /// Routes a decoded form lifecycle POST `body` by `path` using `ws` and the active `session`.
 /// Returns `None` for unrelated paths and writes the HTTP reply for handled paths.
-/// Tests can provide a fictional `readiness_fixture` in place of the model.
+/// Tests can supply a readiness probe or a sealed browser through `fixture`.
 ///
 /// # Errors
 /// A handled route can reject malformed, unavailable, stale or mismatched inputs.
@@ -36,7 +55,7 @@ pub(crate) fn reply(
     session: &mut Option<ReviewSession>,
     path: &str,
     body: &Value,
-    #[cfg(test)] readiness_fixture: Option<std::net::SocketAddr>,
+    #[cfg(test)] fixture: Option<Fixture>,
 ) -> Option<Result<(), RequestError>> {
     let result = match path {
         "/api/form/inspect-start" => start(
@@ -44,7 +63,7 @@ pub(crate) fn reply(
             session,
             body,
             #[cfg(test)]
-            readiness_fixture,
+            fixture,
         ),
         "/api/form/inspect-cancel" => cancel(body),
         "/api/form/inspect-status" => status(ws, session, body),
@@ -59,12 +78,12 @@ pub(crate) fn reply(
 /// Starts inspection for the saved job in `body` and returns the task ID.
 /// Uses the workspace `ws` to bind the listing and record a pending reason.
 /// The existing `session` is interrupted only after admission succeeds.
-/// Test builds may supply a `readiness_fixture`.
+/// Test builds may supply a `fixture`.
 fn start(
     ws: &mut Workspace,
     session: &mut Option<ReviewSession>,
     body: &Value,
-    #[cfg(test)] readiness_fixture: Option<std::net::SocketAddr>,
+    #[cfg(test)] fixture: Option<Fixture>,
 ) -> Result<Value, RequestError> {
     if application_check::busy()
         || form_task::busy()
@@ -96,7 +115,10 @@ fn start(
     let visible = body["visible"].as_bool().unwrap_or(false);
     let model = form_task::ModelSource::Native(model_preferences::for_native(ws)?);
     #[cfg(test)]
-    let model = readiness_fixture.map_or(model, form_task::ModelSource::ReadinessFixture);
+    let model = fixture
+        .as_ref()
+        .and_then(Fixture::readiness)
+        .map_or(model, form_task::ModelSource::ReadinessFixture);
     interrupt_session(ws, session, "Another application was opened")?;
     let task_id = random_id()?;
     let pending_revision = form_task::begin_pending(ws, &id, &task_id, now())?;
@@ -112,6 +134,11 @@ fn start(
             experiences,
             listing_binding: Some(listing),
             queued_review: queued,
+            #[cfg(all(test, windows))]
+            replay: match fixture {
+                Some(Fixture::Replay(driver)) => Some(driver),
+                _ => None,
+            },
         },
     ) {
         if let Err(cleanup) = form_task::finish_pending(ws, &id, &task_id, pending_revision) {

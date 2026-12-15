@@ -133,8 +133,11 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   first. Resolve missing or ambiguous crops before spending a model run.
   For batch changes, check exactly where entry stopped using the
   [conditional form](docs/LOCAL_VISION_QUALIFICATION.md#a-field-appears-during-entry).
-  Run browser qualification when the capture, live state or integration changes, and before
-  promoting a workflow. Keep transcription, native agreement and complete journeys separate. Use
+  For changes spanning selection, inspection, entry or persistence, use the
+  [single-workspace exercise](docs/LOCAL_VISION_QUALIFICATION.md#automatic-review-in-the-rendered-workspace)
+  to check the HTTP flow and reopened archive together. Keep smaller checks for isolated
+  changes. Qualify workflows before promotion. Report transcription, native agreement
+  and complete journeys separately. Use
   [the runtime contract](docs/RUNTIME_SETUP.md#strata-search-planning) to distinguish each
   backend's qualified tasks and memory limits. The existing multimodal runtime remains available
   for workflows awaiting replacement. Use the current suitable Qwen release as the

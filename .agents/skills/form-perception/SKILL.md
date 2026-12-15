@@ -62,8 +62,10 @@ unexpected populated field.
   Keep first readings, focused retries and wrong-answer checks separate.
   When a close-up was expected but never ran, check the saved capture,
   freshness event and final page identity before rerunning inference.
-  Reopen the attempt and compare image hashes and both readings. A UI
-  match alone cannot establish that the evidence survived shutdown.
+  For a [rendered review](../../../docs/LOCAL_VISION_QUALIFICATION.md#automatic-review-in-the-rendered-workspace),
+  open the job through the saved list. Check the listing, inspection,
+  requested and completed answers, image hashes and both readings after
+  shutdown. Keep injected previews scoped to component tests.
 - Run the production path with the managed local model. Inspect the exact
   request's image digest, observed response, native before/after values and
   every terminal review row. Report grounding, fact matching and completed

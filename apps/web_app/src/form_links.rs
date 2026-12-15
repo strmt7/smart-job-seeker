@@ -456,8 +456,13 @@ fn recheck_navigation_preview(
     if driver.current_url().map_err(|e| e.to_string())? != observed_url {
         return Err("The application changed while preparing its review; inspect it again".into());
     }
-    let changed =
-        crate::form_task::merge_final_inspection(preview, &fresh, profile, initial_walls)?;
+    let changed = crate::form_task::merge_final_inspection(
+        preview,
+        &fresh,
+        profile,
+        initial_walls,
+        driver.review_binding_changed(),
+    )?;
     match driver.with_review_timeout(|browser| browser.page_text_bounded(32_000)) {
         Ok((text, truncated)) => {
             if crate::form_task::possible_no_ai_instruction(&text) {
@@ -880,6 +885,7 @@ fn start_with_destination_check(
                 Ok(live) => {
                     let url = session.driver.current_url().map_err(|error| error.to_string())?;
                     let initial_walls = live.walls.clone();
+                    session.driver.bind_form_review();
                     let relevant = form_task::relevant_experiences(&live.schema, &experiences);
                     let mut mapped = form_task::prepare_mapping(source, live, &profile, &relevant, &stop)?;
                     form_task::check_cancel(&stop)?;

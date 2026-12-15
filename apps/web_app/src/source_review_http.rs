@@ -1,0 +1,304 @@
+//! Drive the production HTTP parser, request dispatcher and response writer.
+//! Restrict the test to one saved fictional job and one isolated browser.
+//! No request can create another browser, contact an employer or deliver a packet.
+use super::{
+    change_requested, swap_and_check, CdpDriver, ContactTruth, Review, FILL, FOCUS, START, STATUS,
+};
+use crate::{
+    form_inspection_routes::Fixture,
+    http_server::{Request, Response},
+};
+use serde_json::{json, Value};
+use std::path::Path;
+
+const INSPECT: &str = "/api/form/inspect-start";
+const POLL: &str = "/api/form/inspect-status";
+const CONTEXT: &str = "/api/form/review-context";
+const JOB: &str = "grouped-ui";
+
+fn workspace_read(request: &Request) -> bool {
+    let path = request.path.as_str();
+    match request.method.as_str() {
+        "GET" => {
+            crate::public_asset(path).is_some()
+                || matches!(
+                    path,
+                    "/api/state"
+                        | "/api/state?encoding=gzip"
+                        | "/api/state?encoding=gzip&evidence=shared"
+                        | "/api/tool-status"
+                        | "/api/native-model-preferences"
+                        | "/api/model-status"
+                        | "/api/runtime-start/active"
+                        | "/api/model-install/active"
+                )
+        }
+        "POST" => matches!(
+            path,
+            "/api/form/session-status"
+                | "/api/form/recapture-pending"
+                | "/api/letter/export-pending"
+                | "/api/search-plan/pending"
+                | "/api/discover/pending"
+                | "/api/gmail/status"
+                | "/api/storage/status"
+                | "/api/documents/convert-pdf-pending"
+                | "/api/web-search/selection"
+                | "/api/web-search/pending"
+                | "/api/web-search/batch-pending"
+                | "/api/application-check/pending"
+                | "/api/listing-inspect/pending"
+                | "/api/documents/edit-template-pending"
+                | "/api/draft/pending"
+                | "/api/tools-setup/pending"
+                | "/api/pdf-setup/pending"
+                | "/api/pdf-probe/pending"
+                | "/api/fit/batch"
+                | "/api/listing-description"
+                | "/api/jobs/selected"
+        ),
+        _ => false,
+    }
+}
+
+#[test]
+fn workspace_reads_never_admit_entry_or_delivery() {
+    let read = |method: &str, path: &str| {
+        workspace_read(&Request {
+            method: method.into(),
+            path: path.into(),
+            filename: String::new(),
+            body: Vec::new(),
+        })
+    };
+    assert!(read("GET", "/api/state?encoding=gzip&evidence=shared"));
+    assert!(read("POST", "/api/form/session-status"));
+    for path in [
+        INSPECT,
+        POLL,
+        CONTEXT,
+        FILL,
+        START,
+        FOCUS,
+        STATUS,
+        "/api/form/close",
+        "/api/form/inspect-start?x",
+        "/api/email/send",
+        "/api/form/submit",
+        "/api/state?unknown",
+    ] {
+        assert!(!read("GET", path));
+        assert!(!read("POST", path));
+    }
+}
+
+pub(super) struct Journey<'a> {
+    review: &'a mut Review,
+    key: &'a ContactTruth<'a>,
+    ui: &'a mut Value,
+    owner: &'a mut Option<CdpDriver>,
+    folder: &'a Path,
+    filled: bool,
+}
+
+impl<'a> Journey<'a> {
+    pub(super) fn new(
+        review: &'a mut Review,
+        key: &'a ContactTruth<'a>,
+        ui: &'a mut Value,
+        owner: &'a mut Option<CdpDriver>,
+        folder: &'a Path,
+    ) -> Self {
+        Self {
+            review,
+            key,
+            ui,
+            owner,
+            folder,
+            filled: false,
+        }
+    }
+
+    pub(super) fn dispatch(
+        &mut self,
+        request: Request,
+        mut response: Response,
+    ) -> Result<Response, String> {
+        let path = request.path.clone();
+        let read = workspace_read(&request);
+        let fixture = if read {
+            None
+        } else {
+            if request.method != "POST" {
+                return Err(format!("Unexpected request {path}"));
+            }
+            let body: Value = serde_json::from_slice(&request.body).map_err(|e| e.to_string())?;
+            self.authorize(&path, &body)?
+        };
+        crate::serve_request(
+            &mut response,
+            request,
+            &mut self.review.ws,
+            &mut self.review.session,
+            fixture,
+        )
+        .map_err(|e| format!("{path}: {e}"))?;
+        if read {
+            return Ok(response);
+        }
+        let bytes = response.finish();
+        let text = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
+        let (headers, payload) = text.split_once("\r\n\r\n").ok_or("Malformed HTTP reply")?;
+        if !headers.starts_with("HTTP/1.1 200 ") {
+            return Err(format!("Request failed {path}"));
+        }
+        let reply: Value = serde_json::from_str(payload).map_err(|e| e.to_string())?;
+        self.observe(&path, reply)?;
+        Response::from_worker_reply(bytes).ok_or_else(|| "Invalid workspace response frame".into())
+    }
+
+    fn authorize(&mut self, path: &str, body: &Value) -> Result<Option<Fixture>, String> {
+        if self.ui["swapped"] == true && path != STATUS {
+            return Err("Workspace continued after reassignment".into());
+        }
+        if path == INSPECT
+            && body["id"] == JOB
+            && body["visible"] == false
+            && body["source_application"].is_null()
+            && self.review.session.is_none()
+        {
+            let driver = self.owner.take().ok_or("Repeated browser launch")?;
+            return Ok(Some(Fixture::Replay(Box::new(driver))));
+        }
+        if path == POLL
+            && self.review.session.is_none()
+            && self.ui["inspection"].is_string()
+            && body["task_id"] == self.ui["inspection"]
+        {
+            return Ok(None);
+        }
+        let current = self.review.current()?;
+        if body["session_id"] != current.id || current.job_id.as_str() != JOB || current.visible {
+            return Err("Unexpected review session".into());
+        }
+        match path {
+            CONTEXT if body["job_id"] == JOB && !self.filled => {}
+            FILL if !self.filled
+                && self.ui["context_checked"] == true
+                && body["reviewed"] == true =>
+            {
+                let (prepared, _) = crate::prepare_reviewed_fill(&current.preview, body)?;
+                if prepared.suggestions.len() != self.key.applicant.len()
+                    || !self.key.applicant.iter().all(|&(selector, _, value)| {
+                        prepared.suggestions.iter().any(|m| {
+                            m.field_selector == selector
+                                && crate::visual_review::expected_value(&m.value).as_deref()
+                                    == Some(value)
+                        })
+                    })
+                {
+                    return Err("Workspace selection differs from the frozen applicant".into());
+                }
+                self.filled = true;
+            }
+            START | FOCUS | STATUS if self.filled => {}
+            _ => return Err(format!("Unexpected operation {path}")),
+        }
+        Ok(None)
+    }
+
+    fn observe(&mut self, path: &str, reply: Value) -> Result<(), String> {
+        let ui = &mut self.ui;
+        match path {
+            INSPECT => {
+                ui["inspection"] = reply["task_id"].clone();
+                return Ok(());
+            }
+            POLL if reply["status"] == "running" => return Ok(()),
+            POLL if reply["status"] == "complete" => {
+                let current = self.review.current()?;
+                if current.job_id.as_str() != JOB
+                    || current.inspection_task_id != ui["inspection"]
+                    || current.visible
+                    || current.url != super::ENTRY
+                    || current.listing_binding.is_none()
+                    || reply["session_id"] != current.id
+                    || reply["screenshot"].as_str().is_none_or(str::is_empty)
+                {
+                    return Err("Inspection did not bind the selected job and browser".into());
+                }
+                ui["inference"] = reply["inference"].clone();
+                ui["inspection_image"] = json!(waypoint_domain::Sha256Digest::of(
+                    reply["screenshot"]
+                        .as_str()
+                        .ok_or("Missing inspection screenshot")?
+                )
+                .as_str());
+                ui["revision"] = json!(current.inspection_pending_revision);
+                ui["attempt"] = json!(current
+                    .record
+                    .as_ref()
+                    .and_then(|r| r.test_directory().file_name())
+                    .and_then(|v| v.to_str())
+                    .ok_or("Missing inspection archive")?);
+                ui["session"] = json!(current.id);
+            }
+            POLL => return Err(format!("Inspection failed: {}", reply["error"])),
+            CONTEXT => {
+                let current = self.review.current()?;
+                if reply["job"]["id"] != JOB
+                    || reply["session_id"] != ui["session"]
+                    || reply["inspection_task_id"] != ui["inspection"]
+                    || !reply["review_only_reason"].is_null()
+                {
+                    return Err("Saved review context differs from inspection".into());
+                }
+                let exact =
+                    crate::suggestions::suggest_exact(&current.preview.schema, &reply["profile"])?;
+                ui["mapping"] =
+                    json!({"fields":current.preview.schema.fields, "exact_candidates":exact.len()});
+                let inference = ui["inference"].take();
+                super::super::super::check_contact_mapping(
+                    &current.preview,
+                    &exact,
+                    Some(&inference),
+                    &mut ui["mapping"],
+                    Some(self.key),
+                )?;
+                ui["context_checked"] = json!(true);
+            }
+            FILL => {
+                ui["completed_selectors"] = reply["completed_selectors"].clone();
+                if reply["non_read_request_observed"] == true
+                    || reply["network_observation_unavailable"] == true
+                {
+                    return Err("Network observation did not permit review".into());
+                }
+            }
+            START => {
+                if reply["record_saved"] != true {
+                    return Err("Missing start receipt".into());
+                }
+                let detail =
+                    std::env::var("WAYPOINT_GROUPED_CONTACTS").as_deref() == Ok("contact-regions");
+                if change_requested() && reply["target_selector"].is_string() == detail {
+                    let digest = swap_and_check(
+                        &mut self.review.current()?.driver,
+                        self.key,
+                        detail,
+                        self.folder,
+                    )?;
+                    ui["swapped"] = json!(true);
+                    ui["control_replaced"] = json!(super::replace_control());
+                    ui["viewport_hash"] = json!(digest);
+                }
+            }
+            STATUS if reply["status"] == "running" => return Ok(()),
+            STATUS => ui["captures"].as_array_mut().unwrap().push(reply),
+            FOCUS => {}
+            _ => return Err("Unexpected route".into()),
+        }
+        self.key
+            .verify_untouched(&mut self.review.current()?.driver)
+    }
+}

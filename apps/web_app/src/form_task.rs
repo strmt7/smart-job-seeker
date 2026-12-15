@@ -606,7 +606,7 @@ fn schema_change_summary(
     format!("Inspection field changes: added {added}, removed {removed}, modified {changed}; order {}, step structure {}. No entered values are included.", if order_changed { "changed" } else { "unchanged" }, if structure_changed { "changed" } else { "unchanged" })
 }
 
-/// Compares the fresh native form with the pending preview. Returns true when a changed schema
+/// Compares the fresh form with the pending preview. Returns true when a changed schema or native identity
 /// replaces suggestions with an informational review; otherwise merges new walls and returns
 /// false.
 /// # Errors
@@ -616,14 +616,19 @@ pub(crate) fn merge_final_inspection(
     fresh: &waypoint_applications::driver::LiveForm,
     profile: &serde_json::Value,
     initial_walls: &[String],
+    native_changed: bool,
 ) -> Result<bool, String> {
     if fresh.origin != preview.schema.origin {
         return Err("The application changed while preparing its review; inspect it again".into());
     }
-    if fresh.schema != preview.schema {
+    if native_changed || fresh.schema != preview.schema {
         let reason =
             "The form changed during inspection; previous model suggestions were discarded";
-        let detail = schema_change_summary(&preview.schema, &fresh.schema);
+        let detail = if fresh.schema == preview.schema {
+            "The original browser document or controls could not be verified.".to_owned()
+        } else {
+            schema_change_summary(&preview.schema, &fresh.schema)
+        };
         let mut updated = form_preview::suggest_without_model(fresh.clone(), profile, reason)?;
         updated.suggestions.clear();
         updated.manual_review.retain(|item| {
@@ -853,6 +858,8 @@ pub fn start_bound(
             experiences: review.1,
             listing_binding: review.2,
             queued_review: false,
+            #[cfg(all(test, windows))]
+            replay: None,
         },
     )
 }
@@ -1019,6 +1026,8 @@ pub(crate) struct InspectionContext {
     pub experiences: Vec<ExperienceMatch>,
     pub listing_binding: Option<SavedListingBinding>,
     pub queued_review: bool,
+    #[cfg(all(test, windows))]
+    pub replay: Option<Box<waypoint_browser::CdpDriver>>,
 }
 
 /// Registers and starts inspection `id` for the exact saved `job_id` and `url`.
@@ -1043,6 +1052,8 @@ pub(crate) fn start_with_source(
         experiences,
         listing_binding,
         queued_review,
+        #[cfg(all(test, windows))]
+        replay,
     } = review;
     let mut task = TASK.lock().map_err(|_| "Form inspection unavailable")?;
     if task.is_some() {
@@ -1079,8 +1090,20 @@ pub(crate) fn start_with_source(
                 return crate::fit_control_tests::held_native_readiness(*address, flag.clone(), check_cancel);
             }
             worker_phase.store(1, Ordering::Release);
-            let mut driver = crate::runtime_setup::launch_browser(vec![], visible)
-                .map_err(|e| e.to_string())?;
+            let launch = || crate::runtime_setup::launch_browser(vec![], visible)
+                .map_err(|e| e.to_string());
+            #[cfg(all(test, windows))]
+            let mut driver = match replay {
+                Some(mut sealed) => {
+                    if visible || sealed.current_url().map_err(|e| e.to_string())? != url {
+                        return Err("The replay is bound to another page".into());
+                    }
+                    *sealed
+                }
+                None => launch()?,
+            };
+            #[cfg(not(all(test, windows)))]
+            let mut driver = launch()?;
             check_cancel(&flag)?;
             let (mut live, navigation_warning) = open_application_page(&mut driver, &url)?;
             check_cancel(&flag)?;
@@ -1125,6 +1148,7 @@ pub(crate) fn start_with_source(
             check_cancel(&flag)?;
             let observed_url = driver.current_url().map_err(|e| e.to_string())?;
             let initial_walls = live.walls.clone();
+            driver.bind_form_review();
             let relevant = relevant_experiences(&live.schema, &experiences);
             worker_phase.store(2, Ordering::Release);
             let prepared = prepare_mapping(source, live, &profile, &relevant, &flag)?;
@@ -1138,7 +1162,7 @@ pub(crate) fn start_with_source(
             if driver.current_url().map_err(|e| e.to_string())? != observed_url {
                 return Err("The application changed while preparing its review; inspect it again".into());
             }
-            if merge_final_inspection(&mut preview, &fresh, &profile, &initial_walls)? {
+            if merge_final_inspection(&mut preview, &fresh, &profile, &initial_walls, driver.review_binding_changed())? {
                 used_revisions.clear();
             }
             if form_preview::has_phone_mapping(&preview) {
@@ -1826,7 +1850,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
         };
         let profile = serde_json::json!({"first_name":"Avery"});
         let initial = vec!["earlier wall".into()];
-        assert!(!merge_final_inspection(&mut preview, &fresh, &profile, &initial).unwrap());
+        assert!(!merge_final_inspection(&mut preview, &fresh, &profile, &initial, false).unwrap());
         assert!(preview
             .manual_review
             .iter()
@@ -1835,7 +1859,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             .manual_review
             .iter()
             .any(|wall| wall == "earlier wall"));
-        merge_final_inspection(&mut preview, &fresh, &profile, &initial).unwrap();
+        merge_final_inspection(&mut preview, &fresh, &profile, &initial, false).unwrap();
         assert_eq!(
             preview
                 .manual_review
@@ -1858,7 +1882,23 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             pattern: None,
             autocomplete: Some("given-name".into()),
         });
-        assert!(merge_final_inspection(&mut preview, &fresh, &profile, &initial).unwrap());
+        let mut replaced = preview.clone();
+        replaced.schema = fresh.schema.clone();
+        replaced.suggestions = crate::suggestions::suggest_exact(&fresh.schema, &profile).unwrap();
+        assert_eq!(replaced.suggestions.len(), 1);
+        assert!(!merge_final_inspection(&mut replaced, &fresh, &profile, &initial, false).unwrap());
+        assert_eq!(replaced.suggestions.len(), 1);
+        assert!(merge_final_inspection(&mut replaced, &fresh, &profile, &initial, true).unwrap());
+        assert!(replaced.suggestions.is_empty());
+        assert!(replaced
+            .manual_review
+            .iter()
+            .any(|reason| reason == form_preview::CHANGED_INFORMATIONAL_PREVIEW));
+        assert!(replaced
+            .manual_review
+            .iter()
+            .any(|reason| reason.contains("original browser document")));
+        assert!(merge_final_inspection(&mut preview, &fresh, &profile, &initial, false).unwrap());
         assert_eq!(preview.schema, fresh.schema);
         assert!(preview.suggestions.is_empty());
         assert!(preview
@@ -1888,7 +1928,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
         assert!(!form_preview::same_reviewable_walls(&preview, &[]));
         fresh.schema = preview.schema.clone();
         fresh.origin = "https://other.invalid".into();
-        assert!(merge_final_inspection(&mut preview, &fresh, &profile, &initial).is_err());
+        assert!(merge_final_inspection(&mut preview, &fresh, &profile, &initial, false).is_err());
     }
 
     #[test]

@@ -11329,7 +11329,7 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
     pendingReceipt={...pendingReceipt,capture_metadata_known:true,comparisons_truncated:started.comparisons_truncated===true,omitted_labels:Array.isArray(started.omitted_labels)?started.omitted_labels.slice(0,200).filter(label=>typeof label==='string' && label.length<=200):[]};
     sessionStorage.setItem(formVisualReceiptKey,JSON.stringify(pendingReceipt));
     if(started.record_saved!==true || started.comparisons_truncated===true || (Array.isArray(started.omitted_labels)&&started.omitted_labels.length))retryCoverage=false;
-    if(total===null){total=started.segments;signature=started.page_signature;coverage=started.coverage_complete;for(let next=1;next<total;next++)queue.push({segment:next,half:null});reviewPanel.replaceChildren(element('p',targeted?'Reading this field from its close-up. Only this field is compared.':`The model inspects these captured page segments sequentially. Hidden content, nested scrollers and cross-origin frames may be missed. Up to 200 supported filled fields are compared; inspect all fields manually.${started.comparisons_truncated?' Some filled fields exceed comparison limits or cannot be compared; inspect them manually.':''}`,'footnote'));if(Array.isArray(started.omitted_labels))for(const label of started.omitted_labels.slice(0,200))if(typeof label==='string' && label.length<=200)reviewPanel.append(element('p',`Not compared: ${label}`,'review-label'));}
+    if(total===null){total=started.segments;signature=started.page_signature;coverage=started.coverage_complete;for(let next=1;next<total;next++)queue.push({segment:next,half:null});reviewPanel.replaceChildren(element('p',targeted?'This close-up checks only the selected field.':`The model inspects these captured page segments sequentially. Hidden content, nested scrollers and cross-origin frames may be missed. Up to 200 supported filled fields are compared; inspect all fields manually.${started.comparisons_truncated?' Some filled fields exceed comparison limits or cannot be compared; inspect them manually.':''}`,'footnote'));if(Array.isArray(started.omitted_labels))for(const label of started.omitted_labels.slice(0,200))if(typeof label==='string' && label.length<=200)reviewPanel.append(element('p',`Not compared: ${label}`,'review-label'));}
     else if(started.segments!==total || started.page_signature!==signature)throw new Error('The page URL or dimensions changed between captures; inspect again');
     if(started.record_saved===false)reviewPanel.append(element('p','This visual capture could not be saved to the application record.','review-label'));
     const captured=document.createElement('img');captured.alt=`${targeted?'Selected field crop, ':'Page segment '}${segment+1}${half===null?'':`, half ${half+1}`} sent to the local vision model`;captured.src=`data:image/png;base64,${started.screenshot}`;reviewPanel.append(element('h4',targeted?'Field close-up':`Page segment ${segment+1} of ${total}${half===null?'':`, half ${half+1}`}`),captured);
@@ -11353,7 +11353,7 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
     else {if(review.observations.length)reviewPanel.append(element('p','Unverified model transcriptions; these can include placeholder text or unrelated page content.','review-label'));for(const item of review.observations)reviewPanel.append(element('p',`${item.label}: ${item.visible_value}`));}
    }
    if(completedTasks.length>1){
-    reviewPanel.append(element('p','Rechecking earlier captures and live values before combining results…','footnote'));
+    reviewPanel.append(element('p','Each earlier capture needs a fresh check against the live form.','footnote'));
     for(const receipt of completedTasks){
      if(!reviewPanel.isConnected)return;
      const check=await formVisualStatus(receipt);
@@ -11367,8 +11367,26 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
     }
    }
    if(!coverage&&!targeted)reviewPanel.append(element('p','Full capture coverage is not established. Embedded frames, nested scrollers or page size can hide content.','review-label'));
-   if(!targeted)reviewPanel.append(element('p','Comparison with reviewed answers (model transcription may be wrong; screenshots cannot reliably distinguish placeholders from entered values):','review-label'));
-   for(const item of expected){const status=visualComparisonStatus(item,expected,observations,allFresh,segmentComparisons);reviewPanel.append(element('p',targeted&&status==='transcription and live value match reviewed answer'?`Matched the reviewed answer at inspection: ${item.expected}`:`${item.label}: ${status} (reviewed: ${item.expected})`,targeted&&status==='transcription and live value match reviewed answer'?'visual-field-match':'review-label'));if(!targeted&&status!=='transcription and live value match reviewed answer'){const selector=visualRetrySelector(result.fields,fieldFocusSelect.options,item.label);if(selector){const retry=element('button',`Inspect ${item.label} more closely`);retry.type='button';retry.addEventListener('click',()=>{fieldFocusSelect.value=selector;fieldVisionButton.click();});reviewPanel.append(retry);}}}
+   if(!targeted){
+    reviewPanel.append(element('h4','Reviewed answers'),
+     element('p','Screenshots can misread text or show placeholders. Check the live form before you continue.','footnote'));
+   }
+   for(const item of expected){
+    const status=visualComparisonStatus(item,expected,observations,allFresh,segmentComparisons);
+    const matched=status==='transcription and live value match reviewed answer';
+    const message=targeted&&matched?`Matched the reviewed answer at inspection: ${item.expected}`:
+     `${item.label}: ${status} (reviewed: ${item.expected})`;
+    reviewPanel.append(element('p',message,matched?'visual-field-match':'review-label'));
+    if(!targeted&&!matched){
+     const selector=visualRetrySelector(result.fields,fieldFocusSelect.options,item.label);
+     if(selector){
+      const retry=element('button',`Inspect ${item.label} more closely`);
+      retry.type='button';
+      retry.addEventListener('click',()=>{fieldFocusSelect.value=selector;fieldVisionButton.click();});
+      reviewPanel.append(retry);
+     }
+    }
+   }
    if(!targeted)reviewPanel.append(element('p','The final rechecks are sequential, so the page can still change afterward or between checks. This is not proof of correctness or submission approval; review the live form yourself.','footnote'));
    const comparisons=expected.map(item=>({selector:visualRetrySelector(result.fields,fieldFocusSelect.options,item.label),label:item.label,status:visualComparisonStatus(item,expected,observations,allFresh,segmentComparisons)}));
    outcome={status:'complete',fresh:allFresh,evidence_ready:retryCoverage,coverage_complete:coverage,comparisons,page_signature:signature,task_ids:completedTasks.map(receipt=>receipt.task)};
@@ -11404,6 +11422,7 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
     // A fresh mismatch is still a review result. Never alter the saved answer.
    }
    stop.disabled=true;
+   stop.hidden=true;
    const observed=checks.filter(check=>check.result?.status==='complete'&&check.result?.fresh===true&&check.result?.evidence_ready===true&&check.result?.comparisons?.length===1&&check.result.comparisons[0].selector===check.selector&&['transcription and live value match reviewed answer','transcription differs from reviewed answer'].includes(check.result.comparisons[0].status));
    const resolved=observed.filter(check=>check.result.comparisons[0].status==='transcription and live value match reviewed answer').length;
    const remaining=automaticRetry.total-checks.length,unchecked=automaticRetry.total-observed.length;

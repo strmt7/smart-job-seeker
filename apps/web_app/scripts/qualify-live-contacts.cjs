@@ -1,5 +1,5 @@
-// Bridge the rendered application to the isolated, synthetic ReviewSession.
-// The controller admits one reviewed fill and the read-only capture routes.
+// Click the saved job and exercise the real app routes in an isolated browser.
+// Only the ephemeral loopback address and test settings arrive over stdin.
 'use strict';
 const assert = require('node:assert/strict');
 const {createInterface} = require('node:readline');
@@ -14,43 +14,50 @@ function contactsBridge() {
     assert.ok(!done && value.length < 8 * 1024 * 1024, 'Incomplete workspace frame');
     return JSON.parse(value);
   };
-  let busy = false;
   const seed = read();
-  const allowed = new Set(['/api/form/fill','/api/form/visual-focus',
-    '/api/form/visual-review-start','/api/form/visual-review-status']);
+  void messages.next().then(() => interrupted.resolve(), () => interrupted.resolve());
+  const routes = new Set(['session-status','inspect-start','inspect-status','review-context',
+    'fill','visual-focus','visual-review-start','visual-review-status'].map(name => 'POST /api/form/' + name));
+  routes.add('POST /api/fit/batch');
+  routes.add('POST /api/listing-description');
+  routes.add('POST /api/jobs/selected');
   return {
-    async dispatch(route, path, current) {
-      assert.ok(allowed.has(path), 'Unexpected form operation');
-      assert.ok(!busy, 'Concurrent workspace requests');
-      busy = true;
-      try {
-        const body = route.request().postDataJSON();
-        assert.equal(body.session_id, (await seed).result.session_id);
-        if (path === '/api/form/fill') {
-          assert.equal(body.reviewed, true);
-          assert.equal(++current.filled, 1);
-        }
-        if (path === '/api/form/visual-focus') current.followups++;
-        process.stdout.write(JSON.stringify({path, body}) + '\n');
-        const json = await read();
-        if (json.abort === true) {
-          interrupted.resolve();
-          return await route.abort();
-        }
-        if (path.endsWith('-status')) current.polls++;
-        await route.fulfill({json});
-      } finally {busy = false;}
+    routes,
+    server: seed.then(({origin, token}) => {
+      assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+      assert.ok(/^[a-f0-9]{64}$/.test(token));
+      return {origin, token};
+    }),
+    observe(request, path, current) {
+      if (path === '/api/form/inspect-start') {
+        const body = request.postDataJSON();
+        assert.equal(body.id, 'grouped-ui');
+        assert.equal(body.visible, false);
+        assert.equal(++current.inspected, 1);
+      }
+      if (path === '/api/form/fill') {
+        assert.equal(request.postDataJSON().reviewed, true);
+        assert.equal(++current.filled, 1);
+      }
+      if (path === '/api/form/visual-focus') current.followups++;
+      if (path === '/api/form/visual-review-status') current.polls++;
     },
     async exercise(page, current, file) {
-      current.filled = 0;
-      current.followups = 0;
+      current.filled = current.followups = current.inspected = 0;
       await page.waitForLoadState('networkidle');
-      await page.evaluate(({job, result, context}) => {
-        window.showFormPreview(job, result, null, context);
-      }, await seed);
+      const job = page.getByRole('button', {name:'Show details for Fictional opening at Example', exact:true});
+      await job.click();
+      await page.getByRole('button', {name:'Open application preparation', exact:true}).click();
+      const selected = page.locator('#application-job');
+      assert.equal(await selected.getAttribute('data-job-id'), 'grouped-ui');
+      await page.screenshot({path:file('selected.png')});
+      await selected.getByRole('button', {name:'Inspect form', exact:true}).click();
       const panel = page.locator('#form-preview');
       const fill = panel.getByRole('button', {name:'Fill reviewed fields', exact:true});
-      await fill.waitFor();
+      await Promise.race([interrupted.promise.then(() => { throw Error('Inspection controller stopped'); }),
+        fill.waitFor({timeout: 1500000})]);
+      assert.equal(current.inspected, 1);
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('waypoint-form-inspection')), null);
       await fill.scrollIntoViewIfNeeded();
       await page.screenshot({path:file('review.png')});
       await fill.click();
@@ -69,6 +76,12 @@ function contactsBridge() {
       const details = panel.locator('.visual-followup-field');
       current.matches = await panel.getByText(/^Matched the reviewed answer at inspection:/).count();
       current.pageMatches = await panel.getByText(/: transcription and live value match reviewed answer/).count();
+      assert.equal(await panel.locator('.visual-field-match').count(), current.matches + current.pageMatches);
+      if (current.followups) {
+        assert.ok(await panel.getByRole('button', {name:'Stop remaining close-ups'}).isHidden());
+        assert.equal(await details.getByText('This close-up checks only the selected field.', {exact:true}).count(),
+          current.followups);
+      }
       if ((await seed).swap) {
         const warning = panel.getByText(/^Visual review incomplete: The form changed during review/);
         await warning.scrollIntoViewIfNeeded();

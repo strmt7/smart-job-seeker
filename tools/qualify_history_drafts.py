@@ -139,7 +139,46 @@ def verify_live_workspace(profile, result, key, swap=None):
         raise RuntimeError('Wrong workspace review target')
 
 
-def verify_workspace_archive(native, rows, swapped_viewport=None):
+def verify_inspected_job(read, folder, attempt, events, ui, key):
+    """Bind the saved job, pre-entry form, requested answers and completed edits to one review."""
+    source = json.loads(read('original-job.json'))
+    listing = read('original-job.txt')
+    if (folder.name != ui['attempt'] or not re.fullmatch('[a-f0-9]{32}', attempt['attempt_id'])
+            or not folder.name.endswith('-' + attempt['attempt_id'])
+            or any(item['job_id'] != 'grouped-ui' for item in (source, attempt))
+            or source['source_url'] != 'https://fixture.invalid/repeated-contacts.html'
+            or attempt['job_url'] != source['source_url'] or listing != source['description'].encode()
+            or hashlib.sha256(listing).hexdigest() != source['description_sha256']
+            or not listing or ui['context_checked'] is not True or ui['rendered']['inspected'] != 1):
+        raise RuntimeError('Inspection archive differs from the original job or session')
+    order = ['fields_inspected', 'page_inspected', 'fields_requested', 'fill_commands_verified', 'fields_filled']
+    stages = [event for event in events if event['type'] in order]
+    if ([e['type'] for e in stages] != order or not any(e['type'] == 'visual_capture' for e in events)
+            or events.index(stages[-1]) >= next(i for i, e in enumerate(events) if e['type'] == 'visual_capture')):
+        raise RuntimeError('Expected one inspection and one reviewed fill before capture')
+    fields, page, request, verified, filled = stages
+    picture = read(page['screenshot'])
+    observed = json.loads(read(fields['answer_file']))['fields']
+    answers = json.loads(read(request['answer_file']))['answers']
+    result = json.loads(read(verified['outcome_file']))
+    expected = {selector: (label, value) for selector, label, value in key['applicant']}
+    controls = set(expected).union(key['untouched'])
+    commands = result['completed_commands']
+    if (not picture.startswith(b'\x89PNG\r\n\x1a\n')
+            or hashlib.sha256(base64.b64encode(picture)).hexdigest() != ui['inspection_image']
+            or len(observed) != len(controls) or {field['selector'] for field in observed} != controls
+            or any(row['selector'] in expected and row['question'] != expected[row['selector']][0] for row in observed)
+            or verified['answer_file'] != request['answer_file'] or result['answer_file'] != request['answer_file']
+            or len(answers) != len(expected) or {row['field_selector']: row['value'] for row in answers}
+            != {selector: {'text': value} for selector, (_, value) in expected.items()}
+            or len(commands) != len(expected) or filled['entered_count'] != len(expected)
+            or any(command['verified'] is not True for command in commands)
+            or {row['selector']: row['label'] for row in commands}
+            != {selector: label for selector, (label, _) in expected.items()}):
+        raise RuntimeError('Saved form or answers do not match the reviewed selection')
+
+
+def verify_workspace_archive(native, rows, swapped_viewport=None, *, inspection=None):
     """Reopen the fictional attempt after shutdown and bind each image to its saved readings."""
     root = native / 'workspace' / 'application-records'
     journals = list(root.glob('*/events.jsonl'))
@@ -158,6 +197,8 @@ def verify_workspace_archive(native, rows, swapped_viewport=None):
             or attempt['submitted_by_waypoint'] is not False):
         raise RuntimeError('Unexpected delivery state in fictional archive')
     events = [json.loads(line) for line in read('events.jsonl').splitlines()]
+    if inspection is not None:
+        verify_inspected_job(read, folder, attempt, events, *inspection)
     visual = [e for e in events if e['type'] in ('visual_capture', 'visual_freshness_checked')]
     if not rows or len(visual) != 2 * len(rows):
         raise RuntimeError('Incomplete archived review sequence')
@@ -383,16 +424,15 @@ def main():
         if args.grouped_contacts:
             env['WAYPOINT_GROUPED_CONTACTS'] = args.grouped_contacts
             if args.workspace_ui:
-                exe = (REPO / 'target/debug/waypoint_web.exe').resolve(strict=True)
                 playwright = (REPO / 'target/layout-qa/node_modules/playwright-core').resolve(strict=True)
                 node = shutil.which('node')
                 if not node:
                     parser.error('Node.js is required for --workspace-ui')
                 scripts = REPO / 'apps/web_app/scripts'
-                ui_inputs = [exe, REPO / 'tools/qualify_ui_pair.py', playwright / 'package.json', scripts / 'qualify-review.cjs',
+                ui_inputs = [REPO / 'tools/qualify_ui_pair.py', playwright / 'package.json', scripts / 'qualify-review.cjs',
                              scripts / 'isolated-playwright.cjs', scripts / 'qualify-live-contacts.cjs']
                 receipt['ui_inputs'] = [digest(file) for file in ui_inputs]
-                receipt['scope'] = 'Rendered workspace, isolated reviewed entry and automatic visual review'
+                receipt['scope'] = 'One HTTP workspace, saved job, isolated inspection, reviewed entry and automatic visual review'
                 if args.replace_control:
                     env['WAYPOINT_REPLACE_CONTROL'] = '1'
                     receipt['scope'] = 'Rendered workspace, replaced input with unchanged schema, values and pixels'
@@ -400,7 +440,7 @@ def main():
                     env['WAYPOINT_SWAP_SECTIONS'] = '1'
                     receipt['scope'] = 'Rendered workspace, unchanged pixels and reassigned section labels'
                 env.update(WAYPOINT_LIVE_REVIEW_UI='1', WAYPOINT_UI_HANDOFF=str(folder / 'ui-pair.private'),
-                           WAYPOINT_UI_NODE=node, WAYPOINT_UI_EXE=str(exe),
+                           WAYPOINT_UI_NODE=node,
                            WAYPOINT_UI_PLAYWRIGHT=str(playwright))
             if args.workspace_closeups:
                 env['WAYPOINT_WORKSPACE_CLOSEUPS'] = '1'
@@ -510,7 +550,7 @@ def main():
                         mutation_kind = 'control'
                     verify_live_workspace(profile, result_data, key, mutation_kind)
                     verify_workspace_archive(native, result_data['ui']['captures'],
-                                             result_data['ui'].get('viewport_hash'))
+                                             result_data['ui'].get('viewport_hash'), inspection=(result_data['ui'], key))
                 elif args.workspace_closeups:
                     rows = result_data['closeups']
                     if (result_data['stale_refused'] is not True

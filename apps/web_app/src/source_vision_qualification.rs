@@ -392,10 +392,21 @@ fn plan_fictional_contacts(
         &Default::default(),
     )?;
     let preview = plan.preview;
+    check_contact_mapping(&preview, &exact, plan.inference.as_ref(), evidence, truth)?;
+    Ok(preview)
+}
+
+fn check_contact_mapping(
+    preview: &crate::form_preview::FormPreview,
+    exact: &[ProposedMapping],
+    inference: Option<&Value>,
+    evidence: &mut Value,
+    truth: Option<&ContactTruth<'_>>,
+) -> Result<(), String> {
     evidence["suggestions"] = json!(preview.suggestions);
     evidence["warnings"] = json!(preview.manual_review);
     evidence["review_selectors"] = json!(preview.model_review_selectors);
-    let runtime = plan.inference.ok_or("Missing model contact plan")?;
+    let runtime = inference.ok_or("Missing model contact plan")?;
     let held = match truth {
         Some(key) => key.untouched.iter().all(|selector| {
             preview
@@ -446,7 +457,7 @@ fn plan_fictional_contacts(
     if !passed {
         return Err("The mapping did not independently distinguish the referee".into());
     }
-    Ok(preview)
+    Ok(())
 }
 
 #[test]
@@ -641,31 +652,33 @@ fn native_runtime_verifies_rendered_form_values() {
         browser = returned;
         Some(plan.and_then(|preview| preview.ok_or_else(|| "Missing conditional plan".to_string())))
     } else {
-        mapped.then(|| plan_fictional_contacts(entry, &mut mapping, truth.as_ref()))
+        (mapped && !live_ui).then(|| plan_fictional_contacts(entry, &mut mapping, truth.as_ref()))
     };
     if live_ui {
         let mut owner = Some(browser);
         let mut ui = json!({"captures":[]});
-        let run = planned
-            .take()
-            .expect("Missing contact plan")
-            .and_then(|preview| {
-                conditional::live_ui::exercise(
-                    &mut owner,
-                    preview,
-                    truth.as_ref().unwrap(),
-                    &directory,
-                    deadline,
-                    &mut ui,
-                )
-            });
-        let mut driver = owner.expect("The workspace must return the isolated browser");
-        let non_read = driver
-            .observed_non_read_requests()
-            .map_err(|e| e.to_string());
-        let closed = driver
-            .execute(&BrowserCommand::Close)
-            .map_err(|e| e.to_string());
+        let run = conditional::live_ui::exercise(
+            &mut owner,
+            &mut mapping,
+            truth.as_ref().unwrap(),
+            &directory,
+            deadline,
+            &mut ui,
+        );
+        let (non_read, closed) = if let Some(mut driver) = owner {
+            let count = driver
+                .observed_non_read_requests()
+                .map_err(|e| e.to_string());
+            let closed = driver
+                .execute(&BrowserCommand::Close)
+                .map_err(|e| e.to_string());
+            (count, closed)
+        } else {
+            (
+                Err("Browser unavailable".to_owned()),
+                Err("Browser close unverified".to_owned()),
+            )
+        };
         let complete = run.is_ok() && non_read == Ok(0) && closed.is_ok();
         mapping["passed"] = json!(run.is_ok());
         if run.is_ok() {

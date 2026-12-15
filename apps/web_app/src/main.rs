@@ -1593,7 +1593,7 @@ fn serve(
 /// Dispatches one framed `request` against `ws` and its current review `session`.
 /// Writes the handled HTTP response to `stream`. The workspace loop admits
 /// deferred settings reads and Windows file work before calling this dispatcher.
-/// Test builds accept a fictional model `readiness_fixture`.
+/// Tests may supply a readiness probe or a sealed form browser.
 ///
 /// # Errors
 /// Returns a request or workspace error for the caller to render in a fresh
@@ -1603,7 +1603,7 @@ fn serve_request(
     request: http_server::Request,
     ws: &mut Workspace,
     session: &mut Option<ReviewSession>,
-    #[cfg(test)] readiness_fixture: Option<std::net::SocketAddr>,
+    #[cfg(test)] fixture: Option<form_inspection_routes::Fixture>,
 ) -> Result<(), request_error::RequestError> {
     #[cfg(any(test, not(windows)))]
     if request.method == "POST" && request.path == workspace_upload::PATH {
@@ -1693,7 +1693,9 @@ fn serve_request(
         &path,
         &body,
         #[cfg(test)]
-        readiness_fixture,
+        fixture
+            .as_ref()
+            .and_then(form_inspection_routes::Fixture::readiness),
     ) {
         return result;
     }
@@ -1704,7 +1706,7 @@ fn serve_request(
         &path,
         &body,
         #[cfg(test)]
-        readiness_fixture,
+        fixture,
     ) {
         return result;
     }
@@ -2323,7 +2325,7 @@ fn serve_open_workspace(
                         &mut ws,
                         &mut session,
                         #[cfg(test)]
-                        readiness_fixture,
+                        readiness_fixture.map(form_inspection_routes::Fixture::Readiness),
                     ) {
                         response = transport.response_buffer(id);
                         error.reply(&mut response);

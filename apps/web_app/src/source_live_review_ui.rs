@@ -1,8 +1,10 @@
 //! One isolated rendered workspace driving a second, offline form browser.
-//! The private pipe dispatches only a checked fictional fill and visual reads.
+//! The child receives only a private launch address and a scenario flag.
 use super::super::ContactTruth;
-use super::{fictional_workspace, session, Review, INSPECTION};
-use crate::{form_preview::FormPreview, form_review_context::CompletedReviewPage, owned_runtime};
+use super::{fictional_workspace, Review};
+use crate::{http_server, owned_runtime};
+#[path = "source_review_http.rs"]
+mod http;
 use processkit::{Command, ProcessGroup, ProcessGroupOptions};
 use serde_json::{json, Value};
 use std::{
@@ -114,7 +116,7 @@ pub(in super::super) fn check_swap(
 
 pub(in super::super) fn exercise(
     owner: &mut Option<CdpDriver>,
-    preview: FormPreview,
+    mapping: &mut Value,
     key: &ContactTruth<'_>,
     root: &Path,
     deadline: Instant,
@@ -125,40 +127,22 @@ pub(in super::super) fn exercise(
         return Err("Workspace requires the exact isolated replay".into());
     }
     key.verify_untouched(driver)?;
-    let (ws, id) = fictional_workspace(&root.join("workspace"), "grouped-ui", ENTRY)?;
+    let (ws, _) = fictional_workspace(&root.join("workspace"), "grouped-ui", ENTRY)?;
     let profile = json!({"full_name":"Elena Example","email":"elena+careers@example.invalid"});
     ws.save_candidate_profile(&profile.to_string())
         .map_err(|e| e.to_string())?;
-    let revision = crate::form_task::begin_pending(&ws, &id, INSPECTION, crate::now())?;
-    let page = CompletedReviewPage {
-        screenshot: None,
-        links: vec![],
-        other_links: vec![],
-        other_links_available: false,
-        inference: None,
-    };
-    let folder = root.join("ui");
-    let live = session(
-        owner.take().unwrap(),
-        preview,
-        id,
-        ENTRY,
-        &profile,
-        revision,
-        deadline,
-    );
-    let response = page.response(&live, live.ttl.as_secs());
-    let swap = change_requested();
-    let seed = json!({"swap":swap,"job":{"id":live.job_id.as_str(),"employer":"Example","title":"Fictional opening"},
-                    "context":{"profile":profile,"documents":[],"unreadable_documents":0},
-                    "result":response});
     let mut review = Review {
         ws,
-        session: Some(live),
+        session: None,
         deadline,
     };
-    let outcome = drive(&folder, &mut review, key, ui, &seed);
-    *owner = review.session.map(|s| s.driver);
+    let outcome = drive(&root.join("ui"), &mut review, key, ui, owner);
+    let stopped = crate::form_task::shutdown();
+    if let Some(session) = review.session {
+        *owner = Some(session.driver);
+    }
+    *mapping = ui["mapping"].take();
+    stopped?;
     outcome
 }
 
@@ -167,8 +151,14 @@ fn drive(
     review: &mut Review,
     key: &ContactTruth<'_>,
     ui: &mut Value,
-    seed: &Value,
+    owner: &mut Option<CdpDriver>,
 ) -> Result<(), String> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let token = format!("{}{}", crate::random_id()?, crate::random_id()?);
+    let seed = json!({"origin":format!("http://127.0.0.1:{port}"),"token":token,"swap":change_requested()});
+    let access = http_server::Access::new(port, token, |path| crate::public_asset(path).is_some());
+    let mut transport = http_server::Server::new(listener, access).map_err(|e| e.to_string())?;
     let required = |name| {
         std::env::var_os(name)
             .map(PathBuf::from)
@@ -179,7 +169,7 @@ fn drive(
     let command = Command::new(required("WAYPOINT_UI_NODE")?)
         .arg(app.join("scripts/qualify-review.cjs"))
         .arg(folder)
-        .arg(required("WAYPOINT_UI_EXE")?)
+        .arg("--in-process")
         .arg(required("WAYPOINT_UI_PLAYWRIGHT")?)
         .arg(required("WAYPOINT_PDF_PYTHON")?)
         .arg(app.join("../../tools/qualify_ui_pair.py"))
@@ -196,94 +186,36 @@ fn drive(
     let deadline = review.deadline;
     let mut input = pipes.input.ok_or("Missing workspace pipe")?;
     let run = (|| {
-        let mut reply = seed.clone();
-        let mut filled = false;
-        let swap = seed["swap"] == true;
-        let detail = std::env::var("WAYPOINT_GROUPED_CONTACTS").as_deref() == Ok("contact-regions");
-        loop {
-            let frame = runtime.block_on(async {
-                let mut line = Vec::new();
-                tokio::time::timeout(
-                    deadline
-                        .saturating_duration_since(Instant::now())
-                        .min(Duration::from_secs(90)),
-                    async {
-                        input
-                            .write_line(&reply.to_string())
-                            .await
-                            .map_err(|e| e.to_string())?;
-                        (&mut reader)
-                            .take(65536)
-                            .read_until(b'\n', &mut line)
-                            .await
-                            .map_err(|e| e.to_string())?;
-                        if !line.ends_with(b"\n") {
-                            return Err("Incomplete UI request".to_owned());
-                        }
-                        serde_json::from_slice::<Value>(&line).map_err(|e| e.to_string())
-                    },
-                )
+        runtime.block_on(async {
+            tokio::time::timeout(Duration::from_secs(5), input.write_line(&seed.to_string()))
                 .await
-                .map_err(|_| "Workspace stopped responding".to_owned())?
-            })?;
-            if frame["done"] == true {
-                break;
+                .map_err(|_| "Workspace launch timed out".to_string())?
+                .map_err(|e| e.to_string())
+        })?;
+        let mut line = Vec::new();
+        let mut output = (&mut reader).take(1024);
+        let mut finished = Box::pin(output.read_until(b'\n', &mut line));
+        let mut journey = http::Journey::new(review, key, ui, owner, folder);
+        while Instant::now() < deadline {
+            transport.poll().map_err(|e| e.to_string())?;
+            while let Some((id, request)) = transport.next_request() {
+                let response = journey.dispatch(request, transport.response_buffer(id))?;
+                transport.respond(id, response).map_err(|e| e.to_string())?;
             }
-            let path = frame["path"].as_str().ok_or("Missing UI operation")?;
-            let body = &frame["body"];
-            if ui["swapped"] == true && path != STATUS {
-                return Err("Workspace continued after section reassignment".into());
-            }
-            if body["session_id"] != seed["result"]["session_id"] {
-                return Err("Unexpected session".into());
-            }
-            match path {
-                FILL if !filled => {
-                    let (prepared, _) =
-                        crate::prepare_reviewed_fill(&review.current()?.preview, body)?;
-                    if prepared.suggestions.len() != 2
-                        || !key.applicant.iter().all(|&(selector, _, value)| {
-                            prepared.suggestions.iter().any(|m| {
-                                m.field_selector == selector
-                                    && crate::visual_review::expected_value(&m.value).as_deref()
-                                        == Some(value)
-                            })
-                        })
-                    {
-                        return Err("Workspace selection differs from the frozen applicant".into());
-                    }
-                    filled = true;
+            if let Ok(result) = runtime.block_on(async {
+                tokio::time::timeout(Duration::from_millis(1), &mut finished).await
+            }) {
+                result.map_err(|e| e.to_string())?;
+                drop(finished);
+                if line != b"{\"done\":true}\n" {
+                    return Err("Workspace did not finish".to_owned());
                 }
-                START | FOCUS | STATUS if filled => {}
-                _ => return Err("Unexpected workspace operation".into()),
-            }
-            reply = review.post(path, body)?;
-            if path == FILL {
-                ui["completed_selectors"] = reply["completed_selectors"].clone();
-                if reply["non_read_request_observed"] == true
-                    || reply["network_observation_unavailable"] == true
-                {
-                    return Err("Network observation did not permit review".into());
-                }
-            }
-            if path == START && reply["record_saved"] != true {
-                return Err("Missing start receipt".into());
-            }
-            if swap && path == START && reply["target_selector"].is_string() == detail {
-                let digest = swap_and_check(&mut review.current()?.driver, key, detail, folder)?;
-                ui["swapped"] = json!(true);
-                ui["control_replaced"] = json!(replace_control());
-                ui["viewport_hash"] = json!(digest);
-            }
-            if path == STATUS && reply["status"] != "running" {
-                ui["captures"].as_array_mut().unwrap().push(reply.clone());
-            }
-            if path != STATUS || reply["status"] != "running" {
-                key.verify_untouched(&mut review.current()?.driver)?;
+                return Ok(());
             }
         }
-        Ok::<(), String>(())
+        Err("Workspace exceeded the review deadline".to_owned())
     })();
+    drop(transport);
     if let Err(error) = &run {
         ui["driver_error"] = json!(error);
         let _ = runtime.block_on(async {
@@ -311,17 +243,21 @@ fn drive(
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
     run?;
-    if output.code() != Some(0) || output.truncated() || output.timed_out() {
-        return Err("Rendered workspace failed".into());
-    }
     let report: Value = serde_json::from_slice(
         &fs::read(folder.join("results.private.json")).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
     ui["rendered"] = report["cases"][0].clone();
+    if output.code() != Some(0) || output.truncated() || output.timed_out() {
+        return Err(format!(
+            "Rendered workspace failed: {}",
+            report["errors"][0]
+        ));
+    }
     if report["closed"]["cleanup_complete"] != true
         || report["errors"] != json!([])
-        || report["exits"] != json!([0, 0])
+        || report["exits"] != json!([0])
+        || ui["rendered"]["inspected"] != 1
         || report["ready"]["appcontainer"] != true
         || report["ready"]["capabilities"] != 0
         || report["ready"]["network_isolation"]["loopback_exempt"] != false

@@ -99,15 +99,12 @@ async function check(browser, server, width, height) {
     result.routes.add(routeKey);
     try {
       assert.equal(origin, server.origin);
-      if (live && routeKey.startsWith('POST /api/form/') && pathname !== '/api/form/recapture-pending') {
-        if (pathname === '/api/form/session-status') return await route.fulfill({json:session(null)});
-        return await live.dispatch(route, pathname, current);
-      }
-      if (routeKey === 'POST /api/form/session-status') {
+      if (live) live.observe(req, pathname, current);
+      else if (routeKey === 'POST /api/form/session-status') {
         return await route.fulfill({json: current.settled ? replies.after
           : current.stops ? replies.stopping : replies.before});
       }
-      if (['POST /api/form/navigation-cancel','POST /api/form/open-link-status'].includes(routeKey)) {
+      if (!live && ['POST /api/form/navigation-cancel','POST /api/form/open-link-status'].includes(routeKey)) {
         assert.deepEqual(req.postDataJSON(), {task_id: pointer.task});
         if (pathname.endsWith('-cancel')) {
           current.stops++;
@@ -119,10 +116,14 @@ async function check(browser, server, width, height) {
         return await route.fulfill({json: current.settled ? replies.result : replies.running});
       }
       // Only read the disposable application's own static assets and workspace views.
-      assert.ok(readRoutes.has(routeKey) || /^GET \/[a-z-]+\.(js|css)$/.test(routeKey), routeKey);
+      assert.ok(readRoutes.has(routeKey) || (live && live.routes.has(routeKey)) || /^GET \/[a-z-]+\.(js|css)$/.test(routeKey), routeKey);
+      if (live && pathname.startsWith('/api/')) {
+        assert.ok(req.headers()['x-workspace-token'] === server.token, 'Missing browser workspace binding');
+      }
       const slot = next++ % connections.length;
       const fetch = connections[slot].then(() => route.fetch({
-        headers: {'X-Workspace-Token': server.token, Origin: origin}, maxRedirects: 0, timeout: 5000}));
+        headers: {'X-Workspace-Token': server.token, Origin: origin}, maxRedirects: 0,
+        timeout: live && pathname.startsWith('/api/form/') ? 90000 : 5000}));
       connections[slot] = fetch.then(() => undefined, () => undefined);
       const response = await fetch;
       try {
@@ -146,7 +147,7 @@ async function check(browser, server, width, height) {
   const panel = page.locator('#form-inspection-progress');
   const screenshot = name => page.screenshot({path: file(width + '-' + name + '.png')});
   try {
-    await page.goto(server.origin + '/');
+    await page.goto(server.origin + (live ? '/#' + server.token : '/'));
     assert.equal(await page.title(), 'Smart Jobseeker');
     assert.equal(new URL(page.url()).origin, server.origin);
     if (live) {
@@ -208,7 +209,7 @@ async function check(browser, server, width, height) {
 (async () => {
   let browser;
   try {
-    const server = contactScope ? null : await startWorkspace();
+    const server = contactScope ? null : live ? await live.server : await startWorkspace();
     browser = await isolatedBrowser({start, python, worker, result, file, chromium});
     if (contactScope) await require('./qualify-contact-scope.cjs').checkContacts(browser, file, result);
     else if (live) await check(browser, server, 1440, 900);
@@ -224,7 +225,7 @@ async function check(browser, server, width, height) {
       save();
     }
   }
-  assert.deepEqual(result.exits, contactScope ? [0] : [0, 0]);
+  assert.deepEqual(result.exits, contactScope || live ? [0] : [0, 0]);
   assert.deepEqual(result.errors, []);
   assert.equal(result.closed.cleanup_complete, true);
 })().catch(error => {
