@@ -66,6 +66,9 @@ unexpected populated field.
   to check the actual selections. For a wrong subject or time period,
   distinguish an omitted suggestion from an explicit review hold. Test
   misleading autocomplete hints with and without model inference.
+  Use the [residence cases](../../../docs/LOCAL_VISION_QUALIFICATION.md#current-and-former-residences)
+  to distinguish deterministic holds from model interpretation. Report
+  each source separately before crediting language transfer.
 - Pair a small positive case with at least one plausible nearby wrong answer
   or stale observation. Cover clipping, conflicting text and unknown facts
   when they explain the failure.

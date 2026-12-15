@@ -333,6 +333,10 @@ struct ContactTruth<'a> {
     applicant: Vec<(&'a str, &'a str, &'a str)>,
     #[serde(borrow)]
     untouched: Vec<&'a str>,
+    #[serde(default)]
+    profile: Option<Value>,
+    #[serde(default, borrow)]
+    counterexample: Option<(&'a str, &'a str)>,
 }
 
 impl ContactTruth<'_> {
@@ -391,6 +395,8 @@ impl AdditionKey<'static> {
                 .map(|&s| (s, self.labels[s], self.profile[self.profile_keys[s]]))
                 .collect(),
             untouched: self.never_enter.clone(),
+            profile: None,
+            counterexample: None,
         }
     }
 
@@ -457,12 +463,23 @@ fn grouped_contacts(id: &str) -> (Case, ContactTruth<'static>) {
     let html = match id {
         "contact-sections" => include_str!("../tests/fictional-form-vision/contact-sections.html"),
         "contact-regions" => include_str!("../tests/fictional-form-vision/contact-regions.html"),
+        "residence-fr" => include_str!("../tests/fictional-form-vision/residence-fr.html"),
+        "residence-es" => include_str!("../tests/fictional-form-vision/residence-es.html"),
+        "residence-nl" => include_str!("../tests/fictional-form-vision/residence-nl.html"),
         _ => panic!("Unknown contact fixture"),
     };
-    let mut keys: std::collections::BTreeMap<&str, ContactTruth<'static>> = serde_json::from_str(
-        include_str!("../tests/fictional-form-vision/contact-truth.json"),
-    )
-    .unwrap();
+    let source = if id.starts_with("residence-") {
+        assert!(std::env::var("WAYPOINT_LIVE_REVIEW_UI").as_deref() == Ok("1"));
+        if id == "residence-nl" {
+            include_str!("../tests/fictional-form-vision/residence-nl-truth.json")
+        } else {
+            include_str!("../tests/fictional-form-vision/residence-truth.json")
+        }
+    } else {
+        include_str!("../tests/fictional-form-vision/contact-truth.json")
+    };
+    let mut keys: std::collections::BTreeMap<&str, ContactTruth<'static>> =
+        serde_json::from_str(source).unwrap();
     let (id, truth) = keys.remove_entry(id).unwrap();
     let expected = truth
         .applicant
@@ -533,6 +550,15 @@ fn check_contact_mapping(
     };
     evidence["runtime"] = runtime.clone();
     evidence["referee_held"] = json!(held);
+    if truth.is_some_and(|key| key.counterexample.is_some()) {
+        let mut deterministic = std::collections::HashSet::new();
+        crate::suggestions::hold_address_history(
+            &preview.schema,
+            &mut deterministic,
+            &mut Vec::new(),
+        );
+        evidence["address_rule_holds"] = json!(deterministic);
+    }
     if let Some(key) = truth {
         let correct = preview.schema.fields.len() == key.applicant.len() + key.untouched.len()
             && preview.suggestions.len() == key.applicant.len()
@@ -563,7 +589,7 @@ fn check_contact_mapping(
         && runtime["invalid_completions"] == 0
         && runtime["requests"][0]["task"] == "form_mapping";
     if !passed {
-        return Err("The mapping did not independently distinguish the referee".into());
+        return Err("The mapping did not hold every out-of-scope field for review".into());
     }
     Ok(())
 }

@@ -44,6 +44,20 @@ const CONTACT_REVIEW_REASONS: &[(&str, &str)] = &[
     ("credential", "A password, verification code or another sign-in credential."),
 ];
 
+// Keep the prompt, constrained choices and parser in sync. Offer this
+// distinction only when the profile could supply an address component.
+fn review_reasons(keys: &[&str]) -> impl Iterator<Item = (&'static str, &'static str)> {
+    const RESIDENCE: (&str, &str) = (
+        "other_residence",
+        "A previous, future or different residence. In any language, the supplied address describes only the applicant's current contact address. Check the time period and section, even for identical labels."
+    );
+    let residence = keys
+        .iter()
+        .any(|key| address_scope::address_key(key))
+        .then_some(RESIDENCE);
+    CONTACT_REVIEW_REASONS.iter().copied().chain(residence)
+}
+
 fn contact_key(key: &str) -> bool {
     CONTACT_FACTS.iter().any(|(known, _)| *known == key)
 }
@@ -157,7 +171,7 @@ fn mapping_output_schema(descriptions: &[Value], keys: Option<&[&str]>) -> Value
     };
     let decisions: Vec<_> = ["unmapped", "uncertain"]
         .into_iter()
-        .chain(CONTACT_REVIEW_REASONS.iter().map(|(code, _)| *code))
+        .chain(review_reasons(keys).map(|(code, _)| code))
         .chain(keys.iter().copied())
         .collect();
     json!({
@@ -238,9 +252,7 @@ fn mapping_decisions(
             }
             reason
                 if reason == "manual_review"
-                    || CONTACT_REVIEW_REASONS
-                        .iter()
-                        .any(|(code, _)| *code == reason) =>
+                    || review_reasons(keys).any(|(code, _)| code == reason) =>
             {
                 manual_review.push(selector)
             }
@@ -547,62 +559,9 @@ pub(crate) fn names_other_person(label: &str) -> bool {
     subject_flags(label).0
 }
 
-/// Current contact facts cannot establish earlier residences. Check visible
-/// labels and section ancestry even when an autocomplete hint looks exact.
-/// Conflicting time scopes require a separate answer.
-fn historical_address(field: &FormField) -> bool {
-    let mut historical = false;
-    let mut address = matches!(
-        autocomplete_profile_key(field),
-        Some(
-            "address"
-                | "address_line1"
-                | "address_line2"
-                | "address_line3"
-                | "postal_code"
-                | "city"
-                | "region"
-                | "country"
-        )
-    );
-    for label in
-        std::iter::once(&field.label).chain(field.context.sections.iter().map(|s| &s.label))
-    {
-        let lower = label.to_lowercase();
-        let mut previous = "";
-        for word in lower
-            .split(|ch: char| !ch.is_alphabetic())
-            .filter(|w| !w.is_empty())
-        {
-            historical |= matches!(
-                word,
-                "prior" | "former" | "previous" | "previously" | "formerly" | "past"
-            ) || (word == "history"
-                && matches!(
-                    previous,
-                    "address" | "residence" | "residential" | "housing"
-                ));
-            address |= matches!(
-                word,
-                "address"
-                    | "addresses"
-                    | "residence"
-                    | "residences"
-                    | "residential"
-                    | "lived"
-                    | "resided"
-                    | "city"
-                    | "town"
-                    | "postcode"
-                    | "postal"
-                    | "zip"
-                    | "country"
-            );
-            previous = word;
-        }
-    }
-    historical && address
-}
+#[path = "address_scope.rs"]
+mod address_scope;
+use address_scope::historical_address;
 
 /// Hold past addresses before proposing answers, including when inference
 /// is unavailable. Explain the decision once per form.
@@ -791,9 +750,8 @@ fn mapping_prompt(
         })
         .collect();
     let review_reasons = Value::Object(
-        CONTACT_REVIEW_REASONS
-            .iter()
-            .map(|(code, meaning)| ((*code).into(), json!(meaning)))
+        review_reasons(keys)
+            .map(|(code, meaning)| (code.into(), json!(meaning)))
             .collect(),
     );
     let select_guidance = select_prompt_guidance(descriptions);
@@ -3167,6 +3125,119 @@ mod tests {
             .iter()
             .any(|w| w.contains("1 required field(s) have no suggestion")));
     }
+    #[test]
+    fn address_history_semantic_review_is_available_only_for_address_profiles() {
+        let details = vec![json!({"selector":"#candidate","label":"Destination after relocation"})];
+        let response =
+            json!({"decisions":[{"selector":"#candidate","decision":"other_residence"}]});
+        for (key, offered) in [
+            ("city", true),
+            ("address_line2", true),
+            ("country", true),
+            ("postal_code", true),
+            ("email", false),
+        ] {
+            let schema = mapping_output_schema(&details, Some(&[key]));
+            let enums = schema["properties"]["decisions"]["items"]["properties"]["decision"]
+                ["enum"]
+                .as_array()
+                .unwrap();
+            assert_eq!(enums.contains(&json!("other_residence")), offered);
+            let prompt = mapping_prompt(&[&form().fields[0]], &details, &[key]);
+            assert_eq!(prompt.contains("other_residence"), offered);
+            let parsed = mapping_decisions(response.clone(), &details, &[key]);
+            if offered {
+                let parsed = parsed.unwrap();
+                assert_eq!(parsed["manual_review"], json!(["#candidate"]));
+                assert_eq!(parsed["mappings"], json!([]));
+                assert_eq!(parsed["candidate_decisions"], json!([]));
+            } else {
+                assert!(parsed.is_err());
+            }
+        }
+        let mut schema = form();
+        schema.fields.truncate(1);
+        schema.fields[0].label = "City".into();
+        schema.fields[0].autocomplete = Some("address-level2".into());
+        let profile = json!({"city":"Example City"});
+        assert_eq!(suggest_exact(&schema, &profile).unwrap().len(), 1);
+        let mut model = FakeInference {
+            response,
+            last_prompt: String::new(),
+        };
+        let (suggested, _, held) = suggest_with_review(&mut model, &schema, &profile).unwrap();
+        assert!(suggested.is_empty() && held.contains("#candidate"));
+    }
+
+    #[test]
+    fn address_history_requires_explicit_current_scope() {
+        use waypoint_applications::form_mapping::FormSection;
+        let mut schema = form();
+        let field = &mut schema.fields[0];
+        field.autocomplete = None;
+        field.label = "Ville".into();
+        field.context.sections = vec![
+            FormSection {
+                id: "outer".into(),
+                label: "Historique des adresses".into(),
+                inferred: false,
+            },
+            FormSection {
+                id: "inner".into(),
+                label: "Adresse actuelle".into(),
+                inferred: true,
+            },
+        ];
+        assert!(historical_address(field));
+        field.context.sections[1].inferred = false;
+        assert!(!historical_address(field));
+        for label in ["PRÉCÉDENTE", "PRE\u{301}CE\u{301}DENTE"] {
+            field.context.sections[0].label = format!("ADRESSE {label}");
+            assert!(historical_address(field));
+        }
+    }
+
+    #[test]
+    fn address_history_scope_matrix() {
+        use waypoint_applications::form_mapping::FormSection;
+        let cases: Value = serde_json::from_str(include_str!(
+            "../tests/fictional-form-vision/address-scope.json"
+        ))
+        .unwrap();
+        let mut schema = form();
+        schema.fields.truncate(1);
+        let mut missed = Vec::new();
+        for (split, count) in [("development", 30), ("transfer", 16)] {
+            let rows = cases[split].as_array().unwrap();
+            assert_eq!(rows.len(), count);
+            let mut confusion = [[0; 2]; 2];
+            for (index, row) in rows.iter().enumerate() {
+                let field = &mut schema.fields[0];
+                field.context.sections = row[0]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .enumerate()
+                    .map(|(i, name)| FormSection {
+                        id: format!("group-{i}"),
+                        label: name.as_str().unwrap().to_owned(),
+                        inferred: false,
+                    })
+                    .collect();
+                field.label = row[1].as_str().unwrap().to_owned();
+                field.autocomplete = row[2].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+                let expected = row[3].as_bool().unwrap();
+                let observed = historical_address(field);
+                confusion[usize::from(expected)][usize::from(observed)] += 1;
+                if observed != expected {
+                    missed.push((split, index + 1));
+                }
+            }
+            println!("{split}: rows [allow, hold], columns [allow, hold] {confusion:?}");
+        }
+        assert!(missed.is_empty(), "Address scope mismatches {missed:?}");
+    }
+
     #[test]
     fn address_history_never_borrows_a_current_contact_value() {
         use waypoint_applications::{driver::LiveForm, form_mapping::FormSection};

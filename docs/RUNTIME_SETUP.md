@@ -148,6 +148,19 @@ worker reports available RAM and commit separately at startup and
 at their sampled minima. The smaller limit is unavailable in the
 shipped application.
 
+| Available physical RAM at launch | Outer Job cap | Worker cap |
+| --- | ---: | ---: |
+| Below 22 GiB | Refuse launch | No worker |
+| 22 to below 23 GiB | 14 GiB | 12 GiB |
+| 23 to below 24 GiB | 15 GiB | 12 GiB |
+| 24 to below 28 GiB | 16 GiB | 12 GiB |
+| 28 GiB or more | 20 GiB | 16 GiB |
+
+The worker runs inside the outer Job, which also covers compilation,
+the application and isolated browsers. The worker checks headroom
+again at launch. Host activity can still stop a run. Memory limits do
+not change context length, reasoning effort or quantization.
+
 ### Job-fit assessments
 
 Use the same engine, pack and tokenizer as above. Run the independent fit

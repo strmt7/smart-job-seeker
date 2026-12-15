@@ -67,6 +67,8 @@ impl Key {
         super::super::ContactTruth {
             applicant,
             untouched: self.never_enter.iter().map(String::as_str).collect(),
+            profile: None,
+            counterexample: None,
         }
     }
 

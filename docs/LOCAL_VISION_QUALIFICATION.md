@@ -1,5 +1,23 @@
 # Local visual field-review qualification
 
+## Choose a check
+
+Start with the first affected behavior. If a change spans selection, entry
+and storage, drive the rendered controls and reopen the saved attempt.
+An integrated run can also cover its component checks when source, model,
+browser, UI and fixture inputs match. Keep independent comparisons and
+the full release matrix. Run GPU checks separately from builds.
+
+| Changed behavior | First check | Evidence to keep |
+| --- | --- | --- |
+| Visual prompt, worker or comparison | [Frozen frames](#frozen-strata-review) | Transcription, incorrect acceptances and abstentions |
+| Contact proposals | [Isolated contact form](#mapping-before-entry) | Model decisions separate from exact matches |
+| Repeated labels | [Caption check](#identical-labels-for-different-people) | Resolve missing or ambiguous crops before inference |
+| Residence scope | [Caption matrix](#current-and-former-residences) | Missed holds and unnecessary holds, then independent model decisions |
+| Native identity across successive reveals | [Handler exercise](#consecutive-required-questions) | Original and changed controls, including hidden fields |
+| Approval or recovery across reveals | [Narrow workspace](#three-reviews-in-a-narrow-workspace) | Earlier values preserved, fresh approval, reopened records |
+| Saved job, interruption or redraw | [Workspace cases](#choosing-a-workspace-case) | Select the specific mutation and compare against an unchanged run |
+
 ## Frozen Strata review
 
 For changes to the Qwen4 worker, prompt or comparison, start with the
@@ -43,6 +61,31 @@ Only after those checks can the driver fill the fictional applicant fields.
 It then verifies the blank referee control, transcribes a fresh screenshot
 and checks each applicant answer against the live field. The independent
 test oracle has no role in the product.
+
+### Current and former residences
+
+Start with `-TestFilter address_history_` on the Windows test helper.
+It checks section scope, contradictory labels, the model decision schema,
+exact suggestions and model-free review holds. For a rendered comparison
+use one of the following frozen inputs with the verified browser directory.
+
+| Scenario | What it exercises |
+| --- | --- |
+| `residence-fr` | French fieldsets, former address first |
+| `residence-es` | Spanish named regions, current address first and a leading zero |
+| `residence-nl` | Dutch captions outside the deterministic history vocabulary |
+
+```powershell
+py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts residence-nl --workspace-ui
+```
+
+The launcher requires two proposals, two explicit holds, unchanged former
+address fields, native and visual agreement, a rejected incorrect postal
+code and a reopened archive. For the Dutch control it also requires zero
+exact proposals and zero historical address rule holds. Preserve that
+distinction when adding languages. If a new rule covers those labels,
+freeze another independent comparison and keep the original result.
+See [results and scope](g1/STRATA_ADDRESS_SCOPE_2026-12-16.md).
 
 ### A field appears during entry
 
@@ -254,9 +297,7 @@ general background work scheduler. No live employer page is opened.
 
 ### Choosing a workspace case
 
-Use one unchanged reference for cases with identical source, model,
-browser, UI and fixture inputs. Select the affected behavior for a
-development check. Retain the full matrix for release qualification.
+Use the [case selection guide](#choose-a-check) before launching.
 Run one browser pair and model at a time.
 
 | Behavior being changed | Extra option on the workspace case | Expected evidence |

@@ -431,7 +431,9 @@ pub(in super::super) fn exercise(
         ws.index_next_duplicate_job("").map_err(|e| e.to_string())?;
     }
     crate::require_duplicate_index_ready(&ws)?;
-    let profile = if progressive() {
+    let profile = if let Some(profile) = &key.profile {
+        profile.clone()
+    } else if progressive() {
         super::progressive::key().profile()
     } else if addition() {
         json!(addition_key().profile)
@@ -626,12 +628,14 @@ fn drive(
     } else {
         grade(ui, key)?;
     }
-    if addition() {
+    if addition() || key.counterexample.is_some() {
         let &(selector, label, _) = key
             .applicant
             .iter()
             .find(|(_, label, value)| {
-                if progressive() {
+                if let Some((target, _)) = key.counterexample {
+                    *label == target
+                } else if progressive() {
                     label.ends_with("Postal code")
                 } else {
                     value.contains('@')
@@ -647,7 +651,9 @@ fn drive(
             &image["visual_review"],
             &[(
                 label.to_string(),
-                if progressive() {
+                if let Some((_, wrong)) = key.counterexample {
+                    wrong
+                } else if progressive() {
                     super::progressive::key().incorrect_code()
                 } else {
                     addition_key().incorrect_expected_email
@@ -658,7 +664,7 @@ fn drive(
         if negative["comparisons"][0]["status"] != "differs_from_transcription" {
             return Err("Wrong expected value was not distinguished".into());
         }
-        ui[if progressive() {
+        ui[if progressive() || key.counterexample.is_some() {
             "wrong_postal_code"
         } else {
             "wrong_email"

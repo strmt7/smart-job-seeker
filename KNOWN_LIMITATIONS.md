@@ -47,9 +47,9 @@ removal of a still-hidden input on that layout. Continuing across redraws,
 unrelated hidden fields and unfamiliar multi-page layouts remains unqualified.
 A [narrow workspace run](docs/g1/STRATA_NARROW_ADDRESS_2026-12-16.md)
 exercised both continued review and Stop with actual model responses.
-This used a desktop browser at 390 × 844 with a fictional form. Past-address
-detection uses English wording and section context. Unclear or multilingual
-questions still need review. Mobile devices, restoring an employer browser
+This used a desktop browser at 390 × 844 with a fictional form. The [residence checks](docs/g1/STRATA_ADDRESS_SCOPE_2026-12-16.md)
+cover selected multilingual wording and section context. Other languages,
+ambiguous captions and mixed time periods still need review. Mobile devices, restoring an employer browser
 and resuming an interrupted write remain unverified.
 Some suggestions
 were broad or near duplicates. The profile requires an explicit local engine

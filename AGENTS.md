@@ -129,19 +129,9 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
 ## Required scope references
 
 - **Models and learned procedures.** Prioritize the shared Qwen4 Strata profile for search,
-  fit, contact mapping and screenshot review. Reuse frozen frames for prompt changes.
-  Use the [isolated contact page](docs/LOCAL_VISION_QUALIFICATION.md#mapping-before-entry)
-  to distinguish model proposals from exact matches before testing broader entry workflows.
-  For repeated labels, run the [caption check](docs/LOCAL_VISION_QUALIFICATION.md#identical-labels-for-different-people)
-  first. Resolve missing or ambiguous crops before spending a model run.
-  Select the smallest [workspace exercise](docs/LOCAL_VISION_QUALIFICATION.md)
-  that reaches the changed boundary. Use the handler case for isolated entry checks.
-  For changes spanning selection, entry and persistence, drive the rendered controls
-  and reopen the saved attempt. A passing integrated run can cover overlapping checks
-  on the same inputs. Keep independent and negative cases. For successive
-  reveals use the [handler case](docs/LOCAL_VISION_QUALIFICATION.md#consecutive-required-questions)
-  for native identity changes and the [narrow workspace](docs/LOCAL_VISION_QUALIFICATION.md#three-reviews-in-a-narrow-workspace)
-  for approval and recovery changes.
+  fit, contact mapping and screenshot review. Follow the [case selection guide](docs/LOCAL_VISION_QUALIFICATION.md#choose-a-check)
+  for the smallest test that reaches the changed behavior. A passing integrated run can
+  cover overlapping checks with identical inputs. Keep independent and negative cases.
   Run GPU qualification separately from builds and other model workloads.
   Qualify workflows before promotion. Report transcription, native agreement
   and complete journeys separately. Use

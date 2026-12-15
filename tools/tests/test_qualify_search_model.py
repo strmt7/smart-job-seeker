@@ -53,6 +53,23 @@ class StrataProtocolTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'pixels'):
                 drafts.verify_rescan_guards(folder, ui)
 
+    def test_residence_evidence_requires_held_fields_and_an_independent_postal_code(self):
+        path = search.REPO / 'apps/web_app/tests/fictional-form-vision/residence-truth.json'
+        for key in json.loads(path.read_bytes()).values():
+            target, wrong = key['counterexample']
+            rejected = dict(label=target, expected=wrong, status='differs_from_transcription')
+            ui = {'wrong_postal_code': {'comparisons': [rejected]}}
+            plan = {'review_selectors': key['untouched'][::-1]}
+            drafts.verify_residence(plan, ui, key)
+            for record, changes in [
+                    (plan, {'review_selectors': key['untouched'][:1]}),
+                    (plan, {'review_selectors': key['untouched'] + [key['applicant'][0][0]]}),
+                    (rejected, {'status': 'matches_transcription'}),
+                    (rejected, {'label': 'Other address'}),
+                    (rejected, {'expected': key['profile']['postal_code']})]:
+                with self.subTest(changes=changes), patch.dict(record, changes), self.assertRaises(RuntimeError):
+                    drafts.verify_residence(plan, ui, key)
+
     def test_middle_approval_requires_its_own_image_task_answers_and_commands(self):
         truth = drafts.read_rescan_key(search.REPO / 'apps/web_app/tests/fictional-form-vision/progressive-address-truth.json')
         ui = {'captures': [{}]}
@@ -371,6 +388,18 @@ class StrataProtocolTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 strata.check_headroom((64 * 1024**3,) * 2, invalid)
 
+    def test_rendered_jobs_preserve_worker_limits_and_host_reserve(self):
+        gib = 1024**3
+        reserve = 8*gib
+        for free, expected in [(22*gib-1, (12, 14)), (22*gib, (12, 14)),
+                               (24*gib-1, (12, 15)), (24*gib, (12, 16)),
+                               (28*gib-1, (12, 16)), (28*gib, (16, 20)), (64*gib, (16, 20))]:
+            worker, job = drafts.rendered_job_limits(free, reserve)
+            self.assertEqual((worker, job), expected)
+            self.assertGreaterEqual(job-worker, 2)
+            self.assertEqual(free >= job*gib + reserve, free >= 22*gib)
+        self.assertEqual(drafts.rendered_job_limits(24*gib, 10*gib), (12, 14))
+
     def test_strata_keeps_commit_guard_independent_of_physical_job_limit(self):
         gib = 1024**3
         start = (24 * gib, 40 * gib)
@@ -425,6 +454,9 @@ class StrataProtocolTests(unittest.TestCase):
         for flags, message in [
                 (['--conditional-entry'], 'require --strata'),
                 (['--progressive-address'], 'require --strata'),
+                (['--strata', '--grouped-contacts', 'residence-es'], 'require --workspace-ui'),
+                (['--strata', '--grouped-contacts', 'residence-fr', '--workspace-ui', '--swap-sections'],
+                 'without mutations'),
                 (['--strata', '--progressive-address', '--conditional-entry'], 'not allowed with'),
                 (['--cancel-rescan'], 'require --strata'),
                 (['--strata', '--conditional-entry', '--cancel-rescan'], 'not allowed with'),

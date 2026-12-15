@@ -162,6 +162,17 @@ def verify_live_workspace(profile, result, key, swap=None, *, stopped=False, wor
         raise RuntimeError('Wrong workspace review target')
 
 
+def verify_residence(plan, ui, key):
+    """Distinguish a withheld residence from a missing proposal and check a wrong postal code."""
+    target, wrong = key['counterexample']
+    negative = ui['wrong_postal_code']['comparisons']
+    if (sorted(plan['review_selectors']) != sorted(key['untouched'])
+            or len(negative) != 1 or negative[0]['label'] != target or negative[0]['expected'] != wrong
+            or negative[0]['status'] != 'differs_from_transcription'
+            or not any(label == target and value != wrong for _, label, value in key['applicant'])):
+        raise RuntimeError('Unverified residence hold or incorrect postal code accepted')
+
+
 def read_rescan_key(path):
     """Derive each approved selection solely from the frozen review key."""
     truth = json.loads(path.read_bytes())
@@ -482,6 +493,20 @@ def verify_progressive(profile, native, result):
     verify_workspace_archive(native, [visual])
 
 
+def rendered_job_limits(available, reserve):
+    """Choose nested worker and aggregate Windows Job caps in whole GiB.
+
+    The launcher and model share the outer limit. Keep at least two GiB
+    above the worker cap for the app and browser pair. The model still
+    checks physical and commit headroom independently when it starts.
+    Returning the minimum below admission lets the caller report the gap.
+    """
+    usable = (available - reserve) // 1024**3
+    if usable >= 20:
+        return 16, 20
+    return 12, max(14, min(16, usable))
+
+
 def main():
     """Run the selected fictional saved-history drafting qualification.
 
@@ -496,7 +521,8 @@ def main():
     entry = parser.add_mutually_exclusive_group()
     entry.add_argument('--map-contacts', action='store_true',
                        help='Exercise Strata contact planning, entry and live verification on a separate page')
-    entry.add_argument('--grouped-contacts', choices=('contact-sections', 'contact-regions', 'conditional-contact', 'progressive-address'),
+    entry.add_argument('--grouped-contacts', choices=('contact-sections', 'contact-regions', 'conditional-contact', 'progressive-address',
+                                                    'residence-fr', 'residence-es', 'residence-nl'),
                        help='Map identical labels across separately named people and verify untouched fields')
     workspace = parser.add_mutually_exclusive_group()
     workspace.add_argument('--workspace-ui', action='store_true',
@@ -540,6 +566,9 @@ def main():
     mutation.add_argument('--replace-control', action='store_true',
                           help='Replace one input without changing its schema or pixels during full-page review')
     args = parser.parse_args()
+    translated = args.grouped_contacts in ('residence-fr', 'residence-es', 'residence-nl')
+    if translated and (not args.workspace_ui or args.stale_listing or args.swap_sections):
+        parser.error('Translated residence forms require --workspace-ui without mutations')
     progressive = args.grouped_contacts == 'progressive-address'
     addition = progressive or args.grouped_contacts == 'conditional-contact'
     if args.stop_rescan and not addition:
@@ -632,12 +661,13 @@ def main():
     gib = 1024**3
     reserve = (8 if args.strata else 6) * gib
     available = available_physical_bytes()
-    form_budget = 12 if rendered_mode and args.strata and available < 28 * gib else 16
     if device_only:
         budget = 6 * gib
+    elif rendered_mode and args.strata:
+        form_budget, job_budget = rendered_job_limits(available, reserve)
+        budget = job_budget * gib
     elif args.strata:
-        # Reserve four GiB for the build helper, app and isolated browser.
-        budget = (form_budget + 4) * gib
+        budget = 20 * gib
     elif args.suite == 'grounded-answers':
         # Prior compiled answer runs peaked below 17 GiB. The measured
         # device-local replay peaked at 17.40 GiB of native Job commit.
@@ -684,6 +714,8 @@ def main():
         env.update(profile.environment)
         if rendered_mode and args.strata:
             receipt['form_worker_budget_gib'] = form_budget
+            receipt['form_job_budget_gib'] = job_budget
+            receipt['admission_available_bytes'] = available
             env['WAYPOINT_STRATA_FORM_BUDGET_GIB'] = str(form_budget)
         if mapping:
             env['SJS_STRATA_MAPPING'] = '1'
@@ -701,6 +733,8 @@ def main():
                              REPO / 'crates/waypoint_browser/src/rehearsal_replay.py']
                 receipt['ui_inputs'] = [digest(file) for file in ui_inputs]
                 receipt['scope'] = 'One HTTP workspace, saved job, isolated inspection, reviewed entry and automatic visual review'
+                if translated:
+                    receipt['scope'] = 'Rendered residence sections, profile isolation, visual comparisons and archive recovery'
                 if addition:
                     receipt['scope'] = 'Rendered approved entry, automatic conditional rescan and independent second review'
                 if progressive:
@@ -833,7 +867,10 @@ def main():
                 scenario = args.grouped_contacts or ('conditional' if args.conditional_entry else 'mapped')
                 if args.grouped_contacts:
                     truth_file = REPO / 'apps/web_app/tests/fictional-form-vision/contact-truth.json'
-                    if addition:
+                    if translated:
+                        name = 'residence-nl-truth.json' if scenario == 'residence-nl' else 'residence-truth.json'
+                        key = json.loads(truth_file.with_name(name).read_bytes())[scenario]
+                    elif addition:
                         truth = read_rescan_key(truth_file.with_name(scenario + '-truth.json'))
                         key = {'addition': truth, 'untouched': truth['never_enter'], 'applicant': [
                             [s, truth['labels'][s], truth['profile'][truth['profile_keys'][s]]]
@@ -873,6 +910,11 @@ def main():
                     else:
                         verify_live_workspace(profile, result_data, key, mutation_kind,
                                               stopped=args.stop_closeups, worker_exit=args.exit_closeup)
+                    if translated:
+                        verify_residence(plan, ui, key)
+                        receipt['address_rule_holds'] = len(plan['address_rule_holds'])
+                        if scenario == 'residence-nl' and (plan['address_rule_holds'] or plan['exact_candidates']):
+                            raise RuntimeError('Dutch control requires independent interpretation of all fields')
                     verify_workspace_archive(native, result_data['ui']['captures'],
                                              result_data['ui'].get('viewport_hash'), inspection=(result_data['ui'], key))
                 elif args.workspace_closeups:
