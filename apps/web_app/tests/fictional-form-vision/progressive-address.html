@@ -1,0 +1,24 @@
+<style>
+  .next { display: none; }
+  input:required:valid + .next { display: block; }
+</style>
+<fieldset>
+  <legend>Previous residence</legend>
+  <label for="r7">City</label>
+  <input id="r7" autocomplete="section-former address-level2">
+  <label for="r3">Postal code</label>
+  <input id="r3" autocomplete="section-former postal-code">
+</fieldset>
+<fieldset>
+  <legend>Current residence</legend>
+  <label for="r4">Country</label>
+  <input id="r4" required autocomplete="section-current country-name">
+  <div class="next">
+    <label for="r9">City</label>
+    <input id="r9" required autocomplete="section-current address-level2">
+    <div class="next">
+      <label for="r6">Postal code</label>
+      <input id="r6" required autocomplete="section-current postal-code">
+    </div>
+  </div>
+</fieldset>

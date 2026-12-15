@@ -1,0 +1,34 @@
+{
+  "profile": {
+    "country": "Finland",
+    "city": "Helsinki",
+    "postal_code": "00100"
+  },
+  "profile_keys": {
+    "#r4": "country",
+    "#r9": "city",
+    "#r6": "postal_code"
+  },
+  "never_enter": ["#r7", "#r3"],
+  "reviews": [
+    {
+      "visible": ["#r7", "#r3", "#r4"],
+      "hidden_required": ["#r9", "#r6"],
+      "retain": [],
+      "enter": ["#r4"]
+    },
+    {
+      "visible": ["#r7", "#r3", "#r4", "#r9"],
+      "hidden_required": ["#r6"],
+      "retain": ["#r4"],
+      "enter": ["#r9"]
+    },
+    {
+      "visible": ["#r7", "#r3", "#r4", "#r9", "#r6"],
+      "hidden_required": [],
+      "retain": ["#r4", "#r9"],
+      "enter": ["#r6"]
+    }
+  ],
+  "incorrect_expected_postal_code": "100"
+}
