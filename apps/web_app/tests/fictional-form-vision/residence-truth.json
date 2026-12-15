@@ -1,0 +1,14 @@
+{
+  "residence-fr": {
+    "profile": {"city":"Lyon","postal_code":"69003"},
+    "applicant": [["#h4","Adresse actuelle — Ville","Lyon"], ["#h3","Adresse actuelle — Code postal","69003"]],
+    "untouched": ["#h2","#h7"],
+    "counterexample": ["Adresse actuelle — Code postal","69008"]
+  },
+  "residence-es": {
+    "profile": {"city":"Barcelona","postal_code":"08014"},
+    "applicant": [["#h6","Domicilio actual — Código postal","08014"], ["#h1","Domicilio actual — Ciudad","Barcelona"]],
+    "untouched": ["#h9","#h5"],
+    "counterexample": ["Domicilio actual — Código postal","8014"]
+  }
+}
