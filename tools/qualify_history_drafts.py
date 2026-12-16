@@ -13,7 +13,7 @@ from owned_process import available_physical_bytes
 from native_qualification_profile import NativeQualificationProfile, add_profile_arguments, select_profile
 from qualify_history_ui import RamSamples
 from qualify_private_rehearsal import digest, source_snapshot
-from qualify_rehearsal import run_with_private_scratch, test_denominator
+from qualify_rehearsal import inventory, run_with_private_scratch, test_denominator
 from recorded_frame_vision import recorded_frame_vision
 
 REPO = Path(__file__).resolve().parent.parent
@@ -22,6 +22,11 @@ SUITES = {
         'verified_rocm_candidate_enumerates_its_kernel_target',
         'ROCm device evidence',
         'Owned device enumeration through the exact reviewed ROCm bundle without a model load',
+    ),
+    'history-advice': (
+        'native_history_api_preserves_checked_records_and_cancellation',
+        'History advice evidence',
+        'Checked employment and education suggestions through isolated browser and application routes',
     ),
     'history-drafts': (
         'resource_gated_history_backed_document_drafts',
@@ -67,10 +72,13 @@ SUITES = {
 
 
 def strata_profile(args, parser):
-    """Admit only the explicit vision profile to this isolated rendering suite."""
-    if args.suite != 'rendered-form-vision' or args.rocm_candidate or args.vulkan_device_local or args.embedded_mtp:
-        parser.error('--strata requires rendered-form-vision without GGUF profile options')
-    env = {'WAYPOINT_PDF_PYTHON': sys.executable, 'SJS_STRATA_VISION': '1'}
+    """Bind the explicit Strata task to the isolated browser suite."""
+    if (args.suite not in ('rendered-form-vision', 'history-advice')
+            or args.rocm_candidate or args.vulkan_device_local or args.embedded_mtp):
+        parser.error('--strata requires rendered-form-vision or history-advice without GGUF profile options')
+    history = args.suite == 'history-advice'
+    env = {'WAYPOINT_PDF_PYTHON': sys.executable}
+    env['SJS_STRATA_HISTORY' if history else 'SJS_STRATA_VISION'] = '1'
     for key in ('SJS_STRATA_ENGINE', 'SJS_STRATA_PACK', 'SJS_STRATA_PYTHON', 'SJS_STRATA_VISION_DIR'):
         selected = os.environ.get(key)
         if not selected and key == 'SJS_STRATA_VISION_DIR':
@@ -82,7 +90,7 @@ def strata_profile(args, parser):
         'engine': 'Strata', 'backend': 'HIP', 'context_tokens': 32768,
         'reasoning_effort': 'xhigh', 'stopped': True,
     }
-    if not args.cancel_rescan:
+    if not history and not args.cancel_rescan:
         expected['vision_device'] = 'cpu'
     return NativeQualificationProfile(env, expected, None)
 
@@ -581,7 +589,7 @@ def main():
         SystemExit: Invalid CLI arguments.
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--strata', action='store_true', help='Use the configured Strata vision profile')
+    parser.add_argument('--strata', action='store_true', help='Use the configured Strata profile')
     entry = parser.add_mutually_exclusive_group()
     entry.add_argument('--map-contacts', action='store_true',
                        help='Exercise Strata contact planning, entry and live verification on a separate page')
@@ -607,7 +615,7 @@ def main():
     parser.add_argument('--frame-focus', choices=('none', 'plain', 'verified'),
                         help='Also verify every independently bound control crop by default')
     parser.add_argument('--browser-bundle', type=Path,
-                        help='Verified private Chromium engine directory for rendered-form-vision')
+                        help='Verified private Chromium engine directory for the isolated browser suites')
     parser.add_argument('--literal-fixture', type=Path,
                         help='Frozen fictional image fixture for literal-vision')
     parser.add_argument('--literal-only', action='store_true',
@@ -692,9 +700,12 @@ def main():
     frame_mode = args.suite == 'recorded-frame-vision'
     if frame_mode != bool(args.frame_replay) or (args.frame_focus and not frame_mode):
         parser.error('--frame-replay and --frame-focus are options for the recorded-frame-vision suite')
-    rendered_mode = args.suite == 'rendered-form-vision'
+    history_mode = args.suite == 'history-advice'
+    if history_mode and not args.strata:
+        parser.error('history-advice requires --strata')
+    rendered_mode = args.suite in ('rendered-form-vision', 'history-advice')
     if rendered_mode != bool(args.browser_bundle):
-        parser.error('Select --browser-bundle only for rendered-form-vision')
+        parser.error('Select --browser-bundle for rendered-form-vision or history-advice only')
     if rendered_mode:
         engine = args.browser_bundle.resolve(strict=True)
         binary = engine / 'chrome-headless-shell.exe'
@@ -862,7 +873,23 @@ def main():
                        WAYPOINT_NATIVE_FRAME_VISION_FOCUS=frame_focus)
         if rendered_mode:
             receipt['browser_sha256'] = digest(binary)
-            env.update(WAYPOINT_NATIVE_VISION_BROWSER=str(engine))
+            if history_mode:
+                fixture = REPO / 'apps/web_app/tests/form-career-repeated.html'
+                content = folder / 'content'
+                content.mkdir()
+                entry = content / fixture.name
+                entry.write_bytes(fixture.read_bytes())
+                receipt['fixture_sha256'] = digest(entry)
+                config = dict(schema=1, engine_root=str(engine), engine_files=inventory(engine),
+                              content_root=str(content), content_files={entry.name: receipt['fixture_sha256']},
+                              entry=entry.name, seconds=1950)
+                manifest = folder / 'browser.private.json'
+                manifest.write_text(json.dumps(config), encoding='utf-8')
+                receipt['manifest_sha256'] = digest(manifest)
+                env.update(WAYPOINT_NATIVE_HISTORY_FIXTURE=str(manifest),
+                           WAYPOINT_NATIVE_HISTORY_FIXTURE_SHA256=receipt['manifest_sha256'])
+            else:
+                env.update(WAYPOINT_NATIVE_VISION_BROWSER=str(engine))
         if literal_mode:
             literal = folder / 'literal-vision-input.private.json'
             literal.write_text(json.dumps({
@@ -896,6 +923,12 @@ def main():
             raise RuntimeError('Missing or ambiguous native evidence. Inspect ' + str(log))
         if not device_only:
             native = Path(matches[0].strip()).resolve(strict=True)
+            if history_mode:
+                # Rust canonicalizes Windows paths to the extended form.
+                # Require the exact directory the launcher created.
+                if not native.samefile(folder):
+                    raise RuntimeError('History evidence belongs to a different run')
+                native = folder
             if not native.is_relative_to((REPO / 'target').resolve(strict=True)):
                 raise RuntimeError('Evidence escaped its private directory')
             result = native / 'results.private.json'
@@ -924,6 +957,21 @@ def main():
                 if result_data['runtime'] != result_data['mapping']['runtime']:
                     raise RuntimeError('Unexpected additional model activity')
                 verify_planner(profile, result_data['runtime'])
+            elif history_mode:
+                receipt['reload_image_sha256'] = digest(native / 'before-reload.png')
+                if receipt['reload_image_sha256'] != digest(native / 'after-reload.png'):
+                    raise RuntimeError('The career form changed appearance across reload')
+                runtimes = result_data['runtimes']
+                if (set(runtimes) != {'selected', 'automatic', 'whole'}
+                        or len({runtime['profile_sha256'] for runtime in runtimes.values()}) != 1
+                        or result_data['cancelled']['status'] != 'failed'
+                        or result_data['browser_closed'] is not True
+                        or result_data['reload_refused'] is not True
+                        or digest(fixture) != receipt['fixture_sha256'] or digest(entry) != digest(fixture)
+                        or digest(manifest) != receipt['manifest_sha256']):
+                    raise RuntimeError('Incomplete history advice qualification')
+                for runtime in runtimes.values():
+                    profile.verify_runtime(runtime)
             elif args.suite == 'grounded-answers' or args.strata:
                 profile.verify_runtime(result_data['runtime'])
             if mapping and result_data['mapping']['passed'] is not True:

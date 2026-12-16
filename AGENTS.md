@@ -129,7 +129,7 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
 ## Required scope references
 
 - **Models and learned procedures.** Prioritize the shared Qwen4 Strata profile for search,
-  fit, contact mapping and screenshot review. Follow the [case selection guide](docs/LOCAL_VISION_QUALIFICATION.md#choose-a-check)
+  fit, contact mapping, career history and screenshot review. Follow the [case selection guide](docs/LOCAL_VISION_QUALIFICATION.md#choose-a-check)
   for the smallest test that reaches the changed behavior. A passing integrated run can
   cover overlapping checks with identical inputs. Keep independent and negative cases.
   Run GPU qualification separately from builds and other model workloads.

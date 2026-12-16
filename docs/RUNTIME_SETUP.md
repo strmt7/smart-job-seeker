@@ -190,6 +190,22 @@ manual review and sensitive-field rules still apply. The model has no
 browser commands. One worker serves the mapping batches under a shared
 15-minute deadline. An interrupted worker cannot return an accepted plan.
 
+### Strata career history
+
+After [configuring the local pack](#strata-search-planning), set
+`$env:SJS_STRATA_HISTORY = '1'` in the shell that starts Smart Jobseeker.
+In a form review, open **Suggest answers from career history**. You can
+check the whole form, ask for a single section or choose a saved record.
+Only entries you have reviewed can supply answers.
+
+One worker handles a request, including the independent answer check
+for whole-form suggestions. It uses the same pack and memory controls as
+the other Strata tasks, with a ten-minute deadline. Stopping an active
+generation discards its output. The app checks the form again when you
+retrieve suggestions. After a reload, inspect the page again. Suggestions
+require a separate decision before any field entry. This setting leaves
+the saved model selection and screenshot configuration unchanged.
+
 ### Strata screenshot review
 
 Start with the configured PowerShell session above. The additional

@@ -8,7 +8,9 @@ function fixture(selection){
  vm.createContext(context);vm.runInContext(fs.readFileSync('apps/web_app/web/app.js','utf8').split('\n').filter(line=>line.startsWith('function clearFormHistorySource(')||line.startsWith('function linkFormHistorySource(')).join('\n'),context);vm.runInContext(fs.readFileSync('apps/web_app/web/history-mapping.js','utf8'),context);
  const box=context.HistoryMapping.control({session_id:'session',fields:[{selector:'#company',label:'Employer',field_type:'text',sensitive:false},{selector:'#private',label:'Sensitive',field_type:'text',sensitive:true}]},[{selector:'#company',input,kind:'text'}],{});
  const entry=walk(box).find(el=>el.tagName==='SELECT'),scope=walk(box).find(el=>el.tagName==='FIELDSET'),generate=walk(box).find(el=>el.textContent==='Suggest answers');
- return {box,entry,scope,generate,input,calls,notices};
+ return {box,entry,scope,generate,input,calls,notices,failReview(){
+  context.api=async()=>({...receipt,status:'failed',error:'The form changed. Inspect it again.'});
+ }};
 }
 (async()=>{
  const x=fixture({basis:'completed_rank_2',completed_rank:2,evidence:'Second most recent completed job'});await x.generate.listeners.click();assert.equal(x.calls.length,0);
@@ -24,5 +26,19 @@ function fixture(selection){
  assert.equal(y.input.value,'Fictional Co');assert.equal(y.input._draftId,undefined);assert.equal(y.input._historySource.entry_id,'a'.repeat(32));assert.equal(y.input._historySourceValue,'Fictional Co');y.input.value='Edited';y.input.dispatchEvent({type:'input'});assert.equal(y.input._historySource,undefined);y.input.value='Fictional Co';assert.equal(y.input._historySource,undefined);assert.ok(y.calls.every(call=>!call.path.includes('/fill')));
  const z=fixture();z.input.value='Existing answer';z.entry.value='a'.repeat(32);walk(z.scope).find(el=>el.type==='checkbox').checked=true;await z.generate.listeners.click();
  proposal=walk(z.box).find(el=>el.className==='history-proposal');assert.equal(proposal.children[0].checked,false);z.entry.listeners.change();assert.ok(!walk(z.box).some(el=>el.textContent==='Use selected suggestions'));
+ const stale=fixture();
+ stale.entry.value='a'.repeat(32);
+ walk(stale.scope).find(el=>el.type==='checkbox').checked=true;
+ await stale.generate.listeners.click();
+ walk(stale.box).find(el=>el.className==='history-proposal').children[0].checked=true;
+ apply=walk(stale.box).find(el=>el.textContent==='Use selected suggestions');
+ stale.failReview();
+ await apply.listeners.click();
+ assert.equal(stale.input.value,'');
+ assert.equal(stale.input._draftId,'old');
+ assert.equal(stale.input._historySource,undefined);
+ assert.ok(apply.disabled);
+ assert.ok(!walk(stale.box).some(el=>el.className==='history-proposal'));
+ assert.ok(walk(stale.box).some(el=>el.textContent==='The form changed. Inspect it again.'));
  console.log('History advice review, explicit selection and edit-preservation checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

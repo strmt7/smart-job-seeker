@@ -12,7 +12,7 @@ import threading
 
 CONTEXT = 32768
 OUTPUT = 4096
-OBJECT_TASKS = ('fit', 'vision', 'mapping')
+OBJECT_TASKS = ('fit', 'vision', 'mapping', 'history')
 GIB = 1024**3
 MANIFEST = '3e67c147e916eb9732ae23bf98d031974ac00643f88a9f713693ccdfbbf6e1a0'
 ENGINE = '40dcc4d0a42f0a35575d5fc24e09d5006a569bb0401567fbb902e8546decd270'

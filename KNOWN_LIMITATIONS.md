@@ -2,6 +2,7 @@
 
 The [Qwen4 Strata trials](docs/g1/STRATA_SEARCH_2026-12-15.md) cover local
 search phrase generation, a [frozen job-fit workflow](docs/g1/STRATA_FIT_2026-12-15.md),
+[career suggestions on a single fictional application](docs/g1/STRATA_CAREER_HISTORY_2026-12-16.md),
 [isolated contact mapping and visual review](docs/g1/STRATA_LIVE_FIELDS_2026-12-15.md)
 and one [conditional entry and archive recovery case](docs/g1/STRATA_CONDITIONAL_2026-12-15.md)
 on one Windows GPU configuration. On [two repeated contact layouts](docs/g1/STRATA_REPEATED_CONTACTS_2026-12-15.md),

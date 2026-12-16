@@ -1299,7 +1299,7 @@ fn native_runtime_verifies_rendered_form_values() {
     );
 }
 
-fn save_image(path: &std::path::Path, image: &str) -> Result<(), String> {
+pub(crate) fn save_image(path: &std::path::Path, image: &str) -> Result<(), String> {
     let png = base64::engine::general_purpose::STANDARD
         .decode(image)
         .map_err(|err| err.to_string())?;

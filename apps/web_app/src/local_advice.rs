@@ -8,6 +8,13 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use waypoint_inference::Inference;
 
+/// Select the requested backend once at admission. A failed Strata request
+/// never loads a second engine or changes the user's saved model.
+pub(crate) enum Backend {
+    Native(Option<NativeSelection>),
+    Strata,
+}
+
 pub const RUN_BUDGET: Duration = Duration::from_secs(600);
 const CANCELLED: &str = "History advice was cancelled";
 
@@ -231,7 +238,7 @@ impl Slot {
         &'static self,
         id: String,
         binding: Value,
-        model: Option<NativeSelection>,
+        model: Backend,
         action: impl FnOnce(&mut dyn Inference, &Control) -> Result<Value, String> + Send + 'static,
     ) -> Result<(), String> {
         let lease = crate::doc_suggest::lease()?;
@@ -259,10 +266,16 @@ impl Slot {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     #[cfg(windows)]
                     {
-                        let (mut advice, receipt) =
-                            crate::llama_cpp_runtime::run_guarded(model, guard, |client| {
+                        let (mut advice, receipt) = match model {
+                            Backend::Strata => crate::strata_runtime::history(&*guard, |client| {
                                 action(client, &control)
-                            })?;
+                            }),
+                            Backend::Native(choice) => {
+                                crate::llama_cpp_runtime::run_guarded(choice, guard, |client| {
+                                    action(client, &control)
+                                })
+                            }
+                        }?;
                         advice["inference"] = receipt;
                         Ok(advice)
                     }

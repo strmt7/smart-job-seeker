@@ -525,6 +525,15 @@ class StrataProtocolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             strata.parse_completion(body, 'mapping')
 
+    def test_history_rejects_broken_or_ambiguous_decisions_before_publication(self):
+        body = '{"decisions":[{"field":"f1","component":"title","reason":"matched"}]}'
+        self.assertEqual(strata.parse_completion('checked</think>' + body, 'history'), json.loads(body))
+        for invalid in (body + body, '[]', '{"decisions":[{"field":"f1","field":"f2"}]}', body[:-1]):
+            with self.subTest(invalid=invalid), self.assertRaises(strata.InvalidAnswer):
+                strata.parse_completion('checked</think>' + invalid, 'history')
+        with self.assertRaises(ValueError):
+            strata.parse_completion(body, 'history')
+
     def test_isolated_vision_uses_only_the_requested_backend_and_task(self):
         options = dict(suite='rendered-form-vision', rocm_candidate=None, vulkan_device_local=False,
                        embedded_mtp=False, cancel_rescan=False)
@@ -541,6 +550,11 @@ class StrataProtocolTests(unittest.TestCase):
             self.assertEqual(selected.environment, {**paths, 'SJS_STRATA_VISION': '1',
                                                     'WAYPOINT_PDF_PYTHON': sys.executable})
             selected.verify_runtime(selected.expected)
+            history = profile(suite='history-advice')
+            self.assertEqual(history.environment, {**paths, 'SJS_STRATA_HISTORY': '1',
+                                                   'WAYPOINT_PDF_PYTHON': sys.executable})
+            self.assertNotIn('vision_device', history.expected)
+            history.verify_runtime(history.expected)
             cancelled = profile(cancel_rescan=True)
             self.assertEqual(cancelled.expected, {k: v for k, v in selected.expected.items() if k != 'vision_device'})
             for key, value in [('backend', 'Vulkan'), ('stopped', False), ('context_tokens', 0),

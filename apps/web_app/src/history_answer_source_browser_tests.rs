@@ -79,6 +79,7 @@ fn history_sources_survive_reviewed_fill_and_archive_without_stale_reuse() {
     ws.save_candidate_profile(&profile.to_string()).unwrap();
     let mut driver = waypoint_browser::CdpDriver::launch(vec![]).unwrap();
     let live = driver.open(&url).unwrap();
+    driver.bind_form_review();
     let pending = form_task::begin_pending(&ws, &job, "fictional-history-inspection", 1).unwrap();
     let mut session = Some(ReviewSession {
         id: "fictional-history-answer-session".into(),
@@ -148,18 +149,18 @@ fn history_sources_survive_reviewed_fill_and_archive_without_stale_reuse() {
     .is_err());
     history_advice::TASK.set_completed_fixture("fictional-batch-binding",json!({"session_id":"fictional-history-answer-session","entry_id":"all","selectors":selectors,"digest":batch_digest}),json!({"mode":"form","proposals":[],"manual_review":[]}));
     assert_eq!(
-        history_advice_status(&ws, session.as_ref(), "fictional-batch-binding").unwrap()["status"],
+        history_advice_status(&ws, session.as_mut(), "fictional-batch-binding").unwrap()["status"],
         "complete"
     );
     ws.save_candidate_profile(&json!({"career_history":""}).to_string())
         .unwrap();
     assert_eq!(
-        history_advice_status(&ws, session.as_ref(), "fictional-batch-binding").unwrap()["status"],
+        history_advice_status(&ws, session.as_mut(), "fictional-batch-binding").unwrap()["status"],
         "failed"
     );
     ws.save_candidate_profile(&profile.to_string()).unwrap();
     assert_eq!(
-        history_advice_status(&ws, session.as_ref(), "fictional-batch-binding").unwrap()["status"],
+        history_advice_status(&ws, session.as_mut(), "fictional-batch-binding").unwrap()["status"],
         "failed",
         "reverting profile data must not restore stale advice"
     );

@@ -34,6 +34,7 @@ fn history_advice_binding_rejects_changed_information_and_late_results() {
     ws.save_candidate_profile(&profile.to_string()).unwrap();
     let mut driver = waypoint_browser::CdpDriver::launch(vec![]).unwrap();
     let live = driver.open(&url).unwrap();
+    driver.bind_form_review();
     let mut session = ReviewSession {
         id: "fictional-history-session".into(),
         job_id: id,
@@ -97,7 +98,7 @@ fn history_advice_binding_rejects_changed_information_and_late_results() {
         json!({"proposals":[]}),
     );
     assert_eq!(
-        history_advice_status(&ws, Some(&session), "auto-section-case").unwrap()["status"],
+        history_advice_status(&ws, Some(&mut session), "auto-section-case").unwrap()["status"],
         "complete"
     );
     let original_context = session.preview.schema.fields[0].context.clone();
@@ -105,12 +106,12 @@ fn history_advice_binding_rejects_changed_information_and_late_results() {
         .id
         .push_str("-replacement");
     assert_eq!(
-        history_advice_status(&ws, Some(&session), "auto-section-case").unwrap()["status"],
+        history_advice_status(&ws, Some(&mut session), "auto-section-case").unwrap()["status"],
         "failed"
     );
     session.preview.schema.fields[0].context = original_context;
     assert_eq!(
-        history_advice_status(&ws, Some(&session), "auto-section-case").unwrap()["status"],
+        history_advice_status(&ws, Some(&mut session), "auto-section-case").unwrap()["status"],
         "failed"
     );
     history_advice::TASK.set_completed_fixture(
@@ -119,19 +120,19 @@ fn history_advice_binding_rejects_changed_information_and_late_results() {
         json!({"proposals":[{"value":"fictional previous answer"}]}),
     );
     assert_eq!(
-        history_advice_status(&ws, Some(&session), "binding-case").unwrap()["status"],
+        history_advice_status(&ws, Some(&mut session), "binding-case").unwrap()["status"],
         "complete"
     );
     ws.save_candidate_profile(
         &json!({"career_history":profile["career_history"],"first_name":"Changed"}).to_string(),
     )
     .unwrap();
-    let stale = history_advice_status(&ws, Some(&session), "binding-case").unwrap();
+    let stale = history_advice_status(&ws, Some(&mut session), "binding-case").unwrap();
     assert_eq!(stale["status"], "failed");
     assert!(stale.get("advice").is_none());
     ws.save_candidate_profile(&profile.to_string()).unwrap();
     assert_eq!(
-        history_advice_status(&ws, Some(&session), "binding-case").unwrap()["status"],
+        history_advice_status(&ws, Some(&mut session), "binding-case").unwrap()["status"],
         "failed"
     );
     history_advice::TASK.set_completed_fixture(
@@ -141,7 +142,7 @@ fn history_advice_binding_rejects_changed_information_and_late_results() {
     );
     session.filled = true;
     assert_eq!(
-        history_advice_status(&ws, Some(&session), "late-case").unwrap()["status"],
+        history_advice_status(&ws, Some(&mut session), "late-case").unwrap()["status"],
         "failed"
     );
     history_advice::TASK.set_completed_fixture("closed-case", binding, json!({"proposals":[]}));

@@ -443,6 +443,11 @@ entrypoint refuses direct Windows execution. See [evidence](VISUAL_FOLLOWUP.md).
 
 ## Experimental browser qualification
 
+For employment and education mapping, use the [history advice check](LOCAL_VISION_QUALIFICATION.md#career-history-suggestions).
+It covers selected, automatic and whole-form requests with one launch command.
+Verify exact saved components and the recheck of the browser document before
+reusing a result. Run screenshot tests when the change also affects visual review.
+
 For a repeated-label change, use the [rendered contact procedure](LOCAL_VISION_QUALIFICATION.md#automatic-review-in-the-rendered-workspace)
 after the geometry checks. Reuse a recorded response for display changes.
 Use `--workspace-closeups` to isolate the handlers and `--workspace-ui`

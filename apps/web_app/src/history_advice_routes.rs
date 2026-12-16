@@ -22,13 +22,13 @@ pub(crate) fn reply(
     body: &Value,
 ) -> Option<Result<(), RequestError>> {
     let result = match path {
-        "/api/form/history-value" => read_value(ws, session.as_ref(), body),
+        "/api/form/history-value" => read_value(ws, session.as_mut(), body),
         "/api/form/history-advice-pending" => {
             history_advice::TASK.pending().map_err(RequestError::from)
         }
         "/api/form/history-advice-start" => start(ws, session, body),
         "/api/form/history-advice-cancel" => cancel(body),
-        "/api/form/history-advice-status" => status(ws, session.as_ref(), body),
+        "/api/form/history-advice-status" => status(ws, session.as_mut(), body),
         _ => return None,
     };
     Some(result.map(|value| json_reply(stream, "200 OK", value)))
@@ -39,7 +39,7 @@ pub(crate) fn reply(
 /// Rejects unavailable review/field, component or incompatible saved value.
 fn read_value(
     ws: &Workspace,
-    session: Option<&ReviewSession>,
+    session: Option<&mut ReviewSession>,
     body: &Value,
 ) -> Result<Value, RequestError> {
     let id = body["session_id"].as_str().ok_or("Missing form session")?;
@@ -56,6 +56,7 @@ fn read_value(
         .filter(|session| session.id == id)
         .ok_or("Form session expired")?;
     let (input, _) = history_inputs(ws, current, entry, &[selector.into()])?;
+    verify_history_page(current)?;
     let history_advice::HistorySource::Selected(record) = input.source else {
         return Err("Choose a particular history entry".into());
     };
@@ -114,11 +115,16 @@ fn start(
         }
     }
     let current = session
-        .as_ref()
+        .as_mut()
         .filter(|session| session.id == id)
         .ok_or("Form session expired")?;
     let (input, digest) = history_inputs(ws, current, entry, &selectors)?;
-    let model = model_preferences::for_native(ws)?;
+    verify_history_page(current)?;
+    let model = match std::env::var_os("SJS_STRATA_HISTORY") {
+        Some(flag) if flag == "1" => local_advice::Backend::Strata,
+        Some(_) => return Err("Set SJS_STRATA_HISTORY to 1 or leave it unset".into()),
+        None => local_advice::Backend::Native(model_preferences::for_native(ws)?),
+    };
     let mut binding =
         json!({"session_id":id,"entry_id":entry,"selectors":selectors,"digest":digest});
     if let Some((_, supplied)) = scope {
@@ -165,7 +171,7 @@ fn cancel(body: &Value) -> Result<Value, RequestError> {
 /// Rejects mismatched scope or invalid/unavailable task status.
 fn status(
     ws: &Workspace,
-    session: Option<&ReviewSession>,
+    session: Option<&mut ReviewSession>,
     body: &Value,
 ) -> Result<Value, RequestError> {
     let id = body["task_id"]
@@ -180,6 +186,16 @@ fn status(
     Ok(history_receipt(id, scope, result))
 }
 
+// Read native state only at admission and when returning usable answers.
+// Status polling while the model runs must not repeatedly inspect the page.
+fn verify_history_page(session: &mut ReviewSession) -> Result<(), String> {
+    if !crate::form_links::controls_are_current(session) {
+        session.preview.invalidate_changed_page();
+        return Err(crate::form_preview::CHANGED_INFORMATIONAL_PREVIEW.into());
+    }
+    Ok(())
+}
+
 /// Builds bounded reviewed history inputs for `entry` and ordered `selectors`.
 /// Returns the inputs and the exact current evidence binding digest.
 /// Captures the job, destination and raw profile in one workspace read snapshot;
@@ -192,7 +208,10 @@ pub(crate) fn history_inputs(
     entry: &str,
     selectors: &[String],
 ) -> Result<(history_advice::Inputs, String), String> {
-    if session.created.elapsed() > session.ttl || session.filled {
+    if session.created.elapsed() > session.ttl
+        || session.filled
+        || session.preview.review_mode() != crate::form_preview::ReviewMode::Active
+    {
         return Err("Inspect the current form again".into());
     }
     let (job, raw_profile) = ws.read_snapshot(|ws| {
@@ -313,7 +332,7 @@ fn history_receipt(id: &str, scope: Option<(&str, &str)>, mut result: Value) -> 
 #[cfg(test)]
 pub(crate) fn history_advice_status(
     ws: &Workspace,
-    session: Option<&ReviewSession>,
+    session: Option<&mut ReviewSession>,
     id: &str,
 ) -> Result<Value, String> {
     history_advice_status_scoped(ws, session, id, None)
@@ -325,7 +344,7 @@ pub(crate) fn history_advice_status(
 /// Refuses mismatched or unavailable work and invalid current history.
 fn history_advice_status_scoped(
     ws: &Workspace,
-    session: Option<&ReviewSession>,
+    mut session: Option<&mut ReviewSession>,
     id: &str,
     scope: Option<(&str, &str)>,
 ) -> Result<Value, String> {
@@ -334,11 +353,14 @@ fn history_advice_status_scoped(
         let binding = result["binding"].clone();
         let fresh = (|| -> Result<String, String> {
             let current = session
-                .as_ref()
+                .as_deref_mut()
                 .filter(|session| Some(session.id.as_str()) == binding["session_id"].as_str())
                 .ok_or("Form session expired")?;
             let selectors: Vec<String> = serde_json::from_value(binding["selectors"].clone())
                 .map_err(|_| "Invalid history advice binding")?;
+            if result["status"] == "complete" {
+                verify_history_page(current)?;
+            }
             history_inputs(
                 ws,
                 current,

@@ -12,11 +12,28 @@ the full release matrix. Run GPU checks separately from builds.
 | --- | --- | --- |
 | Visual prompt, worker or comparison | [Frozen frames](#frozen-strata-review) | Transcription, incorrect acceptances and abstentions |
 | Contact proposals | [Isolated contact form](#mapping-before-entry) | Model decisions separate from exact matches |
+| Career records and repeated employers | [History suggestions](#career-history-suggestions) | Checked record, component, exact value, stale results and interruption |
 | Repeated labels | [Caption check](#identical-labels-for-different-people) | Resolve missing or ambiguous crops before inference |
 | Residence scope | [Caption matrix](#current-and-former-residences) | Missed holds and unnecessary holds, then independent model decisions |
 | Native identity across successive reveals | [Handler exercise](#consecutive-required-questions) | Original and changed controls, including hidden fields |
 | Approval or recovery across reveals | [Narrow workspace](#three-reviews-in-a-narrow-workspace) | Earlier values preserved, fresh approval, reopened records |
 | Saved job, interruption or redraw | [Workspace cases](#choosing-a-workspace-case) | Select the specific mutation and compare against an unchanged run |
+
+## Career history suggestions
+
+Use the [Strata pack and engine settings](RUNTIME_SETUP.md#strata-search-planning)
+and the verified private headless bundle under `target`. This check does
+not need the vision projector.
+
+```powershell
+py -3.13 -B tools/qualify_history_drafts.py --suite history-advice --strata --browser-bundle $browser
+```
+
+The runner opens a local fictional page in an isolated browser. It exercises
+record selection, section interpretation, whole-form suggestions and answer
+checks through the application handlers. It also checks a reload with
+identical pixels and fresh document identity, a profile edit and cancellation. The test stops at
+suggestions. Measure field entry and visual verification separately.
 
 ## Frozen Strata review
 

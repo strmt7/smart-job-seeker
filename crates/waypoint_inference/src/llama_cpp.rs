@@ -8,8 +8,8 @@ use std::{
 use serde_json::{json, Value};
 
 use crate::{
-    generation_profile::MAX_CONTEXT_TOKENS, runtime_http::authenticated_request,
-    schemas::KNOWN_SCHEMAS, CapabilityReport, Inference, InferenceError, UsageReport,
+    generation_profile::MAX_CONTEXT_TOKENS, runtime_http::authenticated_request, CapabilityReport,
+    Inference, InferenceError, UsageReport,
 };
 
 const PROBE_TIMEOUT_MS: u64 = 10_000;
@@ -567,12 +567,7 @@ impl Inference for LlamaCppInference {
         prompt: &str,
         max_output_tokens: u32,
     ) -> Result<(Value, UsageReport), InferenceError> {
-        let schema = KNOWN_SCHEMAS
-            .iter()
-            .find(|(name, _)| *name == schema_name)
-            .map(|(_, raw)| serde_json::from_str(raw))
-            .transpose()
-            .map_err(|_| output_error("Invalid registered task schema"))?;
+        let schema = crate::registered_schema(schema_name)?;
         self.complete_json(
             schema_name,
             json!(prompt),

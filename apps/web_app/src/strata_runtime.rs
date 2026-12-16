@@ -88,6 +88,7 @@ fn structured_prompt(prompt: &str, schema: &Value) -> String {
 }
 
 struct Session<'a> {
+    task: &'a str,
     directory: &'a std::path::Path,
     frames: Vec<Value>,
     runtime: &'a tokio::runtime::Runtime,
@@ -257,6 +258,13 @@ impl Inference for Session<'_> {
         if let Some(error) = &self.failed {
             return Err(InferenceError::RuntimeUnreachable(error.clone()));
         }
+        let bound;
+        let prompt = if self.task == "history" {
+            bound = history_prompt(schema, prompt)?;
+            &bound
+        } else {
+            prompt
+        };
         let pair = self.generate(schema, prompt).map_err(|error| {
             self.failed = Some(error.clone());
             InferenceError::RuntimeUnreachable(error)
@@ -267,6 +275,19 @@ impl Inference for Session<'_> {
             ));
         }
         Ok(pair)
+    }
+
+    fn generate_advice(
+        &mut self,
+        purpose: &str,
+        prompt: &str,
+        tokens: u32,
+    ) -> Result<Option<(String, UsageReport)>, InferenceError> {
+        if self.task != "history" || purpose != "history_classification_recheck" {
+            return Ok(None);
+        }
+        let (value, usage) = self.generate_structured("history_form_mapping", prompt, tokens)?;
+        Ok(Some((value.to_string(), usage)))
     }
 
     fn generate_structured_with_schema(
@@ -280,6 +301,32 @@ impl Inference for Session<'_> {
         // caller still validates the object and its citations independently.
         self.generate_structured(name, &structured_prompt(prompt, schema), tokens)
     }
+}
+
+fn history_prompt(name: &str, prompt: &str) -> Result<String, InferenceError> {
+    let schema = waypoint_inference::registered_schema(name)?
+        .filter(|_| name.starts_with("history_"))
+        .ok_or_else(|| InferenceError::StructuredOutputFailed("Unknown history task".into()))?;
+    Ok(structured_prompt(prompt, &schema))
+}
+
+/// Share one model load across intent, field mapping, rechecks and answer audits.
+/// # Errors
+/// Rejects an interrupted session or an incomplete generation or shutdown receipt.
+pub(crate) fn history(
+    guard: &dyn Fn() -> Result<(), String>,
+    operation: impl FnOnce(&mut dyn Inference) -> Result<Value, String>,
+) -> Result<(Value, Value), String> {
+    let requests = std::cell::RefCell::new(Vec::new());
+    let observe = |name: &str, usage: &UsageReport| {
+        requests
+            .borrow_mut()
+            .push(json!({"schema":name,"usage":usage}));
+    };
+    let (value, mut receipt) =
+        run_session("history", guard, &observe, |session| operation(session))?;
+    receipt["requests"] = Value::Array(requests.into_inner());
+    Ok((value, receipt))
 }
 
 /// Generate a single search plan without changing the saved model selection.
@@ -350,7 +397,7 @@ fn run_session<T>(
 ) -> Result<(T, Value), String> {
     let deadline = Instant::now()
         + Duration::from_secs(match task {
-            "search" | "vision" => 600,
+            "search" | "vision" | "history" => 600,
             "mapping" => 900,
             "fit" => 1440,
             _ => return Err("Unsupported Strata task".into()),
@@ -412,7 +459,7 @@ fn run_session<T>(
     // The smaller limit is under qualification on isolated, rendered forms.
     // Never change a user's profile or reduce the host reserve to admit a test.
     let ram_gib = if cfg!(test)
-        && matches!(task, "mapping" | "vision")
+        && matches!(task, "mapping" | "vision" | "history")
         && std::env::var("WAYPOINT_STRATA_FORM_BUDGET_GIB").as_deref() == Ok("12")
     {
         12
@@ -453,6 +500,7 @@ fn run_session<T>(
             .block_on(input.write_line(&config.to_string()))
             .map_err(|_| "Cannot start Strata worker")?;
         let mut session = Session {
+            task,
             directory: &scratch,
             frames: Vec::new(),
             runtime: &runtime,
@@ -579,6 +627,23 @@ mod tests {
         release.join().unwrap();
         result.unwrap();
         assert!(!root.path().exists());
+    }
+
+    #[test]
+    fn history_uses_the_registered_decision_contracts_only() {
+        for name in [
+            "history_section_intent",
+            "history_field_mapping",
+            "history_form_mapping",
+            "history_form_answer_check",
+        ] {
+            let prompt = history_prompt(name, "two roles").unwrap();
+            let schema: Value = serde_json::from_str(prompt.lines().last().unwrap()).unwrap();
+            assert_eq!(schema["type"], "object");
+            assert_eq!(schema["additionalProperties"], false);
+        }
+        assert!(history_prompt("history_unknown", "").is_err());
+        assert!(history_prompt("cover_letter_draft", "").is_err());
     }
 
     #[test]

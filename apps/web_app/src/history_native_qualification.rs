@@ -56,6 +56,10 @@ fn native_history_api_preserves_checked_records_and_cancellation() {
         .canonicalize()
         .unwrap();
     assert!(manifest.starts_with(&target) && manifest.metadata().unwrap().len() <= 128 * 1024);
+    let folder = manifest.parent().unwrap();
+    println!("History advice evidence: {}", folder.display());
+    let strata = std::env::var("SJS_STRATA_HISTORY").as_deref() == Ok("1");
+    let mut runtimes = serde_json::Map::new();
     let bytes = std::fs::read(&manifest).unwrap();
     assert_eq!(
         waypoint_domain::sha256_hex(&bytes),
@@ -86,6 +90,7 @@ fn native_history_api_preserves_checked_records_and_cancellation() {
     ],"education":[{"id":education,"institution":"Fictional Institute","qualification":"BSc Engineering","reviewed":true}]}).to_string();
     let profile = json!({"career_history":history});
     let live = driver.open(&ready.entry_url).unwrap();
+    driver.bind_form_review();
     let preview =
         crate::form_preview::suggest_without_model(live, &profile, "qualification fixture")
             .unwrap();
@@ -148,6 +153,9 @@ fn native_history_api_preserves_checked_records_and_cancellation() {
     let whole_fields = [
         "#work-company",
         "#past-company",
+        "#past-title",
+        "#work-title",
+        "#past-month",
         "#school-name",
         "#work-month",
         "#referee-company",
@@ -164,6 +172,7 @@ fn native_history_api_preserves_checked_records_and_cancellation() {
     assert_eq!(history_advice::TASK.pending().unwrap()["active"], false);
     let batch_only = std::env::var("WAYPOINT_NATIVE_HISTORY_BATCH_ONLY").as_deref() == Ok("1");
     let mut last_task = String::new();
+    let mut reload_refused = false;
     for (case, entry, fields, minimum_completions) in [
         (
             "selected",
@@ -187,8 +196,25 @@ fn native_history_api_preserves_checked_records_and_cancellation() {
         assert!(result.get("binding").is_none());
         let advice = &result["advice"];
         let receipt = &advice["inference"];
-        assert_eq!(receipt["engine"], "llama.cpp");
-        assert_eq!(receipt["context_tokens"], 65_536);
+        if strata {
+            assert_eq!(receipt["engine"], "Strata");
+            assert_eq!(receipt["context_tokens"], 32_768);
+            assert_eq!(receipt["invalid_completions"], 0);
+            let requests = receipt["requests"].as_array().unwrap();
+            assert_eq!(requests.len() as u64, receipt["verified_completions"]);
+            let expected: &[&str] = match entry {
+                "auto" => &["history_section_intent", "history_field_mapping"],
+                "all" => &["history_form_mapping", "history_form_answer_check"],
+                _ => &["history_field_mapping"],
+            };
+            for name in expected {
+                assert!(requests.iter().any(|r| r["schema"] == *name));
+            }
+        } else {
+            assert_eq!(receipt["engine"], "llama.cpp");
+            assert_eq!(receipt["context_tokens"], 65_536);
+        }
+        runtimes.insert(case.into(), receipt.clone());
         assert_eq!(receipt["reasoning_effort"], "xhigh");
         assert_eq!(receipt["stopped"], true);
         assert!(receipt["verified_completions"].as_u64().unwrap() >= minimum_completions);
@@ -218,6 +244,18 @@ fn native_history_api_preserves_checked_records_and_cancellation() {
                 json!({"text":"Fictional Prior Works"}),
             ),
             (
+                "#past-title",
+                past.as_str(),
+                "title",
+                json!({"text":"Design Engineer"}),
+            ),
+            (
+                "#past-month",
+                past.as_str(),
+                "start_year_month",
+                json!({"date":"2016-02"}),
+            ),
+            (
                 "#school-name",
                 education.as_str(),
                 "institution",
@@ -225,7 +263,7 @@ fn native_history_api_preserves_checked_records_and_cancellation() {
             ),
         ];
         let proposals = advice["proposals"].as_array().unwrap();
-        let desired_count = if entry == "all" { 4 } else { 3 };
+        let desired_count = if entry == "all" { 7 } else { 3 };
         assert_eq!(proposals.len(), desired_count);
         for (selector, entry_id, component, value) in expected
             .iter()
@@ -257,6 +295,60 @@ fn native_history_api_preserves_checked_records_and_cancellation() {
                 .any(|item| item["selector"] == "#referee-company"
                     && item["reason"] == "wrong_subject"));
             assert_eq!(manual.len(), 1);
+        }
+        if entry == "auto" {
+            // The workspace collects the same receipt again before applying
+            // suggestions. Reload the identical page between those reads.
+            let current = session.as_mut().unwrap();
+            let driver = &mut current.driver;
+            let (width, height) = driver.page_dimensions().unwrap();
+            let before = driver.screenshot_tile(0., 0., width, height).unwrap();
+            let reloaded = driver.open(&ready.entry_url).unwrap();
+            let after = driver.screenshot_tile(0., 0., width, height).unwrap();
+            for (name, image) in [("before-reload.png", &before), ("after-reload.png", &after)] {
+                crate::source_vision_qualification::save_image(&folder.join(name), image).unwrap();
+            }
+            assert!(before == after);
+            assert_eq!(driver.current_url().unwrap(), ready.entry_url);
+            assert!(driver.review_binding_changed());
+            // Native group IDs are document-local. Compare the displayed
+            // questions separately, keeping both original schemas intact.
+            let prior = &current.preview.schema.fields;
+            assert_eq!(prior.len(), reloaded.schema.fields.len());
+            for (old, new) in prior.iter().zip(&reloaded.schema.fields) {
+                assert_eq!(old.selector, new.selector);
+                assert_eq!(old.label, new.label);
+                assert_eq!(old.field_type, new.field_type);
+            }
+            let replay = api(&mut ws, &mut session, "status", json!({"task_id":task}));
+            assert_eq!(replay["status"], "failed");
+            assert!(replay.get("advice").is_none());
+            assert!(
+                session.as_ref().unwrap().preview.review_mode()
+                    == crate::form_preview::ReviewMode::InspectAgain
+            );
+            let retry = api(
+                &mut ws,
+                &mut session,
+                "start",
+                json!({"session_id":"history-fixture","entry_id":"auto","selectors":fields}),
+            );
+            assert!(retry["error"].is_string());
+            assert_eq!(history_advice::TASK.pending().unwrap()["active"], false);
+
+            // Publish a fresh observation for the subsequent independent case.
+            let current = session.as_mut().unwrap();
+            current.preview = crate::form_preview::suggest_without_model(
+                reloaded,
+                &profile,
+                "qualification fixture",
+            )
+            .unwrap();
+            current.driver.bind_form_review();
+            let replay = api(&mut ws, &mut session, "status", json!({"task_id":task}));
+            assert_eq!(replay["status"], "failed");
+            assert!(replay.get("advice").is_none());
+            reload_refused = true;
         }
         last_task = task;
     }
@@ -304,10 +396,17 @@ fn native_history_api_preserves_checked_records_and_cancellation() {
         "Native history cancellation {}",
         json!({"progress":running["progress"],"stale_profile_rejected":true,"sensitive_field_rejected":true,"result":cancelled})
     );
-    assert_eq!(cancelled["status"], "complete", "{cancelled}");
-    assert_eq!(cancelled["advice"]["cancelled"], true);
-    assert_eq!(cancelled["advice"]["proposals"], json!([]));
-    assert_eq!(cancelled["advice"]["inference"]["stopped"], true);
+    if strata {
+        // A killed generation has no inference receipt or reusable output.
+        assert_eq!(cancelled["status"], "failed", "{cancelled}");
+        assert_eq!(cancelled["error"], "History advice was cancelled");
+        assert!(cancelled["advice"].is_null());
+    } else {
+        assert_eq!(cancelled["status"], "complete", "{cancelled}");
+        assert_eq!(cancelled["advice"]["cancelled"], true);
+        assert_eq!(cancelled["advice"]["proposals"], json!([]));
+        assert_eq!(cancelled["advice"]["inference"]["stopped"], true);
+    }
     assert_eq!(history_advice::TASK.pending().unwrap()["active"], false);
     let driver = &mut session.as_mut().unwrap().driver;
     assert!(driver.trace.iter().all(|entry| ![
@@ -320,4 +419,7 @@ fn native_history_api_preserves_checked_records_and_cancellation() {
     .iter()
     .any(|action| entry.contains(action))));
     driver.execute(&BrowserCommand::Close).unwrap();
+    let result = json!({"complete":true, "runtimes":runtimes, "cancelled":cancelled,
+        "browser_closed":true, "reload_refused":reload_refused, "sensitive_refused":true, "stale_refused":true});
+    std::fs::write(folder.join("results.private.json"), result.to_string()).unwrap();
 }

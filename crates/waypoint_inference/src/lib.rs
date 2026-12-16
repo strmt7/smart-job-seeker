@@ -13,6 +13,21 @@ pub mod llama_cpp;
 mod runtime_http;
 mod schemas;
 
+/// Look up a built-in structured task without substituting a generic schema.
+/// Callers still validate every response against the current task inputs.
+/// # Errors
+/// Returns an error if a registered schema cannot be decoded.
+pub fn registered_schema(name: &str) -> Result<Option<serde_json::Value>, InferenceError> {
+    schemas::KNOWN_SCHEMAS
+        .iter()
+        .find(|(key, _)| *key == name)
+        .map(|(_, raw)| serde_json::from_str(raw))
+        .transpose()
+        .map_err(|_| {
+            InferenceError::StructuredOutputFailed("Invalid registered task schema".into())
+        })
+}
+
 /// What a backend reports about itself after a successful startup probe.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CapabilityReport {

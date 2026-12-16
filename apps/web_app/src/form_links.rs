@@ -165,15 +165,23 @@ pub(crate) fn page_is_current(session: &mut ReviewSession, expected: Option<&str
     if expected.is_none() && session.rescan.is_none() {
         return true;
     }
+    let url_matches = |driver: &mut waypoint_browser::CdpDriver| {
+        expected.is_none_or(|url| {
+            driver
+                .with_review_timeout(|d| d.current_url())
+                .is_ok_and(|current| current == url)
+        })
+    };
+    url_matches(&mut session.driver)
+        && controls_are_current(session)
+        && url_matches(&mut session.driver)
+}
+
+/// Compare the inspected controls and any earlier answers with the live
+/// document, including the native identity of otherwise identical fields.
+pub(crate) fn controls_are_current(session: &mut ReviewSession) -> bool {
     let preview = &session.preview;
     let driver = &mut session.driver;
-    if expected.is_some_and(|url| {
-        !driver
-            .with_review_timeout(|d| d.current_url())
-            .is_ok_and(|current| current == url)
-    }) {
-        return false;
-    }
     let Ok(live) = driver.with_review_timeout(|driver| driver.inspect_current()) else {
         return false;
     };
@@ -187,11 +195,6 @@ pub(crate) fn page_is_current(session: &mut ReviewSession, expected: Option<&str
                 .last()
                 .is_some_and(|prior| prior.inspection_id == guard.source_session)
                 && guard.matches(driver, &live)
-        })
-        && expected.is_none_or(|url| {
-            driver
-                .with_review_timeout(|d| d.current_url())
-                .is_ok_and(|current| current == url)
         })
 }
 

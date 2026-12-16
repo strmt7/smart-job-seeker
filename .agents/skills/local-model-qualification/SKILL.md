@@ -26,6 +26,12 @@ that a caller's response schema actually reaches the adapter, especially
 when the inference trait supplies a generic default implementation. Include
 an unrelated fact change in the evaluation and check unaffected judgments.
 
+For [career history](../../../docs/LOCAL_VISION_QUALIFICATION.md#career-history-suggestions),
+check each proposal against the intended person, period and exact saved
+component. Reuse an isolated rendered page for the model and lifecycle
+checks. A successful answer check only establishes a suggestion. Grade
+browser entry and screenshot evidence separately.
+
 For screenshot review, run the [frozen form checks](../../../docs/RUNTIME_SETUP.md#strata-screenshot-review)
 before launching a new capture. Bind the actual PNG, rendered request, projector,
 ordered image acknowledgment and expanded token count. Keep the answer key out
