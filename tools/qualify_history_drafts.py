@@ -189,7 +189,7 @@ def read_rescan_key(path):
     return truth
 
 
-def verify_rescan(profile, result, key, *, stopped):
+def verify_rescan(profile, result, key, *, stopped, change=None):
     """Require the rendered transition to bind every review to a fresh session."""
     truth, ui = key['addition'], result['ui']
     rendered = ui['rendered']
@@ -197,13 +197,33 @@ def verify_rescan(profile, result, key, *, stopped):
     progressive = 'reviews' in truth
     if progressive and (rendered['width'], rendered['height']) != (390, 844):
         raise RuntimeError('Expected narrow workspace')
-    if (rendered['conflict'] != 'questions_added' or rendered['rescans'] != (2 if progressive and not stopped else 1)
+    rescans = 2 if progressive and not stopped and change not in ('replace', 'remove') else 1
+    if (rendered['conflict'] != 'questions_added' or rendered['rescans'] != rescans
             or rendered['settled'] is not True or rendered['cancels'] != int(stopped)
             or ui['initial_edits'] != truth['initial_edits'] or ui['wrong_stop_refused'] is not True
             or not ui['rescan'] or ui['rescan'] == ui['inspection']
             or bool(ui.get('stop_verified')) != stopped
             or result['non_read_requests'] != {'Ok': 0} or result['browser_close'] != {'Ok': None}):
         raise RuntimeError('Missing automatic rescan or inconsistent owner')
+    if bool(ui.get('invalidated')) != bool(change):
+        raise RuntimeError('Unexpected redraw outcome')
+    if change:
+        pending = ui['invalidated']
+        if (not progressive or pending['change'] != change or pending['step'] != rescans
+                or (pending['before'] == pending['after']) != (rescans == 1)
+                or pending['applicant_matches'] is not True or pending['referee_held'] is not True
+                or rendered['filled'] != rescans or rendered['blockedAt'] != rescans
+                or rendered['visualStarts'] != 0 or ui['captures'] or ui.get('expanded_mapping')
+                or ui['expanded_session'] == ui['session']):
+            raise RuntimeError('A changed form retained a proposal or missed its stop')
+        verify_planner(profile, pending['runtime'])
+        if rescans == 2:
+            verify_planner(profile, ui['middle_mapping']['runtime'])
+            if (ui['middle_edits'] != truth['middle_proposals']
+                    or len({ui['inspection'], ui['middle_rescan'], ui['rescan']}) != 3
+                    or len({ui['session'], ui['middle_session'], ui['expanded_session']}) != 3):
+                raise RuntimeError('Missing prior city-only approval')
+        return
     if stopped:
         if (rendered['filled'] != 1 or rendered['cancelledReopened'] is not True
                 or rendered['visualStarts'] != 0 or ui['captures'] or ui.get('expanded_session')
@@ -256,10 +276,15 @@ def verify_rescan_archive(read, folder, events, ui, truth):
     first = ['fields_inspected', 'page_inspected', 'fields_requested', 'fill_incomplete']
     second = ['fields_inspected', 'page_inspected', 'navigation_mapping', 'fields_requested',
               'fill_commands_verified', 'fields_filled']
-    relevant = set(first + second + ['review_interrupted', 'visual_capture'])
+    invalidated = ui.get('invalidated')
+    relevant = set(first + second + ['review_interrupted', 'visual_capture', 'navigation_invalidated'])
     stages = [e for e in events if e['type'] in relevant]
     middle = second[:4] + ['fill_incomplete'] if 'reviews' in truth else []
     expected = first + (['review_interrupted'] if stopped else middle + second + ['visual_capture'] * len(ui['captures']))
+    if invalidated:
+        if invalidated['step'] == 1:
+            middle = []
+        expected = first + middle + second[:2] + ['navigation_invalidated']
     if [e['type'] for e in stages] != expected:
         raise RuntimeError('Incorrect sequence of reviewed edits and rescans')
     seen = set()
@@ -305,11 +330,26 @@ def verify_rescan_archive(read, folder, events, ui, truth):
                     or stages[6]['inference'] != ui['middle_mapping']['runtime']):
                 raise RuntimeError('City-only approval does not match the first rescan')
             stages = stages[:4] + stages[4 + len(middle):]
-        batch('expanded', stages[4], stages[5], stages[7], stages[8])
-        if (stages[6]['task_id'] != ui['rescan'] or stages[6]['inference'] != ui['expanded_mapping']['runtime']
-                or stages[9]['already_matching_count'] != len(truth['retained'])
-                or stages[9]['entered_count'] != len(truth['second_edits_after_new_review'])):
-            raise RuntimeError('Rescan is not tied to the recorded second batch')
+        if invalidated:
+            fields, page, refusal = stages[4:]
+            name = fields['answer_file']
+            stage = 'middle' if invalidated['step'] == 1 else 'expanded'
+            if name in seen or not re.fullmatch(r'answers/[^/]+[.]json', name):
+                raise RuntimeError('Stale inspection is missing or reuses another batch')
+            seen.add(name)
+            observed = json.loads(read(name))
+            image = read(page['screenshot'])
+            if (refusal['task_id'] != ui['rescan'] or observed['type'] != 'fields_inspected'
+                    or [row['selector'] for row in observed['fields']] != truth[stage + '_visible']
+                    or not image.startswith(b'\x89PNG\r\n\x1a\n')
+                    or hashlib.sha256(base64.b64encode(image)).hexdigest() != ui['expanded_image']):
+                raise RuntimeError('Invalidation lacks the final observation or exact rescan')
+        else:
+            batch('expanded', stages[4], stages[5], stages[7], stages[8])
+            if (stages[6]['task_id'] != ui['rescan'] or stages[6]['inference'] != ui['expanded_mapping']['runtime']
+                    or stages[9]['already_matching_count'] != len(truth['retained'])
+                    or stages[9]['entered_count'] != len(truth['second_edits_after_new_review'])):
+                raise RuntimeError('Rescan is not tied to the recorded second batch')
     if set((folder / 'answers').iterdir()) != {folder / name for name in seen}:
         raise RuntimeError('Unexpected files in the saved answer history')
 
@@ -390,7 +430,7 @@ def verify_workspace_archive(native, rows, swapped_viewport=None, *, inspection=
     events = [json.loads(line) for line in read('events.jsonl').splitlines()]
     if inspection is not None:
         verify_inspected_job(read, folder, attempt, events, *inspection)
-        if stale or inspection[0].get('stop_verified'):
+        if stale or inspection[0].get('stop_verified') or inspection[0].get('invalidated'):
             return
     stops = [e for e in events if e['type'] == 'visual_followup_stop_requested']
     task = inspection[0].get('stop_task') if inspection else None
@@ -551,6 +591,8 @@ def main():
     parser.add_argument('--paired-fixture', type=Path,
                         help='Frozen capture pair and read mode for paired-image-vision')
     mutation = parser.add_mutually_exclusive_group()
+    mutation.add_argument('--pending-change', choices=('replace', 'remove', 'earlier'),
+                          help='Change the progressive replay between evidence capture and publication')
     mutation.add_argument('--stop-rescan', action='store_true',
                           help='Click Stop page review during a live conditional workspace rescan')
     mutation.add_argument('--exit-closeup', action='store_true',
@@ -571,10 +613,12 @@ def main():
         parser.error('Translated residence forms require --workspace-ui without mutations')
     progressive = args.grouped_contacts == 'progressive-address'
     addition = progressive or args.grouped_contacts == 'conditional-contact'
+    if args.pending_change and not (progressive and args.workspace_ui):
+        parser.error('--pending-change requires --grouped-contacts progressive-address --workspace-ui')
     if args.stop_rescan and not addition:
         parser.error('--stop-rescan requires --grouped-contacts conditional-contact')
     if addition and (not args.workspace_ui or args.stale_listing or args.swap_sections):
-        parser.error(f'{args.grouped_contacts} requires --workspace-ui and supports only --stop-rescan')
+        parser.error(f'{args.grouped_contacts} requires --workspace-ui without stale listing or swapped sections')
     if args.exit_closeup and (not args.workspace_ui or args.grouped_contacts != 'contact-regions'):
         parser.error('--exit-closeup requires --workspace-ui --grouped-contacts contact-regions')
     if args.stop_closeups and (not args.workspace_ui or args.grouped_contacts != 'contact-regions'):
@@ -739,6 +783,9 @@ def main():
                     receipt['scope'] = 'Rendered approved entry, automatic conditional rescan and independent second review'
                 if progressive:
                     receipt['scope'] = 'Three rendered reviews with two successive reveals at 390 by 844'
+                if args.pending_change:
+                    env['WAYPOINT_PENDING_CHANGE'] = args.pending_change
+                    receipt['scope'] = 'Invalidate a pending rescan after capture and before publication'
                 if args.stop_rescan:
                     env['WAYPOINT_CANCEL_RESCAN'] = '1'
                     receipt['scope'] = 'Interrupt the rendered automatic rescan during generation and reload'
@@ -842,7 +889,7 @@ def main():
             result_data = json.loads(result.read_bytes())
             if args.suite != 'history-drafts' and result_data['complete'] is not True:
                 raise RuntimeError('Model criteria or runtime teardown were not verified')
-            if args.stale_listing or args.stop_rescan:
+            if args.stale_listing or args.stop_rescan or args.pending_change:
                 if result_data['runtime'] != result_data['mapping']['runtime']:
                     raise RuntimeError('Unexpected additional model activity')
                 verify_planner(profile, result_data['runtime'])
@@ -894,11 +941,13 @@ def main():
                         mutation_kind = 'control'
                     ui = result_data['ui']
                     expected_refusals = (6 if progressive else 4) if addition and not args.stop_rescan else 2
+                    if args.pending_change:
+                        expected_refusals = 4 if args.pending_change == 'earlier' else 2
                     if (ui['rendered']['switched'] is not True or ui['rejected_job_bindings'] != expected_refusals
                             or bool(ui.get('listing_refused')) != args.stale_listing):
                         raise RuntimeError('Missing job binding evidence')
                     if addition:
-                        verify_rescan(profile, result_data, key, stopped=args.stop_rescan)
+                        verify_rescan(profile, result_data, key, stopped=args.stop_rescan, change=args.pending_change)
                         if not args.stop_rescan and not progressive:
                             verify_rescan_guards(native, ui)
                     elif args.stale_listing:

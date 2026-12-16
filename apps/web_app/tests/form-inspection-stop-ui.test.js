@@ -235,6 +235,24 @@ test('a different session keeps the inspection pointer and a revised form is rev
  assert.equal(current.rendered[0][1].suggestions.length,0);
  assert.equal(current.rendered[0][1].manual_review[0],reason);
 });
+test('only two matching live modes expose proposed edits and page links', async () => {
+ for (const [mode, contextMode, expected] of [
+  ['active','active','active'], ['manual','manual','manual'],
+  ['active','inspect_again','inspect_again'], ['inspect_again','active','inspect_again'],
+  ['active','manual','inspect_again'], [undefined,undefined,'inspect_again'],
+  ['future','future','inspect_again']
+ ]) {
+  const f=fixture(()=>{},()=>({session_id:'session',job:{id:'job'},profile:{},documents:[],
+    inspection_task_id:'task',review_mode:contextMode}));
+  await f.context.renderCompletedFormReview('job',{session_id:'session',review_mode:mode,
+    suggestions:[{}],links:['other'],inference:{},manual_review:[]},{task:'task'});
+  const view=f.rendered[0][1];
+  assert.equal(view.review_mode,expected);
+  assert.equal(view.suggestions.length, expected==='inspect_again'?0:1);
+  assert.equal(view.links.length, expected==='inspect_again'?0:1);
+  assert.equal(Boolean(view.inference),expected!=='inspect_again');
+ }
+});
 test('a busy workspace can finish reopening the same review',async()=>{
  let attempt=0;
  const f=fixture(()=>{},()=>{

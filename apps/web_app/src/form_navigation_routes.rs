@@ -166,6 +166,15 @@ fn status(
         }
         Some(Ok(mut completed)) => {
             let page = completed.capture();
+            #[cfg(all(test, windows))]
+            if let Err(error) =
+                crate::source_vision_qualification::redraw::after_capture(&mut completed, &page)
+            {
+                // Return ownership for explicit teardown and network observation
+                // even if the replay fails before it can apply the change.
+                *session = Some(completed.session);
+                return Err(error.into());
+            }
             completed.publish(ws, session, id, page)
         }
     }

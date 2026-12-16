@@ -1576,10 +1576,10 @@ function checkboxEvidenceControl(sessionId, field) {
 function formFieldManualNotice(field,result){const browserHint=result.visible===false?' This browser is hidden; close this review and inspect again with a visible browser to enter it manually. Page changes may not be retained.':'';if(field.sensitive && Array.isArray(result.model_review_selectors) && result.model_review_selectors.includes(field.selector))return `${field.label}: This field needs additional review. Check and answer it in the browser if appropriate.${browserHint}`;if(field.sensitive)return `${field.label}: This field requires manual handling in the browser.${browserHint}`;return `${field.label}: ${field.required?`Needs an answer in the browser.${browserHint}`:'Not mapped'}`;}
 /**
  * Checks whether the review result permits the UI to offer the existing reviewed-fill action.
- * @param {object} result Captured review warnings.
- * @returns {boolean} False for missing inventory or the listed blocking warnings; not an authorization grant.
+ * @param {object} result Review mode checked against the session context.
+ * @returns {boolean} True only for an active review with a warning inventory.
  */
-function formAllowsFill(result){return Array.isArray(result.manual_review) && !result.manual_review.includes('captcha present') && !result.manual_review.includes('ambiguous form controls need manual review') && !result.manual_review.includes('The application changed during inspection; this view is informational only. Inspect again before filling.');}
+function formAllowsFill(result){return result.review_mode === 'active' && Array.isArray(result.manual_review);}
 /**
  * Checks whether an editor suggestion should be initially selected.
  * @param {string} selector Captured field selector.
@@ -10331,9 +10331,14 @@ async function renderCompletedFormReview(jobId, result, {task, navigation = fals
     throw new Error('The form review changed while opening. Resume the current review.');
   }
   unreadableDocumentCount(context);
-  const preview = context.review_only_reason
-    ? {...result, suggestions: [], manual_review: [...new Set([...(result.manual_review || []), context.review_only_reason])]}
-    : result;
+  // An older result, unknown mode or changed context can never enable controls.
+  const current = ['active', 'manual'].includes(result.review_mode)
+    && result.review_mode === context.review_mode && !context.review_only_reason;
+  const preview = current ? result : {
+    ...result, review_mode: 'inspect_again', suggestions: [], inference: null,
+    links: [], other_links: [], other_links_available: false,
+    manual_review: [context.review_only_reason || 'Inspect the current page again before making changes.'],
+  };
   showFormPreview(context.job, preview, previous, context);
   settleFormReviewPointers(jobId, context, true);
   renderReviewQueue();
@@ -10918,7 +10923,17 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
  const heading = element('h3', `Form review: ${job.title} · ${job.employer}`);
  heading.tabIndex = -1;
  panel.append(heading);
- const change = formRescanDifference(previous, result);
+ const stale = result.review_mode === 'inspect_again';
+ const change = stale ? null : formRescanDifference(previous, result);
+ if (stale) {
+   const warning = element('p',
+     'This review is out of date. Inspect the page again to check earlier answers and see the latest questions.',
+     'review-label');
+   warning.setAttribute('role', 'status');
+   warning.id = 'form-review-stale';
+   heading.setAttribute('aria-describedby', warning.id);
+   panel.append(warning);
+ }
  if (change) {
   const notice = element('p', change, 'review-label');
   notice.id = 'form-rescan-difference';
@@ -10926,6 +10941,31 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
   panel.append(notice);
  }
  panel.append(element('p',`${result.visible ? 'Visible browser open. You can handle sign-in, CAPTCHA and other sections yourself.' : 'Headless browser open.'} Review actions do not intentionally submit an application. A website can still transmit or submit information as you type or interact; review mode cannot guarantee prevention.`, 'session-live'));
+ const sessionEstimate=element('p','','session-estimate'),sessionAlert=element('p','','review-label');sessionAlert.setAttribute('role','status');panel.append(sessionEstimate,sessionAlert);let sessionTimer=null;
+ /**
+  * Updates the advisory session countdown using the reported remaining time.
+  * @param {number} seconds - Estimated server session lifetime.
+  * @returns {void} Replaces timer and expiry guidance; server remains authoritative.
+  */
+ function updateSessionEstimate(seconds){clearInterval(sessionTimer);sessionAlert.textContent='';if(!Number.isFinite(seconds)||seconds<0||seconds>3600){sessionEstimate.textContent='Session time is unavailable. The browser session may expire.';return;}const deadline=Date.now()+seconds*1000;const tick=()=>{if(!panel.isConnected||panel.disabled){clearInterval(sessionTimer);return;}const remaining=Math.max(0,Math.ceil((deadline-Date.now())/1000));if(remaining===0){sessionEstimate.textContent='Estimated session time has elapsed.';sessionAlert.textContent='The review session may have expired. Inspect the application again before continuing.';clearInterval(sessionTimer);}else sessionEstimate.textContent=`Estimated session time remaining: ${remaining} seconds. The server determines whether the session is still active.`;};tick();if(Date.now()<deadline)sessionTimer=setInterval(tick,1000);}
+ updateSessionEstimate(result.expires_in_seconds);
+ let fillInProgress = false;
+ const visualPanel = element('div', '', 'answer-draft');
+ const visualButton = element('button', 'Inspect visible fields with local vision');
+ visualButton.type = 'button';
+ function appendReviewImage() {
+   if (!result.screenshot) return;
+   const image = document.createElement('img');
+   image.alt = 'Application form screenshot';
+   image.className = 'form-screenshot';
+   image.src = `data:image/png;base64,${result.screenshot}`;
+   panel.append(image);
+ }
+ if (!stale) appendReviewActions();
+
+ // Keep the session timer, reinspection and close actions independent of
+ // all controls that use the previous page's field identities.
+ function appendReviewActions() {
  const choicesButton=element('button','Inspect custom comboboxes'),choicesPanel=element('div','','application-link');choicesButton.type='button';choicesPanel.setAttribute('aria-live','polite');
  /**
   * Adds an explicit selected-value visual review action.
@@ -11202,14 +11242,6 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
    radioPanel.append(element('p','These are page-reported states. Review and change them in the visible browser.','footnote'));
   }catch(error){radioPanel.replaceChildren(element('p',`Radio group inspection failed: ${error.message}`,'review-label'));}finally{radioButton.disabled=false;}
  });
- const sessionEstimate=element('p','','session-estimate'),sessionAlert=element('p','','review-label');sessionAlert.setAttribute('role','status');panel.append(sessionEstimate,sessionAlert);let sessionTimer=null;
- /**
-  * Updates the advisory session countdown using the reported remaining time.
-  * @param {number} seconds - Estimated server session lifetime.
-  * @returns {void} Replaces timer and expiry guidance; server remains authoritative.
-  */
- function updateSessionEstimate(seconds){clearInterval(sessionTimer);sessionAlert.textContent='';if(!Number.isFinite(seconds)||seconds<0||seconds>3600){sessionEstimate.textContent='Session time is unavailable. The browser session may expire.';return;}const deadline=Date.now()+seconds*1000;const tick=()=>{if(!panel.isConnected||panel.disabled){clearInterval(sessionTimer);return;}const remaining=Math.max(0,Math.ceil((deadline-Date.now())/1000));if(remaining===0){sessionEstimate.textContent='Estimated session time has elapsed.';sessionAlert.textContent='The review session may have expired. Inspect the application again before continuing.';clearInterval(sessionTimer);}else sessionEstimate.textContent=`Estimated session time remaining: ${remaining} seconds. The server determines whether the session is still active.`;};tick();if(Date.now()<deadline)sessionTimer=setInterval(tick,1000);}
- updateSessionEstimate(result.expires_in_seconds);
  for(const target of (result.links || [])){const row=element('div','','application-link');row.append(element('p',`Application link: ${target}`));const open=element('button','Open this application page');open.type='button';open.addEventListener('click',async()=>{open.disabled=true;try{const task=await startFormReview('/api/form/open-link-start',{session_id:result.session_id,target,reviewed:true},job.id);notify('Opening the selected application page');await followFormNavigation(task,job.id);}catch(e){notify(e.message);open.disabled=false;await recoverReviewSession();}});row.append(open);panel.append(row);}
  if(result.other_links_available===false)panel.append(element('p','Other page links could not be inspected; use the visible browser for manual navigation.','review-label'));
  const otherLinks=(result.other_links || []).filter(link=>link && typeof link.url==='string' && !(result.links || []).includes(link.url));
@@ -11282,7 +11314,7 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
    }
  });
 
- const visualPanel=element('div','','answer-draft'),visualButton=element('button','Inspect visible fields with local vision');visualButton.type='button';panel.append(recaptureControl(result.session_id));
+ panel.append(recaptureControl(result.session_id));
  const fieldFocus=element('div','','application-link'),fieldFocusLabel=element('label','Filled field to bring into view'),fieldFocusSelect=document.createElement('select'),fieldFocusButton=element('button','Show field in browser');fieldFocus.hidden=true;fieldFocusButton.type='button';fieldFocusSelect.setAttribute('aria-label','Filled field to bring into view');fieldFocusLabel.append(fieldFocusSelect);fieldFocus.append(fieldFocusLabel,fieldFocusButton,element('p','Scroll to a filled field before running visual review again. The site may react to scrolling, and the screenshot may omit clipped or obscured content.','footnote'));
  const fieldVisionButton=element('button','Inspect selected field with local vision');fieldVisionButton.type='button';fieldFocus.append(fieldVisionButton);
  const captureFieldsButton=element('button','Save views of filled fields');captureFieldsButton.type='button';fieldFocus.append(captureFieldsButton,element('p','Starting with the selected field, saves up to 12 focused views per batch. Stops if the page or a filled value cannot be verified. Scrolling may change the site; screenshots may not show the entire field.','footnote'));
@@ -11310,7 +11342,7 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
 }
  fieldVisionButton.addEventListener('click',()=>focusFieldVision(fieldFocusSelect.value));
  fieldFocusButton.addEventListener('click',async()=>{if(fillInProgress||visualButton.disabled||!fieldFocusSelect.value)return;fieldFocusButton.disabled=true;visualButton.disabled=true;try{const focused=await api('/api/form/visual-focus',{session_id:result.session_id,selector:fieldFocusSelect.value});image.src=`data:image/png;base64,${focused.screenshot}`;if(!image.isConnected)panel.append(image);visualPanel.replaceChildren(element('p',focused.value_retained===true?'The browser scrolled toward the selected field, and its live value matches the reviewed answer. Inspect the screenshot and run visual review again; earlier visual results are no longer current.':'The field could not be verified after scrolling. Inspect it manually; earlier visual results are no longer current.','review-label'));if(focused.visual_freshness==='changed')visualPanel.append(element('p','The visible page changed during verification; animation can also cause this warning. Inspect it manually.','review-label'));const failed=Array.isArray(focused.failed_fields)?focused.failed_fields:[],verified=focused.verified_count,unverified=focused.unverified_count;if(Number.isSafeInteger(verified)&&Number.isSafeInteger(unverified)&&verified>=0&&unverified>=0){visualPanel.append(element('p',`${verified} filled fields verified, ${failed.length} need review, ${unverified} not checked after scrolling.`,'footnote'));for(const label of failed)visualPanel.append(element('p',`${label}: could not confirm the reviewed value.`,'review-label'));if(Array.isArray(focused.failed_details))for(const detail of focused.failed_details)visualPanel.append(element('p',detail,'review-label'));}else visualPanel.append(element('p','The remaining filled fields could not be accounted for; inspect them manually.','review-label'));if(focused.failed_attachments!==0||focused.unverified_attachments!==0)visualPanel.append(element('p','Attachments could not all be verified after scrolling. Inspect them manually.','review-label'));if(focused.value_retained!==true||failed.length||unverified>0||focused.failed_attachments!==0||focused.unverified_attachments!==0||!Number.isSafeInteger(verified)||!Number.isSafeInteger(unverified))await refresh().catch(()=>{});if(focused.record_saved===false)visualPanel.append(element('p','This screenshot could not be saved in the application record.','review-label'));}catch(e){visualPanel.replaceChildren(element('p',`Could not show this field: ${e.message}. Inspect the live form manually.`, 'review-label'));}finally{fieldFocusButton.disabled=false;visualButton.disabled=false;}});
- let fillButton=null,fillInProgress=false,fillCompleted=false,fillAttempted=formMayHavePriorFill(result);
+ let fillButton=null,fillCompleted=false,fillAttempted=formMayHavePriorFill(result);
  /**
   * Collects the bounded page or targeted visual review in the current session.
   * @param {string|null} targetSelector - Optional target field.
@@ -11560,11 +11592,12 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
  if(formAllowsFill(result)){const history=globalThis.HistoryMapping?.control(result,manualAnswers,context.profile,{onExpiry:updateSessionEstimate});if(history)panel.append(history);}
  if(!result.fields.length)panel.append(element('p','No fields were detected. Manual review may be needed.'));
  if(formRequiresVisibleBrowser(result)){panel.append(element('p','Manual review may require a visible browser. Reopening closes this session and starts from the selected starting page; unsaved site changes and unsent answers in this panel may be lost.','review-label'));const reopen=element('button','Close session and reopen visibly');reopen.type='button';reopen.addEventListener('click',async()=>{if(fillInProgress || visualButton.disabled){notify('Finish the current action before reopening the browser.');return;}const warning=(fillCompleted || fillAttempted?'Fields may have been filled. ':'')+'Reopening closes this session and starts at the selected starting page; unsaved site changes and unsent answers in this panel may be lost. Continue?';if(!window.confirm(warning))return;reopen.disabled=true;let closed=false,restartStatus=null;try{await reopenVisibleFormReview(job.id,result.session_id,()=>{closed=true;if(activeReviewSession===result.session_id)activeReviewSession=null;renderReviewQueue();clearInterval(sessionTimer);panel.disabled=true;syncReviewSelection();restartStatus=element('p','Session closed; starting a visible inspection.','review-label');restartStatus.setAttribute('role','status');root.append(restartStatus);},result.source_route===true);}catch(error){notify(error.message);if(!closed)reopen.disabled=false;else if(restartStatus)restartStatus.textContent='Session closed. Visible inspection did not complete; use session recovery or start again.';await recoverReviewSession().catch(()=>{});}});panel.append(reopen);}
- const image=document.createElement('img');image.alt='Application form screenshot';image.className='form-screenshot';if(result.screenshot){image.src=`data:image/png;base64,${result.screenshot}`;panel.append(image);}
+ appendReviewImage();
  if(formAllowsFill(result) && (result.suggestions.length || manualAnswers.length)){panel.append(element('p',`Destination: ${result.origin}. Review every suggested value before filling. The current page is checked again before filling. Rich text editors receive plain text and may lose formatting.`));const fill=element('button','Fill reviewed fields');fillButton=fill;fill.type='button';fill.addEventListener('click',async()=>{if(fillInProgress || fillButton !== fill || visualButton.disabled || panel.disabled || !panel.isConnected ||
     activeReviewSession !== result.session_id || activeJobId !== job.id)return;
   fillInProgress=true;fill.disabled=true;visualButton.disabled=true;visualPanel.replaceChildren(element('p','Filling fields; earlier visual observations are no longer current.','review-label'));try{const reviewed_replacements=[];for(const approval of replacementApprovals.values()){const desired=desiredSelection(approval.selector);if(!desired)continue;if(desired!==approval.expected)throw new Error('No fields were filled because a replacement answer changed: inspect and approve that selection again');reviewed_replacements.push({selector:approval.selector,digest:approval.digest,reviewed:true});}fillAttempted=true;const outcome=await api('/api/form/fill',{session_id:result.session_id,job_id:job.id,reviewed:true,reviewed_replacements,selectors:selections.filter(item=>item.box.checked && !formSuggestionUsesAnswerPayload(item)).map(item=>item.box.value),answers:[...selections.filter(item=>item.box.checked && item.input.value.trim() && formSuggestionUsesAnswerPayload(item)).map(item=>formAnswerPayload({selector:item.box.value,input:item.input,kind:'text'})),...manualAnswers.filter(item=>item.kind==='multi_select'?item.input._selected.size>0:item.input.value.trim()).map(formAnswerPayload)]});updateSessionEstimate(outcome.expires_in_seconds);panel.append(element('p',`${prefillOutcomeSummary(outcome)} Smart Jobseeker did not press submit.`));if(outcome.filled_fields?.length)panel.append(element('p',`Fields checked at entry: ${outcome.filled_fields.join(', ')}.`));if(outcome.required_not_filled?.length)panel.append(element('p',`Required fields needing review: ${outcome.required_not_filled.join(', ')}. They may have been entered or attached separately; check the browser.`,'review-label'));for(const reason of outcome.manual_review || [])panel.append(element('p',reason,'review-label'));if(formRequiresVisibleBrowser({visible:result.visible,fields:result.fields,manual_review:outcome.manual_review}))panel.append(element('p','Manual review may require the visible browser. Closing this headless session may discard unsaved site changes; inspect them before closing.','review-label'));panel.append(element('p','The site may change or clear fields after filling. Review the current page and any later steps.','footnote'));image.src=`data:image/png;base64,${outcome.screenshot}`;if(!image.isConnected)panel.append(image);const completed=new Set(outcome.completed_selectors || []);fieldFocusSelect.replaceChildren();for(const [index,field] of (result.fields || []).entries())if(completed.has(field.selector))fieldFocusSelect.append(new Option(`${field.label} · field ${index+1}`,field.selector));fieldFocus.hidden=fieldFocusSelect.options.length===0;fillCompleted=true;fillInProgress=false;visualButton.disabled=false;if(outcome.non_read_request_observed===true || outcome.network_observation_unavailable===true)visualPanel.append(element('p','Automatic visual review paused because a request was observed or network observation was unavailable. Check the employer site before continuing.','review-label'));else try{await inspectVisual();}catch(e){visualPanel.append(element('p',`Visual review could not start: ${e.message}. Inspect the live form manually.`,'review-label'));}await refresh().catch(e=>notify(`Fields were filled, but the workspace could not refresh: ${e.message}`));}catch(e){await reviewAfterFillFailure(e,fill);}finally{fillInProgress=false;visualButton.disabled=false;}});panel.append(fill);}
  panel.append(fieldFocus,visualButton,element('p','The model can mistake placeholder text for an entered value. A visual match is only confirmed when the live field value also matches; inspect uncertain fields yourself.','footnote'),visualPanel);
+ }
  const rescan = element('button', 'Inspect current page');
  rescan.type = 'button';
  /**
@@ -11585,7 +11618,7 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
    panel.dataset.rescanning = 'true';
    await followFormNavigation(task, job.id, result);
    if (ownedFocus && !panel.isConnected && document.activeElement === document.body) {
-    root.querySelector('h3[aria-describedby="form-rescan-difference"]')?.focus();
+    root.querySelector('h3[aria-describedby="form-rescan-difference"], h3[aria-describedby="form-review-stale"]')?.focus();
    }
   } catch (error) {
    notify(error.message);
@@ -11600,8 +11633,10 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
  }
  rescan.addEventListener('click', () => inspectCurrentPage(false));
  const navigationHelp = element('p', result.visible ? 'After moving to another section in the visible browser, inspect the current page again.' : 'Inspect the current page again to refresh its fields.', 'footnote');
- panel.insertBefore(navigationHelp, sessionAlert.nextSibling);
- panel.insertBefore(rescan, navigationHelp.nextSibling);
+ if (!stale) {
+   panel.insertBefore(navigationHelp, sessionAlert.nextSibling);
+   panel.insertBefore(rescan, navigationHelp.nextSibling);
+ }
  const close = element('button', 'Close review session');
  close.type = 'button';
  close.addEventListener('click', async () => {
@@ -11629,7 +11664,17 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
      close.disabled = false;
    }
  });
- panel.append(close);
+ if (stale) {
+   const actions = element('div', '', 'selected-actions');
+   actions.append(rescan, close);
+   panel.append(actions);
+   if (result.screenshot) {
+     panel.append(element('p', 'Last inspection. The page may have changed since this image was saved.', 'footnote'));
+     appendReviewImage();
+   }
+ } else {
+   panel.append(close);
+ }
  panel.dataset.sessionId = result.session_id;
  panel.dataset.reviewJobId = job.id;
  const notice = element('div', '', 'form-review-switch');

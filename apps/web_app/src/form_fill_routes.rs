@@ -113,12 +113,7 @@ fn fill(
             return Err(error.into());
         }
     }
-    if current
-        .preview
-        .manual_review
-        .iter()
-        .any(|r| r == form_preview::CHANGED_INFORMATIONAL_PREVIEW)
-    {
+    if current.preview.review_mode() == form_preview::ReviewMode::InspectAgain {
         return Err(RequestError::FormChanged(
             form_preview::CHANGED_INFORMATIONAL_PREVIEW.into(),
         ));

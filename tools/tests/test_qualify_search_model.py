@@ -117,6 +117,28 @@ class StrataProtocolTests(unittest.TestCase):
                 with self.subTest(change=change), patch.dict(item, change), self.assertRaises(RuntimeError):
                     verify()
 
+            # Truncate the same frozen journey at each publication boundary.
+            # A newly inspected page is evidence only. Another request, even
+            # with valid prior answers, must never appear after invalidation.
+            for step, end in [(2, 11), (1, 6)]:
+                for file in (folder / 'answers').iterdir():
+                    index = int(file.name[0])
+                    if index > step or (index == step and 'fields' not in file.name):
+                        file.unlink()
+                events[end:] = [dict(type='navigation_invalidated', task_id=str(step))]
+                ui.update(invalidated={'step': step}, rescan=str(step), captures=[],
+                          expanded_image=ui['expanded_image' if step == 2 else 'middle_image'])
+                verify()
+                with patch.dict(events[-1], task_id='wrong'), self.assertRaises(RuntimeError):
+                    verify()
+                with patch.dict(ui, expanded_image='stale'), self.assertRaises(RuntimeError):
+                    verify()
+                for kind in ['fields_requested', 'visual_capture', 'navigation_mapping']:
+                    events.append(dict(type=kind))
+                    with self.assertRaises(RuntimeError):
+                        verify()
+                    events.pop()
+
     def test_interrupted_rescan_rejects_changed_answers_and_extra_edits(self):
         image = b'\x89PNG\r\n\x1a\nsample'
         key = search.REPO / 'apps/web_app/tests/fictional-form-vision/conditional-contact-truth.json'
@@ -452,6 +474,9 @@ class StrataProtocolTests(unittest.TestCase):
 
     def test_isolated_entry_scenarios_require_strata_and_do_not_mix(self):
         for flags, message in [
+                (['--pending-change', 'replace'], 'requires --grouped-contacts progressive-address'),
+                (['--grouped-contacts', 'progressive-address', '--pending-change', 'earlier'],
+                 'requires --grouped-contacts progressive-address'),
                 (['--conditional-entry'], 'require --strata'),
                 (['--progressive-address'], 'require --strata'),
                 (['--strata', '--grouped-contacts', 'residence-es'], 'require --workspace-ui'),

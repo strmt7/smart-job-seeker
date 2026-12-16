@@ -7860,6 +7860,33 @@ mod tests {
         assert_eq!(status["job_id"], "phone-hold-fixture");
         assert_eq!(status["inspection_task_id"], "inspection");
         assert_eq!(status["navigation_task_id"], "accepted-navigation");
+        assert_eq!(context["review_mode"], "active");
+        // Even when the job and candidate are unchanged, an invalidated
+        // inspection must no longer expose the profile or PDF library.
+        let original = session.as_ref().unwrap().preview.clone();
+        for reason in [
+            "captcha present",
+            "ambiguous form controls need manual review",
+        ] {
+            session
+                .as_mut()
+                .unwrap()
+                .preview
+                .manual_review
+                .push(reason.into());
+            let manual =
+                context_request(&mut ws, &mut session, "phone-session", "phone-hold-fixture")
+                    .unwrap();
+            assert_eq!(manual["review_mode"], "manual");
+            session.as_mut().unwrap().preview.invalidate_changed_page();
+            let changed =
+                context_request(&mut ws, &mut session, "phone-session", "phone-hold-fixture")
+                    .unwrap();
+            assert_eq!(changed["review_mode"], "inspect_again");
+            assert_eq!(changed["profile"], json!({}));
+            assert_eq!(changed["documents"], json!([]));
+            session.as_mut().unwrap().preview = original.clone();
+        }
         ws.save_candidate_profile(r#"{"first_name":"Updated"}"#)
             .unwrap();
         let stale =
@@ -7868,6 +7895,7 @@ mod tests {
             stale["review_only_reason"],
             form_preview::CHANGED_INFORMATIONAL_PREVIEW
         );
+        assert_eq!(stale["review_mode"], "inspect_again");
         assert_eq!(stale["profile"], json!({}));
         assert_eq!(stale["documents"], json!([]));
         ws.save_candidate_profile(&profile.to_string()).unwrap();

@@ -245,12 +245,14 @@ impl CdpDriver {
     fn change_fixture_input(&mut self, id: &str, remove: bool) -> Result<(), super::DriverError> {
         use super::{derr, BrowserOwner, DriverError};
         use serde_json::json;
-        let url = match (id, remove) {
-            ("q9" | "p2", false) => "https://fixture.invalid/repeated-contacts.html",
-            ("r6", _) => "https://fixture.invalid/conditional.html",
-            _ => return Err(DriverError("Unknown fixture change".into())),
-        };
-        if !matches!(self.browser, BrowserOwner::Rehearsal(_)) || self.current_url()? != url {
+        const PAIRED: &str = "https://fixture.invalid/repeated-contacts.html";
+        const HANDLER: &str = "https://fixture.invalid/conditional.html";
+        if !matches!(self.browser, BrowserOwner::Rehearsal(_))
+            || !matches!(
+                (id, remove, self.current_url()?.as_str()),
+                ("q9" | "p2", false, PAIRED) | ("r6", _, HANDLER | PAIRED)
+            )
+        {
             return Err(DriverError("Expected the isolated fixture".into()));
         }
         let node = self

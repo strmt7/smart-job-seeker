@@ -855,7 +855,8 @@ fn reopen_conditional_review_archive() {
                 .collect();
             let mut expected = vec!["fields_inspected", "fields_requested", "fill_incomplete"];
             if !live_ui::stop_rescan() {
-                if live_ui::progressive() {
+                let redraw = super::redraw::stage();
+                if live_ui::progressive() && redraw != Some(1) {
                     let middle = ui["middle_rescan"].as_str().unwrap();
                     assert_ne!(middle, inspection);
                     assert_ne!(middle, rescan);
@@ -864,11 +865,12 @@ fn reopen_conditional_review_archive() {
                         .any(|r| r.reason == crate::form_links::pending_reason(middle)));
                     expected.extend(["fields_inspected", "fields_requested", "fill_incomplete"]);
                 }
-                expected.extend([
-                    "fields_inspected",
-                    "fields_requested",
-                    "fill_commands_verified",
-                ]);
+                expected.push("fields_inspected");
+                if let Some(step) = redraw {
+                    assert_eq!(ui["invalidated"]["step"], step);
+                } else {
+                    expected.extend(["fields_requested", "fill_commands_verified"]);
+                }
             }
             assert_eq!(kinds, expected);
             let images = attempt_record::screenshot_index(&root, &job, attempt, 0).unwrap();

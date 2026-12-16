@@ -34,7 +34,7 @@ pub(in super::super) fn key() -> &'static Key {
 }
 
 impl Key {
-    pub(super) fn profile(&self) -> Value {
+    pub(in super::super) fn profile(&self) -> Value {
         json!(self.profile)
     }
     pub(super) fn incorrect_code(&self) -> &str {

@@ -124,7 +124,36 @@ pub(crate) fn guard_phone_country_picker(
     true
 }
 
+/// Workspace controls available for this observation. Backend actions
+/// still validate their own preconditions against the live session.
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ReviewMode {
+    Active,
+    Manual,
+    InspectAgain,
+}
+
 impl FormPreview {
+    pub(crate) fn review_mode(&self) -> ReviewMode {
+        if self
+            .manual_review
+            .iter()
+            .any(|r| r == CHANGED_INFORMATIONAL_PREVIEW)
+        {
+            ReviewMode::InspectAgain
+        } else if self.manual_review.iter().any(|r| {
+            matches!(
+                r.as_str(),
+                "captcha present" | "ambiguous form controls need manual review"
+            )
+        }) {
+            ReviewMode::Manual
+        } else {
+            ReviewMode::Active
+        }
+    }
+
     /// Preserve the field list for manual review but retire all proposed actions.
     pub(crate) fn invalidate_changed_page(&mut self) {
         self.suggestions.clear();
@@ -142,10 +171,7 @@ impl FormPreview {
     /// Returns whether `field` can offer a saved PDF in this form review.
     pub(crate) fn is_reviewable_file_field(&self, field: &FormField) -> bool {
         matches!(field.field_type, FormFieldType::File)
-            && !self
-                .manual_review
-                .iter()
-                .any(|r| r == CHANGED_INFORMATIONAL_PREVIEW)
+            && self.review_mode() != ReviewMode::InspectAgain
             && !field.sensitive
             && !self.model_review_selectors.contains(&field.selector)
     }
@@ -226,12 +252,12 @@ fn same_walls_for_operation(
     let permitted = |reason: &str| {
         is_custom_review(reason) || (allow_unresolved_button && reason == UNRESOLVED_BUTTON_REVIEW)
     };
-    if preview.manual_review.iter().any(|reason| {
-        reason == "captcha present"
-            || reason == "ambiguous form controls need manual review"
-            || reason == POST_CHOICE_VISUAL_REQUIRED
-            || reason == CHANGED_INFORMATIONAL_PREVIEW
-    }) || fresh_walls.iter().any(|wall| !permitted(wall))
+    if preview.review_mode() != ReviewMode::Active
+        || preview
+            .manual_review
+            .iter()
+            .any(|reason| reason == POST_CHOICE_VISUAL_REQUIRED)
+        || fresh_walls.iter().any(|wall| !permitted(wall))
     {
         return false;
     }
@@ -3994,6 +4020,27 @@ mod tests {
         assert_eq!(modeled.suggestions.len(), 1);
         assert!(!same_reviewable_walls(&modeled, &ambiguous.walls));
         assert!(!same_reviewable_walls(&modeled, &[]));
+        for (reasons, expected) in [
+            (vec![], "active"),
+            (vec!["captcha present"], "manual"),
+            (vec!["ambiguous form controls need manual review"], "manual"),
+        ] {
+            let mut view = modeled.clone();
+            view.manual_review = reasons.into_iter().map(str::to_owned).collect();
+            assert_eq!(json!(view.review_mode()), expected);
+            view.invalidate_changed_page();
+            view.invalidate_changed_page();
+            assert_eq!(json!(view.review_mode()), "inspect_again");
+            assert!(view.suggestions.is_empty());
+            assert!(!same_reviewable_walls(&view, &[]));
+            assert_eq!(
+                view.manual_review
+                    .iter()
+                    .filter(|reason| *reason == CHANGED_INFORMATIONAL_PREVIEW)
+                    .count(),
+                1
+            );
+        }
 
         let mut mixed = live;
         mixed.walls.push("login required".into());

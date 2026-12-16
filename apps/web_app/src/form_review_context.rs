@@ -1,5 +1,8 @@
 //! Reopen the current form review with the saved job, profile and file names it uses.
-use crate::{request_error::RequestError, workspace_read::document_entries, ReviewSession};
+use crate::{
+    form_preview::ReviewMode, request_error::RequestError, workspace_read::document_entries,
+    ReviewSession,
+};
 use serde_json::{json, Value};
 use waypoint_applications::driver::PageLink;
 use waypoint_domain::Sha256Digest;
@@ -20,6 +23,7 @@ impl CompletedReviewPage {
     pub(super) fn response(self, review: &ReviewSession, expires_in_seconds: u64) -> Value {
         json!({
             "status": "complete",
+            "review_mode": review.preview.review_mode(),
             "fields": review.preview.fields_for_review(),
             "model_review_selectors": review.preview.model_review_selectors,
             "repeated_label_selectors": review.preview.repeated_label_selectors(),
@@ -66,13 +70,19 @@ pub(super) fn read(
         .ok_or("This form review expired or belongs to a different job")?;
     workspace.read_snapshot(|ws| {
         let job = ws.job(&session.job_id)?.ok_or("The job is no longer saved")?;
-        let profile: Value = ws.candidate_profile()?
-            .map(|raw| serde_json::from_str(&raw))
-            .transpose()
-            .map_err(|_| "Stored profile is invalid")?
-            .unwrap_or_else(|| json!({}));
-        let current = crate::form_review_current(ws,&job,&session.url,session.listing_binding.as_ref())?
-            && Sha256Digest::of(&profile.to_string()) == session.profile_digest;
+        let mode = session.preview.review_mode();
+        let profile = if mode != ReviewMode::InspectAgain
+            && crate::form_review_current(ws,&job,&session.url,session.listing_binding.as_ref())? {
+            let candidate: Value = ws.candidate_profile()?
+                .map(|raw| serde_json::from_str(&raw))
+                .transpose()
+                .map_err(|_| "Stored profile is invalid")?
+                .unwrap_or_else(|| json!({}));
+            (Sha256Digest::of(&candidate.to_string()) == session.profile_digest).then_some(candidate)
+        } else {
+            None
+        };
+        let current = profile.is_some();
         let needs_documents = current && session.preview.schema.fields.iter()
             .any(|field| session.preview.is_reviewable_file_field(field));
         let (documents, unreadable) = if needs_documents {
@@ -89,7 +99,8 @@ pub(super) fn read(
             "inspection_task_id": session.inspection_task_id,
             "navigation_task_id": session.navigation_task_id,
             "job": {"id": job.id, "title": job.title, "employer": job.employer},
-            "profile": if current { profile } else {json!({})},
+            "review_mode": if current { mode } else { ReviewMode::InspectAgain },
+            "profile": profile.unwrap_or_else(|| json!({})),
             "documents": documents,
             "review_only_reason": (!current).then_some(crate::form_preview::CHANGED_INFORMATIONAL_PREVIEW),
         });

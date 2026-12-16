@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync('apps/web_app/web/app.js','utf8');
-const start=source.indexOf(" const controlsBox=element('details'"),end=source.indexOf(" const visualPanel=element('div'",start);
+const start=source.indexOf(" const controlsBox=element('details'"),end=source.indexOf(" panel.append(recaptureControl(",start);
 const helpers=source.indexOf('const controlAdviceKey ='),helpersEnd=source.indexOf('const linkRankKey =',helpers);
 assert.ok(start>=0 && end>start && helpers>=0 && helpersEnd>helpers);
 async function run(failure=false,recover=false,partial=false){

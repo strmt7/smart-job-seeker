@@ -1,6 +1,8 @@
 //! Blind local-vision criteria against fictional browser-rendered controls.
 #[path = "source_conditional_qualification.rs"]
 mod conditional;
+#[path = "source_rescan_redraw.rs"]
+pub(crate) mod redraw;
 
 use base64::Engine as _;
 use serde_json::{json, Value};
@@ -872,7 +874,7 @@ fn native_runtime_verifies_rendered_form_values() {
             &output,
             serde_json::to_vec_pretty(&json!({
                 "complete":complete, "mapping":mapping,
-                "runtime":if conditional::live_ui::stale_listing() || conditional::live_ui::stop_rescan() { &mapping["runtime"] }
+                "runtime":if conditional::live_ui::stale_listing() || conditional::live_ui::stop_rescan() || redraw::stage().is_some() { &mapping["runtime"] }
                     else { &ui["captures"][0]["visual_review"]["inference"] },
                 "ui":ui, "error":run.err(), "non_read_requests":non_read, "browser_close":closed,
                 "source_files":fixture_files, "engine_files":engine_files

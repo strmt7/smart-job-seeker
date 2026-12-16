@@ -164,6 +164,26 @@ review, no further entry and no automatic restart on reload.
 The [measured cases](g1/STRATA_NARROW_ADDRESS_2026-12-16.md) distinguish
 these outcomes from the browser-only replacement probes above.
 
+### A change before the workspace receives the proposals
+
+With the same progressive form and narrow workspace, append exactly one
+`--pending-change` value to the normal `--workspace-ui` command above.
+
+| Value | When the change happens | Expected stop |
+| --- | --- | --- |
+| `replace` | First rescan, replace the hidden postal-code input with a clone | Before city entry, identical pixels and schema |
+| `remove` | First rescan, remove that hidden input | Before city entry, identical pixels and visible fields |
+| `earlier` | Second rescan, change the earlier country excluded from city approval | Before postal-code entry, changed pixels and identical schema |
+
+The Windows test build changes the isolated page after evidence capture
+and before publishing the pending proposal. This synchronizes with an
+actual completed mapping. It doesn't simulate a timing race inside the
+model. Check the original proposal, the response, the rendered stale
+notice and controls, and the final record in a fresh process. Keep the
+stopped attempts separate from successful entry and visual verification.
+Use the normal unchanged run as a positive control for the same form.
+See the [review modes and results](g1/STRATA_PENDING_CHANGE_2026-12-16.md).
+
 ### Run both decisions in the workspace
 
 Use the [frozen form and answer key](../apps/web_app/tests/fictional-form-vision/)

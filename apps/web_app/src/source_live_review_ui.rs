@@ -2,7 +2,7 @@
 //! The child receives only a private launch address and a scenario flag.
 use super::super::{addition_key, ContactTruth};
 use super::{fictional_workspace, Review};
-use crate::{http_server, owned_runtime};
+use crate::{http_server, owned_runtime, source_vision_qualification::redraw};
 #[path = "source_review_http.rs"]
 mod http;
 use processkit::{Command, ProcessGroup, ProcessGroupOptions};
@@ -16,7 +16,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use waypoint_applications::driver::BrowserDriver;
 use waypoint_browser::CdpDriver;
 
-pub(super) const ENTRY: &str = "https://fixture.invalid/repeated-contacts.html";
+pub(in super::super) const ENTRY: &str = "https://fixture.invalid/repeated-contacts.html";
 pub(super) const OTHER: &str = "second-ui";
 pub(super) const OTHER_URL: &str = "https://other.invalid/designer";
 const FILL: &str = "/api/form/fill";
@@ -469,7 +469,7 @@ fn drive(
     let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let token = format!("{}{}", crate::random_id()?, crate::random_id()?);
-    let seed = json!({"origin":format!("http://127.0.0.1:{port}"),"token":token,"addition":addition(),"transitions":transitions(),"stopRescan":stop_rescan(),"swap":change_requested(),"stale":stale_listing(),"stopCloseups":stop_closeups(),"exitCloseup":exit_closeup()});
+    let seed = json!({"origin":format!("http://127.0.0.1:{port}"),"token":token,"addition":addition(),"transitions":transitions(),"stopRescan":stop_rescan(),"redraw":redraw::stage(),"swap":change_requested(),"stale":stale_listing(),"stopCloseups":stop_closeups(),"exitCloseup":exit_closeup()});
     let access = http_server::Access::new(port, token, |path| crate::public_asset(path).is_some());
     let mut transport = http_server::Server::new(listener, access).map_err(|e| e.to_string())?;
     let required = |name| {
@@ -578,13 +578,26 @@ fn drive(
     {
         return Err("Workspace isolation or cleanup failed".into());
     }
-    let expected_refusals = if stop_rescan() {
+    let expected_refusals = if let Some(step) = redraw::stage() {
+        2 * step
+    } else if stop_rescan() {
         2
     } else {
         2 * (1 + transitions())
     };
     if ui["rejected_job_bindings"] != expected_refusals {
         return Err("Missing cross-job refusal evidence".into());
+    }
+    if let Some(step) = redraw::stage() {
+        if ui["rendered"]["blockedAt"] != step
+            || ui["rendered"]["settled"] != true
+            || ui["captures"] != json!([])
+            || ui["context_checked"] != true
+            || ui["invalidated"]["step"] != step
+        {
+            return Err("Missing rendered stale-review evidence".into());
+        }
+        return redraw::verify_remaining(review.current()?, step);
     }
     if stale_listing() {
         let current = review.current()?;

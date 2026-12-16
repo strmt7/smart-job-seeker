@@ -62,7 +62,7 @@ async function exercise(failure, sourceRoute = false, closeReply = {ok: true}) {
   assert.ok(source.includes('unsaved site changes and unsent answers in this panel may be lost'));
   assert.ok(source.includes('if(fillInProgress || visualButton.disabled)'));
   const start = source.indexOf('if(formRequiresVisibleBrowser(result)){');
-  const end = source.indexOf('\n const image=', start);
+  const end = source.indexOf('\n appendReviewImage();', start);
   assert.ok(start >= 0 && end > start);
   const nodes = [], actions = [], fakePanel = {dataset:{reviewJobId:"job"}, disabled: false, append: (...items) => nodes.push(...items)};
   const sync = source.match(/^function syncReviewSelection\([^]*?^}/m)[0];
@@ -112,7 +112,7 @@ async function exercise(failure, sourceRoute = false, closeReply = {ok: true}) {
   assert.ok(nodes.some(item => item.textContent?.includes('Visible inspection did not complete')));
   assert.equal(notice.hidden,true);
   assert.equal(fakePanel.inert,true);
-  const closeListener = source.match(/^ const close = element\('button', 'Close review session'\);[^]*?^ panel\.append\(close\);/m)?.[0];
+  const closeListener = source.match(/^ const close = element\('button', 'Close review session'\);[^]*?^ \}\);/m)?.[0];
   assert.ok(closeListener);
   const closeCalls = [];
   const closeContext = {

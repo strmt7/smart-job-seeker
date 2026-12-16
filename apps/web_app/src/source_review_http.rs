@@ -5,6 +5,7 @@ use super::{
     change_requested, swap_and_check, CdpDriver, ContactTruth, Review, FILL, FOCUS, START, STATUS,
     STOP,
 };
+use crate::source_vision_qualification::redraw;
 use crate::{
     form_inspection_routes::Fixture,
     http_server::{Request, Response},
@@ -471,7 +472,23 @@ impl<'a> Journey<'a> {
                 {
                     return Err("Missing fresh session or retained first answer".into());
                 }
-                super::verify_partial(&mut current.driver, self.stage)?;
+                if redraw::stage() == Some(self.stage + 1) {
+                    let pending = redraw::receipt().ok_or("Missing pre-publication proposal")?;
+                    if reply["review_mode"] != "inspect_again"
+                        || reply["suggestions"] != json!([])
+                        || !reply["inference"].is_null()
+                        || reply["links"] != json!([])
+                        || reply["other_links"] != json!([])
+                        || reply["other_links_available"] != false
+                        || !current.preview.suggestions.is_empty()
+                    {
+                        return Err("Outdated review still offered actions".into());
+                    }
+                    redraw::verify_remaining(current, self.stage + 1)?;
+                    ui["invalidated"] = pending;
+                } else {
+                    super::verify_partial(&mut current.driver, self.stage)?;
+                }
                 ui["expanded_session"] = json!(current.id);
                 ui["expanded_image"] = json!(waypoint_domain::Sha256Digest::of(
                     reply["screenshot"]
@@ -525,9 +542,22 @@ impl<'a> Journey<'a> {
                     || reply["session_id"] != current.id
                     || (self.expanded.is_some() && reply["navigation_task_id"] != ui["rescan"])
                     || reply["inspection_task_id"] != ui["inspection"]
-                    || !reply["review_only_reason"].is_null()
                 {
                     return Err("Saved review context differs from inspection".into());
+                }
+                if ui["invalidated"].is_object() {
+                    if reply["review_mode"] != "inspect_again"
+                        || !reply["review_only_reason"].is_string()
+                        || reply["profile"] != json!({})
+                        || reply["documents"] != json!([])
+                    {
+                        return Err("Stale review retained preparation data".into());
+                    }
+                    ui["context_checked"] = json!(true);
+                    return Ok(());
+                }
+                if !reply["review_only_reason"].is_null() || reply["review_mode"] != "active" {
+                    return Err("Unexpected review-only context".into());
                 }
                 let exact =
                     crate::suggestions::suggest_exact(&current.preview.schema, &reply["profile"])?;

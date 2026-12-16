@@ -122,7 +122,7 @@ function contactsBridge() {
         await page.screenshot({path:file('stale.png')});
         return;
       }
-      const {addition, stopRescan, transitions} = await seed;
+      const {addition, stopRescan, transitions, redraw} = await seed;
       let prior = original;
       const sessions = new Set([session]);
       for (let step = 1; step <= transitions; step++) {
@@ -169,6 +169,27 @@ function contactsBridge() {
           assert.ok(await page.getByRole('button',{name:'Resume current review',exact:true}).isHidden());
           current.cancelledReopened = current.settled = true;
           await page.screenshot({path:file('reopened.png')});
+          return;
+        }
+        if (redraw === step) {
+          const stale = review.locator('#form-review-stale');
+          await Promise.race([stopped, stale.waitFor({timeout:1500000})]);
+          assert.equal(await prior.evaluate(node => node.isConnected),false);
+          assert.equal(await page.evaluate(() => sessionStorage.getItem('waypoint-form-navigation')),null);
+          assert.equal(current.filled,step);
+          assert.equal(current.visualStarts,0);
+          assert.equal(await review.locator('input,textarea,select').count(),0);
+          assert.equal(await review.locator('img.form-screenshot').count(),1);
+          assert.deepEqual(await review.locator('button').allTextContents(),
+            ['Inspect current page','Close review session']);
+          assert.equal(await fill.count(),0);
+          assert.ok(!sessions.has(await review.getAttribute('data-session-id')));
+          assert.equal(await panel.locator('#form-rescan-difference').count(),0);
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
+          await stale.evaluate(node => node.closest('fieldset').scrollIntoView({block:'start',behavior:'instant'}));
+          current.blockedAt = step;
+          current.settled = true;
+          await page.screenshot({path:file('blocked.png')});
           return;
         }
         await Promise.race([stopped, panel.locator('#form-rescan-difference').waitFor({timeout:1500000})]);
