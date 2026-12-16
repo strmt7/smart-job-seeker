@@ -113,12 +113,13 @@ def main():
                 or not {'index.html', 'app.js', 'workspace-theme.css'} <= result['assets'].keys()
                 or [case['width'] for case in result['cases']] != [1440, 390]
                 or any(case['settled'] is not True or case['restoredDisabled'] is not True
+                       or case['editorsFit'] is not True or case['selectionScoped'] is not True
                        or case['exposed'] is not True or case['stops'] != 2 or case['polls'] < 2
                        for case in result['cases'])):
             raise RuntimeError('Incomplete review UI evidence')
         else:
             receipt['screenshots'] = {
-                p.name: digest(p) for width in (1440, 390) for view in ('initial', 'restored', 'settled')
+                p.name: digest(p) for width in (1440, 390) for view in ('initial', 'restored', 'settled', 'editors')
                 for p in (folder / f'{width}-{view}.png',)}
         receipt['result_sha256'] = digest(folder / 'results.private.json')
         receipt['complete'] = True

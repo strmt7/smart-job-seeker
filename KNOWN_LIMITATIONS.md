@@ -50,8 +50,10 @@ exercised both continued review and Stop with actual model responses.
 This used a desktop browser at 390 × 844 with a fictional form.
 [Three changes before publication](docs/g1/STRATA_PENDING_CHANGE_2026-12-16.md)
 also stopped entry in the rendered workspace. These controlled changes took
-place after mapping. Changes during inference and recovery through a
-fresh approval still need qualification. The [residence checks](docs/g1/STRATA_ADDRESS_SCOPE_2026-12-16.md)
+place after mapping. [Explicit reinspection](docs/g1/STRATA_REINSPECTION_2026-12-16.md)
+recovered one hidden replacement with a new selection. Changed prior
+answers, replaced visible controls and changes during inference still
+need separate recovery evidence. The [residence checks](docs/g1/STRATA_ADDRESS_SCOPE_2026-12-16.md)
 cover selected multilingual wording and section context. Other languages,
 ambiguous captions and mixed time periods still need review. Mobile devices, restoring an employer browser
 and resuming an interrupted write remain unverified.

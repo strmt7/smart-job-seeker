@@ -35,6 +35,7 @@ impl CompletedReviewPage {
             "visible": review.visible,
             "source_route": review.listing_binding.as_ref().is_some_and(|binding| binding.source_route),
             "fill_attempted": review.fill_attempted,
+            "requires_selection": review.rescan.as_ref().is_some_and(|guard| guard.requires_selection()),
             "screenshot": self.screenshot,
             "links": self.links,
             "other_links": self.other_links,

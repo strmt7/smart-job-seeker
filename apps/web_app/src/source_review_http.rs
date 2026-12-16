@@ -241,6 +241,19 @@ impl<'a> Journey<'a> {
             return Err("Unexpected review session".into());
         }
         match path {
+            RESCAN if redraw::recover() && self.ui["invalidated"].is_object() => {
+                if self.stage != 1
+                    || self.filled
+                    || body.get("after_addition").is_some()
+                    || current.preview.review_mode()
+                        != crate::form_preview::ReviewMode::InspectAgain
+                    || self.ui["context_checked"] != true
+                    || self.ui["recovery"].is_object()
+                {
+                    return Err("Expected one explicit reinspection of a retired proposal".into());
+                }
+                redraw::verify_remaining(current, 1)?;
+            }
             RESCAN
                 if self.stage < super::transitions()
                     && self.filled
@@ -318,6 +331,27 @@ impl<'a> Journey<'a> {
                         return Err("Wrong job reached entry".into());
                     }
                 }
+                if redraw::recover() && self.stage == 1 {
+                    let mut implicit = body.clone();
+                    implicit.as_object_mut().unwrap().remove("selectors");
+                    let mut output = Vec::new();
+                    let refusal = crate::form_fill_routes::reply(
+                        &mut output,
+                        &mut self.review.ws,
+                        &mut self.review.session,
+                        FILL,
+                        &implicit,
+                    )
+                    .ok_or("Missing handler")?;
+                    if !matches!(refusal,Err(crate::request_error::RequestError::Message(reason))
+                        if reason == "Select the fields to fill after inspecting the page again.")
+                        || !output.is_empty()
+                    {
+                        return Err("A recovered plan accepted implicit selection".into());
+                    }
+                    redraw::verify_remaining(self.review.current()?, 1)?;
+                    self.ui["implicit_selection_refused"] = json!(true);
+                }
                 self.ui["rejected_job_bindings"] = json!(2 * (self.stage + 1));
                 if super::stale_listing() {
                     let updated = self
@@ -383,6 +417,15 @@ impl<'a> Journey<'a> {
                     return Err("An unrelated stop reached the new inspection".into());
                 }
                 ui["wrong_stop_refused"] = json!(true);
+                if redraw::recover() && ui["invalidated"].is_object() {
+                    let mut old = ui["invalidated"].take();
+                    old["session"] = ui["expanded_session"].take();
+                    old["image"] = ui["expanded_image"].take();
+                    old["task"] = ui["rescan"].take();
+                    ui["recovery"] = old;
+                    self.stage = 0;
+                    self.expanded = None;
+                }
                 if self.stage > 0 {
                     if ui["rescan"] == task {
                         return Err("Reused rescan task".into());
@@ -472,7 +515,13 @@ impl<'a> Journey<'a> {
                 {
                     return Err("Missing fresh session or retained first answer".into());
                 }
-                if redraw::stage() == Some(self.stage + 1) {
+                let recovering = ui["recovery"].is_object() && self.stage == 0;
+                if reply["requires_selection"] != recovering
+                    || ui["recovery"]["session"] == current.id
+                {
+                    return Err("Reinspection selection or session was not renewed".into());
+                }
+                if !recovering && redraw::stage() == Some(self.stage + 1) {
                     let pending = redraw::receipt().ok_or("Missing pre-publication proposal")?;
                     if reply["review_mode"] != "inspect_again"
                         || reply["suggestions"] != json!([])

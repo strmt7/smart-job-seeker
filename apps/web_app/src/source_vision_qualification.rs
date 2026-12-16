@@ -874,7 +874,7 @@ fn native_runtime_verifies_rendered_form_values() {
             &output,
             serde_json::to_vec_pretty(&json!({
                 "complete":complete, "mapping":mapping,
-                "runtime":if conditional::live_ui::stale_listing() || conditional::live_ui::stop_rescan() || redraw::stage().is_some() { &mapping["runtime"] }
+                "runtime":if conditional::live_ui::stale_listing() || conditional::live_ui::stop_rescan() || redraw::terminal_stage().is_some() { &mapping["runtime"] }
                     else { &ui["captures"][0]["visual_review"]["inference"] },
                 "ui":ui, "error":run.err(), "non_read_requests":non_read, "browser_close":closed,
                 "source_files":fixture_files, "engine_files":engine_files

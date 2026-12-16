@@ -117,6 +117,22 @@ class StrataProtocolTests(unittest.TestCase):
                 with self.subTest(change=change), patch.dict(item, change), self.assertRaises(RuntimeError):
                     verify()
 
+            # Insert the retired observation before a fresh city-only review.
+            stale = dict(events[4], answer_file='answers/stale.json')
+            record = folder / stale['answer_file']
+            record.write_text(json.dumps(stale))
+            events[4:4] = [stale, events[5], dict(type='navigation_invalidated', task_id='retired')]
+            with patch.dict(ui, recovery=dict(task='retired', image=ui['middle_image'])):
+                verify()
+                with patch.dict(events[6], task_id='1'), self.assertRaises(RuntimeError):
+                    verify()
+                with patch.dict(events[6], type='navigation_mapping'), self.assertRaises(RuntimeError):
+                    verify()
+                with patch.dict(events[4], answer_file=events[7]['answer_file']), self.assertRaises(RuntimeError):
+                    verify()
+            del events[4:7]
+            record.unlink()
+
             # Truncate the same frozen journey at each publication boundary.
             # A newly inspected page is evidence only. Another request, even
             # with valid prior answers, must never appear after invalidation.
@@ -474,6 +490,7 @@ class StrataProtocolTests(unittest.TestCase):
 
     def test_isolated_entry_scenarios_require_strata_and_do_not_mix(self):
         for flags, message in [
+                (['--recover-rescan'], 'requires --pending-change replace'),
                 (['--pending-change', 'replace'], 'requires --grouped-contacts progressive-address'),
                 (['--grouped-contacts', 'progressive-address', '--pending-change', 'earlier'],
                  'requires --grouped-contacts progressive-address'),

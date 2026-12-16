@@ -100,6 +100,31 @@ impl Snapshot {
                 .all(|(a, b)| a.retained_in(b))
     }
 
+    // A user-requested reinspection can accept a new observation of hidden
+    // controls. Every visible control, root, frame and binding must survive.
+    fn same_visible_page(&self, next: &Self) -> bool {
+        self.frame == next.frame
+            && self.loader == next.loader
+            && self.embedded == next.embedded
+            && self.documents.len() == next.documents.len()
+            && self
+                .documents
+                .iter()
+                .zip(&next.documents)
+                .all(|(prior, fresh)| {
+                    let mut hidden = std::collections::HashSet::new();
+                    prior.root == fresh.root
+                        && prior.controls == fresh.controls
+                        && prior.fields == fresh.fields
+                        && fresh
+                            .hidden_required
+                            .iter()
+                            .all(|id| *id != 0 && hidden.insert(*id))
+                        && !fresh.controls.iter().any(|id| hidden.contains(id))
+                        && !fresh.fields.iter().any(|(_, id, _)| hidden.contains(id))
+                })
+    }
+
     pub(super) fn new(
         frame: Option<&str>,
         loader: Option<&str>,
@@ -148,6 +173,34 @@ pub struct ReviewExtension {
 }
 
 impl ReviewExtension {
+    /// Adopt a freshly inspected set of hidden questions only for an
+    /// explicit same-page review. Never use this for automatic continuation
+    /// or at entry. The caller must separately check earlier answers.
+    pub fn reinspect_hidden(&mut self, driver: &mut CdpDriver, live: &LiveForm) -> bool {
+        let Some(next) = driver.review_identity.latest.as_ref() else {
+            return false;
+        };
+        if !self.native.same_visible_page(next)
+            || self.live.schema != live.schema
+            || !self.live.shares_inspected_native_scope(live)
+            || live.hidden_required_review_count()
+                != Some(next.documents.iter().map(|d| d.hidden_required.len()).sum())
+        {
+            return false;
+        }
+        let fresh = Self {
+            native: next.clone(),
+            live: live.clone(),
+            url: self.url.clone(),
+            network: self.network,
+        };
+        if !fresh.matches(driver, live) {
+            return false;
+        }
+        *self = fresh;
+        true
+    }
+
     /// Compare the latest inspection, exact destination and request counter.
     /// The caller also checks answers using its retained reviewed mappings.
     pub fn matches(&self, driver: &mut CdpDriver, live: &LiveForm) -> bool {
@@ -388,6 +441,36 @@ mod tests {
                 _ => next.hidden_required.push(0),
             }
             assert!(!before.retained_in(&next), "change {change}");
+        }
+    }
+
+    #[test]
+    fn manual_reinspection_can_refresh_only_hidden_inputs() {
+        let mut original =
+            Snapshot::new(Some("f"), Some("l"), vec![document(1, 7)], Some("embed")).unwrap();
+        original.documents[0].bind_field("#city", 7, true);
+        original.documents[0].hidden_required.push(8);
+        for ids in [vec![9], vec![], vec![8, 9]] {
+            let mut next = original.clone();
+            next.documents[0].hidden_required = ids;
+            assert!(original.same_visible_page(&next));
+            assert!(!original.retained_in(&next));
+        }
+        for change in 0..10 {
+            let mut next = original.clone();
+            match change {
+                0 => next.frame.push('2'),
+                1 => next.loader.push('2'),
+                2 => next.embedded = None,
+                3 => next.documents[0].root += 1,
+                4 => next.documents[0].controls[0] += 10,
+                5 => next.documents[0].fields[0].0 = "#other".into(),
+                6 => next.documents[0].hidden_required.push(7),
+                7 => next.documents[0].hidden_required.push(8),
+                8 => next.documents[0].hidden_required.push(0),
+                _ => next.documents.clear(),
+            }
+            assert!(!original.same_visible_page(&next), "change {change}");
         }
     }
 

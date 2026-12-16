@@ -54,6 +54,12 @@ const result = {fields, suggestions, repeated_label_selectors: ['#repeat'], sess
 const editors = ctx.appendFormFieldEditors(panel, {id:'fixture-job'}, result, {profile:{}});
 assert.deepEqual(Array.from(editors.selections, item => item.box.value), ['#first','#repeat']);
 assert.equal(editors.desiredSelection('#first'), 'A');
+const fresh = ctx.appendFormFieldEditors(node('div'),{}, {...result,requires_selection:true}, {profile:{}});
+assert.ok(fresh.selections.every(item => !item.box.checked));
+assert.equal(fresh.desiredSelection('#first'), '');
+fresh.selections[0].box.checked = true;
+assert.equal(fresh.desiredSelection('#first'), 'A');
+assert.equal(fresh.desiredSelection('#repeat'), '');
 assert.equal(editors.desiredSelection('#repeat'), '');
 editors.selections[1].input.value = 'A';
 editors.selections[1].input.emit('input');

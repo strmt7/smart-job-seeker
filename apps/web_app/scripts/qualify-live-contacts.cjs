@@ -44,6 +44,13 @@ function contactsBridge() {
         assert.equal(++current.filled, current.rescans + 1);
       }
       if (path === '/api/form/rescan-start') {
+        if (current.blockedAt === 1 && current.reinspecting && !current.reselected) {
+          assert.equal(request.postDataJSON().after_addition,undefined);
+          assert.equal(current.filled,1);
+          assert.equal(current.rescans,1);
+          current.reinspecting = false;
+          return;
+        }
         assert.equal(request.postDataJSON().after_addition, true);
         assert.equal(request.postDataJSON().job_id, 'grouped-ui');
         assert.equal(current.conflict, 'questions_added');
@@ -122,7 +129,7 @@ function contactsBridge() {
         await page.screenshot({path:file('stale.png')});
         return;
       }
-      const {addition, stopRescan, transitions, redraw} = await seed;
+      const {addition, stopRescan, transitions, redraw, recover} = await seed;
       let prior = original;
       const sessions = new Set([session]);
       for (let step = 1; step <= transitions; step++) {
@@ -188,11 +195,33 @@ function contactsBridge() {
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
           await stale.evaluate(node => node.closest('fieldset').scrollIntoView({block:'start',behavior:'instant'}));
           current.blockedAt = step;
-          current.settled = true;
           await page.screenshot({path:file('blocked.png')});
-          return;
+          if (!recover) {
+            current.settled = true;
+            return;
+          }
+          assert.equal(step,1);
+          sessions.add(await review.getAttribute('data-session-id'));
+          prior = await review.elementHandle();
+          current.reinspecting = true;
+          await review.getByRole('button',{name:'Inspect current page',exact:true}).click();
+          await Promise.race([stopped, fill.waitFor({timeout:1500000})]);
+          assert.equal(current.reinspecting,false);
+          assert.equal(current.filled,1);
+          assert.equal(current.visualStarts,0);
+          const choices = review.locator('.field-selection input[type="checkbox"]');
+          assert.equal(await choices.count(),2);
+          assert.equal(await review.locator('.field-selection input:checked').count(),0);
+          const city = review.locator('.field-selection').filter({hasText:'Current residence — City'});
+          await city.scrollIntoViewIfNeeded();
+          await page.screenshot({path:file('reinspected.png')});
+          await city.locator('input[type="checkbox"]').check();
+          assert.equal(await review.locator('.field-selection input:checked').count(),1);
+          current.reselected = true;
         }
-        await Promise.race([stopped, panel.locator('#form-rescan-difference').waitFor({timeout:1500000})]);
+        if (!(recover && step === redraw)) {
+          await Promise.race([stopped, panel.locator('#form-rescan-difference').waitFor({timeout:1500000})]);
+        }
         assert.equal(current.filled, step);
         const next = await review.getAttribute('data-session-id');
         assert.ok(next && !sessions.has(next));
@@ -205,8 +234,10 @@ function contactsBridge() {
           const country = review.locator('.field-selection').filter({hasText:'Current residence — Country'})
             .locator('input[type="checkbox"]');
           assert.equal(await country.count(), 1);
-          assert.equal(await country.isChecked(), true);
-          await country.uncheck();
+          if (!recover) {
+            assert.equal(await country.isChecked(), true);
+            await country.uncheck();
+          }
           assert.equal(await country.isChecked(), false);
         }
         await fill.scrollIntoViewIfNeeded();

@@ -25,6 +25,15 @@ pub(super) fn stage() -> Option<usize> {
     }
 }
 
+pub(super) fn recover() -> bool {
+    scenario().as_deref() == Some("replace")
+        && std::env::var("WAYPOINT_RECOVER_RESCAN").as_deref() == Ok("1")
+}
+
+pub(super) fn terminal_stage() -> Option<usize> {
+    stage().filter(|_| !recover())
+}
+
 pub(super) fn receipt() -> Option<Value> {
     PENDING.take()
 }
@@ -46,6 +55,20 @@ pub(crate) fn after_capture(
     }
     let key = conditional::progressive::key();
     let target = key.truth(step);
+    if recover()
+        && (current
+            .rescan
+            .as_ref()
+            .is_some_and(|guard| guard.requires_selection())
+            || current
+                .preview
+                .schema
+                .fields
+                .iter()
+                .any(|f| f.selector == "#r6"))
+    {
+        return Ok(());
+    }
     if step == 2
         && !current
             .preview

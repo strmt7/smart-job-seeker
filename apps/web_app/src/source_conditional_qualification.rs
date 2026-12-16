@@ -855,7 +855,15 @@ fn reopen_conditional_review_archive() {
                 .collect();
             let mut expected = vec!["fields_inspected", "fields_requested", "fill_incomplete"];
             if !live_ui::stop_rescan() {
-                let redraw = super::redraw::stage();
+                let redraw = super::redraw::terminal_stage();
+                if super::redraw::recover() {
+                    let rejected = ui["recovery"]["task"].as_str().unwrap();
+                    assert_ne!(rejected, rescan);
+                    assert!(!pending
+                        .iter()
+                        .any(|r| r.reason == crate::form_links::pending_reason(rejected)));
+                    expected.push("fields_inspected");
+                }
                 if live_ui::progressive() && redraw != Some(1) {
                     let middle = ui["middle_rescan"].as_str().unwrap();
                     assert_ne!(middle, inspection);

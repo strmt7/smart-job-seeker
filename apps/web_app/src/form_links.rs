@@ -52,6 +52,7 @@ pub(crate) fn retained_answers_match(
 /// retained, together with the reviewed answers across consecutive additions.
 pub(crate) struct Rescan {
     source_session: String,
+    reinspected: bool,
     proof: Box<waypoint_browser::ReviewExtension>,
     answers: form_preview::FormPreview,
     selectors: Vec<String>,
@@ -108,10 +109,44 @@ impl Rescan {
             .collect();
         Ok(Some(Box::new(Self {
             source_session: session.id.clone(),
+            reinspected: false,
             proof,
             answers,
             selectors,
         })))
+    }
+
+    /// Only a new inspection can refresh a prior observation. An automatic
+    /// addition still consumes a one-use proof and starts with strict identity.
+    fn prepare(session: &mut ReviewSession, same_page: bool) -> Result<(), String> {
+        if same_page
+            && !session.filled
+            && session.completed_selectors.is_empty()
+            && !session.driver.has_review_extension()
+        {
+            if let Some(guard) = &mut session.rescan {
+                guard.reinspected = true;
+                return Ok(());
+            }
+        }
+        session.rescan = Self::begin(session)?;
+        Ok(())
+    }
+
+    pub(crate) fn requires_selection(&self) -> bool {
+        self.reinspected
+    }
+
+    fn accepts_inspection(
+        &mut self,
+        driver: &mut waypoint_browser::CdpDriver,
+        live: &waypoint_applications::driver::LiveForm,
+    ) -> bool {
+        if !self.reinspected {
+            return self.matches(driver, live);
+        }
+        retained_answers_match(driver, &self.answers, &self.selectors)
+            && driver.with_review_timeout(|driver| self.proof.reinspect_hidden(driver, live))
     }
 
     fn matches(
@@ -984,7 +1019,7 @@ fn start_with_destination_check(
         "application-navigation",
         move |mut session| {
             let navigation = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            session.rescan = Rescan::begin(&mut session)?;
+            Rescan::prepare(&mut session, target.is_none())?;
             form_task::check_cancel(&stop)?;
             let mut capture_warning = None;
             let mut observed_url = None;
@@ -992,8 +1027,8 @@ fn start_with_destination_check(
             let mut experience_revisions = Vec::new();
             let observed = observe_navigation(&mut session, target.as_deref(), allow_other, reviewed_label.as_deref(), destination_check, &mut capture_warning);
             let mut preview = match observed.and_then(|live| {
-                if let Some(guard) = &session.rescan {
-                    if !guard.matches(&mut session.driver, &live) {
+                if let Some(guard) = &mut session.rescan {
+                    if !guard.accepts_inspection(&mut session.driver, &live) {
                         return Err("The new questions or earlier answers changed. Inspect the current page manually.".into());
                     }
                 }

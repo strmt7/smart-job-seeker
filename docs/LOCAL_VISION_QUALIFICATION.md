@@ -184,6 +184,30 @@ stopped attempts separate from successful entry and visual verification.
 Use the normal unchanged run as a positive control for the same form.
 See the [review modes and results](g1/STRATA_PENDING_CHANGE_2026-12-16.md).
 
+### Return to a changed form
+
+Use the verified browser directory and the same progressive form.
+Run this separately from the stop-only cases above.
+
+```powershell
+py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts progressive-address --workspace-ui --pending-change replace --recover-rescan
+```
+
+The test changes an unrevealed input once. After the first proposal is
+retired, the workspace explicitly requests another inspection. Confirm
+that the new session opens with no fields checked and refuses an implicit
+selection. Select the city alone and continue to the postal code. Inspect
+`blocked.png`, `reinspected.png` and `verified.png` in the private UI folder.
+Compare successful and stale task IDs, session IDs, question records and
+native values. Reopen the archive with inference disabled.
+[Observed behavior and limits](g1/STRATA_REINSPECTION_2026-12-16.md)
+
+For changes to the field editor that do not affect inference, run
+`py -3.13 -B tools/qualify_review_ui.py --browser-bundle $browser` after
+building. It opens the compiled workspace with fictional inputs at two
+sizes. Check the `*-editors.png` screenshots and the recorded alignment,
+option widths and single-field selection. This is a rendering check only.
+
 ### Run both decisions in the workspace
 
 Use the [frozen form and answer key](../apps/web_app/tests/fictional-form-vision/)

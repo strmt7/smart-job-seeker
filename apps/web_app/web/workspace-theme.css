@@ -399,6 +399,30 @@ button.secondary-button { background: var(--surface); color: var(--accent); bord
 .source-question-text{white-space:pre-line}
 .source-question-review>button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 
+/* A checkbox belongs to its question, also when the label wraps. */
+#form-preview .field-selection > label {
+  display: flex;
+  align-items: baseline;
+  gap: .5rem;
+  cursor: pointer;
+}
+#form-preview .field-selection > label > input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+#form-preview .profile-value-picker {
+  max-width: 36rem;
+  gap: .4rem;
+  margin-bottom: 1.25rem;
+}
+#form-preview .profile-value-picker select { flex: 1 1 13rem; }
+#form-preview .profile-value-picker button { flex: 0 0 auto; }
+#form-preview .profile-value-picker .footnote { padding: 0; }
+@container workspace (max-width: 380px) {
+  #form-preview .profile-value-picker button { flex: 1 1 auto; }
+}
+
 /* Inspection progress stays outside job content that refreshes during polling. */
 #form-inspection-progress:empty { display: none; }
 #form-preview .form-session-content[data-rescanning],

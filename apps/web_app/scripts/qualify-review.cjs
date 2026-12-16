@@ -68,6 +68,58 @@ async function startWorkspace() {
   });
 }
 
+// A local projection of a recovered review, with no form backend or model.
+// Exercise the same field editors with both short and wrapping questions.
+async function checkEditors(page, current, screenshot) {
+  await page.evaluate(() => {
+    setWorkspaceView('applications');
+    const panel = document.createElement('fieldset');
+    panel.className = 'form-session-content';
+    document.querySelector('#form-preview').replaceChildren(panel);
+    const profile = {country:'Finland', city:'Helsinki', phone:'+358 00 000 0000'};
+    const fields = [
+      {selector:'#country', label:'Current residence — Country', field_type:'text'},
+      {selector:'#city', label:'City or municipality where you currently live', field_type:'text'},
+    ];
+    const suggestions = fields.map(f => ({field_selector:f.selector, value:{text:profile[f.selector.slice(1)]}}));
+    appendFormFieldEditors(panel, {}, {fields, suggestions, requires_selection:true,
+      session_id:'offline', repeated_label_selectors:[]}, {profile});
+    panel.scrollIntoView({block:'start', behavior:'instant'});
+  });
+  const panel = page.locator('#form-preview');
+  const boxes = panel.locator('.field-selection input[type="checkbox"]');
+  assert.equal(await boxes.count(),2);
+  assert.equal(await panel.locator('input:checked').count(),0);
+  const selects = panel.locator('.profile-value-picker select');
+  assert.equal(await selects.count(),2);
+  current.editorsFit = await panel.evaluate(panel => {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    const labels = [...panel.querySelectorAll('.field-selection > label')];
+    const aligned = labels.length === 2 && labels.every(label => {
+      const first = label.querySelector('input').getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(label.lastChild);
+      const text = range.getClientRects()[0];
+      return text.left > first.right && text.top < first.bottom && text.bottom > first.top;
+    });
+    return aligned && document.documentElement.scrollWidth <= innerWidth &&
+      [...panel.querySelectorAll('select')].every(select => {
+        const style = getComputedStyle(select);
+        ctx.font = style.font;
+        const available = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 24;
+        return Array.from(select.options).every(o => ctx.measureText(o.label).width <= available);
+      });
+  });
+  await screenshot('editors');
+  assert.ok(current.editorsFit,'A profile value or question is clipped or misaligned');
+  await selects.nth(1).selectOption('city');
+  await panel.getByRole('button',{name:'Use value',exact:true}).nth(1).click();
+  assert.ok(await boxes.nth(1).isChecked());
+  assert.equal(await boxes.first().isChecked(),false);
+  current.selectionScoped = true;
+}
+
 async function check(browser, server, width, height) {
   const current = {width, height, polls: 0, stops: 0, settled: false};
   result.cases.push(current);
@@ -213,6 +265,7 @@ async function check(browser, server, width, height) {
     assert.equal(await stop.count(), 0);
     assert.equal(current.stops, 2);
     assert.equal(current.settled, true);
+    await checkEditors(page,current,screenshot);
   } finally {
     clearTimeout(releaseBy);
     delayed.resolve();

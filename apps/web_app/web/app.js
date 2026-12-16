@@ -1256,11 +1256,11 @@ function profileValuePicker(profile,input,field,sessionId){
  const available=names.filter(([key])=>typeof profile[key]==='string'&&profile[key].trim()&&profile[key].length<=2000).map(([key,label])=>[key,label,profile[key]]);
  available.push(...(globalThis.CandidateHistory?.choices(profile)||[]));
  if(!available.length)return null;
- const row=element('div','','profile-value-picker'),select=document.createElement('select'),button=element('button','Use saved value');
- select.setAttribute('aria-label',`Saved profile value for ${field.label}`);select.append(new Option('Choose a saved profile field',''));
+ const row=element('div','','profile-value-picker'),select=document.createElement('select'),button=element('button','Use value');
+ select.setAttribute('aria-label',`Saved profile value for ${field.label}`);select.append(new Option('Saved profile field',''));
  for(const [key,label] of available)select.append(new Option(label,key));
  button.type='button';button.addEventListener('click',async()=>{const selected=available.find(([key])=>key===select.value);if(!selected){notify('Choose a saved profile field first');return;}const key=select.value,baseline=input.value;button.disabled=true;try{let value=selected[2],source=null;if(sessionId&&key.startsWith('history:')){const parts=key.split(':');const resolved=await api('/api/form/history-value',{session_id:sessionId,selector:field.selector,entry_id:parts[1],component:parts[2]});value=resolved.value?.text??resolved.value?.date;source=resolved.history_source;if(typeof value!=='string'||!source||source.entry_id!==parts[1]||source.component!==parts[2]||typeof source.source_sha256!=='string')throw Error('The saved history value could not be linked; inspect again.');if(input.value!==baseline||select.value!==key)throw Error('Your answer or source selection changed. Your edits were kept.');}delete input._draftId;delete input._letterDraftId;input._updateLetterLink?.();input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));if(source)linkFormHistorySource(input,source,value);input.focus();}catch(error){notify(error.message);}finally{button.disabled=false;}});
- row.append(select,button,element('p','Choose the value yourself and check that it answers this question.','footnote'));return row;
+ row.append(select,button,element('p','Check the saved value before filling.','footnote'));return row;
 }
 let recaptureFollowing = false;
 const formRecaptureKey = 'waypoint-form-recapture';
@@ -11570,6 +11570,9 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
   await refresh().catch(()=>{});
  }
  visualButton.addEventListener('click',()=>inspectVisual());
+ if (result.requires_selection === true) {
+   panel.append(element('p', 'Earlier answers were checked again. Select the fields you want to fill. Nothing is selected yet.', 'review-label'));
+ }
  const {selections,manualAnswers,desiredSelection}=appendFormFieldEditors(panel,job,result,context);
  const replacementApprovals=new Map();
 
@@ -11804,10 +11807,11 @@ function appendSuggestedFormField(panel, field, mapping, result, context) {
  const choices = field.field_type && typeof field.field_type === 'object'
   ? (field.field_type.select?.options || field.field_type.radio?.options) : null;
  box.type = 'checkbox';
- box.checked = preselectFormSuggestion(field.selector,result.repeated_label_selectors);
+ const unique = preselectFormSuggestion(field.selector,result.repeated_label_selectors);
+ box.checked = unique && result.requires_selection !== true;
  box.value = field.selector;
  label.append(box,document.createTextNode(` Fill ${field.label}`));
- if (!box.checked) row.append(element('p','Repeated label: select or edit this answer only after checking which field it belongs to.','review-label'));
+ if (!unique) row.append(element('p','Repeated label: select or edit this answer only after checking which field it belongs to.','review-label'));
  let input;
  if (Array.isArray(choices)) {
   input = document.createElement('select');

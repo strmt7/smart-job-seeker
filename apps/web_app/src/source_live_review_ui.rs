@@ -469,7 +469,7 @@ fn drive(
     let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let token = format!("{}{}", crate::random_id()?, crate::random_id()?);
-    let seed = json!({"origin":format!("http://127.0.0.1:{port}"),"token":token,"addition":addition(),"transitions":transitions(),"stopRescan":stop_rescan(),"redraw":redraw::stage(),"swap":change_requested(),"stale":stale_listing(),"stopCloseups":stop_closeups(),"exitCloseup":exit_closeup()});
+    let seed = json!({"origin":format!("http://127.0.0.1:{port}"),"token":token,"addition":addition(),"transitions":transitions(),"stopRescan":stop_rescan(),"redraw":redraw::stage(),"recover":redraw::recover(),"swap":change_requested(),"stale":stale_listing(),"stopCloseups":stop_closeups(),"exitCloseup":exit_closeup()});
     let access = http_server::Access::new(port, token, |path| crate::public_asset(path).is_some());
     let mut transport = http_server::Server::new(listener, access).map_err(|e| e.to_string())?;
     let required = |name| {
@@ -578,7 +578,15 @@ fn drive(
     {
         return Err("Workspace isolation or cleanup failed".into());
     }
-    let expected_refusals = if let Some(step) = redraw::stage() {
+    if redraw::recover()
+        && (ui["rendered"]["blockedAt"] != 1
+            || ui["rendered"]["reselected"] != true
+            || ui["implicit_selection_refused"] != true
+            || !ui["recovery"]["session"].is_string())
+    {
+        return Err("Missing explicit recovery and fresh approval".into());
+    }
+    let expected_refusals = if let Some(step) = redraw::terminal_stage() {
         2 * step
     } else if stop_rescan() {
         2
@@ -588,7 +596,7 @@ fn drive(
     if ui["rejected_job_bindings"] != expected_refusals {
         return Err("Missing cross-job refusal evidence".into());
     }
-    if let Some(step) = redraw::stage() {
+    if let Some(step) = redraw::terminal_stage() {
         if ui["rendered"]["blockedAt"] != step
             || ui["rendered"]["settled"] != true
             || ui["captures"] != json!([])
