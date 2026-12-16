@@ -1,0 +1,21 @@
+<style>
+form {display:grid;grid-template-columns:repeat(2, 1fr);gap:18px;width:1100px}
+form fieldset {margin:0;padding:16px 20px;min-width:0}
+form legend {font-weight:600}
+form input {margin-bottom:8px}
+</style>
+<form onsubmit="return false">
+<fieldset><legend>Applicant</legend>
+<label for="c8">Email address</label><input id="c8" type="email"></fieldset>
+<fieldset><legend>Second most recent completed employment</legend>
+<label for="c3">Employer</label><input id="c3"></fieldset>
+<fieldset><legend>Education history</legend>
+<label for="c6">Institution</label><input id="c6"></fieldset>
+<fieldset><legend>Most recent completed employment</legend>
+<label for="c1">Employer</label><input id="c1">
+<label for="c5">Start year</label><input id="c5" maxlength="4"></fieldset>
+<fieldset><legend>Current employment</legend>
+<label for="c2">Job title</label><input id="c2"></fieldset>
+<fieldset><legend>Referee</legend>
+<label for="c4">Employer</label><input id="c4"></fieldset>
+</form>

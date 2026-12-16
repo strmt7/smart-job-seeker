@@ -1,0 +1,113 @@
+{
+  "career-order": {
+    "profile": {
+      "email": "ada@example.invalid",
+      "career_history": {
+        "version": 1,
+        "employment": [
+          {
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "employer": "Blue Fern",
+            "title": "Archivist",
+            "start_date": "2023-04",
+            "current": true,
+            "reviewed": true
+          },
+          {
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "employer": "Maple Press",
+            "title": "Copy Editor",
+            "start_date": "2019-05",
+            "end_date": "2023-03",
+            "reviewed": true
+          },
+          {
+            "id": "cccccccccccccccccccccccccccccccc",
+            "employer": "River Books",
+            "title": "Assistant",
+            "start_date": "2016-01",
+            "end_date": "2019-04",
+            "reviewed": true
+          },
+          {
+            "id": "dddddddddddddddddddddddddddddddd",
+            "employer": "Grey Mill",
+            "title": "Trainee",
+            "start_date": "2018-02",
+            "end_date": "2020-04",
+            "reviewed": false
+          }
+        ],
+        "education": [
+          {
+            "id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "institution": "Oak College",
+            "qualification": "BA",
+            "reviewed": true
+          }
+        ]
+      }
+    },
+    "applicant": [
+      [
+        "#c8",
+        "Applicant — Email address",
+        "ada@example.invalid"
+      ],
+      [
+        "#c3",
+        "Second most recent completed employment — Employer",
+        "River Books"
+      ],
+      [
+        "#c6",
+        "Education history — Institution",
+        "Oak College"
+      ],
+      [
+        "#c1",
+        "Most recent completed employment — Employer",
+        "Maple Press"
+      ],
+      [
+        "#c5",
+        "Most recent completed employment — Start year",
+        "2019"
+      ],
+      [
+        "#c2",
+        "Current employment — Job title",
+        "Archivist"
+      ]
+    ],
+    "untouched": [
+      "#c4"
+    ],
+    "counterexample": [
+      "Most recent completed employment — Start year",
+      "2018"
+    ],
+    "sources": {
+      "#c3": [
+        "cccccccccccccccccccccccccccccccc",
+        "employer"
+      ],
+      "#c6": [
+        "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "institution"
+      ],
+      "#c1": [
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "employer"
+      ],
+      "#c5": [
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "start_year"
+      ],
+      "#c2": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "title"
+      ]
+    }
+  }
+}
