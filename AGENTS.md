@@ -166,6 +166,15 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
 
 ## Host ownership and cleanup
 
+- Before and after large builds, model staging or repeated qualifications, check
+  free space and run `python tools/audit_target_storage.py`. Budget for the peak
+  temporary copies and the space retained afterwards. Reuse verified read-only
+  inputs. Keep disposable dependencies separate from durable evidence. Avoid
+  per-run model and SDK copies unless isolation requires them. Never share
+  writable stores, databases or training state. Account for hard links and
+  compression before reporting reclaimed space. Keep incremental builds off
+  unless the session has an explicit cache budget and cleanup plan.
+
 - Recheck ambiguous host actions against the conversation. Shutdown, restart, sleep, hibernation
   and sign-out each need fresh explicit instruction. Resuming a goal authorizes repository work.
 - Record every owned process tree, browser/profile, server, worker, model, timer and background

@@ -20,6 +20,14 @@ members = [
 exclude = ["third_party/libsqlite3-sys"]
 resolver = "2"
 
+# Repeated qualification builds otherwise retain incremental state for every
+# crate and build configuration. Keep normal dependency and binary reuse.
+[profile.dev]
+incremental = false
+
+[profile.test]
+incremental = false
+
 [workspace.package]
 edition = "2021"
 license = "MIT"

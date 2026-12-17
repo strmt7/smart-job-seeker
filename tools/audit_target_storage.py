@@ -1,0 +1,90 @@
+"""Read-only inventory of build and qualification outputs. Never follows links."""
+
+import ctypes
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+
+
+def allocation_reader():
+    """Return allocated bytes for an ordinary file, including NTFS compression."""
+    if os.name != "nt":
+        return lambda path, info: info.st_blocks * 512
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    query = kernel.GetCompressedFileSizeW
+    query.argtypes = [ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_uint32)]
+    query.restype = ctypes.c_uint32
+
+    def allocated(path, info):
+        high = ctypes.c_uint32()
+        ctypes.set_last_error(0)
+        low = query(path, ctypes.byref(high))
+        if low == 0xFFFFFFFF and ctypes.get_last_error():
+            raise ctypes.WinError(ctypes.get_last_error())
+        return (high.value << 32) | low
+
+    return allocated
+
+
+def linked(info):
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
+def inventory(root, minimum=1024**2):
+    """Count all lengths and measure distinct large files by volume and file ID."""
+    root = Path(root).absolute()
+    if linked(root.lstat()) or not root.is_dir():
+        raise ValueError("Expected an ordinary target directory")
+    allocated = allocation_reader()
+    seen = set()
+    counts = dict(files=0, logical_bytes=0, skipped_links=0, errors=0,
+                  small_logical_bytes=0, large_link_aliases=0,
+                  large_allocated_bytes=0, minimum_large_bytes=minimum)
+    start = str(root)
+    if os.name == "nt" and not start.startswith("\\\\?\\"):
+        start = "\\\\?\\UNC\\" + start[2:] if start.startswith("\\\\") else "\\\\?\\" + start
+    pending = [start]
+    while pending:
+        folder = pending.pop()
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    try:
+                        info = entry.stat(follow_symlinks=False)
+                        if linked(info):
+                            counts["skipped_links"] += 1
+                        elif stat.S_ISDIR(info.st_mode):
+                            pending.append(entry.path)
+                        elif stat.S_ISREG(info.st_mode):
+                            counts["files"] += 1
+                            counts["logical_bytes"] += info.st_size
+                            if info.st_size < minimum:
+                                counts["small_logical_bytes"] += info.st_size
+                                continue
+                            # Windows DirEntry.stat can omit the file ID.
+                            info = os.stat(entry.path, follow_symlinks=False)
+                            if linked(info) or not info.st_ino or not stat.S_ISREG(info.st_mode):
+                                counts["errors"] += 1
+                                continue
+                            key = (info.st_dev, info.st_ino)
+                            if key in seen:
+                                counts["large_link_aliases"] += 1
+                                continue
+                            counts["large_allocated_bytes"] += allocated(entry.path, info)
+                            seen.add(key)
+                    except OSError:
+                        counts["errors"] += 1
+        except OSError:
+            counts["errors"] += 1
+    counts["free_bytes"] = shutil.disk_usage(root).free
+    return counts
+
+
+if __name__ == "__main__":
+    report = inventory(Path(__file__).resolve().parents[1] / "target")
+    print(json.dumps(report, indent=2))
+    raise SystemExit(int(bool(report["errors"])))
