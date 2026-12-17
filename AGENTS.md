@@ -166,14 +166,39 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
 
 ## Host ownership and cleanup
 
-- Before and after large builds, model staging or repeated qualifications, check
-  free space and run `python tools/audit_target_storage.py`. Budget for the peak
-  temporary copies and the space retained afterwards. Reuse verified read-only
-  inputs. Keep disposable dependencies separate from durable evidence. Avoid
-  per-run model and SDK copies unless isolation requires them. Never share
-  writable stores, databases or training state. Account for hard links and
-  compression before reporting reclaimed space. Keep incremental builds off
-  unless the session has an explicit cache budget and cleanup plan.
+### Leave the host clean
+
+- Choose storage by workload and the maintainer's preferences. Keep active
+  inference models and performance-sensitive development inputs on fast
+  storage. Use the designated bulk drive for old installations, archives,
+  large test outputs and inactive models. Check where junctions and tool
+  defaults actually write. Discover paths on each host. Avoid filling the
+  system drive when a bulk drive is unavailable. Use judgment based on the
+  workload and current headroom instead of fixed quotas.
+- Check what already exists before downloading, extracting or building again.
+  Reuse one verified read-only copy of each model, projector, SDK, browser
+  and runtime wherever isolation permits. Never copy a checkout's existing
+  build outputs, caches or past runs into a new test workspace. Never hard-link
+  files that a test or installer may modify.
+- Before a large run, estimate peak space including downloads, unpacking and
+  parallel copies. Check actual free space, RAM and other active workloads.
+  Start small and review growth before repeating. Stop the owned workload
+  if consumption is unexpected or threatens normal use of the computer.
+  Keep incremental builds off unless cleanup is planned.
+- Use process-local settings and private dependency folders. Do not scatter
+  DLLs or tools into Windows folders, change global PATH, or leave background
+  workers, services, tasks or startup entries behind during development.
+- On success, failure, cancellation and resumption, account for the files and
+  processes the run created. Keep the smallest useful evidence, including
+  failures. Remove verified disposable copies once their consumers exit.
+  Preserve user data, training inputs, checkpoints, unique evidence, shared
+  dependencies and anything of uncertain ownership. Report leftovers.
+- After large work, compare free space with the starting value. Use
+  `python tools/audit_target_storage.py` to investigate growth. Distinguish
+  logical file sizes from physical allocation, including compression and hard
+  links. Explain significant retained space and fix recurring growth at its source.
+
+### Processes and system state
 
 - Recheck ambiguous host actions against the conversation. Shutdown, restart, sleep, hibernation
   and sign-out each need fresh explicit instruction. Resuming a goal authorizes repository work.
