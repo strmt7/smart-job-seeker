@@ -88,6 +88,27 @@ test('fresh exact proposal source and value are required before copying',async()
  f.setMode('normal');await apply.listeners.click();assert.equal(f.inputs[0].value,'Fictional employer');
  assert.equal(f.inputs[0]._historySource.source_sha256,'c'.repeat(64));
 });
+test('a selection change during recheck leaves editors untouched and allows a fresh review',async()=>{
+ const f=fixture('normal');await f.start();
+ const apply=f.select(),check=walk(f.box).find(el=>el.className==='history-proposal').children[0];
+ check.listeners.change();
+ assert.equal(apply.disabled,false);
+ f.setMode('apply-wait');
+ const copying=apply.listeners.click();
+ while(reads(f).length<2)await Promise.resolve();
+ assert.equal(apply.disabled,true);
+ check.checked=false;check.listeners.change();
+ await apply.listeners.click();
+ assert.equal(reads(f).length,2);
+ f.release();await copying;
+ assert.match(f.notices.at(-1),/selection changed/);
+ assert.equal(f.inputs[0].value,'');
+ assert.equal(apply.disabled,true);
+ f.setMode('normal');check.checked=true;check.listeners.change();
+ await apply.listeners.click();
+ assert.equal(f.inputs[0].value,'Fictional employer');
+ assert.equal(apply.disabled,true);
+});
 test('superseded view cannot copy a late complete proposal',async()=>{
  const f=fixture('normal');await f.start();const apply=f.select();f.setMode('apply-wait');const copying=apply.listeners.click();
  while(reads(f).length<2)await Promise.resolve();

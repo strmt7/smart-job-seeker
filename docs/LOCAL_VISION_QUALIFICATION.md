@@ -12,6 +12,7 @@ the full release matrix. Run GPU checks separately from builds.
 | --- | --- | --- |
 | Visual prompt, worker or comparison | [Frozen frames](#frozen-strata-review) | Transcription, incorrect acceptances and abstentions |
 | Contact proposals | [Isolated contact form](#mapping-before-entry) | Model decisions separate from exact matches |
+| Reviewed career entry and archive | [Mixed employment rows](#mixed-employment-rows) | Selection, source links, field values, visual differences, reopened evidence |
 | Career records and repeated employers | [History suggestions](#career-history-suggestions) | Checked record, component, exact value, stale results and interruption |
 | Repeated labels | [Caption check](#identical-labels-for-different-people) | Resolve missing or ambiguous crops before inference |
 | Residence scope | [Caption matrix](#current-and-former-residences) | Missed holds and unnecessary holds, then independent model decisions |
@@ -34,6 +35,27 @@ record selection, section interpretation, whole-form suggestions and answer
 checks through the application handlers. It also checks a reload with
 identical pixels and fresh document identity, a profile edit and cancellation. The test stops at
 suggestions. Measure field entry and visual verification separately.
+
+## Mixed employment rows
+
+Use the [vision setup](RUNTIME_SETUP.md#strata-screenshot-review) and the
+[paired browser requirements](#automatic-review-in-the-rendered-workspace).
+These checks exercise both suggestion workflows, then the rendered selector,
+the reviewed fill and the automatic visual check. They require the verified
+vision projector. Run one command at a time.
+
+```powershell
+$case = @('--suite', 'rendered-form-vision', '--strata', '--browser-bundle', $browser, '--grouped-contacts', 'career-order', '--workspace-ui')
+py -3.13 -B tools/qualify_history_drafts.py @case
+py -3.13 -B tools/qualify_history_drafts.py @case --career-date-change
+```
+
+The second command uses a 390-pixel workspace and changes one saved start
+date by one year. Expect the other five entered values to stay the same.
+Check the referee remains blank, the old year fails comparison, and both
+the current record IDs and checked component hashes survive review. The
+reopening check also evaluates an in-memory correction against the archived
+links. It must leave the saved profile and attempt unchanged.
 
 ## Frozen Strata review
 

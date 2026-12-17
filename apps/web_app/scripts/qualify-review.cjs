@@ -279,7 +279,7 @@ async function check(browser, server, width, height) {
     const server = contactScope ? null : live ? await live.server : await startWorkspace();
     browser = await isolatedBrowser({start, python, worker, result, file, chromium});
     if (contactScope) await require('./qualify-contact-scope.cjs').checkContacts(browser, file, result);
-    else if (live && server.transitions === 2) await check(browser, server, 390, 844);
+    else if (live && server.narrow) await check(browser, server, 390, 844);
     else if (live) await check(browser, server, 1440, 900);
     else for (const size of [[1440, 900], [390, 844]]) await check(browser, server, ...size);
   } finally {

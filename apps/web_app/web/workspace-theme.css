@@ -73,8 +73,23 @@ aside>#profile-section:has(.profile-editor[open]) { grid-column: 1 / -1; }
 .history-mapping fieldset { max-height: 280px; overflow: auto; padding: 12px; border: 1px solid var(--line); }
 .history-mapping .history-check,.history-proposal { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0; overflow-wrap: anywhere; }
 .history-mapping input[type=checkbox] { flex: 0 0 auto; width: auto; }
-.history-proposal { flex-wrap: wrap; }
-.history-proposal>span { flex: 1 1 120px; white-space: pre-wrap; }
+.history-proposal {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 4px;
+  margin: 0;
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.history-proposal:last-child { border-bottom: 0; }
+.history-proposal:has(input:checked) { background: var(--accent-soft); }
+.history-proposal input { grid-column: 1; grid-row: 1; margin: 3px 0 0; }
+.history-proposal > :not(input) { grid-column: 2; white-space: pre-wrap; }
+.history-proposal-value { color: var(--ink); }
+.history-selection { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; justify-content: space-between; }
+.history-selection-count { color: var(--muted); font-variant-numeric: tabular-nums; }
 @container workspace (max-width: 500px) { .history-fields { grid-template-columns: minmax(0,1fr); } }
 @media (max-width: 600px) { .history-fields { grid-template-columns: minmax(0,1fr); } }
 :root {
@@ -367,8 +382,9 @@ html[data-motion="reduced"] button:active:not(:disabled) { transform: none; }
 .history-mapping-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .history-mapping-actions>button { flex: 1 1 180px; }
 button.secondary-button { background: var(--surface); color: var(--accent); border: 1px solid var(--line); }
-.history-proposals { max-height: 420px; overflow: auto; min-width: 0; }
-.history-proposal-source { flex-basis: 100%; padding-left: 24px; color: var(--muted); }
+.history-proposals { max-height: min(52vh, 500px); overflow: auto; min-width: 0; }
+.history-proposals:not(:empty) { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.history-proposal-source { color: var(--muted); }
 
 .visual-followups { margin-top: 20px; min-width: 0; }
 .visual-followups>h4 { margin: 0 0 12px; }

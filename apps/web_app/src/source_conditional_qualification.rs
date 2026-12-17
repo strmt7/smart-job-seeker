@@ -746,6 +746,84 @@ pub(super) mod live_ui;
 pub(super) mod progressive;
 
 // Run in a second test process after the entire first process tree has exited.
+// Read through the same archive contract as the workspace after restarting.
+// Simulate a later correction in memory. The original workspace and immutable
+// attempt files must still resolve to their original evidence afterwards.
+fn check_saved_career(ws: &Workspace, root: &Path, job: &JobIdentityId, ui: &Value) {
+    let (_, attempt) = ui["attempt"].as_str().unwrap().rsplit_once('-').unwrap();
+    let answers = ui["history_answers"].as_array().unwrap();
+    assert_eq!(answers.len(), 5);
+    let year = answers
+        .iter()
+        .find(|row| row["history_source"]["component"] == "start_year")
+        .unwrap();
+    let entry = year["history_source"]["entry_id"].as_str().unwrap();
+    let verify = |history: &Value, corrected: bool| {
+        assert_eq!(history["unreadable"], 0);
+        assert_eq!(history["truncated"], false);
+        let rows = history["items"].as_array().unwrap();
+        assert_eq!(rows.len(), 3);
+        let request = &rows[1]["data"];
+        assert_eq!(request["type"], "fields_requested");
+        let fields = request["fields"].as_array().unwrap();
+        assert_eq!(
+            fields
+                .iter()
+                .filter(|row| row.get("source_career_history").is_some())
+                .count(),
+            answers.len()
+        );
+        let mut affected = 0;
+        for answer in answers {
+            let row = fields
+                .iter()
+                .find(|r| r["selector"] == answer["selector"])
+                .unwrap();
+            assert_eq!(row["value"]["text"], answer["value"]);
+            let source = &row["source_career_history"];
+            for key in ["entry_id", "component", "source_sha256"] {
+                assert_eq!(source[key], answer["history_source"][key]);
+            }
+            let expected = if corrected && source["entry_id"] == entry {
+                affected += 1;
+                "entry_changed_or_unchecked"
+            } else {
+                "entry_unchanged"
+            };
+            assert_eq!(source["current_entry_status"], expected);
+        }
+        assert_eq!(affected, if corrected { 2 } else { 0 });
+    };
+    let original = crate::attempt_record::answer_history(ws, job, attempt, 0).unwrap();
+    verify(&original, false);
+    let mut profile: Value =
+        serde_json::from_str(&ws.candidate_profile().unwrap().unwrap()).unwrap();
+    let mut saved: Value =
+        serde_json::from_str(profile["career_history"].as_str().unwrap()).unwrap();
+    let role = saved["employment"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|row| row["id"] == entry)
+        .unwrap();
+    role["start_date"] = json!("2021-05");
+    profile["career_history"] = json!(saved.to_string());
+    let (corrected, revision) =
+        crate::attempt_record::answer_history_at(root, job, attempt, 0, || {
+            Ok(Some(profile.to_string()))
+        })
+        .unwrap();
+    assert!(revision.is_some());
+    verify(&corrected, true);
+    assert_eq!(
+        crate::attempt_record::answer_history(ws, job, attempt, 0).unwrap(),
+        original
+    );
+    println!(
+        "Reopened five career answers. A changed record affected two links and preserved three."
+    );
+}
+
 // The retained inspection reason represents a session that ended without the
 // normal close action. No browser, profile state or model is reconstructed.
 #[test]
@@ -827,6 +905,9 @@ fn reopen_conditional_review_archive() {
             changed
         );
         assert_eq!(report["ui"]["rendered"]["settled"], true);
+        if live_ui::career() {
+            check_saved_career(&ws, &root, &job, &report["ui"]);
+        }
         if live_ui::addition() {
             let ui = &report["ui"];
             let rescan = ui["rescan"].as_str().unwrap();

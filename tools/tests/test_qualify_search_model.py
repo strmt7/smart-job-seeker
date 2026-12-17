@@ -23,6 +23,30 @@ with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path
 
 
 class StrataProtocolTests(unittest.TestCase):
+    def test_career_answers_bind_the_record_even_if_two_companies_have_the_same_name(self):
+        expected = {'engine': 'Strata', 'backend': 'HIP', 'context_tokens': 32768,
+                    'stopped': True, 'reasoning_effort': 'xhigh'}
+        profile = drafts.NativeQualificationProfile({}, expected, None)
+        runtime = {**expected, 'invalid_completions': 0, 'verified_completions': 2,
+                   'requests': [{'schema': 'history_form_mapping'}, {'schema': 'history_form_answer_check'}]}
+        key = {'sources': {'#recent': ['b'*32, 'employer'], '#prior': ['a'*32, 'employer']},
+               'counterexample': ['Year', '2018']}
+        ui = {'rendered': {'historyReviewed': True}, 'history_rechecked': True,
+              'history': {'inference': runtime, 'proposals': [], 'manual_review': [],
+                          'complete': True, 'cancelled': False}, 'history_answers': [],
+              'wrong_start_year': {'comparisons': [{'status': 'differs_from_transcription',
+                                                    'label': 'Year', 'expected': '2018'}]}}
+        for selector, (entry, component) in key['sources'].items():
+            link = {'entry_id': entry, 'component': component, 'source_sha256': entry*2}
+            ui['history']['proposals'].append({**link, 'selector': selector, 'value': {'text': 'Fictional'},
+                                                'semantic_check': {'status': 'supported'}})
+            ui['history_answers'].append({'history_source': link, 'selector': selector, 'value': 'Fictional'})
+        drafts.verify_career(profile, ui, key)
+        first, second = ui['history_answers']
+        first['history_source'], second['history_source'] = second['history_source'], first['history_source']
+        with self.assertRaisesRegex(RuntimeError, 'component changed'):
+            drafts.verify_career(profile, ui, key)
+
     def test_guard_probes_require_the_same_pixels_and_one_refusal_per_task(self):
         image = b'\x89PNG\r\n\x1a\nsample'
         guards = {}
@@ -491,6 +515,8 @@ class StrataProtocolTests(unittest.TestCase):
     def test_isolated_entry_scenarios_require_strata_and_do_not_mix(self):
         for flags, message in [
                 (['--recover-rescan'], 'requires --pending-change replace'),
+                (['--career-date-change'], 'requires --grouped-contacts career-order'),
+                (['--grouped-contacts', 'career-order'], 'requires --workspace-ui'),
                 (['--pending-change', 'replace'], 'requires --grouped-contacts progressive-address'),
                 (['--grouped-contacts', 'progressive-address', '--pending-change', 'earlier'],
                  'requires --grouped-contacts progressive-address'),

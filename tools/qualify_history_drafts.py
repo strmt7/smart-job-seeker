@@ -170,6 +170,37 @@ def verify_live_workspace(profile, result, key, swap=None, *, stopped=False, wor
         raise RuntimeError('Wrong workspace review target')
 
 
+def verify_career(profile, ui, key):
+    """Compare review, selected values and source links independently of row order."""
+    history = ui['history']
+    runtime = history['inference']
+    expected = {k: v for k, v in profile.expected.items() if k != 'vision_device'}
+    NativeQualificationProfile({}, expected, None).verify_runtime(runtime)
+    sources = key['sources']
+    if (ui['rendered'].get('historyReviewed') is not True or ui['history_rechecked'] is not True
+            or history['manual_review'] or history['cancelled'] or history['complete'] is not True
+            or runtime['invalid_completions'] or runtime['verified_completions'] < 2
+            or not {'history_form_mapping', 'history_form_answer_check'}.issubset(
+                row['schema'] for row in runtime['requests'])
+            or len(ui['history_answers']) != len(sources) or len(history['proposals']) != len(sources)):
+        raise RuntimeError('Incomplete career review')
+    proposals = {p['selector']: p for p in history['proposals']}
+    selected = {row['selector']: row for row in ui['history_answers']}
+    for selector, (entry, component) in sources.items():
+        proposal = proposals[selector]
+        answer = selected[selector]
+        if (proposal['entry_id'] != entry or proposal['component'] != component
+                or proposal['semantic_check']['status'] != 'supported'
+                or proposal['value'] != {'text': answer['value']}
+                or answer['history_source'] != {'entry_id': entry, 'component': component,
+                                                 'source_sha256': proposal['source_sha256']}):
+            raise RuntimeError('A reviewed career component changed')
+    negative = ui['wrong_start_year']['comparisons'][0]
+    if (negative['status'] != 'differs_from_transcription'
+            or [negative['label'], negative['expected']] != key['counterexample']):
+        raise RuntimeError('An incorrect year passed review')
+
+
 def verify_residence(plan, ui, key):
     """Distinguish a withheld residence from a missing proposal and check a wrong postal code."""
     target, wrong = key['counterexample']
@@ -421,7 +452,17 @@ def verify_inspected_job(read, folder, attempt, events, ui, key):
     fields, page, request, verified, filled = stages
     picture = read(page['screenshot'])
     observed = json.loads(read(fields['answer_file']))['fields']
-    answers = json.loads(read(request['answer_file']))['answers']
+    requested = json.loads(read(request['answer_file']))
+    answers = requested['answers']
+    if 'sources' in key:
+        links = {f['selector']: f['source_career_history'] for f in requested['fields']
+                 if 'source_career_history' in f}
+        if set(links) != set(key['sources']):
+            raise RuntimeError('Missing or unexpected archived career source')
+        for answer in ui['history_answers']:
+            link = links[answer['selector']]
+            if link['checked'] is not True or any(link[k] != v for k, v in answer['history_source'].items()):
+                raise RuntimeError('Saved career provenance does not match the reviewed answer')
     result = json.loads(read(verified['outcome_file']))
     expected = {selector: (label, value) for selector, label, value in key['applicant']}
     controls = set(expected).union(key['untouched'])
@@ -594,7 +635,7 @@ def main():
     entry.add_argument('--map-contacts', action='store_true',
                        help='Exercise Strata contact planning, entry and live verification on a separate page')
     entry.add_argument('--grouped-contacts', choices=('contact-sections', 'contact-regions', 'conditional-contact', 'progressive-address',
-                                                    'residence-fr', 'residence-es', 'residence-nl'),
+                                                    'residence-fr', 'residence-es', 'residence-nl', 'career-order'),
                        help='Map identical labels across separately named people and verify untouched fields')
     workspace = parser.add_mutually_exclusive_group()
     workspace.add_argument('--workspace-ui', action='store_true',
@@ -622,6 +663,8 @@ def main():
                         help='Use the two literal reads from the retained comparison')
     parser.add_argument('--paired-fixture', type=Path,
                         help='Frozen capture pair and read mode for paired-image-vision')
+    parser.add_argument('--career-date-change', action='store_true',
+                        help='Change one start date and verify the prior year is rejected at narrow width')
     parser.add_argument('--recover-rescan', action='store_true',
                         help='Reinspect the replacement, select only the new field and finish the progressive review')
     mutation = parser.add_mutually_exclusive_group()
@@ -642,6 +685,11 @@ def main():
     mutation.add_argument('--replace-control', action='store_true',
                           help='Replace one input without changing its schema or pixels during full-page review')
     args = parser.parse_args()
+    career = args.grouped_contacts == 'career-order'
+    if args.career_date_change and not career:
+        parser.error('--career-date-change requires --grouped-contacts career-order')
+    if career and (not args.workspace_ui or args.stale_listing or args.swap_sections):
+        parser.error('Career order requires --workspace-ui without mutations')
     translated = args.grouped_contacts in ('residence-fr', 'residence-es', 'residence-nl')
     if translated and (not args.workspace_ui or args.stale_listing or args.swap_sections):
         parser.error('Translated residence forms require --workspace-ui without mutations')
@@ -804,6 +852,11 @@ def main():
             env['SJS_STRATA_MAPPING'] = '1'
         if args.grouped_contacts:
             env['WAYPOINT_GROUPED_CONTACTS'] = args.grouped_contacts
+            if career:
+                env['SJS_STRATA_HISTORY'] = '1'
+                if args.career_date_change:
+                    env['WAYPOINT_CAREER_DATE_CHANGE'] = '1'
+                receipt['scope'] = 'Reviewed mixed career rows and source links through entry and visual review'
             if args.workspace_ui:
                 playwright = (REPO / 'target/layout-qa/node_modules/playwright-core').resolve(strict=True)
                 node = shutil.which('node')
@@ -993,7 +1046,13 @@ def main():
                 scenario = args.grouped_contacts or ('conditional' if args.conditional_entry else 'mapped')
                 if args.grouped_contacts:
                     truth_file = REPO / 'apps/web_app/tests/fictional-form-vision/contact-truth.json'
-                    if translated:
+                    if career:
+                        key = json.loads(truth_file.with_name('career-order-truth.json').read_bytes())[scenario]
+                        if args.career_date_change:
+                            row = next(item for item in key['applicant'] if item[0] == '#c5')
+                            key['counterexample'] = row[1:]
+                            row[2] = '2020'
+                    elif translated:
                         name = 'residence-nl-truth.json' if scenario == 'residence-nl' else 'residence-truth.json'
                         key = json.loads(truth_file.with_name(name).read_bytes())[scenario]
                     elif addition:
@@ -1040,6 +1099,11 @@ def main():
                     else:
                         verify_live_workspace(profile, result_data, key, mutation_kind,
                                               stopped=args.stop_closeups, worker_exit=args.exit_closeup)
+                    if career:
+                        verify_career(profile, ui, key)
+                        size = 390 if args.career_date_change else 1440
+                        if ui['rendered']['careerLayout'] != {'width': size, 'fits': True}:
+                            raise RuntimeError('Career proposal layout did not fit the requested width')
                     if translated:
                         verify_residence(plan, ui, key)
                         receipt['address_rule_holds'] = len(plan['address_rule_holds'])

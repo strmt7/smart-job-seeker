@@ -463,6 +463,7 @@ fn grouped_contacts(id: &str) -> (Case, ContactTruth<'static>) {
         );
     }
     let html = match id {
+        "career-order" => include_str!("../tests/fictional-form-vision/career-order.html"),
         "contact-sections" => include_str!("../tests/fictional-form-vision/contact-sections.html"),
         "contact-regions" => include_str!("../tests/fictional-form-vision/contact-regions.html"),
         "residence-fr" => include_str!("../tests/fictional-form-vision/residence-fr.html"),
@@ -470,7 +471,10 @@ fn grouped_contacts(id: &str) -> (Case, ContactTruth<'static>) {
         "residence-nl" => include_str!("../tests/fictional-form-vision/residence-nl.html"),
         _ => panic!("Unknown contact fixture"),
     };
-    let source = if id.starts_with("residence-") {
+    let source = if id == "career-order" {
+        assert_eq!(std::env::var("WAYPOINT_LIVE_REVIEW_UI").as_deref(), Ok("1"));
+        include_str!("../tests/fictional-form-vision/career-order-truth.json")
+    } else if id.starts_with("residence-") {
         assert!(std::env::var("WAYPOINT_LIVE_REVIEW_UI").as_deref() == Ok("1"));
         if id == "residence-nl" {
             include_str!("../tests/fictional-form-vision/residence-nl-truth.json")
@@ -482,7 +486,30 @@ fn grouped_contacts(id: &str) -> (Case, ContactTruth<'static>) {
     };
     let mut keys: std::collections::BTreeMap<&str, ContactTruth<'static>> =
         serde_json::from_str(source).unwrap();
-    let (id, truth) = keys.remove_entry(id).unwrap();
+    let (id, mut truth) = keys.remove_entry(id).unwrap();
+    if let Some(raw) = truth
+        .profile
+        .as_mut()
+        .and_then(|p| p.get_mut("career_history"))
+    {
+        if conditional::live_ui::career_date_change() {
+            let jobs = raw["employment"].as_array_mut().unwrap();
+            let saved = jobs
+                .iter_mut()
+                .find(|job| job["id"] == "b".repeat(32))
+                .unwrap();
+            assert_eq!(saved["start_date"], "2019-05");
+            saved["start_date"] = json!("2020-05");
+            let field = truth
+                .applicant
+                .iter_mut()
+                .find(|row| row.0 == "#c5")
+                .unwrap();
+            truth.counterexample = Some((field.1, field.2));
+            field.2 = "2020";
+        }
+        *raw = Value::String(raw.to_string());
+    }
     let expected = truth
         .applicant
         .iter()
@@ -562,12 +589,24 @@ fn check_contact_mapping(
         evidence["address_rule_holds"] = json!(deterministic);
     }
     if let Some(key) = truth {
+        // Only the first field in the mixed fixture comes from the contact
+        // profile. The rest must remain blank and eligible for history review.
+        let (contacts, history) = if conditional::live_ui::career() {
+            key.applicant.split_at(1)
+        } else {
+            key.applicant.split_at(key.applicant.len())
+        };
         let correct = preview.schema.fields.len() == key.applicant.len() + key.untouched.len()
-            && preview.suggestions.len() == key.applicant.len()
+            && preview.suggestions.len() == contacts.len()
+            && history.iter().all(|&(selector, label, _)| {
+                preview.schema.fields.iter().any(|f| {
+                    f.selector == selector && f.label == label && crate::history_advice::eligible(f)
+                }) && !preview.model_review_selectors.contains(selector)
+            })
             && exact
                 .iter()
                 .all(|proposal| preview.suggestions.contains(proposal))
-            && key.applicant.iter().all(|&(selector, label, value)| {
+            && contacts.iter().all(|&(selector, label, value)| {
                 preview
                     .schema
                     .fields

@@ -156,18 +156,50 @@
     const row=node('label',null,'history-proposal'),check=document.createElement('input');check.type='checkbox';
     const changed=target.input.value!==baseline.get(proposal.selector);
     check.disabled=changed;check.checked=false;
-    row.append(check,node('span',`${proposal.label}: ${value}`));
+    row.append(check,node('span',proposal.label,'history-proposal-label'),node('strong',value,'history-proposal-value'));
     if(advice.mode==='form'&&typeof proposal.entry_label==='string')row.append(node('small',proposal.entry_label,'history-proposal-source'));
     if(changed)row.append(node('span','Your answer changed while suggestions ran; it has been kept.','review-label'));
     list.append(row);proposals.push({target,check,value,source:typeof proposal.entry_id==='string'&&typeof proposal.component==='string'&&typeof proposal.source_sha256==='string'?{entry_id:proposal.entry_id,component:proposal.component,source_sha256:proposal.source_sha256}:null,baseline:baseline.get(proposal.selector),identity:proposalIdentity(proposal)});
    }
-   if(proposals.length>1){const label=node('label',null,'history-check'),selectAll=document.createElement('input');selectAll.type='checkbox';label.append(selectAll,document.createTextNode('Select all shown suggestions'));selectAll.addEventListener('change',()=>{for(const item of proposals)if(!item.check.disabled)item.check.checked=selectAll.checked;});for(const item of proposals)item.check.addEventListener('change',()=>{const available=proposals.filter(item=>!item.check.disabled),selected=available.filter(item=>item.check.checked).length;selectAll.checked=!!available.length&&selected===available.length;selectAll.indeterminate=selected>0&&selected<available.length;});output.append(label);}
+   const selectAll=document.createElement('input');
+   selectAll.type='checkbox';
+   const count=node('span','','history-selection-count');
+   count.setAttribute('aria-live','polite');
+   const selection=node('div',null,'history-selection');
+   if(proposals.length>1){
+    const label=node('label',null,'history-check');
+    label.append(selectAll,document.createTextNode('Select all shown suggestions'));
+    selection.append(label);
+   }
+   selection.append(count);
+   if(proposals.length)output.append(selection);
    if(advice.manual_review?.length){const details=node('details'),labels={not_history:'Use another answer source',wrong_subject:"Another person's information",record_selection_ambiguous:'Choose a history entry',record_role_unavailable:'No checked history entry matches the requested role',saved_value_or_type_unavailable:'The saved detail does not fit this field',ambiguous:'Choose the intended history detail',not_supported:'This question needs another answer source',cancelled:'Not checked before stopping',time_budget:'Not checked within this run',model_call_budget:'Not checked within this run',model_batch_failed:'The local model could not classify this question',answer_check_failed:'The answer check did not finish',answer_check_wrong_period:'The saved entry does not match the requested period',answer_check_wrong_granularity:'The saved detail does not match the requested detail',answer_check_does_not_answer:'The saved detail does not answer this question',answer_check_uncertain:'Check which saved detail fits'};details.append(node('summary',`${advice.manual_review.length} questions not covered by these suggestions`));for(const item of advice.manual_review)details.append(node('p',`${item.label||'Question'}: ${labels[item.reason]||'Review this question separately'}`,'footnote'));output.append(details);}
-   const apply=node('button','Use selected suggestions');apply.type='button';apply.disabled=!proposals.length;
+   const apply=node('button','Use selected suggestions');
+   apply.type='button';
+   let checking=false;
+   const chosen=()=>proposals.filter(item=>item.check.checked&&!item.check.disabled);
+   const refresh=()=>{
+    const available=proposals.filter(item=>!item.check.disabled).length;
+    const total=chosen().length;
+    selectAll.disabled=!available;
+    selectAll.checked=available>0&&total===available;
+    selectAll.indeterminate=total>0&&total<available;
+    count.textContent=available?total+' of '+available+' selected':'No suggestions left to copy';
+    apply.disabled=checking||epoch!==reviewEpoch||!total;
+   };
+   selectAll.addEventListener('change',()=>{
+    for(const item of proposals)if(!item.check.disabled)item.check.checked=selectAll.checked;
+    refresh();
+   });
+   for(const item of proposals)item.check.addEventListener('change',refresh);
+   refresh();
    apply.addEventListener('click',async()=>{
-    apply.disabled=true;
+    if(checking||!box.isConnected||epoch!==reviewEpoch)return;
+    const selected=chosen();
+    if(!selected.length)return;
+    checking=true;
+    refresh();
     try{
-     if(!box.isConnected||epoch!==reviewEpoch)return;
      const fresh=await api('/api/form/history-advice-status',statusScope(receipt));
      if(!box.isConnected||epoch!==reviewEpoch)return;
      validateReply(receipt,fresh);
@@ -180,8 +212,10 @@
       return;
      }
      if(fresh.status!=='complete')throw Error('History suggestions are still being checked.');
-     const selected=proposals.filter(item=>item.check.checked&&!item.check.disabled);
-     if(!selected.length)throw Error('Select the suggestions you have reviewed first.');
+     const current=chosen();
+     if(current.length!==selected.length||selected.some((item,i)=>item!==current[i])){
+      throw Error('Your selection changed. Review it and try again. No answers were copied.');
+     }
      const currentIdentities=new Set(fresh.advice.proposals.map(proposalIdentity));
      if(selected.some(item=>!currentIdentities.has(item.identity)))throw Error('A reviewed history suggestion changed. Your answers were kept; request new suggestions.');
      // Check every editor before making any changes, preserving edits atomically.
@@ -189,9 +223,9 @@
      if(selected.some(item=>item.target.input.tagName==='SELECT'&&![...item.target.input.options].some(option=>option.value===item.value)))throw Error('A proposed option is no longer available. Your answers were kept; inspect again.');
      for(const item of selected){delete item.target.input._draftId;delete item.target.input._letterDraftId;item.target.input._updateLetterLink?.();item.target.input.value=item.value;item.target.input.dispatchEvent(new Event('input',{bubbles:true}));if(item.source)linkFormHistorySource(item.target.input,item.source,item.value);item.check.disabled=true;}
      notify('History answers copied for review. Editing an answer removes its saved-source link.');
-    }catch(error){notify(error.message);}finally{apply.disabled=epoch!==reviewEpoch||proposals.every(item=>item.check.disabled);}
+    }catch(error){notify(error.message);}finally{checking=false;refresh();}
    });
-   output.append(apply,node('p','Suggestions are bound to the saved history and inspected session. The live page is checked again by the existing reviewed-fill action.','footnote'));
+   output.append(apply,node('p','This copies the selected answers into your review. Use “Fill reviewed fields” to enter them on the form.','footnote'));
   }
   /**
    * Runs one advisory history action at a time and restores controls after completion.

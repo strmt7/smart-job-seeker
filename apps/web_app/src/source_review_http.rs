@@ -18,6 +18,8 @@ const POLL: &str = "/api/form/inspect-status";
 const RESCAN: &str = "/api/form/rescan-start";
 const PROGRESS: &str = "/api/form/open-link-status";
 const CANCEL: &str = "/api/form/navigation-cancel";
+const HISTORY: &str = "/api/form/history-advice-start";
+const HISTORY_STATUS: &str = "/api/form/history-advice-status";
 const CONTEXT: &str = "/api/form/review-context";
 const JOB: &str = "grouped-ui";
 
@@ -277,12 +279,37 @@ impl<'a> Journey<'a> {
                     return Err("Initial mapper did not drain before rescan".into());
                 }
             }
+            HISTORY
+                if super::career()
+                    && !self.filled
+                    && self.ui["context_checked"] == true
+                    && self.ui["history_task"].is_null()
+                    && body["entry_id"] == "all" =>
+            {
+                let expected: Vec<_> = self.key.applicant.iter().skip(1).map(|row| row.0).collect();
+                if body["selectors"] != json!(expected) {
+                    return Err(
+                        "Career request did not select exactly the blank history fields".into(),
+                    );
+                }
+            }
+            HISTORY_STATUS
+                if super::career()
+                    && !self.filled
+                    && self.ui["history_task"].is_string()
+                    && body["task_id"] == self.ui["history_task"] => {}
             CONTEXT if body["job_id"] == JOB && !self.filled => {}
             FILL if !self.filled
                 && body["job_id"] == JOB
                 && self.ui["context_checked"] == true
                 && body["reviewed"] == true =>
             {
+                if super::career() {
+                    if self.ui["history_rechecked"] != true {
+                        return Err("Missing history review before entry".into());
+                    }
+                    self.ui["history_answers"] = body["answers"].clone();
+                }
                 let (prepared, _) = crate::prepare_reviewed_fill(&current.preview, body)?;
                 let key = self.expanded.as_ref().unwrap_or(self.key);
                 let mut selected = key.applicant.clone();
@@ -585,6 +612,43 @@ impl<'a> Journey<'a> {
                 ui["session"] = json!(current.id);
             }
             POLL => return Err(format!("Inspection failed: {}", reply["error"])),
+            HISTORY => {
+                ui["history_task"] = reply["task_id"].clone();
+            }
+            HISTORY_STATUS if reply["status"] == "running" => return Ok(()),
+            HISTORY_STATUS => {
+                if reply["status"] != "complete" || reply["task_id"] != ui["history_task"] {
+                    return Err(format!("History request failed: {}", reply["error"]));
+                }
+                let advice = &reply["advice"];
+                if ui["history"].is_null() {
+                    ui["history"] = advice.clone();
+                } else if ui["history"] == *advice {
+                    ui["history_rechecked"] = json!(true);
+                } else {
+                    return Err("Career suggestions changed between reads".into());
+                }
+                let proposals = advice["proposals"]
+                    .as_array()
+                    .ok_or("Missing history proposals")?;
+                if proposals.len() + 1 != self.key.applicant.len()
+                    || !self
+                        .key
+                        .applicant
+                        .iter()
+                        .skip(1)
+                        .all(|&(selector, label, value)| {
+                            proposals.iter().any(|item| {
+                                item["selector"] == selector
+                                    && item["label"] == label
+                                    && item["value"]["text"] == value
+                                    && item["semantic_check"]["status"] == "supported"
+                            })
+                        })
+                {
+                    return Err("Career proposals differ from independent expected values".into());
+                }
+            }
             CONTEXT => {
                 let current = self.review.current()?;
                 if reply["job"]["id"] != JOB

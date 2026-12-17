@@ -18,17 +18,17 @@ function contactsBridge() {
   const seed = read();
   void messages.next().then(() => interrupted.resolve(), () => interrupted.resolve());
   const routes = new Set(['session-status','inspect-start','inspect-status','review-context',
-    'rescan-start','open-link-status','navigation-cancel',
+    'rescan-start','open-link-status','navigation-cancel','history-advice-start','history-advice-status',
     'fill','visual-focus','visual-review-start','visual-review-status','visual-followup-stop'].map(name => 'POST /api/form/' + name));
   routes.add('POST /api/fit/batch');
   routes.add('POST /api/listing-description');
   routes.add('POST /api/jobs/selected');
   return {
     routes,
-    server: seed.then(({origin, token, stale, transitions}) => {
+    server: seed.then(({origin, token, stale, transitions, narrow}) => {
       assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
       assert.ok(/^[a-f0-9]{64}$/.test(token));
-      return {origin, token, stale, transitions};
+      return {origin, token, stale, transitions, narrow};
     }),
     observe(request, path, current) {
       if (path === '/api/form/inspect-start') {
@@ -90,6 +90,43 @@ function contactsBridge() {
       const original = await review.elementHandle();
       const session = await review.getAttribute('data-session-id');
       assert.ok(session);
+      const {career} = await seed;
+      if (career) {
+        const history = review.locator('.history-mapping');
+        await history.locator('summary').first().click();
+        await history.getByRole('button', {name:'Suggest history answers for blank fields'}).click();
+        const apply = history.getByRole('button', {name:'Use selected suggestions'});
+        await Promise.race([interrupted.promise.then(() => { throw Error('History controller stopped'); }),
+          apply.waitFor({timeout:610000})]);
+        const proposed = history.locator('.history-proposal input');
+        assert.equal(await proposed.count(), 5);
+        assert.equal(await history.locator('.history-proposal input:checked').count(), 0);
+        assert.ok(await apply.isDisabled());
+        const all = history.getByLabel('Select all shown suggestions');
+        await proposed.first().check();
+        assert.ok(await all.evaluate(el => el.indeterminate));
+        assert.equal(await history.locator('.history-selection-count').innerText(), '1 of 5 selected');
+        await all.check();
+        assert.equal(await history.locator('.history-selection-count').innerText(), '5 of 5 selected');
+        assert.ok(await apply.isEnabled());
+        current.careerLayout = await history.evaluate(root => {
+          const rows = [...root.querySelectorAll('.history-proposal')];
+          const bounds = root.getBoundingClientRect();
+          return {width: innerWidth, fits: bounds.left >= 0 && bounds.right <= innerWidth &&
+            root.scrollWidth <= root.clientWidth + 1 &&
+            rows.every(row => row.scrollWidth <= row.clientWidth + 1 &&
+              row.querySelector('input').getBoundingClientRect().right <=
+                row.querySelector('.history-proposal-label').getBoundingClientRect().left)};
+        });
+        assert.ok(current.careerLayout.fits);
+        assert.equal(await history.locator('.history-proposal input:checked').count(), 5);
+        await history.locator('.history-proposals').scrollIntoViewIfNeeded();
+        await page.screenshot({path:file('career.png')});
+        await apply.click();
+        await page.waitForFunction(() => document.querySelectorAll('.history-proposal input:disabled').length === 5);
+        assert.equal(current.filled, 0);
+        current.historyReviewed = true;
+      }
       const toggle = review.locator('.field-selection input[type="checkbox"]:checked').first();
       const checked = await toggle.elementHandle();
       await checked.uncheck();
@@ -305,11 +342,12 @@ function contactsBridge() {
         assert.equal(current.matches, current.followups);
         await details.last().scrollIntoViewIfNeeded();
       } else {
-        assert.equal(current.pageMatches, addition ? 3 : 2);
+        assert.equal(current.pageMatches, career ? 6 : addition ? 3 : 2);
         await panel.getByText('The final rechecks are sequential', {exact:false}).scrollIntoViewIfNeeded();
       }
       assert.equal(current.filled, transitions + 1);
-      const entry = transitions === 2 ? /^At entry, 1 field was filled and 2 fields already matched\./
+      const entry = career ? /^At entry, 6 fields were filled\./
+        : transitions === 2 ? /^At entry, 1 field was filled and 2 fields already matched\./
         : addition ? /^At entry, 2 fields were filled and 1 field already matched\./
         : /^At entry, 2 fields were filled\./;
       assert.equal(await panel.getByText(entry).count(), 1);

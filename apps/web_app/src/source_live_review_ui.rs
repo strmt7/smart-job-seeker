@@ -25,6 +25,14 @@ const START: &str = "/api/form/visual-review-start";
 const STATUS: &str = "/api/form/visual-review-status";
 const STOP: &str = "/api/form/visual-followup-stop";
 
+pub(in super::super) fn career_date_change() -> bool {
+    career() && std::env::var("WAYPOINT_CAREER_DATE_CHANGE").as_deref() == Ok("1")
+}
+
+pub(in super::super) fn career() -> bool {
+    std::env::var("WAYPOINT_GROUPED_CONTACTS").as_deref() == Ok("career-order")
+}
+
 pub(in super::super) fn addition() -> bool {
     matches!(
         std::env::var("WAYPOINT_GROUPED_CONTACTS").as_deref(),
@@ -469,7 +477,7 @@ fn drive(
     let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let token = format!("{}{}", crate::random_id()?, crate::random_id()?);
-    let seed = json!({"origin":format!("http://127.0.0.1:{port}"),"token":token,"addition":addition(),"transitions":transitions(),"stopRescan":stop_rescan(),"redraw":redraw::stage(),"recover":redraw::recover(),"swap":change_requested(),"stale":stale_listing(),"stopCloseups":stop_closeups(),"exitCloseup":exit_closeup()});
+    let seed = json!({"origin":format!("http://127.0.0.1:{port}"),"token":token,"career":career(),"narrow":career_date_change() || progressive(),"addition":addition(),"transitions":transitions(),"stopRescan":stop_rescan(),"redraw":redraw::stage(),"recover":redraw::recover(),"swap":change_requested(),"stale":stale_listing(),"stopCloseups":stop_closeups(),"exitCloseup":exit_closeup()});
     let access = http_server::Access::new(port, token, |path| crate::public_asset(path).is_some());
     let mut transport = http_server::Server::new(listener, access).map_err(|e| e.to_string())?;
     let required = |name| {
@@ -685,7 +693,9 @@ fn drive(
         if negative["comparisons"][0]["status"] != "differs_from_transcription" {
             return Err("Wrong expected value was not distinguished".into());
         }
-        ui[if progressive() || key.counterexample.is_some() {
+        ui[if career() {
+            "wrong_start_year"
+        } else if progressive() || key.counterexample.is_some() {
             "wrong_postal_code"
         } else {
             "wrong_email"
