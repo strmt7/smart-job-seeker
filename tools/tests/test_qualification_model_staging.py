@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
     import qualify_model_preferences as models
@@ -40,6 +40,79 @@ class ReviewedModelStagingTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             models.stage_reviewed_model(self.root, self.source)
         self.assertEqual((self.cache / "catalogue.json").read_bytes(), models.CATALOGUE.read_bytes())
+
+    def test_only_staged_inputs_are_released_after_exit(self):
+        for across in (False, True):
+            with self.subTest(across=across):
+                root = self.root.resolve() / str(across)
+                root.mkdir()
+                owner = models.StagedInputs(root)
+                link = OSError(errno.EXDEV, "different volume") if across else os.link
+                with patch.object(models.os, "link", side_effect=link):
+                    models.stage_reviewed_model(root, self.source, owner)
+                staged = root / self.cache.relative_to(self.root)
+                evidence = staged / "retained.log"
+                evidence.write_bytes(b"observations")
+                owner.supervise(lambda: {"exit_code": 1})
+                result = owner.finish()
+                self.assertEqual(result["removed"], 2)
+                self.assertEqual(result["retained"], 0)
+                self.assertEqual(list(staged.glob("*.gguf")), [])
+                self.assertEqual(evidence.read_bytes(), b"observations")
+                self.assertEqual((self.source / "weights.gguf").read_bytes(), b"fictional weights")
+
+    def test_uncertain_exit_and_replaced_inputs_are_retained(self):
+        root = self.root.resolve()
+        owner = models.StagedInputs(root)
+        path = root / "temporary.dll"
+        path.write_bytes(b"test")
+        owner.track(path)
+        with self.assertRaises(RuntimeError):
+            owner.supervise(Mock(side_effect=RuntimeError("no teardown receipt")))
+        self.assertEqual(owner.finish()["state"], "retained_unconfirmed")
+        self.assertTrue(path.exists())
+        retained = models.StagedInputs(root)
+        retained.track(path)
+        replacement = root / "other.dll"
+        replacement.write_bytes(b"test")
+        os.replace(replacement, path)
+        self.assertEqual(retained.finish()["retained"], 1)
+        self.assertEqual(path.read_bytes(), b"test")
+        retained = models.StagedInputs(root)
+        retained.track(path)
+        path.write_bytes(b"modified during the run")
+        self.assertEqual(retained.finish()["retained"], 1)
+        self.assertTrue(path.exists())
+        with self.assertRaises(ValueError):
+            retained.track(root.parent / "outside")
+
+    def test_interruption_requires_confirmed_drain_before_cleanup(self):
+        for drained in (True, False):
+            root = self.root.resolve()
+            owner = models.StagedInputs(root)
+            path = root / f"private-{drained}.dll"
+            path.write_bytes(b"staged")
+            owner.track(path)
+            error = models.QualificationInterrupted("operator_interrupt", "interrupted")
+            error.result = {"interruption": {"owned_tree_drained": drained}}
+            with self.assertRaises(models.QualificationInterrupted):
+                owner.supervise(Mock(side_effect=error))
+            self.assertEqual(owner.finish()["removed"], int(drained))
+            self.assertEqual(path.exists(), not drained)
+
+    def test_bad_inventory_releases_copied_runtime_without_touching_package(self):
+        prefix = "dependencies/llama-cpp"
+        name = f"{prefix}/engine.dll"
+        binary = self.source / name
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(b"fixture")
+        root = self.root.resolve()
+        owner = models.StagedInputs(root)
+        with self.assertRaisesRegex(ValueError, "Staged file differs"):
+            preparation.copy_runtime(self.source, {name: "0" * 64}, prefix, root / "private", owner)
+        self.assertEqual(owner.finish()["removed"], 1)
+        self.assertFalse((root / "private/engine.dll").exists())
+        self.assertEqual(binary.read_bytes(), b"fixture")
 
     def test_verifies_copied_bytes_and_retries_after_a_partial_stage(self):
         with patch.object(models.os, "link", side_effect=OSError(errno.EXDEV, "different volume")):

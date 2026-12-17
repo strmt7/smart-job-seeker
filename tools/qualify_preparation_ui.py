@@ -14,7 +14,7 @@ from form_corpus import (MAX_CANDIDATE_BYTES, SHA, archived_transition_binds, bi
                          evaluate_saved_preview, exact_count, image_bound, model_evidence, read_corpus,
                          validate_corpus)
 from json_input import decode_json
-from qualify_model_preferences import CATALOGUE, stage_reviewed_model
+from qualify_model_preferences import CATALOGUE, StagedInputs, stage_reviewed_model
 from qualify_private_rehearsal import source_snapshot
 from qualify_rehearsal import (INTERRUPTION_REASONS, QualificationInterrupted, available_physical_bytes,
                                digest, fictional_pdf, run)
@@ -494,7 +494,7 @@ def grade_model_unavailable(root, terminal):
             "checks": checks, "recorded_views": len(views)}
 
 
-def copy_runtime(package, inventory, prefix, destination):
+def copy_runtime(package, inventory, prefix, destination, owner=None):
     """Copy the selected verified runtime inventory to the new private qualification destination.
 
     Args:
@@ -502,6 +502,7 @@ def copy_runtime(package, inventory, prefix, destination):
         inventory: Recorded file inventory.
         prefix: Expected runtime member prefix.
         destination: New private runtime directory.
+        owner: Optional tracker for disposable copies created by this run.
 
     Returns:
         None; copies the admitted verified runtime members.
@@ -538,11 +539,13 @@ def copy_runtime(package, inventory, prefix, destination):
                 remaining -= len(chunk)
             if source.read(1):
                 raise ValueError(f"Bundled file grew during staging in {prefix}")
+        if owner is not None:
+            owner.track(target)
         if digest(target) != sha:
             raise ValueError(f"Staged file differs from its bundled inventory for {prefix}")
 
 
-def install_tool(control, package, tool, prefix, files, instance):
+def install_tool(control, package, tool, prefix, files, instance, owner=None):
     """Stage one verified local runtime tool for the owned qualification instance.
 
     Args:
@@ -552,19 +555,20 @@ def install_tool(control, package, tool, prefix, files, instance):
         prefix: Expected component member prefix.
         files: Verified file inventory.
         instance: Owned qualification instance.
+        owner: Optional tracker for the runtime files.
 
     Returns:
         Private staged component destination.
     """
     tool_root = control / "runtime-tools" / instance
     destination = tool_root / "app" / prefix
-    copy_runtime(package, files, prefix, destination)
+    copy_runtime(package, files, prefix, destination, owner)
     (tool_root / "inventory.json").write_text(json.dumps({"tool": tool, "files": files}), encoding="utf-8")
     (control / f"tool-{tool}.json").write_text(json.dumps({"id": instance}), encoding="utf-8")
     return destination
 
 
-def prepare_native_model(root, package, included, model_directory):
+def prepare_native_model(root, package, included, model_directory, owner=None):
     """Prepare the selected reviewed native model input for the owned qualification.
 
     Args:
@@ -572,16 +576,17 @@ def prepare_native_model(root, package, included, model_directory):
         package: Verified package input.
         included: Whether a model is already included.
         model_directory: Optional reviewed local model source.
+        owner: Optional tracker for the runtime and model inputs.
 
     Returns:
         None; prepares only the admitted model configuration.
     """
     control = root / "appdata/smart-job-seeker-control"
-    install_tool(control, package, "llama-cpp", "dependencies/llama-cpp", included["llama_cpp_files"], "2" * 32)
-    stage_reviewed_model(root, model_directory)
+    install_tool(control, package, "llama-cpp", "dependencies/llama-cpp", included["llama_cpp_files"], "2" * 32, owner)
+    stage_reviewed_model(root, model_directory, owner)
 
 
-def prepare_runtime(root, package, model_directory, expected_manifest_sha256=None):
+def prepare_runtime(root, package, model_directory, expected_manifest_sha256=None, owner=None):
     """Stage the bundled runtime using a single verified manifest read.
 
     Args:
@@ -589,6 +594,7 @@ def prepare_runtime(root, package, model_directory, expected_manifest_sha256=Non
         package: Extracted package providing the manifest and listed files.
         model_directory: Reviewed model cache, or None for manual-review cases.
         expected_manifest_sha256: Package manifest digest fixed by the panel.
+        owner: Optional tracker for newly staged input files.
 
     Returns:
         Staged browser path and digest of the manifest used for staging.
@@ -606,13 +612,13 @@ def prepare_runtime(root, package, model_directory, expected_manifest_sha256=Non
     control.mkdir(parents=True)
     runtime_id = "1" * 32
     python_root = control / "pdf-runtimes" / runtime_id
-    copy_runtime(package, included["python_files"], "dependencies/python", python_root)
+    copy_runtime(package, included["python_files"], "dependencies/python", python_root, owner)
     (control / "pdf-runtime.json").write_text(
         json.dumps({"id": runtime_id, "kind": "portable"}), encoding="utf-8"
     )
-    browser = install_tool(control, package, "browser", "dependencies/chromium", included["chromium_files"], runtime_id)
+    browser = install_tool(control, package, "browser", "dependencies/chromium", included["chromium_files"], runtime_id, owner)
     if model_directory:
-        prepare_native_model(root, package, included, model_directory)
+        prepare_native_model(root, package, included, model_directory, owner)
     return browser / "chrome-headless-shell.exe", manifest_sha256
 
 
@@ -1076,6 +1082,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
                "source_sha256": preparation_source_digest(sources)}
     if expected_binding is not None:
         receipt["original_case"] = expected_binding
+    owner = StagedInputs(root)
     try:
         if args.fixture:
             frozen, corpus, original = stage_frozen_case(root, args)
@@ -1092,7 +1099,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         else:
             (root / "candidate.pdf").write_bytes(fictional_pdf())
         expected_package = execution.package_manifest_sha256 if execution is not None else None
-        browser, receipt["package_manifest_sha256"] = prepare_runtime(root, package, model_directory, expected_package)
+        browser, receipt["package_manifest_sha256"] = prepare_runtime(root, package, model_directory, expected_package, owner)
         env = {key: value for key, value in os.environ.items()
                if not key.upper().startswith(("WAYPOINT_", "LLAMA_ARG_", "GGML_"))}
         env.update(CARGO_NET_OFFLINE="true", CARGO_BUILD_JOBS="2", CARGO_TERM_COLOR="never",
@@ -1131,7 +1138,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
                 if memory_limit < minimum_gib * 2**30:
                     raise RuntimeError(f"The frozen-case run needs a {minimum_gib} GiB job and 6 GiB host reserve")
             try:
-                result = run(command, environment, root / f"{name}.private.log", seconds,
+                result = owner.supervise(run, command, environment, root / f"{name}.private.log", seconds,
                              memory_limit, host_reserve_bytes=reserve)
             except QualificationInterrupted as error:
                 receipt["steps"].append({"name": name, **error.result})
@@ -1175,7 +1182,13 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         receipt["complete"] = True
         return True
     finally:
+        receipt["staging"] = owner.finish()
+        cleanup_failed = receipt["complete"] and receipt["staging"]["retained"]
+        if cleanup_failed:
+            receipt["complete"] = False
         publish_case_receipt(root, receipt)
+        if cleanup_failed:
+            raise RuntimeError("Private inputs retained. Inspect the preparation receipt.")
 
 
 if __name__ == "__main__":

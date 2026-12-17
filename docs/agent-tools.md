@@ -5,6 +5,19 @@ set the common requirements for development, evidence and resource ownership.
 
 ## Development host observations
 
+Run `python tools/audit_target_storage.py` from the checkout when investigating
+disk growth. It reports logical lengths for all files and separate allocation
+for files of at least 1 MiB, counting hard links once. Small files contribute
+only to the logical totals. Check volume free space separately. A file may
+also have a link outside the checkout.
+
+The Settings and preparation qualifications record `staging` in the owner
+or case receipt. The supervisor releases unchanged private model links and
+runtime copies after worker exit. A changed or busy input stays in place.
+An unconfirmed exit retains the whole staged set. Investigate retained
+inputs before repeating the run. The package, original model, workspace,
+answers, screenshots, logs and receipts remain separate from this cleanup.
+
 Run `./tools/audit_development_host.ps1` at a completed checkpoint.
 It retains a new private JSON snapshot under `target/` and prints compact counts,
 available RAM and inspection errors. Use the owned native run receipt for

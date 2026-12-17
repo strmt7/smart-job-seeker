@@ -157,10 +157,16 @@ class PreparationPanelTests(unittest.TestCase):
         original = json.dumps(manifest).encode()
         identity = hashlib.sha256(original).hexdigest()
         self.package_manifest.write_bytes(original)
-        work = self.root / "runtime-original"
-        browser, observed = preparation.prepare_runtime(work, self.flags[0], None, identity)
+        work = self.root.resolve() / "runtime-original"
+        work.mkdir()
+        owner = preparation.StagedInputs(work)
+        browser, observed = preparation.prepare_runtime(work, self.flags[0], None, identity, owner)
         self.assertEqual(browser.read_bytes(), files["dependencies/chromium/chrome-headless-shell.exe"])
         self.assertEqual(observed, identity)
+        self.assertEqual(owner.finish()["removed"], len(files))
+        self.assertFalse(browser.exists())
+        for relative, content in files.items():
+            self.assertEqual((self.flags[0] / relative).read_bytes(), content)
 
         self.package_manifest.write_bytes(original + b"\n")
         rejected = self.root / "runtime-rejected"

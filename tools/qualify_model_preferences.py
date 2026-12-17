@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -33,12 +34,67 @@ def digest(path):
         return hashlib.file_digest(file, 'sha256').hexdigest()
 
 
-def stage_reviewed_model(folder, model_directory):
+class StagedInputs:
+    """Track only newly staged inputs, never the workspace or its evidence."""
+
+    def __init__(self, root):
+        self.root = root.resolve(strict=True)
+        self.files = {}
+        self.drained = True
+
+    def _identity(self, path):
+        if not path.is_relative_to(self.root) or path.resolve(strict=True) != path:
+            raise ValueError('Staged input escaped its private directory')
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or not info.st_ino:
+            raise ValueError('Staged input is not an ordinary identifiable file')
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+    def track(self, path):
+        """Register a freshly created copy or link after its last write."""
+        self.files[path] = self._identity(path)
+
+    def supervise(self, runner, *args, **kwargs):
+        """Only release inputs after the existing supervisor confirms tree exit."""
+        if not self.drained:
+            raise RuntimeError('Previous worker exit was not confirmed')
+        self.drained = False
+        try:
+            result = runner(*args, **kwargs)
+        except QualificationInterrupted as error:
+            self.drained = (error.result or {}).get('interruption', {}).get('owned_tree_drained') is True
+            raise
+        self.drained = True
+        return result
+
+    def finish(self):
+        """Unlink unchanged staged files and report retained inputs without hiding run failures."""
+        report = {'tracked': len(self.files), 'removed': 0, 'retained': 0,
+                  'state': 'removed' if self.drained else 'retained_unconfirmed'}
+        if not self.drained:
+            report['retained'] = len(self.files)
+            return report
+        for path, expected in self.files.items():
+            try:
+                if self._identity(path) != expected:
+                    raise ValueError('Staged file changed')
+                path.unlink()
+                report['removed'] += 1
+            except FileNotFoundError:
+                report['already_absent'] = report.get('already_absent', 0) + 1
+            except (OSError, RuntimeError, ValueError):
+                report['retained'] += 1
+                report['state'] = 'retained_changed_or_busy'
+        return report
+
+
+def stage_reviewed_model(folder, model_directory, staged=None):
     """Stage the explicitly selected reviewed local model pair for settings qualification.
 
     Args:
         folder: Private qualification root.
         model_directory: Selected local model source.
+        staged: Optional owner for post-run model link or copy cleanup.
 
     Returns:
         None; prepares the reviewed private model inputs.
@@ -66,6 +122,8 @@ def stage_reviewed_model(folder, model_directory):
                 shutil.copyfile(source, destination)
                 if digest(destination) != artifact['sha256']:
                     raise ValueError('The copied model file differs from the reviewed catalogue')
+            if staged is not None:
+                staged.track(destination)
         shutil.copyfile(CATALOGUE, cache / 'catalogue.json')
     except BaseException:
         # mkdir above reserved a new private revision. A failed stage can be retried.
@@ -73,7 +131,7 @@ def stage_reviewed_model(folder, model_directory):
         raise
 
 
-def prepare(folder, package, build, model_directory):
+def prepare(folder, package, build, model_directory, staged=None):
     """Prepare the owned compiled application and reviewed local runtime inputs.
 
     Args:
@@ -81,6 +139,7 @@ def prepare(folder, package, build, model_directory):
         package: Selected package input.
         build: Selected compiled build input.
         model_directory: Reviewed local model source.
+        staged: Optional owner for the temporary executable, runtime and model inputs.
 
     Returns:
         Bound runtime paths and compiled app identity evidence.
@@ -95,7 +154,11 @@ def prepare(folder, package, build, model_directory):
         raise ValueError('The compiled app or OpenSSL library differs from its build receipt')
     app = folder / 'SmartJobseeker.exe'
     shutil.copyfile(executable, app)
+    if staged is not None:
+        staged.track(app)
     shutil.copyfile(build / library, folder / library)
+    if staged is not None:
+        staged.track(folder / library)
 
     browser_file = 'dependencies/chromium/chrome-headless-shell.exe'
     browser = package / browser_file
@@ -114,11 +177,13 @@ def prepare(folder, package, build, model_directory):
         if not name.startswith(runtime) or Path(name).parent.as_posix() != runtime.rstrip('/'):
             raise ValueError('Unexpected native runtime inventory path')
         shutil.copyfile(package / name, folder / name)
+        if staged is not None:
+            staged.track(folder / name)
         if digest(folder / name) != sha256:
             raise ValueError('The copied native runtime differs from its package inventory')
 
     if model_directory:
-        stage_reviewed_model(folder, model_directory)
+        stage_reviewed_model(folder, model_directory, staged)
     return {'browser': str(browser), 'python': str(python), 'app_sha256': digest(app),
             'gpu_check': bool(model_directory)}
 
@@ -273,24 +338,28 @@ def main():
         parser.error('--package is required')
     folder = Path(tempfile.mkdtemp(prefix='native-cutover-', dir=REPO / 'target'))
     print(f'Native Settings evidence: {folder}', flush=True)
-    fixture = prepare(folder, args.package.resolve(strict=True), args.build.resolve(strict=True),
-                      args.model_directory.resolve(strict=True) if args.model_directory else None)
-    (folder / 'fixture.private.json').write_text(json.dumps(fixture), encoding='utf-8')
+    staged = StagedInputs(folder)
     config = {**os.environ, 'SJS_SETTINGS_QUALIFICATION': '1'}
     result = None
     try:
-        result = run([sys.executable, '-B', __file__, '--worker', str(folder)], config,
+        fixture = prepare(folder, args.package.resolve(strict=True), args.build.resolve(strict=True),
+                          args.model_directory.resolve(strict=True) if args.model_directory else None, staged)
+        (folder / 'fixture.private.json').write_text(json.dumps(fixture), encoding='utf-8')
+        result = staged.supervise(run, [sys.executable, '-B', __file__, '--worker', str(folder)], config,
                      folder / 'worker.private.log', 280 if fixture['gpu_check'] else 75,
                      (22 if fixture['gpu_check'] else 4) * GIB, host_reserve_bytes=6 * GIB)
+        if fixture['app_sha256'] != digest(folder / 'SmartJobseeker.exe'):
+            raise RuntimeError('Staged application changed during qualification')
     except QualificationInterrupted as error:
         result = error.result
         raise
     finally:
-        if result is not None:
-            (folder / 'owner.private.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
+        owner = {**(result or {}), 'staging': staged.finish()}
+        (folder / 'owner.private.json').write_text(json.dumps(owner, indent=2), encoding='utf-8')
     if result['exit_code'] != 0:
         raise SystemExit('Native Settings qualification failed. Inspect the private receipts.')
-    assert fixture['app_sha256'] == digest(folder / 'SmartJobseeker.exe')
+    if owner['staging']['retained']:
+        raise RuntimeError('Private inputs retained. Inspect the Settings owner receipt.')
     assert json.loads((folder / 'settings.private.json').read_bytes())['complete']
 
 
