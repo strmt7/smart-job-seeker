@@ -1056,6 +1056,34 @@ attachment checks passed together. Focused checks passed for recorded
 preview (23), visual review (59 with nine opt-in tests skipped) and the
 two Python panel suites (14).
 
+## Greek upload replay and sampler admission
+
+The development case `upload-el-complete` from the 44-case corpus used
+fixture SHA-256 `6c1002ca10fc1521ca34dc559d11c7832c0097517b1da17fe504294c08ce690b`.
+All three attempts used the same fixture, 11 GiB outer Job cap, 10 GiB
+worker budget and 8 GiB host reserve. None produced a graded journey.
+
+| Requested sampler | Seconds | Minimum sampled available RAM (GiB) | Peak Job commit (GiB) | Stop |
+| --- | ---: | ---: | ---: | --- |
+| Greedy | 454.918 | 17.55 | 7.94 | Generation 6 exhausted its output |
+| Seed 137 | 183.232 | 13.86 | 2.00 | System available physical RAM fell by over 10 GiB |
+| Same seed retry | 209.478 | 11.09 | 6.18 | Same physical RAM guard |
+
+The greedy request contained 558 prompt tokens including 243 image tokens.
+The worker saw no closing reasoning boundary in 8,192 generated IDs. The
+last 5,091 followed an exact 721-token period. The 65,536-token context
+was sufficient. More output alone may prolong repetition. Do not infer
+the cause of other stops from this one.
+
+The two seeded requests used the [whole-journey comparison](../LOCAL_VISION_QUALIFICATION.md#whole-journey-sampling-comparison)
+launcher. Neither produced a final sampler receipt. Whole-host available
+memory and Job commit measure different things. The evidence cannot
+attribute the drop to one process. Keep the guards and repeat on a stable
+host before judging the sampler. Test a new observation after a failed
+turn separately from sampler changes. Preserve incomplete generations as
+failures. The bounded diagnostic reader matched all three private logs
+after the trials. It has no role in grading.
+
 ## Upstream recheck
 
 [Strata 0.2.34](https://github.com/Niko1221/Strata/releases/tag/v0.2.34)

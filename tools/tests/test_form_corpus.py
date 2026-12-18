@@ -617,6 +617,30 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             digest=admission['weights_sha256'], profile_sha256=admission['profile_sha256'])
         return admission
 
+    def test_requested_seed_binds_sampler_and_both_profile_digests(self):
+        def grade(seed):
+            return corpus.evaluate_saved_preview(self.bind(), self.preview, evidence_root=self.root,
+                                                 strata_seed=seed)
+        admission = self.use_strata()
+        for seed in (False, 0, -1, 2**32, '42', 42):
+            with self.assertRaises(ValueError):
+                grade(seed)
+        admission['sampling'] = corpus.rehearsal_sampling(42)
+        with self.assertRaises(ValueError):
+            grade(42)
+        digest = corpus.strata_rehearsal_digest(corpus.strata_assets(), 42)
+        admission['profile_sha256'] = digest
+        with self.assertRaises(ValueError):
+            grade(42)
+        self.preview['rehearsal']['vision_model']['profile_sha256'] = digest
+        self.assertEqual(grade(42)['runtime_profile_digest'], digest)
+        for seed in (None, 43):
+            with self.assertRaises(ValueError):
+                grade(seed)
+        admission['sampling']['top_k'] = 1
+        with self.assertRaises(ValueError):
+            grade(42)
+
     def test_strata_journey_is_development_only(self):
         admission = self.use_strata()
         grade = self.score()

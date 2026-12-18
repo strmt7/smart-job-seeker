@@ -96,6 +96,40 @@ def generation_budget(prompt_size, image):
     return min(room, VISION_OUTPUT if image else OUTPUT)
 
 
+def repeated_tail(tokens):
+    """Measure the longest exactly periodic suffix in linear time, only on failure."""
+    # Prefix function over reversed IDs. Two matching fragments alone do
+    # not count unless at least two entire periods fit.
+    prefix = [0] * len(tokens)
+    span = period = 0
+    for i in range(1, len(tokens)):
+        matched = prefix[i - 1]
+        while matched and tokens[-1 - i] != tokens[-1 - matched]:
+            matched = prefix[matched - 1]
+        if tokens[-1 - i] == tokens[-1 - matched]:
+            matched += 1
+        prefix[i] = matched
+        width = i + 1 - matched
+        if i + 1 >= 2 * width:
+            span, period = i + 1, width
+    return span, period
+
+
+def stopped_generation(reason, tokens, limit, prompt_size, image_tokens):
+    """Describe an incomplete turn without retaining any generated text or IDs."""
+    boundaries = tokens.count(248069)
+    if not boundaries:
+        phase = 'no_closing_think'
+    elif boundaries == 1 and tokens[0] != 248069:
+        phase = f'after_closing_think={len(tokens) - tokens.index(248069) - 1}'
+    else:
+        phase = 'invalid_think_boundary'
+    span, period = repeated_tail(tokens)
+    return (f'Strata generation stopped without a final answer ({reason}, {len(tokens)}/{limit} tokens, '
+            f'prompt={prompt_size}, image={image_tokens}, context={CONTEXT}, {phase}, '
+            f'repeated_tail={span}, period={period})')
+
+
 def read_reply(stream, prompt_size, *, image=False, on_first_token=None):
     """Collect ordered generated tokens through a stop, rejecting truncated outputs."""
     tokens = []
@@ -127,7 +161,7 @@ def read_reply(stream, prompt_size, *, image=False, on_first_token=None):
                 raise ValueError('Strata token accounting did not match the observed stream')
             if row[5] != b'stop':
                 reason = row[5].decode() if row[5] in (b'length', b'cancel', b'nonfinite') else 'unknown'
-                raise ValueError(f'Strata generation stopped without a final answer ({reason}, {len(tokens)}/{limit} tokens)')
+                raise ValueError(stopped_generation(reason, tokens, limit, prompt_size, image_tokens))
             try:
                 prefill, decode = map(float, row[3:5])
             except ValueError:
@@ -239,7 +273,7 @@ def sampling_profile(task, seed):
     """Use greedy decoding by default and allow reproducible Qwen vision trials."""
     if seed is None:
         return {'temperature': 0}
-    if task != 'vision' or type(seed) is not int or not 1 <= seed <= 2**32 - 1:
+    if task not in ('vision', 'rehearsal') or type(seed) is not int or not 1 <= seed <= 2**32 - 1:
         raise ValueError('Expected a positive 32-bit vision sampling seed')
     return {'temperature': 1, 'top_k': 20, 'top_p': 0.95, 'min_p': 0,
             'penalty_repeat': 1, 'penalty_present': 0, 'seed': seed}
@@ -342,8 +376,11 @@ def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=
                     marker = None
                     if task in ('mapping', 'history') and not count and sys.argv[1:] == ['--observe-first-token']:
                         marker = (directory / 'generation.started').touch
-                    tokens, timing = read_reply(child.stdout, len(ids), image=image,
-                                                on_first_token=marker)
+                    try:
+                        tokens, timing = read_reply(child.stdout, len(ids), image=image,
+                                                    on_first_token=marker)
+                    except ValueError as error:
+                        raise ValueError(f'Generation {count + 1}: {error}') from None
                     if marker and task == 'history':
                         (directory / 'generation.finished').touch()
                 prompt_size = len(ids) + (timing['image_tokens'] - 1 if image else 0)

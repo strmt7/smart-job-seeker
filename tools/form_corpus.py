@@ -620,10 +620,19 @@ def strata_assets():
     return hashes
 
 
-def strata_rehearsal_digest(assets):
+def rehearsal_sampling(seed):
+    """Derive the expected sampler from the trial request independently of the worker."""
+    if seed is None:
+        return STRATA_PROFILE['sampling']
+    if type(seed) is not int or not 1 <= seed < 2**32:
+        raise ValueError('Invalid Strata rehearsal seed')
+    return dict(temperature=1, top_k=20, top_p=0.95, min_p=0, penalty_repeat=1, penalty_present=0, seed=seed)
+
+
+def strata_rehearsal_digest(assets, seed=None):
     """Reconstruct the Rust profile using the exact worker bytes in this checkout."""
     worker = Path(__file__).resolve().parents[1] / 'apps/web_app/src/strata_runtime.py'
-    identity = {'worker': sha(worker), 'task': 'rehearsal', 'sampling': STRATA_PROFILE['sampling'],
+    identity = {'worker': sha(worker), 'task': 'rehearsal', 'sampling': rehearsal_sampling(seed),
                 'schema_header': 'Return exactly one JSON object conforming to this JSON Schema. '
                                  'Preserve the property names and enum values exactly.'}
     for key in ('engine', 'weights', 'ple', 'tokenizer', 'vision'):
@@ -673,11 +682,11 @@ def strata_frames(admission):
     return images
 
 
-def strata_rehearsal_evidence(admission, rehearsal, views, root):
+def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
     """Bind credited field and final reads to retained images, including repeated identical captures."""
     assets = strata_assets()
-    profile = strata_rehearsal_digest(assets)
-    expected = dict(STRATA_PROFILE, **assets, profile_sha256=profile)
+    profile = strata_rehearsal_digest(assets, seed)
+    expected = dict(STRATA_PROFILE, **assets, sampling=rehearsal_sampling(seed), profile_sha256=profile)
     if json.dumps({k: admission.get(k) for k in expected}, sort_keys=True) != json.dumps(expected, sort_keys=True):
         raise ValueError('Unrecognized Strata rehearsal profile or lifecycle')
     if rehearsal.get('vision_model') != dict(engine='Strata', name=expected['model'],
@@ -746,7 +755,7 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root):
                 development_only=True)
 
 
-def evaluate_case(binding, rehearsal, admission, *, evidence_root=None, _views=None):
+def evaluate_case(binding, rehearsal, admission, *, evidence_root=None, _views=None, strata_seed=None):
     """Account for observed entries against the independently bound frozen case and runtime evidence.
 
     Args:
@@ -755,6 +764,7 @@ def evaluate_case(binding, rehearsal, admission, *, evidence_root=None, _views=N
         admission: Actual native runtime evidence.
         evidence_root: Optional owned evidence directory required by applicable schema.
         _views: Saved journey views supplied only by the whole-journey grader.
+        strata_seed: Independently requested rehearsal sampler seed, absent for greedy decoding.
 
     Returns:
         Case scoring result retaining field gate and uncertainty; not submission evidence.
@@ -784,7 +794,9 @@ def evaluate_case(binding, rehearsal, admission, *, evidence_root=None, _views=N
         root = Path(evidence_root)
         if not root.is_absolute() or not root.is_dir() or root.is_symlink() or root.is_junction():
             raise ValueError('Missing Strata evidence directory')
-        model = strata_rehearsal_evidence(admission, rehearsal, _views, root)
+        model = strata_rehearsal_evidence(admission, rehearsal, _views, root, strata_seed)
+    elif strata_seed is not None:
+        raise ValueError('A seeded Strata trial requires Strata evidence')
     else:
         model = model_evidence(admission)
     if binding['schema'] >= 2:
@@ -923,10 +935,11 @@ def evaluate_values(binding, rehearsal, model, actual, evidence_root):
             'scope': f"Independent schema-{binding['schema']} value/control truth and native image identity; declared scope only, no submission claim"}
 
 
-def evaluate_saved_preview(binding, preview, *, evidence_root):
+def evaluate_saved_preview(binding, preview, *, evidence_root, strata_seed=None):
     """Grade the collected result of the real saved-form flow against frozen truth."""
     rehearsal, admission = preview['rehearsal'], preview['model_admission']
-    result = evaluate_case(binding, rehearsal, admission, evidence_root=evidence_root, _views=preview.get('views'))
+    result = evaluate_case(binding, rehearsal, admission, evidence_root=evidence_root,
+                           _views=preview.get('views'), strata_seed=strata_seed)
     if binding['schema'] < 5:
         return result
     case = binding['case']

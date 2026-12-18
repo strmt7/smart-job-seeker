@@ -142,6 +142,27 @@ and all four blank parent controls. Report blind overview transcription
 and close-up recovery separately. A close-up cannot clear a failed
 overview mismatch check.
 
+## Whole-journey sampling comparison
+
+For a frozen schema 5 or 6 case, run `tools/qualify_private_rehearsal.py`
+with `--strata`, `--fixture`, `--corpus` and `--case-id`. Preserve the same
+case, engine, worker, host reserves and deadline. Register seeds before
+testing. Repeat the command with `--strata-seed 137` to apply the
+[Qwen thinking sampler](https://huggingface.co/Qwen/Qwen4-35B-A3B)
+to every text and image turn. This option is separate from the vision-only
+experiment above. Omission explicitly clears inherited rehearsal seeds.
+The grader derives the expected sampler and both profile bindings from the
+requested seed. Supply the original `strata_seed` when regrading a saved run.
+
+Compare first attempts and declared manual stops separately. Inspect the
+first divergent observation before attributing later differences to the
+sampler. A length failure reports the request number, expanded prompt,
+image and generation counts, closing reasoning boundary and the longest
+exactly periodic token suffix. The suffix can include a partial last
+period. It describes repetition without revealing text. It cannot prove a
+loop, authorize a retry or establish a correct response. Never grade an
+unfinished answer as an observation.
+
 ## Saved handoffs across frames
 
 Run `py -3.13 -B tools/qualify_review_ui.py --browser-bundle $browser --saved-handoff`

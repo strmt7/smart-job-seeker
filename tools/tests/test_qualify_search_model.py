@@ -149,9 +149,11 @@ class StrataProtocolTests(unittest.TestCase):
                 drafts.verify_cross_site_decoding(result, 42)
 
     def test_upstream_sampling_requires_a_reproducible_vision_seed(self):
-        for task in ('search', 'vision', 'mapping', 'history', 'fit'):
+        for task in ('search', 'vision', 'mapping', 'history', 'fit', 'rehearsal'):
             self.assertEqual(strata.sampling_profile(task, None), {'temperature': 0})
-            if task != 'vision':
+            if task in ('vision', 'rehearsal'):
+                self.assertEqual(strata.sampling_profile(task, 42), strata.sampling_profile('vision', 42))
+            else:
                 with self.assertRaises(ValueError):
                     strata.sampling_profile(task, 42)
         for seed in (0, -1, True, 2**32, '42', 1.5):
@@ -947,6 +949,32 @@ class StrataProtocolTests(unittest.TestCase):
                 strata.read_reply(io.BytesIO(data), 11, image=True)
         with self.assertRaises(ValueError):
             strata.read_reply(io.BytesIO(ack + output), 11)
+
+    def test_failure_tail_matches_exhaustive_suffix_search(self):
+        from itertools import product
+        for size in range(10):
+            for ids in product(range(2), repeat=size):
+                expected = next(((span, width)
+                                 for span in range(size, 1, -1)
+                                 for width in range(1, span // 2 + 1)
+                                 if ids[-span:-width] == ids[width - span:]), (0, 0))
+                self.assertEqual(strata.repeated_tail(ids), expected, ids)
+
+    def test_length_diagnostic_does_not_disclose_or_accept_partial_generation(self):
+        for ids, phase in [
+                ([237845, 237846] * 4096, 'no_closing_think, repeated_tail=8192, period=2'),
+                ([237845, 248069, 237846], 'after_closing_think=1'),
+                ([237845, 248069, 248069], 'invalid_think_boundary')]:
+            stream = b'IMG 1 32\n' + b''.join(f'T {i}\n'.encode() for i in ids)
+            stream += f'DONE {len(ids)} 42 3 2 length 0 0 0 0 0\n'.encode()
+            with self.assertRaises(ValueError) as failure:
+                strata.read_reply(io.BytesIO(stream), 11, image=True)
+            message = str(failure.exception)
+            self.assertIn(f'length, {len(ids)}/8192 tokens, prompt=42, image=32, context=65536', message)
+            self.assertIn(phase, message)
+            self.assertLess(len(message), 260)
+            for token in ids:
+                self.assertNotIn(str(token), message)
 
     def test_native_terminal_count_and_eos_must_match(self):
         valid = b'PP 11 11 30 4\nT 17\nT 248046\nSTAT decode_tps=5\nDONE 2 11 3 2 stop 0 0 0 0 0\n'

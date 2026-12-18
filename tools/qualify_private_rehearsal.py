@@ -106,6 +106,35 @@ def source_snapshot(root):
     return snapshot
 
 
+def failed_strata_diagnostic(log):
+    """Extract only known stop counters from a failed test. Never use these to grade."""
+    with log.open('rb') as stream:
+        stream.seek(max(0, os.fstat(stream.fileno()).st_size - 65536))
+        lines = stream.read(65536).splitlines()
+    prefix = b'called `Result::unwrap()` on an `Err` value: "'
+    errors = [line[len(prefix):-1] for line in lines if line.startswith(prefix) and line.endswith(b'"')]
+    if len(errors) != 1:
+        return None
+    error = errors[0].decode('ascii', errors='replace')
+    memory = re.fullmatch(r'Strata stopped after available (physical RAM|system commit) '
+                          r'fell by more than (10|12|16) GiB', error)
+    if memory:
+        return dict(kind='host_memory_delta', resource=memory[1], threshold_gib=int(memory[2]))
+    match = re.fullmatch(
+        r'Generation ([0-9]{1,10}): Strata generation stopped without a final answer '
+        r'\((length|cancel|nonfinite|unknown), ([0-9]{1,5})/([0-9]{1,5}) tokens, '
+        r'prompt=([0-9]{1,5}), image=([0-9]{1,5}), context=([0-9]{1,6}), '
+        r'(no_closing_think|invalid_think_boundary|after_closing_think=([0-9]{1,5})), '
+        r'repeated_tail=([0-9]{1,5}), period=([0-9]{1,5})\)', error)
+    if not match:
+        return None
+    return dict(kind='generation_stop', sequence=int(match[1]), reason=match[2],
+                generated_tokens=int(match[3]), output_limit=int(match[4]), prompt_tokens=int(match[5]),
+                image_tokens=int(match[6]), context_tokens=int(match[7]), boundary=match[8].split('=')[0],
+                tokens_after_boundary=int(match[9]) if match[9] else None,
+                repeated_tail_tokens=int(match[10]), period_tokens=int(match[11]))
+
+
 def partial_checkpoints(folder):
     """Index retained observations after the controller confirms process exit."""
     answers = folder / 'automatic-rehearsal/answers'
@@ -198,6 +227,8 @@ def main():
                          help='Use the configured Strata rehearsal worker with a frozen schema 5 or 6 case')
     backend.add_argument('--native-appdata', type=Path,
                         help='Private APPDATA under target with the installed llama.cpp package and managed GGUF')
+    parser.add_argument('--strata-seed', type=int,
+                        help='Use seeded Qwen sampling for every Strata rehearsal turn (default greedy)')
     parser.add_argument('--job-memory-gib', type=int,
                         help='Override the aggregate test-job limit, subject to host admission')
     parser.add_argument('--host-reserve-gib', type=int, default=6,
@@ -209,6 +240,8 @@ def main():
     parser.add_argument('--candidate-snapshot', type=Path,
                         help='Exact native candidate snapshot frozen for a schema 6 case')
     args = parser.parse_args()
+    if args.strata_seed is not None and (not args.strata or not 1 <= args.strata_seed < 2**32):
+        parser.error('--strata-seed requires --strata and a positive 32-bit integer')
     if os.name != 'nt': parser.error('Windows native qualification only')
     if args.strata:
         if not args.corpus or not args.case_id:
@@ -332,7 +365,11 @@ def main():
             'CARGO_BUILD_JOBS': '2', 'RUST_TEST_THREADS': '1', 'CARGO_TERM_COLOR': 'never'}
         scratch = folder / 'scratch'
         scratch.mkdir()
+        environment.pop('WAYPOINT_STRATA_REHEARSAL_SEED', None)
         if args.strata:
+            report['strata_seed'] = args.strata_seed
+            if args.strata_seed is not None:
+                environment['WAYPOINT_STRATA_REHEARSAL_SEED'] = str(args.strata_seed)
             environment['SJS_STRATA_REHEARSAL'] = '1'
             native_appdata = scratch / 'appdata'
             native_appdata.mkdir()
@@ -346,6 +383,10 @@ def main():
             '-Test', '-TestFilter', TEST, '-Ignored', '-NoCapture'], environment, log, timeout,
             memory_limit_bytes=job_budget, host_reserve_bytes=reserve_bytes)
         if report['run']['exit_code']:
+            if args.strata and log.is_file():
+                diagnostic = failed_strata_diagnostic(log)
+                if diagnostic:
+                    report['failure_diagnostic'] = diagnostic
             retained = folder / 'automatic-rehearsal.private.json'
             if retained.is_file():
                 report['unqualified_result_sha256'] = digest(retained)
@@ -376,7 +417,7 @@ def main():
             if bind_case(corpus, args.case_id, manifest, profile, candidate_snapshot=candidate_snapshot) != binding:
                 raise RuntimeError('Frozen corpus inputs changed during qualification')
             evaluation = evaluate_saved_preview(grading, result,
-                evidence_root=folder / 'automatic-rehearsal/screenshots')
+                evidence_root=folder / 'automatic-rehearsal/screenshots', strata_seed=args.strata_seed)
             report['evaluation'] = evaluation
         if args.strata:
             if evaluation.get('development_only') is not True:

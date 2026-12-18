@@ -519,8 +519,13 @@ fn run_session<T>(
         pack.clone()
     };
     #[cfg(test)]
-    let vision_seed = if task == "vision" {
-        std::env::var_os("WAYPOINT_STRATA_VISION_SEED")
+    let vision_seed = if matches!(task, "vision" | "rehearsal") {
+        let key = if task == "vision" {
+            "WAYPOINT_STRATA_VISION_SEED"
+        } else {
+            "WAYPOINT_STRATA_REHEARSAL_SEED"
+        };
+        std::env::var_os(key)
             .map(|value| {
                 value
                     .to_str()

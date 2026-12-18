@@ -16,6 +16,31 @@ with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.p
 
 @unittest.skipUnless(os.name == 'nt', 'The private rehearsal launcher targets Windows')
 class PrivateRehearsalLaunchTest(unittest.TestCase):
+    def test_failed_worker_diagnostic_excludes_private_or_ambiguous_log_content(self):
+        prefix = 'called `Result::unwrap()` on an `Err` value: "'
+        generation = (prefix + 'Generation 6: Strata generation stopped without a final answer '
+                      '(length, 8192/8192 tokens, prompt=558, image=243, context=65536, '
+                      'no_closing_think, repeated_tail=5091, period=721)"')
+        memory = prefix + 'Strata stopped after available physical RAM fell by more than 10 GiB"'
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / 'log'
+
+            def read(message):
+                log.write_text('fictional private data\n' + message + '\n', encoding='utf-8')
+                return launcher.failed_strata_diagnostic(log)
+
+            self.assertEqual(read(memory), dict(kind='host_memory_delta', resource='physical RAM',
+                                                threshold_gib=10))
+            self.assertEqual(read(generation), dict(kind='generation_stop', sequence=6, reason='length',
+                generated_tokens=8192, output_limit=8192, prompt_tokens=558, image_tokens=243,
+                context_tokens=65536, boundary='no_closing_think', tokens_after_boundary=None,
+                repeated_tail_tokens=5091, period_tokens=721))
+            self.assertEqual(read(generation.replace('no_closing_think', 'after_closing_think=0'))[
+                'tokens_after_boundary'], 0)
+            for message in (generation + '\n' + memory, generation.replace('length', 'private'),
+                            generation[:-1], memory.replace('10', 'private'), ''):
+                self.assertIsNone(read(message))
+
     def test_pre_inference_stop_requires_matching_native_barrier(self):
         entry = dict(blocked=True, barriers=['private detail'], barrier_count=1)
         stop = dict(status='stopped', reason='page_needs_review', view=1, barriers=entry['barriers'])
