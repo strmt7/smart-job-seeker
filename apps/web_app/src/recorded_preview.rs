@@ -587,6 +587,22 @@ fn render_archive<'a>(
                     if delegated && view.is_ok() && parent_valid {
                         views[0]["verified_frame_view"] = json!(child_view);
                     }
+                    if parent_binding.is_some() && delegated {
+                        if let Some(run) = rehearsal.as_mut() {
+                            if let Err(error) = &view {
+                                if parent_valid {
+                                    run.stop_capture(views.len(), error);
+                                }
+                            } else {
+                                finalize_mixed_review(
+                                    evidence.directory,
+                                    &mut views,
+                                    &run.fields,
+                                    parent_valid,
+                                );
+                            }
+                        }
+                    }
                     match view {
                         Ok(()) => {}
                         Err(error) => {
@@ -664,6 +680,33 @@ thread_local! {
     static TEST_FIELD_MEMORY_REFUSALS: std::cell::RefCell<std::collections::BTreeSet<usize>> =
         const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
 }
+/// Complete a child review only after returning to the original parent.
+#[cfg(windows)]
+fn finalize_mixed_review(folder: &Path, views: &mut [Value], fields: &[Value], parent_valid: bool) {
+    let Some(last) = views.last_mut() else { return };
+    if last["final_summary"]["status"] != "answers_verified" {
+        return;
+    }
+    last["final_summary"]["verified_parent_view"] = json!(1);
+    let valid = parent_valid
+        && crate::attempt_record::verify_final_review_images(folder, views, fields).is_ok();
+    let last = views.last_mut().unwrap();
+    last["final_review"] = json!(valid);
+    if !valid {
+        let summary = &mut last["final_summary"];
+        summary
+            .as_object_mut()
+            .unwrap()
+            .remove("verified_parent_view");
+        summary["status"] = json!("pending_manual_review");
+        summary["reason"] = json!(if parent_valid {
+            "mixed_review_evidence_incomplete"
+        } else {
+            "field_changed"
+        });
+    }
+}
+
 /// Share the isolated replay budget with the capture worker and local model.
 /// A checked-history holdout was still verifying required fields at 45 minutes.
 #[cfg(windows)]
@@ -692,7 +735,12 @@ fn record_scope(
     };
     let embedded = !matches!(scope, SavedScope::Page);
     let first_view = views.len() + 1;
-    let first_entry = rehearsal.as_ref().map_or(0, |run| run.fields.len());
+    let mixed = matches!(scope, SavedScope::Mixed(_));
+    let first_entry = if mixed {
+        0
+    } else {
+        rehearsal.as_ref().map_or(0, |run| run.fields.len())
+    };
     let mut summary_attachments = std::collections::BTreeMap::new();
     let mut document_transitions: Vec<RecordedDocumentTransition> = Vec::new();
     let mut prior = Vec::new();
@@ -730,10 +778,7 @@ fn record_scope(
                         record["capture_reason"] = json!(capture_reason);
                     }
                 } else {
-                    rehearsal.sections.push(json!({
-                        "view":view-1,"status":"stopped","reason":"section_capture_failed",
-                        "capture_reason":capture_reason
-                    }));
+                    rehearsal.stop_capture(view - 1, &error);
                 }
                 rehearsal.halted = true;
                 return Ok(());
@@ -918,10 +963,10 @@ fn record_scope(
                     (first_view, section, view),
                 ) {
                     Ok(mut captured) => {
-                        // A child-only summary has no evidence for the host's answers.
-                        if let Some(summary) =
-                            summary.filter(|_| !matches!(scope, SavedScope::Mixed(_)))
-                        {
+                        if let Some(summary) = summary {
+                            if mixed {
+                                transition["rechecked_parent_view"] = json!(1);
+                            }
                             let report = crate::recorded_summary::inspect(
                                 driver,
                                 &form,
@@ -936,7 +981,7 @@ fn record_scope(
                                 |input| rehearsal.vision.read_summary(input),
                             );
                             captured["final_review"] =
-                                json!(report["status"] == "answers_verified");
+                                json!(!mixed && report["status"] == "answers_verified");
                             captured["final_summary"] = report;
                         }
                         match driver.verify_recorded_view_document(&document) {
@@ -1750,6 +1795,14 @@ impl<'a> Rehearsal<'a> {
 
     // Lack of navigation in one scope must not prevent entry in a later
     // frame. Once inspection ends, hand unfinished forms back for review.
+    /// Anchor the stop to the last saved view. The failed capture has no image or view ID.
+    fn stop_capture(&mut self, last_view: usize, error: &str) {
+        self.halted = true;
+        self.sections
+            .push(json!({"view":last_view, "status":"stopped",
+            "reason":"section_capture_failed", "capture_reason":bounded_text(error)}));
+    }
+
     fn finish_frame_inspection(&mut self, views: &[Value], complete: bool) {
         if !complete {
             self.halted = true;
@@ -3001,6 +3054,38 @@ fn save_field_images(
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #[cfg(windows)]
+    #[test]
+    fn mixed_review_requires_both_scopes_and_complete_images() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let data = b"fictional screenshot";
+        let hash = waypoint_domain::sha256_hex(data);
+        for n in 1..=5 {
+            std::fs::write(dir.path().join(format!("{n:04}.png")), data).unwrap();
+        }
+        let views = [
+            json!({"kind":"page","field_count":1,"verified_frame_view":2,"image":"0001.png","sha256":hash}),
+            json!({"kind":"frame","image":"0002.png","sha256":hash}),
+            json!({"kind":"frame","scope_view":2,"image":"0003.png","sha256":hash,
+                "final_summary":{"status":"answers_verified","expected_count":2,"matched_count":2}}),
+        ];
+        let entries = [1,2].map(|n| json!({"view":n,"status":"visually_matched","native_verified":true,"image":format!("{:04}.png",n+3),"sha256":hash}));
+        let check = |fields: &[serde_json::Value], parent| {
+            let mut observed = views.clone();
+            super::finalize_mixed_review(dir.path(), &mut observed, fields, parent);
+            observed[2]["final_review"] == true
+        };
+        assert!(check(&entries, true));
+        assert!(!check(&entries, false));
+        assert!(!check(&entries[1..], true));
+        std::fs::write(dir.path().join("0004.png"), b"other entry").unwrap();
+        assert!(!check(&entries, true));
+        std::fs::write(dir.path().join("0004.png"), data).unwrap();
+        std::fs::remove_file(dir.path().join("0002.png")).unwrap();
+        assert!(!check(&entries, true));
+    }
+
     #[test]
     fn empty_page_stop_requires_one_unblocked_top_level_view() {
         use super::single_empty_page;
@@ -3165,6 +3250,33 @@ pub(crate) mod tests {
             &serde_json::json!({"value":"x".repeat(512*1024)})
         )
         .is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn failed_child_capture_keeps_the_host_and_stops_entry() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let folder = tempfile::tempdir().unwrap();
+        let mut archive = ScreenshotArchive::new(folder.path());
+        let image = STANDARD.encode(b"\x89PNG\r\n\x1a\nHost");
+        archive.save(&image).unwrap();
+        fs::write(folder.path().join("0002.png"), b"existing").unwrap();
+        let mut run = Rehearsal::with_vision(
+            RehearsalVision::manual(std::time::Instant::now()),
+            false,
+            None,
+            std::time::Duration::ZERO,
+        );
+        run.halted = false;
+        run.stop_capture(1, &archive.save(&image).unwrap_err());
+        assert!(run.halted);
+        assert_eq!(run.sections[0]["view"], 1);
+        assert_eq!(run.sections[0]["reason"], "section_capture_failed");
+        assert_eq!(archive.count, 1);
+        assert_eq!(
+            fs::read(folder.path().join("0002.png")).unwrap(),
+            b"existing"
+        );
     }
 
     #[cfg(windows)]

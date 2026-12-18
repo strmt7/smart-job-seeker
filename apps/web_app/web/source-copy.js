@@ -119,6 +119,17 @@
     const index = preview.views.length - 1;
     const view = preview.views[index];
     const summary = view?.final_summary;
+    const host = preview.views[0];
+    if (view?.kind === 'frame' && host?.field_count > 0) {
+      const fields = preview.rehearsal?.fields;
+      const stop = preview.rehearsal?.sections?.at(-1);
+      if (host.kind !== 'page' || host.verified_frame_view !== 2 || view.scope_view !== 2
+          || stop?.rechecked_parent_view !== 1 || stop.review_view !== index + 1
+          || summary?.verified_parent_view !== 1 || !Array.isArray(fields)
+          || fields.length !== summary.expected_count
+          || !fields.some(field => field?.view === 1) || !fields.some(field => field?.view === 2)
+          || fields.some(field => field?.native_verified !== true || field.status !== 'visually_matched')) return -1;
+    }
     if (!['page','frame'].includes(view?.kind) || view.review_observation !== true || view.final_review !== true
         || summary?.scope !== 'offline_saved_summary' || summary.status !== 'answers_verified'
         || summary.native_revalidated !== true || summary.native_incomplete !== false

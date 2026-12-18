@@ -1167,7 +1167,9 @@ def check_mixed_transition(source, destination, step):
             raise ValueError('Unexpected mixed document replacement')
         return
     receipt = step.get('document_transition')
-    if (step.get('status') != 'advanced' or not archived_transition_binds(receipt, source, destination)
+    review = (step.get('status') == 'stopped' and step.get('reason') == 'no_editable_fields'
+              and destination.get('review_observation') is True and destination.get('final_review') is True)
+    if ((step.get('status') != 'advanced' and not review) or not archived_transition_binds(receipt, source, destination)
             or 'embedded_source' in receipt or 'embedded_destination' in receipt
             or source.get('frame_sha256') != destination.get('frame_sha256')
             or destination.get('frame_sha256') != hashlib.sha256(receipt['frame'].encode()).hexdigest()
@@ -1218,7 +1220,14 @@ def observe_journey_views(workflow, fields, rehearsal, views, root):
             raise ValueError('Unexpected views before the active form')
         owner = check_frame_host(view_at(1), view_at(2), root, mixed=mixed)
         if mixed:
-            if (final or len(steps) < 2 or not exact_count(steps[0].get('view'), 1)
+            if final:
+                summary = end.get('final_summary')
+                if (end.get('kind') != 'frame' or not isinstance(summary, dict)
+                        or not exact_count(summary.get('verified_parent_view'), 1)
+                        or not exact_count(stop.get('rechecked_parent_view'), 1)):
+                    raise ValueError('Missing parent check for the combined review')
+                check_mixed_transition(active, end, stop)
+            if (len(steps) < 2 or not exact_count(steps[0].get('view'), 1)
                     or steps[0] != {'view': 1, 'status': 'stopped', 'reason': 'no_forward_control'}
                     or end_index != len(views)):
                 raise ValueError('Unverified transition from the parent to the embedded form')

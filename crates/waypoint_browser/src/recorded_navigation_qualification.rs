@@ -2145,6 +2145,12 @@ fn mixed_form_refuses_competing_parent_action() {
 
 #[test]
 #[ignore = "explicit fictional mixed navigation with isolated headless engine"]
+fn mixed_form_reads_archived_review() {
+    mixed_form_case(MixedCase::Review);
+}
+
+#[test]
+#[ignore = "explicit fictional mixed navigation with isolated headless engine"]
 fn mixed_form_crosses_archived_child_documents() {
     mixed_form_case(MixedCase::Document);
 }
@@ -2157,6 +2163,7 @@ fn mixed_form_rejects_unsolicited_child_document() {
 
 #[derive(Debug, PartialEq)]
 enum MixedCase {
+    Review,
     Document,
     Unsolicited,
     ChangedOnInput,
@@ -2198,7 +2205,11 @@ fn mixed_form_case(case: MixedCase) {
         ),
         (
             child,
-            if case == MixedCase::Document {
+            if case == MixedCase::Review {
+                r#"<label for=name>Supervisor name</label><input id=name required>
+                <button type=button onclick="location.assign('/location')">Review answers</button>"#
+                    .to_owned()
+            } else if case == MixedCase::Document {
                 r#"<label for=name>Supervisor name</label><input id=name required>
                 <button type=button onclick="location.assign('/location')">Next section</button>"#
                     .to_owned()
@@ -2226,8 +2237,15 @@ fn mixed_form_case(case: MixedCase) {
                 .unwrap();
         builder.add(url, response).unwrap();
     }
-    if matches!(case, MixedCase::Document | MixedCase::Unsolicited) {
-        let body = r#"<!doctype html><link rel=icon href=data:,><label for=city>City</label><input id=city required>"#;
+    if matches!(
+        case,
+        MixedCase::Document | MixedCase::Unsolicited | MixedCase::Review
+    ) {
+        let body = if case == MixedCase::Review {
+            r#"<!doctype html><link rel=icon href=data:,><h1>Review answers</h1><dl><dt>Applicant name</dt><dd>Avery</dd><dt>Supervisor name</dt><dd>Taylor</dd></dl>"#
+        } else {
+            r#"<!doctype html><link rel=icon href=data:,><label for=city>City</label><input id=city required>"#
+        };
         let wire = format!("HTTP/1.1 200 Fictional\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{body}",body.len());
         let response =
             waypoint_net::read_asset_response(&mut std::io::Cursor::new(wire), "GET", 1024 * 1024)
@@ -2299,8 +2317,14 @@ fn mixed_form_case(case: MixedCase) {
         }
         if navigate {
             let mut reviewer = Reviewer {
-                label: "Next section",
-                intent: if case == MixedCase::Continue {
+                label: if case == MixedCase::Review {
+                    "Review answers"
+                } else {
+                    "Next section"
+                },
+                intent: if case == MixedCase::Review {
+                    RecordedSectionIntent::Review
+                } else if case == MixedCase::Continue {
                     RecordedSectionIntent::Continue
                 } else {
                     RecordedSectionIntent::Advance
@@ -2324,6 +2348,22 @@ fn mixed_form_case(case: MixedCase) {
                 "{:?}",
                 reviewer.inventory
             );
+            if case == MixedCase::Review {
+                if let RecordedSectionOutcome::Stopped(reason) = outcome {
+                    return Err(DriverError(format!("Review stopped: {}", json!(reason))));
+                }
+                assert!(matches!(
+                    outcome,
+                    RecordedSectionOutcome::ReviewRequired {
+                        reason: RecordedSectionStop::NoEditableFields,
+                        summary: Some(Ok(_)),
+                        document_transition: Some(_),
+                        ..
+                    }
+                ));
+                assert_eq!(driver.leave_captured_frame()?, verified);
+                return driver.verify_recorded_field(&applicant);
+            }
             if case == MixedCase::Document {
                 let RecordedSectionOutcome::Advanced {
                     form,

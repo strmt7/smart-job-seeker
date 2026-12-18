@@ -619,6 +619,24 @@ function harness(api, onFinished, latest = () => null) {
   const checkedSummary = summaryPreview(true,verifiedRecord);
   assert(find(checkedSummary,node => node.textContent==='Summary answers verified'));
   assert(find(checkedSummary,node => node.textContent==='2 of 2 prepared answers verified in the saved summary.'));
+  const mixedSummary = (verifiedParent, imageVerified) => {
+    const panel = harness(async () => {}).preview({
+      views:[{...preview.views[0],kind:'page',field_count:1,verified_frame_view:2},handoffView,
+        {...terminal,kind:'frame',scope_view:2,observed_after_view:2,final_review:true,
+          final_summary:{...verifiedRecord,verified_parent_view:verifiedParent}}],
+      truncated:false,uninspected_frames:0,replay:isolatedReplay,manifest_sha256:digest,
+      final_review_image_verified:imageVerified,
+      rehearsal:{scope:'fictional_saved_form',halted:true,
+        fields:[1,2].map(view=>({view,native_verified:true,status:'visually_matched'})),
+        sections:[{view:1,status:'stopped',reason:'no_forward_control'},
+          {view:2,status:'stopped',reason:'no_editable_fields',review_view:3,rechecked_parent_view:1}]}
+    },{});
+    button(panel,'Open review view')?.listeners.click();
+    return find(panel,node=>node.textContent==='Summary answers verified');
+  };
+  assert(mixedSummary(1,true));
+  assert.equal(mixedSummary(undefined,true),undefined);
+  assert.equal(mixedSummary(1,false),undefined);
   const checkedSelect = find(checkedSummary,node => node.tag==='select');
   assert.equal(checkedSelect.value,'1');
   checkedSelect.value='0';

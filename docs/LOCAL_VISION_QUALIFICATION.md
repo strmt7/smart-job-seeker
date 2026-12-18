@@ -194,6 +194,22 @@ Keep the existing independent checks for child-only forms, captured
 frames, stale owners and wrong summary answers. A genuine submission
 or an employer page is outside this test.
 
+### Review inside an embedded form
+
+Use the isolated `mixed_form_` suite for a parent with fields and one
+separately hosted editor. A read-only child may lose its form warning.
+Initial admission still requires a form. Recheck the parent document,
+owner, child response chain and every parent answer before accepting
+the result. Only the single eligible non-submit control may advance.
+
+For the model run, freeze the parent and child controls in the first
+logical section and declare both sets of answers in the terminal rows.
+Check native and visual agreement for every answer. A summary containing
+only the child answers must stay manual. On reopen, verify the original
+page, child views, entered values, detail images and review against the
+saved file digests. Test unavailable image storage separately from
+corruption after capture. Never overwrite a conflicting screenshot.
+
 ## Mixed employment rows
 
 For changes to the workspace picker or career review lifecycle, start with

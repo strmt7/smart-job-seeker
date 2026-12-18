@@ -533,6 +533,22 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             with self.subTest(key=key), patch.dict(row, {key: wrong}), self.assertRaises(ValueError):
                 observe()
 
+        self.final_view.update(kind='frame', section=1, scope_view=2,
+                               document_url_sha256=child['document_url_sha256'])
+        self.summary['verified_parent_view'] = 1
+        workflow['terminal'].update(kind='final_review', reason='no_editable_fields')
+        steps[-1].update(reason='no_editable_fields', review_view=3, rechecked_parent_view=1)
+
+        def review():
+            return corpus.observe_journey_views(workflow, self.case['expected_fields'],
+                dict(halted=True, sections=steps, fields=self.fields), self.views, self.root)
+
+        self.assertIs(review(), self.final_view)
+        for row, key in [(steps[-1], 'rechecked_parent_view'), (self.summary, 'verified_parent_view'),
+                         (self.final_view, 'frame_sha256')]:
+            with self.subTest(key=key), patch.dict(row, {key: 2}), self.assertRaises(ValueError):
+                review()
+
     def test_mixed_navigation_requires_same_child_and_rechecked_parent(self):
         host, first = self.views[:2]
         self.add_section('city', 'City', 'text', {'value': 'Salem'}, 'Salem')

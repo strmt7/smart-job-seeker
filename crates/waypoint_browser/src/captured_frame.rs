@@ -1227,7 +1227,9 @@ impl CdpDriver {
                     || (parent.is_some()
                         && !matches!(
                             choice.intent,
-                            RecordedSectionIntent::Advance | RecordedSectionIntent::Continue
+                            RecordedSectionIntent::Advance
+                                | RecordedSectionIntent::Continue
+                                | RecordedSectionIntent::Review
                         ))
                 {
                     return Ok(Stopped(NavigationNeedsReview));

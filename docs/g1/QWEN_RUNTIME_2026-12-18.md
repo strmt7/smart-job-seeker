@@ -993,8 +993,37 @@ Available physical memory stayed above 19 GiB. Cleanup found no remaining
 project processes, services, tasks, startup entries or matching firewall
 events.
 
-Next inject child capture failure and require independent parent and child
-evidence before a combined final review. Keep child-only summaries manual.
+### Combined final review in a separate-origin child
+
+The first fictional browser run stopped at navigation review. Moving to
+a read-only child removed the warning about embedded form fields. Keep
+the warning as an initial admission requirement and validate the pinned
+owner and both documents on return. The revised isolated test reached
+the archived review and verified the parent answer after leaving the frame.
+
+A new frozen fictional fellowship case (corpus SHA-256
+`e4f96a6e420cf84a3afe24bc0748101f79b9a5c3a07a3bbe1760b5733ef063ac`)
+reached the declared combined final review on its first model run.
+Qwen4 Strata Lite used xhigh, 65,536 tokens of context and 13 image
+requests. The parent email and embedded name both matched native and
+visual evidence, including both rows on the final screen. No incorrect
+or unexpected entries, false readiness or external delivery. Peak job
+commit was 8.13 GiB and sampled available RAM stayed above 13.2 GiB.
+This is one development example without attachments or live employer actions.
+
+The independent grader rejected six in-memory mutations of the saved
+run. These removed the parent native row, visual observation, entry or
+recheck, substituted the wrong child image or reused the previous loader.
+The archive test forced a filename collision and checked the stop record
+without overwriting the existing image. A separate test removed the child
+image and changed a parent entry image. No full model run with a failing
+filesystem was attempted. The next cases should omit a parent row in
+the actual rendered summary and test a parent upload across navigation.
+
+Eight isolated browser regressions, 23 focused Rust tests, 65 corpus
+tests and the source-copy UI suite passed. Host audit found no remaining
+project processes, services, tasks or startup entries. The firewall log
+had no matching project or headless browser events during the checks.
 
 ## Upstream recheck
 
@@ -1012,6 +1041,13 @@ temperature 1, top-p 0.95 and top-k 20 across repeated frozen trials.
 a Qwen3-VL example. Verify local image requests independently before
 attributing that capability to this worker. No sampler, model or context
 change can fix the pre-inference stop above.
+
+The [official Qwen4 encoder](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8/blob/main/encoding_qwen4.py)
+confirms xhigh, high, low and off. A
+[community report](https://www.reddit.com/r/Qwen_AI/comments/1ycii8k/qwen4_35b_on_strata/)
+describes about 94 decode tokens per second on a modified RX 9070 XT setup.
+Its workload and engine differ from this visual rehearsal. Do not use
+that number as a measured rate for this build.
 
 ## Remaining work
 

@@ -548,7 +548,14 @@ impl CdpDriver {
         walls: &[String],
         prior: Option<&str>,
     ) -> Result<String, DriverError> {
-        if !Self::only_frame_walls(walls) {
+        // A read-only child review can lose the form warning. Initial admission
+        // still requires it. Revalidate the pinned owner and both documents below.
+        if walls.iter().any(|wall| {
+            !matches!(
+                wall.as_str(),
+                INACCESSIBLE_FRAME_FORM_REVIEW | UNINSPECTED_FRAME_REVIEW
+            )
+        }) {
             return Err(review());
         }
         let pinned = self.mixed_frame.as_ref().ok_or_else(review)?.frame.clone();

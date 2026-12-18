@@ -1169,20 +1169,24 @@ fn final_review_view(report: &Value) -> Option<&Value> {
 }
 
 #[derive(Debug)]
-enum ReviewImageIssue {
+pub(crate) enum ReviewImageIssue {
     Overview,
     Detail(usize),
 }
 
 /// Recheck every image used to verify the final review on disk. A reused
 /// transcription still refers to a separately captured, numbered image.
-fn verify_final_review_images(root: &Path, view: &Value) -> Result<(), ReviewImageIssue> {
+pub(crate) fn verify_final_review_images(
+    folder: &Path,
+    views: &[Value],
+    fields: &[Value],
+) -> Result<(), ReviewImageIssue> {
     use crate::recorded_preview::{
         directory, fingerprint_file, MAX_SCREENSHOT_BYTES, SCREENSHOT_BUDGET_BYTES,
     };
     use ReviewImageIssue::{Detail, Overview};
-    let folder = root.join("screenshots");
-    directory(&folder).map_err(|_| Overview)?;
+    let (view, prior) = views.split_last().ok_or(Overview)?;
+    directory(folder).map_err(|_| Overview)?;
     let mut remaining = SCREENSHOT_BUDGET_BYTES;
     let mut seen = std::collections::HashSet::new();
     let mut verify = |image: &Value| -> Option<()> {
@@ -1196,6 +1200,45 @@ fn verify_final_review_images(root: &Path, view: &Value) -> Result<(), ReviewIma
         (bytes >= 8 && image["sha256"] == digest).then_some(())
     };
     verify(view).ok_or(Overview)?;
+    if view["final_summary"].get("verified_parent_view").is_some()
+        || (view["kind"] == "frame" && views[0]["field_count"].as_u64().unwrap_or(0) > 0)
+    {
+        let summary = &view["final_summary"];
+        if prior.len() < 2
+            || prior[0]["verified_frame_view"] != 2
+            || prior[0]["kind"] != "page"
+            || prior[1..].iter().any(|page| page["kind"] != "frame")
+            || view["kind"] != "frame"
+            || view["scope_view"] != 2
+            || summary["verified_parent_view"] != 1
+            || summary["expected_count"] != fields.len()
+            || summary["matched_count"] != fields.len()
+            || !fields.iter().any(|field| field["view"] == 1)
+            || !fields.iter().any(|field| field["view"] == 2)
+        {
+            return Err(Overview);
+        }
+        for page in prior {
+            verify(page).ok_or(Overview)?;
+        }
+        for field in fields {
+            if field["status"] != "visually_matched"
+                || field["native_verified"] != true
+                || !matches!(field["view"].as_u64(), Some(n) if n > 0 && n <= prior.len() as u64)
+            {
+                return Err(Overview);
+            }
+            verify(field).ok_or(Overview)?;
+            if field.get("detail_image").is_some() || field.get("detail_sha256").is_some() {
+                verify(&json!({"image":field["detail_image"], "sha256":field["detail_sha256"]}))
+                    .ok_or(Overview)?;
+            }
+            if let Some(panes) = field.get("horizontal_input") {
+                verify(&panes["start"]).ok_or(Overview)?;
+                verify(&panes["end"]).ok_or(Overview)?;
+            }
+        }
+    }
     if let Some(details) = view["final_summary"].get("detail_reads") {
         for (index, detail) in details.as_array().ok_or(Overview)?.iter().enumerate() {
             let images = detail["images"]
@@ -1357,8 +1400,16 @@ impl SourcePage {
             .as_ref()
             .filter(|run| run.kind != waypoint_store::source_runs::SourceRunKind::Copy)
             .and_then(|_| value.get("source_page").cloned());
-        let final_review_image =
-            final_review_view(&value).map(|view| verify_final_review_images(&root, view));
+        let final_review_image = final_review_view(&value).map(|_| {
+            let preview = &value["result"]["preview"];
+            verify_final_review_images(
+                &root.join("screenshots"),
+                preview["views"].as_array().unwrap(),
+                preview["rehearsal"]["fields"]
+                    .as_array()
+                    .map_or(&[], Vec::as_slice),
+            )
+        });
         if let Some(preview) = clear_verified_projection(&mut value) {
             if let Some(verified) = verified {
                 preview.insert("verified_candidate_inputs".into(), verified);
@@ -3745,17 +3796,17 @@ mod tests {
         let mut view = json!({"image":"0001.png","sha256":hash,"final_summary":{"detail_reads":[
             {"images":[{"image":"0002.png","sha256":hash},{"image":"0003.png","sha256":hash}]}
         ]}});
-        verify_final_review_images(root.path(), &view).unwrap();
+        verify_final_review_images(&folder, std::slice::from_ref(&view), &[]).unwrap();
         for invalid in ["0001.png", "0002.png", "../0003.png", "0004.png"] {
             view["final_summary"]["detail_reads"][0]["images"][1]["image"] = json!(invalid);
             assert!(matches!(
-                verify_final_review_images(root.path(), &view),
+                verify_final_review_images(&folder, std::slice::from_ref(&view), &[]),
                 Err(ReviewImageIssue::Detail(0))
             ));
         }
         for malformed in [json!(null), json!({}), json!([{"images":[]}])] {
             view["final_summary"]["detail_reads"] = malformed;
-            assert!(verify_final_review_images(root.path(), &view).is_err());
+            assert!(verify_final_review_images(&folder, std::slice::from_ref(&view), &[]).is_err());
         }
     }
     #[test]
