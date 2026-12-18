@@ -78,6 +78,19 @@ the specific form warning. A passive panel should retain only the general
 frame obligation. In all three cases the parent should expose only its own
 blank field. Only the separate-site case enters a value. None invokes a model.
 
+For model-directed entry, use the same offline browser bundle and the
+configured Strata environment. Run each layout separately.
+
+```powershell
+py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts contact-sections --cross-site
+py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts contact-regions --cross-site
+```
+
+Check the entered frame identity, native answers, blank reference fields
+and all four blank parent controls. Report blind overview transcription
+and close-up recovery separately. A close-up cannot clear a failed
+overview mismatch check.
+
 ## Mixed employment rows
 
 For changes to the workspace picker or career review lifecycle, start with

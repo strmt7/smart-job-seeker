@@ -724,6 +724,8 @@ def main():
                                                     'residence-fr', 'residence-es', 'residence-nl', 'career-order', 'career-return'),
                        help='Map identical labels across separately named people and verify untouched fields')
     workspace = parser.add_mutually_exclusive_group()
+    workspace.add_argument('--cross-site', action='store_true',
+                           help='Plan and verify contacts in a sealed separate-site child document')
     workspace.add_argument('--workspace-ui', action='store_true',
                            help='Drive one isolated reviewed fill from the rendered workspace')
     workspace.add_argument('--workspace-closeups', action='store_true',
@@ -775,6 +777,8 @@ def main():
     mutation.add_argument('--replace-control', action='store_true',
                           help='Replace one input without changing its schema or pixels during full-page review')
     args = parser.parse_args()
+    if args.cross_site and args.grouped_contacts not in ('contact-sections', 'contact-regions'):
+        parser.error('--cross-site requires --grouped-contacts contact-sections or contact-regions')
     career = args.grouped_contacts in ('career-order', 'career-return')
     if args.during_history and not args.replace_career_row:
         parser.error('--during-history requires --replace-career-row')
@@ -944,6 +948,9 @@ def main():
             env['WAYPOINT_STRATA_FORM_BUDGET_GIB'] = str(form_budget)
         if mapping:
             env['SJS_STRATA_MAPPING'] = '1'
+        if args.cross_site:
+            env['WAYPOINT_CROSS_SITE_CONTACTS'] = '1'
+            receipt['scope'] = 'Strata planning, recorded child entry, blind visual and parent readback'
         if args.grouped_contacts:
             env['WAYPOINT_GROUPED_CONTACTS'] = args.grouped_contacts
             if career:
@@ -1163,6 +1170,18 @@ def main():
                     else:
                         key = json.loads(truth_file.read_bytes())[scenario]
                     plan = result_data['mapping']
+                    if args.cross_site:
+                        scope = plan['child_scope']
+                        prefix = 'waypoint-captured:' + scope['id'] + ':'
+                        if (not scope['id'] or scope['id'] == scope['discovery_id']
+                                or scope['origin'] != 'https://apply.example.invalid'
+                                or scope['parent_blank'] is not True
+                                or scope['child_verified'] != len(key['applicant'])
+                                or {field['selector'] for field in plan['fields']} != {
+                                    prefix + selector for selector in key['untouched'] + [a[0] for a in key['applicant']]}):
+                            raise RuntimeError('Child scope or parent readback did not verify')
+                        key['untouched'] = [prefix + selector for selector in key['untouched']]
+                        receipt['child_scope'] = scope
                     if (plan['applicant_matches'] is not True or plan['referee_held'] is not True
                             or plan['untouched'] != key['untouched']):
                         raise RuntimeError('The repeated contact scope was not verified')

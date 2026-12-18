@@ -1195,6 +1195,8 @@ class Container:
             args = [str(binary), '--headless=new', '--no-sandbox', '--no-first-run',
                     '--site-per-process',
                     '--enable-logging=stderr',
+                    # Consistent full-tile rendering for exact screenshot checks in offline replay.
+                    '--disable-partial-raster', '--num-raster-threads=1',
                     '--disable-gpu', '--disable-background-networking', '--disable-extensions', '--no-proxy-server',
                     '--disable-sync', '--no-default-browser-check', '--window-size=1280,900',
                     '--user-data-dir=' + str(self.folder / 'browser'), '--remote-debugging-pipe',

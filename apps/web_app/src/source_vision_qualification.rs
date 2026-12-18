@@ -678,6 +678,8 @@ fn native_runtime_verifies_rendered_form_values() {
     let conditional = mapped && std::env::var("WAYPOINT_CONDITIONAL_ENTRY").as_deref() == Ok("1");
     let progressive = conditional && conditional::progressive::enabled();
     let grouped = std::env::var("WAYPOINT_GROUPED_CONTACTS").ok();
+    let cross_site = std::env::var("WAYPOINT_CROSS_SITE_CONTACTS").as_deref() == Ok("1");
+    let scoped_selectors;
     let mut truth = None;
     let mut cases = if let Some(name) = grouped.as_deref() {
         assert!(mapped && !conditional);
@@ -758,13 +760,80 @@ fn native_runtime_verifies_rendered_form_values() {
         )
         .unwrap();
     }
-    if conditional || live_ui {
+    const CHILD: &str = "https://apply.example.invalid/contacts.html";
+    if cross_site {
+        assert!(
+            !live_ui
+                && matches!(
+                    grouped.as_deref(),
+                    Some("contact-sections" | "contact-regions")
+                )
+        );
+        let child = fs::read_to_string(fixtures.join(&config.entry)).unwrap();
+        let parent = format!(
+            r#"<!doctype html><style>body{{margin:0}}iframe{{display:block;border:0;width:900px;height:620px}}</style>
+            <iframe title="Application" src="{CHILD}"></iframe>{}"#,
+            cases[0].html
+        );
+        config.entry = "parent.html".into();
+        fs::write(fixtures.join(&config.entry), &parent).unwrap();
+        fixture_files.insert(config.entry.clone(), sha256_hex(parent.as_bytes()));
+        conditional::configure_frame_replay(&mut config, &directory, Some((CHILD, &child)))
+            .unwrap();
+    } else if conditional || live_ui {
         conditional::configure_replay(&mut config, &directory).unwrap();
     }
     let (mut browser, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
     assert!(ready.appcontainer && ready.capabilities == 0);
     assert!(!ready.network_isolation.loopback_exempt);
-    let entry = browser.open(&ready.entry_url).unwrap();
+    let mut entry = browser.open(&ready.entry_url).unwrap();
+    let mut child_scope = Value::Null;
+    let mut parent_controls = vec![];
+    if cross_site {
+        let key = truth.as_mut().unwrap();
+        parent_controls.extend(key.applicant.iter().map(|row| row.0));
+        parent_controls.extend(key.untouched.iter().copied());
+        assert_eq!(entry.schema.fields.len(), parent_controls.len());
+        for selector in &parent_controls {
+            browser.verify_text_value(selector, "").unwrap();
+        }
+        let frames = browser.captured_frames().unwrap();
+        assert_eq!(frames.frames.len(), 1);
+        assert!(!frames.truncated && frames.uninspected == 0);
+        let frame = &frames.frames[0];
+        entry = browser.enter_captured_frame(frame).unwrap();
+        assert_eq!(browser.current_url().unwrap(), CHILD);
+        assert_eq!(entry.origin, "https://apply.example.invalid");
+        // The discovery handle is deliberately retired on entry. Only the
+        // ephemeral namespace comes from the live schema. Fixture selectors,
+        // labels, expected values and untouched controls stay independent.
+        let (scope, _) = entry.schema.fields[0]
+            .selector
+            .strip_prefix("waypoint-captured:")
+            .unwrap()
+            .split_once(':')
+            .unwrap();
+        assert_eq!(scope.len(), 64);
+        assert!(scope.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_ne!(scope, frame.id());
+        scoped_selectors = parent_controls
+            .iter()
+            .map(|s| format!("waypoint-captured:{scope}:{s}"))
+            .collect::<Vec<_>>();
+        assert_eq!(entry.schema.fields.len(), scoped_selectors.len());
+        for selector in &scoped_selectors {
+            assert!(entry.schema.fields.iter().any(|f| f.selector == *selector));
+            browser.verify_text_value(selector, "").unwrap();
+        }
+        let mut selectors = scoped_selectors.iter();
+        for row in &mut key.applicant {
+            row.0 = selectors.next().unwrap();
+        }
+        for held in &mut key.untouched {
+            *held = selectors.next().unwrap();
+        }
+        child_scope = json!({"id":scope,"discovery_id":frame.id(),"origin":entry.origin,"parent_blank":null,"child_verified":0});
+    }
     let preflight = if conditional && std::env::var("WAYPOINT_CHECK_RELOAD").as_deref() == Ok("1") {
         conditional::check_reload(&mut browser, &entry, &directory)
     } else if live_ui && conditional::live_ui::change_requested() {
@@ -982,6 +1051,13 @@ fn native_runtime_verifies_rendered_form_values() {
         .and_then(|result| result.as_ref().err())
         .cloned();
     let _lease = crate::doc_suggest::lease().unwrap();
+    let overview = |driver: &mut waypoint_browser::CdpDriver| {
+        if cross_site {
+            driver.screenshot_captured_frame()
+        } else {
+            driver.screenshot_tile(0.0, 0.0, 900.0, 620.0)
+        }
+    };
     let mut evaluate = |read: &mut RenderedReader<'_>| {
         for case in &cases {
             let expected: Vec<_> = case
@@ -1016,13 +1092,54 @@ fn native_runtime_verifies_rendered_form_values() {
                 if let Some(key) = &truth {
                     key.verify_untouched(&mut browser)?;
                 }
+                let mut recorded = Vec::new();
+                let child = if cross_site {
+                    let child = browser.inspect_current().map_err(|e| e.to_string())?;
+                    if child.schema != preview.schema {
+                        return Err("Recorded application changed during planning".into());
+                    }
+                    Some(child)
+                } else {
+                    None
+                };
                 for mapping in &preview.suggestions {
-                    browser
-                        .execute(&BrowserCommand::Fill {
-                            selector: mapping.field_selector.clone(),
-                            value: mapping.value.clone(),
-                        })
-                        .map_err(|error| error.to_string())?;
+                    if let Some(form) = &child {
+                        let PacketValue::Text(value) = &mapping.value else {
+                            return Err("Expected a text answer".into());
+                        };
+                        let previous = recorded.iter().collect::<Vec<_>>();
+                        let entry = browser
+                            .rehearse_recorded_field_progressive(
+                                form,
+                                &mapping.field_selector,
+                                value,
+                                &previous,
+                                |target| {
+                                    if preview.schema.fields.iter().any(|f| {
+                                        f.selector == mapping.field_selector
+                                            && f.label == target.label()
+                                    }) {
+                                        Ok(())
+                                    } else {
+                                        Err(waypoint_applications::driver::DriverError(
+                                            "Recorded label changed".into(),
+                                        ))
+                                    }
+                                },
+                            )
+                            .map_err(|e| e.to_string())?;
+                        if entry.observed_value() != value {
+                            return Err("Recorded answer changed".into());
+                        }
+                        recorded.push(entry);
+                    } else {
+                        browser
+                            .execute(&BrowserCommand::Fill {
+                                selector: mapping.field_selector.clone(),
+                                value: mapping.value.clone(),
+                            })
+                            .map_err(|error| error.to_string())?;
+                    }
                     if let Some(key) = &truth {
                         key.verify_untouched(&mut browser)?;
                     }
@@ -1040,10 +1157,18 @@ fn native_runtime_verifies_rendered_form_values() {
                     .map_err(|e| e.to_string())?;
                 mapping["passed"] = json!(true);
             }
-            let image = browser
-                .screenshot_tile(0.0, 0.0, 900.0, 620.0)
-                .map_err(|err| err.to_string())?;
+            let image = overview(&mut browser).map_err(|err| err.to_string())?;
             save_image(&fixtures.join(format!("{}.png", case.id)), &image)?;
+            if cross_site {
+                let check = overview(&mut browser).map_err(|err| err.to_string())?;
+                if check != image {
+                    save_image(
+                        &fixtures.join(format!("{}-before-model.png", case.id)),
+                        &check,
+                    )?;
+                    return Err("The child screenshot changed before model review".into());
+                }
+            }
             let hash = sha256_hex(image.as_bytes());
             requests.push((hash.clone(), false));
             let raw = read(&image, &expected, None);
@@ -1053,7 +1178,16 @@ fn native_runtime_verifies_rendered_form_values() {
             let raw_passed = raw
                 .as_ref()
                 .is_ok_and(|value| criterion(case, value, false));
-            let first_capture = browser.screenshot_tile(0.0, 0.0, 900.0, 620.0).ok();
+            let recheck =
+                |driver: &mut waypoint_browser::CdpDriver, stage: &str| -> Result<String, String> {
+                    let current =
+                        overview(driver).map_err(|error| format!("{stage} capture: {error}"))?;
+                    if current != image {
+                        save_image(&fixtures.join(format!("{}-{stage}.png", case.id)), &current)?;
+                    }
+                    Ok(current)
+                };
+            let first_capture = Some(recheck(&mut browser, "after-model")?);
             let same_image = first_capture.as_ref() == Some(&image);
             let mut reviewed = raw.clone();
             let mut focused = Vec::new();
@@ -1159,7 +1293,7 @@ fn native_runtime_verifies_rendered_form_values() {
                     }
                 }
             }
-            let after = browser.screenshot_tile(0.0, 0.0, 900.0, 620.0).ok();
+            let after = Some(recheck(&mut browser, "after-readback")?);
             let same_image = crate::visual_review::interval_freshness(
                 Some(&hash),
                 first_capture.as_deref(),
@@ -1242,6 +1376,36 @@ fn native_runtime_verifies_rendered_form_values() {
                 },
             )
         })
+    };
+    let run = if cross_site {
+        let check_scope = (|| -> Result<(), String> {
+            let key = truth.as_ref().unwrap();
+            let verified = key
+                .applicant
+                .iter()
+                .filter(|(selector, _, value)| browser.verify_text_value(selector, value).is_ok())
+                .count();
+            child_scope["child_verified"] = json!(verified);
+            key.verify_untouched(&mut browser)?;
+            browser.leave_captured_frame().map_err(|e| e.to_string())?;
+            if browser.current_url().map_err(|e| e.to_string())? != ready.entry_url {
+                return Err("Parent changed".into());
+            }
+            for selector in &parent_controls {
+                browser
+                    .verify_text_value(selector, "")
+                    .map_err(|e| e.to_string())?;
+            }
+            child_scope["parent_blank"] = json!(true);
+            if verified != key.applicant.len() {
+                return Err("Missing final child readback".into());
+            }
+            Ok(())
+        })();
+        mapping["child_scope"] = child_scope;
+        run.and_then(|result| check_scope.map(|()| result))
+    } else {
+        run
     };
     let non_read_requests = browser
         .observed_non_read_requests()

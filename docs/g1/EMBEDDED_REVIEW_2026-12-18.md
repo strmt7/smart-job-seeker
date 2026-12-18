@@ -146,3 +146,38 @@ The saved preview now lists frame origins, distinguishes multiple
 embedded forms and links to the stopped view. The automated UI tests
 exercise local view selection only. No button in this flow navigates
 to the employer.
+
+## Model-directed entry across sites
+
+The two offline contact layouts repeated all four controls in a separate
+HTTPS child and its parent. The browser entered the child under a fresh
+identity. Strata Qwen4 35B A3B used HIP, xhigh reasoning, a 32,768-token
+context and CPU vision. Neither image prompt supplied the answer key.
+
+| Layout | Correct native entries | Blind overview | After close-ups | Complete |
+| --- | --- | --- | --- | --- |
+| Sections | 2/2 | 2/2 | 2/2 without retry | Yes |
+| Regions | 2/2 | 0/2 | 2/2 | No |
+
+Across both runs all four reference controls and eight parent controls
+remained empty. Both final screenshots matched their earlier capture
+byte for byte. Neither run observed a non-read request. Both browsers
+closed. No live employer interaction or delivery was tested.
+
+The regions overview read Candidate as Candide. The wrong email test
+returned `unobserved` where `differs_from_transcription` was required.
+Both individual crops rejected wrong answers. Rechecking headings,
+increasing render resolution and separately extracting headings still
+lost letters. Those experimental changes were reverted. Test independent
+heading crops on unseen layouts before considering wider use. Keep
+ambiguous labels unresolved.
+
+Earlier sections captures differed by one intensity level at eight
+rounded-corner pixels. Full-tile rendering with one raster thread kept
+these two captures stable. This small sample cannot establish stability
+across browser versions. Exact image comparison remains required.
+
+Native results SHA-256 in table order
+
+- `b0d08df285e997a883971bc687992c4d02560ffaf7645a4de3814b98eab19b6d`
+- `b7116d1b4a169179f0fa6dc79139faa7ab5b44aed2f8e4a0ded046d6345b2b64`
