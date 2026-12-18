@@ -243,6 +243,35 @@ passed, including rejection of a substituted section digest.
 - Fixture SHA-256 `36d00fdaf0e8d6fa1e7af8abba6341b233ae9d35704005d463d7c87f368961f0`
 - Native result SHA-256 `9ab0060e24450f62e7da1ce7d40afa0552f31452985026fdcffebd781ec92746`
 
+## Native verification on a long form
+
+The original review loop stopped after 128 controls even when time remained.
+Removing the count limit allowed 130 in a simulated driver. In the isolated
+Windows browser, the eight-second budget initially allowed 68/130. Reading
+only the document root and first level for ordinary selector lookup also
+produced 68/130. Frame and shadow lookups still fetch the complete tree.
+
+The rehearsal relay now polls at 1 ms during a command burst and returns
+to 5 ms after 50 ms without a host command. The first run with this change
+verified all 130 and detected the altered expectation at position 129, but
+the test omitted the unverified-label warning from its expected text.
+After correcting that assertion, the isolated run passed with 130/130,
+then 128 verified, one mismatch and one unchecked. It recorded zero
+non-read requests and released its scratch directory. Receipt SHA-256
+`40ff93724302d8f47d939616fb0002fad4ed02f911c2952627d937037a3da626`.
+
+This is a readback check on prefilled text controls. It does not establish
+entry, model accuracy on 130 questions or performance on an employer site.
+The relay change applies to isolated rehearsals only. Live review still
+stops on the first failure or expiry of the eight-second budget.
+
+The separate-frame contact-similar regression retained the same browser
+and fixture digests. The overview, both section sources and both crops
+matched the earlier PNG bytes. Both child values verified, the parent
+remained blank, both criteria and both heading checks passed, and the
+browser closed with zero non-read requests. Native result SHA-256
+`89545646792f9bf7dbb5a6ef56f396c0828ab44630138c3346b3fec79733983a`.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,

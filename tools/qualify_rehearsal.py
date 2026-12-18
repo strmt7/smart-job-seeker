@@ -351,6 +351,39 @@ def finish_evidence(evidence: dict, folder: Path, canary=None):
             (folder / 'result.private.json').write_text(json.dumps(evidence, indent=2), encoding='utf-8')
 
 
+def qualify_long_form(engine: Path, python: Path, files: dict[str, str]) -> int:
+    """Run the isolated, read-only long-form check under the standard Windows job."""
+    target = REPO / 'target'
+    shell = shutil.which('pwsh')
+    if not shell or not engine.resolve(strict=True).is_relative_to(target.resolve(strict=True)):
+        raise ValueError('Long-form checks require PowerShell 7 and an engine under target')
+    test = 'isolated_long_form_checks_late_changes'
+    build = REPO / 'apps/web_app/scripts/build-windows.ps1'
+    command = [shell, '-NoProfile', '-NonInteractive', '-File', str(build),
+               '-Test', '-TestFilter', test, '-Ignored', '-NoCapture']
+    environment = dict(os.environ, WAYPOINT_HISTORY_DRAFT_CONTAINED='1',
+                       WAYPOINT_NATIVE_VISION_BROWSER=str(engine), WAYPOINT_PDF_PYTHON=str(python),
+                       CARGO_BUILD_JOBS='2', CARGO_INCREMENTAL='0', CARGO_TERM_COLOR='never')
+    sources = [Path(__file__), build, REPO / 'apps/web_app/src/form_preview.rs',
+               REPO / 'apps/web_app/tests/form-long-review.html', REPO / 'crates/waypoint_browser/src/lib.rs',
+               REPO / 'crates/waypoint_browser/src/rehearsal_worker.py']
+    hashes = {p.relative_to(REPO).as_posix(): digest(p) for p in sources}
+    folder = Path(tempfile.mkdtemp(dir=target, prefix='long-check-'))
+    print(folder, flush=True)
+    log = folder / 'native.private.log'
+    receipt = {'complete': False, 'test': test, 'engine_files': files, 'source_sha256': hashes}
+    try:
+        run_with_private_scratch(command, environment, log, receipt, 360, 12 * 1024**3, 5 * 1024**3)
+        if receipt['run']['exit_code'] or inventory(engine) != files or any(
+                digest(REPO / path) != value for path, value in hashes.items()):
+            raise RuntimeError('Long-form review failed or inputs changed. Inspect ' + str(log))
+        receipt['tests'] = test_denominator(log.read_text(encoding='utf-8'), 'rust', 1)
+        receipt['complete'] = True
+        return 0
+    finally:
+        (folder / 'receipt.private.json').write_text(json.dumps(receipt), encoding='utf-8')
+
+
 def main() -> int:
     """Run the explicitly selected isolated rehearsal qualification.
 
@@ -363,6 +396,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine', type=Path, required=True)
     parser.add_argument('--python', type=Path, default=Path(sys.executable))
+    parser.add_argument('--long-form-only', action='store_true',
+                        help='Verify 130 fictional controls and reject a late discrepancy offline')
     parser.add_argument('--network-controls', action='store_true',
         help='Run the matched unrestricted browser comparisons on a dedicated Windows runner (session 0)')
     parser.add_argument('--public-egress', action='store_true',
@@ -372,11 +407,15 @@ def main() -> int:
         parser.error('This qualification requires 64-bit Windows')
     session_id = windows_session_id()
     network_controls = args.network_controls or args.public_egress
+    if args.long_form_only and network_controls:
+        parser.error('The long-form check is isolated and cannot run network controls')
     if network_controls and session_id != 0:
         parser.error('Unrestricted browser controls require a non-interactive Windows session (session 0).')
     if not args.python.is_absolute() or not args.python.is_file():
         parser.error('Python must be an explicit absolute executable')
     files = inventory(args.engine)
+    if args.long_form_only:
+        return qualify_long_form(args.engine, args.python, files)
     cargo = shutil.which('cargo')
     if not cargo:
         parser.error('Cargo is required for the Rust integration checks')

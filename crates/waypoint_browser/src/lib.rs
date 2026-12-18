@@ -3220,11 +3220,16 @@ impl CdpDriver {
     }
 
     fn document_with_frames(&mut self, include_frames: bool) -> Result<Value, DriverError> {
+        self.document_root(-1, include_frames)
+    }
+
+    /// Fetch a fresh root for this operation. Node IDs must not survive navigation.
+    fn document_root(&mut self, depth: i32, include_frames: bool) -> Result<Value, DriverError> {
         let mut doc = self
             .cdp
             .call(
                 "DOM.getDocument",
-                json!({ "depth": -1, "pierce": include_frames }),
+                json!({ "depth": depth, "pierce": include_frames }),
             )
             .map_err(derr)?;
         let root = doc.get_mut("root").map(Value::take).unwrap_or(Value::Null);
@@ -3245,9 +3250,15 @@ impl CdpDriver {
     ) -> Result<Option<ResolvedControlNode>, DriverError> {
         let selector = self.decode_captured_selector(selector)?;
         let selector = selector.as_ref();
-        let root = self.document_with_frames(
-            selector.starts_with("waypoint-frame:") || selector.starts_with("waypoint-shadow:"),
-        )?;
+        // DOM.querySelector searches the live subtree. Only embedded scopes
+        // need the serialized descendants to locate child document roots.
+        let root = if selector.starts_with("waypoint-frame:")
+            || selector.starts_with("waypoint-shadow:")
+        {
+            self.document_with_frames(true)?
+        } else {
+            self.document_root(1, false)?
+        };
         let root_id = root
             .get("nodeId")
             .and_then(|v| v.as_u64())

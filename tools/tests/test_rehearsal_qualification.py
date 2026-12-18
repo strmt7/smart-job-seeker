@@ -43,6 +43,18 @@ class TestDocumentNativeProof(unittest.TestCase):
 
 
 class TestQualificationDenominators(unittest.TestCase):
+    def test_long_form_rejects_network_controls_even_in_session_zero(self):
+        for flag in ('--network-controls', '--public-egress'):
+            with self.subTest(flag=flag), \
+                    patch.object(qualification, 'os', SimpleNamespace(name='nt')), \
+                    patch.object(qualification, 'windows_session_id', return_value=0), \
+                    patch.object(sys, 'argv', ['check', '--engine', 'unused', '--long-form-only', flag]), \
+                    patch.object(sys, 'stderr'), patch.object(qualification, 'inventory') as inventory:
+                with self.assertRaises(SystemExit) as failure:
+                    qualification.main()
+                self.assertEqual(failure.exception.code, 2)
+                inventory.assert_not_called()
+
     def test_interactive_controls_are_refused_before_allocating_a_runtime(self):
         for option in ['--network-controls', '--public-egress']:
             argv = ['qualify_rehearsal.py', '--engine', 'unused', option]

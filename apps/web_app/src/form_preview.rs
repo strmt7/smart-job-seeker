@@ -1052,7 +1052,7 @@ pub struct CompletedFieldCheck {
 /// `completed` list in order. Callers supply unique selectors including
 /// `selected`. Compares current `driver` values with `preview` and reports
 /// verified, failed and remaining coverage. Stops on the first failure or when
-/// the 128-field or eight-second check budget is reached between browser reads.
+/// the eight-second check budget is reached between browser reads.
 pub fn verify_completed_fields(
     driver: &mut dyn BrowserDriver,
     preview: &FormPreview,
@@ -1060,6 +1060,34 @@ pub fn verify_completed_fields(
     selected: &str,
 ) -> CompletedFieldCheck {
     let start = std::time::Instant::now();
+    verify_completed_fields_while(driver, preview, completed, selected, || {
+        start.elapsed() < std::time::Duration::from_secs(8)
+    })
+}
+
+/// Check each distinct control once. An inconsistent inventory cannot establish
+/// coverage, even if the driver could read the selected field successfully.
+fn verify_completed_fields_while(
+    driver: &mut dyn BrowserDriver,
+    preview: &FormPreview,
+    completed: &[String],
+    selected: &str,
+    mut has_time: impl FnMut() -> bool,
+) -> CompletedFieldCheck {
+    let mut unique = HashSet::new();
+    if !completed
+        .iter()
+        .all(|s| !s.is_empty() && unique.insert(s.as_str()))
+        || !unique.contains(selected)
+    {
+        return CompletedFieldCheck {
+            selected_retained: false,
+            verified: 0,
+            unverified: completed.len(),
+            failed_labels: Vec::new(),
+            failed_details: Vec::new(),
+        };
+    }
     let mut checked = 0usize;
     let mut verified = 0usize;
     let mut selected_retained = false;
@@ -1071,7 +1099,7 @@ pub fn verify_completed_fields(
             .map(String::as_str)
             .filter(|item| *item != selected),
     ) {
-        if checked >= 128 || start.elapsed() >= std::time::Duration::from_secs(8) {
+        if !has_time() {
             break;
         }
         checked += 1;
@@ -3006,16 +3034,55 @@ mod tests {
             manual_review: vec![],
             model_review_selectors: Default::default(),
         };
-        let limited = verify_completed_fields(
+        let all = verify_completed_fields(
             &mut CheckingDriver { failed: None },
             &preview,
             &completed,
+            "#field-129",
+        );
+        assert!(all.selected_retained);
+        assert_eq!(all.verified, 130);
+        assert_eq!(all.unverified, 0);
+        assert!(all.failed_labels.is_empty());
+        let late = verify_completed_fields(
+            &mut CheckingDriver {
+                failed: Some("#field-128".into()),
+            },
+            &preview,
+            &completed,
             "#field-0",
+        );
+        assert_eq!(late.verified, 128);
+        assert_eq!(late.failed_labels, vec!["Field 128"]);
+        assert_eq!(late.unverified, 1);
+        let mut ticks = 0..128;
+        let limited = verify_completed_fields_while(
+            &mut CheckingDriver { failed: None },
+            &preview,
+            &completed,
+            "#field-129",
+            || ticks.next().is_some(),
         );
         assert!(limited.selected_retained);
         assert_eq!(limited.verified, 128);
         assert_eq!(limited.unverified, 2);
         assert!(limited.failed_labels.is_empty());
+        for inventory in [
+            vec!["#field-1".into()],
+            vec!["#field-0".into(), "#field-0".into()],
+            vec!["#field-0".into(), String::new()],
+        ] {
+            let invalid = verify_completed_fields_while(
+                &mut CheckingDriver { failed: None },
+                &preview,
+                &inventory,
+                "#field-0",
+                || panic!("invalid inventory must stop before any browser reads"),
+            );
+            assert!(!invalid.selected_retained);
+            assert_eq!(invalid.verified, 0);
+            assert_eq!(invalid.unverified, inventory.len());
+        }
         let failed = verify_completed_fields(
             &mut CheckingDriver {
                 failed: Some("#field-1".into()),
@@ -3036,6 +3103,91 @@ mod tests {
             "A previously filled field failed a browser constraint: private-fixture"
         )
         .is_none());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "requires an isolated headless browser bundle and a contained test process"]
+    fn isolated_long_form_checks_late_changes() {
+        use waypoint_browser::{rehearsal::RehearsalConfig, CdpDriver};
+        assert_eq!(
+            std::env::var("WAYPOINT_HISTORY_DRAFT_CONTAINED").as_deref(),
+            Ok("1")
+        );
+        let target = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+        let engine =
+            std::path::PathBuf::from(std::env::var_os("WAYPOINT_NATIVE_VISION_BROWSER").unwrap())
+                .canonicalize()
+                .unwrap();
+        assert!(engine.starts_with(target.canonicalize().unwrap()));
+        let root = tempfile::tempdir_in(&target).unwrap();
+        let entry = "long.html";
+        let mut html = include_str!("../tests/form-long-review.html").to_owned();
+        let extra: String = (40..130).map(|i| format!(
+            r#"<label for="f{i}">Fictional field {i}</label><input id="f{i}" value="fictional">"#
+        )).collect();
+        html.insert_str(html.find("</form>").unwrap(), &extra);
+        std::fs::write(root.path().join(entry), &html).unwrap();
+        let config = RehearsalConfig {
+            schema: 1,
+            engine_files: crate::job_capture::inventory(&engine).unwrap(),
+            engine_root: engine,
+            content_files: [(
+                entry.to_owned(),
+                waypoint_domain::sha256_hex(html.as_bytes()),
+            )]
+            .into(),
+            content_root: root.path().to_owned(),
+            entry: entry.into(),
+            seconds: 120,
+            replay_manifest: None,
+            attachments: None,
+        };
+        let python = crate::pdf_extract::configured_python().unwrap();
+        let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
+        assert!(
+            ready.appcontainer
+                && ready.capabilities == 0
+                && !ready.network_isolation.loopback_exempt
+        );
+        let live = driver.open(&ready.entry_url).unwrap();
+        let completed: Vec<_> = live
+            .schema
+            .fields
+            .iter()
+            .map(|f| f.selector.clone())
+            .collect();
+        assert_eq!(completed.len(), 130);
+        let mut preview = FormPreview {
+            schema: live.schema,
+            suggestions: completed
+                .iter()
+                .map(|selector| ProposedMapping {
+                    field_selector: selector.clone(),
+                    value: PacketValue::Text("fictional".into()),
+                })
+                .collect(),
+            manual_review: vec![],
+            model_review_selectors: Default::default(),
+        };
+        let check = driver.with_review_timeout(|driver| {
+            verify_completed_fields(driver, &preview, &completed, &completed[0])
+        });
+        // Change only the reviewed answer. Nothing is written to the page.
+        preview.suggestions[128].value = PacketValue::Text("different".into());
+        let changed = driver.with_review_timeout(|driver| {
+            verify_completed_fields(driver, &preview, &completed, &completed[0])
+        });
+        let requests = driver.observed_non_read_requests();
+        driver.execute(&BrowserCommand::Close).unwrap();
+        assert_eq!(requests.unwrap(), 0);
+        assert!(check.selected_retained && check.failed_labels.is_empty());
+        assert_eq!((check.verified, check.unverified), (130, 0));
+        assert_eq!((changed.verified, changed.unverified), (128, 1));
+        assert_eq!(
+            changed.failed_labels,
+            ["Unverified label (review): Fictional field 128"]
+        );
     }
 
     #[test]

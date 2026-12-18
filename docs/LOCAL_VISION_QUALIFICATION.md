@@ -578,6 +578,23 @@ Check fixture restrictions in the runner. Both interruption cases use
 Compare the first image and task scope before
 attributing any difference in results to the interruption.
 
+### Checking long forms after scrolling
+
+Run the native readback check separately from model qualification on Windows.
+Use an absolute path to the verified headless browser bundle under `target`.
+
+```powershell
+py -3.13 -B tools/qualify_rehearsal.py --engine $browser --long-form-only
+```
+
+The fixture starts with 130 fictional prefilled controls. The first pass must
+read all 130. The second pass changes only the expected answer at position
+129. It must report 128 verified fields, the exact failed field and one
+unchecked field. Both passes share the production rule of eight seconds per
+pass, checked between reads. Expiry leaves the remainder unverified. Neither
+pass enters data or submits a form. This exercises the live browser value
+checks used by visual navigation. It does not measure model transcription.
+
 ### Stopping automatic close-ups
 
 Distinct fields are checked in order, one at a time. A shared six-minute

@@ -1644,6 +1644,7 @@ def run(owner=None, channel=None):
         host = bytearray()
         deadline = time.monotonic() + config['seconds']
         audit_at = resource_at = storage_at = 0
+        active_until = 0
         closing = False
         while not closing:
             if time.monotonic() >= deadline:
@@ -1684,6 +1685,7 @@ def run(owner=None, channel=None):
                         if not validate_command(value):
                             closing = True
                             break
+                        active_until = time.monotonic() + .05
                         if not broker or broker.host(value):
                             send(value)
                     else:
@@ -1691,7 +1693,10 @@ def run(owner=None, channel=None):
                             raise WorkerError('invalid_browser_message')
                         if not broker or broker.browser(value):
                             send_host(value)
-            time.sleep(.005)
+            # Each synchronous command crosses both pipes. Poll more frequently
+            # during a burst, then return to the idle cadence even if browser
+            # events continue. Keep yielding and checking policy on every send.
+            time.sleep(.001 if time.monotonic() < active_until else .005)
         check_network_policy()
     except (WorkerError, OSError, KeyError, TypeError, ValueError) as error:
         outcome = 'isolated_browser_operation_failed'
