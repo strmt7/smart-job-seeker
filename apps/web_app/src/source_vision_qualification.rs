@@ -486,6 +486,7 @@ fn grouped_contacts(id: &str) -> (Case, ContactTruth<'static>) {
         "career-order" => include_str!("../tests/fictional-form-vision/career-order.html"),
         "career-return" => include_str!("../tests/fictional-form-vision/career-return.html"),
         "contact-sections" => include_str!("../tests/fictional-form-vision/contact-sections.html"),
+        "contact-fr" => include_str!("../tests/fictional-form-vision/contact-fr.html"),
         "contact-similar" => include_str!("../tests/fictional-form-vision/contact-similar.html"),
         "contact-regions" => include_str!("../tests/fictional-form-vision/contact-regions.html"),
         "residence-fr" => include_str!("../tests/fictional-form-vision/residence-fr.html"),
@@ -787,7 +788,7 @@ fn native_runtime_verifies_rendered_form_values() {
             !live_ui
                 && matches!(
                     grouped.as_deref(),
-                    Some("contact-sections" | "contact-regions" | "contact-similar")
+                    Some("contact-sections" | "contact-regions" | "contact-similar" | "contact-fr")
                 )
         );
         let child = fs::read_to_string(fixtures.join(&config.entry)).unwrap();

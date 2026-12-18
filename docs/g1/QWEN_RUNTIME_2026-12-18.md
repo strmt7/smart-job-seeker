@@ -301,14 +301,33 @@ opt-in tests excluded. The isolated browser case ran separately. All 15
 rehearsal controller tests passed. This covers exact offline mapping and
 native entry. It does not measure Qwen reasoning or approval for submission.
 
+## French contact ownership in a child frame
+
+The supplemental development case `contact-fr` places the emergency contact
+first and reverses the order of identical field labels in the applicant
+section. The parent contains competing controls. This case was designed
+alongside the ownership fix and provides no held-out accuracy estimate.
+Fixture SHA-256 `2aa9801b530bf5284a01f5ad78522f6599c9351f29095e83809e79f22f3dd2ec`.
+
+Run `--grouped-contacts contact-fr --cross-site --heading-probe` with
+Qwen4-35B-A3B-Unbound-Compact, Strata Lite 0.1.83, xhigh and 65,536 tokens.
+There were zero exact candidates. Model mapping passed, both child values
+verified, emergency contacts stayed on hold and the parent stayed blank.
+Both raw value checks passed. Exact heading transcription failed **0/2 correct**.
+The model replaced the curly apostrophe in “Contact d’urgence” with a straight
+one and read “Vos coordonnées” as “Vos coorddonnées”. The combined run failed.
+Keep this result when comparing alternate image processing or OCR.
+The browser closed with zero non-read requests and the worker stopped.
+Native receipt SHA-256 `59c7233dca5d9eff9364f574fbd427fd5a5d1fcbb47ed1cbde2f2cee3cdc46f3`.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,
    section and fresh image. Compare the original overview, the independent
    crop and native ownership separately. Reject conflicts, clipped text,
    stale captures and wrong answers. Keep expected words out of the prompt.
-2. Extend the similar-heading and reordered controls case to translated
-   questions and repeated group titles. Measure complete journeys, false acceptance,
+2. Extend beyond the French development case to unseen languages and
+   repeated group titles. Measure complete journeys, false acceptance,
    false stops and manual recovery separately. Use the same images and
    prompts across candidate profiles. Separate changes to model weights,
    image processing, sampler and runtime.

@@ -69,7 +69,7 @@ pub fn validate_scope(fields: &[FormField]) -> Result<(), String> {
 /// Returns a packet value when the supplied history component and value fit the field constraints
 /// and uniquely match a choice where needed. Does not fill a control.
 pub(crate) fn value_for(field: &FormField, component: &str, value: &str) -> Option<PacketValue> {
-    if crate::suggestions::names_other_person(&field.label) || !text_fits_field(field, value) {
+    if crate::suggestions::asks_about_other_person(field) || !text_fits_field(field, value) {
         return None;
     }
     match &field.field_type {
@@ -250,7 +250,7 @@ fn propose_selected(
             if decision.get("component") != Some(&Value::Null) || reason == "matched" {
                 return Err("Missing or contradictory history component".into());
             }
-            let reason = if crate::suggestions::names_other_person(&field.label) {
+            let reason = if crate::suggestions::asks_about_other_person(field) {
                 "wrong_subject"
             } else {
                 reason
@@ -268,7 +268,7 @@ fn propose_selected(
         if let Some(proposed) = grounded_proposal(field, record, component) {
             proposals.push(proposed);
         } else {
-            let reason = if crate::suggestions::names_other_person(&field.label) {
+            let reason = if crate::suggestions::asks_about_other_person(field) {
                 "wrong_subject"
             } else {
                 "value_or_precision_not_supported"
@@ -427,6 +427,15 @@ mod tests {
             assert_eq!(result["manual_review"][0]["reason"], "wrong_subject");
         }
         input.fields[0].label = "Employment history — Employer name".into();
+        input.fields[0].context.sections = vec![waypoint_applications::form_mapping::FormSection {
+            id: "person".into(),
+            label: "Professional reference".into(),
+            inferred: false,
+        }];
+        let result = propose(&mut model, &input).unwrap();
+        assert_eq!(result["proposals"].as_array().unwrap().len(), 1);
+        assert_eq!(result["manual_review"][0]["reason"], "wrong_subject");
+        input.fields[0].context.sections[0].label = "Current employer".into();
         assert_eq!(
             propose(&mut model, &input).unwrap()["proposals"]
                 .as_array()

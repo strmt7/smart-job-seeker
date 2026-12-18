@@ -24,6 +24,13 @@ records prior failures, context usage, prompt comparisons and capture digests.
    and [GroundCascade](https://arxiv.org/abs/2611.13177) study selective zoom
    and the risk of losing surrounding context. Their target is GUI localization.
    Evaluate text accuracy, section ownership and native values independently here.
+   The [official multimodal tools](https://github.com/QwenLM/Qwen-MM-Plugins/blob/main/src/capabilities/api/skill/SKILL.md)
+   use normalized boxes on orientation-corrected pixels. Compare against
+   browser geometry in the same frame and scale before using a region.
+   Keep applicant images local. A [community report](https://github.com/Niko1221/Strata/issues/9537)
+   describes repeated prefill on image turns with a different Lite build.
+   Measure cache reuse before retaining long visual histories. This report
+   does not explain the single-turn French transcription errors.
 4. Compare the newer AMD runtime on a separate derived pack. [Strata 0.2.34](https://github.com/Niko1221/Strata/releases/tag/v0.2.34)
    retires Lite on AMD and performs a migration. Check conversion footprint,
    profile binding, image reader, context, private transport, memory and stop

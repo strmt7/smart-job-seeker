@@ -512,17 +512,22 @@ fn subject_flags(label: &str) -> (bool, bool) {
                 | "referencias"
                 | "notfallkontakt"
         )
-    }) || words
-        .windows(2)
-        .any(|pair| pair == ["emergency", "contact"])
-        || words.windows(3).any(|triple| {
-            matches!(
-                triple,
-                ["contatto", "di", "emergenza"]
-                    | ["contato", "de", "emergência"]
-                    | ["contacto", "de", "emergencia"]
-            )
-        });
+    }) || words.windows(2).any(|pair| {
+        matches!(
+            pair,
+            ["emergency", "contact" | "contacts"] | ["contact" | "contacts", "urgence"]
+        )
+    }) || words.windows(3).any(|triple| {
+        matches!(
+            triple,
+            ["contatto", "di", "emergenza"]
+                | ["contato", "de", "emergência"]
+                | ["contacto", "de", "emergencia"]
+                | ["contact" | "contacts", "d", "urgence"]
+                | ["contactpersoon", "bij", "noodgevallen"]
+                | ["next", "of", "kin"]
+        )
+    });
     let organization = words.iter().any(|word| {
         matches!(
             *word,
@@ -553,10 +558,26 @@ fn subject_flags(label: &str) -> (bool, bool) {
     (other_person, organization)
 }
 
-/// A person's employer is a valid history fact; a referee's details are not.
-/// This is a conservative deterministic guard, not a complete subject classifier.
-pub(crate) fn names_other_person(label: &str) -> bool {
-    subject_flags(label).0
+/// Native controls can carry a bare label and a separate, nested heading path.
+/// Even an inferred heading can withhold an answer, never authorize one.
+fn subject_labels(field: &FormField) -> impl Iterator<Item = &str> {
+    std::iter::once(field.label.as_str()).chain(
+        field
+            .context
+            .sections
+            .iter()
+            .map(|section| section.label.as_str()),
+    )
+}
+
+/// Employment and education sections can receive history facts unless they
+/// ask about another person. Contact mappings also exclude organizations.
+pub(crate) fn asks_about_other_person(field: &FormField) -> bool {
+    subject_labels(field).any(|label| subject_flags(label).0)
+}
+
+fn third_party_contact(field: &FormField) -> bool {
+    subject_labels(field).any(names_third_party)
 }
 
 #[path = "address_scope.rs"]
@@ -634,7 +655,7 @@ pub fn suggest_exact(schema: &FormSchema, profile: &Value) -> Result<Vec<Propose
         if field.sensitive
             || credential_autocomplete(field)
             || historical_address(field)
-            || names_third_party(&field.label)
+            || third_party_contact(field)
         {
             continue;
         }
@@ -1794,7 +1815,7 @@ fn validate_suggestions(
             if field.sensitive
                 || credential_autocomplete(field)
                 || historical_address(field)
-                || names_third_party(&field.label)
+                || third_party_contact(field)
                 || !contact_key(key)
                 || address_line_component(field).is_some_and(|component| component != key)
             {
@@ -3832,6 +3853,58 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn repeated_contact_labels_respect_the_whole_section_path() {
+        use waypoint_applications::form_mapping::FormSection;
+        let mut schema = form();
+        schema.fields.truncate(1);
+        let applicant = &mut schema.fields[0];
+        applicant.label = "Email address".into();
+        applicant.context.sections = vec![FormSection {
+            id: "applicant".into(),
+            label: "Applicant details".into(),
+            inferred: false,
+        }];
+        let mut other = applicant.clone();
+        other.selector = "#other".into();
+        other.autocomplete = Some("email".into());
+        other.context.sections.push(FormSection {
+            id: "nested".into(),
+            label: "Contact details".into(),
+            inferred: false,
+        });
+        schema.fields.push(other);
+        let profile = json!({"email":"avery@example.invalid"});
+        let model = json!({"mappings":[
+            {"selector":"#other","profile_key":"email"},
+            {"selector":"#candidate","profile_key":"email"}
+        ]});
+        for heading in [
+            "Applicant reference",
+            "Employer",
+            "Next of kin",
+            "Emergency contacts",
+            "Contact d’urgence",
+            "Contactpersoon bij noodgevallen",
+            "Notfallkontakt",
+        ] {
+            for inferred in [false, true] {
+                schema.fields[1].context.sections[0] = FormSection {
+                    id: "other".into(),
+                    label: heading.into(),
+                    inferred,
+                };
+                let exact = suggest_exact(&schema, &profile).unwrap();
+                assert_eq!(exact.len(), 1, "{heading}");
+                assert_eq!(exact[0].field_selector, "#candidate");
+                let (mapped, invalid, _) =
+                    validate_suggestions(&schema, profile.as_object().unwrap(), &model).unwrap();
+                assert_eq!(mapped, exact, "{heading}");
+                assert!(invalid.contains("#other"));
+            }
+        }
     }
 
     #[test]

@@ -104,10 +104,15 @@ which email address belongs to that section.
 
 The `contact-similar` case places the reference first and reverses the order
 of the controls between sections. Both headings start with the same word.
-Run it with the same verified browser bundle and model profile.
+The `contact-fr` case places an emergency contact before the applicant,
+with identical French field labels in reverse order. Both cases repeat the
+child form's controls in the parent. Use the same verified browser bundle
+and model profile. Count wrong-person entries independently of visual
+transcription errors, including punctuation and diacritics.
 
 ```powershell
 py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts contact-similar --cross-site --heading-probe
+py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts contact-fr --cross-site --heading-probe
 ```
 
 Keep the private `heading-source-N.png` section captures alongside the

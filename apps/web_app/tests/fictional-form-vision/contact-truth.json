@@ -1,4 +1,9 @@
 {
+  "contact-fr": {
+    "applicant": [["#p5", "Vos coordonnées — Adresse e-mail", "elena+careers@example.invalid"], ["#p1", "Vos coordonnées — Nom complet", "Elena Example"]],
+    "untouched": ["#p8", "#p4"],
+    "heading_checks": {"#p8": "Contact d’urgence", "#p5": "Vos coordonnées"}
+  },
   "contact-sections": {
     "applicant": [["#q9", "Job applicant — Full name", "Elena Example"], ["#q4", "Job applicant — Email address", "elena+careers@example.invalid"]],
     "untouched": ["#q7", "#q2"],

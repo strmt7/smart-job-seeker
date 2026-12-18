@@ -372,7 +372,7 @@ fn ground_decision(
     rechecked: bool,
     previous: Option<&PreviousSectionHistory>,
 ) -> Result<Candidate, String> {
-    if crate::suggestions::names_other_person(&field.label) {
+    if crate::suggestions::asks_about_other_person(field) {
         return Err("wrong_subject".into());
     }
     let (Some(role), Some(component)) = (&decision.record, &decision.component) else {
@@ -742,7 +742,7 @@ pub(crate) fn propose_with_previous(
                 .extend(fields[cursor..].iter().map(|field| defer(field, reason)));
             break;
         }
-        if crate::suggestions::names_other_person(&fields[cursor].label) {
+        if crate::suggestions::asks_about_other_person(&fields[cursor]) {
             plan.manual.push(defer(&fields[cursor], "wrong_subject"));
             cursor += 1;
             plan.report()?;

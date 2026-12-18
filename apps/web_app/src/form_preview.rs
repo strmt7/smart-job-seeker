@@ -1404,12 +1404,7 @@ fn build_preview(
     // including the offline exact-match fallback and recorded forms.
     let mut other_person = HashSet::new();
     for field in &live.schema.fields {
-        if field
-            .context
-            .sections
-            .iter()
-            .any(|section| crate::suggestions::names_other_person(&section.label))
-        {
+        if crate::suggestions::asks_about_other_person(field) {
             other_person.insert(field.selector.as_str());
             candidate_decisions.remove(&field.selector);
             if model_review_selectors.insert(field.selector.clone()) {

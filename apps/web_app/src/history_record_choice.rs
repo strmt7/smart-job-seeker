@@ -82,7 +82,7 @@ pub fn validate_section(fields: &[FormField]) -> Result<(), String> {
                 .iter()
                 .enumerate()
                 .any(|(i, s)| sections[..i].iter().any(|other| other.id == s.id))
-            || crate::suggestions::names_other_person(&field.label)
+            || crate::suggestions::asks_about_other_person(field)
         {
             return Err("Choose fields from one identified candidate history section, or select its entry yourself".into());
         }
@@ -713,6 +713,9 @@ mod tests {
         fake.0["evidence"] = json!("invented section");
         assert!(choose(&mut fake, &fields, &records).is_err());
         let mut education_fields = fields.clone();
+        let mut reference = fields.clone();
+        reference[0].context.sections[0].label = "Referee details".into();
+        assert!(validate_section(&reference).is_err());
         education_fields[0].label = "Education — Institution".into();
         education_fields[0].context.sections[0].label = "Education".into();
         fake.0 = json!({"kind":"education","basis":"generic","evidence":"Education"});

@@ -17,6 +17,7 @@ from qualify_rehearsal import inventory, run_with_private_scratch, test_denomina
 from recorded_frame_vision import recorded_frame_vision
 
 REPO = Path(__file__).resolve().parent.parent
+CROSS_SITE_CONTACTS = ('contact-sections', 'contact-regions', 'contact-similar', 'contact-fr')
 SUITES = {
     'rocm-device': (
         'verified_rocm_candidate_enumerates_its_kernel_target',
@@ -817,7 +818,7 @@ def main():
     entry = parser.add_mutually_exclusive_group()
     entry.add_argument('--map-contacts', action='store_true',
                        help='Exercise Strata contact planning, entry and live verification on a separate page')
-    entry.add_argument('--grouped-contacts', choices=('contact-sections', 'contact-regions', 'contact-similar',
+    entry.add_argument('--grouped-contacts', choices=(*CROSS_SITE_CONTACTS,
                                                     'conditional-contact', 'progressive-address',
                                                     'residence-fr', 'residence-es', 'residence-nl', 'career-order', 'career-return'),
                        help='Map identical labels across separately named people and verify untouched fields')
@@ -884,8 +885,8 @@ def main():
     if args.vision_seed is not None and (not args.strata or not args.cross_site
                                          or not 1 <= args.vision_seed <= 2**32 - 1):
         parser.error('--vision-seed requires --strata --cross-site and a positive 32-bit seed')
-    if args.cross_site and args.grouped_contacts not in ('contact-sections', 'contact-regions', 'contact-similar'):
-        parser.error('--cross-site requires --grouped-contacts contact-sections, contact-regions or contact-similar')
+    if args.cross_site and args.grouped_contacts not in CROSS_SITE_CONTACTS:
+        parser.error('--cross-site requires --grouped-contacts from ' + ', '.join(CROSS_SITE_CONTACTS))
     career = args.grouped_contacts in ('career-order', 'career-return')
     if args.during_history and not args.replace_career_row:
         parser.error('--during-history requires --replace-career-row')
