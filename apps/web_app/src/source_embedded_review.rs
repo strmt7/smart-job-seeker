@@ -156,6 +156,7 @@ fn embedded_owner_replacement_retires_review() {
     check_partial(&root, driver);
     results.push(json!({"phase":"late_listing","requested":2,"verified":1,"other_attempts":0,"retry_refused":true}));
 
+    results.push(json!({"phase":"expiry","interruptions":1,"indexed":1,"archive_preserved":true}));
     let (_, mut shadow) = native_fixture("shadow", SHADOW);
     let live = shadow.open(ENTRY).unwrap();
     assert_eq!(live.schema.fields.len(), 1, "{:?}", live.walls);
@@ -265,13 +266,13 @@ fn check_partial(root: &std::path::Path, mut driver: waypoint_browser::CdpDriver
     assert!(error.contains("Job or destination changed"), "{error}");
     let retry = review.post("/api/form/fill", &request).unwrap_err();
     assert!(retry.starts_with("listing_changed:"), "{retry}");
-    let mut done = review.session.take().unwrap();
+    let done = review.current().unwrap();
     assert_eq!(done.completed_selectors, vec![given.clone()]);
     done.driver.verify_text_value(&given, "Avery").unwrap();
     done.driver.verify_text_value(&family, "").unwrap();
     assert_eq!(done.driver.observed_non_read_requests().unwrap(), 0);
-    done.driver.execute(&BrowserCommand::Close).unwrap();
-    drop(done);
+    expire_during_index(&mut review, &folder, &job, &other);
+    assert!(review.session.is_none());
     drop(review);
     let reopened = Workspace::open(&folder).unwrap();
     assert_eq!(
@@ -314,6 +315,21 @@ fn check_partial(root: &std::path::Path, mut driver: waypoint_browser::CdpDriver
     assert_eq!(commands[0]["selector"], given);
     assert_eq!(commands[0]["verified"], true);
     let events = fs::read_to_string(dir.join("events.jsonl")).unwrap();
+    let interruptions: Vec<_> = events
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .filter(|event| event["type"] == "review_interrupted")
+        .collect();
+    assert_eq!(interruptions.len(), 1);
+    assert_eq!(interruptions[0]["reason"], "Review session expired");
+    let reasons = reopened.manual_review_reasons(&job).unwrap();
+    assert!(reasons
+        .iter()
+        .any(|r| r.reason == "Application review session interrupted"));
+    assert!(!reasons
+        .iter()
+        .any(|r| r.reason == crate::form_task::pending_reason(INSPECTION)));
+    assert!(!reopened.duplicate_index_pending().unwrap());
     let capture = events
         .lines()
         .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
@@ -322,4 +338,82 @@ fn check_partial(root: &std::path::Path, mut driver: waypoint_browser::CdpDriver
     assert!(fs::read(dir.join(capture["screenshot"].as_str().unwrap()))
         .unwrap()
         .starts_with(b"\x89PNG\r\n\x1a\n"));
+}
+
+/// Keep a real archive snapshot open while an incoming discovery is indexed.
+/// Rollback journaling can defer the nowait indexer until the reader exits.
+fn expire_during_index(
+    review: &mut Review,
+    folder: &std::path::Path,
+    job: &waypoint_domain::JobIdentityId,
+    other: &waypoint_store::StoredJob,
+) {
+    use crate::attempt_record;
+    use waypoint_workspace::{Workspace, WorkspaceError};
+    let db = folder.join("jobs.sqlite3");
+    let mut incoming = other.clone();
+    incoming.id = waypoint_domain::JobIdentityId::new("incoming").unwrap();
+    incoming.title = "Forester".into();
+    incoming.employer = "Example Woods".into();
+    incoming.canonical_url = Some("https://example.org/woods".into());
+    incoming.state = waypoint_domain::ApplicationState::Discovered;
+    {
+        let mut store = waypoint_store::Store::open(&db).unwrap();
+        store.upsert_job(&incoming).unwrap();
+        store
+            .set_job_description(&incoming.id, Some("Manage woodland"))
+            .unwrap();
+    }
+    let index = review.ws.duplicate_indexer().unwrap();
+    let archive = Workspace::open_archive_reader(&db).unwrap();
+    let read = |ws: &Workspace| {
+        let list = attempt_record::list(ws, job).unwrap();
+        assert_eq!(list["attempts"].as_array().unwrap().len(), 1);
+        let id = list["attempts"][0]["attempt_id"].as_str().unwrap();
+        let answers = attempt_record::answer_history(ws, job, id, 0).unwrap();
+        assert_eq!(answers["items"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            attempt_record::list(ws, &other.id).unwrap()["attempts"],
+            json!([])
+        );
+        answers
+    };
+    crate::expire_review_session(&review.ws, &mut review.session).unwrap();
+    assert!(review.session.is_some());
+    let before = archive
+        .read_snapshot(|ws| -> Result<_, WorkspaceError> {
+            assert!(ws.duplicate_index_pending()?);
+            let history = read(ws);
+            let result = index.index_next_step("");
+            match result {
+                Ok(step) => assert!(step.compared),
+                Err(WorkspaceError::DuplicateIndexBusy) => (),
+                Err(e) => panic!("Unexpected index failure: {e}"),
+            }
+            assert!(ws.duplicate_index_pending()?);
+            assert_eq!(read(ws), history);
+            Ok(history)
+        })
+        .unwrap();
+    review.current().unwrap().ttl = Duration::ZERO;
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(move || {
+            if archive.duplicate_index_pending().unwrap() {
+                match index.index_next_step("") {
+                    Ok(step) => assert!(step.compared),
+                    Err(WorkspaceError::DuplicateIndexBusy) => (),
+                    Err(e) => panic!("Unexpected index failure: {e}"),
+                }
+            }
+            (index, archive)
+        });
+        crate::expire_review_session(&review.ws, &mut review.session).unwrap();
+        crate::expire_review_session(&review.ws, &mut review.session).unwrap();
+        let (index, archive) = worker.join().unwrap();
+        if archive.duplicate_index_pending().unwrap() {
+            assert!(index.index_next_step("").unwrap().compared);
+        }
+        assert!(!archive.duplicate_index_pending().unwrap());
+        assert_eq!(read(&archive), before);
+    });
 }

@@ -77,6 +77,7 @@ def native_review(engine, *, embedded=False):
             expected = [dict(phase='unchanged', filled=1, focus_verified=True, stale_focus_refused=True),
                         dict(phase='sibling', filled=1), dict(phase='owner', refusals=2, untouched=2, navigation_refused=True),
                         dict(phase='late_listing', requested=2, verified=1, other_attempts=0, retry_refused=True),
+                        dict(phase='expiry', interruptions=1, indexed=1, archive_preserved=True),
                         dict(phase='shadow', stable=True, guidance_changed=True)]
         else:
             expected = [dict(phase=p, untouched=7, refusals=2) for p in ('pending', 'selected')]

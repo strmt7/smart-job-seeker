@@ -532,33 +532,50 @@ fn active_form_review_reasons(
 }
 
 fn interrupt_session(
-    ws: &mut Workspace,
+    ws: &Workspace,
     session: &mut Option<ReviewSession>,
     reason: &str,
 ) -> Result<(), String> {
-    if let Some(current) = session.as_mut() {
-        history_advice::TASK.invalidate_session(
-            &current.id,
-            "The review session changed; request new history suggestions",
-        )?;
-        ws.mark_manual_review(
-            &current.job_id,
-            "Application review session interrupted",
-            now(),
-        )
-        .map_err(|e| e.to_string())?;
-        if let Some(record) = &mut current.record {
-            record.event(json!({"type":"review_interrupted","time":now(),"reason":reason}))?;
-            record.status("manual_review", now())?;
-        }
-        form_task::finish_pending(
-            ws,
-            &current.job_id,
-            &current.inspection_task_id,
-            current.inspection_pending_revision,
-        )?;
+    let Some(current) = session.as_ref() else {
+        return Ok(());
+    };
+    history_advice::TASK.invalidate_session(
+        &current.id,
+        "The review session changed; request new history suggestions",
+    )?;
+    let timestamp = now();
+    ws.replace_pending_review(
+        &current.job_id,
+        &form_task::pending_reason(&current.inspection_task_id),
+        current.inspection_pending_revision,
+        "Application review session interrupted",
+        timestamp,
+    )
+    .map_err(|e| e.to_string())?;
+    // The database has retired the review. An archive error must not leave
+    // an actionable browser or repeat the transition on the next request.
+    if let Some(mut record) = session.take().and_then(|current| current.record) {
+        let event =
+            record.event(json!({"type":"review_interrupted","time":timestamp,"reason":reason}));
+        let status = record.status("manual_review", timestamp);
+        event.and(status)?;
     }
-    *session = None;
+    Ok(())
+}
+
+fn expire_review_session(
+    ws: &Workspace,
+    session: &mut Option<ReviewSession>,
+) -> Result<(), String> {
+    if session
+        .as_ref()
+        .is_some_and(|s| s.created.elapsed() > s.ttl)
+    {
+        let result = interrupt_session(ws, session, "Review session expired");
+        // Even a persistence failure cannot extend the browser lifetime.
+        *session = None;
+        return result;
+    }
     Ok(())
 }
 
@@ -2254,14 +2271,8 @@ fn serve_open_workspace(
             }
             next_email_collect = Instant::now() + Duration::from_secs(1);
         }
-        if session
-            .as_ref()
-            .is_some_and(|s| s.created.elapsed() > s.ttl)
-        {
-            if let Err(error) = interrupt_session(&mut ws, &mut session, "Review session expired") {
-                eprintln!("Could not record expired review session: {error}");
-                session = None;
-            }
+        if let Err(error) = expire_review_session(&ws, &mut session) {
+            eprintln!("Could not record expired review session: {error}");
         }
         if let Err(error) = link_rank::collect_orphaned(session.as_ref().map(|s| s.id.as_str())) {
             eprintln!("Could not release an expired link ranking: {error}");

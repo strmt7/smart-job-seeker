@@ -53,3 +53,28 @@ The native results SHA-256 was
 `efb181de0590acd66e19401e081fa4cd0c14d843c02a4b50585ba9d5264ddfbd`.
 This controlled ordering does not establish behavior during simultaneous
 expiry and background indexing, a process crash, or a live employer visit.
+
+## Expiry and background indexing
+
+A second Windows run used the same two shortlisted jobs and inserted
+one unrelated discovery awaiting indexing. The archive reader held a
+snapshot across a duplicate index step. Both reads saw the pending queue
+and identical answer history. The test allows the indexer either to commit
+outside the snapshot or report contention. A scoped worker checks and
+advances outstanding work alongside the server's expiry routine. After
+joining it, the test retries any deferred step and requires an empty queue.
+
+An unexpired review stayed active. Expiring the partial review twice
+left one interruption event. On reopen, the pending inspection reason
+was gone, both manual review reasons remained, and the second job still
+had no attempt. The archive returned identical answer history before
+and after expiry. Indexing and expiry use separate connections. The
+database now replaces only the original inspection revision in the same
+transaction that records the interruption. The browser is retired before
+attempt files are updated.
+
+The six-case results SHA-256 was
+`6bc1c2bc497012cef624ef7e30ced9514c7a68ba37470ac8b116b0ae52f9769f`.
+This exercises the scheduler's expiry function directly on a real review
+session. It does not time the HTTP server loop, establish a particular
+thread interleaving, or simulate process death.
