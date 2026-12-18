@@ -30,6 +30,9 @@ class StorageTests(unittest.TestCase):
             ), patch.object(storage, "inventory", return_value={"errors": 0}) as scan:
                 self.assertEqual(storage.main(["--run", "run-1"]), 0)
                 scan.assert_called_once_with(root / "target" / "run-1")
+                scan.reset_mock()
+                self.assertEqual(storage.main(["--all-sizes"]), 0)
+                scan.assert_called_once_with(root / "target", minimum=0)
 
     def test_links_and_independent_copies(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -68,6 +71,25 @@ class StorageTests(unittest.TestCase):
                 files=3, logical_bytes=9, small_logical_bytes=1,
                 large_link_aliases=1, large_allocated_bytes=4096))
             self.assertEqual(report["by_extension"][".gguf"]["large_allocated_bytes"], 4096)
+
+    def test_unseen_links_count_allocation_once_until_every_name_is_seen(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            run = root / "run"
+            run.mkdir()
+            source = run / "tiny.gguf"
+            source.write_bytes(b"one")
+            os.link(source, run / "second.gguf")
+            os.link(source, root / "outside")
+            with patch.object(storage, "allocation_reader") as reader:
+                reader.return_value.return_value = 4096
+                partial = storage.inventory(run, minimum=0)
+                full = storage.inventory(root, minimum=0)
+            self.assertEqual(partial["large_unseen_link_bytes"], 4096)
+            self.assertEqual(full["large_unseen_link_bytes"], 0)
+            self.assertEqual(full["large_allocated_bytes"], 4096)
+            self.assertEqual(full["large_link_aliases"], 2)
+            self.assertEqual(full["logical_bytes"], 9)
 
     def test_unavailable_allocation_is_reported(self):
         with tempfile.TemporaryDirectory() as folder:

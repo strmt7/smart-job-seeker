@@ -9,8 +9,13 @@ set the common requirements for development, evidence and resource ownership.
 Run `python tools/audit_target_storage.py` from the checkout when investigating
 disk growth. It reports logical lengths for all files and separate allocation
 for files of at least 1 MiB, counting hard links once. Small files contribute
-only to the logical totals. Check volume free space separately. A file may
-also have a link outside the checkout. The `by_extension` entries show DLLs,
+only to the logical totals by default. Add `--all-sizes` to include them in
+allocation and alias counts. This sets `minimum_large_bytes` to zero, so
+the `large_*` counters cover every measured regular file. The subset
+`large_unseen_link_bytes` counts allocation once for each file whose link
+count exceeds the names seen in the scan. Other names may be outside the
+tree or inaccessible. Check errors, skipped links and volume free space.
+A live inventory is not an atomic snapshot. The `by_extension` entries show DLLs,
 models, databases and debug symbols separately. Each group counts a file
 once for allocation even if several names use that extension. A file with
 links under different extensions appears in both groups. Use the top-level

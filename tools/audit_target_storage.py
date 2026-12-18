@@ -47,6 +47,8 @@ def inventory(root, minimum=1024**2):
     if linked(root.lstat()) or not root.is_dir():
         raise ValueError("Expected an ordinary target directory")
     allocated = allocation_reader()
+    # Keep identities only for multi-link files. Full inventories can contain
+    # millions of single-link compiler outputs.
     allocations = {}
     groups = {ext: totals() for ext in (".dll", ".gguf", ".duckdb", ".db", ".pdb")}
     seen = {ext: set() for ext in groups}
@@ -84,21 +86,34 @@ def inventory(root, minimum=1024**2):
                                 continue
                             key = (info.st_dev, info.st_ino)
                             if key in allocations:
+                                size, remaining = allocations[key]
+                                if remaining <= 0 or info.st_nlink <= 1:
+                                    counts["errors"] += 1
+                                    continue
+                                allocations[key] = (size, remaining - 1)
                                 counts["large_link_aliases"] += 1
                             else:
-                                allocations[key] = allocated(entry.path, info)
-                                counts["large_allocated_bytes"] += allocations[key]
+                                size = allocated(entry.path, info)
+                                if info.st_nlink > 1:
+                                    allocations[key] = (size, info.st_nlink - 1)
+                                counts["large_allocated_bytes"] += size
                             # A single file may have names in multiple groups.
                             if ext in groups:
                                 if key in seen[ext]:
                                     groups[ext]["large_link_aliases"] += 1
                                 else:
-                                    seen[ext].add(key)
-                                    groups[ext]["large_allocated_bytes"] += allocations[key]
+                                    if info.st_nlink > 1:
+                                        seen[ext].add(key)
+                                    groups[ext]["large_allocated_bytes"] += size
                     except OSError:
                         counts["errors"] += 1
         except OSError:
             counts["errors"] += 1
+    # Missing names may also be inaccessible or skipped. Never claim these
+    # bytes would be reclaimed by removing the scanned tree.
+    counts["large_unseen_link_bytes"] = sum(
+        size for size, remaining in allocations.values() if remaining > 0
+    )
     counts["free_bytes"] = shutil.disk_usage(root).free
     return counts
 
@@ -107,6 +122,8 @@ def main(argv=None):
     """Audit the project target tree or one immediate output directory."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", help="Inspect only this directory name under target")
+    parser.add_argument("--all-sizes", action="store_true",
+                        help="Measure allocation and hard links even below 1 MiB (slower)")
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parents[1] / "target"
     try:
@@ -117,7 +134,7 @@ def main(argv=None):
             if linked(root.lstat()):
                 parser.error("Expected an ordinary target directory")
             root /= args.run
-        report = inventory(root)
+        report = inventory(root, minimum=0) if args.all_sizes else inventory(root)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2))

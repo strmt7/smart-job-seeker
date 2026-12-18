@@ -42,6 +42,16 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   browser identity separately. Start with the shared eligibility check and the nearest existing
   scenario in [rendered qualification](docs/LOCAL_VISION_QUALIFICATION.md#automatic-review-in-the-rendered-workspace)
   before adding a new harness.
+- For every problem, including Qwen4 capability, performance and integration issues,
+  check recent authoritative online sources and compare discussions across multiple
+  relevant forums or issue trackers. Verify version, platform and workload against
+  the checkout. Treat community advice as hypotheses. Test locally and report gaps
+  when sources are unavailable or disagree. Keep private data out of searches.
+- Design for worldwide applications, including Greek and other major languages.
+  Qualify varied scripts, locales, writing directions and platform families. Check
+  complete workflows, native identities, rendered labels and exact values. Avoid
+  site-specific answers and translated button lists as substitutes for evidence.
+  Record observed coverage separately from intended support.
 - At capability and design checkpoints, review primary sources from leading open-source and
   commercial systems. Apply useful findings generically and evaluate on matched and held-out
   inputs. Preserve provenance and licenses. Support claims with measured product evidence and
@@ -204,7 +214,9 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   dependencies and anything of uncertain ownership. Report leftovers.
 - After large work, compare free space with the starting value. Use
   `python tools/audit_target_storage.py --run NAME` for one output directory
-  under `target`. Omit `--run NAME` when a full inventory is useful. Distinguish
+  under `target`. Omit `--run NAME` for the whole tree. Use `--all-sizes` for
+  migration accounting. Report the active physical path, any remaining rollback
+  tree and the measured change in free space separately. Distinguish
   logical file sizes from physical allocation, including compression and hard
   links. Explain significant retained space and fix recurring growth at its source.
 
