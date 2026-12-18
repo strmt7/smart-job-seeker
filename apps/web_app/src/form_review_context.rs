@@ -8,6 +8,17 @@ use waypoint_applications::driver::PageLink;
 use waypoint_domain::Sha256Digest;
 use waypoint_workspace::Workspace;
 
+impl ReviewSession {
+    /// A navigation starts a new selection unless a verified automatic
+    /// addition still binds the earlier controls and their answers.
+    pub(crate) fn requires_field_selection(&self) -> bool {
+        self.rescan.as_ref().map_or_else(
+            || self.navigation_task_id.is_some(),
+            |guard| guard.requires_selection(),
+        )
+    }
+}
+
 /// Page observations returned with a completed inspection or navigation.
 pub(super) struct CompletedReviewPage {
     pub screenshot: Option<String>,
@@ -35,7 +46,7 @@ impl CompletedReviewPage {
             "visible": review.visible,
             "source_route": review.listing_binding.as_ref().is_some_and(|binding| binding.source_route),
             "fill_attempted": review.fill_attempted,
-            "requires_selection": review.rescan.as_ref().is_some_and(|guard| guard.requires_selection()),
+            "requires_selection": review.requires_field_selection(),
             "screenshot": self.screenshot,
             "links": self.links,
             "other_links": self.other_links,

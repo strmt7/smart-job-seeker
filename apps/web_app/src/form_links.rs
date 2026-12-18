@@ -1916,6 +1916,7 @@ mod tests {
         assert_eq!(corrected.facts, ["Reviewed a fictional engineering tool."]);
         assert_ne!(returned.id, "wizard-session");
         assert_eq!(returned.navigation_task_id.as_deref(), Some("wizard-task"));
+        assert!(returned.requires_field_selection());
         assert!(returned
             .preview
             .schema

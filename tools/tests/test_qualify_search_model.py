@@ -65,6 +65,34 @@ class StrataProtocolTests(unittest.TestCase):
                     drafts.verify_career_refusal(root, result, during=True)
                 path.write_bytes(image)
 
+    def test_reinspection_requires_one_new_group_and_an_independent_session(self):
+        def schema(first, second):
+            return [{'selector': selector, 'context': {'sections': [{'id': group, 'label': 'Work'}]}}
+                    for selector, group in [('#c1', first), ('#c5', second), ('#c8', 'contact')]]
+
+        renewed = {'runtime': {'task': 'fresh'}, 'applicant_matches': True, 'referee_held': True,
+                   'fields': schema('new', 'new')}
+        ui = {'rendered': {'reinspected': True, 'rescans': 1}, 'wrong_stop_refused': True,
+              'implicit_selection_refused': True,
+              'rescan': 'new-task', 'inspection': 'original-task', 'expanded_session': 'new',
+              'session': 'original', 'expanded_mapping': renewed}
+        result = {'mapping': {'fields': schema('old', 'old')}, 'ui': ui}
+        with patch.object(drafts, 'verify_planner') as verify:
+            drafts.verify_career_reinspection(None, result)
+            verify.assert_called_once_with(None, renewed['runtime'])
+            for first, second in [('old', 'old'), ('new', 'old'), ('new', 'unrelated')]:
+                renewed['fields'] = schema(first, second)
+                with self.assertRaises(RuntimeError):
+                    drafts.verify_career_reinspection(None, result)
+            renewed['fields'] = schema('new', 'new')
+            renewed['fields'][0]['label'] = 'Different'
+            with self.assertRaisesRegex(RuntimeError, 'schema change'):
+                drafts.verify_career_reinspection(None, result)
+            renewed['fields'] = schema('new', 'new')
+            ui['expanded_session'] = ui['session']
+            with self.assertRaisesRegex(RuntimeError, 'fresh career'):
+                drafts.verify_career_reinspection(None, result)
+
     def test_career_answers_bind_the_record_even_if_two_companies_have_the_same_name(self):
         expected = {'engine': 'Strata', 'backend': 'HIP', 'context_tokens': 32768,
                     'stopped': True, 'reasoning_effort': 'xhigh'}

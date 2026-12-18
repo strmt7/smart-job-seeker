@@ -914,6 +914,21 @@ fn reopen_conditional_review_archive() {
         if live_ui::during_history() {
             assert_eq!(report["ui"]["during_generation"], true);
             assert_eq!(report["ui"]["rendered"]["filled"], 0);
+            let ui = &report["ui"];
+            let task = ui["rescan"].as_str().unwrap();
+            assert_ne!(task, inspection);
+            assert_eq!(ui["wrong_stop_refused"], true);
+            assert!(!pending
+                .iter()
+                .any(|r| r.reason == crate::form_links::pending_reason(task)));
+            let (_, attempt) = ui["attempt"].as_str().unwrap().rsplit_once('-').unwrap();
+            let history = attempt_record::answer_history(&ws, &job, attempt, 0).unwrap();
+            assert_eq!(history["unreadable"], 0);
+            let rows = history["items"].as_array().unwrap();
+            assert_eq!(rows.len(), 2);
+            assert!(rows
+                .iter()
+                .all(|row| row["data"]["type"] == "fields_inspected"));
         } else if live_ui::replace_career_row() {
             assert!(pending
                 .iter()

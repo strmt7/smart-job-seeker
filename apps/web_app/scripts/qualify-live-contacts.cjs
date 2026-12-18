@@ -44,6 +44,12 @@ function contactsBridge() {
         assert.equal(++current.filled, current.rescans + 1);
       }
       if (path === '/api/form/rescan-start') {
+        if (current.careerStop) {
+          assert.deepEqual(Object.keys(request.postDataJSON()), ['session_id']);
+          assert.equal(current.filled,0);
+          assert.equal(++current.rescans,1);
+          return;
+        }
         if (current.blockedAt === 1 && current.reinspecting && !current.reselected) {
           assert.equal(request.postDataJSON().after_addition,undefined);
           assert.equal(current.filled,1);
@@ -132,9 +138,28 @@ function contactsBridge() {
           assert.equal(await history.locator('.history-proposal').count(), 0);
           assert.equal(current.filled + current.visualStarts + current.followups + current.polls, 0);
           assert.equal(await page.evaluate(() => sessionStorage.getItem('waypoint-history-advice')), null);
-          current.careerStop = current.preservedEdit = current.settled = true;
+          current.careerStop = current.preservedEdit = true;
           await warning.scrollIntoViewIfNeeded();
           await page.screenshot({path:file('career-stop.png')});
+          await panel.getByRole('button',{name:'Inspect current page',exact:true}).click();
+          const difference = panel.locator('#form-rescan-difference');
+          await Promise.race([interrupted.promise.then(() => { throw Error('Reinspection stopped'); }),
+            difference.waitFor({timeout:610000})]);
+          assert.match(await difference.innerText(),/2 new or changed fields\. 2 earlier fields no longer match/);
+          assert.notEqual(await review.getAttribute('data-session-id'),session);
+          assert.equal(await original.evaluate(node=>node.isConnected),false);
+          await panel.getByText('Your edits from the previous inspection',{exact:true}).click();
+          assert.equal(await panel.locator('.earlier-answer').innerText(),'Local edit');
+          assert.equal(await editor.inputValue(),'');
+          assert.equal(await history.locator('.history-proposal').count(),0);
+          assert.equal(await review.locator('.field-selection input[type="checkbox"]').count(),1);
+          assert.equal(await review.locator('.field-selection input:checked').count(),0);
+          assert.equal(await page.evaluate(()=>sessionStorage.getItem('waypoint-form-navigation')),null);
+          assert.ok(await fill.isEnabled());
+          assert.equal(current.filled + current.visualStarts + current.followups + current.polls,0);
+          await difference.scrollIntoViewIfNeeded();
+          await page.screenshot({path:file('career-reinspection.png')});
+          current.reinspected = current.settled = true;
           return;
         }
         const apply = history.getByRole('button', {name:'Use selected suggestions'});

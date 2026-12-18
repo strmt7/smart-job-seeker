@@ -73,3 +73,51 @@ freshness, and the negative control rejected 2014 for 2018. The referee
 remained empty. The runner recorded zero non-read requests, closed the
 workspace and form, then checked the archive. Native result SHA-256
 `b58908b5787db75e20ef0de6a713ec6b77941aa6ffab855f596a33b56ea1463b`.
+
+## Reinspection after a live replacement
+
+The extended [during-generation check](../LOCAL_VISION_QUALIFICATION.md#mixed-employment-rows)
+ran twice on 18 December. The first run verified the rendered result.
+The second also exercised rejection of an implicit selection by the fill
+handler. Both used the fictional career-order form and the local HIP worker.
+
+The browser replaced two employment controls while the worker was generating
+history advice. Their pixels stayed identical. After the refusal the workspace
+requested one explicit reinspection. A second contact mapping ran in a new
+session. The old and new schemas differed only in the common section ID of
+the employer and start year. The summary identified both controls. The
+education correction was a separate note, the new editor was empty and
+the contact suggestion was unchecked. The workspace made no fill request.
+
+The first run also exposed a difference between the UI and backend rules.
+The UI cleared selections when notes were available, but a client could omit
+the field list after an ordinary navigation. The shared session rule now
+requires fresh selection after navigation except for an automatic question
+addition with a retained proof. In the second run a direct negative check
+called the isolated fill handler without a selector list. It refused the
+request before entry. All seven live fields remained blank. The archive
+reopened with two separate inspections, a new mapping receipt and no
+requested answers. Both browsers closed with zero non-read requests observed
+on the form. Peak Job commit for the second run was 4,530,429,952 bytes.
+
+| Native result | SHA-256 |
+|---|---|
+| Workspace reinspection | `bd75435b31e462238cc05fd6aa75f5f7f8e4326e4966056bb51a460a8292ca40` |
+| Reinspection with server refusal | `2e2f731bda45dd0a214a393883ca95b1bd8b93612a1e0dd6d580532096e21eb4` |
+
+This case stops before new history suggestions. It does not establish
+correct reassignment across different wizard sections or prove that a
+newly selected answer still refers to the intended record after returning.
+
+## Automatic additions after reinspection
+
+The [progressive address replay](../LOCAL_VISION_QUALIFICATION.md#return-to-a-changed-form)
+checked the same selection rule at 390 × 844. After replacement of a hidden
+control, the first review was retired. The new review opened with unchecked
+country and city answers. The handler rejected a missing selector list.
+Selecting only the city revealed the postal code. The final batch entered
+one value and retained two. All three current-address values matched the
+page transcription and native readback. The previous address stayed blank.
+The workspace reopened the archive without inference. Observed non-read
+requests on the fictional form totaled zero. Native result SHA-256
+`f5227fbe29847802eecc4c79e55102bccb3d418d4ae3427362973d5c72553b42`.

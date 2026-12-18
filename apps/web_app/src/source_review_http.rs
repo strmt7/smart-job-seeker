@@ -12,6 +12,7 @@ use crate::{
 };
 use serde_json::{json, Value};
 use std::path::Path;
+use waypoint_applications::driver::BrowserDriver;
 
 const INSPECT: &str = "/api/form/inspect-start";
 const POLL: &str = "/api/form/inspect-status";
@@ -214,6 +215,29 @@ impl<'a> Journey<'a> {
         Response::from_worker_reply(bytes).ok_or_else(|| "Invalid workspace response frame".into())
     }
 
+    /// Probe the real selection gate on the isolated, script-free form.
+    fn reject_implicit_selection(&mut self, body: &Value) -> Result<(), String> {
+        let mut implicit = body.clone();
+        implicit.as_object_mut().unwrap().remove("selectors");
+        let mut output = Vec::new();
+        let refusal = crate::form_fill_routes::reply(
+            &mut output,
+            &mut self.review.ws,
+            &mut self.review.session,
+            FILL,
+            &implicit,
+        )
+        .ok_or("Missing handler")?;
+        if !matches!(refusal,Err(crate::request_error::RequestError::Message(reason))
+            if reason == "Select the fields to fill after inspecting the page again.")
+            || !output.is_empty()
+        {
+            return Err("A recovered plan accepted implicit selection".into());
+        }
+        self.ui["implicit_selection_refused"] = json!(true);
+        Ok(())
+    }
+
     fn authorize(&mut self, path: &str, body: &Value) -> Result<Option<Fixture>, String> {
         if self.ui["swapped"] == true && path != STATUS {
             return Err("Workspace continued after reassignment".into());
@@ -235,7 +259,7 @@ impl<'a> Journey<'a> {
         {
             return Ok(None);
         }
-        if super::addition() && matches!(path, PROGRESS | CANCEL) {
+        if (super::addition() || super::during_history()) && matches!(path, PROGRESS | CANCEL) {
             if self.review.session.is_some()
                 || !self.ui["rescan"].is_string()
                 || body["task_id"] != self.ui["rescan"]
@@ -253,6 +277,30 @@ impl<'a> Journey<'a> {
             return Err("Unexpected review session".into());
         }
         match path {
+            RESCAN if super::during_history() => {
+                if self.ui["career_refused"] != true
+                    || self.ui["context_checked"] != true
+                    || !self.ui["rescan"].is_null()
+                    || body != &json!({"session_id":current.id})
+                    || current.preview.review_mode()
+                        != crate::form_preview::ReviewMode::InspectAgain
+                    || !current.driver.review_binding_changed()
+                    || current.filled
+                    || current.fill_attempted
+                    || !current.completed_selectors.is_empty()
+                {
+                    return Err(
+                        "Expected one explicit reinspection after career invalidation".into(),
+                    );
+                }
+                for &(selector, _, _) in &self.key.applicant {
+                    current
+                        .driver
+                        .verify_text_value(selector, "")
+                        .map_err(|e| e.to_string())?;
+                }
+                self.key.verify_untouched(&mut current.driver)?;
+            }
             RESCAN if redraw::recover() && self.ui["invalidated"].is_object() => {
                 if self.stage != 1
                     || self.filled
@@ -372,25 +420,8 @@ impl<'a> Journey<'a> {
                     }
                 }
                 if redraw::recover() && self.stage == 1 {
-                    let mut implicit = body.clone();
-                    implicit.as_object_mut().unwrap().remove("selectors");
-                    let mut output = Vec::new();
-                    let refusal = crate::form_fill_routes::reply(
-                        &mut output,
-                        &mut self.review.ws,
-                        &mut self.review.session,
-                        FILL,
-                        &implicit,
-                    )
-                    .ok_or("Missing handler")?;
-                    if !matches!(refusal,Err(crate::request_error::RequestError::Message(reason))
-                        if reason == "Select the fields to fill after inspecting the page again.")
-                        || !output.is_empty()
-                    {
-                        return Err("A recovered plan accepted implicit selection".into());
-                    }
+                    self.reject_implicit_selection(body)?;
                     redraw::verify_remaining(self.review.current()?, 1)?;
-                    self.ui["implicit_selection_refused"] = json!(true);
                 }
                 self.ui["rejected_job_bindings"] = json!(2 * (self.stage + 1));
                 if super::replace_career_row() {
@@ -452,6 +483,11 @@ impl<'a> Journey<'a> {
     }
 
     fn observe(&mut self, path: &str, reply: Value) -> Result<(), String> {
+        if super::during_history() && path == CONTEXT && self.ui["expanded_session"].is_string() {
+            self.reject_implicit_selection(&json!({
+                "job_id":JOB, "session_id":self.ui["expanded_session"], "reviewed":true, "answers":[]
+            }))?;
+        }
         let ui = &mut self.ui;
         match path {
             RESCAN => {
@@ -540,6 +576,35 @@ impl<'a> Journey<'a> {
                 ui["scratch_removed"] = json!(true);
                 ui["interruption"] = event;
                 return Ok(());
+            }
+            PROGRESS if super::during_history() => {
+                let current = self.review.current()?;
+                if reply["status"] != "complete"
+                    || reply["requires_selection"] != true
+                    || !current.requires_field_selection()
+                    || current.id == ui["session"]
+                    || current.navigation_task_id.as_deref() != ui["rescan"].as_str()
+                    || reply["session_id"] != current.id
+                    || current.inspection_task_id != ui["inspection"]
+                    || current.job_id.as_str() != JOB
+                    || current.url != super::ENTRY
+                    || current.visible
+                    || current.listing_binding.is_none()
+                    || current.driver.review_binding_changed()
+                    || !current.prior_sections.is_empty()
+                    || current.preview.review_mode() != crate::form_preview::ReviewMode::Active
+                {
+                    return Err("Reinspection did not renew the career review".into());
+                }
+                ui["expanded_session"] = json!(current.id);
+                ui["expanded_image"] = json!(waypoint_domain::Sha256Digest::of(
+                    reply["screenshot"]
+                        .as_str()
+                        .ok_or("Missing career reinspection image")?
+                )
+                .as_str());
+                ui["inference"] = reply["inference"].clone();
+                ui["context_checked"] = json!(false);
             }
             PROGRESS => {
                 let current = self.review.current()?;
@@ -723,9 +788,10 @@ impl<'a> Journey<'a> {
             }
             CONTEXT => {
                 let current = self.review.current()?;
+                let renewed = self.expanded.is_some() || ui["expanded_session"].is_string();
                 if reply["job"]["id"] != JOB
                     || reply["session_id"] != current.id
-                    || (self.expanded.is_some() && reply["navigation_task_id"] != ui["rescan"])
+                    || (renewed && reply["navigation_task_id"] != ui["rescan"])
                     || reply["inspection_task_id"] != ui["inspection"]
                 {
                     return Err("Saved review context differs from inspection".into());
@@ -746,7 +812,7 @@ impl<'a> Journey<'a> {
                 }
                 let exact =
                     crate::suggestions::suggest_exact(&current.preview.schema, &reply["profile"])?;
-                let proposal = if self.expanded.is_some() {
+                let proposal = if renewed {
                     "expanded_mapping"
                 } else {
                     "mapping"

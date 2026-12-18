@@ -190,6 +190,33 @@ def verify_career_refusal(native, result, *, during=False):
             raise RuntimeError(f'Employment row image mismatch {stage} replacement')
 
 
+def verify_career_reinspection(profile, result):
+    """Require one renewed, independently verified mapping after the stale response."""
+    ui = result['ui']
+    if (ui['rendered'].get('reinspected') is not True or ui['rendered']['rescans'] != 1
+            or ui.get('implicit_selection_refused') is not True
+            or ui['wrong_stop_refused'] is not True or ui['rescan'] == ui['inspection']
+            or not ui['expanded_session'] or ui['expanded_session'] == ui['session']):
+        raise RuntimeError('Missing fresh career reinspection')
+    renewed = ui['expanded_mapping']
+    verify_planner(profile, renewed['runtime'])
+    if renewed['applicant_matches'] is not True or renewed['referee_held'] is not True:
+        raise RuntimeError('Reinspection lost candidate ownership')
+    original = result['mapping']['fields']
+    changed = []
+    for old, new in zip(original, renewed['fields'], strict=True):
+        if old != new:
+            prior, = old['context']['sections']
+            current, = new['context']['sections']
+            expected = dict(old, context=dict(old['context'], sections=[dict(prior, id=current['id'])]))
+            if expected != new or not current['id'] or current['id'] == prior['id']:
+                raise RuntimeError('Unexpected career schema change')
+            changed.append((old['selector'], prior['id'], current['id']))
+    if ({row[0] for row in changed} != {'#c1', '#c5'} or len(changed) != 2
+            or changed[0][1:] != changed[1][1:]):
+        raise RuntimeError('Expected exactly one replaced employment section')
+
+
 def verify_career(profile, ui, key, *, replaced=False):
     """Compare review, selected values and source links independently of row order."""
     history = ui['history']
@@ -458,17 +485,30 @@ def verify_inspected_job(read, folder, attempt, events, ui, key):
         allowed = {'page_capture_started', 'page_capture_segment', 'page_capture'}
         stages = [e for e in events if e['type'] not in allowed]
         expected = ['fields_inspected', 'page_inspected']
+        if ui.get('during_generation'):
+            expected.extend(['fields_inspected', 'page_inspected', 'navigation_mapping'])
         if ui.get('career_refused') and not ui.get('during_generation'):
             expected.append('form_invalidated')
         if [e['type'] for e in stages] != expected:
             raise RuntimeError('Unexpected activity after inspection')
-        fields, page = stages[:2]
-        observed = json.loads(read(fields['answer_file']))
         controls = {entry[0] for entry in key['applicant']}.union(key['untouched'])
-        if (observed['type'] != 'fields_inspected' or {f['selector'] for f in observed['fields']} != controls
-                or list((folder / 'answers').iterdir()) != [folder / fields['answer_file']]
-                or hashlib.sha256(base64.b64encode(read(page['screenshot']))).hexdigest() != ui['inspection_image']):
-            raise RuntimeError('Stale review must retain only original inspection evidence')
+        images = ['inspection_image']
+        if ui.get('during_generation'):
+            images.append('expanded_image')
+            if (stages[-1]['task_id'] != ui['rescan']
+                    or stages[-1]['inference'] != ui['expanded_mapping']['runtime']):
+                raise RuntimeError('Missing new mapping receipt')
+        files = set()
+        for index, image in enumerate(images):
+            fields, page = stages[2*index:2*index+2]
+            files.add(folder / fields['answer_file'])
+            observed = json.loads(read(fields['answer_file']))
+            if (observed['type'] != 'fields_inspected' or len(observed['fields']) != len(controls)
+                    or {f['selector'] for f in observed['fields']} != controls
+                    or hashlib.sha256(base64.b64encode(read(page['screenshot']))).hexdigest() != ui[image]):
+                raise RuntimeError('Inspection differs from the saved controls or image')
+        if len(files) != len(images) or set((folder / 'answers').iterdir()) != files:
+            raise RuntimeError('Expected separate inspection evidence without answer requests')
         return
     order = ['fields_inspected', 'page_inspected', 'fields_requested', 'fill_commands_verified', 'fields_filled']
     stages = [event for event in events if event['type'] in order]
@@ -1137,6 +1177,8 @@ def main():
                             verify_rescan_guards(native, ui)
                     elif args.replace_career_row:
                         verify_career_refusal(native, result_data, during=args.during_history)
+                        if args.during_history:
+                            verify_career_reinspection(profile, result_data)
                     elif args.stale_listing:
                         if (ui['captures'] or ui['rendered']['listingStop'] is not True
                                 or ui['rendered']['conflict'] != 'listing_changed'

@@ -154,12 +154,7 @@ fn fill(
         return Err(RequestError::FormChanged(reason));
     }
     verify_selected_choices(current)?;
-    if current
-        .rescan
-        .as_ref()
-        .is_some_and(|guard| guard.requires_selection())
-        && !body["selectors"].is_array()
-    {
+    if current.requires_field_selection() && !body["selectors"].is_array() {
         return Err("Select the fields to fill after inspecting the page again.".into());
     }
     let (prepared, omitted) = prepare_reviewed_fill(&current.preview, body)?;

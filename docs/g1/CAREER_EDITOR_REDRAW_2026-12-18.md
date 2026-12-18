@@ -46,6 +46,6 @@ Suggestions, checkboxes, files and previous approvals are outside this feature.
 The notes are temporary and do not survive a reload.
 
 The synthetic replay exercises the production comparison and notes functions
-with a simulated next schema. It does not test the entire navigation task.
-The [native inference results](LIVE_CAREER_REDRAW_2026-12-18.md) cover
-invalidation before reinspection. The combined journey remains open.
+with a simulated next schema. The separate
+[native inference results](LIVE_CAREER_REDRAW_2026-12-18.md#reinspection-after-a-live-replacement)
+cover the navigation task and archive after replacement during generation.

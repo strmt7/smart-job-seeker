@@ -92,8 +92,13 @@ selection, immediately before the reviewed request enters the fill handler.
 Both require unchanged pixels, fresh native identities for the controls,
 one new group ID shared by the same two fields, seven blank browser values
 and no requested answers in the reopened attempt. The early change must
-preserve the workspace edit and disable entry. The later one must produce
-a form conflict and an invalidation event.
+preserve the workspace edit and disable entry. Continue with **Inspect
+current page**. Require a second contact mapping in a new session, a
+summary naming the two changed fields and the manual edit in a separate
+note. Verify that no suggestion is selected. An isolated request without
+a selector list must fail before entry. Check both inspection records and
+the second mapping receipt on disk. The later replacement must produce a
+form conflict and an invalidation event.
 
 Run the independently keyed returning-employer case without either mutation.
 

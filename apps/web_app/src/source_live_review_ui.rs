@@ -690,7 +690,16 @@ fn drive(
     }
     if stale_listing() || replace_career_row() {
         let current = review.current()?;
-        let refused = if replace_career_row() {
+        let refused = if during_history() {
+            ui["career_refused"] == true
+                && ui["rendered"]["careerStop"] == true
+                && ui["rendered"]["reinspected"] == true
+                && ui["expanded_session"] == current.id
+                && ui["expanded_mapping"]["applicant_matches"] == true
+                && ui["expanded_mapping"]["referee_held"] == true
+                && !current.driver.review_binding_changed()
+                && current.preview.review_mode() == crate::form_preview::ReviewMode::Active
+        } else if replace_career_row() {
             ui["career_refused"] == true
                 && ui["rendered"]["careerStop"] == true
                 && current.driver.review_binding_changed()
