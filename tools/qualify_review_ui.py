@@ -76,8 +76,11 @@ def native_review(engine, *, embedded=False, origin=False):
         receipt['tests'] = test_denominator(log.read_text(encoding='utf-8'), 'rust', 1)
         rows = json.loads((folder / 'results.private.json').read_bytes())
         if origin:
-            expected = [dict(phase=p, detected=p != 'info', manual=True, parent_fields=1, writes=0)
-                        for p in ('native', 'info', 'widget')]
+            expected = [dict(phase='external', child_verified=1, parent_untouched=True,
+                             foreign_refusals=2, writes=0)]
+            expected.extend(dict(phase=p, detected=p != 'info', manual=True, parent_fields=1, writes=0)
+                            for p in ('native', 'info', 'widget'))
+            receipt['restored_sha256'] = digest(folder / 'restored.png')
         elif embedded:
             expected = [dict(phase='unchanged', filled=1, focus_verified=True, stale_focus_refused=True),
                         dict(phase='sibling', filled=1), dict(phase='owner', refusals=2, untouched=2, navigation_refused=True),

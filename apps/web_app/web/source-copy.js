@@ -332,11 +332,18 @@
     const label = el('label', 'View', 'source-copy-view'), select = el('select');
     select.setAttribute('aria-label', 'Saved page view');
     const frames = new Map();
+    const formFrames = new Map();
     for (const [index, view] of captures.entries()) {
       if (!supportedView(view)) continue;
       const scope = count(view.scope_view) || index + 1;
       if (view.kind === 'frame' && !frames.has(scope)) frames.set(scope, frames.size + 1);
-      const heading = view.kind === 'page' ? 'Page' : `Frame ${frames.get(scope)} · ${view.label || view.origin || 'Embedded page'}`;
+      const fieldCount = count(view.field_count);
+      if (view.kind === 'frame' && !formFrames.has(scope) && fieldCount > 0 && !view.review_observation) {
+        formFrames.set(scope, index);
+      }
+      const origin = typeof view.origin === 'string' ? view.origin.slice(0, 256) : '';
+      const captionSource = origin && view.label && origin !== view.label ? `${view.label} · ${origin}` : view.label || origin || 'Embedded page';
+      const heading = view.kind === 'page' ? 'Page' : `Frame ${frames.get(scope)} · ${captionSource}`;
       const stage = count(view.section);
       const caption = stage > 1 ? `${heading} · Section ${stage}` : heading;
       const title = view.review_observation === true ? `${caption} · Review` : caption;
@@ -350,7 +357,12 @@
     show.type = 'button';
     const unsupported = preview.replay?.unsupported_targets;
     const hasUnsupported = unsupported && typeof unsupported === 'object' && Object.values(unsupported).some(value => count(value) > 0);
-    if (preview.truncated || preview.uninspected_frames || preview.replay?.blocked || hasUnsupported) {
+    const missing = count(preview.uninspected_frames);
+    if (missing > 0) {
+      section.append(el('p', missing === 1 ? 'One embedded page could not be inspected.'
+        : `${missing} embedded pages could not be inspected.`, 'review-label'));
+    }
+    if (preview.truncated || (!missing && preview.uninspected_frames) || preview.replay?.blocked || hasUnsupported) {
       section.append(el('p', 'Some frames or resources were unavailable in this copy.', 'review-label'));
     }
     for (const notice of (Array.isArray(preview.notices) ? preview.notices.slice(0, 5) : [])) {
@@ -415,6 +427,16 @@
         stopNotice.className = verifiedSummary ? 'footnote' : 'review-label';
       }
       if (view.origin) details.append(el('p', view.origin, 'footnote'));
+      if (supportedView(captures[blockedView]) && selectedView !== blockedView) {
+        details.append(savedViewButton('View where entry stopped', blockedView));
+      } else if (view.kind === 'page' && !reviewOnly && count(view.field_count) === 0
+          && !view.fields?.length && verifiedReview < 0 && !stopNotice && formFrames.size) {
+        if (formFrames.size === 1) {
+          details.append(savedViewButton('View embedded form', formFrames.values().next().value));
+        } else {
+          details.append(el('p', `Fields were found on ${formFrames.size} embedded pages. Choose a page from the view list.`, 'footnote'));
+        }
+      }
       if (summary) {
         const scopedLabel = key => {
           const sections = Array.isArray(key.sections) ? key.sections.filter(s => typeof s === 'string') : [];

@@ -551,7 +551,7 @@ pub(super) fn native_frame_fixture(
         .starts_with("career-native-"));
     let dir = match name {
         "career" => root.clone(),
-        "frame" | "shadow" | "native" | "widget" | "info" => {
+        "frame" | "shadow" | "external" | "native" | "widget" | "info" => {
             let path = root.join(name);
             fs::create_dir(&path).unwrap();
             path

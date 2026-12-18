@@ -342,6 +342,22 @@ function harness(api, onFinished, latest = () => null) {
     {kind:'page',label:'Page',image:'0001.png',sha256:digest,fields:[{label:'Parent name'}]},
     {kind:'frame',label:'Qualifications',image:'0002.png',sha256:digest,fields:[{label:'Child answer',required:true}]},
   ] };
+  const shellPage = {...preview.views[0], fields:[], field_count:0};
+  const application = {...preview.views[1], field_count:1, scope_view:2, origin:'https://apply.example.invalid'};
+  const embeddedPanel = harness(async()=>{}).preview({views:[shellPage,application,{...application,section:2}]},{});
+  assert(find(embeddedPanel, node => node.tag === 'option' && node.textContent === 'Frame 1 · Qualifications · https://apply.example.invalid'));
+  button(embeddedPanel,'View embedded form').listeners.click();
+  const embeddedSelect = find(embeddedPanel,node=>node.tag==='select');
+  assert.equal(embeddedSelect.value,'1');
+  assert(embeddedSelect.focused);
+  assert(find(embeddedPanel,node=>node.textContent==='Child answer · Required'));
+  assert(!button(embeddedPanel,'View embedded form'));
+  const several = harness(async()=>{}).preview({views:[shellPage,application,
+    {...application,scope_view:3,origin:'https://second.example.invalid'}],uninspected_frames:2},{});
+  assert(!button(several,'View embedded form'));
+  assert(find(several,node=>node.textContent==='Fields were found on 2 embedded pages. Choose a page from the view list.'));
+  assert(find(several,node=>node.textContent==='2 embedded pages could not be inspected.'));
+  assert(!button(harness(async()=>{}).preview({views:[shellPage,{...application,review_observation:true}]},{}),'View embedded form'));
   const candidatePanel=harness(async()=>{}).preview({...preview,rehearsal:{scope:'saved_candidate_contacts',fields:[]}},{});
   assert(find(candidatePanel,node=>node.textContent==='This saved copy uses a snapshot of your contact details. Candidate documents have not been selected. Later steps and server validation still need review.'));
   assert.equal(Boolean(find(candidatePanel,node=>typeof node.textContent==='string'&&node.textContent.startsWith('Rehearsal uses fictional details'))),false);
@@ -636,7 +652,8 @@ function harness(api, onFinished, latest = () => null) {
   const stoppedViewSelect = find(choiceReview, node => node.tag === 'select');
   assert.equal(stoppedViewSelect.value,'0');
   assert.equal(disclosureWith(choiceReview,'Section review notes').open,false);
-  stoppedViewSelect.value = '1'; stoppedViewSelect.listeners.change();
+  button(choiceReview,'View where entry stopped').listeners.click();
+  assert(!button(choiceReview,'View where entry stopped'));
   assert.equal(stoppedViewSelect.value,'1');
   const choiceNotes = disclosureWith(choiceReview,'Section review notes');
   assert.equal(choiceNotes.open,true);
@@ -659,6 +676,7 @@ function harness(api, onFinished, latest = () => null) {
     rehearsal:{...stoppedOnChoice.rehearsal,sections:[...stoppedOnChoice.rehearsal.sections,
       {view:1,status:'stopped',reason:'time_budget_reached'}]},
   },{});
+  assert(!button(staleChoiceReview,'View where entry stopped'));
   const staleViewSelect = find(staleChoiceReview,node => node.tag === 'select');
   staleViewSelect.value = '1'; staleViewSelect.listeners.change();
   assert.equal(disclosureWith(staleChoiceReview,'Section review notes').open,false);

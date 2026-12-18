@@ -121,3 +121,28 @@ The extended results SHA-256 was
 This check cannot detect every transient change between observations,
 edits to a text node in place, or changes after the final snapshot.
 The extra read on large application pages still needs timing measurements.
+
+## Recorded cross-site entry
+
+On 18 December the extended origin run served a fictional parent and
+a child on a different site through isolated response replay. The browser
+found one distinct child target and no uninspected targets. Both pages
+used the label First name and selector `#first`. The rehearsal selected
+the child by its recorded identity and verified its URL and origin. It
+refused the unscoped parent selector, entered Avery using the progressive
+recorded field path and read the value back. After leaving the child,
+the driver rejected the child selector and confirmed that the parent
+field was empty. Both saved images showed the expected values. There
+were zero observed non-read requests.
+
+The four-case results SHA-256 was
+`c90cbc510f9b9a7cce89ec9bcdf6cbac3fe0505b010167059d16520b59f4ba8d`.
+The other three cases still required manual review. This run used a
+fixed fictional answer and a label assertion. It demonstrates browser
+entry and readback on a recorded target. Model planning, independent
+model vision and live employer entry remain unverified here.
+
+The saved preview now lists frame origins, distinguishes multiple
+embedded forms and links to the stopped view. The automated UI tests
+exercise local view selection only. No button in this flow navigates
+to the employer.

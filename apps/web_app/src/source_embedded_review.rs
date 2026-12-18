@@ -232,6 +232,7 @@ fn separate_origin_review_classifies_widgets() {
         <iframe title="Details" src="{CHILD}" style="display:block;width:500px;height:160px"></iframe>"#
     );
     let mut results = Vec::new();
+    results.push(check_external_entry());
     let cases = [
         ("native", "<label>City<input></label>", true),
         ("info", "<p>Open Monday to Friday</p>", false),
@@ -275,6 +276,58 @@ fn separate_origin_review_classifies_widgets() {
         )
         .unwrap();
     }
+}
+
+/// Parent and child deliberately reuse the same selector and label.
+fn check_external_entry() -> serde_json::Value {
+    const CHILD: &str = "https://apply.example.invalid/questions.html";
+    const INPUT: &str =
+        "<label for='first'>First name</label><input id='first' autocomplete='given-name'>";
+    let parent = format!(
+        r#"<!doctype html>{INPUT}
+        <iframe title="Application" src="{CHILD}" style="display:block;width:700px;height:340px"></iframe>"#
+    );
+    let html = format!("<!doctype html><style>body{{font:20px sans-serif}}input{{display:block;font:inherit}}</style><form>{INPUT}</form>");
+    let (root, mut driver) =
+        super::career_redraw::native_frame_fixture("external", &parent, Some((CHILD, &html)));
+    let original = driver.open(ENTRY).unwrap();
+    assert_eq!(original.schema.fields.len(), 1);
+    let frames = driver.captured_frames().unwrap();
+    assert!(!frames.truncated);
+    assert_eq!(frames.uninspected, 0, "{:?}", original.walls);
+    assert_eq!(frames.frames.len(), 1, "{:?}", original.walls);
+    let target = &frames.frames[0];
+    assert_eq!(target.origin(), "https://apply.example.invalid");
+    let child = driver.enter_captured_frame(target).unwrap();
+    assert_eq!(child.origin, target.origin());
+    assert_eq!(driver.current_url().unwrap(), CHILD);
+    assert_eq!(child.schema.fields.len(), 1, "{:?}", child.walls);
+    let field = &child.schema.fields[0];
+    assert_eq!(field.label, "First name");
+    assert!(
+        field.selector.starts_with("waypoint-captured:") && field.selector.ends_with(":#first")
+    );
+    assert!(driver.verify_text_value("#first", "").is_err());
+    let entry = driver
+        .rehearse_recorded_field_progressive(&child, &field.selector, "Avery", &[], |target| {
+            assert_eq!(target.label(), "First name");
+            Ok(())
+        })
+        .unwrap_or_else(|error| panic!("{error} {:?}", child.walls));
+    assert_eq!(entry.observed_value(), "Avery");
+    driver.verify_text_value(&field.selector, "Avery").unwrap();
+    let image = driver.screenshot_captured_frame().unwrap();
+    super::save_image(&root.join("external.png"), &image).unwrap();
+    let restored = driver.leave_captured_frame().unwrap();
+    assert_eq!(restored.schema, original.schema);
+    assert_eq!(driver.current_url().unwrap(), ENTRY);
+    assert!(driver.verify_text_value(&field.selector, "Avery").is_err());
+    driver.verify_text_value("#first", "").unwrap();
+    let image = driver.screenshot_tile(0., 0., 740., 400.).unwrap();
+    super::save_image(&root.join("restored.png"), &image).unwrap();
+    assert_eq!(driver.observed_non_read_requests().unwrap(), 0);
+    driver.execute(&BrowserCommand::Close).unwrap();
+    json!({"phase":"external","child_verified":1,"parent_untouched":true,"foreign_refusals":2,"writes":0})
 }
 
 /// Change the saved listing on a separate connection after native readback.
