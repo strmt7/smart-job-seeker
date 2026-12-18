@@ -136,7 +136,7 @@ impl Session<'_> {
             .push(json!({"sequence":sequence,"png_sha256":digest,
             "image_base64_sha256":waypoint_domain::sha256_hex(image.as_bytes()),
             "rendered_sha256":reply["rendered_sha256"],
-            "image_tokens":image_tokens,"usage":usage}));
+            "image_tokens":image_tokens,"reasoning_tokens":reply["timing"]["reasoning_tokens"],"usage":usage}));
         self.count = sequence;
         Ok(reply["response"].take())
     }
@@ -226,6 +226,9 @@ fn verify_generation(
 ) -> Result<UsageReport, String> {
     let prompt = reply["prompt_tokens"].as_u64().unwrap_or_default();
     let completion = reply["timing"]["tokens"].as_u64().unwrap_or_default();
+    let reasoning = reply["timing"]["reasoning_tokens"]
+        .as_u64()
+        .unwrap_or_default();
     // The reported prompt includes the expanded image. The worker reserves
     // up to 1024 slots before it knows the actual image token count.
     let spare_image_slots = if vision {
@@ -246,6 +249,8 @@ fn verify_generation(
         || reply["reasoning_present"] != true
         || !(1..=32768 - 4096 - spare_image_slots).contains(&prompt)
         || !(1..=limit).contains(&completion)
+        // Leave room for the closing think token, final response and stop.
+        || reasoning == 0 || reasoning > completion.saturating_sub(3)
         || prompt + spare_image_slots + completion > 32768
     {
         return Err("Incomplete or out-of-order Strata generation".into());
@@ -422,6 +427,21 @@ fn run_session<T>(
     } else {
         pack.clone()
     };
+    #[cfg(test)]
+    let vision_seed = if task == "vision" {
+        std::env::var_os("WAYPOINT_STRATA_VISION_SEED")
+            .map(|value| {
+                value
+                    .to_str()
+                    .and_then(|text| text.parse::<std::num::NonZeroU32>().ok())
+                    .ok_or("Expected a positive 32-bit vision sampling seed")
+            })
+            .transpose()?
+    } else {
+        None
+    };
+    #[cfg(not(test))]
+    let vision_seed: Option<std::num::NonZeroU32> = None;
     let (baseline, total) = device(&crate::gpu_resources::sample())?;
     let reserve = baseline.div_ceil(MIB) + 2304;
     let last = Cell::new(Instant::now());
@@ -510,7 +530,7 @@ fn run_session<T>(
     let result = (|| {
         let mut input = input.ok_or("Missing Strata input pipe")?;
         let config = json!({"engine":engine,"pack":pack,"task":task,"reserve_mib":reserve,
-            "ram_budget_gib":ram_gib,"vision_dir":vision_dir});
+            "ram_budget_gib":ram_gib,"vision_dir":vision_dir,"vision_seed":vision_seed});
         runtime
             .block_on(input.write_line(&config.to_string()))
             .map_err(|_| "Cannot start Strata worker")?;
@@ -548,7 +568,13 @@ fn run_session<T>(
             }
             receipt["frames"] = Value::Array(session.frames);
         }
-        if session.count == session.invalid
+        let sampling = match vision_seed {
+            None => json!({"temperature":0}),
+            Some(seed) => json!({"temperature":1,"top_k":20,"top_p":0.95,"min_p":0,
+                "penalty_repeat":1,"penalty_present":0,"seed":seed}),
+        };
+        if receipt["sampling"] != sampling
+            || session.count == session.invalid
             || receipt["invalid_completions"] != session.invalid
             || receipt["verified_completions"] != session.count - session.invalid
             || receipt["stopped"] != true
@@ -601,7 +627,7 @@ fn run_session<T>(
         return Err("Strata worker exit could not be verified".into());
     }
     let identity = json!({"worker":waypoint_domain::Sha256Digest::of(WORKER).as_str(),
-        "task":task,"schema_header":SCHEMA_HEADER,"engine":receipt["engine_sha256"],"model":receipt["weights_sha256"],
+        "task":task,"sampling":receipt["sampling"],"schema_header":SCHEMA_HEADER,"engine":receipt["engine_sha256"],"model":receipt["weights_sha256"],
         "ple":receipt["ple_sha256"],"tokenizer":receipt["tokenizer_sha256"],"vision":receipt["vision_sha256"]});
     receipt["profile_sha256"] =
         json!(waypoint_domain::Sha256Digest::of(&identity.to_string()).as_str());
@@ -763,21 +789,24 @@ mod tests {
 
     #[test]
     fn generation_rejects_replayed_missing_and_oversized_evidence() {
-        let reply = json!({"sequence":2,"response":{},"invalid_answer":false,"reasoning_present":true,"prompt_tokens":12,"timing":{"tokens":128}});
+        let reply = json!({"sequence":2,"response":{},"invalid_answer":false,"reasoning_present":true,"prompt_tokens":12,"timing":{"tokens":128,"reasoning_tokens":90}});
         assert!(verify_generation(&reply, 2, Duration::ZERO, false).is_ok());
         for (key, value) in [
             ("sequence", json!(1)),
             ("response", Value::Null),
             ("reasoning_present", json!(false)),
             ("prompt_tokens", json!(28673)),
-            ("timing", json!({"tokens":4097})),
+            ("timing", json!({"tokens":4097,"reasoning_tokens":90})),
+            ("timing", json!({"tokens":128})),
+            ("timing", json!({"tokens":128,"reasoning_tokens":0})),
+            ("timing", json!({"tokens":128,"reasoning_tokens":126})),
         ] {
             let mut invalid = reply.clone();
             invalid[key] = value;
             assert!(verify_generation(&invalid, 2, Duration::ZERO, false).is_err());
         }
         let mut visual = reply;
-        visual["timing"] = json!({"tokens":8192,"image_tokens":512});
+        visual["timing"] = json!({"tokens":8192,"image_tokens":512,"reasoning_tokens":8000});
         visual["prompt_tokens"] = json!(24064);
         assert!(verify_generation(&visual, 2, Duration::ZERO, true).is_ok());
         visual["prompt_tokens"] = json!(24065);

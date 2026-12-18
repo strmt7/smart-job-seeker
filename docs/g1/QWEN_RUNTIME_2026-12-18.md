@@ -1,0 +1,141 @@
+# Qwen4 runtime and release audit, 18 December 2026
+
+## What the heading failure establishes
+
+One offline form had two people with the same two field labels. The
+local model copied the answers but misspelled the first section heading.
+A name or an email under the wrong person is consequential. Matching by
+spelling similarity would hide this distinction. Keep the comparison
+exact and the unresolved overview visible. The current [browser
+evidence](EMBEDDED_REVIEW_2026-12-18.md) separates verified native values,
+blind transcription, close-up recovery and wrong-answer rejection.
+
+## Runtime checked against upstream
+
+- The [model card](https://huggingface.co/Qwen/Qwen4-35B-A3B) and
+  [Strata's Qwen4 dialect](https://github.com/Niko1221/Strata/blob/v0.2.33/terminal/serve/qwen4_dialect.py)
+  both list xhigh as the highest supported effort. The app supplies the
+  system header and opens the thinking block. The quantized
+  [Compact pack](https://huggingface.co/nokeepai/Qwen4-35B-A3B-Unbound-Strata/tree/f8dbaf25e718a8d18cd386de8bc4e103eba79b3e)
+  and [upstream compatibility template](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/c93e56b88723044caa5fb44d752795e41f7a0cc8/tokenizer-compat/chat_template.jinja)
+  had identical bytes, SHA-256
+  `33d8fe1cbc49b3320af4afe54b00b9cb14dbf26745e2284fa601bbf46eb958e0`.
+  The root template URL returned 404. The model inventory identified the
+  compatibility path. A sandboxed Jinja 3.1.6 render with a generation
+  block handler matched the worker on three synthetic prompts with and
+  without an image, six exact matches. The test covered single turns.
+- The [generation configuration](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/c93e56b88723044caa5fb44d752795e41f7a0cc8/generation_config.json)
+  specifies sampling. The app's deterministic baseline uses temperature
+  zero. The [native protocol](https://github.com/Niko1221/Strata/blob/v0.2.30/engine/src/q4lite/q4_serve.hpp)
+  accepts sampling parameters and a seed. Test both profiles before
+  switching. A seed fixes a sampling input but cannot guarantee identical
+  GPU results across hosts.
+- The [image processor](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/c93e56b88723044caa5fb44d752795e41f7a0cc8/preprocessor_config.json)
+  uses 16-pixel patches and a merge factor of two. The
+  [Lite image reader](https://github.com/Niko1221/Strata/blob/v0.2.33/engine/src/q4lite/q4_vision.hpp)
+  uses up to 1,024 visual tokens. The local worker explicitly selects CPU
+  vision projection and HIP language generation. Larger context alone
+  does not add detail to a projected image.
+- [Strata 0.2.33](https://github.com/Niko1221/Strata/releases/tag/v0.2.33)
+  introduced the main engine for RX 9000 cards and new 0.1.83 components.
+  This checkout uses the verified 0.1.79 Lite executable. Changing engines
+  requires checking the conversion footprint, engine protocol, vision
+  support, sampling, stop tokens, process cleanup and answer quality.
+  Do not convert a shared pack in place or infer improved recognition
+  from upstream prompt speed.
+
+The three public pages returned HTTP 200 on 18 December. Private capture
+receipts retain the native extracts and digests. Exact template, config,
+release and source captures were retrieved by revision or API. No model
+files were downloaded for this comparison.
+
+## Context and output evidence
+
+The original failed frame consumed 532 image tokens within 1,087 input
+tokens plus 2,936 generated tokens. The stop was accepted under a 32,768
+context and an 8,192 output ceiling. A read-only inventory of the retained
+rendered-form results found 94 Strata frames in receipts with token use.
+The maximum combined use was 6,460, maximum generated 4,917 and maximum
+image size 988 tokens. These maxima need not come from the same frame.
+This is a convenience sample of recorded generations, including repeated
+workloads. It cannot characterize missing receipts, failed admissions,
+long documents, planning, or a full multi-turn career workflow.
+
+The worker now counts native token IDs preceding the closing think token
+248069, verified against the pinned tokenizer. A frame must contain one
+boundary, nonempty reasoning, a final response and a natural stop.
+Receipts store counts and decoding settings without retaining reasoning
+text. Counts measure budget consumption and cannot certify sound reasoning.
+
+## Controlled image checks
+
+The retained fictional PNGs were identified by SHA-256 before readback.
+
+| Layout | SHA-256 |
+| --- | --- |
+| Regions | `096ccee255e3deb80bd9886c2fa384126e81408f6b5c76b8eb339a5a4fdf3e8c` |
+| Sections | `972ce48c76de5099e5fb443977670d9894deee36a2495132cc97dfb5881ebd30` |
+
+A first diagnostic stopped on a system-wide commit increase above 16 GiB.
+The monitor cannot assign that entire increase to one process. A subsequent
+run kept the same safeguards. Both placements on a 928 by 640 canvas
+preserved all source pixels and used 580 image tokens. The regions heading
+failed in both placements and sections passed in both. Padding was removed.
+
+On the original screenshots, temperature 1, top-p 0.95 and top-k 20
+with seed 42 yielded the following blind overview results. The prompt digest
+matched the baseline. This diagnostic checked transcription only.
+
+| Layout | Input including image | Generated | Reasoning | Result |
+| --- | ---: | ---: | ---: | --- |
+| Regions | 1,087 | 1,889 | 1,847 | Misspelled heading |
+| Sections | 1,087 | 3,215 | 3,175 | Both answers matched |
+
+The [cross-site rehearsal](../LOCAL_VISION_QUALIFICATION.md#cross-origin-frame-classification-and-recorded-entry)
+used seed 137 on regions. All three PNG hashes and all three rendered
+prompt hashes matched the original greedy run. The browser verified both
+child values, withheld both reference answers and found all parent fields
+empty. The final image was unchanged. No non-read requests were observed.
+The native browser closed. The separate planner stayed greedy.
+
+| Frame | Input | Generated | Reasoning | Visual comparison |
+| --- | ---: | ---: | ---: | --- |
+| Overview | 1,087 | 2,893 | 2,827 | Both unobserved |
+| Email detail | 1,054 | 265 | 239 | Unobserved |
+| Name detail | 1,324 | 738 | 696 | Unobserved |
+
+Both detail readings missed the heading and could not distinguish the
+deliberately wrong answers. The greedy baseline had recovered both details.
+The seeded trial failed. The result digest was
+`bce2c93b9bab0f239e1c540a2a526eef58c3518a5042bb2739e1de9a9af34f9c`.
+Keep the current default. Two seeds on one difficult layout cannot
+establish which sampling policy is best for other work.
+
+## Tool coverage and next decisions
+
+[Qwen Cloud](https://docs.qwencloud.com/models/qwen4-35b-a3b) offers search
+and function calling as service capabilities. [Qwen-Agent](https://github.com/QwenLM/Qwen-Agent)
+illustrates how a host provides tools to a locally served model. Both
+sources returned HTTP 200. Neither makes a local weight file capable of
+calling a browser by itself. This worker uses structured single turns with
+host-managed inspections, field readback and close-ups. It has no general
+interactive tool loop. No paid endpoint was enabled.
+
+1. Test a read-only request for an isolated heading crop bound to a frame,
+   section and fresh image. Compare the original overview, the independent
+   crop and native ownership separately. Reject conflicts, clipped text,
+   stale captures and wrong answers. Keep expected words out of the prompt.
+2. Freeze additional layouts with similar section names, reordered groups
+   and translated questions. Measure complete journeys, false acceptance,
+   false stops and manual recovery separately. Use the same images and
+   prompts across candidate profiles. Separate changes to model weights,
+   image processing, sampler and runtime.
+3. Evaluate the newer AMD backend in isolation using verified inputs.
+   Measure context pressure on long documents and longer histories before
+   increasing allocation. Record failed starts and memory stops alongside
+   completed responses. Do not extrapolate the screenshot results to them.
+4. Keep R02 open. Complete independent no-send checks, document and
+   discovery acceptance, installation and recovery tests on the same
+   revision before a release decision. All fourteen queue items still
+   have open criteria. A count of open workstreams is not a completion
+   percentage.

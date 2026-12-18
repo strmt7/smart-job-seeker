@@ -23,6 +23,40 @@ with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path
 
 
 class StrataProtocolTests(unittest.TestCase):
+    def test_vision_trial_cannot_change_planner_or_miscount_reasoning(self):
+        frame = {'reasoning_tokens': 9, 'usage': {'completion_tokens': 12}}
+        runtime = {'sampling': strata.sampling_profile('vision', 42), 'frames': [frame],
+                   'verified_completions': 1, 'decode_timing': {'reasoning_tokens': 9}}
+        planner = {'sampling': {'temperature': 0}}
+        result = {'runtime': runtime, 'mapping': {'runtime': planner}}
+        drafts.verify_cross_site_decoding(result, 42)
+        for obj, change in [(planner, {'sampling': runtime['sampling']}),
+                            (runtime, {'frames': []}), (runtime, {'verified_completions': 2}),
+                            (runtime, {'sampling': {'temperature': 0}}),
+                            (frame, {'reasoning_tokens': 8}), (frame, {'reasoning_tokens': True}),
+                            (frame, {'usage': {'completion_tokens': 11}})]:
+            with patch.dict(obj, change), self.assertRaises(RuntimeError):
+                drafts.verify_cross_site_decoding(result, 42)
+
+    def test_upstream_sampling_requires_a_reproducible_vision_seed(self):
+        for task in ('search', 'vision', 'mapping', 'history', 'fit'):
+            self.assertEqual(strata.sampling_profile(task, None), {'temperature': 0})
+            if task != 'vision':
+                with self.assertRaises(ValueError):
+                    strata.sampling_profile(task, 42)
+        for seed in (0, -1, True, 2**32, '42', 1.5):
+            with self.assertRaises(ValueError):
+                strata.sampling_profile('vision', seed)
+        self.assertEqual(strata.sampling_profile('vision', 42), {
+            'temperature': 1, 'top_k': 20, 'top_p': 0.95, 'min_p': 0,
+            'penalty_repeat': 1, 'penalty_present': 0, 'seed': 42})
+
+    def test_native_reasoning_count_requires_a_single_complete_boundary(self):
+        self.assertEqual(strata.reasoning_tokens([11, 12, 248069, 13]), 2)
+        for invalid in ([], [11, 13], [248069, 13], [11, 248069], [11, 248069, 248069, 13]):
+            with self.subTest(tokens=invalid), self.assertRaises(ValueError):
+                strata.reasoning_tokens(invalid)
+
     def test_vision_generation_reserves_image_expansion_and_preserves_text_limits(self):
         self.assertEqual(strata.generation_budget(11, False), 4096)
         self.assertEqual(strata.generation_budget(11, True), 8192)

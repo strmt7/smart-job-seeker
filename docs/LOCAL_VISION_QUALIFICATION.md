@@ -89,6 +89,14 @@ py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strat
 py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts contact-regions --cross-site
 ```
 
+For a controlled sampling comparison, repeat a cross-site command with
+`--vision-seed 137` or another preselected integer from 1 to 4294967295.
+Omission keeps the greedy baseline. Only the test binary's visual reader
+changes. Contact planning must remain greedy. Compare the image hashes,
+rendered prompt hashes, reasoning tokens, full comparison and independent
+negative checks. Retain every failed seed and use fresh held-out layouts
+before promoting a profile. [Runtime audit](g1/QWEN_RUNTIME_2026-12-18.md)
+
 Check the entered frame identity, native answers, blank reference fields
 and all four blank parent controls. Report blind overview transcription
 and close-up recovery separately. A close-up cannot clear a failed

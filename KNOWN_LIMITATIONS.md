@@ -1,5 +1,10 @@
 # Known limitations register (T050)
 
+The [Qwen4 runtime audit](docs/g1/QWEN_RUNTIME_2026-12-18.md) found that
+two seeded vision trials still missed a section heading. One also lost
+both close-up recoveries. The app keeps greedy decoding. Template
+agreement and unused context do not establish reliable visual recognition.
+
 The [Qwen4 Strata trials](docs/g1/STRATA_SEARCH_2026-12-15.md) cover local
 search phrase generation, a [frozen job-fit workflow](docs/g1/STRATA_FIT_2026-12-15.md),
 [career suggestions on a single fictional application](docs/g1/STRATA_CAREER_HISTORY_2026-12-16.md),

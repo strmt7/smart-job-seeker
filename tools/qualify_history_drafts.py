@@ -706,6 +706,23 @@ def rendered_job_limits(available, reserve):
     return 10, max(12, usable)
 
 
+def verify_cross_site_decoding(result, seed):
+    """Check that the experiment changed only vision sampling and recorded token use."""
+    runtime = result['runtime']
+    expected = ({'temperature': 0} if seed is None else
+                {'temperature': 1, 'top_k': 20, 'top_p': 0.95, 'min_p': 0,
+                 'penalty_repeat': 1, 'penalty_present': 0, 'seed': seed})
+    if (runtime.get('sampling') != expected
+            or result['mapping']['runtime'].get('sampling') != {'temperature': 0}):
+        raise RuntimeError('Unexpected Strata decoding profile')
+    frames = runtime['frames']
+    if (not frames or len(frames) != runtime['verified_completions']
+            or any(type(f.get('reasoning_tokens')) is not int
+                   or not 0 < f['reasoning_tokens'] <= f['usage']['completion_tokens'] - 3 for f in frames)
+            or sum(f['reasoning_tokens'] for f in frames) != runtime['decode_timing']['reasoning_tokens']):
+        raise RuntimeError('Incomplete visual reasoning token evidence')
+
+
 def main():
     """Run the selected fictional saved-history drafting qualification.
 
@@ -717,6 +734,8 @@ def main():
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--strata', action='store_true', help='Use the configured Strata profile')
+    parser.add_argument('--vision-seed', type=int,
+                        help='Compare Qwen thinking sampling against greedy cross-site vision with a fixed seed')
     entry = parser.add_mutually_exclusive_group()
     entry.add_argument('--map-contacts', action='store_true',
                        help='Exercise Strata contact planning, entry and live verification on a separate page')
@@ -777,6 +796,9 @@ def main():
     mutation.add_argument('--replace-control', action='store_true',
                           help='Replace one input without changing its schema or pixels during full-page review')
     args = parser.parse_args()
+    if args.vision_seed is not None and (not args.strata or not args.cross_site
+                                         or not 1 <= args.vision_seed <= 2**32 - 1):
+        parser.error('--vision-seed requires --strata --cross-site and a positive 32-bit seed')
     if args.cross_site and args.grouped_contacts not in ('contact-sections', 'contact-regions'):
         parser.error('--cross-site requires --grouped-contacts contact-sections or contact-regions')
     career = args.grouped_contacts in ('career-order', 'career-return')
@@ -950,6 +972,9 @@ def main():
             env['SJS_STRATA_MAPPING'] = '1'
         if args.cross_site:
             env['WAYPOINT_CROSS_SITE_CONTACTS'] = '1'
+            if args.vision_seed is not None:
+                env['WAYPOINT_STRATA_VISION_SEED'] = str(args.vision_seed)
+                receipt['vision_seed'] = args.vision_seed
             receipt['scope'] = 'Strata planning, recorded child entry, blind visual and parent readback'
         if args.grouped_contacts:
             env['WAYPOINT_GROUPED_CONTACTS'] = args.grouped_contacts
@@ -1113,6 +1138,8 @@ def main():
             result_data = json.loads(result.read_bytes())
             if args.suite != 'history-drafts' and result_data['complete'] is not True:
                 raise RuntimeError('Model criteria or runtime teardown were not verified')
+            if args.cross_site:
+                verify_cross_site_decoding(result_data, args.vision_seed)
             if args.stale_listing or args.replace_career_row or args.stop_rescan or (args.pending_change and not args.recover_rescan):
                 if result_data['runtime'] != result_data['mapping']['runtime']:
                     raise RuntimeError('Unexpected additional model activity')

@@ -218,6 +218,13 @@ leave fewer than 4,096 tokens. Text requests retain the 4,096-token limit.
 Neither path accepts a partial generation. A missing terminal token, a
 non-stop finish and mismatched token counts each stop the review.
 
+The [runtime audit](g1/QWEN_RUNTIME_2026-12-18.md) checks the xhigh
+template, token counts, sampling and image limits. Runtime receipts
+include the decoding parameters and total reasoning token count.
+Vision frames also report individual counts. The deployed worker
+retains greedy decoding. The [offline comparison](LOCAL_VISION_QUALIFICATION.md#cross-origin-frame-classification-and-recorded-entry)
+allows seeded sampling in a qualification build.
+
 Start with the configured PowerShell session above. The additional
 `Qwen4-35B-A3B-Vision.strata` file is 893,190,144 bytes. Setup verifies the
 selected folder first. You can point `--pack` at a different directory

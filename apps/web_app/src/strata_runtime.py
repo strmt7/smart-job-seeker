@@ -72,6 +72,17 @@ def parse_completion(text, task="search"):
     return result
 
 
+def reasoning_tokens(tokens):
+    """Count generated IDs before the pinned tokenizer's closing think token.
+
+    read_reply already excluded the terminal ID. Keep neither generated text
+    nor token IDs in receipts. Each valid completion requires one final part.
+    """
+    if tokens.count(248069) != 1 or tokens[0] == 248069 or tokens[-1] == 248069:
+        raise ValueError('Incomplete or ambiguous reasoning boundary')
+    return tokens.index(248069)
+
+
 def generation_budget(prompt_size, image):
     """Reserve the largest possible image expansion before issuing GEN."""
     room = CONTEXT - prompt_size - (MAX_IMAGE_TOKENS - 1 if image else 0)
@@ -213,9 +224,21 @@ def memory_stop(before, current, ram_gib):
     return None
 
 
-def generate(engine, paths, task, reserve, ram_gib, vision=None):
+def sampling_profile(task, seed):
+    """Use greedy decoding by default and allow reproducible Qwen vision trials."""
+    if seed is None:
+        return {'temperature': 0}
+    if task != 'vision' or type(seed) is not int or not 1 <= seed <= 2**32 - 1:
+        raise ValueError('Expected a positive 32-bit vision sampling seed')
+    return {'temperature': 1, 'top_k': 20, 'top_p': 0.95, 'min_p': 0,
+            'penalty_repeat': 1, 'penalty_present': 0, 'seed': seed}
+
+
+def generate(engine, paths, task, reserve, ram_gib, vision=None, seed=None):
     """Run one private HIP child inside the application-owned Windows Job."""
     from tokenizers import Tokenizer
+    sampling = sampling_profile(task, seed)
+    decoding = ' '.join(f'{key}={value}' for key, value in sampling.items())
     weights, ple, vocab = paths
     tokenizer = Tokenizer.from_file(str(vocab))
     directory = Path(__file__).resolve().parent
@@ -262,7 +285,7 @@ def generate(engine, paths, task, reserve, ram_gib, vision=None):
                     or child.stdout.readline(256).split() != [b'READY', b'32768', b'stop']):
                 raise ValueError('Strata did not confirm its Qwen4 context')
             count = invalid = 0
-            totals = {'tokens': 0, 'elapsed_ms': 0., 'prefill_ms': 0.}
+            totals = {'tokens': 0, 'reasoning_tokens': 0, 'elapsed_ms': 0., 'prefill_ms': 0.}
             prompts = 0
             image_total = 0
             while True:
@@ -287,7 +310,7 @@ def generate(engine, paths, task, reserve, ram_gib, vision=None):
                         name = f'frame-{count + 1}.png'
                         hold(frame, directory, name, request['png_bytes'], request['png_sha256'])
                         attachment = f'image={name} '
-                    header = f'GEN {limit} temperature=0 {attachment}'.encode()
+                    header = f'GEN {limit} {decoding} {attachment}'.encode()
                     child.stdin.write(header + ','.join(map(str, ids)).encode() + b'\n')
                     child.stdin.flush()
                     # Isolated tests need a real generation boundary,
@@ -301,6 +324,7 @@ def generate(engine, paths, task, reserve, ram_gib, vision=None):
                         (directory / 'generation.finished').touch()
                 prompt_size = len(ids) + (timing['image_tokens'] - 1 if vision else 0)
                 image_total += timing.get('image_tokens', 0)
+                timing['reasoning_tokens'] = reasoning_tokens(tokens)
                 count += 1
                 prompts += prompt_size
                 for key in totals:
@@ -340,6 +364,7 @@ def generate(engine, paths, task, reserve, ram_gib, vision=None):
         **({'vision_sha256': VISION[2], 'image_tokens': image_total, 'vision_device': 'cpu'} if vision else {}),
         'weights_sha256': ARTIFACTS[0][2], 'ple_sha256': ARTIFACTS[1][2], 'tokenizer_sha256': ARTIFACTS[2][2],
         'model': 'Qwen4-35B-A3B-Unbound-Compact', 'context_tokens': CONTEXT,
+        'sampling': sampling,
         'reasoning_effort': 'xhigh', 'reasoning_present': True, 'kv': 'int8', 'ple_io': 'mmap',
         'prompt_tokens': prompts, 'verified_completions': count - invalid,
         'invalid_completions': invalid, 'decode_timing': totals,
@@ -366,7 +391,8 @@ def execute(request):
         engine = root(request['engine'])
         paths = verify(stack, engine, root(request['pack']))
         vision = hold(stack, root(request['vision_dir']), *VISION) if request['task'] == 'vision' else None
-        return generate(engine, paths, request['task'], request['reserve_mib'], ram_gib, vision)
+        return generate(engine, paths, request['task'], request['reserve_mib'], ram_gib, vision,
+                        request.get('vision_seed'))
 
 
 def receive():
