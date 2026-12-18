@@ -57,6 +57,19 @@ after the saved job changes between two field commands. It checks the
 archive during duplicate indexing and expires the same session twice
 to detect repeated interruption records.
 
+### Cross-origin frame classification
+
+```powershell
+py -3.13 -B tools/qualify_review_ui.py --browser-bundle $browser --native-origin-review
+```
+
+This separate offline check serves two fictional HTTPS origins through the
+same sealed response replay. Inspect the three captured images against
+the private receipt. A native field and a custom question must produce
+the specific form warning. A passive panel should retain only the general
+frame obligation. In all three cases the parent should expose only its own
+blank field. There is no model run or child entry.
+
 ## Mixed employment rows
 
 For changes to the workspace picker or career review lifecycle, start with

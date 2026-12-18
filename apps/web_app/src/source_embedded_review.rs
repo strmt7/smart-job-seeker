@@ -200,6 +200,60 @@ fn embedded_owner_replacement_retires_review() {
     .unwrap();
 }
 
+#[test]
+#[ignore = "use tools/qualify_review_ui.py --native-origin-review with the isolated browser"]
+fn separate_origin_review_classifies_widgets() {
+    const CHILD: &str = "https://apply.fixture.invalid/questions.html";
+    let parent = format!(
+        r#"<!doctype html><label>First name<input id="first"></label>
+        <iframe title="Details" src="{CHILD}" style="display:block;width:500px;height:160px"></iframe>"#
+    );
+    let mut results = Vec::new();
+    let cases = [
+        ("native", "<label>City<input></label>", true),
+        ("info", "<p>Open Monday to Friday</p>", false),
+        ("widget", "<div role='combobox' tabindex='0' aria-expanded='false' aria-label='City'>Choose a city</div>", true),
+    ];
+    for (phase, body, expected) in cases {
+        let html = format!("<!doctype html><style>body{{font:20px sans-serif}}</style>{body}");
+        let (root, mut driver) =
+            super::career_redraw::native_frame_fixture(phase, &parent, Some((CHILD, &html)));
+        let live = driver.open(ENTRY).unwrap();
+        let image = driver.screenshot_tile(0., 0., 560., 220.).unwrap();
+        super::save_image(&root.join(format!("{phase}.png")), &image).unwrap();
+        assert_eq!(live.schema.fields.len(), 1, "{phase} {:?}", live.walls);
+        assert_eq!(live.schema.fields[0].selector, "#first");
+        driver.verify_text_value("#first", "").unwrap();
+        assert_eq!(driver.observed_non_read_requests().unwrap(), 0);
+        driver.execute(&BrowserCommand::Close).unwrap();
+        let detected = live
+            .walls
+            .iter()
+            .any(|wall| wall == waypoint_browser::INACCESSIBLE_FRAME_FORM_REVIEW);
+        assert!(
+            !live
+                .walls
+                .iter()
+                .any(|wall| wall == waypoint_browser::ISOLATED_FRAME_INSPECTION_UNAVAILABLE),
+            "{phase} {:?}",
+            live.walls
+        );
+        assert!(live
+            .walls
+            .iter()
+            .any(|wall| wall == waypoint_browser::UNINSPECTED_FRAME_REVIEW));
+        assert_eq!(detected, expected, "{phase} {:?}", live.walls);
+        results.push(
+            json!({"phase":phase,"detected":detected,"manual":true,"parent_fields":1,"writes":0}),
+        );
+        fs::write(
+            root.join("results.private.json"),
+            serde_json::to_vec(&results).unwrap(),
+        )
+        .unwrap();
+    }
+}
+
 /// Change the saved listing on a separate connection after native readback.
 /// Keep a second shortlisted job in the same workspace across reopen.
 fn check_partial(root: &std::path::Path, mut driver: waypoint_browser::CdpDriver) {

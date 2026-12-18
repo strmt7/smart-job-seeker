@@ -71,3 +71,29 @@ A unit test covered a shifted form position, detachment, invalid owner IDs
 and a nested frame. This evidence covers replacement between observations.
 It does not establish atomicity during a DOM read, changes to attributes
 on the same node or coverage across origins.
+
+## Separate-origin frame classification
+
+The Windows replay served an employer page and an application subdomain
+from two local responses. Each browser had zero AppContainer capabilities
+and no loopback exemption. Each screenshot showed the parent first-name
+input above the expected embedded content.
+
+The first run recognized the native question but reported only the generic
+frame warning for a visible custom combobox. The shared DOM scan now checks
+standard controls, editable regions and ARIA question roles in one pass.
+A nested frame by itself does not count as a detected question.
+
+| Embedded content | Specific form warning | Manual review | Fields exposed to parent |
+| --- | --- | --- | --- |
+| City input | Yes | Yes | 1 |
+| Opening hours | No | Yes | 1 |
+| City combobox | Yes | Yes | 1 |
+
+All three parent fields remained empty. The browser recorded zero non-read
+requests. The SHA-256 of the private results was
+`aa641c4e914149cd4fa5f96b97e12c37909b00f66753dc31b30612fb601c27ef`.
+This tests different origins on the same site. It does not demonstrate
+separate renderer processes, cross-origin entry or completion. Even a
+passive panel still incurs a review obligation without a complete frame
+inspection.

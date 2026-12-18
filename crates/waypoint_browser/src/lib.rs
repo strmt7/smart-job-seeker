@@ -7441,15 +7441,51 @@ fn document_has_embedded_scope(document: &Value) -> bool {
 }
 
 fn document_may_contain_form_or_scope(document: &Value) -> bool {
-    let mut found = document_has_form_controls(document);
-    if found {
-        return true;
-    }
+    scan_form_content(document, true)
+}
+
+fn document_has_form_controls(document: &Value) -> bool {
+    scan_form_content(document, false)
+}
+
+/// Classify a DOM snapshot without importing any child fields. A nested
+/// boundary alone requires inspection but does not prove a control exists.
+fn scan_form_content(document: &Value, include_scopes: bool) -> bool {
+    let mut found = false;
     walk_with_visibility(document, false, false, &mut |node, _, hidden| {
-        if !hidden {
-            let tag = node.get("nodeName").and_then(Value::as_str).unwrap_or("");
-            let attrs = attributes(node);
-            if tag.eq_ignore_ascii_case("iframe")
+        if hidden || found {
+            return false;
+        }
+        let tag = node.get("nodeName").and_then(Value::as_str).unwrap_or("");
+        let attrs = attributes(node);
+        let input = tag.eq_ignore_ascii_case("input")
+            && !attrs.get("type").is_some_and(|kind| {
+                matches!(
+                    kind.to_ascii_lowercase().as_str(),
+                    "hidden" | "submit" | "button" | "reset" | "image"
+                )
+            });
+        let custom = attrs.get("role").is_some_and(|role| {
+            role.split_ascii_whitespace().any(|token| {
+                matches!(
+                    token.to_ascii_lowercase().as_str(),
+                    "textbox"
+                        | "searchbox"
+                        | "combobox"
+                        | "listbox"
+                        | "checkbox"
+                        | "radio"
+                        | "radiogroup"
+                        | "switch"
+                        | "slider"
+                        | "spinbutton"
+                )
+            })
+        }) || attrs
+            .get("contenteditable")
+            .is_some_and(|value| include_scopes || !value.eq_ignore_ascii_case("false"));
+        let boundary = include_scopes
+            && (tag.eq_ignore_ascii_case("iframe")
                 || tag.eq_ignore_ascii_case("frame")
                 || node
                     .get("shadowRoots")
@@ -7461,44 +7497,13 @@ fn document_may_contain_form_or_scope(document: &Value) -> bool {
                                 Some("open" | "closed")
                             )
                         })
-                    })
-                || attrs.get("role").is_some_and(|role| {
-                    matches!(
-                        role.to_ascii_lowercase().as_str(),
-                        "textbox" | "combobox" | "checkbox" | "radio" | "switch" | "slider"
-                    )
-                })
-                || attrs.contains_key("contenteditable")
-            {
-                found = true;
-            }
-        }
-        true
-    });
-    found
-}
-
-fn document_has_form_controls(document: &Value) -> bool {
-    let mut found = false;
-    walk_with_visibility(document, false, false, &mut |field, _, hidden| {
-        let tag = field.get("nodeName").and_then(Value::as_str).unwrap_or("");
-        if !hidden
-            && (tag.eq_ignore_ascii_case("input")
-                || tag.eq_ignore_ascii_case("textarea")
-                || tag.eq_ignore_ascii_case("select"))
-        {
-            let attrs = attributes(field);
-            let non_answer = attrs.get("type").is_some_and(|kind| {
-                matches!(
-                    kind.to_ascii_lowercase().as_str(),
-                    "hidden" | "submit" | "button" | "reset" | "image"
-                )
-            });
-            if !non_answer {
-                found = true;
-            }
-        }
-        true
+                    }));
+        found = input
+            || tag.eq_ignore_ascii_case("textarea")
+            || tag.eq_ignore_ascii_case("select")
+            || custom
+            || boundary;
+        !found
     });
     found
 }
@@ -7560,6 +7565,34 @@ fn origin_of(url: &str) -> String {
 
 #[cfg(test)]
 mod traversal_tests {
+    #[test]
+    fn embedded_controls_distinguish_custom_questions_from_passive_content() {
+        for (attr, value) in [
+            ("role", "fallback COMBOBOX"),
+            ("role", "searchbox"),
+            ("role", "listbox"),
+            ("role", "spinbutton"),
+            ("contenteditable", "plaintext-only"),
+        ] {
+            let item = json!({"nodeName":"DIV","attributes":[attr,value]});
+            assert!(document_has_form_controls(&item));
+            assert!(document_may_contain_form_or_scope(&item));
+            let hidden =
+                json!({"nodeName":"DIV","attributes":["aria-hidden","true"],"children":[item]});
+            assert!(!document_has_form_controls(&hidden));
+        }
+        for item in [
+            json!({"nodeName":"INPUT","attributes":["type","hidden"]}),
+            json!({"nodeName":"DIV","attributes":["role","status"]}),
+            json!({"nodeName":"DIV","attributes":["contenteditable","false"]}),
+        ] {
+            assert!(!document_has_form_controls(&item));
+        }
+        let nested = json!({"nodeName":"IFRAME"});
+        assert!(!document_has_form_controls(&nested));
+        assert!(document_may_contain_form_or_scope(&nested));
+    }
+
     #[test]
     #[ignore = "one owned headless browser and fictional file fixture; stable captures without field or DOM mutation"]
     fn native_caret_capture_is_stable_restored_and_does_not_hide_text_changes() {

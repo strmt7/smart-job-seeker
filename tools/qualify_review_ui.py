@@ -42,7 +42,7 @@ def recorded_rescan(directory, engine_sha256):
     return {**stop['workspace'], 'result': stop['result']}, trial['result_sha256']
 
 
-def native_review(engine, *, embedded=False):
+def native_review(engine, *, embedded=False, origin=False):
     """Run the offline native replacement probe without a model or a UI listener."""
     shell = shutil.which('pwsh') or shutil.which('powershell')
     if not shell or sys.platform != 'win32':
@@ -63,6 +63,8 @@ def native_review(engine, *, embedded=False):
     log = folder / 'native.private.log'
     test = ('embedded_owner_replacement_retires_review' if embedded else
             'career_group_replacement_retires_review_before_entry')
+    if origin:
+        test = 'separate_origin_review_classifies_widgets'
     command = [shell, '-NoProfile', '-NonInteractive', '-File',
                str(REPO / 'apps/web_app/scripts/build-windows.ps1'), '-Test', '-TestFilter',
                test, '-Ignored', '-NoCapture']
@@ -73,7 +75,10 @@ def native_review(engine, *, embedded=False):
             raise RuntimeError('Native review probe failed. See the retained log.')
         receipt['tests'] = test_denominator(log.read_text(encoding='utf-8'), 'rust', 1)
         rows = json.loads((folder / 'results.private.json').read_bytes())
-        if embedded:
+        if origin:
+            expected = [dict(phase=p, detected=p != 'info', manual=True, parent_fields=1, writes=0)
+                        for p in ('native', 'info', 'widget')]
+        elif embedded:
             expected = [dict(phase='unchanged', filled=1, focus_verified=True, stale_focus_refused=True),
                         dict(phase='sibling', filled=1), dict(phase='owner', refusals=2, untouched=2, navigation_refused=True),
                         dict(phase='form', refusals=2, untouched=2, navigation_refused=True),
@@ -89,7 +94,10 @@ def native_review(engine, *, embedded=False):
             expected.append(dict(phase='destinations', late_change_refused=True, conflict_excluded=True))
         if rows != expected:
             raise RuntimeError('Missing native replacement checks')
-        for row in rows[:4 if embedded else 2]:
+        for row in rows if origin else rows[:4 if embedded else 2]:
+            if origin:
+                row['image_sha256'] = digest(folder / f"{row['phase']}.png")
+                continue
             before, after = [digest(folder / f"{row['phase']}-{state}.png") for state in ('before', 'after')]
             if before != after:
                 raise RuntimeError('Remount changed the page image')
@@ -138,6 +146,7 @@ def main():
     scenario.add_argument('--rescan-run', type=Path, help='Replay the verified --cancel-rescan run directory')
     scenario.add_argument('--contact-scope', action='store_true', help='Check field caption geometry without a model')
     scenario.add_argument('--career-redraw', action='store_true', help='Replace repeated editors during pending history review')
+    scenario.add_argument('--native-origin-review', action='store_true', help='Check separate-origin frame classification offline')
     scenario.add_argument('--native-embedded-review', action='store_true', help='Verify inline frame replacement and shadow-root guidance offline')
     scenario.add_argument('--native-career-redraw', action='store_true', help='Remount an employment row in an isolated native replay')
     scenario.add_argument('--restart', action='store_true', help='Reopen interrupted visual review in a retained tab')
@@ -147,8 +156,9 @@ def main():
     args = parser.parse_args()
     if args.observation and not args.restart:
         parser.error('--observation requires --restart')
-    if args.native_career_redraw or args.native_embedded_review:
-        return native_review(args.browser_bundle.absolute(), embedded=args.native_embedded_review)
+    if args.native_career_redraw or args.native_embedded_review or args.native_origin_review:
+        return native_review(args.browser_bundle.absolute(), embedded=args.native_embedded_review,
+                             origin=args.native_origin_review)
     node = shutil.which('node')
     if not node or sys.platform != 'win32':
         parser.error('Requires Windows and Node.js')

@@ -25,6 +25,15 @@ const INSPECTION: &str = "fixture-inspection";
 // A file origin cannot pass the navigation route's HTTPS policy. Supply a
 // local response to the existing isolated replay transport. Never fetch it.
 pub(super) fn configure_replay(config: &mut RehearsalConfig, dir: &Path) -> Result<(), String> {
+    configure_frame_replay(config, dir, None)
+}
+
+/// Serve an optional second fictional document exclusively from the sealed replay.
+pub(super) fn configure_frame_replay(
+    config: &mut RehearsalConfig,
+    dir: &Path,
+    child: Option<(&str, &str)>,
+) -> Result<(), String> {
     let entry = if config.entry == "conditional.html" {
         ENTRY
     } else {
@@ -32,16 +41,18 @@ pub(super) fn configure_replay(config: &mut RehearsalConfig, dir: &Path) -> Resu
     };
     let html =
         fs::read_to_string(config.content_root.join(&config.entry)).map_err(|e| e.to_string())?;
-    let wire=format!("HTTP/1.1 200 Fictional\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{html}",html.len());
-    let response = waypoint_net::read_asset_response(
-        &mut std::io::Cursor::new(wire.into_bytes()),
-        "GET",
-        1024 * 1024,
-    )
-    .map_err(|e| e.to_string())?;
     let mut builder =
         waypoint_browser::rehearsal_capture::SnapshotBuilder::start(&dir.join("offline"), entry)?;
-    builder.add(entry, response)?;
+    for (url, html) in std::iter::once((entry, html.as_str())).chain(child) {
+        let wire=format!("HTTP/1.1 200 Fictional\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{html}",html.len());
+        let response = waypoint_net::read_asset_response(
+            &mut std::io::Cursor::new(wire.into_bytes()),
+            "GET",
+            1024 * 1024,
+        )
+        .map_err(|e| e.to_string())?;
+        builder.add(url, response)?;
+    }
     let snapshot = builder.finish()?;
     config.schema = 2;
     config.content_root = snapshot.root;

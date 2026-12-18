@@ -1,6 +1,8 @@
 //! Replace both inputs in an employment fieldset while keeping the pixels unchanged.
 //! The model result is synthetic. Browser identity, history checks and entry are native.
-use super::{configure_replay, fictional_workspace, live_ui::ENTRY, session, Review, INSPECTION};
+use super::{
+    configure_frame_replay, fictional_workspace, live_ui::ENTRY, session, Review, INSPECTION,
+};
 use crate::history_advice_routes::{history_advice_status, history_inputs};
 use serde_json::{json, Value};
 use std::{
@@ -522,6 +524,14 @@ fn check_step_change(
 
 /// Launch one named fictional page under the same isolated replay contract.
 pub(super) fn native_fixture(name: &str, html: &str) -> (PathBuf, CdpDriver) {
+    native_frame_fixture(name, html, None)
+}
+
+pub(super) fn native_frame_fixture(
+    name: &str,
+    html: &str,
+    child: Option<(&str, &str)>,
+) -> (PathBuf, CdpDriver) {
     assert_eq!(
         std::env::var("WAYPOINT_REVIEW_CONTAINED").as_deref(),
         Ok("1")
@@ -541,7 +551,7 @@ pub(super) fn native_fixture(name: &str, html: &str) -> (PathBuf, CdpDriver) {
         .starts_with("career-native-"));
     let dir = match name {
         "career" => root.clone(),
-        "frame" | "shadow" => {
+        "frame" | "shadow" | "native" | "widget" | "info" => {
             let path = root.join(name);
             fs::create_dir(&path).unwrap();
             path
@@ -567,7 +577,7 @@ pub(super) fn native_fixture(name: &str, html: &str) -> (PathBuf, CdpDriver) {
         replay_manifest: None,
         attachments: None,
     };
-    configure_replay(&mut config, &dir).unwrap();
+    configure_frame_replay(&mut config, &dir, child).unwrap();
     let python = crate::pdf_extract::configured_python().unwrap();
     let (driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
     assert!(
