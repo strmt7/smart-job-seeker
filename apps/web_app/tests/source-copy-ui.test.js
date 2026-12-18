@@ -509,6 +509,9 @@ function harness(api, onFinished, latest = () => null) {
     const panel = harness(async () => {}).preview({views:[preview.views[0],{...terminal,final_review,final_summary}],
       truncated:false,uninspected_frames:0,replay,manifest_sha256:digest,preparation_archive,
       verified_candidate_inputs:savedCandidate?.readback,
+      candidate_profile_current:savedCandidate?.profileCurrent,
+      candidate_facts_current:savedCandidate?.factsCurrent,
+      linked_visual_context_current:savedCandidate?.contextCurrent,
       final_review_image_verified:savedCandidate?.imageVerified,
       final_review_detail_issue:savedCandidate?.detailIssue,
       rehearsal:{scope:savedCandidate?.source.scope || 'fictional_saved_form',candidate_source:savedCandidate?.source,
@@ -540,10 +543,49 @@ function harness(api, onFinished, latest = () => null) {
     assert.equal(find(disputed,node => node.textContent==='Summary answers verified'),undefined);
   }
   const candidateSource = {scope:'saved_candidate_materials',snapshot_sha256:'e'.repeat(64),contacts_selected:true};
-  const boundInputs = {source:candidateSource,readback:candidateSource};
+  const boundInputs = {source:candidateSource,readback:candidateSource,profileCurrent:true};
   const inventory = {status:'saved',name:'preparation-manifest.json',bytes:650,sha256:digest,files:4};
   const boundReview = summaryPreview(true,verifiedRecord,{},isolatedReplay,inventory,boundInputs);
   assert(find(boundReview,node => node.textContent==='Summary answers verified'));
+  const qualifications = {...candidateSource,contacts_selected:false,facts_selected:true};
+  const factsInputs = {...boundInputs,source:qualifications,readback:qualifications,factsCurrent:true};
+  const documentsOnly = {...candidateSource,contacts_selected:false,
+    documents:[{filename:'CV.pdf',visual_review:{context_sha256:digest}}]};
+  const pdfInputs = {source:documentsOnly,readback:documentsOnly,contextCurrent:true};
+  for (const current of [factsInputs, pdfInputs]) {
+    const panel = summaryPreview(true,verifiedRecord,{},isolatedReplay,inventory,current);
+    assert(find(panel,node => node.textContent==='Summary answers verified'));
+  }
+  for (const flag of [false,null,undefined]) {
+    for (const inputs of [
+      {...boundInputs,profileCurrent:flag},
+      {...factsInputs,factsCurrent:flag},
+      {...factsInputs,profileCurrent:flag},
+      {...pdfInputs,contextCurrent:flag},
+    ]) {
+      const historical = summaryPreview(true,verifiedRecord,{},isolatedReplay,inventory,inputs);
+      assert(find(historical,node => node.textContent==='Summary needs review'));
+      assert.equal(find(historical,node => node.textContent==='Summary answers verified'),undefined);
+      assert.equal(find(historical,node => node.textContent==='2 of 2 prepared answers verified in the saved summary.'),undefined);
+      assert.equal(find(historical,node => node.textContent==='Saved PDF and linked visual check verified.'),undefined);
+    }
+  }
+  const newerFlags = summaryPreview(true,verifiedRecord,{currentCandidateFacts:false},isolatedReplay,inventory,factsInputs);
+  assert(find(newerFlags,node => node.textContent.startsWith('Reviewed qualifications have changed')));
+  assert(find(newerFlags,node => node.textContent==='Summary needs review'));
+  for (const current of [true,false,null]) {
+    const latest = {job_id:'currency',task_id:'d'.repeat(32),attempt_id:'d'.repeat(32),status:'complete',
+      kind:'recorded_preview',record_saved:true,current_candidate_profile:true,current_candidate_facts:current,
+      result:{preview:{views:[{...terminal,final_review:true,final_summary:verifiedRecord}],
+        truncated:false,uninspected_frames:0,replay:isolatedReplay,manifest_sha256:digest,
+        preparation_archive:inventory,verified_candidate_inputs:qualifications,
+        rehearsal:{scope:qualifications.scope,candidate_source:qualifications,halted:true}}}};
+    const instance = harness(async () => ({active:false}), undefined, () => latest);
+    const panel = instance.create('currency');
+    await settle();
+    assert.match(status(panel).textContent, current ? /^Final review verified/ : /^Preparation needs review\..*qualifications/);
+    if (!current) assert.match(status(panel).className,/review-label/);
+  }
   const missingReviewImage = summaryPreview(true,verifiedRecord,{},isolatedReplay,inventory,
     {...boundInputs,imageVerified:false});
   assert(find(missingReviewImage,node => node.textContent==='The final review image could not be verified. Check the saved evidence.'));

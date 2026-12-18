@@ -14,6 +14,12 @@ affected field and marks the summary for review. The original report stays
 intact. Restoring the exact files lets the next read verify them again.
 This check applies to a saved rehearsal and grants no delivery approval.
 
+The job panel and application history also check the inputs used for that
+rehearsal. If the profile, selected qualifications or linked PDF review
+context changed or cannot be verified, the summary needs review. The
+saved answers remain available for comparison. Start a new rehearsal
+with the current inputs to verify the updated answers.
+
 Section review notes use an expandable list, with omitted notes counted. Entry
 barriers remain visible outside that list. A refusal during target-image review
 is shown as a stop before entry; it is not reported as failed readback. Supported

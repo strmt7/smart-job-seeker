@@ -58,14 +58,47 @@
         && source.scope === readback?.scope) return null;
     return 'The saved inputs or file inventory could not be verified. Review the saved evidence.';
   }
+  /** Apply the same input checks to live status responses and reopened records. */
+  function reviewInputIssues(preview, options = {}) {
+    const source = preview?.rehearsal?.candidate_source;
+    const profile = options.currentCandidateProfile !== undefined
+      ? options.currentCandidateProfile : preview?.candidate_profile_current;
+    const facts = options.currentCandidateFacts !== undefined
+      ? options.currentCandidateFacts : preview?.candidate_facts_current;
+    const issues = [];
+    if (source?.facts_selected === true && facts !== true) {
+      issues.push(facts === false
+        ? 'Reviewed qualifications have changed since this rehearsal. Review these saved answers before using them.'
+        : 'The current qualifications could not be verified. Review this saved snapshot.');
+    }
+    if ((source?.scope === 'saved_candidate_contacts' || source?.contacts_selected === true
+        || source?.history_selected === true || source?.facts_selected === true) && profile !== true) {
+      issues.push(profile === false
+        ? 'Saved candidate information has changed since this rehearsal. Review the saved answers before using them.'
+        : 'The current candidate information could not be verified. Review this saved snapshot.');
+    }
+    const documents = preview?.verified_candidate_inputs?.documents;
+    const linked = Array.isArray(documents) && documents.some(doc => doc?.visual_review);
+    const context = preview?.linked_visual_context_current;
+    if (context === false || context === null || (linked && context !== true)) {
+      issues.push(context === false ? 'At least one linked visual check is from an earlier context.'
+        : 'The current context for linked visual checks could not be verified.');
+    }
+    return issues;
+  }
+  /** Translate a latest-result response into the same options used by the preview. */
+  function reviewOptions(saved) {
+    return {currentCandidateProfile:saved.current_candidate_profile, currentCandidateFacts:saved.current_candidate_facts};
+  }
   /**
    * Checks whether the saved preview reports a complete isolated final review with matching native answer evidence.
    * @param {object} preview Saved preview, replay isolation and review observations.
+   * @param {string[]} issues Unverified or stale inputs.
    * @returns {number} Last view index when the recorded checks agree; -1 otherwise.
    */
-  function verifiedReviewIndex(preview) {
+  function verifiedReviewIndex(preview, issues) {
     const replay = preview?.replay;
-    if (preparationArchiveIssue(preview)
+    if (issues.length || preparationArchiveIssue(preview)
         || !Array.isArray(preview?.views) || preview.truncated !== false || preview.uninspected_frames !== 0
         || replay?.external_delivery !== 'not_performed_by_replay' || replay.blocked !== 0
         || replay.cached_non_read_replies !== 0 || replay.unmanaged_child_sessions !== 0
@@ -250,15 +283,13 @@
         const role = doc.selection?.role === 'cv' ? 'CV' : doc.selection?.role === 'cover_letter' ? 'Cover letter' : 'Supporting document';
         section.append(el('p', `${role} · ${doc.filename}`, 'footnote'));
         if (verifiedDocuments && doc.visual_review) {
-          const needsFollowup = doc.visual_review.needs_followup === true;
-          section.append(el('p', needsFollowup ? 'Linked visual check has findings or incomplete checks.' : 'Saved PDF and linked visual check verified.', needsFollowup ? 'review-label' : 'footnote'));
+          if (doc.visual_review.needs_followup === true) {
+            section.append(el('p', 'Linked visual check has findings or incomplete checks.', 'review-label'));
+          } else if (preview.linked_visual_context_current === true) {
+            section.append(el('p', 'Saved PDF and linked visual check verified.', 'footnote'));
+          }
         }
       }
-    }
-    if (preview?.linked_visual_context_current === false) {
-      section.append(el('p', 'At least one linked visual check is from an earlier context.', 'review-label'));
-    } else if (preview?.linked_visual_context_current === null) {
-      section.append(el('p', 'The current context for linked visual checks could not be verified.', 'review-label'));
     }
   }
   /**
@@ -271,7 +302,8 @@
    */
   function appendPreviewHeader(section, preview, el, options) {
     const rehearsal = ['fictional_text_only', 'fictional_saved_form', 'saved_candidate_contacts', 'saved_candidate_materials'].includes(preview?.rehearsal?.scope) ? preview.rehearsal : null;
-    const verifiedReview = verifiedReviewIndex(preview);
+    const issues = reviewInputIssues(preview, options);
+    const verifiedReview = verifiedReviewIndex(preview, issues);
     const modelRefusal = preview?.model_admission?.mode === 'unavailable' && typeof preview.model_admission.reason === 'string'
       ? preview.model_admission.reason.slice(0, 500) : '';
     const memoryStopped = preview?.model_admission?.memory?.stop_reason === 'host_memory';
@@ -289,12 +321,7 @@
     } else if (preview?.preparation_archive?.status === 'saved') {
       section.append(el('p', 'File inventory saved as preparation-manifest.json in the application record.', 'footnote'));
     }
-    const currentProfile=options.currentCandidateProfile!==undefined?options.currentCandidateProfile:preview?.candidate_profile_current;
-    const currentFacts=options.currentCandidateFacts!==undefined?options.currentCandidateFacts:preview?.candidate_facts_current;
-    if(rehearsal&&currentFacts===false)section.append(el('p','Reviewed qualifications have changed since this rehearsal. Review these saved answers before using them.','review-label'));
-    else if(rehearsal&&currentFacts===null)section.append(el('p','The current qualifications could not be verified. Review this saved snapshot.','review-label'));
-    if(rehearsal&&currentProfile===false)section.append(el('p','Saved candidate information has changed since this rehearsal. Review the saved answers before using them.','review-label'));
-    else if(rehearsal&&currentProfile===null)section.append(el('p','The current candidate information could not be verified. Review this saved snapshot.','review-label'));
+    for (const issue of issues) section.append(el('p', issue, 'review-label'));
     appendSavedResearch(section, rehearsal, el);
     if (rehearsal) {
       const inputs=[];
@@ -452,7 +479,8 @@
         const expected = count(summary.expected_count);
         const matched = count(summary.matched_count);
         if (!stopNotice) details.append(el('p', summaryLabel, verifiedSummary ? 'footnote' : 'review-label'));
-        if (preview.final_review_image_verified !== false && expected !== null && matched !== null && matched <= expected) {
+        if (preview.final_review_image_verified !== false && expected !== null && matched !== null
+            && (verifiedSummary || matched < expected)) {
           details.append(el('p', `${matched} of ${expected} prepared answers verified in the saved summary.`, 'footnote'));
         }
         const checkedFiles = count(summary.attachment_matched_count);
@@ -1066,9 +1094,12 @@
       const name = rehearsal ? 'Saved-page autofill rehearsal' : 'Recorded preview';
       let result = value.current_source === false ? `${name} saved for the earlier job link.` : `${name} saved in application records.`;
       const archiveIssue = preparationArchiveIssue(preview);
+      const issues = reviewInputIssues(preview, reviewOptions(value));
       if (archiveIssue) {
         result = `Preparation needs review. ${archiveIssue}`;
-      } else if (verifiedReviewIndex(preview) >= 0) {
+      } else if (issues.length) {
+        result = `Preparation needs review. ${issues[0]}`;
+      } else if (verifiedReviewIndex(preview, issues) >= 0) {
         result = value.current_source === false
           ? 'Final review verified for the earlier job link.' : 'Final review verified in the saved copy.';
       } else if (rehearsal?.halted === true) {
@@ -1076,11 +1107,7 @@
           ? 'Preparation needs review. This record belongs to the earlier job link.'
           : 'Preparation needs review. Check the saved form below.';
       }
-      const source = rehearsal?.candidate_source;
-      const candidate=source?.scope==='saved_candidate_contacts'||source?.contacts_selected===true||source?.history_selected===true;
-      return candidate && value.current_candidate_profile !== true
-        ? `${result} ${value.current_candidate_profile === false ? 'Your saved candidate information has changed since this rehearsal.' : 'The current candidate information could not be verified.'}`
-        : result;
+      return result;
     }
     const report = value.result?.report, resources = count(report?.recorded_resources), requests = count(report?.requests);
     const counts = resources === null || requests === null ? 'Check the saved record for capture details.' : `${resources} resource${resources === 1 ? '' : 's'} saved from ${requests} request${requests === 1 ? '' : 's'}.`;
@@ -1312,8 +1339,9 @@
       if (saved && !(own && state.active)) {
         messages.push(description(saved));
         const preview = saved.result?.preview;
-        const pending = Boolean(preparationArchiveIssue(preview))
-          || preview?.rehearsal?.halted === true && verifiedReviewIndex(preview) < 0;
+        const issues = reviewInputIssues(preview, reviewOptions(saved));
+        const pending = issues.length > 0 || Boolean(preparationArchiveIssue(preview))
+          || preview?.rehearsal?.halted === true && verifiedReviewIndex(preview, issues) < 0;
         if (saved.status !== 'complete' || saved.result?.needs_review || pending || saved.record_saved === false) {
           status.classList.add('review-label');
         }
@@ -1325,7 +1353,7 @@
         findings.replaceChildren();
         if (saved.kind === 'recorded_preview') {
           summary.textContent = saved.result?.preview?.rehearsal ? 'Offline autofill rehearsal' : 'Recorded page preview';
-          findings.append(previewView(saved.result?.preview, el, { api: client, jobId: job.id, attemptId: saved.attempt_id, inline: true, currentCandidateProfile:saved.current_candidate_profile,currentCandidateFacts:saved.current_candidate_facts }));
+          findings.append(previewView(saved.result?.preview, el, { api: client, jobId: job.id, attemptId: saved.attempt_id, inline: true, ...reviewOptions(saved) }));
           details.open = true;
           return;
         }
