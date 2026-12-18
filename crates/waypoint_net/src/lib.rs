@@ -18,6 +18,21 @@
 //! - TLS uses the OS trust store (schannel on Windows): no vendored crypto
 //!   stack, and certificate validation is the platform's job.
 
+#[cfg(debug_assertions)]
+static PUBLIC_FETCHES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(debug_assertions)]
+static LOOPBACK_REQUESTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Process-local counts of admitted public fetches and loopback requests.
+#[cfg(debug_assertions)]
+pub fn debug_request_counts() -> (usize, usize) {
+    use std::sync::atomic::Ordering;
+    (
+        PUBLIC_FETCHES.load(Ordering::Relaxed),
+        LOOPBACK_REQUESTS.load(Ordering::Relaxed),
+    )
+}
+
 mod http;
 pub use http::{BodyFraming, CapturedResponse, Header};
 
@@ -468,6 +483,8 @@ fn get_response(
         .ok_or(NetError::Timeout)?;
     // OS DNS lookup is synchronous. The deadline is checked immediately after it;
     // this does not claim cancellation of a stalled OS resolver.
+    #[cfg(debug_assertions)]
+    PUBLIC_FETCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let addrs = resolve_public(&parsed)?;
     let mut last_err = None;
     for addr in addrs {
@@ -536,6 +553,8 @@ pub fn request_loopback(
         return Err(NetError::BlockedHost(addr.ip().to_string()));
     }
     let timeout = Duration::from_millis(timeout_ms);
+    #[cfg(debug_assertions)]
+    LOOPBACK_REQUESTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut stream = TcpStream::connect_timeout(&addr, timeout.min(Duration::from_secs(10)))
         .map_err(|e| NetError::Io(format!("connect {addr}: {e}")))?;
     let _ = stream.set_read_timeout(Some(timeout));

@@ -293,6 +293,15 @@ reads only. This check uses fictional data and never authorizes delivery.
 py -3.13 -B tools/qualify_preparation_ui.py --strata-cancel --package $extractedApp --node (Get-Command node.exe).Source --playwright $playwrightCore
 ```
 
+The rendered check sets `WAYPOINT_OBSERVE_RECOVERY=1` for the headless
+debug workspace. Each clean shutdown prints a single JSON count summary.
+Only process totals are collected. The verifier expects one start, one
+worker admission and one cancellation in the first workspace and zero
+activity at the observed boundaries in the second. It rejects missing,
+extra or non-integer counters. The report covers the workspace process.
+Child model calls during the original rehearsal belong to the separate
+capture process. This diagnostic is absent from release builds.
+
 The Windows rehearsal borrows one private worker for structured text and
 PNG requests. Each turn has its own prompt, response and sequence number.
 Only image turns pass a screenshot and consume image tokens. The worker

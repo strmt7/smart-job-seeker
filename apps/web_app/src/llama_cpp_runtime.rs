@@ -1233,6 +1233,8 @@ fn run_requested<T>(
     profile_parent: Option<&Path>,
     operation: impl FnOnce(&mut LlamaCppInference, &Model) -> Result<T, String>,
 ) -> Result<(T, Value), RunFailure> {
+    #[cfg(debug_assertions)]
+    crate::recovery_observation::NATIVE_SESSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let check: RequestGuard = Arc::new(move || {
         crate::runtime_start::check_shutting_down()?;
         task_check()

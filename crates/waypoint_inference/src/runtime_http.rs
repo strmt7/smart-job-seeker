@@ -72,6 +72,8 @@ pub(crate) fn authenticated_request(
         Ok(())
     };
     check()?;
+    #[cfg(debug_assertions)]
+    crate::HTTP_REQUESTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut stream = TcpStream::connect_timeout(&addr, timeout.min(Duration::from_secs(10)))
         .map_err(|e| format!("connect {addr}: {e}"))?;
     stream

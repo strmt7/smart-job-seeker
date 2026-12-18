@@ -1077,6 +1077,19 @@ def main():
         parser.exit(130, "Qualification interrupted. Check the retained receipt for process teardown.\n")
 
 
+def verify_backend_activity(case):
+    """Check exact parent-process totals for the run and its read-only restart."""
+    idle = dict.fromkeys((
+        "capture_start", "capture_cancel", "capture_worker", "browser_launch",
+        "native_session", "strata_session", "strata_request", "mail_http_client",
+        "mail_socket", "public_fetch", "loopback_request", "inference_http",
+    ), 0)
+    expected = [dict(idle, capture_start=1, capture_cancel=1, capture_worker=1), idle]
+    observed = case.get("backend_activity")
+    if observed != expected or any(type(value) is not int for row in observed for value in row.values()):
+        raise RuntimeError("Missing or unexpected workspace backend activity")
+
+
 def run_case(root, args, package, node, playwright, model_directory, *, expected_binding=None, execution=None):
     """Stage and grade one compiled attempt inside its private directory.
 
@@ -1154,6 +1167,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         if cancel:
             runtime_env.update(SJS_STRATA_REHEARSAL="1", WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY="1")
             if rendered:
+                runtime_env["WAYPOINT_OBSERVE_RECOVERY"] = "1"
                 content = root / "ui-content"
                 content.mkdir()
                 entry = content / "index.html"
@@ -1235,6 +1249,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
                         or receipt["isolation_sha256"] != digest(configuration)
                         or receipt["playwright_sha256"] != digest(playwright / "package.json")):
                     raise RuntimeError("Missing isolated workspace recovery evidence")
+                verify_backend_activity(case)
                 receipt["isolation_result_sha256"] = digest(root / "isolation.private.json")
             elif case["terminal"] != "cancelled" or case["scope"] != "compiled workspace API":
                 raise RuntimeError("Missing compiled cancellation evidence")

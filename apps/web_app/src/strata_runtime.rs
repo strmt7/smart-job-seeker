@@ -143,6 +143,9 @@ impl Session<'_> {
     }
 
     fn exchange(&mut self, data: &Value) -> Result<Value, String> {
+        #[cfg(debug_assertions)]
+        crate::recovery_observation::STRATA_REQUEST
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         (self.check)()?;
         let line = data.to_string();
         if line.len() >= FRAME as usize {
@@ -492,6 +495,8 @@ fn run_session<T>(
     observe: &dyn Fn(&str, &UsageReport),
     operation: impl FnOnce(&mut Session<'_>) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
+    #[cfg(debug_assertions)]
+    crate::recovery_observation::STRATA_SESSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let deadline = Instant::now()
         + Duration::from_secs(match task {
             "search" | "vision" | "history" => 600,

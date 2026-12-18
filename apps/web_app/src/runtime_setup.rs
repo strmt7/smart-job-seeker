@@ -157,6 +157,8 @@ pub(crate) fn launch_browser(
     upload_dirs: Vec<PathBuf>,
     visible: bool,
 ) -> Result<waypoint_browser::CdpDriver, waypoint_applications::driver::DriverError> {
+    #[cfg(debug_assertions)]
+    crate::recovery_observation::BROWSER_LAUNCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if std::env::var_os("WAYPOINT_BROWSER").is_none() {
         if let Some(binary) = managed(Tool::Browser) {
             return waypoint_browser::CdpDriver::launch_with_binary(upload_dirs, visible, &binary);

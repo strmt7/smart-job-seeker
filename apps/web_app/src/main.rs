@@ -155,6 +155,8 @@ mod recorded_preview;
 mod recorded_summary;
 #[cfg(any(windows, test))]
 mod recorded_target_image;
+#[cfg(debug_assertions)]
+mod recovery_observation;
 mod rehearsal_archive;
 mod rehearsal_candidate;
 mod rehearsal_facts;
@@ -1890,6 +1892,9 @@ fn main() {
     let headless = command
         .as_deref()
         .is_some_and(|command| command == "--headless");
+    #[cfg(debug_assertions)]
+    let observe_recovery =
+        headless && std::env::var("WAYPOINT_OBSERVE_RECOVERY").as_deref() == Ok("1");
     let result = run(headless);
     runtime_start::request_shutdown();
     // Signal every worker before waiting. They share the allowance for native
@@ -1922,6 +1927,10 @@ fn main() {
     }
     if shutdown_failed {
         std::process::exit(1);
+    }
+    #[cfg(debug_assertions)]
+    if observe_recovery {
+        println!("Workspace activity: {}", recovery_observation::snapshot());
     }
 }
 

@@ -442,6 +442,8 @@ impl StartCommand {
 /// Rejects busy/recovery state, unsaved or missing job, conflicting reservation or worker
 /// admission failure.
 pub(crate) fn start(ws: &Workspace, command: &StartCommand) -> Result<String, String> {
+    #[cfg(debug_assertions)]
+    crate::recovery_observation::CAPTURE_START.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut active = TASK.lock().map_err(|_| "Page capture unavailable")?;
     if let Some(id) = command.existing(ws)? {
         return Ok(id);
@@ -1235,6 +1237,8 @@ fn reconcile_runtime(access: SourceRunAccess, run: SourceRun) -> Result<(), Stri
 /// # Errors
 /// Reports unavailable or invalid task or cancellation failure.
 pub fn cancel(ws: &Workspace, id: &str) -> Result<Value, String> {
+    #[cfg(debug_assertions)]
+    crate::recovery_observation::CAPTURE_CANCEL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let active = TASK.lock().map_err(|_| "Page capture unavailable")?;
     let task = match active.as_ref() {
         Some(Work::Running(task))
@@ -1775,6 +1779,8 @@ fn run_request(
     drained.store(true, Ordering::Release);
     control.check_running()?;
     control.progress()?.phase = "starting";
+    #[cfg(debug_assertions)]
+    crate::recovery_observation::CAPTURE_WORKER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     use processkit::{ProcessGroup, ProcessGroupOptions};
     let mut sys = sysinfo::System::new().map_err(|_| "Cannot sample memory for page capture")?;
     sys.refresh_memory();

@@ -588,8 +588,47 @@ complete cleanup. The enclosing Job peaked at 6,634,237,952 committed
 bytes. Staging removed all 2,009 tracked inputs. The host audit found
 no project processes, services, tasks or startup entries and the event
 check found no matching firewall records. This is a single fictional
-development case. Controller counts do not measure backend inference
+development case. Controller counts alone cannot measure backend inference
 or every outbound transport during recovery.
+
+### Backend observations on restart
+
+A second compiled Windows run enabled the debug-only shutdown counters.
+The parent workspace recorded one capture start, one worker admission and
+one cancellation. Inference for that first edit ran in the separate
+capture child. After reopening, the UI controller forwarded 44 reads.
+All twelve parent counters stayed at zero, including capture admission,
+browser launch, Strata and native model sessions, model requests, public
+fetches, loopback requests and Gmail client or socket setup. Both
+workspace processes exited successfully. The rendered stage ran for
+257.77 seconds and the enclosing Job peaked at 6,516,731,904 committed
+bytes. Staging removed all 2,009 tracked inputs. No matching firewall
+events were observed.
+
+This result covers those specific entry points during the measured
+restart. It does not account for arbitrary network activity in other
+processes or authorize real-site interaction. The verifier rejected
+missing, extra, mistyped and nonzero recovery counts and a missing
+positive control.
+
+### Regrading retained Strata journeys
+
+Recomputed the schema 6 bindings from the retained contact truth,
+candidate snapshots and input manifests. Checked the fixture, native
+report and run log hashes against the private receipts, then reran
+`evaluate_saved_preview` on each original report and screenshot directory.
+The new evaluations matched all three stored results exactly under
+the Strata profile recorded in the matched navigation comparison.
+
+| Fictional case | Verified known | Unknown entered | Regraded outcome |
+| --- | ---: | ---: | --- |
+| Conditional locality and registration | 3/3 | 0/2 | Declared manual review |
+| Survey contacts before navigation change | 2/2 | 0/1 | Failed to reach review |
+| Survey contacts after navigation change | 2/2 | 0/1 | Declared final review |
+
+The first two source inventories matched. Only `section_planning.rs`
+changed for the third. These are three historical runs on two layouts,
+not three independent trials of the current application.
 
 ## Remaining work
 

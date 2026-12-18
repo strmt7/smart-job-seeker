@@ -259,6 +259,28 @@ class PreparationPanelTests(unittest.TestCase):
         self.assertTrue((preparation.panel_case_folder(directory, "first") / preparation.RECEIPT_NAME).is_file())
         self.assertFalse(preparation.panel_case_folder(directory, "second").exists())
 
+    @staticmethod
+    def backend_activity():
+        idle = {"capture_start": 0, "capture_worker": 0, "capture_cancel": 0,
+                "strata_session": 0, "strata_request": 0, "native_session": 0,
+                "browser_launch": 0, "mail_http_client": 0, "mail_socket": 0,
+                "public_fetch": 0, "loopback_request": 0, "inference_http": 0}
+        return [dict(idle, capture_start=1, capture_worker=1, capture_cancel=1), idle]
+
+    def test_backend_observation_requires_positive_control_and_idle_reopen(self):
+        before, after = self.backend_activity()
+        preparation.verify_backend_activity({"backend_activity": [before, after]})
+        for evidence in (None, [], [before], [after, after], [after, before],
+                         [dict(before, capture_start=True), after],
+                         [before, dict(after, mail_socket=0.0)], [before, dict(after, extra=0)]):
+            with self.subTest(evidence=evidence), self.assertRaises(RuntimeError):
+                preparation.verify_backend_activity({"backend_activity": evidence})
+        for key in after:
+            with self.subTest(key=key):
+                for invalid in (dict(after, **{key: 1}), {k:v for k,v in after.items() if k != key}):
+                    with self.assertRaises(RuntimeError):
+                        preparation.verify_backend_activity({"backend_activity": [before, invalid]})
+
     def test_rendered_stop_requires_isolation_and_exact_operation_counts(self):
         args = argparse.Namespace(fixture=None, interrupt=False, strata_cancel=True)
         for key, value in (("stops", 2), ("starts", 0), ("loopback_exempt", True),
@@ -272,7 +294,9 @@ class PreparationPanelTests(unittest.TestCase):
                     self.assertIn("--strata-stop", command)
                     self.assertEqual(environment["WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY"], "1")
                     self.assertEqual(environment["SJS_STRATA_REHEARSAL"], "1")
+                    self.assertEqual(environment["WAYPOINT_OBSERVE_RECOVERY"], "1")
                     result = {"scope": "isolated rendered workspace", "terminal": "cancelled",
+                              "backend_activity": self.backend_activity(),
                               "history_verified": True, "workspace_reopened": True}
                     isolation = {"ready": {"appcontainer": True, "capabilities": 0,
                                             "network_isolation": {"loopback_exempt": False}},

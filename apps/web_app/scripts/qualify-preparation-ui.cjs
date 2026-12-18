@@ -107,13 +107,15 @@ async function within(promise, ms, label) {
   }
 }
 
+const backendActivity = [];
 async function launchWorkspace() {
   const child = spawn(app, ['--headless'], {windowsHide:true, stdio:['pipe','pipe','pipe']});
   let errorTail = '';
   let output = '';
   const exited = new Promise((resolve, reject) => {
     child.once('error', reject);
-    child.once('exit', (code, signal) => resolve({code, signal}));
+    // Wait for stdout to drain before checking the shutdown observations.
+    child.once('close', (code, signal) => resolve({code, signal}));
   });
   const ready = new Promise((resolve) => {
     child.stdout.setEncoding('utf8');
@@ -129,6 +131,11 @@ async function launchWorkspace() {
     child.stdin.end();
     const result = await within(exited, 20000, 'The compiled app did not close after its lifetime pipe closed');
     assert.equal(result.code, 0, errorTail);
+    if (renderedStop) {
+      const reports = [...output.matchAll(/^Workspace activity: (\{[^\r\n]+\})\r?$/gm)];
+      assert.equal(reports.length, 1, 'Expected one backend shutdown report');
+      backendActivity.push(JSON.parse(reports[0][1]));
+    }
   };
   try {
     const url = await within(Promise.race([ready, exited.then(result => {
@@ -660,6 +667,10 @@ async function qualify() {
 
 qualify().then(evidence => {
   evidence.app_closed = true;
+  if (renderedStop) {
+    assert.equal(backendActivity.length, 2);
+    evidence.backend_activity = backendActivity;
+  }
   const file = reopenOnly ? 'reopened-verdict.private.json' : 'recovery.private.json';
   fs.writeFileSync(path.join(display,file),JSON.stringify(evidence,null,2));
   console.log(`Compiled preparation ${scenario}: ${evidence.terminal}, workspace exited.`);

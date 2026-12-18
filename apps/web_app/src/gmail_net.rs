@@ -11,6 +11,9 @@ use zeroize::Zeroizing;
 /// client bypasses any configured proxy for local targets. Output: `Result<Client>`;
 /// errors when the client cannot be constructed.
 pub fn client(timeout: u64, local: bool) -> Result<Client> {
+    #[cfg(debug_assertions)]
+    crate::recovery_observation::MAIL_HTTP_CLIENT
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut builder = Client::builder()
         .http1_only()
         // A send may have succeeded even when the response is lost. Never replay it.

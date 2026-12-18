@@ -11,6 +11,15 @@ pub use advice_reuse::AdviceReuse;
 pub mod generation_profile;
 pub mod llama_cpp;
 mod runtime_http;
+
+#[cfg(debug_assertions)]
+static HTTP_REQUESTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Number of authenticated inference connection attempts in this process.
+#[cfg(debug_assertions)]
+pub fn debug_http_requests() -> usize {
+    HTTP_REQUESTS.load(std::sync::atomic::Ordering::Relaxed)
+}
 mod schemas;
 
 /// Look up a built-in structured task without substituting a generic schema.

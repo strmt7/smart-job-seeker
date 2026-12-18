@@ -84,6 +84,8 @@ pub(crate) fn reply(stream: &mut impl Read, expected: u16) -> Result<(), String>
 }
 
 fn connect(host: &str, port: u16) -> Result<native_tls::TlsStream<TcpStream>, String> {
+    #[cfg(debug_assertions)]
+    crate::recovery_observation::MAIL_SOCKET.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let addresses = (host, port)
         .to_socket_addrs()
         .map_err(|_| "Cannot resolve Gmail")?;
