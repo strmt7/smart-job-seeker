@@ -50,7 +50,11 @@ navigation decisions in the private results. Unrelated sidebar changes
 should preserve review. Replacing the frame should stop navigation and
 entry even when the image stays identical. The form-only case should also
 stop both actions when the original input nodes move into a cloned form.
-The serialized schema must remain byte-identical. A separate open shadow root
+The serialized schema must remain byte-identical. The `during_scan` case
+makes the same change after field reads and before publication. Require a
+fresh scan, the change warning, invalidation of the old review and two
+empty inputs. The sidebar redraw at the same point should preserve the
+review without a warning. A separate open shadow root
 tests changes to instructions. See the [measured cases](g1/EMBEDDED_REVIEW_2026-12-18.md).
 The same run [reopens a partial attempt](g1/LATE_LISTING_2026-12-18.md)
 after the saved job changes between two field commands. It checks the

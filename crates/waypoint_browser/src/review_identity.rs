@@ -12,6 +12,104 @@ pub enum FixtureRemount {
     Form,
 }
 
+/// Short-lived native structure for checking a scan before publication.
+/// Keep field values, presentation changes and unrelated siblings out of it.
+#[derive(PartialEq, Eq)]
+pub(super) struct FormStructure(Vec<BindingNode>);
+
+#[derive(PartialEq, Eq)]
+struct BindingNode {
+    tree: u64,
+    form: Option<u64>,
+    backend: u64,
+    attributes: Vec<(String, String)>,
+}
+
+impl FormStructure {
+    pub(super) fn read(root: &Value) -> Option<Self> {
+        let backend = |node: &Value| node["backendNodeId"].as_u64().filter(|id| *id != 0);
+        let mut pending = vec![(root, backend(root)?, None)];
+        let mut nodes = Vec::new();
+        while let Some((node, tree, mut form)) = pending.pop() {
+            let tag = node["nodeName"].as_str().unwrap_or("");
+            let native = matches!(
+                tag,
+                "FORM" | "INPUT" | "TEXTAREA" | "SELECT" | "FIELDSET" | "LABEL"
+            );
+            if native
+                || node["attributes"].as_array().is_some_and(|attrs| {
+                    attrs.as_chunks::<2>().0.iter().any(|pair| {
+                        match (pair[0].as_str(), pair[1].as_str()) {
+                            (Some("contenteditable"), Some(value)) => {
+                                !value.eq_ignore_ascii_case("false")
+                            }
+                            (Some("role"), Some(role)) => super::custom_question_role(role),
+                            _ => false,
+                        }
+                    })
+                })
+            {
+                let id = backend(node)?;
+                let mut attributes = Vec::new();
+                if let Some(attrs) = node["attributes"].as_array() {
+                    for pair in attrs.chunks(2) {
+                        let name = pair[0].as_str()?;
+                        if matches!(
+                            name,
+                            "id" | "form"
+                                | "for"
+                                | "type"
+                                | "name"
+                                | "action"
+                                | "method"
+                                | "target"
+                                | "required"
+                                | "disabled"
+                                | "readonly"
+                                | "role"
+                                | "contenteditable"
+                                | "aria-label"
+                                | "aria-labelledby"
+                        ) {
+                            attributes.push((name.to_owned(), pair.get(1)?.as_str()?.to_owned()));
+                        }
+                    }
+                    attributes.sort_unstable();
+                }
+                nodes.push(BindingNode {
+                    tree,
+                    form,
+                    backend: id,
+                    attributes,
+                });
+                if tag == "FORM" {
+                    form = Some(id);
+                }
+            }
+            if let Some(child) = node.get("contentDocument").filter(|doc| doc.is_object()) {
+                pending.push((child, backend(child)?, None));
+            }
+            if let Some(roots) = node["shadowRoots"].as_array() {
+                for shadow in roots
+                    .iter()
+                    .rev()
+                    .filter(|s| matches!(s["shadowRootType"].as_str(), Some("open" | "closed")))
+                {
+                    pending.push((shadow, backend(shadow)?, None));
+                }
+            }
+            if let Some(children) = node["children"].as_array() {
+                pending.extend(children.iter().rev().map(|child| (child, tree, form)));
+            }
+        }
+        Some(Self(nodes))
+    }
+
+    pub(super) fn has_controls(&self) -> bool {
+        !self.0.is_empty()
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Document {
     root: u64,
@@ -400,6 +498,18 @@ impl CdpDriver {
         self.change_fixture_input("r6", remove)
     }
 
+    /// Reproduce a single remount after field reads, before committing the scan.
+    #[cfg(all(windows, feature = "paired-ui-test"))]
+    pub fn inspect_during_fixture_remount(
+        &mut self,
+        target: FixtureRemount,
+    ) -> Result<LiveForm, super::DriverError> {
+        self.refresh_captured_form()?;
+        let result = self
+            .inspect_with_first_observation(|driver| driver.remount_fixture_frame_node(target))?;
+        Ok(self.bind_captured_form(result))
+    }
+
     /// Replace the offline fixture's frame, form owner or unrelated sibling
     /// with its original markup. No caller-supplied markup is accepted.
     #[cfg(all(windows, feature = "paired-ui-test"))]
@@ -596,6 +706,39 @@ mod tests {
             select_prompt: None,
         };
         Document::new(&json!({"backendNodeId":1}), &[input], &Default::default())
+    }
+
+    #[test]
+    fn scan_structure_checks_native_bindings_without_recording_values_or_styles() {
+        let root = json!({"backendNodeId":1,"children":[{"nodeName":"IFRAME","contentDocument":{
+        "backendNodeId":2,"children":[{"nodeName":"FORM","backendNodeId":3,"children":[
+            {"nodeName":"INPUT","backendNodeId":4,"attributes":["name","city","value","A","class","a"]}
+        ]}]}}]});
+        let before = FormStructure::read(&root).unwrap();
+        let mut custom = root.clone();
+        custom["children"].as_array_mut().unwrap().push(json!({
+            "nodeName":"DIV","backendNodeId":7,"attributes":["role","combobox"]
+        }));
+        assert!(FormStructure::read(&custom).unwrap() != before);
+        let mut next = root.clone();
+        let field = &mut next["children"][0]["contentDocument"]["children"][0]["children"][0];
+        field["attributes"] = json!(["class", "b", "value", "B", "name", "city"]);
+        assert!(FormStructure::read(&next).unwrap() == before);
+        for (path, replacement) in [
+            ("/backendNodeId", json!(6)),
+            ("/children/0/attributes/5", json!("country")),
+            ("/children/0/backendNodeId", json!(5)),
+            (
+                "/children/0/attributes",
+                json!(["name", "city", "form", "elsewhere"]),
+            ),
+        ] {
+            let mut changed = next.clone();
+            *changed["children"][0]["contentDocument"]["children"][0]
+                .pointer_mut(path)
+                .unwrap() = replacement;
+            assert!(FormStructure::read(&changed).unwrap() != before);
+        }
     }
 
     #[test]

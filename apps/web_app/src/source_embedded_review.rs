@@ -168,6 +168,29 @@ fn embedded_owner_replacement_retires_review() {
         }
         assert_eq!(driver.observed_non_read_requests().unwrap(), 0);
     }
+    let baseline = driver.open(ENTRY).unwrap();
+    driver.bind_form_review();
+    let stable = driver
+        .inspect_during_fixture_remount(FixtureRemount::Sidebar)
+        .unwrap();
+    assert_eq!(stable, baseline);
+    assert!(!driver.review_binding_changed());
+    let changed = driver
+        .inspect_during_fixture_remount(FixtureRemount::Form)
+        .unwrap();
+    assert_eq!(changed.schema, baseline.schema);
+    assert!(changed
+        .walls
+        .iter()
+        .any(|wall| wall == waypoint_browser::CHANGED_DURING_INSPECTION));
+    assert!(driver.review_binding_changed());
+    for field in &baseline.schema.fields {
+        driver.verify_text_value(&field.selector, "").unwrap();
+    }
+    assert_eq!(driver.observed_non_read_requests().unwrap(), 0);
+    results.push(
+        json!({"phase":"during_scan","sidebar_preserved":true,"owner_retired":true,"untouched":2}),
+    );
     check_partial(&root, driver);
     results.push(json!({"phase":"late_listing","requested":2,"verified":1,"other_attempts":0,"retry_refused":true}));
 

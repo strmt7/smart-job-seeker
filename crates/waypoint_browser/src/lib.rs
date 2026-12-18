@@ -205,8 +205,13 @@ fn embedded_frame_url(tree: &Value) -> Result<String, DriverError> {
     Ok(result)
 }
 
+const INSPECTION_BINDING_CHANGED: &str = "The form changed during inspection";
 pub const CHANGED_DURING_INSPECTION: &str =
-    "A page element disappeared during inspection; the scan was retried. Review the form manually";
+    "The form changed during inspection. Check the refreshed fields before continuing.";
+
+fn retryable_inspection(error: &DriverError) -> bool {
+    error.0 == INSPECTION_BINDING_CHANGED || is_disappeared_node_error(&error.0)
+}
 
 const STANDARD_FIELD_CAPTURE_WIDTH: f64 = 720.0;
 const MAX_FIELD_CAPTURE_WIDTH: f64 = 1600.0;
@@ -382,7 +387,7 @@ fn retry_changed_inspection(
     let mut changed = false;
     for attempt in 0..3 {
         match result {
-            Err(ref error) if is_disappeared_node_error(&error.0) => {
+            Err(ref error) if retryable_inspection(error) => {
                 changed = true;
                 result = retry(attempt);
             }
@@ -390,7 +395,7 @@ fn retry_changed_inspection(
         }
     }
     let mut form = result.map_err(|error| {
-        if is_disappeared_node_error(&error.0) {
+        if retryable_inspection(&error) {
             DriverError("The page kept changing during inspection; review it manually".into())
         } else {
             error
@@ -3181,14 +3186,14 @@ impl CdpDriver {
     }
 
     fn document_with_frames(&mut self, include_frames: bool) -> Result<Value, DriverError> {
-        let doc = self
+        let mut doc = self
             .cdp
             .call(
                 "DOM.getDocument",
                 json!({ "depth": -1, "pierce": include_frames }),
             )
             .map_err(derr)?;
-        let root = doc.get("root").cloned().unwrap_or(Value::Null);
+        let root = doc.get_mut("root").map(Value::take).unwrap_or(Value::Null);
         self.root_node = root.get("nodeId").and_then(|v| v.as_u64());
         Ok(root)
     }
@@ -3326,15 +3331,25 @@ impl CdpDriver {
     /// Retry bounded read-only observations if the page replaced a node while it was
     /// being inspected. The failed observation may have missed a review wall.
     fn inspect_with_retry(&mut self) -> Result<LiveForm, DriverError> {
-        let first = self.inspect_current_once();
+        self.inspect_with_first_observation(|_| Ok(()))
+    }
+
+    fn inspect_with_first_observation(
+        &mut self,
+        after_read: impl FnOnce(&mut Self) -> Result<(), DriverError>,
+    ) -> Result<LiveForm, DriverError> {
+        let first = self.inspect_current_once(after_read);
         retry_changed_inspection(first, |attempt| {
             self.cdp
                 .pump(Duration::from_millis([100, 250, 500][attempt]));
-            self.inspect_current_once()
+            self.inspect_current_once(|_| Ok(()))
         })
     }
 
-    fn inspect_current_once(&mut self) -> Result<LiveForm, DriverError> {
+    fn inspect_current_once(
+        &mut self,
+        after_read: impl FnOnce(&mut Self) -> Result<(), DriverError>,
+    ) -> Result<LiveForm, DriverError> {
         self.review_identity.latest = None;
         let current_url = self.current_url()?;
         let InspectedForm {
@@ -3343,7 +3358,7 @@ impl CdpDriver {
             mut walls,
             reviews,
             scope_identity,
-        } = self.read_form(&current_url)?;
+        } = self.read_form(&current_url, after_read)?;
         let frame_tree = self.cdp.call("Page.getFrameTree", json!({})).ok();
         let frame = frame_tree
             .as_ref()
@@ -4122,8 +4137,14 @@ impl CdpDriver {
     }
 
     /// Read the main document and a bounded number of accessible embedded documents.
-    fn read_form(&mut self, url: &str) -> Result<InspectedForm, DriverError> {
+    fn read_form(
+        &mut self,
+        url: &str,
+        after_read: impl FnOnce(&mut Self) -> Result<(), DriverError>,
+    ) -> Result<InspectedForm, DriverError> {
         let root = self.document_with_frames(true)?;
+        let structure = review_identity::FormStructure::read(&root)
+            .ok_or_else(|| DriverError(INSPECTION_BINDING_CHANGED.into()))?;
         let InspectedDocument {
             native,
             mut schema,
@@ -4373,40 +4394,50 @@ impl CdpDriver {
             }
             Ok(())
         })();
-        let mut frame_completeness = None;
-        let scope_identity = if inspected.is_ok() {
-            match scope_before {
-                Some(Ok(before)) => {
-                    let after = self
-                        .document_with_frames(true)
-                        .and_then(|root| self.frame_inspection_identity(&root));
-                    match after {
-                        Ok(after) if before == after => {
-                            frame_completeness = inline_inspections.certify(&before, &after);
-                            before.digest().ok()
-                        }
-                        _ => None,
-                    }
-                    .or_else(|| {
-                        walls.push(frame_identity::FRAME_IDENTITY_REVIEW.into());
-                        None
-                    })
-                }
-                Some(Err(_)) => {
-                    // Some engines omit independently targeted descendants
-                    // from this session's Page tree. Unavailable identity is
-                    // not a complete census: retain the existing frame/shadow
-                    // barriers and the independently leased target path. Only
-                    // a previously verified identity changing adds a new wall.
-                    None
-                }
-                None => None,
+        self.cdp.timeout = previous_timeout;
+        inspected?;
+        after_read(self)?;
+        // Reuse the closing DOM read for frame and control identity. A scan
+        // spanning two different forms cannot supply a review or an extension.
+        let closing = if structure.has_controls()
+            || !schema.fields.is_empty()
+            || matches!(scope_before, Some(Ok(_)))
+        {
+            let root = self.with_review_timeout(|driver| driver.document_with_frames(true))?;
+            if review_identity::FormStructure::read(&root).as_ref() != Some(&structure) {
+                return Err(DriverError(INSPECTION_BINDING_CHANGED.into()));
             }
+            Some(root)
         } else {
             None
         };
-        self.cdp.timeout = previous_timeout;
-        inspected?;
+        let mut frame_completeness = None;
+        let scope_identity = match (scope_before, closing) {
+            (Some(Ok(before)), Some(root)) => {
+                let after =
+                    self.with_review_timeout(|driver| driver.frame_inspection_identity(&root));
+                match after {
+                    Ok(after) if before == after => {
+                        frame_completeness = inline_inspections.certify(&before, &after);
+                        before.digest().ok()
+                    }
+                    _ => None,
+                }
+                .or_else(|| {
+                    walls.push(frame_identity::FRAME_IDENTITY_REVIEW.into());
+                    None
+                })
+            }
+            (Some(Err(_)), _) => {
+                // Some engines omit independently targeted descendants
+                // from this session's Page tree. Unavailable identity is
+                // not a complete census: retain the existing frame/shadow
+                // barriers and the independently leased target path. Only
+                // a previously verified identity changing adds a new wall.
+                None
+            }
+            _ => None,
+        };
         let scope_identity = if pending_frames {
             match frame_completeness {
                 Some(evidence) => Some(evidence.digest()?),
@@ -7448,6 +7479,24 @@ fn document_has_form_controls(document: &Value) -> bool {
     scan_form_content(document, false)
 }
 
+fn custom_question_role(role: &str) -> bool {
+    role.split_ascii_whitespace().any(|token| {
+        matches!(
+            token.to_ascii_lowercase().as_str(),
+            "textbox"
+                | "searchbox"
+                | "combobox"
+                | "listbox"
+                | "checkbox"
+                | "radio"
+                | "radiogroup"
+                | "switch"
+                | "slider"
+                | "spinbutton"
+        )
+    })
+}
+
 /// Classify a DOM snapshot without importing any child fields. A nested
 /// boundary alone requires inspection but does not prove a control exists.
 fn scan_form_content(document: &Value, include_scopes: bool) -> bool {
@@ -7465,25 +7514,12 @@ fn scan_form_content(document: &Value, include_scopes: bool) -> bool {
                     "hidden" | "submit" | "button" | "reset" | "image"
                 )
             });
-        let custom = attrs.get("role").is_some_and(|role| {
-            role.split_ascii_whitespace().any(|token| {
-                matches!(
-                    token.to_ascii_lowercase().as_str(),
-                    "textbox"
-                        | "searchbox"
-                        | "combobox"
-                        | "listbox"
-                        | "checkbox"
-                        | "radio"
-                        | "radiogroup"
-                        | "switch"
-                        | "slider"
-                        | "spinbutton"
-                )
-            })
-        }) || attrs
-            .get("contenteditable")
-            .is_some_and(|value| include_scopes || !value.eq_ignore_ascii_case("false"));
+        let custom = attrs
+            .get("role")
+            .is_some_and(|role| custom_question_role(role))
+            || attrs
+                .get("contenteditable")
+                .is_some_and(|value| include_scopes || !value.eq_ignore_ascii_case("false"));
         let boundary = include_scopes
             && (tag.eq_ignore_ascii_case("iframe")
                 || tag.eq_ignore_ascii_case("frame")

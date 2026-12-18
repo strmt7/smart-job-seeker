@@ -97,3 +97,27 @@ This tests different origins on the same site. It does not demonstrate
 separate renderer processes, cross-origin entry or completion. Even a
 passive panel still incurs a review obligation without a complete frame
 inspection.
+
+## Changes during inspection
+
+The offline fixture replaced a form after the browser read its fields,
+before the application published the observation. The inputs, DOM selectors
+and serialized schema stayed identical. The driver discarded that scan
+and retried through the existing bounded read path. The refreshed result
+contained the inspection warning, the previous review no longer matched
+and both inputs remained empty. An unrelated sidebar replacement at the
+same point preserved the original result and review. Neither case
+generated a non-read request.
+
+The driver compares ordered native nodes, tree and form ancestry, and
+selected binding attributes. It uses the closing frame snapshot when
+available and adds a closing DOM read on ordinary forms. The browser
+response now transfers ownership of the DOM tree without cloning it.
+The comparison excludes field values, classes and styles. Separate
+readback and visual checks still apply.
+
+The extended results SHA-256 was
+`779d1f6e4741f25c5acf37ca9c254d72b5eef9590452d3610b93a529637c1974`.
+This check cannot detect every transient change between observations,
+edits to a text node in place, or changes after the final snapshot.
+The extra read on large application pages still needs timing measurements.
