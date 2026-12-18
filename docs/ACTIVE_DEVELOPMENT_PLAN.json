@@ -3148,7 +3148,7 @@
     "model_promotion": false,
     "next": [
       "Keep the Spanish applicant and English city fixtures as development regressions. Both failed before revision and passed after the grid and missing-control changes. Retain the failed prompt comparison.",
-      "Freeze an independent panel before further tuning. Include wrapping labels, repeated owners, required blanks without navigation and completed sections without navigation. Score final and manual outcomes at one revision. Separate historical regrades and development reruns from release evidence.",
+      "Keep the three independent first runs at 524230ad (2/3 declared outcomes) separate from the corrected email rerun. Next qualify a navigation-free parent followed by an editable child frame, incomplete inspection and a later verified review. Check rendered recovery of current and older handoffs without rewriting saved records.",
       "Compare prior and Strata reviewers on identical crops, preserving every abstention and incorrect acceptance.",
       "Interrupt the private workflow during recapture. Reopen the workspace and verify manual status, partial evidence and absence of automatic retries.",
       "Compare the shared strict addition rule and progressive recorded-form behavior on the same frozen inputs. Exercise late replacement, relabelling, altered prior values and network changes between the proposed rescan and publication. Preserve explicit approval and count unnecessary refusals.",

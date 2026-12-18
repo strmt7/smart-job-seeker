@@ -637,6 +637,20 @@ function harness(api, onFinished, latest = () => null) {
     }
   }
   const newerFlags = summaryPreview(true,verifiedRecord,{currentCandidateFacts:false},isolatedReplay,inventory,factsInputs);
+  for (const halted of [false, true]) {
+    const saved = {views:[{kind:'page',scope_view:1,section:1}],rehearsal:{
+      scope:'fictional_saved_form',halted,sections:[{view:1,status:'stopped',reason:'no_forward_control'}]}};
+    const latest = {job_id:'handoff',task_id:'c'.repeat(32),attempt_id:'c'.repeat(32),status:'complete',
+      kind:'recorded_preview',record_saved:true,current_source:true,result:{preview:saved}};
+    const instance = harness(async () => ({active:false}), undefined, () => latest);
+    const panel = instance.create('handoff');
+    await settle();
+    assert.match(status(panel).textContent, /^Preparation needs review\./);
+    assert.match(status(panel).className,/review-label/);
+    const detail = instance.preview(saved, {});
+    assert(find(detail,node => node.textContent==='No next step was found in this section.' && node.className==='review-label'));
+    assert(!find(detail,node => node.textContent==='Summary answers verified'));
+  }
   assert(find(newerFlags,node => node.textContent.startsWith('Reviewed qualifications have changed')));
   assert(find(newerFlags,node => node.textContent==='Summary needs review'));
   for (const current of [true,false,null]) {

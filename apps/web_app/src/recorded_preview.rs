@@ -514,17 +514,8 @@ fn render_archive<'a>(
                 notices.push(bounded_text(&error.to_string()));
             }
         }
-        // An empty top-level view can still own an editable child frame.
-        // Wait for the complete census before recording the manual stop.
-        if !truncated && uninspected == 0 && single_empty_page(&views) {
-            if let Some(run) = rehearsal.as_mut().filter(|run| run.sections.is_empty()) {
-                run.record_section_stop(
-                    1,
-                    waypoint_browser::RecordedSectionStop::NoEditableFields,
-                    &[],
-                );
-                run.halted = true;
-            }
+        if let Some(run) = rehearsal.as_mut() {
+            run.finish_frame_inspection(&views, !truncated && uninspected == 0);
         }
         let report = driver
             .rehearsal_replay_report()
@@ -1636,6 +1627,25 @@ impl<'a> Rehearsal<'a> {
             &digest,
         )?;
         Some((history, proof.clone()))
+    }
+
+    // Lack of navigation in one scope must not prevent entry in a later
+    // frame. Once inspection ends, hand unfinished forms back for review.
+    fn finish_frame_inspection(&mut self, views: &[Value], complete: bool) {
+        if !complete {
+            self.halted = true;
+        } else if self.sections.is_empty() && single_empty_page(views) {
+            self.record_section_stop(
+                1,
+                waypoint_browser::RecordedSectionStop::NoEditableFields,
+                &[],
+            );
+            self.halted = true;
+        } else if self.sections.last().is_some_and(|step| {
+            step["status"] == "stopped" && step["reason"] == "no_forward_control"
+        }) {
+            self.halted = true;
+        }
     }
 
     fn record_section_stop(
@@ -3946,6 +3956,34 @@ pub(crate) mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn navigation_end_waits_for_frame_inspection_before_manual_handoff() {
+        use waypoint_browser::RecordedSectionStop;
+        for complete in [true, false] {
+            let mut run = Rehearsal::with_vision(
+                RehearsalVision::manual(std::time::Instant::now()),
+                false,
+                None,
+                std::time::Duration::ZERO,
+            );
+            run.halted = false;
+            if complete {
+                run.record_section_stop(1, RecordedSectionStop::NoForwardControl, &[]);
+                assert!(!run.halted);
+                run.record_section_stop(2, RecordedSectionStop::NoForwardControl, &[]);
+                assert!(!run.halted);
+            }
+            let before = run.sections.clone();
+            run.finish_frame_inspection(
+                &[json!({"kind":"page"}), json!({"kind":"frame"})],
+                complete,
+            );
+            assert!(run.halted);
+            assert_eq!(run.sections, before);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn required_field_stop_halts_entry_across_saved_scopes() {
         use waypoint_applications::form_mapping::FormField;
         use waypoint_browser::RecordedSectionStop;
@@ -4304,10 +4342,7 @@ pub(crate) mod tests {
             assert!(!journey.stops_at_repeated_section || journey.final_review.is_none());
             let expected: Vec<_> = journey.sections.iter().flatten().collect();
             assert_eq!(fields.len(), expected.len());
-            assert_eq!(
-                result["rehearsal"]["halted"],
-                journey.stops_at_repeated_section || journey.final_review.is_some()
-            );
+            assert_eq!(result["rehearsal"]["halted"], true);
             let observed_sections = result["rehearsal"]["sections"].as_array().unwrap();
             let sections: Vec<_> = observed_sections
                 .iter()
@@ -4416,7 +4451,15 @@ pub(crate) mod tests {
                 }
             }
         } else {
-            assert_eq!(result["rehearsal"]["halted"], false);
+            assert_eq!(result["rehearsal"]["halted"], true);
+            assert_eq!(
+                result["rehearsal"]["sections"]
+                    .as_array()
+                    .unwrap()
+                    .last()
+                    .unwrap()["reason"],
+                "no_forward_control"
+            );
             assert_eq!(
                 fields
                     .iter()

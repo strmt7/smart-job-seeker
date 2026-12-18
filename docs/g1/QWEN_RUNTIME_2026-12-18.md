@@ -685,6 +685,43 @@ tests passed 4 image and 54 visual review checks, with five separate
 browser tests ignored. Both cases now belong to development. Neither
 counts as an independent release qualification.
 
+## Frame inspection and manual handoff
+
+The next three fictional forms used independent frozen answers and terminal
+states, corpus SHA-256
+`1aa685066e6fca1b71068c8296da46fd360a3a224c82d6aad41c2602dcec193d`.
+All first runs used the same 979 build inputs at `524230ad` and the
+preceding Compact profile. Each asked for a known and an unknown value
+under different owners with identical field labels.
+
+| First run | Known verified | Unknown entered | Expected outcome | Result |
+| --- | ---: | ---: | --- | --- |
+| Wrapped correspondence email | 1/1 | 0/1 | Manual, no next control | Missing handoff |
+| Applicant and academic supervisor | 1/1 | 0/1 | Manual, required name missing | Passed |
+| Italian applicant and professional reference | 1/1 | 0/1 | Verified final review | Passed |
+
+Two of three runs reached their declared outcome. Only one was expected
+to reach final review. The email form had no next button. Its recorded
+stop reason was correct, but the run still indicated that entry could
+continue. That flag serves a purpose during capture because a later
+embedded frame may have editable controls.
+
+The app now sets the manual stop after frame inspection finishes.
+Incomplete inspection also requires review. The workspace recognizes
+the last no-forward stop in older records without rewriting them.
+The email case passed on a development rerun with identical section
+records, four identical PNG hashes and four identical rendered visual
+prompt hashes. The other two cases were not rerun on that revision.
+No answer key, grader, model or inference setting changed.
+
+Across all four runs the largest measured Job commit was 5.92 GiB and
+the lowest sampled available physical RAM was 20.79 GiB. Replay reported
+no external delivery and zero blocked requests. The host audit found
+no project processes, startup items, services or tasks. Twelve focused
+Rust tests and the source-copy UI suite passed. Five opt-in Rust tests
+were skipped. UI coverage used the JavaScript harness, not a rendered
+browser. Keep these cases separate from release qualification.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,

@@ -63,6 +63,13 @@
         && source.scope === readback?.scope) return null;
     return 'The saved inputs or file inventory could not be verified. Review the saved evidence.';
   }
+  // Older saved runs left halted false while searching for other frames.
+  // Only the last transition describes the handoff for the whole run.
+  function needsManualReview(rehearsal) {
+    const last = Array.isArray(rehearsal?.sections) ? rehearsal.sections.at(-1) : null;
+    return rehearsal?.halted === true
+      || (last?.status === 'stopped' && last.reason === 'no_forward_control');
+  }
   /** Apply the same input checks to live status responses and reopened records. */
   function reviewInputIssues(preview, options = {}) {
     const source = preview?.rehearsal?.candidate_source;
@@ -315,7 +322,7 @@
     const stopMessage = memoryStopped
       ? 'Preparation stopped because system memory ran low. Check the saved form before retrying.'
       : modelRefusal ? `Model startup stopped. ${modelRefusal}` : 'The rehearsal stopped for review.';
-    const stopNotice = rehearsal?.halted && verifiedReview < 0 ? el('p', stopMessage, 'review-label') : null;
+    const stopNotice = needsManualReview(rehearsal) && verifiedReview < 0 ? el('p', stopMessage, 'review-label') : null;
     if (!options.inline) section.append(el('summary', rehearsal ? 'Saved-page autofill rehearsal' : 'Recorded page preview'));
     if (typeof preview?.source_page?.attempt_id === 'string') {
       section.append(el('p', `Source page record ${preview.source_page.attempt_id}.`, 'footnote'));
@@ -707,7 +714,7 @@
           }
         } else if (transition?.status === 'stopped') {
           const reasons = {
-            no_forward_control: 'No further section control was found.',
+            no_forward_control: 'No next step was found in this section.',
             incomplete_controls: 'The section controls could not be fully inspected.',
             ambiguous_control: 'More than one possible forward control needs review.',
             unsupported_control: 'The forward control could not be used safely in rehearsal.',
@@ -734,7 +741,7 @@
           const reachedReview = verifiedReview >= 0 && reviewIndex === verifiedReview;
           details.append(el('p', reachedReview ? 'The saved form reached verified final review.'
             : reasons[transition.reason] || 'The next section needs review.',
-            reachedReview || transition.reason === 'no_forward_control' ? 'footnote' : 'review-label'));
+            reachedReview || (transition.reason === 'no_forward_control' && transition !== lastStop) ? 'footnote' : 'review-label'));
           if (!reachedReview && transition.reason === 'required_fields_unverified'
               && Array.isArray(transition.unverified_required_fields)) {
             const labels = transition.unverified_required_fields.filter(label => typeof label === 'string' && label.length);
@@ -1107,7 +1114,7 @@
       } else if (verifiedReviewIndex(preview, issues) >= 0) {
         result = value.current_source === false
           ? 'Final review verified for the earlier job link.' : 'Final review verified in the saved copy.';
-      } else if (rehearsal?.halted === true) {
+      } else if (needsManualReview(rehearsal)) {
         result = value.current_source === false
           ? 'Preparation needs review. This record belongs to the earlier job link.'
           : 'Preparation needs review. Check the saved form below.';
@@ -1351,7 +1358,7 @@
         const preview = saved.result?.preview;
         const issues = reviewInputIssues(preview, reviewOptions(saved));
         const pending = issues.length > 0 || Boolean(preparationArchiveIssue(preview))
-          || preview?.rehearsal?.halted === true && verifiedReviewIndex(preview, issues) < 0;
+          || needsManualReview(preview?.rehearsal) && verifiedReviewIndex(preview, issues) < 0;
         if (saved.status !== 'complete' || saved.result?.needs_review || pending || saved.record_saved === false) {
           status.classList.add('review-label');
         }
