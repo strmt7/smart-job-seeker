@@ -738,6 +738,8 @@ fn session(
     }
 }
 
+#[path = "source_career_redraw.rs"]
+mod career_redraw;
 #[path = "source_closeup_qualification.rs"]
 pub(super) mod closeups;
 #[path = "source_live_review_ui.rs"]

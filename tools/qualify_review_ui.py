@@ -7,7 +7,7 @@ import shutil
 import sys
 import tempfile
 
-from qualify_rehearsal import REPO, digest, inventory, run
+from qualify_rehearsal import REPO, digest, inventory, run, run_with_private_scratch, test_denominator
 from qualify_private_rehearsal import source_snapshot
 
 
@@ -42,6 +42,51 @@ def recorded_rescan(directory, engine_sha256):
     return {**stop['workspace'], 'result': stop['result']}, trial['result_sha256']
 
 
+def native_career_redraw(engine):
+    """Run the offline native replacement probe without a model or a UI listener."""
+    shell = shutil.which('pwsh') or shutil.which('powershell')
+    if not shell or sys.platform != 'win32':
+        raise RuntimeError('The native rehearsal requires Windows PowerShell or pwsh')
+    target = (REPO / 'target').resolve(strict=True)
+    if not engine.is_relative_to(target) or engine.resolve(strict=True) != engine:
+        raise ValueError('Select the ordinary private browser directory under target')
+    folder = Path(tempfile.mkdtemp(prefix='career-native-', dir=target))
+    print('Native career evidence:', folder, flush=True)
+    appdata = folder / 'appdata'
+    appdata.mkdir()
+    env = {key: value for key, value in os.environ.items()
+           if not key.upper().startswith(('WAYPOINT_', 'SJS_STRATA_', 'LLAMA_ARG_', 'GGML_'))}
+    env.update(WAYPOINT_REVIEW_CONTAINED='1', WAYPOINT_CAREER_PROBE=str(folder),
+               WAYPOINT_NATIVE_VISION_BROWSER=str(engine), WAYPOINT_LIVE_REVIEW_UI='1',
+               WAYPOINT_PDF_PYTHON=sys.executable, APPDATA=str(appdata), CARGO_BUILD_JOBS='2',
+               CARGO_NET_OFFLINE='true', CARGO_TERM_COLOR='never', PYTHONUTF8='1')
+    log = folder / 'native.private.log'
+    command = [shell, '-NoProfile', '-NonInteractive', '-File',
+               str(REPO / 'apps/web_app/scripts/build-windows.ps1'), '-Test', '-TestFilter',
+               'career_group_replacement_retires_review_before_entry', '-Ignored', '-NoCapture']
+    receipt = {'complete': False, 'sources': source_snapshot(REPO), 'engine': inventory(engine)}
+    try:
+        run_with_private_scratch(command, env, log, receipt, 900, 8 * 1024**3, 6 * 1024**3)
+        if receipt['run']['exit_code']:
+            raise RuntimeError('Native career probe failed. See the retained log.')
+        receipt['tests'] = test_denominator(log.read_text(encoding='utf-8'), 'rust', 1)
+        rows = json.loads((folder / 'results.private.json').read_bytes())
+        expected = [dict(phase=p, untouched=7, refusals=2) for p in ('pending', 'selected')]
+        expected.append(dict(phase='stable', untouched=5, filled=2))
+        if rows != expected:
+            raise RuntimeError('Missing career replacement checks')
+        for row in rows[:2]:
+            before, after = [digest(folder / f"{row['phase']}-{state}.png") for state in ('before', 'after')]
+            if before != after:
+                raise RuntimeError('Remount changed the page image')
+            row['image_sha256'] = before
+        if receipt['sources'] != source_snapshot(REPO) or receipt['engine'] != inventory(engine):
+            raise RuntimeError('Native career probe inputs changed')
+        receipt.update(complete=True, cases=rows)
+    finally:
+        (folder / 'receipt.private.json').write_text(json.dumps(receipt, indent=2), encoding='utf-8')
+
+
 def main():
     """Bind the engine and build, own the process tree and retain each outcome under target."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -50,9 +95,12 @@ def main():
     scenario.add_argument('--rescan-run', type=Path, help='Replay the verified --cancel-rescan run directory')
     scenario.add_argument('--contact-scope', action='store_true', help='Check field caption geometry without a model')
     scenario.add_argument('--career-redraw', action='store_true', help='Replace repeated editors during pending history review')
+    scenario.add_argument('--native-career-redraw', action='store_true', help='Remount an employment row in an isolated native replay')
     parser.add_argument('--executable', type=Path, default=REPO / 'target/debug/waypoint_web.exe')
     parser.add_argument('--playwright', type=Path, default=REPO / 'target/layout-qa/node_modules/playwright-core')
     args = parser.parse_args()
+    if args.native_career_redraw:
+        return native_career_redraw(args.browser_bundle.absolute())
     node = shutil.which('node')
     if not node or sys.platform != 'win32':
         parser.error('Requires Windows and Node.js')

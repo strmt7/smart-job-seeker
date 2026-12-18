@@ -294,6 +294,12 @@ impl CdpDriver {
         self.change_fixture_input("r6", remove)
     }
 
+    /// Remount a complete blank employment row on the offline career fixture.
+    #[cfg(all(windows, feature = "paired-ui-test"))]
+    pub fn replace_career_group(&mut self) -> Result<(), super::DriverError> {
+        self.change_fixture_input("c1", false)
+    }
+
     #[cfg(all(windows, feature = "paired-ui-test"))]
     fn change_fixture_input(&mut self, id: &str, remove: bool) -> Result<(), super::DriverError> {
         use super::{derr, BrowserOwner, DriverError};
@@ -303,7 +309,7 @@ impl CdpDriver {
         if !matches!(self.browser, BrowserOwner::Rehearsal(_))
             || !matches!(
                 (id, remove, self.current_url()?.as_str()),
-                ("q9" | "p2", false, PAIRED) | ("r6", _, HANDLER | PAIRED)
+                ("q9" | "p2" | "c1", false, PAIRED) | ("r6", _, HANDLER | PAIRED)
             )
         {
             return Err(DriverError("Expected the isolated fixture".into()));
@@ -325,7 +331,18 @@ impl CdpDriver {
                 "arguments":[{"value":id},{"value":remove}],
                 "functionDeclaration":r#"function(id, remove) {
                 if (!(this instanceof HTMLInputElement) || this === document.activeElement ||
-                    !this.isConnected || this.form || this.id !== id) return false;
+                    !this.isConnected || this.id !== id) return false;
+                if (id === "c1") {
+                    const row = this.closest("fieldset");
+                    if (!row || row.querySelector("input") !== this ||
+                        row.querySelectorAll("input").length !== 2 || !row.querySelector("input#c5") ||
+                        row.querySelector(":focus") || [...row.querySelectorAll("input")].some(input => input.value))
+                        return false;
+                    const replacement = row.cloneNode(true);
+                    row.replaceWith(replacement);
+                    return replacement.isConnected && !row.isConnected && !this.isConnected;
+                }
+                if (this.form) return false;
                 if (id === "r6" && (!this.required || this.value || this.getClientRects().length)) return false;
                 if (remove) {
                     this.remove();

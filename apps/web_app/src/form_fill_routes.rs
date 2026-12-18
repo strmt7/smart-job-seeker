@@ -118,12 +118,31 @@ fn fill(
             form_preview::CHANGED_INFORMATIONAL_PREVIEW.into(),
         ));
     }
-    if current.rescan.is_some() && !crate::form_links::page_is_current(current, None) {
+    // A framework can replace controls without changing the URL, labels or pixels.
+    // Check native identity before the attempt journal, even on the first page.
+    if (current.rescan.is_some()
+        || current.preview.review_mode() == form_preview::ReviewMode::Active)
+        && !crate::form_links::controls_are_current(current)
+    {
         // This review cannot become actionable again if the page reverts.
         current.preview.invalidate_changed_page();
-        let mut reason = "The updated form or an earlier answer changed. No fields were filled in this attempt. Inspect the page again.".to_string();
+        let (event, message) = if current.rescan.is_some() {
+            (
+                "rescan_invalidated",
+                "The updated form or an earlier answer changed.",
+            )
+        } else {
+            (
+                "form_invalidated",
+                "The original form changed or could not be verified.",
+            )
+        };
+        let mut reason =
+            format!("{message} No fields were filled in this attempt. Inspect the page again.");
         if let Some(record) = &mut current.record {
-            if let Err(error) = record.event(json!({"type":"rescan_invalidated","time":now(),"task_id":current.navigation_task_id})) {
+            if let Err(error) = record
+                .event(json!({"type":event,"time":now(),"task_id":current.navigation_task_id}))
+            {
                 reason.push_str(&format!(" Review evidence could not be saved: {error}"));
             }
         }

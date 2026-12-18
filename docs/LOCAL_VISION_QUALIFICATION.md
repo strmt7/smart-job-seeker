@@ -48,6 +48,14 @@ Check the empty replacement, unchanged detached input, retained manual edit
 and disabled stale actions at both widths. Inspect the screenshots under
 the printed private evidence directory.
 
+For native control identity, run
+`py -3.13 -B tools/qualify_review_ui.py --browser-bundle $browser --native-career-redraw`
+on Windows with the verified engine's physical path under `target`. This
+builds the ignored Rust test offline and runs it against a fictional page
+in an isolated browser. Compare the before and after images and the stable
+fill with the recorded cases. The native test uses synthetic suggestions.
+It checks the review and fill routes without starting a model.
+
 Use the [vision setup](RUNTIME_SETUP.md#strata-screenshot-review) and the
 [paired browser requirements](#automatic-review-in-the-rendered-workspace).
 These checks exercise both suggestion workflows, then the rendered selector,
