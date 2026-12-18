@@ -17,7 +17,65 @@ pub struct ReviewReason {
     pub revision: i64,
 }
 
+/// A pending visual capture. Only the exact persisted revision can retire it.
+pub struct PendingVisual {
+    pub job: String,
+    pub reason: String,
+    pub revision: i64,
+    pub attempt: String,
+}
+
 impl Store {
+    /// Save the queue reason and archive binding in a single transaction.
+    pub fn begin_visual_attempt(
+        &self,
+        job: &str,
+        reason: &str,
+        attempt: &str,
+        now: i64,
+    ) -> Result<i64, StoreError> {
+        self.write_transaction(|| {
+            self.mark_manual_review(job,reason,now)?;
+            self.conn.query_row(
+                "UPDATE manual_review_reasons SET visual_attempt=?3 WHERE job_id=?1 AND reason=?2 RETURNING revision",
+                params![job,reason,attempt], |row|row.get(0))
+        })
+    }
+
+    /// Read a bounded page of interrupted captures without walking the archive.
+    pub fn pending_visual_attempts(&self, after: i64) -> Result<Vec<PendingVisual>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT job_id,reason,revision,visual_attempt FROM manual_review_reasons
+            WHERE visual_attempt IS NOT NULL AND revision>?1 ORDER BY revision LIMIT 32",
+        )?;
+        let rows = stmt.query_map([after], |row| {
+            Ok(PendingVisual {
+                job: row.get(0)?,
+                reason: row.get(1)?,
+                revision: row.get(2)?,
+                attempt: row.get(3)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    /// Retire an exact interrupted capture. A superseded or resolved occurrence is a no-op.
+    pub fn recover_visual_attempt(
+        &self,
+        receipt: &PendingVisual,
+        outcome: &str,
+        now: i64,
+    ) -> Result<bool, StoreError> {
+        self.write_transaction(|| {
+            if self.conn.execute("DELETE FROM manual_review_reasons WHERE job_id=?1 AND reason=?2 AND revision=?3 AND visual_attempt=?4",
+                params![receipt.job,receipt.reason,receipt.revision,receipt.attempt])? == 0 {
+                return Ok(false);
+            }
+            self.mark_manual_review(&receipt.job,outcome,now)?;
+            Ok(true)
+        })
+    }
+
     const MANUAL_REVIEW_ROWS: &'static str =
         "SELECT m.job_id,
                 COALESCE((SELECT group_concat(reason, char(10))
@@ -334,6 +392,51 @@ mod tests {
             .clear_manual_review_reason("fixture29", "Existing", new)
             .unwrap());
         assert!(store.manual_reviews().unwrap().is_empty());
+    }
+
+    #[test]
+    fn visual_recovery_preserves_legacy_reasons_and_rejects_stale_bindings() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        #[cfg(feature = "sqlcipher")]
+        conn.execute_batch("PRAGMA key = 'fictional-test-key';")
+            .unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
+        for migration in &crate::MIGRATIONS[..75] {
+            conn.execute_batch(migration).unwrap();
+        }
+        conn.execute("INSERT INTO jobs(id,title,employer,location,state) VALUES('legacy75','Role','Fixture','','\"shortlisted\"')", []).unwrap();
+        conn.execute("INSERT INTO manual_reviews(job_id,reason,updated_at) VALUES('legacy75','Existing issue',1)", []).unwrap();
+        let store = Store::migrate(conn).unwrap();
+        assert!(store.pending_visual_attempts(0).unwrap().is_empty());
+        let old = store.manual_review_reasons("legacy75").unwrap().remove(0);
+        let reason = "Visual form review pending: fixture";
+        let rev = store
+            .begin_visual_attempt("legacy75", reason, "first", 2)
+            .unwrap();
+        let mut receipt = store.pending_visual_attempts(0).unwrap().remove(0);
+        assert_eq!(receipt.revision, rev);
+        receipt.attempt = "second".into();
+        assert!(!store
+            .recover_visual_attempt(&receipt, "Unexpected", 3)
+            .unwrap());
+        receipt.attempt = "first".into();
+        let new_rev = store
+            .begin_visual_attempt("legacy75", reason, "second", 4)
+            .unwrap();
+        assert!(!store
+            .recover_visual_attempt(&receipt, "Unexpected", 5)
+            .unwrap());
+        let current = store.pending_visual_attempts(rev).unwrap().remove(0);
+        assert_eq!(current.revision, new_rev);
+        assert_eq!(current.attempt, "second");
+        assert!(store
+            .recover_visual_attempt(&current, "Interrupted", 6)
+            .unwrap());
+        let reasons = store.manual_review_reasons("legacy75").unwrap();
+        assert_eq!(reasons.len(), 2);
+        assert!(reasons.contains(&old));
+        assert!(reasons.iter().any(|r| r.reason == "Interrupted"));
+        assert!(store.pending_visual_attempts(0).unwrap().is_empty());
     }
 
     #[test]

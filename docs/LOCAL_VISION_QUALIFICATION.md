@@ -512,6 +512,24 @@ failed save must leave the stop effective in the current page and show
 an explicit warning. This procedure tests a cooperative stop between
 fields. A process kill during a capture requires separate evidence.
 
+### Exit between saving a result and updating the queue
+
+Run the following from the physical checkout with the Windows build environment.
+
+```powershell
+./apps/web_app/scripts/build-windows.ps1 -Test -TestFilter interrupted_visual_worker_reopens_without_replaying
+./apps/web_app/scripts/build-windows.ps1 -Workspace -Test -TestFilter visual_recovery_preserves_legacy_reasons
+```
+
+The first test starts a hidden copy of the test binary in an empty private
+workspace. It writes fictional observations through the worker's result
+writer and exits without polling or settling the queue. The parent verifies
+the exit code, reopens the database, and invokes the startup recovery
+function. No browser, model or external service is involved. The second
+test upgrades a database containing an existing review and checks that
+neither another attempt nor an older revision can consume the pending row.
+See [visual result recovery](g1/VISUAL_RECOVERY_2026-12-18.md).
+
 ### Unexpected exit during a close-up
 
 Run the same workspace case with `--exit-closeup` on its own. Only the

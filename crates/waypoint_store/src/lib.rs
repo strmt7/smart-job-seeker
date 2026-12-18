@@ -594,6 +594,15 @@ const MIGRATIONS: &[&str] = &[
     include_str!("reviewed_export_receipts.sql"),
     include_str!("template_edit_receipts.sql"),
     include_str!("conversion_receipts.sql"),
+    // v76. A visual receipt belongs to one occurrence of a pending reason.
+    "ALTER TABLE manual_review_reasons ADD COLUMN visual_attempt TEXT;
+     CREATE INDEX pending_visual_attempts ON manual_review_reasons(revision)
+        WHERE visual_attempt IS NOT NULL;
+     CREATE TRIGGER retire_visual_attempt AFTER UPDATE OF revision ON manual_review_reasons
+       WHEN NEW.revision<>OLD.revision AND OLD.visual_attempt IS NOT NULL
+       BEGIN UPDATE manual_review_reasons SET visual_attempt=NULL
+         WHERE job_id=NEW.job_id AND reason=NEW.reason; END;
+     UPDATE meta SET value='76' WHERE key='schema_version';",
 ];
 
 pub mod archive_history;

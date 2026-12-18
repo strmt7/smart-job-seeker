@@ -946,6 +946,9 @@ pub const TRANSCRIPTION_MISMATCH_REASON: &str =
     "A visually transcribed field differs from its reviewed answer";
 pub const VISUAL_FAILURE_REASON: &str = "Visual form review failed; inspect the form manually";
 
+#[path = "visual_recovery.rs"]
+pub(crate) mod recovery;
+
 /// Returns the task-specific pending visual-review reason.
 pub fn pending_reason(task_id: &str) -> String {
     format!("Visual form review pending: {task_id}")
@@ -1282,6 +1285,7 @@ pub fn start(
         return Err("A visual review is running or awaiting its result".into());
     }
     let lifetime = Lifetime::default();
+    let binding = (capture.3.clone(), capture.4);
     *task = Some(Task {
         id: id.clone(),
         session,
@@ -1311,7 +1315,14 @@ pub fn start(
         })
         .unwrap_or_else(|_| Err("Visual review stopped unexpectedly".into()));
         let record_saved = result_path.as_deref().is_some_and(|path| {
-            crate::attempt_record::write_visual_result(path, &id, &result, crate::now()).is_ok()
+            crate::attempt_record::save_visual_observation(
+                path,
+                &id,
+                &result,
+                crate::now(),
+                Some((&binding.0, binding.1)),
+            )
+            .is_ok()
         });
         drop(lease);
         if let Ok(mut task) = TASK.lock() {

@@ -2962,6 +2962,20 @@ impl AttemptRecord {
         }
         Ok(self.dir.join(format!("visual-result-{task_id}.json")))
     }
+    /// Resolve the attempt from its owned directory, including hyphenated IDs.
+    pub(crate) fn visual_attempt_id(&self, job: &JobIdentityId) -> Result<&str, String> {
+        let (prefix, attempt) = self
+            .dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.split_once('-'))
+            .ok_or("Invalid attempt directory")?;
+        if prefix != &Sha256Digest::of(job.as_str()).as_str()[..16] || !valid_attempt_id(attempt) {
+            return Err("Visual review belongs to another application".into());
+        }
+        Ok(attempt)
+    }
+
     /// Decodes the bounded base64 PNG observation into a new numbered screenshot file and returns
     /// its filename. Does not verify visual content.
     /// # Errors
@@ -3119,16 +3133,27 @@ pub fn attachment_filename(name: &str) -> String {
     }
 }
 
-/// Save a model result independently of the review session or browser polling.
-pub fn write_visual_result(
-    path: &std::path::Path,
+#[cfg(test)]
+fn write_visual_result(
+    path: &Path,
     task_id: &str,
     result: &Result<Value, String>,
     timestamp: i64,
 ) -> Result<(), String> {
+    save_visual_observation(path, task_id, result, timestamp, None)
+}
+
+/// Save a model result independently of polling. The binding is absent only for legacy test evidence.
+pub(crate) fn save_visual_observation(
+    path: &std::path::Path,
+    task_id: &str,
+    result: &Result<Value, String>,
+    timestamp: i64,
+    binding: Option<(&str, i64)>,
+) -> Result<(), String> {
     let parent = archive_write_directory(path.parent().ok_or("Invalid visual result path")?)?;
     let path = parent.join(path.file_name().ok_or("Invalid visual result filename")?);
-    let value = match result {
+    let mut value = match result {
         Ok(review) => {
             json!({"type":"visual_result","time":timestamp,"task_id":task_id,"status":"complete","visual_review":review})
         }
@@ -3136,9 +3161,19 @@ pub fn write_visual_result(
             json!({"type":"visual_result","time":timestamp,"task_id":task_id,"status":"failed","error":error})
         }
     };
+    if let Some((job, revision)) = binding {
+        let (_, attempt) = parent
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.split_once('-'))
+            .ok_or("Invalid visual attempt")?;
+        value["attempt_id"] = json!(attempt);
+        value["job_id"] = json!(job);
+        value["pending_revision"] = json!(revision);
+    }
     let mut file = tempfile::NamedTempFile::new_in(&parent).map_err(|e| e.to_string())?;
     serde_json::to_writer_pretty(&mut file, &value).map_err(|e| e.to_string())?;
-    file.flush().map_err(|e| e.to_string())?;
+    file.as_file().sync_all().map_err(|e| e.to_string())?;
     file.persist_noclobber(path).map_err(|e| e.to_string())?;
     Ok(())
 }

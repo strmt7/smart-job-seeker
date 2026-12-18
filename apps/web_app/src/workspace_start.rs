@@ -101,6 +101,7 @@ fn open(stop: &AtomicBool) -> Result<Opened, String> {
     })?;
     check_stop(stop)?;
     crate::job_capture::recover_on_open(&workspace)?;
+    crate::visual_review::recovery::recover(&workspace, stop)?;
     check_stop(stop)?;
     // The transport owner also serves live Stop and health requests. SQLite
     // must return contention to that owner rather than waiting on a writer.

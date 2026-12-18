@@ -314,8 +314,16 @@ fn start(
         .record
         .as_ref()
         .and_then(|record| record.visual_result_path(&task_id).ok());
-    let pending_revision =
-        visual_review::begin_pending_review(ws, &current.job_id, &task_id, now())?;
+    let pending_revision = if let Some(record) = &current.record {
+        ws.begin_visual_attempt(
+            &current.job_id,
+            &visual_review::pending_reason(&task_id),
+            record.visual_attempt_id(&current.job_id)?,
+            now(),
+        )?
+    } else {
+        visual_review::begin_pending_review(ws, &current.job_id, &task_id, now())?
+    };
     if let Err(error) = visual_review::start(
         task_id.clone(),
         current.id.clone(),

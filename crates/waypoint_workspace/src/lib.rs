@@ -1319,6 +1319,37 @@ impl Workspace {
         Ok(())
     }
 
+    /// Bind one visual review to its attempt before starting the worker.
+    pub fn begin_visual_attempt(
+        &self,
+        job: &JobIdentityId,
+        reason: &str,
+        attempt: &str,
+        now: i64,
+    ) -> Result<i64, WorkspaceError> {
+        Ok(self
+            .store
+            .begin_visual_attempt(job.as_str(), reason, attempt, now)?)
+    }
+
+    /// Return the next page of pending visual archive bindings at startup.
+    pub fn pending_visual_attempts(
+        &self,
+        after: i64,
+    ) -> Result<Vec<waypoint_store::review::PendingVisual>, WorkspaceError> {
+        Ok(self.store.pending_visual_attempts(after)?)
+    }
+
+    /// Replace a matching interrupted visual review with a manual outcome.
+    pub fn recover_visual_attempt(
+        &self,
+        receipt: &waypoint_store::review::PendingVisual,
+        outcome: &str,
+        now: i64,
+    ) -> Result<bool, WorkspaceError> {
+        Ok(self.store.recover_visual_attempt(receipt, outcome, now)?)
+    }
+
     /// Record a terminal reason for this job and replace the exact pending revision.
     /// A newer occurrence is retained. The caller owns deduplication of terminal results.
     /// # Errors
