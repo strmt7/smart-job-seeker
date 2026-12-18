@@ -52,7 +52,10 @@ fn device(sample: &Value) -> Result<(u64, u64), String> {
         .ok_or("Missing dedicated memory capacity")?
         .min(16 * GIB);
     if used.saturating_add(GIB) > total {
-        return Err("Strata requires 1 GiB of dedicated memory in reserve".into());
+        return Err(format!(
+            "Strata requires 1 GiB of dedicated memory in reserve ({} MiB available)",
+            total.saturating_sub(used) / MIB
+        ));
     }
     Ok((used, total))
 }
@@ -531,7 +534,10 @@ fn run_session<T>(
     #[cfg(not(test))]
     let vision_seed: Option<std::num::NonZeroU32> = None;
     let (baseline, total) = device(&crate::gpu_resources::sample())?;
-    let reserve = baseline.div_ceil(MIB) + 2304;
+    // A rehearsal keeps the browser alive while the engine places experts.
+    // Leave room for changing desktop allocations without relaxing either
+    // the live GPU floor or the worker's independent host-memory limits.
+    let reserve = baseline.div_ceil(MIB) + if task == "rehearsal" { 3072 } else { 2304 };
     let last = Cell::new(Instant::now());
     let peak = Cell::new(baseline);
     let check = || {
@@ -704,6 +710,7 @@ fn run_session<T>(
             || receipt["stopped"] != true
             || receipt["engine"] != "Strata"
             || receipt["ram_budget_gib"] != ram_gib
+            || receipt["vram_reserve_mib"] != reserve
             || receipt["ram_reserve_gib"] != 8
             || receipt["context_tokens"] != CONTEXT_TOKENS
             || receipt["reasoning_effort"] != "xhigh"

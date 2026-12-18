@@ -796,6 +796,42 @@ The source-copy UI suite checked initial selection of the affected
 view. The closing host audit reported no project processes, startup
 items, services or tasks and no matching firewall events.
 
+### Rechecking the enclosing document
+
+The original post-hover check covered mixed forms. A new child-only
+editor replacement failed to produce the expected refusal. The revised
+driver checks the selected button and the frame against the original
+enclosing form again after pointer movement. Child-only layouts can
+have no enclosing form when both elements are standalone. A missing
+element cannot satisfy that condition.
+
+Nine native scenarios passed in three isolated browser tests. In the
+two parent replacement cases the page moved the original button and
+frame into a new form. The fixture verified the original child document
+and typed value survived, and observed zero activations. The same
+refusal held after a child-only editor swap and for independent forms.
+
+The first retry of the interrupted model case stopped on the 1 GiB GPU
+reserve. [Strata Lite's placement code](https://github.com/Niko1221/Strata/blob/v0.2.33/engine/src/q4lite/q4_main.cpp#L695-L704)
+uses its reserve when allocating expert weights. The browser rehearsal
+margin increased from 2,304 to 3,072 MiB above sampled baseline usage.
+The host reserve, GPU stop threshold, 65,536 context, xhigh reasoning
+and Compact weights stayed unchanged. The two completed runs used the
+same 981 build inputs, the preceding frozen pair, the 10 GiB worker
+budget and an 11 GiB enclosing Job.
+
+| Case | Outcome | Navigation plans | Sampled peak GPU | Peak Job commit | Minimum sampled free RAM |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Competing actions | Manual, ambiguous control | 0 | 13.57 GiB | 7.26 GiB | 21.97 GiB |
+| Single action | Verified final review | 1 | 13.22 GiB | 7.31 GiB | 22.59 GiB |
+
+Each verified the one known name and left the referral blank. Neither
+reported blocked requests or external delivery. This is a development
+comparison. Host conditions changed between launches, so it cannot
+establish a causal performance improvement. Eight runtime tests passed
+and two opt-in tests were skipped. The final audit found no project
+processes, startup entries, services, tasks or matching firewall events.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,

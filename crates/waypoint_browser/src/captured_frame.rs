@@ -1065,7 +1065,7 @@ impl CdpDriver {
         if controls.incomplete {
             return Ok(Stopped(IncompleteControls));
         }
-        let composite_guard = if let Some(scope) = &composite {
+        if let Some(scope) = &composite {
             let child = self.recorded_section_controls(Some(scope))?;
             if child.incomplete {
                 return Ok(Stopped(IncompleteControls));
@@ -1073,18 +1073,7 @@ impl CdpDriver {
             if !child.controls.is_empty() || controls.controls.len() > 1 {
                 return Ok(Stopped(AmbiguousControl));
             }
-            if controls.controls.is_empty() {
-                return Ok(Stopped(NoForwardControl));
-            }
-            let Some(guard) =
-                CompositeNavigation::bind(self, scope, &controls, before, verified_fields)?
-            else {
-                return Ok(Stopped(NavigationNeedsReview));
-            };
-            Some(guard)
-        } else {
-            None
-        };
+        }
         if controls.controls.is_empty() {
             return Ok(Stopped(NoForwardControl));
         }
@@ -1158,6 +1147,22 @@ impl CdpDriver {
         if !budget_available {
             return Ok(Stopped(LimitReached));
         }
+        let composite_guard = if let Some(scope) = composite.as_ref().or(embedded_fields.as_ref()) {
+            let Some(guard) = CompositeNavigation::bind(
+                &self.document()?,
+                scope,
+                &controls,
+                before,
+                verified_fields,
+                backend.ok_or_else(review)?,
+                embedded_fields.is_some(),
+            ) else {
+                return Ok(Stopped(NavigationNeedsReview));
+            };
+            Some(guard)
+        } else {
+            None
+        };
         self.scroll_field_into_view(&target.selector)?;
         let image = self.screenshot_field_context(&target.selector)?;
         let detail = if let Some(expected) = backend {

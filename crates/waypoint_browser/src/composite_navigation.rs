@@ -6,38 +6,39 @@ pub(crate) struct CompositeNavigation<'a> {
     controls: &'a PageControls,
     before: &'a LiveForm,
     verified: &'a [&'a RecordedFieldCapture],
-    form: u64,
+    owners: Owners,
     pub(crate) button: u64,
+}
+
+#[derive(PartialEq, Eq)]
+enum Owners {
+    SharedForm(u64),
+    ChildOnly(Option<u64>),
 }
 
 impl<'a> CompositeNavigation<'a> {
     pub(super) fn bind(
-        driver: &mut CdpDriver,
+        root: &Value,
         scope: &'a InlineRecordedScope,
         controls: &'a PageControls,
         before: &'a LiveForm,
         verified: &'a [&'a RecordedFieldCapture],
-    ) -> Result<Option<Self>, DriverError> {
-        let [(_, frame)] = scope.frames.as_slice() else {
-            return Ok(None);
-        };
-        let [control] = controls.controls.as_slice() else {
-            return Ok(None);
-        };
-        let Some(button) = driver.recorded_section_option_backend(control)? else {
-            return Ok(None);
-        };
-        let Some(form) = shared_form(&driver.document()?, *frame, button) else {
-            return Ok(None);
-        };
-        Ok(Some(Self {
+        button: u64,
+        child_only: bool,
+    ) -> Option<Self> {
+        let frame = scope.frames.first()?.1;
+        if !child_only && (scope.frames.len() != 1 || controls.controls.len() != 1) {
+            return None;
+        }
+        let owners = observe_owners(root, frame, button, child_only)?;
+        Some(Self {
             scope,
             controls,
             before,
             verified,
-            form,
+            owners,
             button,
-        }))
+        })
     }
 
     /// Revalidate the original owners and answers after pointer movement.
@@ -53,60 +54,74 @@ impl<'a> CompositeNavigation<'a> {
         if child.incomplete
             || !child.controls.is_empty()
             || driver.recorded_section_controls(None)? != *self.controls
-            || shared_form(&driver.document()?, self.scope.frames[0].1, self.button)
-                != Some(self.form)
         {
+            return Err(review());
+        }
+        let root = driver.document()?;
+        let frame = self.scope.frames[0].1;
+        let current = observe_owners(
+            &root,
+            frame,
+            self.button,
+            matches!(self.owners, Owners::ChildOnly(_)),
+        );
+        if current.as_ref() != Some(&self.owners) {
             return Err(review());
         }
         Ok(())
     }
 }
 
-// Traverse only the containing document. Detached controls, explicit form
-// overrides, extra editors and independent forms require manual review.
-fn shared_form(root: &Value, frame: u64, button: u64) -> Option<u64> {
+// The frame and button must have the same nearest form. Only child-only
+// editors may have both outside a form. For mixed fields, require every
+// containing-page control and a single frame inside the one shared form.
+fn observe_owners(root: &Value, frame: u64, button: u64, child_only: bool) -> Option<Owners> {
     let mut pending = vec![(root, None)];
-    let mut form = None;
-    let mut found_frame = false;
-    let mut found_button = false;
+    let mut seen_form = false;
+    let (mut frame_owner, mut button_owner) = (None, None);
     while let Some((node, mut owner)) = pending.pop() {
         let tag = node["nodeName"].as_str()?;
-        match tag {
-            "FORM" => {
-                if form.is_some() {
-                    return None;
-                }
-                form = Some(node["backendNodeId"].as_u64()?);
-                owner = form;
+        if tag == "FORM" {
+            if seen_form && !child_only {
+                return None;
             }
-            "IFRAME" | "FRAME" => {
-                if owner.is_none() || found_frame || node["backendNodeId"] != frame {
-                    return None;
-                }
-                found_frame = true;
+            seen_form = true;
+            owner = Some(node["backendNodeId"].as_u64()?);
+        }
+        if node["backendNodeId"] == frame {
+            if !matches!(tag, "IFRAME" | "FRAME") || frame_owner.replace(owner).is_some() {
+                return None;
             }
-            "BUTTON" | "INPUT" | "SELECT" | "TEXTAREA" => {
-                let attrs = attributes(node);
-                if owner.is_none() || attrs.contains_key("form") {
-                    return None;
-                }
-                if node["backendNodeId"] == button {
-                    if found_button
-                        || tag != "BUTTON"
+        } else if node["backendNodeId"] == button {
+            let attrs = attributes(node);
+            if button_owner.replace(owner).is_some()
+                || attrs.contains_key("form")
+                || (!child_only
+                    && (tag != "BUTTON"
                         || !attrs
                             .get("type")
-                            .is_some_and(|kind| kind.eq_ignore_ascii_case("button"))
-                    {
-                        return None;
-                    }
-                    found_button = true;
-                }
+                            .is_some_and(|kind| kind.eq_ignore_ascii_case("button"))))
+            {
+                return None;
             }
-            _ => {}
+        } else if !child_only
+            && (matches!(tag, "IFRAME" | "FRAME")
+                || (matches!(tag, "BUTTON" | "INPUT" | "SELECT" | "TEXTAREA")
+                    && (owner.is_none() || attributes(node).contains_key("form"))))
+        {
+            return None;
         }
         if let Some(children) = node["children"].as_array() {
             pending.extend(children.iter().map(|child| (child, owner)));
         }
     }
-    form.filter(|_| found_frame && found_button)
+    let form = frame_owner?;
+    if button_owner? != form {
+        return None;
+    }
+    if child_only {
+        Some(Owners::ChildOnly(form))
+    } else {
+        Some(Owners::SharedForm(form?))
+    }
 }

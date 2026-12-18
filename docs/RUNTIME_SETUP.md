@@ -271,6 +271,15 @@ of available system commit capacity. Below 18 GiB of free RAM no model
 loads. This leaves idle rehearsals able to return a manual review outcome.
 The model, context, reasoning effort and visual checks stay the same.
 
+For browser rehearsals, the worker requests a GPU placement reserve of
+the initial dedicated usage rounded up to MiB plus 3,072 MiB. Other
+Strata tasks keep the 2,304 MiB margin. The app checks the reported
+request at session close. This influences the split between device and
+host memory without guaranteeing free space. During inference the app
+still stops below 1 GiB of free dedicated memory. A busy desktop or a
+second inference process can trigger this stop. See the [paired
+replay results](g1/QWEN_RUNTIME_2026-12-18.md#rechecking-the-enclosing-document).
+
 For a compiled cancellation check, configure the four Strata paths above
 and run the following in a Windows development shell. The package supplies
 the bundled Python and isolated browser. The test builds the app from this

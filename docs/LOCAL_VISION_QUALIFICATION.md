@@ -182,6 +182,14 @@ For the mixed parent and child case, keep these checks distinct.
 - If pointer movement replaces the frame, the old observations expire.
   Require zero activations even if the replacement has the same URL.
 
+Run `enclosing_navigation_rechecks_owners_after_pointer_movement`
+with the same isolated setup in a new private directory. It checks a
+parent form replacement that preserves the frame document, typed value
+and original button, both with and without parent input fields. It also
+checks replacement of a child-only editor and a button in an unrelated
+form. Run `planned_navigation_binds_both_embedded_forms` to confirm that
+standalone navigation still works when neither element has a form owner.
+
 Keep the existing independent checks for child-only forms, captured
 frames, stale owners and wrong summary answers. A genuine submission
 or an employer page is outside this test.

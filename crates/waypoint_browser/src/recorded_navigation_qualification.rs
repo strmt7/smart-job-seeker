@@ -1736,24 +1736,55 @@ fn planned_navigation_crosses_verified_archived_documents() {
 #[test]
 #[ignore = "explicit pipe-only contained engine; composite form navigation and owner changes"]
 fn composite_navigation_requires_one_stable_enclosing_form() {
+    check_enclosing_navigation(&["shared", "competing", "unrelated", "replaced"]);
+}
+
+#[test]
+#[ignore = "explicit pipe-only contained engine; parent and child replacements on hover"]
+fn enclosing_navigation_rechecks_owners_after_pointer_movement() {
+    check_enclosing_navigation(&[
+        "parent-replaced",
+        "child-only-replaced",
+        "child-only-parent-replaced",
+        "child-only-unrelated",
+    ]);
+}
+
+fn check_enclosing_navigation(cases: &[&str]) {
     let (template, folder, python) = crate::capture_session::qualification::qualification_config();
     let url = "https://composition.invalid/apply";
-    for case in ["shared", "competing", "unrelated", "replaced"] {
+    for &case in cases {
         let frame = r#"<iframe id="editor" title="Applicant" width="640" height="210" src="/editor"></iframe>"#;
         let button = r#"<button type="button" id="next" onclick="window.activations++;location.href='/details'">Continue</button>"#;
-        let contents = if case == "unrelated" {
+        let contents = if case.ends_with("unrelated") {
             format!("{frame}</form><form>{button}")
         } else {
             format!("{frame}{button}")
         };
-        let hover = if case == "replaced" {
-            "document.querySelector('#next').onpointerenter=()=>{const f=document.querySelector('#editor');f.replaceWith(f.cloneNode(true));window.replaced=true;};"
-        } else {
+        let hover = match case {
+            "replaced" | "child-only-replaced" =>
+                "document.querySelector('#next').onpointerenter=()=>{const f=document.querySelector('#editor');f.replaceWith(f.cloneNode(true));window.replaced=true;};",
+            "parent-replaced" | "child-only-parent-replaced" => r#"
+                document.querySelector('#next').onpointerenter=()=>{
+                    const old=document.querySelector('form'), replacement=old.cloneNode(false);
+                    const editor=document.querySelector('#editor').contentDocument;
+                    old.before(replacement);
+                    while(old.firstChild) replacement.moveBefore(old.firstChild,null);
+                    old.remove();
+                    window.replaced=document.querySelector('form')===replacement &&
+                        document.querySelector('#editor').contentDocument===editor &&
+                        editor.querySelector('#person').value==='Taylor';
+                };"#,
+            _ => "",
+        };
+        let parent_field = if case.starts_with("child-only-") {
             ""
+        } else {
+            "<label>Referral code<input id=ref></label>"
         };
         let parent = format!(
             r#"<!doctype html><link rel=icon href=data:,><style>iframe{{display:block;margin:16px}} button{{padding:16px}}</style>
-        <form><label>Referral code<input id=ref></label>{contents}</form>
+        <form>{parent_field}{contents}</form>
         <script>window.activations=0;window.replaced=false;{hover}</script>"#
         );
         let extra = if case == "competing" {
@@ -1783,7 +1814,14 @@ fn composite_navigation_requires_one_stable_enclosing_form() {
         let result = (|| -> Result<(), DriverError> {
             assert!(ready.appcontainer && ready.capabilities == 0);
             let form = driver.open(url)?;
-            assert_eq!(form.schema.fields.len(), 2);
+            assert_eq!(
+                form.schema.fields.len(),
+                if case.starts_with("child-only-") {
+                    1
+                } else {
+                    2
+                }
+            );
             let field = form.schema.fields.iter().find(|f| f.required).unwrap();
             let capture = driver.rehearse_recorded_field_progressive(
                 &form,
@@ -1822,15 +1860,21 @@ fn composite_navigation_requires_one_stable_enclosing_form() {
                     RecordedSectionOutcome::Stopped(RecordedSectionStop::AmbiguousControl),
                 )
                 | (
-                    "unrelated",
+                    "unrelated" | "child-only-unrelated",
                     RecordedSectionOutcome::Stopped(RecordedSectionStop::NavigationNeedsReview),
                 )
                 | (
-                    "replaced",
+                    "replaced"
+                    | "parent-replaced"
+                    | "child-only-replaced"
+                    | "child-only-parent-replaced",
                     RecordedSectionOutcome::Stopped(RecordedSectionStop::UnsupportedControl),
                 ) => {
                     let state = driver.cdp.call("Runtime.evaluate",json!({"expression":"[window.activations,window.replaced]","returnByValue":true})).map_err(derr)?;
-                    assert_eq!(state["result"]["value"], json!([0, case == "replaced"]));
+                    assert_eq!(
+                        state["result"]["value"],
+                        json!([0, case.ends_with("replaced")])
+                    );
                 }
                 _ => {
                     return Err(DriverError(format!(
@@ -1841,7 +1885,7 @@ fn composite_navigation_requires_one_stable_enclosing_form() {
             }
             assert_eq!(
                 reviewer.visual_checks,
-                usize::from(matches!(case, "shared" | "replaced"))
+                usize::from(case == "shared" || case.ends_with("replaced"))
             );
             let replay = driver.rehearsal_replay_report()?;
             assert_eq!(replay["external_delivery"], "not_performed_by_replay");
