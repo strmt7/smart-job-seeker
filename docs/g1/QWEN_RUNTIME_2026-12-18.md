@@ -504,6 +504,23 @@ informed the change. The conditional manual stop used the same worker
 but preceded the navigation change. Repeat both outcome classes on
 unseen inputs at one revision before making a broader claim.
 
+## Interrupting a rehearsal after a verified answer
+
+On Windows the ignored test `strata_interruption_recovers_first_edit`
+ran the isolated German development fixture with the opt-in Strata worker.
+It stopped the contained child group after the first native and visual
+match, then reopened the workspace and reconciled the interrupted run.
+The checkpoint bytes survived unchanged. Answer history reported the
+match, the attempt remained interrupted with no final result and the
+second recovery sweep found no pending work. Browser and model scratch
+were absent. The worker receipt retained its pre-interruption state.
+
+This exercises a real browser and model under a test capture parent.
+It covers one forced interruption, with no employer connection. User
+cancellation through the workspace and interruption during recapture
+still need separate evidence. Subsequent receipt validation rejects
+incomplete process identities before removing scratch.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,

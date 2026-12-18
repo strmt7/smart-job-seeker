@@ -428,13 +428,19 @@ impl FormSession for Session<'_> {
 }
 
 pub(crate) fn rehearsal<T>(
-    namespace: &std::path::Path,
+    attempt: &std::path::Path,
+    task: &str,
     guard: &dyn Fn() -> Result<(), String>,
     operation: impl FnOnce(&mut dyn FormSession) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
-    run_session("rehearsal", Some(namespace), guard, &|_, _| {}, |session| {
-        operation(session)
-    })
+    let namespace = crate::private_inference::checked_namespace(attempt, task)?;
+    run_session(
+        "rehearsal",
+        Some(&namespace),
+        guard,
+        &|_, _| {},
+        |session| operation(session),
+    )
 }
 
 /// Run a screenshot-only workflow under the originating review's lifetime.
@@ -578,11 +584,11 @@ fn run_session<T>(
         reader,
         terminal,
     } = launch(&runtime, &group, command)?;
+    let mut ownership = None;
     let result = (|| {
         let mut input = input.ok_or("Missing Strata input pipe")?;
         // The worker is waiting for configuration. No engine child can exist yet.
-        #[cfg(test)]
-        let worker = if task == "rehearsal" {
+        if let Some(namespace) = parent {
             // A Windows virtual environment may already have a Python child.
             let members: Vec<_> = group
                 .members_info()
@@ -600,11 +606,19 @@ fn run_session<T>(
             }) {
                 return Err("Unexpected rehearsal worker identity".into());
             }
-            Some(json!({"pid":owner.pid(),"parent_pid":owner.ppid(),
-                "creation_token":owner.start_time().ok_or("Missing rehearsal creation time")?}))
-        } else {
-            None
-        };
+            let record = namespace
+                .parent()
+                .ok_or("Missing rehearsal attempt")?
+                .join("model-session.json");
+            let created = owner
+                .start_time()
+                .filter(|v| *v > 0)
+                .ok_or("Missing rehearsal creation time")?;
+            let metadata = json!({"engine":"Strata","mode":"private","session_state":"starting",
+                "pid":owner.pid(),"parent_pid":owner.ppid(),"creation_token":created});
+            crate::private_inference::begin_session(&record, &metadata)?;
+            ownership = Some((record, metadata));
+        }
         let config = json!({"engine":engine,"pack":pack,"task":task,"reserve_mib":reserve,
             "ram_budget_gib":ram_gib,"vision_dir":vision_dir,"vision_seed":vision_seed});
         runtime
@@ -637,10 +651,6 @@ fn run_session<T>(
             return Ok((value, Value::Null));
         }
         let mut receipt = reply["inference"].clone();
-        #[cfg(test)]
-        if let Some(worker) = worker {
-            receipt["worker"] = worker;
-        }
         if matches!(task, "vision" | "rehearsal") {
             let total: u64 = session
                 .frames
@@ -695,9 +705,21 @@ fn run_session<T>(
     let drained = crate::owned_runtime::wait_until_drained(&group);
     drop(group);
     drop(runtime);
-    if let Err(cleanup) =
-        drained.and_then(|()| remove_scratch(&root, &identity, Duration::from_secs(3)))
-    {
+    let cleanup = drained.and_then(|()| remove_scratch(&root, &identity, Duration::from_secs(3)));
+    let evidence = if let Some((path, mut metadata)) = ownership {
+        metadata["session_state"] = json!(if cleanup.is_ok() {
+            "runtime_closed"
+        } else {
+            "cleanup_unverified"
+        });
+        crate::private_inference::persist_session(&path, &metadata)
+    } else {
+        Ok(())
+    };
+    if let Err(cleanup) = match (cleanup, evidence) {
+        (Err(a), Err(b)) => Err(format!("{a}. {b}")),
+        (a, b) => a.and(b),
+    } {
         return Err(match output {
             Err(error) => format!("{error}. Strata cleanup: {cleanup}"),
             Ok(_) => cleanup,
@@ -765,15 +787,52 @@ mod tests {
     #[ignore = "uses the configured private Strata worker without loading the model"]
     fn unused_rehearsal_preserves_the_browser_result_and_releases_the_worker() {
         let parent = tempfile::tempdir().unwrap();
-        let (result, receipt) = rehearsal(parent.path(), &|| Ok(()), |_| Ok("manual")).unwrap();
+        let attempt = parent.path().join("manual");
+        std::fs::create_dir(&attempt).unwrap();
+        crate::private_inference::create_namespace(&attempt, "manual").unwrap();
+        let read = || -> Value {
+            serde_json::from_slice(&std::fs::read(attempt.join("model-session.json")).unwrap())
+                .unwrap()
+        };
+        let (result, receipt) = rehearsal(&attempt, "manual", &|| Ok(()), |_| {
+            let owner = read();
+            assert_eq!(owner["engine"], "Strata");
+            assert_eq!(owner["mode"], "private");
+            assert_eq!(owner["session_state"], "starting");
+            assert_eq!(owner["parent_pid"], std::process::id());
+            assert!(processkit::process_is_alive(
+                owner["pid"].as_u64().unwrap() as u32,
+                owner["creation_token"].as_u64()
+            )
+            .unwrap());
+            Ok("manual")
+        })
+        .unwrap();
         assert_eq!(result, "manual");
         assert_eq!(receipt, json!({"mode":"unused","session_closed":true}));
-        let error = rehearsal::<()>(parent.path(), &|| Ok(()), |_| {
+        let closed = read();
+        assert_eq!(closed["session_state"], "runtime_closed");
+        assert!(!processkit::process_is_alive(
+            closed["pid"].as_u64().unwrap() as u32,
+            closed["creation_token"].as_u64()
+        )
+        .unwrap());
+        assert!(rehearsal(&attempt, "manual", &|| Ok(()), |_| Ok(())).is_err());
+        assert_eq!(read(), closed);
+        crate::private_inference::cleanup_namespace(&attempt, "manual").unwrap();
+        let failed = parent.path().join("failed");
+        std::fs::create_dir(&failed).unwrap();
+        crate::private_inference::create_namespace(&failed, "failed").unwrap();
+        let error = rehearsal::<()>(&failed, "failed", &|| Ok(()), |_| {
             Err("fictional archive unavailable".into())
         })
         .unwrap_err();
         assert_eq!(error, "fictional archive unavailable");
-        assert!(parent.path().read_dir().unwrap().next().is_none());
+        let state: Value =
+            serde_json::from_slice(&std::fs::read(failed.join("model-session.json")).unwrap())
+                .unwrap();
+        assert_eq!(state["session_state"], "runtime_closed");
+        crate::private_inference::cleanup_namespace(&failed, "failed").unwrap();
     }
 
     #[test]

@@ -272,6 +272,13 @@ attempt's owned model directory. Errors stop the session. Do not retry
 automatically with another model. The compiled panel still requires its
 original runtime evidence and cannot qualify this profile.
 
+Before sending the worker its configuration, the rehearsal records its
+PID, creation time and capture parent in the attempt's `model-session.json`.
+The initial `starting` state identifies the worker even if no weights load.
+A clean drain and scratch removal allow `runtime_closed`. After a crash,
+workspace recovery checks the original process identities before cleanup.
+Read the interrupted attempt's saved answers separately from final results.
+
 For development, `tools/form_corpus.py` can grade a schema 5 or 6
 saved journey from Lite 0.1.83 via `evaluate_saved_preview`. Use the
 checkout that built the worker and the private evidence directory.

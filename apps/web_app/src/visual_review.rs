@@ -3084,7 +3084,10 @@ mod tests {
         );
         let image = base64::engine::general_purpose::STANDARD.encode(bytes);
         let parent = tempfile::tempdir().unwrap();
-        let ((before, seen, after), receipt) = crate::strata_runtime::rehearsal(parent.path(), &|| Ok(()), |session| {
+        let attempt = parent.path().join("mixed");
+        std::fs::create_dir(&attempt).unwrap();
+        crate::private_inference::create_namespace(&attempt, "mixed").unwrap();
+        let ((before, seen, after), receipt) = crate::strata_runtime::rehearsal(&attempt, "mixed", &|| Ok(()), |session| {
             let mut model = super::RecordedModel::strata(session, std::sync::Arc::new(|| Ok(())));
             let plan = |model: &mut super::RecordedModel<'_>, label: &str| {
                 model.with_inference(None, false, |llm| {
@@ -3101,7 +3104,9 @@ mod tests {
             Ok((before,seen,after))
         }).unwrap();
         println!("Mixed rehearsal receipt: {receipt}");
-        assert!(parent.path().read_dir().unwrap().next().is_none());
+        assert_eq!(attempt.join("model-runtime").read_dir().unwrap().count(), 1);
+        crate::private_inference::cleanup_namespace(&attempt, "mixed").unwrap();
+        assert!(attempt.join("model-session.json").is_file());
         assert_eq!(receipt["stopped"], true);
         assert_eq!(receipt["verified_completions"], 3);
         let frames = receipt["frames"].as_array().unwrap();

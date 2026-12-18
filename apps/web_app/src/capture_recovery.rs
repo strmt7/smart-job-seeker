@@ -103,6 +103,24 @@ fn wait_for_exit(pid: u32, stamp: u64, deadline: Instant) -> Result<(), String> 
     Ok(())
 }
 
+fn verify_model_exit(model: &Value, parent: Option<u32>, deadline: Instant) -> Result<(), String> {
+    let pid = model["pid"]
+        .as_u64()
+        .and_then(|id| u32::try_from(id).ok())
+        .ok_or("Previous model process identity is invalid")?;
+    if model["mode"] != "private"
+        || parent.is_none()
+        || Some(pid) == parent
+        || model["parent_pid"].as_u64() != parent.map(u64::from)
+    {
+        return Err("Previous model ownership does not match its capture".into());
+    }
+    let stamp = model["creation_token"]
+        .as_u64()
+        .ok_or("Previous model creation identity is invalid")?;
+    wait_for_exit(pid, stamp, deadline)
+}
+
 /// The caller holds the workspace lock and has recorded the interrupted run.
 pub(super) fn reconcile(ws: &Workspace, run: &SourceRun) -> Result<(), String> {
     let request = run
@@ -144,22 +162,7 @@ pub(super) fn reconcile(ws: &Workspace, run: &SourceRun) -> Result<(), String> {
     if exists(&evidence)? {
         let model: Value = serde_json::from_slice(&read(&evidence, 256 * 1024)?)
             .map_err(|_| "Previous model ownership is invalid")?;
-        if let Some(pid) = model.get("pid") {
-            let stamp = model["creation_token"].as_u64();
-            let pid = pid.as_u64().and_then(|id| u32::try_from(id).ok());
-            let parent = launch.as_ref().map(|entry| u64::from(entry.pid));
-            if model["mode"] != "private"
-                || parent.is_none()
-                || model["parent_pid"].as_u64() != parent
-            {
-                return Err("Previous model ownership does not match its capture".into());
-            }
-            wait_for_exit(
-                pid.ok_or("Previous model process identity is invalid")?,
-                stamp.ok_or("Previous model creation identity is invalid")?,
-                deadline,
-            )?;
-        }
+        verify_model_exit(&model, launch.as_ref().map(|entry| entry.pid), deadline)?;
     }
     // Older workers could launch a browser without the admission marker.
     let legacy_owner = launch.is_some_and(|entry| entry.schema == 1);
@@ -213,6 +216,21 @@ mod tests {
         let now = Instant::now();
         assert!(wait_for_exit(pid, stamp, now).is_err());
         assert!(wait_for_exit(pid, stamp - 1, now).is_ok());
+    }
+
+    #[test]
+    fn incomplete_model_receipts_cannot_authorize_scratch_cleanup() {
+        let now = Instant::now();
+        let mut record = serde_json::json!({"engine":"Strata","mode":"private",
+            "parent_pid": 7, "creation_token": 1});
+        assert!(verify_model_exit(&record, Some(7), now).is_err());
+        record["pid"] = serde_json::json!(7);
+        assert!(verify_model_exit(&record, Some(7), now).is_err());
+        record["pid"] = serde_json::json!(8);
+        assert!(verify_model_exit(&record, Some(9), now).is_err());
+        assert!(verify_model_exit(&record, None, now).is_err());
+        record["creation_token"] = Value::Null;
+        assert!(verify_model_exit(&record, Some(7), now).is_err());
     }
 
     #[test]

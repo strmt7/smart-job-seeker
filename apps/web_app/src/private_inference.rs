@@ -178,6 +178,29 @@ pub(crate) fn persist_session(
     path: &std::path::Path,
     metadata: &serde_json::Value,
 ) -> Result<(), String> {
+    stage_session(path, metadata)?
+        .persist(path)
+        .map_err(|_| "Cannot persist model session evidence")?;
+    Ok(())
+}
+
+/// Publish ownership before releasing input. Never replace a previous attempt's receipt.
+#[cfg(windows)]
+pub(crate) fn begin_session(
+    path: &std::path::Path,
+    metadata: &serde_json::Value,
+) -> Result<(), String> {
+    stage_session(path, metadata)?
+        .persist_noclobber(path)
+        .map_err(|_| "Cannot commit initial model ownership")?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn stage_session(
+    path: &std::path::Path,
+    metadata: &serde_json::Value,
+) -> Result<tempfile::NamedTempFile, String> {
     use std::io::Write;
     let parent = path
         .parent()
@@ -190,9 +213,7 @@ pub(crate) fn persist_session(
         .and_then(|_| file.flush())
         .and_then(|_| file.as_file().sync_all())
         .map_err(|_| "Cannot write model session evidence")?;
-    file.persist(path)
-        .map_err(|_| "Cannot persist model session evidence")?;
-    Ok(())
+    Ok(file)
 }
 
 /// Caller must first confirm that its worker process group has drained.

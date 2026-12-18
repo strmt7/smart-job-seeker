@@ -2364,11 +2364,15 @@ mod tests {
         assert_eq!(control.progress().unwrap().phase, "publishing");
     }
     fn fixture() -> (tempfile::TempDir, Workspace, PreparedCapture) {
+        fixture_with_id(ID)
+    }
+
+    fn fixture_with_id(id: &str) -> (tempfile::TempDir, Workspace, PreparedCapture) {
         let dir = tempfile::tempdir().unwrap();
         let mut ws = Workspace::open(dir.path()).unwrap();
         let added=crate::manual_job::add(&mut ws,&json!({"url":"https://example.org/fictional","title":"Fictional role","employer":"Fictional organization","description":"Fictional source description for capture."}),1).unwrap();
         let job = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-        let record = crate::attempt_record::AttemptRecord::start(&ws, &job, ID, 2)
+        let record = crate::attempt_record::AttemptRecord::start(&ws, &job, id, 2)
             .unwrap()
             .unwrap();
         let root = record.source_capture_directory();
@@ -2378,7 +2382,7 @@ mod tests {
         std::fs::write(archive.join("replay.json"), TEST_MANIFEST).unwrap();
         std::fs::write(root.join("inventory.json"), test_inventory()).unwrap();
         let task = PreparedCapture {
-            id: ID.into(),
+            id: id.into(),
             job,
             workspace: ws.db_path.clone().unwrap(),
             source_url: "https://example.org/fictional".into(),
@@ -3171,6 +3175,148 @@ mod tests {
             task.record.source_capture_result(&expected).unwrap(),
             receipt
         );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "private child of the contained Strata interruption test"]
+    fn strata_interruption_child() {
+        let task = std::env::var(waypoint_browser::rehearsal::CAPTURE_RECOVERY_ID_ENV).unwrap();
+        assert!(checked_id(&task));
+        let attempt: PathBuf = serde_json::from_reader(std::io::stdin().lock()).unwrap();
+        crate::recorded_preview::tests::run_automatic_rehearsal(Some((&attempt, &task)));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "isolated fictional browser and GPU, interrupts only the owned child group"]
+    fn strata_interruption_recovers_first_edit() {
+        use processkit::{ProcessGroup, ProcessGroupOptions};
+        use std::fs;
+        assert_eq!(std::env::var("SJS_STRATA_REHEARSAL").as_deref(), Ok("1"));
+        let target = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target")
+            .canonicalize()
+            .unwrap();
+        assert!(std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .starts_with(&target));
+        let control = crate::storage_settings::control_dir().unwrap();
+        assert!(crate::pdf_setup::managed_python(&control)
+            .unwrap()
+            .canonicalize()
+            .unwrap()
+            .starts_with(&target));
+        let nonce = tempfile::tempdir().unwrap();
+        let identity = Sha256Digest::of(&nonce.path().to_string_lossy());
+        let id = &identity.as_str()[..32];
+        let (dir, ws, task) = fixture_with_id(id);
+        assert!(ws
+            .reserve_source_run(
+                id,
+                id,
+                &task.job,
+                SourceRunKind::Rehearsal,
+                &task.request_sha256,
+                2
+            )
+            .unwrap());
+        assert!(ws.bind_source_run(id, &task.request_sha256).unwrap());
+        let root = task.record.test_directory();
+        let scratch = root.join(capture_recovery::SCRATCH);
+        fs::create_dir(&scratch).unwrap();
+        let checkpoint = root.join("answers/progress-entries-001.json");
+        let ownership = root.join("model-session.json");
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let observed = runtime.block_on(async {
+            let group = ProcessGroup::with_options(
+                ProcessGroupOptions::default().max_memory(14 * 1024u64.pow(3)),
+            )
+            .unwrap();
+            let mut child = capture_child::gated_command(&std::env::current_exe().unwrap())
+                .args([
+                    "--ignored",
+                    "--exact",
+                    "job_capture::tests::strata_interruption_child",
+                    "--nocapture",
+                ])
+                .env("TEMP", &scratch)
+                .env("TMP", &scratch)
+                .env(waypoint_browser::rehearsal::CAPTURE_RECOVERY_ID_ENV, id)
+                .spawn()
+                .unwrap();
+            let pid = child.id().unwrap();
+            group.adopt(&child).unwrap();
+            capture_child::verify_member(&group, pid).unwrap();
+            capture_recovery::record_launch(root, &scratch, id, &task.request_sha256, pid).unwrap();
+            capture_recovery::record_browser_admission(root).unwrap();
+            capture_child::send(&mut child, &serde_json::to_vec(root).unwrap())
+                .await
+                .unwrap();
+            let deadline = Instant::now() + Duration::from_secs(900);
+            let mut system = sysinfo::System::new().unwrap();
+            let observed = loop {
+                if child.try_wait().unwrap().is_some() {
+                    use tokio::io::AsyncReadExt;
+                    let mut err = String::new();
+                    child
+                        .stderr
+                        .take()
+                        .unwrap()
+                        .take(4096)
+                        .read_to_string(&mut err)
+                        .await
+                        .unwrap();
+                    break Err(format!("Child exited before checkpoint: {err}"));
+                }
+                system.refresh_memory();
+                if system.available_memory() < 8 * 1024u64.pow(3) || Instant::now() >= deadline {
+                    break Err("Host reserve or rehearsal deadline reached".to_owned());
+                }
+                if let Ok(bytes) = fs::read(&checkpoint) {
+                    if let Ok(entry) = serde_json::from_slice::<Value>(&bytes) {
+                        if entry["fields"][0]["native_verified"] == true
+                            && entry["fields"][0]["status"] == "visually_matched"
+                        {
+                            break Ok(bytes);
+                        }
+                        break Err("First edit did not pass native and visual checks".to_owned());
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            };
+            capture_child::drain(&group, &mut child, true)
+                .await
+                .unwrap();
+            observed
+        });
+        drop(runtime);
+        drop(ws);
+        let reopened = Workspace::open(dir.path()).unwrap();
+        assert_eq!(reopened.interrupt_source_runs(3).unwrap(), 1);
+        let run = reopened.source_run_needing_cleanup().unwrap().unwrap();
+        reconcile_runtime(reopened.source_run_access().unwrap(), run).unwrap();
+        let bytes = observed.unwrap();
+        assert_eq!(fs::read(checkpoint).unwrap(), bytes);
+        let owner: Value = serde_json::from_slice(&fs::read(ownership).unwrap()).unwrap();
+        assert_eq!(owner["engine"], "Strata");
+        assert_eq!(owner["session_state"], "starting");
+        assert!(!scratch.exists() && !root.join("model-runtime").exists());
+        assert!(reopened.source_run_needing_cleanup().unwrap().is_none());
+        let status = status_from_disk(&reopened, StatusQuery::Task(id)).unwrap();
+        assert_eq!(status["status"], "interrupted");
+        assert_eq!(status["retained_preparation"]["status"], "saved");
+        assert!(status["result"].is_null());
+        let answers = crate::attempt_record::answer_history(&reopened, &task.job, id, 0).unwrap();
+        assert_eq!(
+            answers["preparation"]["items"][0]["matched_at_capture"],
+            true
+        );
+        assert_eq!(reopened.interrupt_source_runs(4).unwrap(), 0);
     }
 
     #[test]

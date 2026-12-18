@@ -257,7 +257,6 @@ pub(crate) fn render(
     let attempt = screenshots
         .parent()
         .ok_or("Model record folder is unavailable")?;
-    let namespace = crate::private_inference::checked_namespace(attempt, task)?;
     let duration = std::time::Duration::from_secs(archive.config.seconds);
     if let Some(enabled) = std::env::var_os("SJS_STRATA_REHEARSAL") {
         if enabled != "1" || selection.native_choice.is_some() {
@@ -271,7 +270,7 @@ pub(crate) fn render(
             .ok_or("Invalid rehearsal duration")?;
         let guard = RehearsalVision::owned_guard(deadline);
         let (mut result, mut receipt) =
-            crate::strata_runtime::rehearsal(&namespace, &*guard, |session| {
+            crate::strata_runtime::rehearsal(attempt, task, &*guard, |session| {
                 render_archive(source, python, screenshots, archive, |browser_deadline| {
                     RehearsalVision {
                         memory: crate::InferenceMemoryPolicy::Owned,
@@ -298,6 +297,7 @@ pub(crate) fn render(
         result["model_admission"] = receipt;
         return Ok(result);
     }
+    let namespace = crate::private_inference::checked_namespace(attempt, task)?;
     let mut archive = Some(archive);
     let model = selection.native_selection();
     let runtime = run_rehearsal(model, &namespace, duration, |native| {
@@ -2860,7 +2860,7 @@ fn save_field_images(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #[test]
     fn empty_page_stop_requires_one_unblocked_top_level_view() {
         use super::single_empty_page;
@@ -4076,7 +4076,11 @@ mod tests {
     #[test]
     #[ignore = "loads one selected local vision model into an owned private runtime; fictional archive only"]
     fn automatic_private_model_rehearsal() {
-        const TASK: &str = "automatic-rehearsal";
+        run_automatic_rehearsal(None);
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn run_automatic_rehearsal(interruption: Option<(&Path, &str)>) {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Fixture {
@@ -4137,10 +4141,25 @@ mod tests {
                 && (fixture.checked_history.is_some() || fixture.frozen_contacts.is_some())
         );
         let folder = path.parent().unwrap();
-        let attempt = folder.join(TASK);
-        fs::create_dir(&attempt).unwrap();
+        let (attempt, task) = match interruption {
+            Some((attempt, task)) => {
+                assert!(fixture.collect_only && !fixture.source.public_research);
+                assert!(url::Url::parse(&fixture.url)
+                    .unwrap()
+                    .host_str()
+                    .unwrap()
+                    .ends_with(".invalid"));
+                assert!(attempt.canonicalize().unwrap().starts_with(&target));
+                (attempt.to_owned(), task)
+            }
+            None => {
+                let attempt = folder.join("automatic-rehearsal");
+                fs::create_dir(&attempt).unwrap();
+                fs::create_dir(attempt.join("screenshots")).unwrap();
+                (attempt, "automatic-rehearsal")
+            }
+        };
         let screenshots = attempt.join("screenshots");
-        fs::create_dir(&screenshots).unwrap();
         assert!(!fixture.include_fictional_contacts || fixture.checked_history.is_some());
         let history = fixture.checked_history.is_some();
         let contacts = fixture.frozen_contacts.is_some();
@@ -4150,7 +4169,9 @@ mod tests {
         if history || contacts {
             assert!(fixture.journey.is_some() || fixture.collect_only);
             assert!(fixture.source.candidate_snapshot_sha256.is_none());
-            fs::create_dir(attempt.join("materials")).unwrap();
+            if interruption.is_none() {
+                fs::create_dir(attempt.join("materials")).unwrap();
+            }
             let mut profile = if let Some(profile) = fixture.frozen_contacts {
                 assert!(profile.as_object().is_some_and(|fields| !fields.is_empty()));
                 profile
@@ -4197,7 +4218,7 @@ mod tests {
                 "Stage the verified native runtime before qualification"
             );
         }
-        crate::private_inference::create_namespace(&attempt, TASK).unwrap();
+        crate::private_inference::create_namespace(&attempt, task).unwrap();
         let mut simulated: std::collections::BTreeSet<_> = fixture
             .simulate_review_pressure_entries
             .iter()
@@ -4223,9 +4244,14 @@ mod tests {
                 native_choice: None,
                 cache_root: folder.join("model-cache"),
             }),
-            TASK,
+            task,
         );
-        let cleanup = crate::private_inference::cleanup_namespace(&attempt, TASK);
+        let cleanup = crate::private_inference::cleanup_namespace(&attempt, task);
+        if interruption.is_some() {
+            cleanup.unwrap();
+            result.unwrap();
+            panic!("Rehearsal ended before the interruption");
+        }
         if let Ok(value) = &result {
             fs::write(
                 folder.join("automatic-rehearsal.private.json"),
@@ -4241,17 +4267,10 @@ mod tests {
         let engine = if strata { "Strata" } else { "llama.cpp" };
         assert_eq!(admission["engine"], engine);
         assert_eq!(admission["stopped"], true);
-        let process_state: Value = if strata {
-            let mut worker = admission["worker"].clone();
-            worker["engine"] = json!(engine);
-            worker
-        } else {
-            let state: Value =
-                serde_json::from_slice(&read(&attempt.join("model-session.json"), 4096).unwrap())
-                    .unwrap();
-            assert_eq!(state["session_state"], "runtime_closed");
-            state
-        };
+        let process_state: Value =
+            serde_json::from_slice(&read(&attempt.join("model-session.json"), 4096).unwrap())
+                .unwrap();
+        assert_eq!(process_state["session_state"], "runtime_closed");
         assert_eq!(process_state["engine"], engine);
         assert_eq!(process_state["parent_pid"], std::process::id());
         let pid = u32::try_from(process_state["pid"].as_u64().unwrap()).unwrap();
