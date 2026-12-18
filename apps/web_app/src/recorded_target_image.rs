@@ -154,6 +154,28 @@ fn image_channels(info: &OutputInfo) -> Result<usize, String> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Canvas {
+    Original,
+    PatchAligned,
+}
+
+impl Canvas {
+    fn dimensions(self, width: usize, height: usize) -> (usize, usize) {
+        // Qwen's reader merges 2x2 patches of 16 pixels. Pad the trailing
+        // margins to spare small text a resize. A larger canvas would
+        // trigger downsampling beyond the reader's 1024-token budget.
+        if matches!(self, Self::PatchAligned) {
+            let columns = width.div_ceil(32);
+            let rows = height.div_ceil(32);
+            if columns <= 1024 / rows {
+                return (columns * 32, rows * 32);
+            }
+        }
+        (width, height)
+    }
+}
+
 /// Separate pixel regions from one browser capture, in caption, label and widget order.
 /// If regions share source pixels the original spatial view remains necessary.
 pub(crate) fn separate(
@@ -161,6 +183,7 @@ pub(crate) fn separate(
     captions: &[[f64; 4]],
     label: [f64; 4],
     control: [f64; 4],
+    canvas: Canvas,
 ) -> Result<Option<String>, String> {
     if captions.len() > 16 {
         return Err("Focused image needs bounded caption regions".into());
@@ -180,7 +203,7 @@ pub(crate) fn separate(
     {
         return Ok(None);
     }
-    render_regions(&pixels, &info, channels, &regions)
+    render_regions(&pixels, &info, channels, &regions, canvas)
 }
 
 /// Experimental second view. Duplicate samples without interpolation so no
@@ -225,7 +248,7 @@ pub(crate) fn isolate_heading(
             return Ok(None);
         }
     }
-    render_regions(&pixels, &info, channels, &[heading])
+    render_regions(&pixels, &info, channels, &[heading], Canvas::Original)
 }
 
 fn render_regions(
@@ -233,6 +256,7 @@ fn render_regions(
     info: &OutputInfo,
     channels: usize,
     regions: &[Region],
+    canvas: Canvas,
 ) -> Result<Option<String>, String> {
     let width = regions
         .iter()
@@ -245,6 +269,7 @@ fn render_regions(
         .map(|region| region.bottom - region.top + GUTTER)
         .sum::<usize>()
         + GUTTER;
+    let (width, height) = canvas.dimensions(width, height);
     let row_bytes = width * channels;
     let size = row_bytes
         .checked_mul(height)
@@ -366,7 +391,7 @@ mod tests {
             .flat_map(|row| (0..8).flat_map(move |column| [row, column, row + column]))
             .collect();
         let image = write_image(&source, 8, 8, ColorType::Rgb).unwrap();
-        let derived = separate(&image, &parts[..2], parts[2], parts[3])
+        let derived = separate(&image, &parts[..2], parts[2], parts[3], Canvas::Original)
             .unwrap()
             .unwrap();
         let (pixels, info) = read_image(&derived).unwrap();
@@ -379,12 +404,58 @@ mod tests {
             assert_eq!(&pixels[start..start + range.len()], &source[range]);
             assert_eq!(pixels[start + info.line_size], 128);
         }
-        assert!(separate(&image, &parts[..2], parts[1], parts[3])
+        let aligned = separate(
+            &image,
+            &parts[..2],
+            parts[2],
+            parts[3],
+            Canvas::PatchAligned,
+        )
+        .unwrap()
+        .unwrap();
+        let (padded, grid) = read_image(&aligned).unwrap();
+        assert_eq!((grid.width, grid.height), (64, 128));
+        for (i, row) in padded.chunks_exact(grid.line_size).enumerate() {
+            let mut margin = row;
+            if i < info.height as usize {
+                let offset = i * info.line_size;
+                assert_eq!(
+                    &row[..info.line_size],
+                    &pixels[offset..offset + info.line_size]
+                );
+                margin = &row[info.line_size..];
+            }
+            assert!(margin.iter().all(|&sample| sample == 128));
+        }
+        assert_eq!(Canvas::PatchAligned.dimensions(1025, 1024), (1025, 1024));
+        assert!(separate(
+            &image,
+            &parts[..2],
+            parts[1],
+            parts[3],
+            Canvas::PatchAligned
+        )
+        .unwrap()
+        .is_none());
+        assert!(separate(
+            &image,
+            &parts[..2],
+            [f64::NAN; 4],
+            parts[3],
+            Canvas::PatchAligned
+        )
+        .is_err());
+        assert!(separate(
+            "not a PNG",
+            &parts[..2],
+            parts[2],
+            parts[3],
+            Canvas::PatchAligned
+        )
+        .is_err());
+        let ungrouped = separate(&image, &[], parts[2], parts[3], Canvas::Original)
             .unwrap()
-            .is_none());
-        assert!(separate(&image, &parts[..2], [f64::NAN; 4], parts[3]).is_err());
-        assert!(separate("not a PNG", &parts[..2], parts[2], parts[3]).is_err());
-        let ungrouped = separate(&image, &[], parts[2], parts[3]).unwrap().unwrap();
+            .unwrap();
         let (pixels, info) = read_image(&ungrouped).unwrap();
         assert_eq!(info.height as usize, 2 + 3 * GUTTER);
         let value_start = (2 * GUTTER + 1) * info.line_size + 3 * GUTTER;

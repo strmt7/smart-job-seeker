@@ -959,9 +959,6 @@ impl CdpDriver {
         if controls.incomplete {
             return Ok(Stopped(IncompleteControls));
         }
-        if controls.controls.is_empty() {
-            return Ok(Stopped(NoForwardControl));
-        }
         let required_unverified = before
             .schema
             .fields
@@ -972,6 +969,15 @@ impl CdpDriver {
                     .iter()
                     .any(|capture| capture.command_selector() == Some(field.selector.as_str()))
             });
+        // A form can end without a navigation button. Report outstanding
+        // obligations so the caller blocks edits in subsequent frames.
+        if controls.controls.is_empty() {
+            return Ok(Stopped(if required_unverified {
+                RequiredFieldsUnverified
+            } else {
+                NoForwardControl
+            }));
+        }
         let network_before = self.observed_non_read_requests()?;
         let replay_before = self.rehearsal_replay_report()?;
         if !Self::replay_transport_observation_is_clear(&replay_before) {

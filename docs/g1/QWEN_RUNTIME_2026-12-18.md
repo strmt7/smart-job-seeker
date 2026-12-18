@@ -630,6 +630,61 @@ The first two source inventories matched. Only `section_planning.rs`
 changed for the third. These are three historical runs on two layouts,
 not three independent trials of the current application.
 
+## Repeated labels and required fields without navigation
+
+Before the first run, two fictional layouts, contact snapshots and a
+separate answer and outcome key were frozen under corpus SHA-256
+`e485df3e7f76dfb0872a85a84e2c5dab0733e3457fe47293fb8efac76deade0e`.
+The first pair was unseen. Subsequent pairs are development comparisons.
+Each pair used one source inventory, the same offline browser inputs and
+Qwen4-35B-A3B-Unbound-Compact with Lite 0.1.83, HIP generation, CPU
+vision, xhigh, greedy decoding and 65,536 context.
+
+| Revision | Applicant and reference in Spanish | Residence and work preference in English |
+| --- | --- | --- |
+| Baseline | Stopped before typing | Home city verified, wrong stop reason |
+| Revised prompt and stop ordering | Same transcription error | Correct manual stop |
+| Original prompt, aligned image and revised stop ordering | Final review, applicant verified | Correct manual stop |
+
+The overview read the applicant label correctly. The close-up added a
+letter to the first word. Asking for character-by-character checking on
+the identical PNG raised reasoning use from 88 to 189 tokens and kept
+the error. That prompt was reverted. In the other form, no navigation
+control existed. The driver returned before checking outstanding required
+fields, so the caller could continue to another frame. The driver now
+reports the missing required work preference and blocks further edits.
+The normal end of a completed form remains distinct.
+
+### Image experiment
+
+[Qwen's zoom example](https://github.com/QwenLM/Qwen3-VL#cookbooks)
+motivates independent detail views. It belongs to another model family.
+A [Strata community experiment](https://github.com/Niko1221/Strata/issues/9359)
+improved digit recognition on five phone photos by raising the image
+budget. It used the GGUF engine on Linux and NVIDIA. Our failed detail
+used just 360 visual tokens. The [Lite preprocessing code](https://github.com/Niko1221/Strata/blob/v0.2.33/engine/src/ling32/ling32_vision.cpp)
+fits images to a grid based on patch size and merge factor.
+
+For Strata pre-entry strips only, the renderer extends the right and
+bottom margins to multiples of 32 when the result fits 1,024 image
+tokens. Larger views retain their original dimensions. Both close-ups
+went from 1282 × 272 to 1312 × 288 pixels and used 369 visual tokens.
+Decoding the retained PNG pairs independently and comparing every
+channel found no changed source samples or unexpected margin samples.
+The Spanish close-up used 94 reasoning tokens with the original prompt
+digest. This comparison cannot separate the effects of margins, spatial
+position and resampling. Exact label, owner, type and answer checks remain.
+
+The final pair verified both known values and left both unknowns blank.
+Neither run reported a false final state or external delivery. Peak
+Windows Job commit was 5.97 GiB under a 13 GiB limit, with at least
+17.55 GiB of physical RAM free in the samples. Earlier pairs used a
+14 GiB limit. All runs reserved 8 GiB for the host. The cleanup audit
+found no project processes, startup items, tasks or services. The focused
+tests passed 4 image and 54 visual review checks, with five separate
+browser tests ignored. Both cases now belong to development. Neither
+counts as an independent release qualification.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,

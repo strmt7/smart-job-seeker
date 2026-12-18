@@ -2020,7 +2020,18 @@ pub(crate) fn review_recorded_target(
                 .zip(target.detail_label_focus())
                 .filter(|_| scoped_captions)
             {
-                match crate::recorded_target_image::separate(detail_image, captions, label, focus) {
+                use crate::recorded_target_image::Canvas;
+                let canvas = match &model.backend {
+                    RecordedBackend::Strata(_) => Canvas::PatchAligned,
+                    RecordedBackend::Native(_) => Canvas::Original,
+                };
+                match crate::recorded_target_image::separate(
+                    detail_image,
+                    captions,
+                    label,
+                    focus,
+                    canvas,
+                ) {
                     Ok(Some(image)) => {
                         if let Err(reason) = retain_focused_image(&image, label) {
                             return Ok(Err(reason));
@@ -2594,6 +2605,7 @@ pub(crate) fn review_recorded_field(
                             sections,
                             label_bounds,
                             bounds,
+                            crate::recorded_target_image::Canvas::Original,
                         ) {
                             Ok(Some(image)) => {
                                 if let Err(reason) = retain_focused_image(&image, label_bounds) {
@@ -2700,7 +2712,15 @@ fn review_scrolled_input(
             panes.width,
             panes.extent,
         )?
-        .map(|suffix| crate::recorded_target_image::separate(&panes.end, sections, label, suffix))
+        .map(|suffix| {
+            crate::recorded_target_image::separate(
+                &panes.end,
+                sections,
+                label,
+                suffix,
+                crate::recorded_target_image::Canvas::Original,
+            )
+        })
         .transpose()?
         .flatten();
         if let Some(image) = &image {
