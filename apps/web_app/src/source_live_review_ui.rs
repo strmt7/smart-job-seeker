@@ -322,8 +322,8 @@ fn check_rescan_guards(
             .driver
             .inspect_current()
             .map_err(|e| e.to_string())?;
-        current.driver.bind_form_review();
         form_links::remember_prior_section(&mut current);
+        current.driver.bind_form_review();
         current.preview = preview(&live, true);
         current.completed_selectors.clear();
         current.filled = false;

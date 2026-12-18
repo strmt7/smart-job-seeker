@@ -8,7 +8,10 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
-use waypoint_applications::{driver::BrowserDriver, form_mapping::BrowserCommand};
+use waypoint_applications::{
+    driver::BrowserDriver,
+    form_mapping::{BrowserCommand, PacketValue},
+};
 use waypoint_browser::{rehearsal::RehearsalConfig, CdpDriver};
 
 #[test]
@@ -36,7 +39,13 @@ fn career_group_replacement_retires_review_before_entry() {
     let content = root.join("content");
     fs::create_dir(&content).unwrap();
     let entry = "career.html".to_string();
-    fs::write(content.join(&entry), case.html).unwrap();
+    // Fragment navigation changes the active step without replacing the form.
+    // These controls are separate from the frozen vision corpus.
+    let wizard = r##"<style>nav {display:none} nav:target {display:block}</style>
+    <nav id="first">Employment 1 <a href="#second">Next</a></nav>
+    <nav id="second">Employment 2 <a href="#first">Back</a></nav>"##;
+    let html = format!("{wizard}{}", case.html);
+    fs::write(content.join(&entry), &html).unwrap();
     let engine = PathBuf::from(std::env::var_os("WAYPOINT_NATIVE_VISION_BROWSER").unwrap())
         .canonicalize()
         .unwrap();
@@ -46,13 +55,9 @@ fn career_group_replacement_retires_review_before_entry() {
         engine_files: crate::job_capture::inventory(&engine).unwrap(),
         engine_root: engine,
         content_root: content,
-        content_files: [(
-            entry.clone(),
-            waypoint_domain::sha256_hex(case.html.as_bytes()),
-        )]
-        .into(),
+        content_files: [(entry.clone(), waypoint_domain::sha256_hex(html.as_bytes()))].into(),
         entry,
-        seconds: 120,
+        seconds: 180,
         replay_manifest: None,
         attachments: None,
     };
@@ -65,12 +70,15 @@ fn career_group_replacement_retires_review_before_entry() {
     assert_eq!(ready.entry_url, ENTRY);
     let mut results = Vec::new();
     for phase in ["pending", "selected", "stable"] {
-        let live = driver.open(ENTRY).unwrap();
+        let first = format!("{ENTRY}#first");
+        let live = driver
+            .open(if phase == "stable" { &first } else { ENTRY })
+            .unwrap();
         let (ws, job) = fictional_workspace(&root.join(phase), phase, ENTRY).unwrap();
         ws.save_candidate_profile(&profile.to_string()).unwrap();
         let revision =
             crate::form_task::begin_pending(&ws, &job, INSPECTION, crate::now()).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(90);
+        let deadline = Instant::now() + Duration::from_secs(150);
         let preview = crate::form_preview::FormPreview {
             schema: live.schema.clone(),
             suggestions: vec![],
@@ -142,8 +150,23 @@ fn career_group_replacement_retires_review_before_entry() {
             assert!(image != before);
             results.push(json!({"phase":phase,"untouched":5,"filled":2}));
             check_section_return(&mut review, profile, &answers);
-            driver = review.session.take().unwrap().driver;
             results.push(json!({"phase":"return","rescans":2,"rejected_batches":2,"verified":2}));
+            check_wizard_return(&mut review, profile, &answers);
+            let done = review.session.take().unwrap();
+            let name = done
+                .record
+                .unwrap()
+                .test_directory()
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_owned();
+            driver = done.driver;
+            drop(review);
+            let (_, attempt) = name.rsplit_once('-').unwrap();
+            check_reopened_wizard(&root.join(phase), &done.job_id, attempt, &answers);
+            results.push(json!({"phase":"wizard","rescans":2,"rejected_batches":2,"preserved_edits":1,"archived_batches":1}));
             continue;
         }
         current.driver.replace_career_group().unwrap();
@@ -201,36 +224,7 @@ fn check_section_return(review: &mut Review, profile: &Value, answers: &Value) {
         let mut previous = review.session.take().unwrap();
         previous.driver.relabel_career_group(restore).unwrap();
         let old_id = previous.id.clone();
-        let task = crate::random_id().unwrap();
-        let revision =
-            crate::form_links::begin_pending(&review.ws, &previous.job_id, &task, crate::now())
-                .unwrap();
-        crate::form_links::start(
-            task.clone(),
-            previous,
-            None,
-            false,
-            None,
-            profile.clone(),
-            (
-                revision,
-                vec![],
-                crate::form_task::ModelSource::WithoutModel(None),
-            ),
-        )
-        .map_err(|(_, message)| message)
-        .unwrap();
-        loop {
-            let result = review
-                .post("/api/form/open-link-status", &json!({"task_id":task}))
-                .unwrap();
-            if result["status"] != "running" {
-                assert_eq!(result["status"], "complete", "{}", result["error"]);
-                break;
-            }
-            assert!(Instant::now() < review.deadline);
-            std::thread::sleep(Duration::from_millis(100));
-        }
+        reinspect(review, previous, profile);
         let current = review.current().unwrap();
         assert_ne!(current.id, old_id);
         assert_ne!(current.id, original);
@@ -248,22 +242,7 @@ fn check_section_return(review: &mut Review, profile: &Value, answers: &Value) {
                 .any(|note| note.contains("browser readback matched 2 recorded")),
             restore
         );
-        let mut fields = [
-            json!({"selector":"#c1","value":{"text":"Maple Press"}}),
-            json!({"selector":"#c5","value":{"text":"2019"}}),
-        ];
-        assert!(crate::history_answer_source::attach(
-            &current.id,
-            profile,
-            &current.preview,
-            answers.as_array().unwrap(),
-            &mut fields
-        )
-        .unwrap_err()
-        .contains("different field or inspection"));
-        assert!(fields
-            .iter()
-            .all(|item| item.get("source_career_history").is_none()));
+        let mut fields = rejected_batch(current, profile, answers);
         current
             .driver
             .verify_text_value("#c1", "Maple Press")
@@ -310,4 +289,162 @@ fn check_section_return(review: &mut Review, profile: &Value, answers: &Value) {
             0
         );
     }
+}
+
+fn reinspect(review: &mut Review, previous: crate::ReviewSession, profile: &Value) {
+    let task = crate::random_id().unwrap();
+    let revision =
+        crate::form_links::begin_pending(&review.ws, &previous.job_id, &task, crate::now())
+            .unwrap();
+    crate::form_links::start(
+        task.clone(),
+        previous,
+        None,
+        false,
+        None,
+        profile.clone(),
+        (
+            revision,
+            vec![],
+            crate::form_task::ModelSource::WithoutModel(None),
+        ),
+    )
+    .map_err(|(_, message)| message)
+    .unwrap();
+    loop {
+        let result = review
+            .post("/api/form/open-link-status", &json!({"task_id":task}))
+            .unwrap();
+        if result["status"] != "running" {
+            assert_eq!(result["status"], "complete", "{}", result["error"]);
+            break;
+        }
+        assert!(Instant::now() < review.deadline);
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn rejected_batch(current: &crate::ReviewSession, profile: &Value, answers: &Value) -> [Value; 2] {
+    let mut fields = [
+        json!({"selector":"#c1","value":{"text":"Maple Press"}}),
+        json!({"selector":"#c5","value":{"text":"2019"}}),
+    ];
+    assert!(crate::history_answer_source::attach(
+        &current.id,
+        profile,
+        &current.preview,
+        answers.as_array().unwrap(),
+        &mut fields
+    )
+    .unwrap_err()
+    .contains("different field or inspection"));
+    assert!(fields
+        .iter()
+        .all(|item| item.get("source_career_history").is_none()));
+
+    fields
+}
+
+/// Follow only the two local fragment links. The form nodes, field labels
+/// and values initially stay identical across the two employment steps.
+fn check_wizard_return(review: &mut Review, profile: &Value, answers: &Value) {
+    for (label, fragment) in [("Next", "#second"), ("Back", "#first")] {
+        let mut prior = review.session.take().unwrap();
+        let before = prior.id.clone();
+        let links = prior.driver.page_links().unwrap();
+        let mut targets = links.iter().filter(|link| link.label == label);
+        let target = &targets.next().unwrap().url;
+        assert!(targets.next().is_none());
+        assert_eq!(target, fragment);
+        let url = format!("{ENTRY}{target}");
+        let live = prior.driver.open(&url).unwrap();
+        assert_eq!(prior.driver.current_url().unwrap(), url);
+        assert!(live.schema == prior.preview.schema);
+        assert!(prior.driver.review_binding_changed());
+        assert!(!crate::form_links::controls_are_current(&mut prior));
+        reinspect(review, prior, profile);
+        let current = review.current().unwrap();
+        assert_ne!(before, current.id);
+        assert!(current.requires_field_selection() && current.completed_selectors.is_empty());
+        assert_eq!(current.prior_sections.len(), 1);
+        assert!(current.preview.schema == current.prior_sections[0].preview.schema);
+        rejected_batch(current, profile, answers);
+        let notes = &current.preview.manual_review;
+        if label == "Next" {
+            assert!(notes
+                .iter()
+                .all(|note| !note.contains("possible earlier section")));
+            current.driver.verify_text_value("#c5", "2019").unwrap();
+            // Stand in for a manual correction, outside the application fill route.
+            current
+                .driver
+                .execute(&BrowserCommand::Fill {
+                    selector: "#c5".into(),
+                    value: PacketValue::Text("2020".into()),
+                })
+                .unwrap();
+        } else {
+            assert!(
+                notes
+                    .iter()
+                    .any(|note| note.contains("could not be verified or changed")),
+                "{notes:?}"
+            );
+            assert!(notes
+                .iter()
+                .all(|note| !note.contains("readback matched 2")));
+        }
+        current.driver.verify_text_value("#c5", "2020").unwrap();
+        current
+            .driver
+            .verify_text_value("#c1", "Maple Press")
+            .unwrap();
+        for selector in ["#c3", "#c4", "#c2", "#c6", "#c8"] {
+            current.driver.verify_text_value(selector, "").unwrap();
+        }
+        assert_eq!(current.driver.observed_non_read_requests().unwrap(), 0);
+    }
+}
+
+/// Reopen the persisted attempt after dropping the original workspace.
+/// A subsequent manual edit must not rewrite the initial request or appear
+/// as a second fill by the application.
+fn check_reopened_wizard(
+    root: &std::path::Path,
+    job: &waypoint_domain::JobIdentityId,
+    attempt: &str,
+    answers: &Value,
+) {
+    let ws = waypoint_workspace::Workspace::open(root).unwrap();
+    let history = crate::attempt_record::answer_history(&ws, job, attempt, 0).unwrap();
+    assert_eq!(history["unreadable"], 0);
+    assert_eq!(history["truncated"], false);
+    let rows = history["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 6);
+    assert_eq!(rows[0]["data"]["type"], "fields_requested");
+    assert_eq!(rows[1]["data"]["type"], "fill_commands_verified");
+    let fields = rows[0]["data"]["fields"].as_array().unwrap();
+    assert_eq!(fields.len(), 2);
+    for answer in answers.as_array().unwrap() {
+        let field = fields
+            .iter()
+            .find(|row| row["selector"] == answer["selector"])
+            .unwrap();
+        assert_eq!(field["value"]["text"], answer["value"]);
+        let source = &field["source_career_history"];
+        assert_eq!(source["current_entry_status"], "entry_unchanged");
+        for key in ["entry_id", "component", "source_sha256", "review_sha256"] {
+            assert_eq!(source[key], answer["history_source"][key]);
+        }
+    }
+    for row in &rows[2..] {
+        assert_eq!(row["data"]["type"], "fields_inspected");
+        let fields = row["data"]["fields"].as_array().unwrap();
+        assert_eq!(fields.len(), 7);
+        assert!(fields.iter().all(|field| field.get("value").is_none()));
+    }
+    assert_eq!(
+        crate::attempt_record::review_summary(root, job, attempt).unwrap()["submission_status"],
+        "not_assessed"
+    );
 }

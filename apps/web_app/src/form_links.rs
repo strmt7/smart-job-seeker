@@ -664,6 +664,7 @@ pub(crate) fn remember_prior_section(session: &mut ReviewSession) {
         session.prior_sections_omitted = true;
     }
     session.prior_sections.push(crate::PriorSection {
+        route: session.driver.reviewed_route(),
         preview: form_preview::FormPreview {
             schema: session.preview.schema.clone(),
             suggestions,
@@ -701,10 +702,15 @@ fn review_prior_section(
     if session.prior_sections_omitted {
         preview.manual_review.push("Some earlier filled sections exceeded the in-memory review limit; inspect them manually.".into());
     }
+    let Some(route) = session.driver.reviewed_route() else {
+        return;
+    };
     let matches: Vec<_> = session
         .prior_sections
         .iter()
-        .filter(|section| section.preview.schema == preview.schema)
+        .filter(|section| {
+            section.route.as_ref() == Some(&route) && section.preview.schema == preview.schema
+        })
         .collect();
     let [section] = matches.as_slice() else {
         if matches.len() > 1 {
@@ -1028,6 +1034,8 @@ fn start_with_destination_check(
             let mut observed_url = None;
             let mut inference = None;
             let mut experience_revisions = Vec::new();
+            // Capture the previous address before binding the new inspection.
+            remember_prior_section(&mut session);
             let observed = observe_navigation(&mut session, target.as_deref(), allow_other, reviewed_label.as_deref(), destination_check, &mut capture_warning);
             let mut preview = match observed.and_then(|live| {
                 if let Some(guard) = &mut session.rescan {
@@ -1075,7 +1083,6 @@ fn start_with_destination_check(
             if let Some(warning) = capture_warning {
                 preview.manual_review.push(warning);
             }
-            remember_prior_section(&mut session);
             review_prior_section(&mut session, &mut preview, &profile);
             let new_id = crate::random_id()?;
             if session.pending_choice_visual.is_some()
@@ -1738,6 +1745,7 @@ mod tests {
         let url = format!("http://127.0.0.1:{port}/wizard");
         let mut driver = waypoint_browser::CdpDriver::launch(vec![]).unwrap();
         let live = driver.open(&url).unwrap();
+        driver.bind_form_review();
         let profile = serde_json::json!({"first_name":"Avery","email":"avery@example.invalid"});
         let mut preview =
             form_preview::suggest_without_model(live, &profile, "Fixture model unavailable")

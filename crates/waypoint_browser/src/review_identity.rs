@@ -81,6 +81,7 @@ impl Document {
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Snapshot {
+    route: waypoint_domain::Sha256Digest,
     frame: String,
     loader: String,
     documents: Vec<Document>,
@@ -89,7 +90,8 @@ pub(super) struct Snapshot {
 
 impl Snapshot {
     fn retained_in(&self, next: &Self) -> bool {
-        self.frame == next.frame
+        self.route == next.route
+            && self.frame == next.frame
             && self.loader == next.loader
             && self.embedded == next.embedded
             && self.documents.len() == next.documents.len()
@@ -103,7 +105,8 @@ impl Snapshot {
     // A user-requested reinspection can accept a new observation of hidden
     // controls. Every visible control, root, frame and binding must survive.
     fn same_visible_page(&self, next: &Self) -> bool {
-        self.frame == next.frame
+        self.route == next.route
+            && self.frame == next.frame
             && self.loader == next.loader
             && self.embedded == next.embedded
             && self.documents.len() == next.documents.len()
@@ -126,15 +129,17 @@ impl Snapshot {
     }
 
     pub(super) fn new(
+        url: &str,
         frame: Option<&str>,
         loader: Option<&str>,
         documents: Vec<Option<Document>>,
         embedded: Option<&str>,
     ) -> Option<Self> {
-        if documents.is_empty() {
+        if url.is_empty() || documents.is_empty() {
             return None;
         }
         Some(Self {
+            route: waypoint_domain::Sha256Digest::of(url),
             frame: frame.filter(|id| !id.is_empty())?.to_owned(),
             loader: loader.filter(|id| !id.is_empty())?.to_owned(),
             documents: documents.into_iter().collect::<Option<Vec<_>>>()?,
@@ -268,6 +273,15 @@ impl CdpDriver {
         self.review_identity.extension.take()
     }
 
+    /// Digest of the exact address at review time, including fragment and query.
+    /// Use only for in-memory comparisons within this browser session.
+    pub fn reviewed_route(&self) -> Option<waypoint_domain::Sha256Digest> {
+        self.review_identity
+            .pinned
+            .as_ref()
+            .map(|pin| pin.route.clone())
+    }
+
     /// Pin the most recent inspection when publishing a fresh review.
     /// A missing identity blocks entry and verification until a new
     /// inspection is published. Ordinary rechecks never move the pin.
@@ -325,7 +339,13 @@ impl CdpDriver {
         if !matches!(self.browser, BrowserOwner::Rehearsal(_))
             || !matches!(
                 (id, remove, self.current_url()?.as_str()),
-                ("q9" | "p2" | "c1", false, PAIRED) | ("r6", _, HANDLER | PAIRED)
+                ("q9" | "p2" | "c1", false, PAIRED)
+                    | (
+                        "c1",
+                        false,
+                        "https://fixture.invalid/repeated-contacts.html#first"
+                    )
+                    | ("r6", _, HANDLER | PAIRED)
             )
         {
             return Err(DriverError("Expected the isolated fixture".into()));
@@ -488,8 +508,14 @@ mod tests {
 
     #[test]
     fn manual_reinspection_can_refresh_only_hidden_inputs() {
-        let mut original =
-            Snapshot::new(Some("f"), Some("l"), vec![document(1, 7)], Some("embed")).unwrap();
+        let mut original = Snapshot::new(
+            "https://fixture.invalid/#one",
+            Some("f"),
+            Some("l"),
+            vec![document(1, 7)],
+            Some("embed"),
+        )
+        .unwrap();
         original.documents[0].bind_field("#city", 7, true);
         original.documents[0].hidden_required.push(8);
         for ids in [vec![9], vec![], vec![8, 9]] {
@@ -517,9 +543,26 @@ mod tests {
     }
 
     #[test]
+    fn same_nodes_at_a_different_wizard_step_require_a_new_review() {
+        let snapshot =
+            |url| Snapshot::new(url, Some("f"), Some("l"), vec![document(1, 7)], None).unwrap();
+        let original = snapshot("https://fixture.invalid/job?row=1#work");
+        for url in [
+            "https://fixture.invalid/job?row=2#work",
+            "https://fixture.invalid/job?row=1#education",
+        ] {
+            let next = snapshot(url);
+            assert!(next != original);
+            assert!(!original.retained_in(&next));
+            assert!(!original.same_visible_page(&next));
+        }
+    }
+
+    #[test]
     fn only_a_new_review_accepts_a_replacement() {
         let snapshot = |front, backend| {
             Snapshot::new(
+                "https://fixture.invalid/#one",
                 Some("frame"),
                 Some("loader"),
                 vec![document(front, backend), document(3, 10)],
@@ -555,13 +598,33 @@ mod tests {
     fn missing_native_identity_cannot_certify_a_review() {
         assert!(Document::new(&json!({}), &[]).is_none());
         assert!(document(1, 0).is_none());
-        assert!(Snapshot::new(Some("f"), None, vec![document(1, 2)], None).is_none());
-        assert!(Snapshot::new(Some("f"), Some("l"), vec![document(1, 2), None], None).is_none());
+        assert!(Snapshot::new(
+            "https://fixture.invalid/#one",
+            Some("f"),
+            None,
+            vec![document(1, 2)],
+            None
+        )
+        .is_none());
+        assert!(Snapshot::new(
+            "https://fixture.invalid/#one",
+            Some("f"),
+            Some("l"),
+            vec![document(1, 2), None],
+            None
+        )
+        .is_none());
         let mut binding = Binding::default();
         assert!(!binding.changed());
         binding.pin();
         assert!(binding.changed());
-        binding.latest = Snapshot::new(Some("f"), Some("l"), vec![document(1, 2)], None);
+        binding.latest = Snapshot::new(
+            "https://fixture.invalid/#one",
+            Some("f"),
+            Some("l"),
+            vec![document(1, 2)],
+            None,
+        );
         assert!(binding.changed());
         binding.pin();
         binding.latest = None;

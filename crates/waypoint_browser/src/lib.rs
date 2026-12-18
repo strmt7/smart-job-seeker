@@ -3379,6 +3379,7 @@ impl CdpDriver {
             .and_then(|tree| tree.pointer("/frameTree/frame/loaderId"))
             .and_then(Value::as_str);
         self.review_identity.latest = review_identity::Snapshot::new(
+            &current_url,
             frame,
             loader,
             native_documents,

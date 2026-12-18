@@ -168,3 +168,31 @@ representation as the editor. The result file SHA-256 was
 `fdb1bd0a5d76045d55e98b61fe3df7b488b7f3695876603664f4819e69437c7d`.
 This exercise kept the same input nodes on one page. It did not follow
 wizard links or test changes to values while a section is hidden.
+
+## Next and Back with reused employment inputs
+
+On 18 December 2026 the isolated native test followed two fragment links
+in a fictional wizard. Each link was read from the browser and matched
+against the expected local destination before navigation. The same form
+nodes, labels, frame and loader remained in use. The workspace checked
+the full address in memory, including the fragment. Prior answers were
+eligible for advisory comparison only at their original address and
+with the same layout.
+
+- Next changed the active step without changing the controls. The old
+  review became stale. The new review had no selections and never
+  reported the two earlier values as verified for this second employment.
+- A simulated manual correction changed 2019 to 2020. Back restored the
+  original address. The browser still showed 2020. The return review
+  reported a mismatch and left all five unrelated inputs empty. Both
+  inspections rejected the original source links.
+- Reopening the workspace showed one request containing the original two
+  linked answers, one verified fill and four subsequent observations of
+  seven questions. The observations stored no current field values.
+  Submission remained unassessed.
+
+The test uses the browser navigation primitive followed by application
+reinspection. It does not evaluate autonomous choice of a link, a server
+round trip, new model output or script-driven transitions with no change
+to the URL or form. The exact address check may require another inspection
+after a benign URL change. Native results SHA-256 `208527b63b1696c52187c1cf9a54612e66d6bb1d1b6e255bbf8817ca74e8c4bb`.

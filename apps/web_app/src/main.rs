@@ -346,6 +346,7 @@ fn collect_pending_navigation_failure(ws: &Workspace) -> Result<(), String> {
 }
 
 struct PriorSection {
+    route: Option<Sha256Digest>,
     preview: form_preview::FormPreview,
     completed: Vec<String>,
     profile_digest: Sha256Digest,

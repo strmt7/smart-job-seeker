@@ -62,6 +62,11 @@ After stable entry, expect two rescans with the same input IDs. The first
 changes the section heading and the second restores it. Both must reject
 the old links and leave the selections empty. Only the restored layout
 should report two matching prior values. Resolve fresh links for both.
+The same check follows Next and Back in a fragment-based wizard. Require
+another inspection after each transition even though the form controls
+are unchanged. Verify the manually corrected year on return, the mismatch
+notice and one original fill after reopening the stored attempt.
+See the [measured cases](g1/LIVE_CAREER_REDRAW_2026-12-18.md#next-and-back-with-reused-employment-inputs).
 
 Use the [vision setup](RUNTIME_SETUP.md#strata-screenshot-review) and the
 [paired browser requirements](#automatic-review-in-the-rendered-workspace).
