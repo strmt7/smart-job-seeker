@@ -123,6 +123,10 @@ def ensure_host_reserve(required_bytes: int = HOST_RESERVE_BYTES):
         )
 
 
+class AdmissionRefused(RuntimeError):
+    """The supervisor declined a run before launching any child."""
+
+
 def run(command: list[str], environment: dict[str, str], log: Path, seconds: int = 240,
         memory_limit_bytes: int = 4 * 1024**3, *,
         host_reserve_bytes: int | None = None, watched_logs: tuple[Path, ...] = ()) -> dict:
@@ -153,7 +157,7 @@ def run(command: list[str], environment: dict[str, str], log: Path, seconds: int
                 or type(memory_limit_bytes) is not int or memory_limit_bytes <= 0):
             raise ValueError('Invalid production-profile RAM budget')
         if memory_limit_bytes + host_reserve_bytes > available_physical_bytes():
-            raise RuntimeError('Insufficient host RAM for the requested app job and reserve')
+            raise AdmissionRefused('Insufficient host RAM for the requested app job and reserve')
         budget = memory_limit_bytes
     if os.name == 'nt' and windows_session_id() != 0:
         environment = {**environment, 'WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY': '1'}

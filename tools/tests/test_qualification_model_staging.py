@@ -34,6 +34,19 @@ class ReviewedModelStagingTests(unittest.TestCase):
         self.enterContext(patch.object(models, "CATALOGUE", tracked))
         self.cache = self.root / "appdata/smart-job-seeker-control/native-models/fixture"
 
+    def test_memory_refusal_before_spawn_releases_only_staged_inputs(self):
+        owner = models.StagedInputs(self.root)
+        staged = self.root / "staged.dll"
+        staged.write_bytes(b"fixture")
+        owner.track(staged)
+        with patch("qualify_rehearsal.available_physical_bytes", return_value=0), \
+                self.assertRaises(models.AdmissionRefused):
+            owner.supervise(models.run, ["unused"], {}, self.root / "unused.log",
+                            memory_limit_bytes=models.GIB, host_reserve_bytes=8 * models.GIB)
+        self.assertEqual(owner.finish()["removed"], 1)
+        self.assertFalse(staged.exists())
+        self.assertTrue((self.source / "weights.gguf").exists())
+
     def test_links_on_the_same_volume_and_preserves_a_completed_stage(self):
         models.stage_reviewed_model(self.root, self.source)
         self.assertTrue(os.path.samefile(self.source / "weights.gguf", self.cache / "weights.gguf"))

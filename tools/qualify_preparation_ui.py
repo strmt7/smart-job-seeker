@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import runpy
 import shutil
+import sys
 import tempfile
 from urllib.parse import urlsplit
 
@@ -830,6 +831,7 @@ def preparation_source_state() -> tuple[dict[str, str], dict[str, str]]:
     sources = source_snapshot(REPO)
     qualifier = {str(path.relative_to(REPO)): digest(path) for path in (
         Path(__file__), REPO / "tools/qualify_model_preferences.py",
+        REPO / "tools/strata_cancel_case.py", REPO / "tools/qualify_headless.py",
         REPO / "tools/form_corpus.py", REPO / "apps/web_app/scripts/qualify-preparation-ui.cjs"
     )}
     return sources, qualifier
@@ -984,6 +986,8 @@ def main():
     parser.add_argument("--playwright", type=Path, help="local playwright-core module")
     parser.add_argument("--model-directory", type=Path,
                         help="reviewed model cache pair for the complete fictional journey")
+    parser.add_argument("--strata-cancel", action="store_true",
+                        help="cancel after a verified Strata edit through the compiled API without a UI browser")
     parser.add_argument("--interrupt", action="store_true",
                         help="restart after interrupting the first verified model-driven entry")
     parser.add_argument("--fixture", type=Path, help="private frozen fictional preparation case")
@@ -1010,6 +1014,15 @@ def main():
     if (args.partition or args.after_case is not None or args.after_receipt is not None
             or args.max_cases is not None) and args.run_panel is None:
         parser.error("--partition, --after-case, --after-receipt and --max-cases require --run-panel")
+    if args.strata_cancel:
+        if any((args.fixture, args.corpus, args.case_id, args.source_directory,
+                args.candidate_snapshot, args.candidate_documents, args.preflight_only,
+                args.preflight_panel, args.run_panel, args.model_directory, args.interrupt,
+                args.node, args.playwright)):
+            parser.error("--strata-cancel takes only --package")
+        for key in ("SJS_STRATA_PYTHON", "SJS_STRATA_ENGINE", "SJS_STRATA_PACK", "SJS_STRATA_VISION_DIR"):
+            if not os.environ.get(key) or not Path(os.environ[key]).is_absolute() or not Path(os.environ[key]).exists():
+                parser.error(f"Provide an existing absolute {key}")
     if args.preflight_panel is not None:
         if not args.corpus or any((args.fixture, args.case_id, args.source_directory, args.candidate_snapshot,
                                   args.candidate_documents, args.preflight_only, args.run_panel, args.package, args.node,
@@ -1036,13 +1049,13 @@ def main():
         return
     if os.name != "nt":
         parser.error("Windows native qualification only")
-    if not all((args.package, args.node, args.playwright)):
+    if not args.package or (not args.strata_cancel and not all((args.node, args.playwright))):
         parser.error("Native qualification requires --package, --node and --playwright")
-    package, node, playwright = (value.resolve(strict=True) for value in
+    package, node, playwright = (value.resolve(strict=True) if value else None for value in
                                  (args.package, args.node, args.playwright))
     model_directory = args.model_directory.resolve(strict=True) if args.model_directory else None
     shell = shutil.which("pwsh") or shutil.which("powershell")
-    if not shell or not node.is_file() or not (playwright / "package.json").is_file():
+    if not shell or (not args.strata_cancel and (not node.is_file() or not (playwright / "package.json").is_file())):
         parser.error("Provide PowerShell, a Node executable, and playwright-core")
     target = REPO / "target"
     target.mkdir(exist_ok=True)
@@ -1082,7 +1095,10 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
     """
     shell = shutil.which("pwsh") or shutil.which("powershell")
     sources, qualifier = preparation_source_state() if execution is None else execution.source_state
-    if args.fixture:
+    cancel = getattr(args, "strata_cancel", False)
+    if cancel:
+        scenario = "strata-cancel"
+    elif args.fixture:
         scenario = "history" if model_directory else "history-review"
     else:
         scenario = "interrupt" if args.interrupt else "complete" if model_directory else "stop"
@@ -1113,7 +1129,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
                if not key.upper().startswith(("WAYPOINT_", "LLAMA_ARG_", "GGML_"))}
         env.update(CARGO_NET_OFFLINE="true", CARGO_BUILD_JOBS="2", CARGO_TERM_COLOR="never",
                    WAYPOINT_PREPARATION_UI_ROOT=str(root),
-                   WAYPOINT_PREPARATION_UI_CASE=scenario,
+                   WAYPOINT_PREPARATION_UI_CASE="interrupt" if cancel else scenario,
                    PSModuleAnalysisCachePath=str(root / "ps-modules"))
         build = [shell, "-NoLogo", "-NoProfile", "-NonInteractive", "-File",
                  str(REPO / "apps/web_app/scripts/build-windows.ps1")]
@@ -1131,12 +1147,24 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
             runtime_env[key] = str(directory)
         runtime_env["WAYPOINT_WORKSPACE_DIR"] = str(root / "workspace")
         ui_seconds = 3930 if args.fixture and model_directory else 1800 if model_directory else 150
-        steps.append(("ui", [str(node), str(REPO / "apps/web_app/scripts/qualify-preparation-ui.cjs"),
-                             str(root), str(app), str(browser), str(playwright)], runtime_env,
-                      ui_seconds, 22 if model_directory else 6))
+        if cancel:
+            runtime_env.update(SJS_STRATA_REHEARSAL="1", WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY="1")
+            steps.append(("api", [sys.executable, "-B", str(REPO / "tools/strata_cancel_case.py")],
+                          runtime_env, 1300, 16))
+        else:
+            steps.append(("ui", [str(node), str(REPO / "apps/web_app/scripts/qualify-preparation-ui.cjs"),
+                                 str(root), str(app), str(browser), str(playwright)], runtime_env,
+                          ui_seconds, 22 if model_directory else 6))
         for name, command, environment, seconds, gib in steps:
             reserve = 6 * 2**30
             memory_limit = gib * 2**30
+            if name == "api":
+                # Keep the outer app + browser Job within current headroom. The
+                # nested worker independently enforces its eight GiB reserve.
+                available = available_physical_bytes()
+                memory_limit = min(20 * 2**30, available - reserve - 512 * 2**20)
+                if memory_limit < 13 * 2**30:
+                    raise RuntimeError("Insufficient headroom for the compiled Strata rehearsal")
             if name == "ui" and args.fixture and model_directory:
                 # The reviewed model needs a 17 GiB native Job. The shorter
                 # contact flows can use a smaller enclosing Job with room for
@@ -1174,7 +1202,11 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         if digest(app) != app_sha or digest(browser) != browser_sha:
             raise RuntimeError("Qualification app or browser changed during execution")
         receipt["ui_sha256"] = digest(root / "recovery.private.json")
-        if scenario not in {"stop", "interrupt"}:
+        if cancel:
+            case = json.loads((root / "recovery.private.json").read_bytes())
+            if case["terminal"] != "cancelled" or case["scope"] != "compiled workspace API":
+                raise RuntimeError("Missing compiled cancellation evidence")
+        elif scenario not in {"stop", "interrupt"}:
             terminal = root / "terminal.private.json"
             receipt["terminal_sha256"] = digest(terminal)
             if scenario == "complete":

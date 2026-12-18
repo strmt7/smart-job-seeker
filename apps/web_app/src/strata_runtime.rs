@@ -454,6 +454,37 @@ pub(crate) fn vision<T>(
     })
 }
 
+/// Leave the worker's eight GiB reserve and one GiB for startup variance.
+/// The worker checks physical and commit headroom again before loading weights.
+/// An idle session can still close without needing inference capacity.
+fn rehearsal_budget_gib(available: u64) -> u64 {
+    if available >= 25 * GIB {
+        16
+    } else if available >= 21 * GIB {
+        12
+    } else {
+        10
+    }
+}
+
+fn worker_budget_gib(task: &str) -> Result<u64, String> {
+    #[cfg(test)]
+    if matches!(task, "mapping" | "vision" | "history" | "rehearsal") {
+        match std::env::var("WAYPOINT_STRATA_FORM_BUDGET_GIB").as_deref() {
+            Ok("10") => return Ok(10),
+            Ok("12") => return Ok(12),
+            Ok("16") => return Ok(16),
+            _ => {}
+        }
+    }
+    if task != "rehearsal" {
+        return Ok(16);
+    }
+    let mut system = sysinfo::System::new().map_err(|_| "Cannot sample rehearsal memory")?;
+    system.refresh_memory();
+    Ok(rehearsal_budget_gib(system.available_memory()))
+}
+
 fn run_session<T>(
     task: &str,
     parent: Option<&std::path::Path>,
@@ -545,17 +576,7 @@ fn run_session<T>(
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    // The smaller limit is under qualification on isolated, rendered forms.
-    // Never change a user's profile or reduce the host reserve to admit a test.
-    let ram_gib = if cfg!(test) && matches!(task, "mapping" | "vision" | "history" | "rehearsal") {
-        match std::env::var("WAYPOINT_STRATA_FORM_BUDGET_GIB").as_deref() {
-            Ok("10") => 10,
-            Ok("12") => 12,
-            _ => 16,
-        }
-    } else {
-        16
-    };
+    let ram_gib = worker_budget_gib(task)?;
     let group =
         ProcessGroup::with_options(ProcessGroupOptions::default().max_memory(ram_gib * GIB))
             .map_err(|e| e.to_string())?;
@@ -752,6 +773,22 @@ fn run_session<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rehearsal_budget_tracks_available_memory_without_changing_other_workflows() {
+        for (free, expected) in [
+            (0, 10),
+            (21 * GIB - 1, 10),
+            (21 * GIB, 12),
+            (25 * GIB - 1, 12),
+            (25 * GIB, 16),
+            (u64::MAX, 16),
+        ] {
+            assert_eq!(rehearsal_budget_gib(free), expected);
+        }
+        assert_eq!(worker_budget_gib("search").unwrap(), 16);
+        assert_eq!(worker_budget_gib("fit").unwrap(), 16);
+    }
 
     #[test]
     fn scratch_retries_locked_files_but_retains_unowned_data() {

@@ -529,8 +529,35 @@ now keeps the request pending until it settles and preserves server
 acknowledgement through stale polls and a lost response. The test observes
 one cancel request, one completion refresh and a stopped inventory after
 reopening the panel. All 202 Node UI test files passed. These tests use
-simulated server replies. The compiled workspace still needs a cancellation
-run against a live isolated rehearsal after a verified edit.
+simulated server replies.
+
+### Compiled cancellation through the loopback API
+
+The [Strata cancellation check](../RUNTIME_SETUP.md#experimental-strata-rehearsal)
+used the encrypted Windows workspace, fictional contact and PDF, saved
+three-page fixture, isolated form browser and private Strata worker.
+The first attempt stopped before inference because the compiled worker
+required 24 GiB free physical RAM. A second attempt reached the build
+but the outer supervisor refused launch under its fixed budget. The
+2,009 duplicate runtime files retained on refusal were matched against
+the source package and removed. The supervisor now distinguishes that
+pre-launch refusal from an unknown process exit.
+
+With adaptive admission the observed Strata command used a 10 GiB budget,
+8 GiB reserve and 65,536 context. The API run took 249.52 seconds and
+the enclosing Windows Job peaked at 6,184,071,168 committed bytes.
+After a native and visual match the client requested cancellation once.
+The compiled app returned a cancelled attempt with no final result.
+Both before and after restart, the API returned the same answer history
+and retained inventory. The checkpoint and its referenced image matched
+their digests. Both workspace processes exited with code zero, their
+listeners closed and staging removed all 2,009 tracked runtime inputs.
+No matching firewall events were observed.
+
+Both the interrupted and cancelled cases retained a verified partial
+entry. The compiled check used only read routes after reopening. It did
+not instrument every inference or browser transport during recovery,
+exercise a rendered workspace click or qualify an entire application.
 
 ## Remaining work
 

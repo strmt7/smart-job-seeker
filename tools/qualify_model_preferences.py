@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 
-from qualify_rehearsal import QualificationInterrupted, run
+from qualify_rehearsal import AdmissionRefused, QualificationInterrupted, run
 
 REPO = Path(__file__).resolve().parents[1]
 CATALOGUE = REPO / 'apps/web_app/native-model.json'
@@ -61,6 +61,9 @@ class StagedInputs:
         self.drained = False
         try:
             result = runner(*args, **kwargs)
+        except AdmissionRefused:
+            self.drained = True
+            raise
         except QualificationInterrupted as error:
             self.drained = (error.result or {}).get('interruption', {}).get('owned_tree_drained') is True
             raise

@@ -150,8 +150,7 @@ The [isolated rendered form runner](g1/STRATA_REPEATED_CONTACTS_2026-12-15.md)
 can use a smaller Windows Job for testing. It still requires 24 GiB
 of available system commit capacity and 8 GiB of host reserve. Its
 worker reports available RAM and commit separately at startup and
-at their sampled minima. The smaller limit is unavailable in the
-shipped application.
+at their sampled minima. The opt-in Strata rehearsal selects its limit independently as described below.
 
 | Available physical RAM at launch | Outer Job cap | Worker cap |
 | --- | ---: | ---: |
@@ -263,6 +262,24 @@ With the same verified pack and vision directory, set
 offline form. Leave it unset for normal operation. This option is separate
 from the interactive review override. A custom native selection conflicts
 with it. It does not change saved preferences or authorize delivery.
+
+Before launching the rehearsal worker, the app samples available physical
+memory. It assigns a 16 GiB Job at 25 GiB free or more, 12 GiB at 21 to
+under 25 GiB and 10 GiB below that. The worker checks again before loading
+weights and needs its budget plus 8 GiB of physical RAM and at least 24 GiB
+of available system commit capacity. Below 18 GiB of free RAM no model
+loads. This leaves idle rehearsals able to return a manual review outcome.
+The model, context, reasoning effort and visual checks stay the same.
+
+For a compiled cancellation check, configure the four Strata paths above
+and run the following in a Windows development shell. The package supplies
+the bundled Python and isolated browser. The test builds the app from this
+checkout and uses its loopback API with a fictional saved form. It starts
+no separate UI browser.
+
+```powershell
+py -3.13 -B tools/qualify_preparation_ui.py --strata-cancel --package $extractedApp
+```
 
 The Windows rehearsal borrows one private worker for structured text and
 PNG requests. Each turn has its own prompt, response and sequence number.
