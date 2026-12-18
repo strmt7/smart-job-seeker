@@ -3105,8 +3105,7 @@ fn demonstrate_scripted_loopback_submission(method: &str, expected_path: &'stati
 #[ignore = "uses one browser and a loopback WebSocket to evaluate offline emulation"]
 fn offline_emulation_existing_websocket_qualification() {
     use serde_json::json;
-    use std::sync::mpsc;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
     use waypoint_browser::cdp::{BrowserProcess, Cdp};
 
     let browser = BrowserProcess::launch(Duration::from_secs(20)).unwrap();
@@ -3116,6 +3115,38 @@ fn offline_emulation_existing_websocket_qualification() {
     open_protocol_fixture(&mut cdp, &format!("{}/fixture", fixture.origin));
     cdp.call("Network.enable", json!({})).unwrap();
     cdp.call("Runtime.enable", json!({})).unwrap();
+
+    let primary = cdp.session.clone();
+    observe_offline_socket(&mut cdp, &primary, "fictional-test", |cdp, rx| {
+        let result=cdp.call("Runtime.evaluate", json!({"expression":"window.fixtureSocket.send('fictional-test'); 'sent'","returnByValue":true})).unwrap();
+        let before_restore = rx.recv_timeout(Duration::from_secs(1)).ok();
+        cdp.call(
+            "Network.emulateNetworkConditions",
+            json!({"offline":false,"latency":0,"downloadThroughput":-1,"uploadThroughput":-1}),
+        )
+        .unwrap();
+        let received =
+            before_restore.unwrap_or_else(|| rx.recv_timeout(Duration::from_secs(9)).unwrap());
+        println!(
+            "send_result={} received_before_restore={before_restore:?} received_by_end={received}",
+            result["result"]["value"]
+        );
+    });
+    drop(cdp);
+    fixture.finish();
+    // Observation only: this test does not establish cross-target isolation.
+}
+
+// The baseline runs on the socket's target. Only the primary target goes offline.
+fn observe_offline_socket(
+    cdp: &mut waypoint_browser::cdp::Cdp,
+    session: &str,
+    expected: &str,
+    observe: impl FnOnce(&mut waypoint_browser::cdp::Cdp, &std::sync::mpsc::Receiver<bool>),
+) {
+    use serde_json::json;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
 
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -3148,12 +3179,11 @@ fn offline_emulation_existing_websocket_qualification() {
                 .is_some_and(|value| value.to_text().ok() == Some("baseline"));
             if tx.send(baseline).is_ok() {
                 let message = ws.read().ok();
-                let _ = tx.send(
-                    message.is_some_and(|value| value.to_text().ok() == Some("fictional-test")),
-                );
+                let _ =
+                    tx.send(message.is_some_and(|value| value.to_text().ok() == Some(expected)));
             }
         });
-        let created = cdp.call("Runtime.evaluate", json!({
+        let created = cdp.call_session(session, "Runtime.evaluate", json!({
             "expression":format!("window.fixtureSocket = new WebSocket('ws://127.0.0.1:{port}'); 'created'"),
             "returnByValue":true
         })).unwrap();
@@ -3164,7 +3194,8 @@ fn offline_emulation_existing_websocket_qualification() {
         let deadline = Instant::now() + connection_timeout;
         loop {
             let state = cdp
-                .call(
+                .call_session(
+                    session,
                     "Runtime.evaluate",
                     json!({
                         "expression":"window.fixtureSocket.readyState", "returnByValue":true
@@ -3179,7 +3210,8 @@ fn offline_emulation_existing_websocket_qualification() {
                 _ => panic!("fixture socket did not open: {state}"),
             }
         }
-        cdp.call(
+        cdp.call_session(
+            session,
             "Runtime.evaluate",
             json!({"expression":"window.fixtureSocket.send('baseline')","returnByValue":true}),
         )
@@ -3193,24 +3225,9 @@ fn offline_emulation_existing_websocket_qualification() {
             json!({"offline":true,"latency":0,"downloadThroughput":-1,"uploadThroughput":-1}),
         )
         .unwrap();
-        let result=cdp.call("Runtime.evaluate", json!({"expression":"window.fixtureSocket.send('fictional-test'); 'sent'","returnByValue":true})).unwrap();
-        let before_restore = rx.recv_timeout(Duration::from_secs(1)).ok();
-        cdp.call(
-            "Network.emulateNetworkConditions",
-            json!({"offline":false,"latency":0,"downloadThroughput":-1,"uploadThroughput":-1}),
-        )
-        .unwrap();
-        let received =
-            before_restore.unwrap_or_else(|| rx.recv_timeout(Duration::from_secs(9)).unwrap());
-        println!(
-            "send_result={} received_before_restore={before_restore:?} received_by_end={received}",
-            result["result"]["value"]
-        );
+        observe(cdp, &rx);
         server.join().unwrap();
     });
-    drop(cdp);
-    fixture.finish();
-    // Observation only: this test does not establish cross-target isolation.
 }
 
 #[test]
@@ -3541,11 +3558,18 @@ fn paused_request_disconnect_qualification() {
 }
 
 fn open_protocol_fixture(cdp: &mut waypoint_browser::cdp::Cdp, url: &str) {
+    let session = cdp.session.clone();
+    open_protocol_fixture_in(cdp, &session, url);
+}
+
+fn open_protocol_fixture_in(cdp: &mut waypoint_browser::cdp::Cdp, session: &str, url: &str) {
     use serde_json::json;
     use std::time::{Duration, Instant};
 
-    cdp.call("Page.enable", json!({})).unwrap();
-    let navigation = cdp.call("Page.navigate", json!({"url":url})).unwrap();
+    cdp.call_session(session, "Page.enable", json!({})).unwrap();
+    let navigation = cdp
+        .call_session(session, "Page.navigate", json!({"url":url}))
+        .unwrap();
     assert!(
         navigation["frameId"].as_str().is_some() && navigation["errorText"].is_null(),
         "fixture navigation failed: {navigation}"
@@ -3558,7 +3582,8 @@ fn open_protocol_fixture(cdp: &mut waypoint_browser::cdp::Cdp, url: &str) {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         let current = cdp
-            .call(
+            .call_session(
+                session,
                 "Runtime.evaluate",
                 json!({"expression":expression,"returnByValue":true}),
             )
@@ -3897,28 +3922,9 @@ fn identified_public_navigation_probe() {
 #[test]
 #[ignore = "uses two local browser targets and a loopback WebSocket"]
 fn offline_emulation_target_scope_qualification() {
-    use serde_json::{json, Value};
-    use std::sync::mpsc;
-    use std::time::{Duration, Instant};
+    use serde_json::json;
+    use std::time::Duration;
     use waypoint_browser::cdp::{BrowserProcess, Cdp};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let (tx, rx) = mpsc::channel();
-    let server = std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(6)))
-            .unwrap();
-        let mut ws = tungstenite::accept(stream).unwrap();
-        for expected in ["baseline", "second-target"] {
-            tx.send(
-                ws.read()
-                    .ok()
-                    .is_some_and(|value| value.to_text().ok() == Some(expected)),
-            )
-            .unwrap();
-        }
-    });
     let browser = BrowserProcess::launch(Duration::from_secs(20)).unwrap();
     let mut cdp = Cdp::new(browser.connect().unwrap()).unwrap();
     cdp.call("Network.enable", json!({})).unwrap();
@@ -3933,48 +3939,25 @@ fn offline_emulation_target_scope_qualification() {
         )
         .unwrap();
     let second = attach["sessionId"].as_str().unwrap().to_owned();
+    assert_ne!(second, cdp.session);
+    // Establish the loopback document in the target that owns the socket.
+    // The first target remains independent for the offline command.
+    let fixture = loopback::HttpFixture::start("<!doctype html><title>Second target</title>");
+    open_protocol_fixture_in(&mut cdp, &second, &format!("{}/fixture", fixture.origin));
     cdp.call_session(&second, "Runtime.enable", json!({}))
         .unwrap();
-    cdp.call_session(&second, "Runtime.evaluate", json!({"expression":format!("window.fixtureSocket = new WebSocket('ws://127.0.0.1:{port}');"),"returnByValue":true})).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(8);
-    loop {
-        let state = cdp
-            .call_session(
-                &second,
-                "Runtime.evaluate",
-                json!({"expression":"window.fixtureSocket.readyState","returnByValue":true}),
-            )
-            .unwrap();
-        if state.pointer("/result/value").and_then(Value::as_u64) == Some(1) {
-            break;
-        }
-        assert!(Instant::now() < deadline, "fixture socket did not connect");
-        std::thread::sleep(Duration::from_millis(30));
-    }
-    cdp.call_session(
-        &second,
-        "Runtime.evaluate",
-        json!({"expression":"window.fixtureSocket.send('baseline')","returnByValue":true}),
-    )
-    .unwrap();
-    assert!(
-        rx.recv_timeout(Duration::from_secs(5)).unwrap(),
-        "loopback baseline not received"
-    );
-    cdp.call(
-        "Network.emulateNetworkConditions",
-        json!({"offline":true,"latency":0,"downloadThroughput":-1,"uploadThroughput":-1}),
-    )
-    .unwrap();
-    cdp.call_session(
-        &second,
-        "Runtime.evaluate",
-        json!({"expression":"window.fixtureSocket.send('second-target')","returnByValue":true}),
-    )
-    .unwrap();
-    let received = rx.recv_timeout(Duration::from_secs(7)).unwrap();
-    println!("other_target_delivered_while_first_offline={received}");
-    server.join().unwrap();
+    observe_offline_socket(&mut cdp, &second, "second-target", |cdp, rx| {
+        cdp.call_session(
+            &second,
+            "Runtime.evaluate",
+            json!({"expression":"window.fixtureSocket.send('second-target')","returnByValue":true}),
+        )
+        .unwrap();
+        let received = rx.recv_timeout(Duration::from_secs(7)).unwrap();
+        println!("other_target_delivered_while_first_offline={received}");
+    });
+    drop(cdp);
+    fixture.finish();
 }
 
 #[test]
