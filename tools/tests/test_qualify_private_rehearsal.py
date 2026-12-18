@@ -16,6 +16,42 @@ with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.p
 
 @unittest.skipUnless(os.name == 'nt', 'The private rehearsal launcher targets Windows')
 class PrivateRehearsalLaunchTest(unittest.TestCase):
+    def test_frozen_contact_staging_preserves_truth_and_rejects_drift(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            contacts = {'city': 'Montréal', 'country': 'Canada'}
+            profile = root / 'profile.json'
+            profile.write_bytes(json.dumps(contacts, ensure_ascii=False, separators=(',', ':')).encode())
+            fingerprint = launcher.digest(profile)
+            snapshot = dict(schema=5, source_profile_sha256=fingerprint, contacts=contacts, documents=[])
+            source = root / 'source.json'
+            corpus = root / 'original.json'
+            manifest = root / 'replay.json'
+
+            def stage(value, url='https://fictional.invalid/application'):
+                source.write_bytes(json.dumps(value).encode())
+                case = dict(id='test', source_kind='fictional', profile_sha256=fingerprint,
+                            candidate_snapshot_sha256=launcher.digest(source), expected_fields=['unchanged'])
+                corpus.write_bytes(json.dumps(dict(cases=[case])).encode())
+                binding = dict(case=case, corpus_sha256=launcher.digest(corpus))
+                return launcher.stage_contacts(root, source, binding, corpus, manifest, profile, 'job', url)
+
+            with patch.object(launcher, 'bind_case', return_value={}) as bind:
+                self.assertEqual(stage(snapshot)[0], contacts)
+                staged = bind.call_args.kwargs['candidate_snapshot']
+                self.assertEqual(json.loads(staged.read_bytes()), dict(schema=5, contacts=contacts,
+                    job_id='job', source_profile_sha256=fingerprint))
+                frozen = json.loads(corpus.read_bytes())['cases'][0]
+                projected = json.loads(bind.call_args.args[0].read_bytes())['cases'][0]
+                self.assertEqual(projected, dict(frozen, candidate_snapshot_sha256=launcher.digest(staged)))
+                for change in (dict(contacts={'city': 'Elsewhere'}), dict(documents=['cv']),
+                               dict(job_id='wrong'), dict(history='unselected'), dict(schema=3)):
+                    with self.subTest(change=change), self.assertRaises(ValueError):
+                        stage(dict(snapshot, **change))
+                with self.assertRaises(ValueError):
+                    stage(snapshot, 'https://example.org/application')
+                bind.assert_called_once()
+
     def test_strata_uses_isolated_settings_and_requires_a_graded_journey(self):
         target = launcher.REPO / 'target'
         target.mkdir(exist_ok=True)
@@ -54,7 +90,7 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
             for passed in (True, False):
                 receipt = root / str(passed)
                 receipt.mkdir()
-                with (patch.dict(os.environ, paths), patch.object(sys, 'argv', argv),
+                with (patch.object(os, 'environ', {**os.environ, **paths}), patch.object(sys, 'argv', argv),
                       patch.object(launcher, 'available_physical_bytes', return_value=30 * launcher.GIB),
                       patch.object(launcher, 'RamSamples') as sampler,
                       patch.object(launcher, 'source_snapshot', return_value={}),

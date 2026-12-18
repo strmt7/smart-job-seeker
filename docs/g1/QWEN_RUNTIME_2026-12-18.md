@@ -441,6 +441,69 @@ It cannot establish generalization, live employer safety or release
 readiness. Still needed are independent negative browser journeys,
 interrupted-session recovery and broader panel qualification.
 
+### Conditional manual review and deferred model loading
+
+The private launcher now accepts contact-only snapshots from a frozen
+fictional case. The expected job-bound snapshot is derived before
+inference. Rust stages the contacts independently and checks the exact
+bytes. The retained original binding and derived binding agreed on
+every case field except the job-bound snapshot digest.
+
+An alternate browser directory had all 288 expected files plus a
+`debug.log`. The browser refused it, but a worker shutdown error hid the
+reason and model loading continued for several minutes. Strata now waits
+for an inference request before opening model assets. Repeating the same
+invalid setup returned `source_inventory_mismatch` in under four seconds
+including the launcher. No inventory rule changed. A separate native
+test preserved both a deliberate manual stop without model credit and
+the original setup error, and verified scratch cleanup.
+
+With the exact original browser inventory, the conditional locality
+and registration case passed. The application reinspected after a
+conditional change, advanced to section two and stopped for
+`required_fields_unverified`. All three known values were verified.
+Both unknowns stayed blank. No final review was claimed. The worker
+used 17 generations including 13 image reads. The host sampler reported
+690 observations with a minimum 18,693,832,704 bytes free. The run
+recorded zero blocked requests, zero unreplayed transports and no
+external delivery. Five in-memory changes were rejected separately
+(wrong stop, false final review, unknown answer, changed delivery status
+and failed detail verification).
+
+The updated worker has a different profile digest from the earlier
+employment trial. Keep those observations separate. The combined Python
+run passed 144 tests after replacing environment-clearing test mocks
+that lost an empty Git configuration value on Windows. The Strata and
+recorded preview Rust groups passed 18 tests with seven opt-in exclusions.
+
+### Matched navigation comparison
+
+On a fictional German contact form the first run verified both
+answerable fields and left the unknown one blank. It stopped before
+review because the planner interpreted a request to check entered
+details as an unknown effect. That was a false stop. The second run
+used the same fixture bytes, original frozen binding and Strata profile
+`f46dda4b83cd1c1edd6637cdd383fdad735d9852f9d58de1693fb29146fbde32`.
+The source inventory differed only in `section_planning.rs`.
+
+The planner now separates inspecting answers from certifying, sending
+or requesting a verification code. The new review intent goes through
+the same guarded continuation, button verification and destination
+checks. It cannot itself mark a review complete. No label, locale,
+selector or employer exception was added.
+
+The second run proposed review and reached the independently verified
+final summary. It retained both correct entries, left the unknown blank,
+and used 12 generations including 10 image reads. The browser reported
+no external delivery, blocked requests or unreplayed transports. The
+final host check found zero project processes or registrations and no
+matching browser or project firewall events in the observation interval.
+
+Count this comparison as development evidence because the failure
+informed the change. The conditional manual stop used the same worker
+but preceded the navigation change. Repeat both outcome classes on
+unseen inputs at one revision before making a broader claim.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,

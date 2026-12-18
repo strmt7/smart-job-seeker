@@ -259,7 +259,7 @@ def image_request(task, request, sequence):
     raise ValueError('Invalid Strata request fields')
 
 
-def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=None):
+def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=None, first=None):
     """Run one private HIP child inside the application-owned Windows Job."""
     from tokenizers import Tokenizer
     sampling = sampling_profile(task, seed)
@@ -314,8 +314,9 @@ def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=
             prompts = 0
             image_total = 0
             while True:
-                request = receive()
-                if request == {'finish': True}:
+                request = first if first is not None else receive()
+                first = None
+                if set(request) == {'finish'} and request['finish'] is True:
                     break
                 if task == 'search' and count:
                     raise ValueError('Search accepts one generation only')
@@ -399,6 +400,14 @@ def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=
 
 def execute(request):
     """Admit one local workflow from the Rust owner, without a network listener."""
+    first = None
+    if request.get('task') == 'rehearsal':
+        # A browser can refuse an archive or reach a manual wall without a
+        # single generation. Do not load weights or initialize HIP for that.
+        first = receive()
+        if set(first) == {'finish'} and first['finish'] is True:
+            return {'unused': True}
+        image_request('rehearsal', first, 1)
     from local_model_worker import root
     try:
         import tokenizers
@@ -415,7 +424,7 @@ def execute(request):
         paths, identity = verify(stack, engine, root(request['pack']))
         vision = hold(stack, root(request['vision_dir']), *VISION) if request['task'] in ('vision', 'rehearsal') else None
         return generate(engine, paths, identity, request['task'], request['reserve_mib'], ram_gib, vision,
-                        request.get('vision_seed'))
+                        request.get('vision_seed'), first)
 
 
 def receive():

@@ -285,6 +285,12 @@ pub(crate) fn render(
                     }
                 })
             })?;
+        if receipt["mode"] == "unused" {
+            result["rehearsal"]["vision_model"] = Value::Null;
+            result["rehearsal"]["visual_gate"]["available"] = json!(false);
+            result["model_admission"] = receipt;
+            return Ok(result);
+        }
         result["rehearsal"]["vision_model"] = json!({"engine":"Strata","name":receipt["model"],
             "digest":receipt["weights_sha256"],"profile_sha256":receipt["profile_sha256"]});
         receipt["mode"] = json!("private");
@@ -4084,6 +4090,7 @@ mod tests {
             #[serde(default)]
             simulate_review_pressure_entries: Vec<usize>,
             checked_history: Option<Value>,
+            frozen_contacts: Option<Value>,
             #[serde(default)]
             include_fictional_contacts: bool,
             journey: Option<Journey>,
@@ -4126,7 +4133,8 @@ mod tests {
         assert!(!fixture.collect_only || fixture.journey.is_none());
         assert_eq!(
             fixture.expected_candidate_snapshot_sha256.is_some(),
-            fixture.collect_only && fixture.checked_history.is_some()
+            fixture.collect_only
+                && (fixture.checked_history.is_some() || fixture.frozen_contacts.is_some())
         );
         let folder = path.parent().unwrap();
         let attempt = folder.join(TASK);
@@ -4134,16 +4142,26 @@ mod tests {
         let screenshots = attempt.join("screenshots");
         fs::create_dir(&screenshots).unwrap();
         assert!(!fixture.include_fictional_contacts || fixture.checked_history.is_some());
-        if let Some(history) = fixture.checked_history {
+        let history = fixture.checked_history.is_some();
+        let contacts = fixture.frozen_contacts.is_some();
+        if contacts {
+            assert!(fixture.collect_only && !history && !fixture.include_fictional_contacts);
+        }
+        if history || contacts {
             assert!(fixture.journey.is_some() || fixture.collect_only);
             assert!(fixture.source.candidate_snapshot_sha256.is_none());
             fs::create_dir(attempt.join("materials")).unwrap();
-            let mut profile = if fixture.include_fictional_contacts {
+            let mut profile = if let Some(profile) = fixture.frozen_contacts {
+                assert!(profile.as_object().is_some_and(|fields| !fields.is_empty()));
+                profile
+            } else if fixture.include_fictional_contacts {
                 serde_json::from_str(include_str!("../data/rehearsal-profile.json")).unwrap()
             } else {
                 json!({})
             };
-            profile["career_history"] = json!(history.to_string());
+            if let Some(checked) = fixture.checked_history {
+                profile["career_history"] = json!(checked.to_string());
+            }
             fixture.source.candidate_snapshot_sha256 = Some(
                 crate::rehearsal_candidate::stage_inputs(
                     &waypoint_workspace::Workspace::in_memory().unwrap(),
@@ -4151,8 +4169,8 @@ mod tests {
                     &fixture.source.job_id,
                     Some(&profile.to_string()),
                     crate::rehearsal_candidate::InputSelection {
-                        history: true,
-                        contacts: fixture.include_fictional_contacts,
+                        history,
+                        contacts: contacts || fixture.include_fictional_contacts,
                         ..Default::default()
                     },
                     &[],

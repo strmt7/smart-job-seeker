@@ -298,6 +298,23 @@ the fixture. A successful process exit alone does not establish a
 successful application. Read the independent evaluation in the private
 result. An outcome gate failure returns a nonzero launcher status.
 
+Schema 6 accepts checked employment history or a frozen contact-only
+profile. For contacts, use a fictional HTTPS entry on a `.invalid` host
+and a candidate snapshot with schema 5 and no documents. Omit
+`checked_history` and `include_fictional_contacts`. The launcher verifies
+the original contact and corpus digests and derives the expected native
+snapshot for this job before starting the browser. The private grading
+copy changes only the candidate snapshot digest. The Rust application
+must produce the same bytes from the selected contacts. The original
+inputs remain unchanged.
+
+Strata loads model assets on the first rehearsal request. When a
+browser stops before any inference, a successful idle session carries
+`mode: unused` and no model identity or verification credit. A setup
+error retains its original reason. If a browser bundle fails inventory
+validation, select an exact verified directory with `--browser-bundle`.
+Unlisted files such as browser logs also invalidate the directory.
+
 To exercise the adapter without a browser or candidate files, use a
 configured Windows development shell with the rehearsal option enabled.
 

@@ -627,7 +627,15 @@ fn run_session<T>(
         if let Some(error) = session.failed {
             return Err(error);
         }
+        // A setup failure must survive worker teardown, even with no turns.
+        let value = result?;
         let reply = session.exchange(&json!({"finish":true}))?;
+        if task == "rehearsal" && session.count == 0 {
+            if reply != json!({"unused":true}) {
+                return Err("Unexpected unused rehearsal acknowledgment".into());
+            }
+            return Ok((value, Value::Null));
+        }
         let mut receipt = reply["inference"].clone();
         #[cfg(test)]
         if let Some(worker) = worker {
@@ -667,7 +675,7 @@ fn run_session<T>(
         {
             return Err("Strata inference evidence was incomplete".into());
         }
-        result.map(|value| (value, receipt))
+        Ok((value, receipt))
     })();
     let teardown = || {
         check()?;
@@ -705,6 +713,9 @@ fn run_session<T>(
     let (value, mut receipt) = result?;
     if output.code() != Some(0) || output.truncated() || output.timed_out() {
         return Err("Strata worker exit could not be verified".into());
+    }
+    if receipt.is_null() {
+        return Ok((value, json!({"mode":"unused","session_closed":true})));
     }
     let identity = json!({"worker":waypoint_domain::Sha256Digest::of(WORKER).as_str(),
         "task":task,"sampling":receipt["sampling"],"schema_header":SCHEMA_HEADER,"engine":receipt["engine_sha256"],"model":receipt["weights_sha256"],
@@ -748,6 +759,21 @@ mod tests {
         release.join().unwrap();
         result.unwrap();
         assert!(!root.path().exists());
+    }
+
+    #[test]
+    #[ignore = "uses the configured private Strata worker without loading the model"]
+    fn unused_rehearsal_preserves_the_browser_result_and_releases_the_worker() {
+        let parent = tempfile::tempdir().unwrap();
+        let (result, receipt) = rehearsal(parent.path(), &|| Ok(()), |_| Ok("manual")).unwrap();
+        assert_eq!(result, "manual");
+        assert_eq!(receipt, json!({"mode":"unused","session_closed":true}));
+        let error = rehearsal::<()>(parent.path(), &|| Ok(()), |_| {
+            Err("fictional archive unavailable".into())
+        })
+        .unwrap_err();
+        assert_eq!(error, "fictional archive unavailable");
+        assert!(parent.path().read_dir().unwrap().next().is_none());
     }
 
     #[test]

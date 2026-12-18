@@ -1829,6 +1829,7 @@
         "Independent expected-value, repeated-control/section and whole-workflow truth; answer keys never enter model prompts"
       ],
       "evidence": [
+        "docs/g1/QWEN_RUNTIME_2026-12-18.md",
         "docs/g1/STRATA_REPEATED_CONTACTS_2026-12-15.md",
         "docs/g1/STRATA_CONDITIONAL_2026-12-15.md",
         "docs/g1/STRATA_LIVE_FIELDS_2026-12-15.md",
@@ -3102,11 +3103,17 @@
     "R13/R14: complete source-bound line review alongside development and assess exact-candidate evidence for the user's release decision"
   ],
   "current_model_integration_checkpoint": {
-    "date": "2026-12-16",
+    "date": "2026-12-18",
     "scope": "Development overrides on one Windows x64 RX 9070 XT. Saved model defaults and package selection unchanged.",
     "model": "Qwen4-35B-A3B-Unbound-Compact",
-    "engine": "Strata 0.1.79 HIP",
-    "context_tokens": 32768,
+    "engine": "Strata Lite 0.1.83 HIP",
+    "context_tokens": 65536,
+    "previous_profile": {
+      "date": "2026-12-16",
+      "engine": "Strata 0.1.79 HIP",
+      "context_tokens": 32768,
+      "scope": "Earlier reports retain their original model and context. Requalify each workflow on the current worker."
+    },
     "reasoning_effort": "xhigh",
     "setup": "docs/RUNTIME_SETUP.md#strata-search-planning",
     "reports": [
@@ -3134,11 +3141,14 @@
       "docs/g1/STRATA_CAREER_ENTRY_2026-12-16.md",
       "docs/g1/CAREER_EDITOR_REDRAW_2026-12-18.md",
       "docs/g1/NATIVE_CAREER_REDRAW_2026-12-18.md",
-      "docs/g1/LIVE_CAREER_REDRAW_2026-12-18.md"
+      "docs/g1/LIVE_CAREER_REDRAW_2026-12-18.md",
+      "docs/g1/QWEN_RUNTIME_2026-12-18.md"
     ],
     "whole_workflow_qualification": false,
     "model_promotion": false,
     "next": [
+      "Exercise cancellation and recovery of the opt-in Strata rehearsal after a verified edit. Reopen retained evidence without a second inference or external write.",
+      "Regrade matching final and manual outcomes under the same worker fingerprint. Keep development runs separate from the compiled release panel.",
       "Freeze unseen controls with independently known values, hints and repeated labels before tuning.",
       "Compare prior and Strata reviewers on identical crops, preserving every abstention and incorrect acceptance.",
       "Interrupt the private workflow after the first verified edit and during recapture. Reopen the workspace and verify manual status, partial evidence and absence of automatic retries.",

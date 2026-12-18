@@ -23,6 +23,17 @@ with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path
 
 
 class StrataProtocolTests(unittest.TestCase):
+    def test_idle_rehearsal_never_opens_assets_or_claims_model_evidence(self):
+        with (patch.object(strata, 'receive', return_value={'finish': True}),
+              patch.object(strata, 'verify') as verify,
+              patch.object(strata, 'generate') as generate):
+            self.assertEqual(strata.execute({'task': 'rehearsal'}), {'unused': True})
+            verify.assert_not_called()
+            generate.assert_not_called()
+        for invalid in ({'finish': 1}, {'finish': True, 'sequence': 1}, {'sequence': 2, 'prompt': 'late'}):
+            with patch.object(strata, 'receive', return_value=invalid), self.assertRaises(ValueError):
+                strata.execute({'task': 'rehearsal'})
+
     def test_runtime_diagnostic_omits_private_exception_values(self):
         try:
             raise OSError(13, 'private prompt', 'private path')
@@ -188,11 +199,11 @@ class StrataProtocolTests(unittest.TestCase):
             if size == 18:
                 output += b'IMG 1 16\n'
             output += b'T 17\nT 248069\nT 42\nT 248046\nDONE 4 %d 3 2 stop 0 0 0 0 0\n' % size
-        with (patch.dict(os.environ, SystemRoot='system'),
+        with (patch.object(os, 'environ', {**os.environ, 'SystemRoot': 'system'}),
               patch.dict(sys.modules, tokenizers=unittest.mock.MagicMock()),
               patch.object(strata.subprocess, 'CREATE_NO_WINDOW', 0, create=True),
               patch.object(strata.subprocess, 'Popen') as launch,
-              patch.object(strata, 'receive', side_effect=requests),
+              patch.object(strata, 'receive', side_effect=requests[1:]),
               patch.object(strata, 'send') as send,
               patch.object(strata, 'hold') as hold,
               patch.object(strata, 'available', return_value=(32 * strata.GIB, 48 * strata.GIB))):
@@ -204,7 +215,7 @@ class StrataProtocolTests(unittest.TestCase):
             child.stdin = io.BytesIO()
             child.wait.return_value = child.poll.return_value = 0
             receipt = strata.generate(Path('engine'), ('w', 'p', 't'), ('version', 'digest'),
-                                      'rehearsal', 2304, 16, vision='projector')['inference']
+                                      'rehearsal', 2304, 16, vision='projector', first=requests[0])['inference']
             launch.assert_called_once()
             hold.assert_called_once()
             self.assertEqual(hold.call_args.args[2], 'frame-2.png')
@@ -832,7 +843,9 @@ class StrataProtocolTests(unittest.TestCase):
         def profile(**override):
             return drafts.strata_profile(SimpleNamespace(**{**options, **override}), SimpleNamespace(error=reject))
 
-        with patch.dict(os.environ, {**paths, 'SJS_STRATA_SEARCH': '1'}, clear=True):
+        # Clearing the real Windows environment can lose empty inherited
+        # variables on restore, including Git command configuration.
+        with patch.object(os, 'environ', {**paths, 'SJS_STRATA_SEARCH': '1'}):
             selected = profile()
             self.assertEqual(selected.environment, {**paths, 'SJS_STRATA_VISION': '1',
                                                     'WAYPOINT_PDF_PYTHON': sys.executable})

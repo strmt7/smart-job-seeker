@@ -1,4 +1,4 @@
-"""Run the owned llama.cpp runtime against a hash-bound fictional saved form.
+"""Run an owned local runtime against a hash-bound fictional saved form.
 
 No shared model is loaded, unloaded or replaced. Native worker/job ownership
 contains the real local model, browser and test process; no live form is used.
@@ -14,9 +14,11 @@ import re
 import shutil
 import subprocess
 import tempfile
+from urllib.parse import urlsplit
 
 from owned_process import available_physical_bytes
-from form_corpus import STRATA_PROFILE, bind_case, case_passed, evaluate_saved_preview, model_evidence, strata_assets
+from form_corpus import (STRATA_PROFILE, bind_case, case_passed, evaluate_saved_preview,
+                         model_evidence, read_corpus, strata_assets)
 from qualify_rehearsal import QualificationInterrupted, run, test_denominator
 from qualify_history_ui import RamSamples
 
@@ -46,6 +48,41 @@ def digest(path):
     """
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def stage_contacts(folder, candidate, binding, corpus, manifest, profile, job, url):
+    """Bind the frozen contact facts to this job before the browser or model starts."""
+    case = binding['case']
+    location = urlsplit(url)
+    if (case['source_kind'] != 'fictional' or location.scheme != 'https'
+            or not (location.hostname or '').endswith('.invalid')):
+        raise ValueError('Contact staging requires a fictional offline archive')
+    snapshot, snapshot_digest = read_corpus(candidate)
+    if snapshot_digest != case['candidate_snapshot_sha256']:
+        raise ValueError('Frozen contacts changed during staging')
+    if (not isinstance(snapshot, dict) or snapshot.get('schema') != 5
+            or set(snapshot) - {'schema', 'contacts', 'documents', 'source_profile_sha256', 'job_id'}
+            or snapshot.get('documents', []) != [] or snapshot.get('job_id', job) != job
+            or not isinstance(snapshot.get('contacts'), dict) or not snapshot['contacts']):
+        raise ValueError('Expected a contact-only snapshot for this job')
+    packed = json.dumps(snapshot['contacts'], sort_keys=True, ensure_ascii=False, separators=(',', ':'))
+    fingerprint = hashlib.sha256(packed.encode()).hexdigest()
+    if fingerprint != snapshot.get('source_profile_sha256') or fingerprint != case['profile_sha256']:
+        raise ValueError('Frozen contact profile does not match the case')
+    # Match the native Snapshot field order and omit empty document selections.
+    # Rust independently stages these inputs and checks the exact digest before inference.
+    contacts = json.loads(packed)
+    staged = dict(schema=5, source_profile_sha256=fingerprint, contacts=contacts, job_id=job)
+    path = folder / 'expected-candidate.private.json'
+    path.write_bytes(json.dumps(staged, ensure_ascii=False, indent=2).encode())
+    truth, original_digest = read_corpus(corpus)
+    if original_digest != binding['corpus_sha256']:
+        raise ValueError('Frozen corpus changed during contact staging')
+    selected = next(row for row in truth['cases'] if row['id'] == case['id'])
+    selected['candidate_snapshot_sha256'] = digest(path)
+    rebound = folder / 'contact-truth.private.json'
+    rebound.write_bytes(json.dumps(truth, ensure_ascii=False).encode())
+    return contacts, bind_case(rebound, case['id'], manifest, profile, candidate_snapshot=path)
 
 
 def source_snapshot(root):
@@ -200,8 +237,12 @@ def main():
             if args.candidate_snapshot.is_symlink() or args.candidate_snapshot.is_junction():
                 parser.error('Select an ordinary frozen candidate snapshot')
             candidate_snapshot = args.candidate_snapshot.resolve(strict=True)
-            if not candidate_snapshot.is_relative_to(REPO / 'target') or not isinstance(value.get('checked_history'), dict):
-                parser.error('Schema 6 collection requires checked fictional history and a frozen snapshot under target')
+            if not candidate_snapshot.is_relative_to(REPO / 'target'):
+                parser.error('Schema 6 collection requires a frozen snapshot under target')
+            if 'checked_history' in value and not isinstance(value['checked_history'], dict):
+                parser.error('Invalid checked history')
+            if value.get('include_fictional_contacts') and 'checked_history' not in value:
+                parser.error('Contact-only fixtures must use the frozen contacts')
         elif value.get('checked_history') is not None or value.get('include_fictional_contacts'):
             parser.error('Explicit candidate input needs a frozen schema 6 snapshot')
         binding = bind_case(corpus, args.case_id, manifest, profile, candidate_snapshot=candidate_snapshot)
@@ -224,10 +265,14 @@ def main():
     for key in ('journey', 'checked_history', 'include_fictional_contacts'):
         if key in value:
             payload[key] = value[key]
+    grading = binding
     if binding is not None:
         payload['collect_only'] = True
         if candidate_snapshot is not None:
-            payload['expected_candidate_snapshot_sha256'] = binding['case']['candidate_snapshot_sha256']
+            if 'checked_history' not in value:
+                payload['frozen_contacts'], grading = stage_contacts(
+                    folder, candidate_snapshot, binding, corpus, manifest, profile, value['source']['job_id'], url)
+            payload['expected_candidate_snapshot_sha256'] = grading['case']['candidate_snapshot_sha256']
     payload['url'] = url
     input_path = folder / 'fixture.private.json'
     input_path.write_text(json.dumps(payload), encoding='utf-8')
@@ -239,7 +284,9 @@ def main():
         'source_fixture_sha256': hashlib.sha256(fixture_bytes).hexdigest(),
         'host_reserve_bytes': reserve_bytes, 'timeout_seconds': timeout}
     if binding is not None:
-        report['evaluation'] = {'status': 'pending', 'binding': binding}
+        report['evaluation'] = {'status': 'pending', 'binding': grading}
+        if grading != binding:
+            report['original_binding'] = binding
     memory = RamSamples()
     memory.thread.start()
     try:
@@ -285,7 +332,7 @@ def main():
         if binding is not None:
             if bind_case(corpus, args.case_id, manifest, profile, candidate_snapshot=candidate_snapshot) != binding:
                 raise RuntimeError('Frozen corpus inputs changed during qualification')
-            evaluation = evaluate_saved_preview(binding, result,
+            evaluation = evaluate_saved_preview(grading, result,
                 evidence_root=folder / 'automatic-rehearsal/screenshots')
             report['evaluation'] = evaluation
         if args.strata:

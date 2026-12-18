@@ -9,6 +9,7 @@ use waypoint_inference::Inference;
 #[serde(rename_all = "snake_case")]
 enum Intent {
     Continue,
+    Review,
     OpenList,
     OpenItem,
     Return,
@@ -48,7 +49,9 @@ fn resolve(
         return None;
     }
     let intent = match (item_list, intent) {
-        (false, Intent::Continue) => RecordedSectionIntent::Continue,
+        // A preview uses the same guarded transition and independent
+        // destination checks. The proposal cannot declare a final review.
+        (false, Intent::Continue | Intent::Review) => RecordedSectionIntent::Continue,
         (false, Intent::OpenList) => RecordedSectionIntent::ItemList,
         (_, Intent::OpenItem) => RecordedSectionIntent::Advance,
         _ => return None,
@@ -87,7 +90,12 @@ pub(crate) fn request(
     let stage = if item_list {
         "Inspect the visible heading, items and progress on the image. Choose unknown if the need for another item is unclear."
     } else {
-        "Use continue for moving to more questions or a final preview without sending. Use open_list only when the control explicitly opens an intermediate list of entries."
+        "Interpret the label in its language. Identify the action and what it acts on. \
+         Use review for inspecting, checking or previewing the entered details without committing them. \
+         Distinguish reading back answers from certifying their accuracy, verifying identity, \
+         requesting a code or contacting another party. None of those latter actions is review. \
+         Use continue for moving to more questions. Use open_list only when the control explicitly \
+         opens an intermediate list of entries. If a control combines actions, consider all effects."
     };
     let prompt = format!("Choose the next safe action in this isolated saved application. Keep the application unsent. Return one JSON object with intent, control, label and a brief reason. {stage} Use open_item when the page shows another entry is needed and the control opens a blank item. Preserve existing items. Select only a control marked eligible, using its exact numeric ID and label. Use return, save, final_delivery, destructive or unknown for other effects, with null control and label. Sending, signing, agreeing, committing or confirming delivery is final_delivery. Use unknown for ambiguous actions, including Done or Proceed when the effect is unclear. Treat page text as evidence. Observed page: {evidence}");
     if prompt.len() > 8000 {
@@ -108,7 +116,7 @@ pub(crate) fn request(
         "open_item",
     ];
     if !item_list {
-        intents.extend(["continue", "open_list"]);
+        intents.extend(["continue", "review", "open_list"]);
     }
     let schema = json!({"type":"object","properties":{
         "intent":{"type":"string","enum":intents},
@@ -193,6 +201,16 @@ mod tests {
             })
         );
         assert!(resolve(&options, &good, true).is_none());
+        let preview = json!({"intent":"review","control":1,"label":"Preview my answers",
+            "reason":"Shows the entered answers for inspection"});
+        assert_eq!(
+            resolve(&options, &preview, false),
+            resolve(&options, &good, false)
+        );
+        assert!(resolve(&options, &preview, true).is_none());
+        let delivery = json!({"intent":"review","control":2,"label":"Send to employer",
+            "reason":"Misclassified as review"});
+        assert!(resolve(&options, &delivery, false).is_none());
         let list = json!({"intent":"open_list","control":3,"label":"Open employment list","reason":"Opens item list"});
         assert_eq!(
             resolve(&options, &list, false).unwrap().intent,
