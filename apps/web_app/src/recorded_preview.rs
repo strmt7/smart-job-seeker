@@ -2804,6 +2804,10 @@ pub(crate) fn bounded_text(text: &str) -> String {
 #[cfg(windows)]
 fn record_document_evidence(view: &mut Value, document: &waypoint_browser::RecordedViewDocument) {
     view["document_url_sha256"] = json!(waypoint_domain::sha256_hex(document.url().as_bytes()));
+    if let Some((frame, loader)) = document.direct_child_identity() {
+        view["frame_sha256"] = json!(frame);
+        view["loader_sha256"] = json!(loader);
+    }
     if let Some(scope) = document.embedded_document_evidence() {
         view["embedded_document"] = json!(scope);
     }

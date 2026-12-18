@@ -784,7 +784,7 @@ pub struct CdpDriver {
     capture_sheet: Option<(String, String, String)>,
     captured_scope: Option<captured_frame::CapturedScope>,
     #[cfg(windows)]
-    mixed_frame: Option<CapturedFrame>,
+    mixed_frame: Option<captured_frame::MixedFrame>,
     review_identity: review_identity::Binding,
 }
 

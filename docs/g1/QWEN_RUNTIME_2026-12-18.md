@@ -962,9 +962,39 @@ replaced owners and both continuation intents. The 64 corpus and 14
 preview tests passed. No project processes, registrations or matching
 firewall events were observed at cleanup.
 
-Next test interrupted child capture and a child section that changes
-documents. Require fresh archive and loader evidence before crossing a
-document boundary, and combined answer evidence before final review.
+### Archived navigation across child documents
+
+The follow-up to d86d4f06 extends the child binding only after a reviewed
+action, a continuous owner and session, unchanged prior response history
+and a fresh broker response matching the browser's new document. Direct
+child views retain frame and loader hashes. The grader checks those
+against the transition and rejects frame swaps, reused loaders and
+missing responses. Unsolicited loads cannot renew the binding. After a
+successful detach an expired binding can recover to a blocked parent.
+
+The first unsolicited-load test blocked entry but the non-progressive
+field check still accepted the unchanged parent text. Mixed scalar entry
+now retains native control identity even on that path. The rerun rejected
+the old capture. Seven isolated mixed browser tests, one response test,
+14 preview tests and 65 corpus tests passed.
+
+| Fictional case | Archived child loads after entry | Verified answers | Strata completions |
+| --- | ---: | ---: | ---: |
+| Spanish, before the unsolicited-load refinement | 1 | 3/3 | 17 |
+| English, after refinement, reused field ID and selector | 2 | 4/4 | 24 |
+
+Both first runs used 65,536 context and xhigh. The Spanish case extended
+an earlier development layout. The English case retained one frame and
+three distinct loaders for first name, last name and city. Both verified
+the parent's email. Each stopped for manual review without a forward
+control, with zero blocked replay requests and no external delivery.
+Neither establishes combined final review or real employer completion.
+Available physical memory stayed above 19 GiB. Cleanup found no remaining
+project processes, services, tasks, startup entries or matching firewall
+events.
+
+Next inject child capture failure and require independent parent and child
+evidence before a combined final review. Keep child-only summaries manual.
 
 ## Upstream recheck
 

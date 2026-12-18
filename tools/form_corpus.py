@@ -1158,6 +1158,25 @@ def check_child_owner(host, child, inventory):
     return owner
 
 
+def check_mixed_transition(source, destination, step):
+    """Require one continuous child frame and a fresh loader for a changed document."""
+    changed = source.get('document_url_sha256') != destination.get('document_url_sha256')
+    if not changed:
+        if ('document_transition' in step or any(source.get(key) != destination.get(key)
+                for key in ('frame_sha256', 'loader_sha256'))):
+            raise ValueError('Unexpected mixed document replacement')
+        return
+    receipt = step.get('document_transition')
+    if (step.get('status') != 'advanced' or not archived_transition_binds(receipt, source, destination)
+            or 'embedded_source' in receipt or 'embedded_destination' in receipt
+            or source.get('frame_sha256') != destination.get('frame_sha256')
+            or destination.get('frame_sha256') != hashlib.sha256(receipt['frame'].encode()).hexdigest()
+            or destination.get('loader_sha256') != hashlib.sha256(receipt['loader'].encode()).hexdigest()
+            or not isinstance(source.get('loader_sha256'), str) or not SHA.fullmatch(source['loader_sha256'])
+            or source['loader_sha256'] == destination['loader_sha256']):
+        raise ValueError('Unbound mixed document transition')
+
+
 def observe_journey_views(workflow, fields, rehearsal, views, root):
     """Verify the ordered observed section and terminal evidence against the frozen workflow.
 
@@ -1249,7 +1268,6 @@ def observe_journey_views(workflow, fields, rehearsal, views, root):
                 or not exact_count(view.get('omitted_walls'), 0)):
             raise ValueError('Incomplete section inventory')
         if mixed and index > scope and (view.get('kind') != 'frame'
-                or view.get('document_url_sha256') != view_at(scope).get('document_url_sha256')
                 or check_child_owner(view_at(1), view, inventory) != owner):
             raise ValueError('Changed embedded owner or document during mixed entry')
         observed = set()
@@ -1292,12 +1310,16 @@ def observe_journey_views(workflow, fields, rehearsal, views, root):
             raise ValueError('Native transitions do not prove the declared section order')
         previous_document = source.get('document_url_sha256')
         next_document = landed.get('document_url_sha256')
-        if previous_document != next_document or 'document_transition' in step:
+        if mixed:
+            if step['view'] != previous_view + 1:
+                raise ValueError('Missing embedded transition')
+            check_mixed_transition(source, landed, step)
+        elif previous_document != next_document or 'document_transition' in step:
             if status != 'advanced' or not archived_transition_binds(
                     step.get('document_transition'), source, landed):
                 raise ValueError('Archived document transition does not bind the observed sections')
         ordinal, previous_view = next_ordinal, step['view']
-    if ordinal != section or stop['view'] <= previous_view:
+    if ordinal != section or stop['view'] <= previous_view or (mixed and stop['view'] != previous_view + 1):
         raise ValueError('Missing native section progression')
     if 'conditional_steps' in workflow:
         check_conditional_steps(workflow['conditional_steps'], steps[:-1], views,

@@ -171,6 +171,19 @@ fn digest(value: &Value) -> Option<&str> {
     Some(digest)
 }
 
+fn child_responses(report: &Value, target: &str) -> Result<Vec<Value>, DriverError> {
+    let rows = document_responses(report).ok_or_else(review)?;
+    let receipts: Vec<_> = rows
+        .iter()
+        .filter(|row| row["frame"] == target)
+        .cloned()
+        .collect();
+    if receipts.is_empty() {
+        return Err(review());
+    }
+    Ok(receipts)
+}
+
 fn initial_document_matches(report: &Value, frame: &str, loader: &str, url: &str) -> bool {
     let Some(rows) = document_responses(report) else {
         return false;
@@ -358,10 +371,10 @@ impl CdpDriver {
         {
             return Err(review());
         }
-        self.verify_frame_documents(frame)
+        self.verify_frame_documents(frame).map(|_| ())
     }
 
-    fn verify_frame_documents(&mut self, frame: &CapturedFrame) -> Result<(), DriverError> {
+    fn verify_frame_documents(&mut self, frame: &CapturedFrame) -> Result<Vec<Value>, DriverError> {
         self.parent_frame_owner(frame)?;
         let root = self.document_with_frames(true)?;
         let mut owners = Vec::new();
@@ -380,10 +393,57 @@ impl CdpDriver {
                 &frame.parent_loader,
                 &frame.parent_url,
             )
-            || !initial_document_matches(&report, &frame.target, &frame.loader, &frame.url)
         {
             return Err(review());
         }
+        let rows = child_responses(&report, &frame.target)?;
+        match &self.mixed_frame {
+            Some(pinned) if pinned.frame.id == frame.id && pinned.responses == rows => Ok(rows),
+            None if initial_document_matches(&report, &frame.target, &frame.loader, &frame.url) => {
+                Ok(rows)
+            }
+            _ => Err(review()),
+        }
+    }
+
+    // Only the guarded navigation path can extend an inspected child's
+    // response history. A fresh DOM inspection alone never authorizes it.
+    pub(super) fn bind_mixed_transition(
+        &mut self,
+        before: &RecordedDocument,
+        current: &RecordedDocument,
+        checkpoint: &Value,
+        proof: &RecordedDocumentTransition,
+    ) -> Result<(), DriverError> {
+        self.validate_captured_frame(false)?;
+        let report = self.rehearsal_replay_report()?;
+        let pinned = self.mixed_frame.as_mut().ok_or_else(review)?;
+        let frame = &pinned.frame;
+        let scope = self.captured_scope.as_ref().ok_or_else(review)?;
+        if scope.frame.id != frame.id
+            || scope.session != self.cdp.session
+            || before.frame != frame.target
+            || before.loader != frame.loader
+            || before.url != frame.url
+            || current.loader != scope.frame.loader
+            || current.url != scope.frame.url
+            || current.lease.as_ref() != Some(&scope.key)
+            || current.owner_scope.as_ref() != Some(&scope.session)
+            || report["blocked"] != 0
+            || !initial_document_matches(
+                &report,
+                &frame.parent_frame,
+                &frame.parent_loader,
+                &frame.parent_url,
+            )
+            || child_responses(checkpoint, &frame.target)? != pinned.responses
+            || transition(before, current, checkpoint, &report, &self.cdp.events).as_ref()
+                != Some(proof)
+        {
+            return Err(review());
+        }
+        pinned.responses = child_responses(&report, &frame.target)?;
+        pinned.frame = scope.frame.clone();
         Ok(())
     }
 
@@ -405,7 +465,7 @@ impl CdpDriver {
         {
             return Err(review());
         }
-        self.verify_frame_documents(frame)?;
+        let responses = self.verify_frame_documents(frame)?;
         let child = self.enter_captured_frame(frame)?;
         let parent_again = self.leave_captured_frame()?;
         if child.schema.fields.is_empty()
@@ -415,7 +475,10 @@ impl CdpDriver {
         {
             return Err(review());
         }
-        self.mixed_frame = Some(frame.clone());
+        self.mixed_frame = Some(MixedFrame {
+            frame: frame.clone(),
+            responses,
+        });
         match self.inspect_current() {
             Ok(form) if form.schema == parent.schema && !form.independent_field_entry_blocked() => {
                 Ok(form)
@@ -431,7 +494,7 @@ impl CdpDriver {
         &mut self,
         parent: RecordedParent<'_>,
     ) -> Result<(), DriverError> {
-        let frame = self.mixed_frame.as_ref().ok_or_else(review)?;
+        let frame = &self.mixed_frame.as_ref().ok_or_else(review)?.frame;
         let scope = self.captured_scope.as_ref().ok_or_else(review)?;
         if frame.id != scope.frame.id
             || self.cdp.session != scope.session
@@ -488,7 +551,7 @@ impl CdpDriver {
         if !Self::only_frame_walls(walls) {
             return Err(review());
         }
-        let pinned = self.mixed_frame.clone().ok_or_else(review)?;
+        let pinned = self.mixed_frame.as_ref().ok_or_else(review)?.frame.clone();
         let current = self.captured_frames()?;
         let [frame] = current.frames.as_slice() else {
             return Err(review());

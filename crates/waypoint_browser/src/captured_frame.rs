@@ -179,6 +179,14 @@ pub struct RecordedParent<'a> {
 }
 
 #[cfg(windows)]
+pub(super) struct MixedFrame {
+    frame: CapturedFrame,
+    // At most the broker's bounded document-response inventory. Retain
+    // only this child's acknowledgments, never page bytes or field values.
+    responses: Vec<Value>,
+}
+
+#[cfg(windows)]
 pub(super) struct MixedNavigation<'a> {
     parent: RecordedParent<'a>,
     child: &'a LiveForm,
@@ -620,6 +628,18 @@ pub struct RecordedViewDocument {
 
 #[cfg(windows)]
 impl RecordedViewDocument {
+    /// Identify a separately attached document without exposing its session.
+    /// Inline frames have their own enclosing-document proof.
+    pub fn direct_child_identity(&self) -> Option<(String, String)> {
+        self.container.lease.as_ref()?;
+        self.inline.is_none().then(|| {
+            (
+                waypoint_domain::sha256_hex(self.container.frame.as_bytes()),
+                waypoint_domain::sha256_hex(self.container.loader.as_bytes()),
+            )
+        })
+    }
+
     /// Returns the saved inline document URL when bound, otherwise the containing document URL.
     pub fn url(&self) -> &str {
         self.inline
@@ -1358,11 +1378,7 @@ impl CdpDriver {
             }
             let mut current_document = self.recorded_document()?;
             if current_document != active_document {
-                if parent.is_some()
-                    || inline.is_some()
-                    || backend.is_none()
-                    || document_transition.is_some()
-                {
+                if inline.is_some() || backend.is_none() || document_transition.is_some() {
                     return Ok(Stopped(DocumentChanged));
                 }
                 if self.captured_scope.is_some() {
@@ -1398,6 +1414,18 @@ impl CdpDriver {
                     observation = None;
                     continue;
                 };
+                if parent.is_some()
+                    && self
+                        .bind_mixed_transition(
+                            &navigation_document,
+                            &current_navigation,
+                            &replay_before,
+                            &proof,
+                        )
+                        .is_err()
+                {
+                    return Ok(Stopped(DocumentChanged));
+                }
                 document_transition = Some(proof);
                 active_document = current_document;
                 active_navigation = current_navigation;
@@ -2174,7 +2202,13 @@ impl CdpDriver {
         } else {
             None
         };
-        let backend = (progressive || combobox.is_some())
+        // A child can replace the parent's controls while preserving their
+        // values. Retain the native binding even for non-progressive entry.
+        #[cfg(windows)]
+        let mixed = self.mixed_frame.is_some();
+        #[cfg(not(windows))]
+        let mixed = false;
+        let backend = (progressive || mixed || combobox.is_some())
             .then(|| self.recorded_field_backend(selector))
             .transpose()?;
         let network_before = self.observed_non_read_requests()?;
@@ -2441,7 +2475,10 @@ impl CdpDriver {
             Some(current)
         } else {
             check_scope(self, "after field entry")?;
-            None
+            if mixed && self.recorded_field_backend(selector)? != backend.ok_or_else(review)? {
+                return Err(review());
+            }
+            mixed.then(|| form.clone())
         };
         self.verify_recorded_command(&command, selection.as_ref())?;
         self.observed_non_read_requests()?;
@@ -3583,7 +3620,8 @@ impl CdpDriver {
             }
         }
     }
-    /// Leaves the active recorded child scope, restores its parent and returns the parent inspection.
+    /// Leaves the active recorded child scope and returns the parent inspection.
+    /// An expired mixed binding can only recover to a blocked parent.
     /// # Errors
     /// Reports absent scope, detach failure or failed parent inspection.
     pub fn leave_captured_frame(&mut self) -> Result<LiveForm, DriverError> {
@@ -3594,7 +3632,19 @@ impl CdpDriver {
         self.pointer_position = None;
         self.capture_sheet = scope.parent_sheet;
         self.detach_captured_alias(&scope.session)?;
-        self.inspect_current()
+        match self.inspect_current() {
+            #[cfg(windows)]
+            Err(error) if self.mixed_frame.is_some() => {
+                // Preserve the saved handoff after an unsolicited child load.
+                // Never let recovery certify the old answers or mask detach errors.
+                self.mixed_frame = None;
+                match self.inspect_current() {
+                    Ok(parent) if parent.independent_field_entry_blocked() => Ok(parent),
+                    _ => Err(error),
+                }
+            }
+            result => result,
+        }
     }
     fn validate_captured_frame(&mut self, refresh: bool) -> Result<(), DriverError> {
         let Some(scope) = self.captured_scope.as_ref() else {
@@ -3677,6 +3727,18 @@ impl CdpDriver {
     /// # Errors
     /// Reports changed, absent or unverifiable recorded scope.
     pub(super) fn refresh_captured_form(&mut self) -> Result<(), DriverError> {
+        #[cfg(windows)]
+        if let (Some(pinned), Some(scope)) = (&self.mixed_frame, &self.captured_scope) {
+            // Only a reviewed navigation with a verified response may bind
+            // a new document. Inspection cannot adopt an incidental reload.
+            if pinned.frame.id != scope.frame.id
+                || pinned.frame.loader != scope.frame.loader
+                || pinned.frame.url != scope.frame.url
+            {
+                return Err(review());
+            }
+            return self.validate_captured_frame(false);
+        }
         self.validate_captured_frame(true)
     }
     /// Translate a verified child point into its direct parent's viewport. This

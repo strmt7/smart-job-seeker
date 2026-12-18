@@ -563,6 +563,25 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Changed embedded owner'):
             observe()
 
+    def test_mixed_document_change_requires_native_frame_and_new_loader(self):
+        frame = hashlib.sha256(b'child').hexdigest()
+        source = dict(document_url_sha256=self.current, frame_sha256=frame, loader_sha256='1' * 64)
+        target = dict(document_url_sha256=self.review, frame_sha256=frame,
+                      loader_sha256=hashlib.sha256(b'new').hexdigest())
+        proof = dict(frame='child', loader='new', network_request='request', http_status=200,
+                     from_url_sha256=self.current, url_sha256=self.review, archive_body_sha256=self.pdf)
+        step = dict(status='advanced', document_transition=proof)
+        corpus.check_mixed_transition(source, target, step)
+        for row, key, wrong in [
+                (source, 'frame_sha256', self.pdf), (target, 'frame_sha256', self.pdf),
+                (source, 'loader_sha256', target['loader_sha256']), (proof, 'loader', 'other'),
+                (proof, 'frame', 'other'), (proof, 'url_sha256', self.current),
+                (step, 'status', 'conditional_reinspection'), (step, 'document_transition', None)]:
+            with self.subTest(key=key), patch.dict(row, {key: wrong}), self.assertRaises(ValueError):
+                corpus.check_mixed_transition(source, target, step)
+        with self.assertRaisesRegex(ValueError, 'replacement'):
+            corpus.check_mixed_transition(source, dict(target, document_url_sha256=self.current), {})
+
     def use_strata(self):
         frames = [dict(sequence=1, task='contact_intent', reasoning_tokens=8,
                        usage=dict(prompt_tokens=100, completion_tokens=12, wall_time_ms=50))]

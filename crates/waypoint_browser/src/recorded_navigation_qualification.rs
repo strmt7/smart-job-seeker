@@ -2143,8 +2143,22 @@ fn mixed_form_refuses_competing_parent_action() {
     mixed_form_case(MixedCase::Competing);
 }
 
+#[test]
+#[ignore = "explicit fictional mixed navigation with isolated headless engine"]
+fn mixed_form_crosses_archived_child_documents() {
+    mixed_form_case(MixedCase::Document);
+}
+
+#[test]
+#[ignore = "explicit fictional mixed navigation with isolated headless engine"]
+fn mixed_form_rejects_unsolicited_child_document() {
+    mixed_form_case(MixedCase::Unsolicited);
+}
+
 #[derive(Debug, PartialEq)]
 enum MixedCase {
+    Document,
+    Unsolicited,
     ChangedOnInput,
     Stable,
     Continue,
@@ -2184,7 +2198,11 @@ fn mixed_form_case(case: MixedCase) {
         ),
         (
             child,
-            if navigate {
+            if case == MixedCase::Document {
+                r#"<label for=name>Supervisor name</label><input id=name required>
+                <button type=button onclick="location.assign('/location')">Next section</button>"#
+                    .to_owned()
+            } else if navigate {
                 let on_hover = if hover {
                     "parent.postMessage('changed','https://team.invalid')"
                 } else {
@@ -2207,6 +2225,16 @@ fn mixed_form_case(case: MixedCase) {
             waypoint_net::read_asset_response(&mut std::io::Cursor::new(wire), "GET", 1024 * 1024)
                 .unwrap();
         builder.add(url, response).unwrap();
+    }
+    if matches!(case, MixedCase::Document | MixedCase::Unsolicited) {
+        let body = r#"<!doctype html><link rel=icon href=data:,><label for=city>City</label><input id=city required>"#;
+        let wire = format!("HTTP/1.1 200 Fictional\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{body}",body.len());
+        let response =
+            waypoint_net::read_asset_response(&mut std::io::Cursor::new(wire), "GET", 1024 * 1024)
+                .unwrap();
+        builder
+            .add("https://reference.invalid/location", response)
+            .unwrap();
     }
     let snapshot = builder.finish().unwrap();
     config.schema = 2;
@@ -2243,6 +2271,32 @@ fn mixed_form_case(case: MixedCase) {
             |_| Ok(()),
         )?;
         driver.verify_recorded_field(&supervisor)?;
+        if case == MixedCase::Unsolicited {
+            driver
+                .cdp
+                .call(
+                    "Runtime.evaluate",
+                    json!({"expression":"location.assign('/location')"}),
+                )
+                .map_err(derr)?;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while driver.current_url()? != "https://reference.invalid/location" {
+                if std::time::Instant::now() >= deadline {
+                    return Err(DriverError("Expected the archived child to load".into()));
+                }
+                driver
+                    .cdp
+                    .pump_checked(std::time::Duration::from_millis(50))
+                    .map_err(derr)?;
+            }
+            assert!(driver.inspect_current().is_err());
+            assert!(driver.verify_recorded_field(&supervisor).is_err());
+            let restored = driver.leave_captured_frame()?;
+            assert!(restored.independent_field_entry_blocked());
+            assert_ne!(restored, verified);
+            assert!(driver.verify_recorded_field(&applicant).is_err());
+            return Ok(());
+        }
         if navigate {
             let mut reviewer = Reviewer {
                 label: "Next section",
@@ -2270,6 +2324,35 @@ fn mixed_form_case(case: MixedCase) {
                 "{:?}",
                 reviewer.inventory
             );
+            if case == MixedCase::Document {
+                let RecordedSectionOutcome::Advanced {
+                    form,
+                    document_transition: Some(proof),
+                    ..
+                } = outcome
+                else {
+                    if let RecordedSectionOutcome::Stopped(reason) = outcome {
+                        return Err(DriverError(format!("Document stopped: {}", json!(reason))));
+                    }
+                    return Err(DriverError("Expected child document transition".into()));
+                };
+                assert_eq!(
+                    json!(proof)["url_sha256"],
+                    waypoint_domain::sha256_hex(b"https://reference.invalid/location")
+                );
+                assert!(driver.verify_recorded_field(&supervisor).is_err());
+                let city = driver.rehearse_recorded_field_reviewed(
+                    &form,
+                    &form.schema.fields[0].selector,
+                    "Oslo",
+                    &[],
+                    |_| Ok(()),
+                )?;
+                driver.verify_recorded_field(&city)?;
+                assert_eq!(driver.leave_captured_frame()?, verified);
+                driver.verify_recorded_field(&applicant)?;
+                return Ok(());
+            }
             let used = driver.cdp.call("Runtime.evaluate", json!({"expression":"document.body.dataset.used === 'yes'","returnByValue":true})).map_err(derr)?;
             assert_eq!(used["result"]["value"], !hover && !competing);
             if hover || competing {
