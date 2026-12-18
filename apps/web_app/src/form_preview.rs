@@ -722,8 +722,10 @@ impl From<&str> for FillError {
 /// The review carries the inspected preview, approved replacement snapshots,
 /// and optional saved listing binding. Records the consumed `grant` in `ws`
 /// before entering values and records field outcomes in `context.completed`.
-/// Rechecks the inspected structure before each mapping and after
-/// final readback. Returns the number of mappings only if all checks pass.
+/// Rechecks the inspected structure before each mapping. Reads the current
+/// listing, eligibility and duplicate hold together before authorization,
+/// immediately before each edit and after final readback. No database
+/// transaction spans browser I/O. Returns the mapping count on success.
 ///
 /// # Errors
 /// A stale role, page, approval or preflight value blocks fill. A failure
@@ -753,15 +755,24 @@ pub fn apply_reviewed_text_fields_with_replacements(
     if grant.operation != GrantOperation::Prefill {
         return Err("A prefill grant is required".into());
     }
-    let job = ws
-        .job(job_id)
-        .map_err(|e| e.to_string())?
-        .ok_or("Job not found")?;
-    if !crate::form_review_current(ws, &job, url, listing_binding)
-        .map_err(|error| error.to_string())?
-    {
-        return Err("Job or destination changed; review again".into());
-    }
+    // Browser reads can outlive a workspace revision. Each check takes a new
+    // short snapshot and releases it before any browser operation.
+    let checked_job = |ws: &Workspace| {
+        ws.read_snapshot(|ws| -> Result<_, crate::request_error::RequestError> {
+            let job = ws.job(job_id)?.ok_or("Job not found")?;
+            if !crate::form_review_current(ws, &job, url, listing_binding)? {
+                return Err("Job or destination changed; review again".into());
+            }
+            if ws.has_duplicate_hold(job_id)? {
+                return Err(
+                    "Review possible duplicate jobs before filling this application".into(),
+                );
+            }
+            Ok(job)
+        })
+        .map_err(|error| error.to_string())
+    };
+    let job = checked_job(ws)?;
     if !source_reviewed {
         return Err("Destination review is required".into());
     }
@@ -870,6 +881,7 @@ pub fn apply_reviewed_text_fields_with_replacements(
         .observed_non_read_requests()
         .map_err(|_| "Network observation was unavailable before filling".to_string())?
         .ok_or("Network observation was unavailable before filling")?;
+    checked_job(ws)?;
     grant
         .authorize(
             intent,
@@ -928,7 +940,9 @@ pub fn apply_reviewed_text_fields_with_replacements(
         };
         // Poll again after inspection to include late events from a previous input.
         verify_batch_network(driver, network_count)?;
-        execute_and_verify_field(driver, preview, field, &command, completed)?;
+        execute_and_verify_field(driver, preview, field, &command, completed, || {
+            checked_job(ws).map(|_| ())
+        })?;
         verify_batch_network(driver, network_count)?;
     }
     // Check again after all writes because later fields can change earlier ones.
@@ -938,6 +952,7 @@ pub fn apply_reviewed_text_fields_with_replacements(
     }
     verify_batch_structure(driver, preview, &fresh, true)?;
     verify_batch_network(driver, network_count)?;
+    checked_job(ws)?;
     Ok(preview.suggestions.len())
 }
 
@@ -985,6 +1000,7 @@ fn execute_and_verify_field(
     field: &waypoint_applications::form_mapping::FormField,
     command: &BrowserCommand,
     completed: &mut Vec<Value>,
+    before_write: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
     // Avoid generating input/change events when the exact reviewed value is
     // already visible and valid. Verification remains required and the field
@@ -993,6 +1009,7 @@ fn execute_and_verify_field(
         completed.push(serde_json::json!({"selector":field.selector,"label":field.label,"already_matching":true,"verified":true}));
         return Ok(());
     }
+    before_write()?;
     driver.execute(command).map_err(|e| {
         format!(
             "Prefill stopped at {}; review the form: {e}",
@@ -2085,6 +2102,7 @@ mod tests {
 
     #[test]
     fn source_route_prefill_rechecks_binding_before_writing() {
+        type ListingChange = (&'static str, Box<dyn FnOnce()>);
         struct FixtureDriver {
             live: LiveForm,
             written: String,
@@ -2092,6 +2110,7 @@ mod tests {
             network_available: bool,
             relabel_on_preflight: bool,
             delayed_request: Option<u64>,
+            change: Option<ListingChange>,
         }
         impl BrowserDriver for FixtureDriver {
             fn check_text_candidate(
@@ -2138,7 +2157,18 @@ mod tests {
             fn ensure_text_replaceable(&mut self, _: &str, _: &str) -> Result<(), DriverError> {
                 Ok(())
             }
-            fn verify_text_value(&mut self, _: &str, expected: &str) -> Result<(), DriverError> {
+            fn verify_text_value(
+                &mut self,
+                selector: &str,
+                expected: &str,
+            ) -> Result<(), DriverError> {
+                if self
+                    .change
+                    .as_ref()
+                    .is_some_and(|(target, _)| *target == selector)
+                {
+                    self.change.take().unwrap().1();
+                }
                 if self.written == expected {
                     Ok(())
                 } else {
@@ -2162,7 +2192,8 @@ mod tests {
         let body = format!(
             r#"{{"jobs":[{{"id":"fixture","title":"Engineer","jobUrl":"{listing}","applyUrl":"{route}","descriptionPlain":"{earlier}"}}]}}"#
         );
-        let mut ws = Workspace::in_memory().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open(directory.path()).unwrap();
         let target = [waypoint_workspace::DiscoveryTarget::new("ashby", "ashby")];
         let fetcher = waypoint_workspace::StaticFetcher::default().route(board, &body);
         ws.discover(&target, &fetcher, 100);
@@ -2218,6 +2249,7 @@ mod tests {
             network_available: false,
             relabel_on_preflight: false,
             delayed_request: None,
+            change: None,
         };
         let intent = IntentId::new("fixture-route").unwrap();
         let packet = Sha256Digest::of("fictional profile");
@@ -2320,6 +2352,79 @@ mod tests {
         );
         assert_eq!(driver.written, "Fictional");
         driver.delayed_request = None;
+        let mut other = ws.job(&job.id).unwrap().unwrap();
+        other.id = JobIdentityId::new("other-job").unwrap();
+        other.title = "Product designer".into();
+        other.employer = "Studio Example".into();
+        other.canonical_url = Some("https://example.org/other".into());
+        other.content_hash = None;
+        other.requisition_id = None;
+        let other_description = "Create accessible product designs.";
+        let db = directory.path().join("jobs.sqlite3");
+        // Seed an existing row awaiting background indexing. Manual import
+        // normally indexes immediately and would make this check vacuous.
+        {
+            let mut store = waypoint_store::Store::open(&db).unwrap();
+            store.upsert_job(&other).unwrap();
+            store
+                .set_job_description(&other.id, Some(other_description))
+                .unwrap();
+        }
+        assert!(ws.duplicate_index_pending().unwrap());
+        let archive = Workspace::open_archive_reader(&db).unwrap();
+        let check_other = |reader: &Workspace| {
+            let saved = reader.job(&other.id).unwrap().unwrap();
+            assert_eq!(saved.state, ApplicationState::Shortlisted);
+            assert_eq!(saved.canonical_url, other.canonical_url);
+            assert_eq!(
+                reader.job_description(&other.id).unwrap().as_deref(),
+                Some(other_description)
+            );
+            assert!(!reader.has_duplicate_hold(&other.id).unwrap());
+        };
+        check_other(&archive);
+        for (selector, expected, id) in [
+            ("#name", "", "late-first"),
+            ("#later", "Fictional", "late-second"),
+        ] {
+            driver.written.clear();
+            let writer = Workspace::open_workspace_rank_worker(&db).unwrap();
+            let key = job.id.clone();
+            driver.change = Some((
+                selector,
+                Box::new(move || {
+                    if selector == "#name" {
+                        assert!(writer.duplicate_index_pending().unwrap());
+                        writer.index_next_duplicate_job("").unwrap();
+                        assert!(!writer.duplicate_index_pending().unwrap());
+                    }
+                    assert_eq!(
+                        writer
+                            .replace_reviewed_description(&key, Some(earlier), revised, "106")
+                            .unwrap(),
+                        waypoint_store::ReviewedDescriptionResult::Updated
+                    );
+                }),
+            ));
+            let mut late = approval(id);
+            let error = attempt(&mut ws, &mut driver, &mut late).unwrap_err();
+            assert!(
+                error.to_string().contains("Job or destination changed"),
+                "{error}"
+            );
+            assert!(late.consumed);
+            assert_eq!(driver.written, expected);
+            check_other(&archive);
+            assert_eq!(
+                archive.job_description(&job.id).unwrap().as_deref(),
+                Some(revised)
+            );
+            assert_eq!(
+                ws.replace_reviewed_description(&job.id, Some(revised), earlier, "107")
+                    .unwrap(),
+                waypoint_store::ReviewedDescriptionResult::Updated
+            );
+        }
         driver.reveal_on_fill = true;
         driver.written.clear();
         let error = attempt(&mut ws, &mut driver, &mut grant).unwrap_err();
@@ -2334,6 +2439,10 @@ mod tests {
             "{error}"
         );
         assert_eq!(driver.written, "Fictional");
+        drop(archive);
+        drop(ws);
+        let reopened = Workspace::open(directory.path()).unwrap();
+        check_other(&reopened);
         assert!(grant.consumed);
     }
 
@@ -2534,8 +2643,15 @@ mod tests {
                     value: mapping.value.clone(),
                 },
             };
-            execute_and_verify_field(&mut driver, &preview, field, &command, &mut completed)
-                .unwrap();
+            execute_and_verify_field(
+                &mut driver,
+                &preview,
+                field,
+                &command,
+                &mut completed,
+                || Ok(()),
+            )
+            .unwrap();
             assert_eq!(
                 driver
                     .read_attribute(&field.selector, "data-change-events")
@@ -2676,8 +2792,15 @@ mod tests {
                 selector: mapping.field_selector.clone(),
                 value: mapping.value.clone(),
             };
-            execute_and_verify_field(&mut driver, &preview, field, &command, &mut completed)
-                .unwrap();
+            execute_and_verify_field(
+                &mut driver,
+                &preview,
+                field,
+                &command,
+                &mut completed,
+                || Ok(()),
+            )
+            .unwrap();
         }
         assert_eq!(completed.len(), 2);
         assert_eq!(completed[0]["already_matching"], true);
@@ -3064,7 +3187,14 @@ mod tests {
                 selector: mapping.field_selector.clone(),
                 value: mapping.value.clone(),
             };
-            execute_and_verify_field(&mut driver, &preview, field, &command, &mut completed)
+            execute_and_verify_field(
+                &mut driver,
+                &preview,
+                field,
+                &command,
+                &mut completed,
+                || Ok(()),
+            )
         });
         assert!(outcome.unwrap_err().contains("Name (field 1 of 2)"));
         assert_eq!(driver.written, vec!["#first"]);
@@ -3122,6 +3252,7 @@ mod tests {
                 value: PacketValue::Text("private-fixture".into()),
             },
             &mut completed,
+            || Ok(()),
         )
         .unwrap_err();
         assert!(error.contains("Reference code"));
