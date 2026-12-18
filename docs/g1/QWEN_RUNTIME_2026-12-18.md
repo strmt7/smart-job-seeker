@@ -722,6 +722,43 @@ Rust tests and the source-copy UI suite passed. Five opt-in Rust tests
 were skipped. UI coverage used the JavaScript harness, not a rendered
 browser. Keep these cases separate from release qualification.
 
+## Navigation across document boundaries
+
+The [saved handoff check](../LOCAL_VISION_QUALIFICATION.md#saved-handoffs-across-frames)
+rendered four synthetic records at both 390 and 1440 pixels. All eight
+opened the expected view. The workspace selected the child with an
+unanswered question, a legacy stop without a next button, a verified
+summary, or an unverified summary with an inspection warning. The
+incomplete case displayed no successful verification. Returning to the
+parent removed the child question. This tested the current renderer,
+not the complete workspace startup or a model decision.
+
+An independent offline form asked for the referring employee on the
+parent and the applicant and supervisor in a same-origin frame. Only
+the applicant was known. The original run failed. It verified that name
+and left both unknowns blank, but could not choose a single navigation
+document and reported `verification_unavailable`. The original key
+also expected a separate child view. Native evidence showed a composite
+parent view with three controls, two with child document identities.
+
+The revised driver rechecks document, field and replay evidence before
+reporting missing required answers, without first choosing a navigation
+document. A development key used the container URL for the terminal view.
+Control identities, expected values, outcome and stop reason stayed
+unchanged. Both original and corrected records were retained. All four
+visual prompt and image hash pairs matched. The only build input change
+was `captured_frame.rs`. The rerun verified the applicant, left both
+unknowns blank and named the required supervisor field for manual review.
+This does not qualify navigation among multiple possible owners.
+
+The Italian navigation regression still reached verified final review
+with the reference blank. Only a JavaScript test differed between the
+two revised build inventories. The three GPU runs used the preceding
+Compact profile, peaked at 5.85 GiB Job commit and had at least 20.59 GiB
+of sampled free physical RAM. No delivery occurred. The host audit found
+no project processes, startup items, services or tasks and no matching
+firewall events were observed.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,

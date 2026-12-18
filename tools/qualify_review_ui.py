@@ -150,6 +150,7 @@ def main():
     scenario = parser.add_mutually_exclusive_group()
     scenario.add_argument('--rescan-run', type=Path, help='Replay the verified --cancel-rescan run directory')
     scenario.add_argument('--contact-scope', action='store_true', help='Check field caption geometry without a model')
+    scenario.add_argument('--saved-handoff', action='store_true', help='Render saved frame stops and final review offline')
     scenario.add_argument('--career-redraw', action='store_true', help='Replace repeated editors during pending history review')
     scenario.add_argument('--native-origin-review', action='store_true', help='Check separate-origin frame classification offline')
     scenario.add_argument('--native-embedded-review', action='store_true', help='Verify inline frame replacement and shadow-root guidance offline')
@@ -168,15 +169,16 @@ def main():
     if not node or sys.platform != 'win32':
         parser.error('Requires Windows and Node.js')
     engine = args.browser_bundle.absolute()
-    executable = args.executable.resolve(strict=not (args.contact_scope or args.career_redraw))
+    executable = args.executable.resolve(strict=not (args.contact_scope or args.career_redraw or args.saved_handoff))
     playwright = args.playwright.resolve(strict=True)
     script = REPO / 'apps/web_app/scripts/qualify-review.cjs'
     worker = REPO / 'crates/waypoint_browser/src/rehearsal_worker.py'
     inputs = [Path(__file__), script, script.with_name('isolated-playwright.cjs'), worker, playwright / 'package.json']
-    if args.career_redraw:
-        inputs.append(script.with_name('qualify-career-redraw.cjs'))
+    if args.career_redraw or args.saved_handoff:
+        inputs.append(script.with_name('qualify-saved-handoff.cjs' if args.saved_handoff else 'qualify-career-redraw.cjs'))
         inputs.extend(REPO / 'apps/web_app/web' / name for name in
-                      ('app.js', 'history-mapping.js', 'style.css', 'workspace-theme.css'))
+                      ('app.js', 'source-copy.js' if args.saved_handoff else 'history-mapping.js',
+                       'style.css', 'workspace-theme.css'))
     elif args.contact_scope:
         inputs.extend([script.with_name('qualify-contact-scope.cjs'),
                        worker.with_name('field_label_context.js')])
@@ -214,6 +216,8 @@ def main():
             command.append('--contact-scope')
         elif args.career_redraw:
             command.append('--career-redraw')
+        elif args.saved_handoff:
+            command.append('--saved-handoff')
         receipt['run'] = run(command, environment, folder / 'native.private.log', 140)
         if receipt['run']['exit_code'] or [digest(file) for file in inputs] != sources:
             raise RuntimeError('Review UI check failed or inputs changed')
@@ -230,6 +234,14 @@ def main():
                 raise RuntimeError('Missing workspace restart evidence')
             receipt['screenshots'] = {name: digest(folder / name) for name in
                                       ('1440-recovered.png', '1440-reopened.png', '1440-retired.png')}
+        elif args.saved_handoff:
+            expected = [{'width': width, 'scenario': name, 'selected': view}
+                        for width in (1440, 390) for name, view in
+                        [('required', 2), ('legacy', 2), ('final', 3), ('incomplete', 3)]]
+            if result['exits'] != [0] or result['cases'] != expected:
+                raise RuntimeError('Missing saved handoff evidence')
+            receipt['screenshots'] = {p.name: digest(p) for case in expected
+                                      for p in (folder / f"{case['width']}-{case['scenario']}.png",)}
         elif args.career_redraw:
             expected = [{'width': width, 'phase': phase, 'values': ['', 'Manual edit'],
                          'retired': True, 'referenceOnly': True}

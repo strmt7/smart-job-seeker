@@ -586,6 +586,27 @@ function harness(api, onFinished, latest = () => null) {
     return panel;
   };
   const pendingSummary = summaryPreview(false, summaryRecord);
+  const handoffView = {kind:'frame', scope_view:2, section:1, label:'Additional details'};
+  const handoffStop = {status:'stopped', view:2, reason:'required_fields_unverified'};
+  const handoffSelection = (sections, view=handoffView, additional=[]) => {
+    const saved = harness(async () => {}).preview({
+      views:[preview.views[0],view,...additional],
+      rehearsal:{scope:'fictional_saved_form',halted:true,sections}
+    }, {});
+    return find(saved,node => node.tag==='select').value;
+  };
+  assert.equal(handoffSelection([handoffStop]), '1');
+  for (const view of [0, -1, 3, 1.5, '2', null]) {
+    assert.equal(handoffSelection([{...handoffStop, view}]), '0');
+  }
+  assert.equal(handoffSelection([handoffStop], {kind:'unsupported'}), '0');
+  assert.equal(handoffSelection([handoffStop,{status:'advanced',view:2,to:3}]), '0');
+  const reviewStop = {...handoffStop,reason:'no_editable_fields',review_view:3};
+  const linkedHandoff = {...handoffView,review_observation:true,observed_after_view:2,final_summary:summaryRecord};
+  assert.equal(handoffSelection([reviewStop],handoffView,[linkedHandoff]), '2');
+  for (const change of [{scope_view:1},{observed_after_view:1},{review_observation:false},{final_summary:null}]) {
+    assert.equal(handoffSelection([reviewStop],handoffView,[{...linkedHandoff,...change}]), '0');
+  }
   assert(find(pendingSummary,node => node.textContent==='Summary needs review'));
   assert(find(pendingSummary,node => node.textContent==='1 of 2 prepared answers verified in the saved summary.'));
   assert(find(pendingSummary,node => node.textContent==='Contact · Email · Summary value differs'));

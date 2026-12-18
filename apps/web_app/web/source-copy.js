@@ -493,7 +493,9 @@
         if (!stopNotice) details.append(el('p', summaryLabel, verifiedSummary ? 'footnote' : 'review-label'));
         if (preview.final_review_image_verified !== false && expected !== null && matched !== null
             && (verifiedSummary || matched < expected)) {
-          details.append(el('p', `${matched} of ${expected} prepared answers verified in the saved summary.`, 'footnote'));
+          const progress = expected === 1 && matched === 1 ? 'One prepared answer'
+            : `${matched} of ${expected} prepared ${expected === 1 ? 'answer' : 'answers'}`;
+          details.append(el('p', `${progress} verified in the saved summary.`, 'footnote'));
         }
         const checkedFiles = count(summary.attachment_matched_count);
         if (checkedFiles > 0 && matched !== null && checkedFiles <= matched) {
@@ -787,7 +789,26 @@
         button.disabled = false;
       }
     }
-    select.value = String(verifiedReview >= 0 ? verifiedReview : firstView);
+    // A parent page can finish before its child asks for an answer. Only
+    // select the terminal stop, never an earlier scope's navigation gap.
+    let initialView = firstView;
+    if (verifiedReview >= 0) initialView = verifiedReview;
+    else if (lastStop && lastStop === transitions.at(-1) && Number.isSafeInteger(lastStop.view)) {
+      const source = captures[lastStop.view - 1];
+      const review = captures[lastStop.view];
+      if (supportedView(source)) {
+        if (['required_fields_unverified', 'no_forward_control'].includes(lastStop.reason)) {
+          initialView = lastStop.view - 1;
+        } else if (lastStop.reason === 'no_editable_fields' && lastStop.review_view === lastStop.view + 1
+            && supportedView(review) && review.review_observation === true
+            && review.final_summary?.scope === 'offline_saved_summary' && review.observed_after_view === lastStop.view
+            && Number.isSafeInteger(source.scope_view) && source.scope_view > 0
+            && source.scope_view <= lastStop.view && review.scope_view === source.scope_view) {
+          initialView = lastStop.view;
+        }
+      }
+    }
+    select.value = String(initialView);
     describeSelection();
     return section;
   }

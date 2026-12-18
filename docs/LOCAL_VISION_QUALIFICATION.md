@@ -142,6 +142,23 @@ and all four blank parent controls. Report blind overview transcription
 and close-up recovery separately. A close-up cannot clear a failed
 overview mismatch check.
 
+## Saved handoffs across frames
+
+Run `py -3.13 -B tools/qualify_review_ui.py --browser-bundle $browser --saved-handoff`
+with the [isolated browser setup](#replay-a-stopped-review-in-the-compiled-workspace).
+The test loads the current saved-form renderer and styles into an isolated
+document without a server or model. Check the initial view, the missing
+field or warning, absence of false verification and switching back to the
+parent page. The receipt binds eight screenshots at 390 and 1440 pixels.
+
+These are synthetic view records. Exercise entry and navigation separately
+with a frozen rehearsal. A same-origin frame can appear in the parent
+inventory. In a composite view the terminal document belongs to the
+container, while each child control retains its frame owner and document
+inside its logical identity. Distinguish that case from independent captured
+frames with separate view numbers. Preserve any incorrect test assumptions
+and reclassify corrected cases as development.
+
 ## Mixed employment rows
 
 For changes to the workspace picker or career review lifecycle, start with

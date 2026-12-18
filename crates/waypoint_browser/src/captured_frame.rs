@@ -928,56 +928,6 @@ impl CdpDriver {
             return Ok(Stopped(PageNeedsReview));
         }
         let document = self.recorded_document()?;
-        let mut inline = match list {
-            Some(list) => {
-                if self.verify_recorded_view_document(list).is_err()
-                    || self.inspect_current()? != *before
-                {
-                    return Ok(Stopped(DocumentChanged));
-                }
-                list.inline.clone()
-            }
-            None => match self.recorded_section_address(std::iter::once(before).chain(visited))? {
-                Some(address) => Some(self.bind_recorded_inline_scope(&document.frame, address)?),
-                None => None,
-            },
-        };
-        let mut controls = self.recorded_section_controls(inline.as_ref())?;
-        // The recorded container can own navigation for an embedded form.
-        // Use its controls only when the bound field scope has no actions.
-        let embedded_fields = if matches!(&strategy, SectionReview::Planned(_, None))
-            && !controls.incomplete
-            && controls.controls.is_empty()
-        {
-            inline.take()
-        } else {
-            None
-        };
-        if embedded_fields.is_some() {
-            controls = self.recorded_section_controls(None)?;
-        }
-        if controls.incomplete {
-            return Ok(Stopped(IncompleteControls));
-        }
-        let required_unverified = before
-            .schema
-            .fields
-            .iter()
-            .filter(|field| field.required)
-            .any(|field| {
-                !verified_fields
-                    .iter()
-                    .any(|capture| capture.command_selector() == Some(field.selector.as_str()))
-            });
-        // A form can end without a navigation button. Report outstanding
-        // obligations so the caller blocks edits in subsequent frames.
-        if controls.controls.is_empty() {
-            return Ok(Stopped(if required_unverified {
-                RequiredFieldsUnverified
-            } else {
-                NoForwardControl
-            }));
-        }
         let network_before = self.observed_non_read_requests()?;
         let replay_before = self.rehearsal_replay_report()?;
         if !Self::replay_transport_observation_is_clear(&replay_before) {
@@ -1039,6 +989,67 @@ impl CdpDriver {
                 .all(|key| replay[*key] == replay_before[*key]);
             Ok((!stable).then_some(ReplayGap))
         };
+        // Missing answers already preclude navigation. Composite forms may
+        // have no single navigation document, but their field identities
+        // still describe which required answers need manual review.
+        let required_unverified = before
+            .schema
+            .fields
+            .iter()
+            .filter(|field| field.required)
+            .any(|field| {
+                !verified_fields
+                    .iter()
+                    .any(|capture| capture.command_selector() == Some(field.selector.as_str()))
+            });
+        if required_unverified {
+            if self.inspect_current()? != *before || self.recorded_document()? != document {
+                return Ok(Stopped(DocumentChanged));
+            }
+            if verified_fields
+                .iter()
+                .any(|capture| self.verify_recorded_field(capture).is_err())
+            {
+                return Ok(Stopped(FieldChanged));
+            }
+            return Ok(Stopped(
+                replay_stop(self)?.unwrap_or(RequiredFieldsUnverified),
+            ));
+        }
+        let mut inline = match list {
+            Some(list) => {
+                if self.verify_recorded_view_document(list).is_err()
+                    || self.inspect_current()? != *before
+                {
+                    return Ok(Stopped(DocumentChanged));
+                }
+                list.inline.clone()
+            }
+            None => match self.recorded_section_address(std::iter::once(before).chain(visited))? {
+                Some(address) => Some(self.bind_recorded_inline_scope(&document.frame, address)?),
+                None => None,
+            },
+        };
+        let mut controls = self.recorded_section_controls(inline.as_ref())?;
+        // The recorded container can own navigation for an embedded form.
+        // Use its controls only when the bound field scope has no actions.
+        let embedded_fields = if matches!(&strategy, SectionReview::Planned(_, None))
+            && !controls.incomplete
+            && controls.controls.is_empty()
+        {
+            inline.take()
+        } else {
+            None
+        };
+        if embedded_fields.is_some() {
+            controls = self.recorded_section_controls(None)?;
+        }
+        if controls.incomplete {
+            return Ok(Stopped(IncompleteControls));
+        }
+        if controls.controls.is_empty() {
+            return Ok(Stopped(NoForwardControl));
+        }
         let (target, intent, backend) = match &mut strategy {
             SectionReview::KnownLabels(_) => {
                 let mut candidates = controls.controls.iter().filter(|control| {
@@ -1056,9 +1067,6 @@ impl CdpDriver {
                 (target, RecordedSectionIntent::Advance, None)
             }
             SectionReview::Planned(reviewer, _) => {
-                if required_unverified {
-                    return Ok(Stopped(RequiredFieldsUnverified));
-                }
                 if !budget_available {
                     return Ok(Stopped(LimitReached));
                 }
@@ -1109,9 +1117,6 @@ impl CdpDriver {
                 (target, choice.intent, Some(*backend))
             }
         };
-        if required_unverified {
-            return Ok(Stopped(RequiredFieldsUnverified));
-        }
         if !budget_available {
             return Ok(Stopped(LimitReached));
         }
