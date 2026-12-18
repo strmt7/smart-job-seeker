@@ -1,0 +1,113 @@
+{
+  "career-return": {
+    "profile": {
+      "email": "jo@example.invalid",
+      "career_history": {
+        "version": 1,
+        "employment": [
+          {
+            "id": "77777777777777777777777777777777",
+            "employer": "Bay Studio",
+            "title": "Designer",
+            "start_date": "2014-03",
+            "end_date": "2017-11",
+            "reviewed": true
+          },
+          {
+            "id": "99999999999999999999999999999999",
+            "employer": "Bay Studio",
+            "title": "Art Director",
+            "start_date": "2024-01",
+            "current": true,
+            "reviewed": true
+          },
+          {
+            "id": "11111111111111111111111111111111",
+            "employer": "Park Design",
+            "title": "Consultant",
+            "start_date": "2023-08",
+            "end_date": "2023-12",
+            "reviewed": false
+          },
+          {
+            "id": "33333333333333333333333333333333",
+            "employer": "Haven Press",
+            "title": "Illustrator",
+            "start_date": "2018-01",
+            "end_date": "2023-06",
+            "reviewed": true
+          }
+        ],
+        "education": [
+          {
+            "id": "55555555555555555555555555555555",
+            "institution": "Pine College",
+            "qualification": "BFA",
+            "reviewed": true
+          }
+        ]
+      }
+    },
+    "applicant": [
+      [
+        "#m9",
+        "Your details — Email address",
+        "jo@example.invalid"
+      ],
+      [
+        "#m7",
+        "Current position — Employer",
+        "Bay Studio"
+      ],
+      [
+        "#m5",
+        "Most recent completed position — Start year",
+        "2018"
+      ],
+      [
+        "#m4",
+        "Most recent completed position — Job title",
+        "Illustrator"
+      ],
+      [
+        "#m6",
+        "Education — Qualification",
+        "BFA"
+      ],
+      [
+        "#m3",
+        "Second most recent completed position — Job title",
+        "Designer"
+      ]
+    ],
+    "untouched": [
+      "#m1"
+    ],
+    "counterexample": [
+      "Most recent completed position — Start year",
+      "2014"
+    ],
+    "sources": {
+      "#m7": [
+        "99999999999999999999999999999999",
+        "employer"
+      ],
+      "#m5": [
+        "33333333333333333333333333333333",
+        "start_year"
+      ],
+      "#m4": [
+        "33333333333333333333333333333333",
+        "title"
+      ],
+      "#m6": [
+        "55555555555555555555555555555555",
+        "qualification"
+      ],
+      "#m3": [
+        "77777777777777777777777777777777",
+        "title"
+      ]
+    }
+  }
+}

@@ -1,0 +1,21 @@
+<style>
+form {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;width:1100px}
+fieldset {min-width:0;padding:16px}
+legend {font-weight:600}
+input {display:block;box-sizing:border-box;width:100%;margin-bottom:12px}
+</style>
+<form onsubmit="return false">
+<fieldset><legend>Your details</legend>
+<label for="m9">Email address</label><input id="m9" type="email"></fieldset>
+<fieldset><legend>Current position</legend>
+<label for="m7">Employer</label><input id="m7"></fieldset>
+<fieldset><legend>Professional reference</legend>
+<label for="m1">Job title</label><input id="m1"></fieldset>
+<fieldset><legend>Most recent completed position</legend>
+<label for="m5">Start year</label><input id="m5" maxlength="4">
+<label for="m4">Job title</label><input id="m4"></fieldset>
+<fieldset><legend>Education</legend>
+<label for="m6">Qualification</label><input id="m6"></fieldset>
+<fieldset><legend>Second most recent completed position</legend>
+<label for="m3">Job title</label><input id="m3"></fieldset>
+</form>
