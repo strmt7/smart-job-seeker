@@ -5,10 +5,10 @@ description: Research and implement job discovery and application-page verificat
 
 # Smart Jobseeker job discovery
 
-Use this workflow when changing job discovery, source adapters, application-link checks, or evidence for those features. It adapts the `web-discovery` workflow catalogued in the user's AI Skills Collection Benchmarked at commit `4bd209752567f5c35074d4ee4a73600e1c45c283`; its upstream source is [project_air_defense's web-discovery skill at commit 77f082fe23a86ded15e696a22955b2a890da2fce](https://github.com/strmt7/project_air_defense/blob/77f082fe23a86ded15e696a22955b2a890da2fce/.agents/skills/web-discovery/SKILL.md). The catalog entry records no validated runtime benchmark; do not claim one.
+This optional workflow covers job discovery, source adapters, application-link checks, or evidence for those features. It adapts the `web-discovery` workflow catalogued in the user's AI Skills Collection Benchmarked at commit `4bd209752567f5c35074d4ee4a73600e1c45c283`; its upstream source is [project_air_defense's web-discovery skill at commit 77f082fe23a86ded15e696a22955b2a890da2fce](https://github.com/strmt7/project_air_defense/blob/77f082fe23a86ded15e696a22955b2a890da2fce/.agents/skills/web-discovery/SKILL.md). The catalog entry records no validated runtime benchmark; do not claim one.
 
-1. Identify whether the task needs source research, search-provider integration, job parsing, duplicate review, or application-page verification. Use current repository evidence and the required source-bound search tooling before broad code navigation.
-2. For public research, follow the installed Crawl4AI research skill. Prefer official API documentation and employer pages, preserve dated extraction receipts, and verify a source's permissions, rate limits and attribution requirements before integration. Keep candidate identifiers out of external queries.
+1. Identify whether the task needs source research, search-provider integration, job parsing, duplicate review, or application-page verification. Choose a search method that fits the question and verify findings against current source.
+2. Choose a suitable public research method. Prefer official API documentation and employer pages, preserve dated source evidence, and verify a source's permissions, rate limits and attribution requirements before integration. Keep candidate identifiers out of external queries.
    Evaluate planning, retrieval, freshness, duplicates and route verification separately.
    For planner changes, run the [native search cases](../../../docs/RUNTIME_SETUP.md#strata-search-planning).
    Inspect unsupported role changes and near duplicates even if lexical checks pass.

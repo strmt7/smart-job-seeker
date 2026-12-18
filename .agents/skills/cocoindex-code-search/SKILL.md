@@ -5,7 +5,7 @@ description: Route broad repository searches through a local source-bound index,
 
 # CocoIndex Code search
 
-Before broad or conceptual repository navigation, use the local adapter. Try an existing
+For semantic search, the local adapter is optional. If selected, try an existing
 fresh search first. Install only for missing tooling and refresh only the required index.
 Use repeated `--prefix` options for a known subsystem in this checkout as well. A small
 scope avoids invalidation by unrelated changes. Expand for cross-cutting questions.

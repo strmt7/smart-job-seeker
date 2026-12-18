@@ -6,7 +6,7 @@ license: MIT
 
 # Form perception
 
-Follow [repository instructions](../../../AGENTS.md) and
+Follow [repository instructions](../../../AGENTS.md). See the optional
 [local model qualification](../local-model-qualification/SKILL.md). Exercise
 forms in owned, isolated rehearsals with fictional inputs. Inspect permitted
 public pages read-only.

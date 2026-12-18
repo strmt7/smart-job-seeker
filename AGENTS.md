@@ -52,16 +52,21 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
 
 ## Efficient navigation and verification
 
-- Apply [caveman](.agents/skills/caveman/SKILL.md) on every task. Keep progress and final
+- In this checkout, all current and future agent tools and skills are optional. This
+  supersedes the shared default for mandatory tool selection in this project. Choose the most
+  effective approach for the task, including direct inspection or another suitable tool.
+  Skip unnecessary installs, indexing and narration. Preserve safety, privacy, evidence,
+  licensing and required test coverage regardless of tool choice. When using a tool, respect
+  its isolation and resource requirements.
+- [Caveman](.agents/skills/caveman/SKILL.md) offers guidance on concise communication. Keep progress and final
   messages brief, direct and useful. Include meaningful failures, uncertainty, permissions and
   required progress. Explain routine tooling when the user asks, a finding or blocker needs it,
   or higher-priority instructions require it.
-- Start with changed paths and a concrete question. Use `rg` for exact names and small scopes.
-  Before broad or conceptual navigation, use source-bound
-  [CocoIndex](.agents/skills/cocoindex-code-search/SKILL.md), then confirm matches in live
-  source. Serialize shared index namespaces and preserve other checkouts’ caches and
+- Start with changed paths and a concrete question. Options include `rg` for exact names
+  and [CocoIndex](.agents/skills/cocoindex-code-search/SKILL.md) for semantic search.
+  Confirm matches in live source. Serialize shared index namespaces and preserve other checkouts’ caches and
   registrations.
-- Use [Crawl4AI](.agents/skills/crawl4ai-research/SKILL.md) to read web pages. Retain native
+- [Crawl4AI](.agents/skills/crawl4ai-research/SKILL.md) is one option for web research. Retain source
   results and disclose failures. Use snippets to find pages and retain API/archive bytes through
   their native transports. Follow site terms, robots and source permissions for each fetch.
 - Read the active plan by exact task ID and the needed acceptance or dependency fields. The
@@ -142,10 +147,10 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   require explicit choice. Bind effective context, native renderer/parser, real visual/tool
   responses and the highest advertised reasoning effort for each generation. Preserve user-owned
   models, selections and records. Follow the [native evidence
-  requirements](docs/agent-tools.md#native-inference-and-form-qualification), [local model
-  qualification skill](.agents/skills/local-model-qualification/SKILL.md) and [runtime
-  setup](docs/RUNTIME_SETUP.md).
-- **Browser, form and UI.** Follow [form perception](.agents/skills/form-perception/SKILL.md)
+  requirements](docs/agent-tools.md#native-inference-and-form-qualification) and [runtime
+  setup](docs/RUNTIME_SETUP.md). See the optional [local model
+  qualification skill](.agents/skills/local-model-qualification/SKILL.md).
+- **Browser, form and UI.** See [form perception](.agents/skills/form-perception/SKILL.md)
   for labels, groups, controls and rendered values. Bind observations and crops to the current
   frame and grade complete journeys against independent truth. Read the [headless and live
   browser rules](docs/agent-tools.md#headless-and-live-browser-rules) before browser

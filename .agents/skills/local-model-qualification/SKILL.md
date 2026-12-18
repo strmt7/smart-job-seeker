@@ -6,7 +6,7 @@ license: MIT
 
 # Local model qualification
 
-Use this when changing the local actor or comparing models, prompts, inference
+This optional guide covers changing the local actor or comparing models, prompts, inference
 profiles or reusable lessons. Follow repository `AGENTS.md`; this skill grants
 no new browser, network, submission, process or delegation authority.
 

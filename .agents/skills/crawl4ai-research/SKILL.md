@@ -5,7 +5,7 @@ description: Read public web pages using an isolated, bounded Crawl4AI provider 
 
 # Crawl4AI research
 
-For web-page reading use the repository's development crawler; search engines
+The repository's development crawler is optional. When using it, search engines
 may discover URLs but snippets do not replace extraction. Use public URLs,
 robots checks, bounded timeouts, temporary browser contexts and no external LLM,
 personal profile, stealth or challenge bypass. Retain native results with URL,

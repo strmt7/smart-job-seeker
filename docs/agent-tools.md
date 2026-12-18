@@ -1,6 +1,7 @@
 # Development agent tools and coverage
 
-Use the section that applies to the task. The [repository instructions](../AGENTS.md)
+Agent tools and skills are optional. Choose what fits the task and use the relevant
+section for setup and operating constraints. The [repository instructions](../AGENTS.md)
 set the common requirements for development, evidence and resource ownership.
 
 ## Development host observations
