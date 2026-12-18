@@ -27,7 +27,7 @@ async function exercise(message, visionFails=false, status={active:true,session_
       assert.equal(context.panel.dataset.rescanning, 'true');
       events.push(['follow',task,job,previous.session_id]);
     },
-    visualPanel:{replaceChildren:item=>events.push(['message',item.text]),append:item=>events.push(['visual-error',item.text])},
+    visualPanel:{replaceChildren:item=>events.push(item ? ['message',item.text] : ['clear-progress']),append:item=>events.push(['visual-error',item.text])},
     element:(_tag,text)=>({text,addEventListener:(type,fn)=>events.push([type,fn])}),
     prepareChangedFormLesson:()=>events.push(['lesson']),
     inspectVisual:async()=>{events.push(['inspect',context.fillInProgress,context.visualButton.disabled]);if(visionFails)throw new Error('fixture unavailable');},
@@ -104,6 +104,7 @@ async function exercise(message, visionFails=false, status={active:true,session_
   assert.equal(failed.events.at(-1)[0],'recover');
   assert.ok(failed.events.some(([type,message])=>type==='message' && message.includes('could not be verified')));
   const changed = await exercise({code:'form_changed',message:'A question was added.'});
+  assert.deepEqual(changed.events.slice(0,2).map(([type])=>type), ['notify','clear-progress']);
   assert.ok(changed.events.some(event=>event[0]==='warning' && event[1].includes('Inspect current page')));
   assert.ok(changed.events.every(event=>event[0]!=='inspect' && event[0]!=='lesson'));
   changed.events.find(event=>event[0]==='click')[1]();

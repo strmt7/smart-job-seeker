@@ -7,7 +7,7 @@
   * @param {object} result Captured form schema and session evidence.
   * @param {object[]} answers Current answer editors with selectors and input controls.
   * @param {object} profile Saved candidate profile.
-  * @param {object} options Optional session expiry callback.
+  * @param {object} options Optional session expiry and invalidation callbacks.
   * @returns {HTMLDetailsElement|null} Review panel, or null when no eligible history or fields are available.
   */
  function control(result,answers,profile,options={}){
@@ -85,12 +85,18 @@
    if(retired||!box.isConnected)return false;
    if(originalForm===formIdentity()&&editors.length===answers.length&&editors.every(({selector,input},i)=>
     answers[i].selector===selector&&answers[i].input===input&&input.isConnected!==false))return true;
+   retireReview();
+   return false;
+  }
+  /** Keep edits visible but prevent applying advice to a replaced row. */
+  function retireReview(){
+   if(retired)return;
    retired=true;
    reviewEpoch++;
    output.replaceChildren();
    status.textContent='The form changed. Inspect the form again to review new suggestions. Your edits were kept.';
    lockControls(true);
-   return false;
+   options.onInvalidated?.();
   }
   const snapshot=()=>new Map(answers.map(answer=>[answer.selector,answer.input.value]));
   const receiptKey='waypoint-history-advice';
@@ -190,6 +196,7 @@
    if(!response||response.status==='running')throw Error('Suggestions are still running. Check the pending result later.');
    clearReceipt(receipt);status.textContent='';
    if(!currentForm())return;
+   if(response.status==='failed'&&response.inspect_again===true){retireReview();return;}
    if(response.status!=='complete')throw Error(response.error||'History suggestions need manual review');
    const advice=response.advice;
    const totalProposed=advice.proposals.length;
@@ -258,6 +265,7 @@
      if(epoch!==reviewEpoch||!currentForm())return;
      validateReply(receipt,fresh);
      if(fresh.status==='failed'){
+      if(fresh.inspect_again===true){retireReview();return;}
       // A settled failure permanently retires the receipt, even if the user
       // restores the earlier profile. Keep all existing editor values intact.
       reviewEpoch++;

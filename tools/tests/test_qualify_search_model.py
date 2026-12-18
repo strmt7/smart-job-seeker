@@ -23,6 +23,48 @@ with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path
 
 
 class StrataProtocolTests(unittest.TestCase):
+    def test_vision_generation_reserves_image_expansion_and_preserves_text_limits(self):
+        self.assertEqual(strata.generation_budget(11, False), 4096)
+        self.assertEqual(strata.generation_budget(11, True), 8192)
+        self.assertEqual(strata.generation_budget(26000, True), 5745)
+        self.assertEqual(strata.generation_budget(27649, True), 4096)
+        with self.assertRaises(ValueError):
+            strata.generation_budget(27650, True)
+        ack = b'IMG 1 32\n'
+        output = b'T 17\n' * 4096 + b'T 248046\nDONE 4097 42 3 2 stop 0 0 0 0 0\n'
+        _, timing = strata.read_reply(io.BytesIO(ack + output), 11, image=True)
+        self.assertEqual(timing['tokens'], 4097)
+        with self.assertRaisesRegex(ValueError, 'Invalid generated token'):
+            strata.read_reply(io.BytesIO(output), 42)
+        with self.assertRaisesRegex(ValueError, 'length, 4097/8192'):
+            strata.read_reply(io.BytesIO(ack + output.replace(b'stop', b'length')), 11, image=True)
+        with self.assertRaisesRegex(ValueError, 'accounting'):
+            strata.read_reply(io.BytesIO(ack + output), 12, image=True)
+
+    def test_career_refusal_requires_both_browser_images_and_the_correct_phase(self):
+        image = b'fictional screenshot'
+        ui = {'captures': [], 'career_refused': True,
+              'career_viewport_hash': hashlib.sha256(base64.b64encode(image)).hexdigest(),
+              'rendered': {'careerStop': True, 'conflict': 'form_changed', 'filled': 1}}
+        result = {'ui': ui, 'non_read_requests': {'Ok': 0}, 'browser_close': {'Ok': None}}
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'ui').mkdir()
+            files = [root / 'ui' / f'{phase}-swap.png' for phase in ('before', 'after')]
+            for path in files:
+                path.write_bytes(image)
+            drafts.verify_career_refusal(root, result)
+            with self.assertRaises(RuntimeError):
+                drafts.verify_career_refusal(root, result, during=True)
+            ui['during_generation'] = True
+            ui['rendered'] = {'careerStop': True, 'filled': 0, 'preservedEdit': True}
+            drafts.verify_career_refusal(root, result, during=True)
+            for path in files:
+                path.write_bytes(image + b'changed')
+                with self.assertRaisesRegex(RuntimeError, 'image mismatch'):
+                    drafts.verify_career_refusal(root, result, during=True)
+                path.write_bytes(image)
+
     def test_career_answers_bind_the_record_even_if_two_companies_have_the_same_name(self):
         expected = {'engine': 'Strata', 'backend': 'HIP', 'context_tokens': 32768,
                     'stopped': True, 'reasoning_effort': 'xhigh'}
@@ -438,8 +480,8 @@ class StrataProtocolTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             drafts.verify_closeup_runtimes(profile, dict(planner, requests=[]), rows)
 
-    def test_strata_reserves_physical_and_commit_headroom_for_both_job_sizes(self):
-        for budget in (12, 16):
+    def test_strata_reserves_physical_and_commit_headroom_for_each_job_size(self):
+        for budget in (10, 12, 16):
             floor = (budget + 8) * 1024**3
             commit = 24 * 1024**3
             strata.check_headroom((floor, commit), budget)
@@ -453,13 +495,14 @@ class StrataProtocolTests(unittest.TestCase):
     def test_rendered_jobs_preserve_worker_limits_and_host_reserve(self):
         gib = 1024**3
         reserve = 8*gib
-        for free, expected in [(22*gib-1, (12, 14)), (22*gib, (12, 14)),
+        for free, expected in [(20*gib-1, (10, 12)), (20*gib, (10, 12)),
+                               (22*gib-1, (10, 13)), (22*gib, (12, 14)),
                                (24*gib-1, (12, 15)), (24*gib, (12, 16)),
                                (28*gib-1, (12, 16)), (28*gib, (16, 20)), (64*gib, (16, 20))]:
             worker, job = drafts.rendered_job_limits(free, reserve)
             self.assertEqual((worker, job), expected)
             self.assertGreaterEqual(job-worker, 2)
-            self.assertEqual(free >= job*gib + reserve, free >= 22*gib)
+            self.assertEqual(free >= job*gib + reserve, free >= 20*gib)
         self.assertEqual(drafts.rendered_job_limits(24*gib, 10*gib), (12, 14))
 
     def test_strata_keeps_commit_guard_independent_of_physical_job_limit(self):

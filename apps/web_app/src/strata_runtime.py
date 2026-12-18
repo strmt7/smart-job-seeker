@@ -12,6 +12,8 @@ import threading
 
 CONTEXT = 32768
 OUTPUT = 4096
+VISION_OUTPUT = 8192
+MAX_IMAGE_TOKENS = 1024
 OBJECT_TASKS = ('fit', 'vision', 'mapping', 'history')
 GIB = 1024**3
 MANIFEST = '3e67c147e916eb9732ae23bf98d031974ac00643f88a9f713693ccdfbbf6e1a0'
@@ -70,33 +72,46 @@ def parse_completion(text, task="search"):
     return result
 
 
+def generation_budget(prompt_size, image):
+    """Reserve the largest possible image expansion before issuing GEN."""
+    room = CONTEXT - prompt_size - (MAX_IMAGE_TOKENS - 1 if image else 0)
+    if prompt_size < 1 or room < OUTPUT:
+        raise ValueError('The complete prompt exceeds the Strata context')
+    return min(room, VISION_OUTPUT if image else OUTPUT)
+
+
 def read_reply(stream, prompt_size, *, image=False, on_first_token=None):
     """Collect ordered generated tokens through a stop, rejecting truncated outputs."""
     tokens = []
     image_tokens = 0
-    for _ in range(OUTPUT + CONTEXT + 8):
+    limit = generation_budget(prompt_size, image)
+    for _ in range(limit + CONTEXT + 8):
         line = stream.readline(4097)
         if not line.endswith(b'\n') or len(line) > 4096:
             raise ValueError('Strata ended without a complete response')
         row = line.split()
         if row[:1] == [b'IMG']:
             if (not image or image_tokens or tokens or len(row) != 3 or row[1] != b'1'
-                    or not row[2].isdigit() or not 1 <= int(row[2]) <= 1024):
+                    or not row[2].isdigit() or not 1 <= int(row[2]) <= MAX_IMAGE_TOKENS):
                 raise ValueError('Invalid native image acknowledgment')
             image_tokens = int(row[2])
             prompt_size += image_tokens - 1
         elif row[:1] == [b'T'] and len(row) == 2 and row[1].isdigit():
             if image and not image_tokens:
                 raise ValueError('Strata did not confirm the image before generation')
-            if len(tokens) >= OUTPUT or int(row[1]) >= 248320:
+            if len(tokens) >= limit or int(row[1]) >= 248320:
                 raise ValueError('Invalid generated token')
             tokens.append(int(row[1]))
             if len(tokens) == 1 and on_first_token is not None:
                 on_first_token()
         elif row[:1] == [b'DONE']:
-            if (len(row) != 11 or row[5] != b'stop' or not tokens
-                    or row[1] != str(len(tokens)).encode() or row[2] != str(prompt_size).encode()):
-                raise ValueError('Strata did not confirm a complete generation within budget')
+            if len(row) != 11 or not tokens:
+                raise ValueError('Incomplete Strata generation receipt')
+            if row[1] != str(len(tokens)).encode() or row[2] != str(prompt_size).encode():
+                raise ValueError('Strata token accounting did not match the observed stream')
+            if row[5] != b'stop':
+                reason = row[5].decode() if row[5] in (b'length', b'cancel', b'nonfinite') else 'unknown'
+                raise ValueError(f'Strata generation stopped without a final answer ({reason}, {len(tokens)}/{limit} tokens)')
             try:
                 prefill, decode = map(float, row[3:5])
             except ValueError:
@@ -178,7 +193,7 @@ def available():
 
 def check_headroom(sample, ram_gib):
     """Reserve physical headroom and the original system commit allowance independently."""
-    if type(ram_gib) is not int or ram_gib not in (12, 16):
+    if type(ram_gib) is not int or ram_gib not in (10, 12, 16):
         raise ValueError('Invalid Strata memory budget')
     ram, commit = sample
     if ram < (ram_gib + 8) * GIB:
@@ -265,24 +280,25 @@ def generate(engine, paths, task, reserve, ram_gib, vision=None):
                                'Use double quotes, no comments, no Markdown and no surrounding prose.')
                 rendered = render(prompt, bool(vision))
                 ids = tokenizer.encode(rendered, add_special_tokens=False).ids
-                if not ids or len(ids) + OUTPUT + (1023 if vision else 0) > CONTEXT:
-                    raise ValueError('The complete prompt exceeds the Strata context')
+                limit = generation_budget(len(ids), bool(vision))
                 with contextlib.ExitStack() as frame:
                     attachment = ''
                     if vision:
                         name = f'frame-{count + 1}.png'
                         hold(frame, directory, name, request['png_bytes'], request['png_sha256'])
                         attachment = f'image={name} '
-                    header = f'GEN {OUTPUT} temperature=0 {attachment}'.encode()
+                    header = f'GEN {limit} temperature=0 {attachment}'.encode()
                     child.stdin.write(header + ','.join(map(str, ids)).encode() + b'\n')
                     child.stdin.flush()
-                    # The isolated cancellation test needs a real generation boundary,
+                    # Isolated tests need a real generation boundary,
                     # without exposing prompt, token or candidate contents.
                     marker = None
-                    if task == 'mapping' and not count and sys.argv[1:] == ['--observe-first-token']:
+                    if task in ('mapping', 'history') and not count and sys.argv[1:] == ['--observe-first-token']:
                         marker = (directory / 'generation.started').touch
                     tokens, timing = read_reply(child.stdout, len(ids), image=bool(vision),
                                                 on_first_token=marker)
+                    if marker and task == 'history':
+                        (directory / 'generation.finished').touch()
                 prompt_size = len(ids) + (timing['image_tokens'] - 1 if vision else 0)
                 image_total += timing.get('image_tokens', 0)
                 count += 1

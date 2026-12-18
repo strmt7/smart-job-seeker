@@ -30,7 +30,10 @@ pub(in super::super) fn career_date_change() -> bool {
 }
 
 pub(in super::super) fn career() -> bool {
-    std::env::var("WAYPOINT_GROUPED_CONTACTS").as_deref() == Ok("career-order")
+    matches!(
+        std::env::var("WAYPOINT_GROUPED_CONTACTS").as_deref(),
+        Ok("career-order" | "career-return")
+    )
 }
 
 pub(in super::super) fn addition() -> bool {
@@ -98,6 +101,14 @@ pub(in super::super) fn stale_listing() -> bool {
     std::env::var("WAYPOINT_STALE_LISTING").as_deref() == Ok("1")
 }
 
+pub(super) fn during_history() -> bool {
+    replace_career_row() && std::env::var("WAYPOINT_DURING_HISTORY").as_deref() == Ok("1")
+}
+
+pub(in super::super) fn replace_career_row() -> bool {
+    career() && std::env::var("WAYPOINT_REPLACE_CAREER_ROW").as_deref() == Ok("1")
+}
+
 pub(in super::super) fn replace_control() -> bool {
     std::env::var("WAYPOINT_REPLACE_CONTROL").as_deref() == Ok("1")
 }
@@ -112,6 +123,50 @@ fn headings(detail: bool) -> [&'static str; 2] {
     } else {
         ["title-a", "title-b"]
     }
+}
+
+// A remounted fieldset has a fresh native group ID. Check that the only
+// schema change is that same replacement on both members of the row.
+pub(super) fn verify_career_remount(
+    original: &waypoint_applications::driver::LiveForm,
+    changed: &waypoint_applications::driver::LiveForm,
+) -> Result<(), String> {
+    if original.walls != changed.walls || !original.shares_inspected_native_scope(changed) {
+        return Err("Career remount changed the page scope or barriers".into());
+    }
+    let mut expected = original.schema.clone();
+    let mut replacement = None;
+    for selector in ["#c1", "#c5"] {
+        let old = expected
+            .fields
+            .iter_mut()
+            .find(|f| f.selector == selector)
+            .ok_or("Missing original row member")?;
+        let new = changed
+            .schema
+            .fields
+            .iter()
+            .find(|f| f.selector == selector)
+            .ok_or("Missing replacement row member")?;
+        let ([prior], [next]) = (
+            old.context.sections.as_mut_slice(),
+            new.context.sections.as_slice(),
+        ) else {
+            return Err("Unexpected employment section hierarchy".into());
+        };
+        let pair = (prior.id.clone(), next.id.clone());
+        if prior.id == next.id
+            || next.id.is_empty()
+            || replacement.replace(pair.clone()).is_some_and(|p| p != pair)
+        {
+            return Err("Expected one new employment group for both controls".into());
+        }
+        prior.id.clone_from(&next.id);
+    }
+    if expected != changed.schema {
+        return Err("The career remount changed more than row identity".into());
+    }
+    Ok(())
 }
 
 fn swap_and_check(
@@ -129,7 +184,9 @@ fn swap_and_check(
         .screenshot_tile(0., 0., width, height)
         .map_err(|e| e.to_string())?;
     super::save_image(&folder.join("before-swap.png"), &before)?;
-    if replace_control() {
+    if replace_career_row() {
+        driver.replace_career_group().map_err(|e| e.to_string())?;
+    } else if replace_control() {
         driver
             .replace_rehearsal_control()
             .map_err(|e| e.to_string())?;
@@ -146,7 +203,12 @@ fn swap_and_check(
     if before != after {
         return Err("Viewport changed during reassignment".into());
     }
-    if replace_control() {
+    if replace_career_row() {
+        if !driver.review_binding_changed() {
+            return Err("The remounted row retained the native control binding".into());
+        }
+        verify_career_remount(&original, &changed)?;
+    } else if replace_control() {
         if !driver.review_binding_changed() || original != changed {
             return Err("Expected only the native input identity to change".into());
         }
@@ -477,7 +539,7 @@ fn drive(
     let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let token = format!("{}{}", crate::random_id()?, crate::random_id()?);
-    let seed = json!({"origin":format!("http://127.0.0.1:{port}"),"token":token,"career":career(),"narrow":career_date_change() || progressive(),"addition":addition(),"transitions":transitions(),"stopRescan":stop_rescan(),"redraw":redraw::stage(),"recover":redraw::recover(),"swap":change_requested(),"stale":stale_listing(),"stopCloseups":stop_closeups(),"exitCloseup":exit_closeup()});
+    let seed = json!({"origin":format!("http://127.0.0.1:{port}"),"token":token,"career":career(),"replaceCareer":replace_career_row(),"duringHistory":during_history(),"narrow":career_date_change() || progressive(),"addition":addition(),"transitions":transitions(),"stopRescan":stop_rescan(),"redraw":redraw::stage(),"recover":redraw::recover(),"swap":change_requested(),"stale":stale_listing(),"stopCloseups":stop_closeups(),"exitCloseup":exit_closeup()});
     let access = http_server::Access::new(port, token, |path| crate::public_asset(path).is_some());
     let mut transport = http_server::Server::new(listener, access).map_err(|e| e.to_string())?;
     let required = |name| {
@@ -594,13 +656,24 @@ fn drive(
     {
         return Err("Missing explicit recovery and fresh approval".into());
     }
-    let expected_refusals = if let Some(step) = redraw::terminal_stage() {
+    let expected_refusals = if during_history() {
+        0
+    } else if let Some(step) = redraw::terminal_stage() {
         2 * step
     } else if stop_rescan() {
         2
     } else {
         2 * (1 + transitions())
     };
+    if during_history()
+        && (ui["during_generation"] != true
+            || ui["rendered"]["filled"] != 0
+            || !ui["history"].is_null()
+            || !ui["history_answers"].is_null()
+            || ui["context_checked"] != true)
+    {
+        return Err("A stale history result escaped or the live replacement was missed".into());
+    }
     if ui["rejected_job_bindings"] != expected_refusals {
         return Err("Missing cross-job refusal evidence".into());
     }
@@ -615,16 +688,23 @@ fn drive(
         }
         return redraw::verify_remaining(review.current()?, step);
     }
-    if stale_listing() {
+    if stale_listing() || replace_career_row() {
         let current = review.current()?;
-        if ui["listing_refused"] != true
-            || ui["rendered"]["listingStop"] != true
+        let refused = if replace_career_row() {
+            ui["career_refused"] == true
+                && ui["rendered"]["careerStop"] == true
+                && current.driver.review_binding_changed()
+                && current.preview.review_mode() == crate::form_preview::ReviewMode::InspectAgain
+        } else {
+            ui["listing_refused"] == true && ui["rendered"]["listingStop"] == true
+        };
+        if !refused
             || ui["captures"] != json!([])
             || current.filled
             || current.fill_attempted
             || !current.completed_selectors.is_empty()
         {
-            return Err("Changed listing allowed entry or follow-up".into());
+            return Err("Changed review allowed entry or follow-up".into());
         }
         for &(selector, _, _) in &key.applicant {
             current

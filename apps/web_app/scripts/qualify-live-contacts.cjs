@@ -25,10 +25,10 @@ function contactsBridge() {
   routes.add('POST /api/jobs/selected');
   return {
     routes,
-    server: seed.then(({origin, token, stale, transitions, narrow}) => {
+    server: seed.then(({origin, token, stale, transitions, narrow, replaceCareer}) => {
       assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
       assert.ok(/^[a-f0-9]{64}$/.test(token));
-      return {origin, token, stale, transitions, narrow};
+      return {origin, token, stale, transitions, narrow, replaceCareer};
     }),
     observe(request, path, current) {
       if (path === '/api/form/inspect-start') {
@@ -90,11 +90,53 @@ function contactsBridge() {
       const original = await review.elementHandle();
       const session = await review.getAttribute('data-session-id');
       assert.ok(session);
-      const {career} = await seed;
+      async function switchReview() {
+        const toggle = review.locator('.field-selection input[type="checkbox"]:checked').first();
+        const checked = await toggle.elementHandle();
+        await checked.uncheck();
+        await page.getByRole('button', {name:'Show details for Product designer at Studio Example', exact:true}).click();
+        await page.getByRole('button', {name:'Open application preparation', exact:true}).click();
+        assert.equal(await selected.getAttribute('data-job-id'), 'second-ui');
+        assert.ok(await review.isHidden());
+        assert.ok(await review.evaluate(node => node.inert));
+        assert.ok(await fill.isHidden());
+        assert.equal(current.filled, 0);
+        const resume = panel.getByRole('button', {name:'Return to Fictional opening at Example', exact:true});
+        await resume.scrollIntoViewIfNeeded();
+        await page.screenshot({path:file('switched.png')});
+        await resume.click();
+        await fill.waitFor();
+        assert.equal(await selected.getAttribute('data-job-id'), 'grouped-ui');
+        assert.equal(await review.getAttribute('data-session-id'), session);
+        assert.ok(await review.evaluate((node, before) => node === before && !node.inert, original));
+        assert.equal(await checked.isChecked(), false);
+        await checked.check();
+        assert.equal(current.inspected, 1);
+        current.switched = true;
+      }
+      const {career, duringHistory} = await seed;
+      if (duringHistory) await switchReview();
       if (career) {
         const history = review.locator('.history-mapping');
         await history.locator('summary').first().click();
         await history.getByRole('button', {name:'Suggest history answers for blank fields'}).click();
+        if (duringHistory) {
+          const editor = review.locator('label.manual-answer').filter({hasText:'Institution'}).getByRole('textbox');
+          await editor.fill('Local edit');
+          const warning = history.getByText(/^The form changed. Inspect the form again/);
+          await Promise.race([interrupted.promise.then(() => { throw Error('History controller stopped'); }),
+            warning.waitFor({timeout:610000})]);
+          assert.equal(await editor.inputValue(), 'Local edit');
+          assert.ok(await fill.isDisabled());
+          assert.ok(await panel.getByRole('button',{name:'Inspect current page',exact:true}).isEnabled());
+          assert.equal(await history.locator('.history-proposal').count(), 0);
+          assert.equal(current.filled + current.visualStarts + current.followups + current.polls, 0);
+          assert.equal(await page.evaluate(() => sessionStorage.getItem('waypoint-history-advice')), null);
+          current.careerStop = current.preservedEdit = current.settled = true;
+          await warning.scrollIntoViewIfNeeded();
+          await page.screenshot({path:file('career-stop.png')});
+          return;
+        }
         const apply = history.getByRole('button', {name:'Use selected suggestions'});
         await Promise.race([interrupted.promise.then(() => { throw Error('History controller stopped'); }),
           apply.waitFor({timeout:610000})]);
@@ -127,31 +169,24 @@ function contactsBridge() {
         assert.equal(current.filled, 0);
         current.historyReviewed = true;
       }
-      const toggle = review.locator('.field-selection input[type="checkbox"]:checked').first();
-      const checked = await toggle.elementHandle();
-      await checked.uncheck();
-      await page.getByRole('button', {name:'Show details for Product designer at Studio Example', exact:true}).click();
-      await page.getByRole('button', {name:'Open application preparation', exact:true}).click();
-      assert.equal(await selected.getAttribute('data-job-id'), 'second-ui');
-      assert.ok(await review.isHidden());
-      assert.ok(await review.evaluate(node => node.inert));
-      assert.ok(await fill.isHidden());
-      assert.equal(current.filled, 0);
-      const resume = panel.getByRole('button', {name:'Return to Fictional opening at Example', exact:true});
-      await resume.scrollIntoViewIfNeeded();
-      await page.screenshot({path:file('switched.png')});
-      await resume.click();
-      await fill.waitFor();
-      assert.equal(await selected.getAttribute('data-job-id'), 'grouped-ui');
-      assert.equal(await review.getAttribute('data-session-id'), session);
-      assert.ok(await review.evaluate((node, before) => node === before && !node.inert, original));
-      assert.equal(await checked.isChecked(), false);
-      await checked.check();
-      assert.equal(current.inspected, 1);
-      current.switched = true;
+      await switchReview();
       await fill.scrollIntoViewIfNeeded();
       await page.screenshot({path:file('review.png')});
       await fill.click();
+      if ((await seed).replaceCareer) {
+        const warning = panel.getByText(/^The form changed. Choose “Inspect current page”/);
+        await warning.scrollIntoViewIfNeeded();
+        await page.waitForLoadState('networkidle');
+        assert.equal(current.conflict, 'form_changed');
+        assert.equal(await panel.getByText(/^Filling fields/).count(), 0);
+        assert.equal(current.filled, 1);
+        assert.equal(current.visualStarts + current.followups + current.polls, 0);
+        assert.ok(await fill.isDisabled());
+        assert.ok(await warning.isVisible());
+        current.careerStop = current.settled = true;
+        await page.screenshot({path:file('career-stop.png')});
+        return;
+      }
       if ((await seed).stale) {
         const warning = panel.getByText(/^No fields were filled\. The saved job changed\./);
         await warning.scrollIntoViewIfNeeded();
@@ -311,6 +346,9 @@ function contactsBridge() {
         return root.innerText.includes('The final rechecks are sequential') ||
           /Visual review incomplete:|Fill did not complete|Automatic visual review paused/i.test(root.innerText);
       }, null, {timeout: 1500000, polling: 300})]);
+      assert.equal(await panel.getByText(/^Fill did not complete/).count(), 0,
+        'A successful fill must not enter error recovery');
+      assert.equal(await review.locator('img.form-screenshot[alt="Application form screenshot"]').count(), 1);
       const details = panel.locator('.visual-followup-field');
       current.matches = await panel.getByText(/^Matched the reviewed answer at inspection:/).count();
       current.pageMatches = await panel.getByText(/: transcription and live value match reviewed answer/).count();

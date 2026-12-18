@@ -170,7 +170,27 @@ def verify_live_workspace(profile, result, key, swap=None, *, stopped=False, wor
         raise RuntimeError('Wrong workspace review target')
 
 
-def verify_career(profile, ui, key):
+def verify_career_refusal(native, result, *, during=False):
+    """Check the rendered refusal and both original browser Base64 image digests."""
+    ui = result['ui']
+    if (ui['captures'] or ui.get('career_refused') is not True
+            or ui['rendered'].get('careerStop') is not True
+            or result['non_read_requests'] != {'Ok': 0}
+            or result['browser_close'] != {'Ok': None}):
+        raise RuntimeError('Missing proof of native career replacement and refusal')
+    if during:
+        if (ui['rendered'].get('preservedEdit') is not True or ui.get('during_generation') is not True
+                or ui['rendered']['filled'] != 0 or ui.get('history') or ui.get('history_answers')):
+            raise RuntimeError('Missing proof of rejection during generation')
+    elif ui['rendered']['conflict'] != 'form_changed':
+        raise RuntimeError('Missing fill refusal')
+    for stage in ('before', 'after'):
+        png = (native / 'ui' / f'{stage}-swap.png').read_bytes()
+        if hashlib.sha256(base64.b64encode(png)).hexdigest() != ui['career_viewport_hash']:
+            raise RuntimeError(f'Employment row image mismatch {stage} replacement')
+
+
+def verify_career(profile, ui, key, *, replaced=False):
     """Compare review, selected values and source links independently of row order."""
     history = ui['history']
     runtime = history['inference']
@@ -195,6 +215,8 @@ def verify_career(profile, ui, key):
                 or answer['history_source'] != {'entry_id': entry, 'component': component,
                                                  'source_sha256': proposal['source_sha256']}):
             raise RuntimeError('A reviewed career component changed')
+    if replaced:
+        return
     negative = ui['wrong_start_year']['comparisons'][0]
     if (negative['status'] != 'differs_from_transcription'
             or [negative['label'], negative['expected']] != key['counterexample']):
@@ -432,17 +454,21 @@ def verify_inspected_job(read, folder, attempt, events, ui, key):
     if 'addition' in key:
         verify_rescan_archive(read, folder, events, ui, key['addition'])
         return
-    if ui.get('listing_refused'):
+    if ui.get('listing_refused') or ui.get('career_refused'):
         allowed = {'page_capture_started', 'page_capture_segment', 'page_capture'}
-        if [e['type'] for e in events if e['type'] not in allowed] != ['fields_inspected', 'page_inspected']:
+        stages = [e for e in events if e['type'] not in allowed]
+        expected = ['fields_inspected', 'page_inspected']
+        if ui.get('career_refused') and not ui.get('during_generation'):
+            expected.append('form_invalidated')
+        if [e['type'] for e in stages] != expected:
             raise RuntimeError('Unexpected activity after inspection')
-        fields, page = [e for e in events if e['type'] not in allowed]
+        fields, page = stages[:2]
         observed = json.loads(read(fields['answer_file']))
         controls = {entry[0] for entry in key['applicant']}.union(key['untouched'])
         if (observed['type'] != 'fields_inspected' or {f['selector'] for f in observed['fields']} != controls
                 or list((folder / 'answers').iterdir()) != [folder / fields['answer_file']]
                 or hashlib.sha256(base64.b64encode(read(page['screenshot']))).hexdigest() != ui['inspection_image']):
-            raise RuntimeError('Stale listing must retain only original inspection evidence')
+            raise RuntimeError('Stale review must retain only original inspection evidence')
         return
     order = ['fields_inspected', 'page_inspected', 'fields_requested', 'fill_commands_verified', 'fields_filled']
     stages = [event for event in events if event['type'] in order]
@@ -496,7 +522,8 @@ def verify_workspace_archive(native, rows, swapped_viewport=None, *, inspection=
         return source.read_bytes()
 
     attempt = json.loads(read('attempt.json'))
-    stale = inspection is not None and inspection[0].get('listing_refused')
+    stale = inspection is not None and (inspection[0].get('listing_refused')
+                                        or inspection[0].get('career_refused'))
     if (attempt['status'] != 'manual_review' or attempt['submitted'] is not None
             or attempt['submitted_by_waypoint'] is not False):
         raise RuntimeError('Unexpected delivery state in fictional archive')
@@ -617,7 +644,9 @@ def rendered_job_limits(available, reserve):
     usable = (available - reserve) // 1024**3
     if usable >= 20:
         return 16, 20
-    return 12, max(14, min(16, usable))
+    if usable >= 14:
+        return 12, min(16, usable)
+    return 10, max(12, usable)
 
 
 def main():
@@ -635,7 +664,7 @@ def main():
     entry.add_argument('--map-contacts', action='store_true',
                        help='Exercise Strata contact planning, entry and live verification on a separate page')
     entry.add_argument('--grouped-contacts', choices=('contact-sections', 'contact-regions', 'conditional-contact', 'progressive-address',
-                                                    'residence-fr', 'residence-es', 'residence-nl', 'career-order'),
+                                                    'residence-fr', 'residence-es', 'residence-nl', 'career-order', 'career-return'),
                        help='Map identical labels across separately named people and verify untouched fields')
     workspace = parser.add_mutually_exclusive_group()
     workspace.add_argument('--workspace-ui', action='store_true',
@@ -668,6 +697,10 @@ def main():
     parser.add_argument('--recover-rescan', action='store_true',
                         help='Reinspect the replacement, select only the new field and finish the progressive review')
     mutation = parser.add_mutually_exclusive_group()
+    parser.add_argument('--during-history', action='store_true',
+                        help='Replace the employment row while Strata is generating history advice')
+    mutation.add_argument('--replace-career-row', action='store_true',
+                          help='Replace the selected employment row before the fill handler runs')
     mutation.add_argument('--pending-change', choices=('replace', 'remove', 'earlier'),
                           help='Change the progressive replay between evidence capture and publication')
     mutation.add_argument('--stop-rescan', action='store_true',
@@ -685,11 +718,15 @@ def main():
     mutation.add_argument('--replace-control', action='store_true',
                           help='Replace one input without changing its schema or pixels during full-page review')
     args = parser.parse_args()
-    career = args.grouped_contacts == 'career-order'
-    if args.career_date_change and not career:
+    career = args.grouped_contacts in ('career-order', 'career-return')
+    if args.during_history and not args.replace_career_row:
+        parser.error('--during-history requires --replace-career-row')
+    if args.replace_career_row and args.grouped_contacts != 'career-order':
+        parser.error('--replace-career-row requires --grouped-contacts career-order')
+    if args.career_date_change and args.grouped_contacts != 'career-order':
         parser.error('--career-date-change requires --grouped-contacts career-order')
     if career and (not args.workspace_ui or args.stale_listing or args.swap_sections):
-        parser.error('Career order requires --workspace-ui without mutations')
+        parser.error('Career order requires --workspace-ui without listing or heading changes')
     translated = args.grouped_contacts in ('residence-fr', 'residence-es', 'residence-nl')
     if translated and (not args.workspace_ui or args.stale_listing or args.swap_sections):
         parser.error('Translated residence forms require --workspace-ui without mutations')
@@ -890,9 +927,15 @@ def main():
                 if args.stop_closeups:
                     env['WAYPOINT_STOP_CLOSEUPS'] = '1'
                     receipt['scope'] = 'Stop a running close-up sequence after one field and verify the partial record'
+                if args.replace_career_row:
+                    env['WAYPOINT_REPLACE_CAREER_ROW'] = '1'
+                    receipt['scope'] = 'Replace an employment row between reviewed selection and native entry'
                 if args.stale_listing:
                     env['WAYPOINT_STALE_LISTING'] = '1'
                     receipt['scope'] = 'Two saved jobs, changed description and refused entry with inspection-only evidence'
+                if args.during_history:
+                    env['WAYPOINT_DURING_HISTORY'] = '1'
+                    receipt['scope'] = 'Replace an employment row during generation and retain unrelated edits'
                 if args.replace_control:
                     env['WAYPOINT_REPLACE_CONTROL'] = '1'
                     receipt['scope'] = 'Rendered workspace, replaced input with unchanged schema, values and pixels'
@@ -1006,7 +1049,7 @@ def main():
             result_data = json.loads(result.read_bytes())
             if args.suite != 'history-drafts' and result_data['complete'] is not True:
                 raise RuntimeError('Model criteria or runtime teardown were not verified')
-            if args.stale_listing or args.stop_rescan or (args.pending_change and not args.recover_rescan):
+            if args.stale_listing or args.replace_career_row or args.stop_rescan or (args.pending_change and not args.recover_rescan):
                 if result_data['runtime'] != result_data['mapping']['runtime']:
                     raise RuntimeError('Unexpected additional model activity')
                 verify_planner(profile, result_data['runtime'])
@@ -1047,7 +1090,7 @@ def main():
                 if args.grouped_contacts:
                     truth_file = REPO / 'apps/web_app/tests/fictional-form-vision/contact-truth.json'
                     if career:
-                        key = json.loads(truth_file.with_name('career-order-truth.json').read_bytes())[scenario]
+                        key = json.loads(truth_file.with_name(f'{scenario}-truth.json').read_bytes())[scenario]
                         if args.career_date_change:
                             row = next(item for item in key['applicant'] if item[0] == '#c5')
                             key['counterexample'] = row[1:]
@@ -1079,6 +1122,8 @@ def main():
                         mutation_kind = 'control'
                     ui = result_data['ui']
                     expected_refusals = (6 if progressive else 4) if addition and not args.stop_rescan else 2
+                    if args.during_history:
+                        expected_refusals = 0
                     if args.pending_change and not args.recover_rescan:
                         expected_refusals = 4 if args.pending_change == 'earlier' else 2
                     if (ui['rendered']['switched'] is not True or ui['rejected_job_bindings'] != expected_refusals
@@ -1090,6 +1135,8 @@ def main():
                                       recovered=args.recover_rescan)
                         if not args.stop_rescan and not progressive:
                             verify_rescan_guards(native, ui)
+                    elif args.replace_career_row:
+                        verify_career_refusal(native, result_data, during=args.during_history)
                     elif args.stale_listing:
                         if (ui['captures'] or ui['rendered']['listingStop'] is not True
                                 or ui['rendered']['conflict'] != 'listing_changed'
@@ -1099,8 +1146,8 @@ def main():
                     else:
                         verify_live_workspace(profile, result_data, key, mutation_kind,
                                               stopped=args.stop_closeups, worker_exit=args.exit_closeup)
-                    if career:
-                        verify_career(profile, ui, key)
+                    if career and not args.during_history:
+                        verify_career(profile, ui, key, replaced=args.replace_career_row)
                         size = 390 if args.career_date_change else 1440
                         if ui['rendered']['careerLayout'] != {'width': size, 'fits': True}:
                             raise RuntimeError('Career proposal layout did not fit the requested width')

@@ -464,6 +464,7 @@ fn grouped_contacts(id: &str) -> (Case, ContactTruth<'static>) {
     }
     let html = match id {
         "career-order" => include_str!("../tests/fictional-form-vision/career-order.html"),
+        "career-return" => include_str!("../tests/fictional-form-vision/career-return.html"),
         "contact-sections" => include_str!("../tests/fictional-form-vision/contact-sections.html"),
         "contact-regions" => include_str!("../tests/fictional-form-vision/contact-regions.html"),
         "residence-fr" => include_str!("../tests/fictional-form-vision/residence-fr.html"),
@@ -471,9 +472,13 @@ fn grouped_contacts(id: &str) -> (Case, ContactTruth<'static>) {
         "residence-nl" => include_str!("../tests/fictional-form-vision/residence-nl.html"),
         _ => panic!("Unknown contact fixture"),
     };
-    let source = if id == "career-order" {
+    let source = if matches!(id, "career-order" | "career-return") {
         assert_eq!(std::env::var("WAYPOINT_LIVE_REVIEW_UI").as_deref(), Ok("1"));
-        include_str!("../tests/fictional-form-vision/career-order-truth.json")
+        if id == "career-return" {
+            include_str!("../tests/fictional-form-vision/career-return-truth.json")
+        } else {
+            include_str!("../tests/fictional-form-vision/career-order-truth.json")
+        }
     } else if id.starts_with("residence-") {
         assert!(std::env::var("WAYPOINT_LIVE_REVIEW_UI").as_deref() == Ok("1"));
         if id == "residence-nl" {
@@ -913,7 +918,7 @@ fn native_runtime_verifies_rendered_form_values() {
             &output,
             serde_json::to_vec_pretty(&json!({
                 "complete":complete, "mapping":mapping,
-                "runtime":if conditional::live_ui::stale_listing() || conditional::live_ui::stop_rescan() || redraw::terminal_stage().is_some() { &mapping["runtime"] }
+                "runtime":if conditional::live_ui::stale_listing() || conditional::live_ui::replace_career_row() || conditional::live_ui::stop_rescan() || redraw::terminal_stage().is_some() { &mapping["runtime"] }
                     else { &ui["captures"][0]["visual_review"]["inference"] },
                 "ui":ui, "error":run.err(), "non_read_requests":non_read, "browser_close":closed,
                 "source_files":fixture_files, "engine_files":engine_files

@@ -380,7 +380,13 @@ fn history_advice_status_scoped(
                 result = history_advice::TASK.poll_scoped(id, scope)?;
                 result["cancel_requested"] = json!(true);
             } else {
-                result = json!({"status":"failed","binding":binding,"error":"History, job or inspected form changed; inspect and request suggestions again"});
+                let inspect_again = session.as_ref().is_some_and(|current| {
+                    binding["session_id"].as_str() == Some(current.id.as_str())
+                        && current.preview.review_mode()
+                            == crate::form_preview::ReviewMode::InspectAgain
+                });
+                result = json!({"status":"failed","binding":binding,"inspect_again":inspect_again,
+                    "error":"History, job or inspected form changed; inspect and request suggestions again"});
             }
         }
     }

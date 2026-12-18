@@ -179,6 +179,16 @@ impl<'a> Journey<'a> {
                 Ok(()) => return Err("First approval continued past a new question".into()),
             }
         }
+        if path == FILL && super::replace_career_row() {
+            match result {
+                Err(error @ crate::request_error::RequestError::FormChanged(_)) => {
+                    error.reply(&mut response);
+                    self.ui["career_refused"] = json!(true);
+                    return Ok(response);
+                }
+                _ => return Err("Expected refusal of a replaced employment row".into()),
+            }
+        }
         if path == FILL && super::stale_listing() {
             match result {
                 Err(error @ crate::request_error::RequestError::ListingChanged) => {
@@ -304,6 +314,9 @@ impl<'a> Journey<'a> {
                 && self.ui["context_checked"] == true
                 && body["reviewed"] == true =>
             {
+                if super::during_history() {
+                    return Err("Unexpected fill request during history replacement".into());
+                }
                 if super::career() {
                     if self.ui["history_rechecked"] != true {
                         return Err("Missing history review before entry".into());
@@ -380,6 +393,15 @@ impl<'a> Journey<'a> {
                     self.ui["implicit_selection_refused"] = json!(true);
                 }
                 self.ui["rejected_job_bindings"] = json!(2 * (self.stage + 1));
+                if super::replace_career_row() {
+                    let digest = swap_and_check(
+                        &mut self.review.current()?.driver,
+                        self.key,
+                        false,
+                        self.folder,
+                    )?;
+                    self.ui["career_viewport_hash"] = json!(digest);
+                }
                 if super::stale_listing() {
                     let updated = self
                         .review
@@ -614,6 +636,56 @@ impl<'a> Journey<'a> {
             POLL => return Err(format!("Inspection failed: {}", reply["error"])),
             HISTORY => {
                 ui["history_task"] = reply["task_id"].clone();
+            }
+            HISTORY_STATUS if super::during_history() => {
+                if reply["task_id"] != ui["history_task"] || !reply["advice"].is_null() {
+                    return Err("Unexpected advice after employment row replacement".into());
+                }
+                if reply["status"] == "running" {
+                    if self.generation.is_none() {
+                        let dir = crate::strata_runtime::OBSERVED_MAPPING
+                            .lock()
+                            .unwrap()
+                            .clone();
+                        if let Some(root) =
+                            dir.filter(|p| p.join("model-runtime/generation.started").is_file())
+                        {
+                            let digest = swap_and_check(
+                                &mut self.review.current()?.driver,
+                                self.key,
+                                false,
+                                self.folder,
+                            )?;
+                            let runtime = root.join("model-runtime");
+                            if !runtime
+                                .join("generation.started")
+                                .try_exists()
+                                .map_err(|e| e.to_string())?
+                                || runtime
+                                    .join("generation.finished")
+                                    .try_exists()
+                                    .map_err(|e| e.to_string())?
+                            {
+                                return Err("Missed the first generation window".into());
+                            }
+                            ui["during_generation"] = json!(true);
+                            ui["career_viewport_hash"] = json!(digest);
+                            self.generation = Some(root);
+                        }
+                    }
+                    return Ok(());
+                }
+                if reply["status"] != "failed"
+                    || reply["inspect_again"] != true
+                    || self
+                        .generation
+                        .as_ref()
+                        .is_none_or(|p| !matches!(p.try_exists(), Ok(false)))
+                {
+                    return Err("Missing history refusal or worker teardown".into());
+                }
+                ui["career_refused"] = json!(true);
+                ui["rejected_job_bindings"] = json!(0);
             }
             HISTORY_STATUS if reply["status"] == "running" => return Ok(()),
             HISTORY_STATUS => {

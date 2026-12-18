@@ -75,6 +75,32 @@ the current record IDs and checked component hashes survive review. The
 reopening check also evaluates an in-memory correction against the archived
 links. It must leave the saved profile and attempt unchanged.
 
+To check a native row replacement, use the same desktop configuration.
+Run each command separately.
+
+```powershell
+py -3.13 -B tools/qualify_history_drafts.py @case --replace-career-row --during-history
+py -3.13 -B tools/qualify_history_drafts.py @case --replace-career-row
+```
+
+The first check requires the worker's first token and an unfinished first
+generation on either side of the change. The second replaces the row after
+selection, immediately before the reviewed request enters the fill handler.
+Both require unchanged pixels, fresh native identities for the controls,
+one new group ID shared by the same two fields, seven blank browser values
+and no requested answers in the reopened attempt. The early change must
+preserve the workspace edit and disable entry. The later one must produce
+a form conflict and an invalidation event.
+
+Run the independently keyed returning-employer case without either mutation.
+
+```powershell
+py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts career-return --workspace-ui
+```
+
+The first observation on each frozen input has a separate meaning from
+retries after diagnosis. Keep the original result, including a failed run.
+
 ## Frozen Strata review
 
 For changes to the Qwen4 worker, prompt or comparison, start with the
@@ -340,6 +366,11 @@ py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strat
 
 The second run opens a private workspace and an isolated fictional page.
 It uses the actual focus, start and status handlers on each filled field.
+For a focus request, confirm the same controls and review boundaries before
+scrolling and after the viewport settles. Two consecutive screenshots must
+match within three captures. The screenshot after checking the values and
+attachments must still match that baseline exactly. Preserve any failed
+focus event separately from failures in model transcription.
 Every repeated start must return the original receipt. The final deliberate
 edit must prevent another assisted capture. Keep both vision receipts and
 the separate text planning receipt. Save the second native report path as

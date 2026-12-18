@@ -135,6 +135,9 @@ fn career_group_replacement_retires_review_before_entry() {
             continue;
         }
         current.driver.replace_career_group().unwrap();
+        let remounted = current.driver.inspect_current().unwrap();
+        super::live_ui::verify_career_remount(&live, &remounted).unwrap();
+        assert!(current.driver.review_binding_changed());
         let after = current
             .driver
             .screenshot_tile(0., 0., width, height)
@@ -147,6 +150,7 @@ fn career_group_replacement_retires_review_before_entry() {
         if phase == "pending" {
             let status = history_advice_status(&ws, Some(&mut current), phase).unwrap();
             assert_eq!(status["status"], "failed");
+            assert_eq!(status["inspect_again"], true);
             assert!(status.get("advice").is_none());
         }
         let mut review = Review {

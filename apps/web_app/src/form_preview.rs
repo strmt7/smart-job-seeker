@@ -1343,7 +1343,31 @@ fn build_preview(
     } else {
         vec![]
     };
+    // A blank contact decision is not evidence that the section belongs to
+    // the applicant. Keep the same subject boundary for every answer source,
+    // including the offline exact-match fallback and recorded forms.
+    let mut other_person = HashSet::new();
+    for field in &live.schema.fields {
+        if field
+            .context
+            .sections
+            .iter()
+            .any(|section| crate::suggestions::names_other_person(&section.label))
+        {
+            other_person.insert(field.selector.as_str());
+            candidate_decisions.remove(&field.selector);
+            if model_review_selectors.insert(field.selector.clone()) {
+                manual_review.push(format!(
+                    "Check whose details are requested before answering: {}",
+                    field_review_label(&live.schema, field)
+                ));
+            }
+        }
+    }
     suggestions.retain(|mapping| {
+        if other_person.contains(mapping.field_selector.as_str()) {
+            return false;
+        }
         let Some(field) = live
             .schema
             .fields
@@ -1630,6 +1654,43 @@ mod tests {
             if fail || manual {
                 assert!(plan.model_review_selectors.contains("#candidate"));
                 assert!(!plan.manual_review.is_empty());
+            }
+        }
+        // Even a confident applicant mapping must not cross a section
+        // boundary. Some snapshots keep the heading separate from the label.
+        for (heading, held) in [
+            ("Emergency contact", true),
+            ("Références", true),
+            ("Applicant", false),
+            ("Current employment", false),
+        ] {
+            let mut grouped = live.clone();
+            grouped.schema.fields[0].context.sections.push(
+                waypoint_applications::form_mapping::FormSection {
+                    id: "group:2".into(),
+                    label: heading.into(),
+                    inferred: false,
+                },
+            );
+            let offline = suggest_without_model(grouped.clone(), &profile, "Offline").unwrap();
+            let (assisted, decisions) = suggest_for_recorded_form(
+                grouped,
+                &mut ContactModel {
+                    fail: false,
+                    manual: false,
+                },
+                &profile,
+                &scope,
+            )
+            .unwrap();
+            assert!(decisions.is_empty());
+            for preview in [offline, assisted] {
+                assert_eq!(
+                    preview.model_review_selectors.contains("#candidate"),
+                    held,
+                    "{heading}"
+                );
+                assert_eq!(preview.suggestions.is_empty(), held, "{heading}");
             }
         }
         let mut constrained = live.clone();

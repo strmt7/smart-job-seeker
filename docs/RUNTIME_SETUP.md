@@ -150,7 +150,9 @@ shipped application.
 
 | Available physical RAM at launch | Outer Job cap | Worker cap |
 | --- | ---: | ---: |
-| Below 22 GiB | Refuse launch | No worker |
+| Below 20 GiB | Refuse launch | No worker |
+| 20 to below 21 GiB | 12 GiB | 10 GiB |
+| 21 to below 22 GiB | 13 GiB | 10 GiB |
 | 22 to below 23 GiB | 14 GiB | 12 GiB |
 | 23 to below 24 GiB | 15 GiB | 12 GiB |
 | 24 to below 28 GiB | 16 GiB | 12 GiB |
@@ -207,6 +209,14 @@ require a separate decision before any field entry. This setting leaves
 the saved model selection and screenshot configuration unchanged.
 
 ### Strata screenshot review
+
+Vision requests use the same 32,768-token context. Before generation the
+worker reserves room for the image to expand from one placeholder to as
+many as 1,024 tokens. It permits up to 8,192 generated tokens, including
+reasoning, within the remaining context. It rejects a prompt that would
+leave fewer than 4,096 tokens. Text requests retain the 4,096-token limit.
+Neither path accepts a partial generation. A missing terminal token, a
+non-stop finish and mismatched token counts each stop the review.
 
 Start with the configured PowerShell session above. The additional
 `Qwen4-35B-A3B-Vision.strata` file is 893,190,144 bytes. Setup verifies the

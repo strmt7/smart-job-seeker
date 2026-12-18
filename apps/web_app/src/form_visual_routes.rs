@@ -701,6 +701,21 @@ fn status(
     Ok(result)
 }
 
+/// Reject changes to the reviewed controls or manual walls on either side of scrolling.
+fn require_focus_binding(current: &mut ReviewSession) -> Result<(), RequestError> {
+    let fresh = current
+        .driver
+        .with_review_timeout(|driver| driver.inspect_current())
+        .map_err(|e| e.to_string())?;
+    if current.driver.review_binding_changed()
+        || !same_form(&current.preview, &fresh)
+        || !form_preview::same_reviewable_walls(&current.preview, &fresh.walls)
+    {
+        return Err("Form changed or requires manual attention; inspect again".into());
+    }
+    Ok(())
+}
+
 /// Brings the requested completed field in `body` into view in its exact live
 /// `session`, returns its current screenshot and retained value/file checks,
 /// and records incomplete observations in `ws` without changing field values.
@@ -728,23 +743,14 @@ fn focus(
     {
         return Err("Only fields filled in this review session can be brought into view".into());
     }
-    let fresh = current
-        .driver
-        .inspect_current()
-        .map_err(|e| e.to_string())?;
-    if current.driver.review_binding_changed()
-        || !same_form(&current.preview, &fresh)
-        || !form_preview::same_reviewable_walls(&current.preview, &fresh.walls)
-    {
-        return Err("Form changed or requires manual attention; inspect again".into());
-    }
+    require_focus_binding(current)?;
     current
         .driver
         .scroll_field_into_view(selector)
         .map_err(|e| e.to_string())?;
     let before = match current
         .driver
-        .with_review_timeout(|driver| driver.screenshot_base64())
+        .with_review_timeout(|driver| settled_focus_image(|| driver.screenshot_base64()))
     {
         Ok(image) => image,
         Err(error) => {
@@ -762,6 +768,8 @@ fn focus(
             .into());
         }
     };
+    // Scrolling can replace a control without changing its appearance.
+    require_focus_binding(current)?;
     let check = current.driver.with_review_timeout(|driver| {
         form_preview::verify_completed_fields(
             driver,
@@ -842,4 +850,35 @@ fn focus(
     Ok(
         json!({"screenshot":screenshot,"record_saved":saved,"value_retained":check.selected_retained && freshness == "same","visual_freshness":freshness,"verified_count":check.verified,"unverified_count":check.unverified,"failed_fields":check.failed_labels,"failed_details":check.failed_details,"failed_attachments":failed_attachments,"unverified_attachments":unverified_attachments}),
     )
+}
+
+/// Establish a baseline after scrolling, before verifying any answers.
+/// Permit one transient paint. The subsequent post-check must still match exactly.
+fn settled_focus_image<E: std::fmt::Display>(
+    mut capture: impl FnMut() -> Result<String, E>,
+) -> Result<String, String> {
+    let mut previous = capture().map_err(|e| e.to_string())?;
+    for _ in 0..2 {
+        let next = capture().map_err(|e| e.to_string())?;
+        if next == previous {
+            return Ok(next);
+        }
+        previous = next;
+    }
+    Err("The visible form did not settle after scrolling".into())
+}
+
+#[test]
+fn focus_requires_two_consecutive_identical_paints_before_verification() {
+    for (frames, expected) in [
+        (vec!["a", "a"], Some("a")),
+        (vec!["a", "b", "b"], Some("b")),
+        (vec!["a", "b", "a", "a"], None),
+        (vec!["a", "b", "c"], None),
+        (vec!["a"], None),
+    ] {
+        let mut frames = frames.into_iter();
+        let result = settled_focus_image(|| frames.next().map(String::from).ok_or("lost capture"));
+        assert_eq!(result.ok().as_deref(), expected);
+    }
 }

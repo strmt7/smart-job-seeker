@@ -907,7 +907,18 @@ fn reopen_conditional_review_archive() {
             changed
         );
         assert_eq!(report["ui"]["rendered"]["settled"], true);
-        if live_ui::career() {
+        assert_eq!(
+            report["ui"]["career_refused"] == true,
+            live_ui::replace_career_row()
+        );
+        if live_ui::during_history() {
+            assert_eq!(report["ui"]["during_generation"], true);
+            assert_eq!(report["ui"]["rendered"]["filled"], 0);
+        } else if live_ui::replace_career_row() {
+            assert!(pending
+                .iter()
+                .any(|r| r.reason == "Application needs manual review"));
+        } else if live_ui::career() {
             check_saved_career(&ws, &root, &job, &report["ui"]);
         }
         if live_ui::addition() {

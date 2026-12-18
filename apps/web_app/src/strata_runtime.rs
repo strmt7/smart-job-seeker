@@ -14,7 +14,7 @@ use waypoint_inference::{CapabilityReport, Inference, InferenceError, UsageRepor
 const GIB: u64 = 1024u64.pow(3);
 const MIB: u64 = 1024u64.pow(2);
 
-/// Expose only the owned temporary directory to the isolated stop test.
+/// Expose only the owned temporary directory to isolated generation tests.
 #[cfg(test)]
 pub(crate) static OBSERVED_MAPPING: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
@@ -124,12 +124,10 @@ impl Session<'_> {
             std::fs::remove_file(&path).map_err(|_| "Could not release the local screenshot")?;
         }
         let mut reply = reply?;
-        let usage = verify_generation(&reply, sequence, start.elapsed())?;
+        let usage = verify_generation(&reply, sequence, start.elapsed(), true)?;
         let image_tokens = reply["timing"]["image_tokens"].as_u64().unwrap_or_default();
         if reply["png_sha256"] != digest
             || !is_digest(&reply["rendered_sha256"])
-            || !(1..=1024).contains(&image_tokens)
-            || image_tokens >= usage.prompt_tokens
             || reply["invalid_answer"] != false
         {
             return Err("Strata did not confirm the requested image".into());
@@ -184,7 +182,7 @@ impl Session<'_> {
     fn generate(&mut self, schema: &str, prompt: &str) -> Result<(Value, UsageReport), String> {
         let start = Instant::now();
         let reply = self.exchange(&json!({"sequence":self.count+1, "prompt":prompt}))?;
-        let usage = verify_generation(&reply, self.count + 1, start.elapsed())?;
+        let usage = verify_generation(&reply, self.count + 1, start.elapsed(), false)?;
         self.count += 1;
         if reply["invalid_answer"] == true {
             self.invalid += 1;
@@ -224,17 +222,31 @@ fn verify_generation(
     reply: &Value,
     sequence: u64,
     elapsed: Duration,
+    vision: bool,
 ) -> Result<UsageReport, String> {
     let prompt = reply["prompt_tokens"].as_u64().unwrap_or_default();
     let completion = reply["timing"]["tokens"].as_u64().unwrap_or_default();
+    // The reported prompt includes the expanded image. The worker reserves
+    // up to 1024 slots before it knows the actual image token count.
+    let spare_image_slots = if vision {
+        let image = reply["timing"]["image_tokens"].as_u64().unwrap_or_default();
+        if !(1..=1024).contains(&image) || image >= prompt {
+            return Err("Invalid Strata image token count".into());
+        }
+        1024 - image
+    } else {
+        0
+    };
+    let limit = if vision { 8192 } else { 4096 };
     if reply["sequence"] != sequence
         || !matches!(
             (reply.get("response"), reply["invalid_answer"].as_bool()),
             (Some(Value::Object(_)), Some(false)) | (Some(Value::Null), Some(true))
         )
         || reply["reasoning_present"] != true
-        || !(1..=32768 - 4096).contains(&prompt)
-        || !(1..=4096).contains(&completion)
+        || !(1..=32768 - 4096 - spare_image_slots).contains(&prompt)
+        || !(1..=limit).contains(&completion)
+        || prompt + spare_image_slots + completion > 32768
     {
         return Err("Incomplete or out-of-order Strata generation".into());
     }
@@ -458,11 +470,12 @@ fn run_session<T>(
         .map_err(|e| e.to_string())?;
     // The smaller limit is under qualification on isolated, rendered forms.
     // Never change a user's profile or reduce the host reserve to admit a test.
-    let ram_gib = if cfg!(test)
-        && matches!(task, "mapping" | "vision" | "history")
-        && std::env::var("WAYPOINT_STRATA_FORM_BUDGET_GIB").as_deref() == Ok("12")
-    {
-        12
+    let ram_gib = if cfg!(test) && matches!(task, "mapping" | "vision" | "history") {
+        match std::env::var("WAYPOINT_STRATA_FORM_BUDGET_GIB").as_deref() {
+            Ok("10") => 10,
+            Ok("12") => 12,
+            _ => 16,
+        }
     } else {
         16
     };
@@ -480,13 +493,15 @@ fn run_session<T>(
     };
     let command = command.arg(&script);
     #[cfg(test)]
-    let command =
-        if task == "mapping" && std::env::var("WAYPOINT_CANCEL_RESCAN").as_deref() == Ok("1") {
-            *OBSERVED_MAPPING.lock().unwrap() = Some(root.path().to_owned());
-            command.arg("--observe-first-token")
-        } else {
-            command
-        };
+    let command = if (task == "mapping"
+        && std::env::var("WAYPOINT_CANCEL_RESCAN").as_deref() == Ok("1"))
+        || (task == "history" && std::env::var("WAYPOINT_DURING_HISTORY").as_deref() == Ok("1"))
+    {
+        *OBSERVED_MAPPING.lock().unwrap() = Some(root.path().to_owned());
+        command.arg("--observe-first-token")
+    } else {
+        command
+    };
     let WorkerPipes {
         input,
         reader,
@@ -749,7 +764,7 @@ mod tests {
     #[test]
     fn generation_rejects_replayed_missing_and_oversized_evidence() {
         let reply = json!({"sequence":2,"response":{},"invalid_answer":false,"reasoning_present":true,"prompt_tokens":12,"timing":{"tokens":128}});
-        assert!(verify_generation(&reply, 2, Duration::ZERO).is_ok());
+        assert!(verify_generation(&reply, 2, Duration::ZERO, false).is_ok());
         for (key, value) in [
             ("sequence", json!(1)),
             ("response", Value::Null),
@@ -759,8 +774,17 @@ mod tests {
         ] {
             let mut invalid = reply.clone();
             invalid[key] = value;
-            assert!(verify_generation(&invalid, 2, Duration::ZERO).is_err());
+            assert!(verify_generation(&invalid, 2, Duration::ZERO, false).is_err());
         }
+        let mut visual = reply;
+        visual["timing"] = json!({"tokens":8192,"image_tokens":512});
+        visual["prompt_tokens"] = json!(24064);
+        assert!(verify_generation(&visual, 2, Duration::ZERO, true).is_ok());
+        visual["prompt_tokens"] = json!(24065);
+        assert!(verify_generation(&visual, 2, Duration::ZERO, true).is_err());
+        visual["prompt_tokens"] = json!(1024);
+        visual["timing"]["tokens"] = json!(8193);
+        assert!(verify_generation(&visual, 2, Duration::ZERO, true).is_err());
     }
     #[test]
     fn device_requires_a_known_single_adapter_and_headroom() {
