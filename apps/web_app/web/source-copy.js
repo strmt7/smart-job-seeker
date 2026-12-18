@@ -2,7 +2,12 @@
 (() => {
   const views = new Map();
   const savedReads = new Map();
-  const state = { task: null, job: null, preview: false, active: false, cleanup: false, phase: 'starting', cancelling: false, preparation: null, result: null, error: null };
+  // Every new monitor owns its cancellation state, including reconnects to the same task.
+  function activity(task, job, preview) {
+    return { task, job, preview, active: true, phase: 'starting', cancelling: false,
+      stopRequest: null, preparation: null, result: null, error: null };
+  }
+  const state = { ...activity(null, null, false), active: false, cleanup: false };
   let client, monitor = null, recovering = null, recoveryError = null, finished;
   let savedReadTail = Promise.resolve();
   const phases = { preparing: 'Preparing the page and selected inputs…', starting: 'Starting page copy…', tools: 'Setting up background tools…', reading: 'Reading the original page…', resources: 'Collecting page resources…', preview: 'Rendering the saved page…', rehearsal: 'Checking autofill in the saved copy…', saved: 'Finishing saved records…', publishing: 'Saving the checked report…' };
@@ -1023,7 +1028,7 @@
    */
   async function start(job, attempt = null, rehearse = false, publicResearch = false, useSavedContacts = false, useSavedHistory = false, useReviewedFacts = false, selectedDocuments = []) {
     if (state.active) return;
-    Object.assign(state, { task: null, job, preview: Boolean(attempt), active: true, cancelling: false, phase: 'starting', preparation: null, result: null, error: null });
+    Object.assign(state, activity(null, job, Boolean(attempt)));
     publish();
     try {
       const pending = await readSourceState('/api/job-source/pending', { include_last: false });
@@ -1142,21 +1147,22 @@
    */
   async function follow(task, job, preview = false) {
     if (monitor) return monitor;
-    Object.assign(state, { task, job, preview, active: true, preparation: null, result: null, error: null }); publish();
+    Object.assign(state, activity(task, job, preview)); publish();
     monitor = (async () => {
       try {
         for (;;) {
           const result = await readSourceState('/api/job-source/status', { task_id: task });
           if (result.job_id !== job || result.task_id !== task) throw new Error('Page-copy result does not match this job.');
           if (result.status !== 'running') {
-            Object.assign(state, { result, phase: 'saved', cancelling: false, preparation: null, error: null }); publish();
+            Object.assign(state, { result, phase: 'saved', cancelling: false, stopRequest: null, preparation: null, error: null }); publish();
             if (finished) await finished();
             state.active = false; publish();
             break;
           }
           state.phase = result.phase;
           state.preparation = result.preparation || null;
-          state.cancelling = result.cancelling === true;
+          // Cancellation is irreversible for this task. A poll can predate our request.
+          state.cancelling ||= result.cancelling === true;
           state.error = result.progress_warning || null;
           publish();
           await new Promise(resolve => setTimeout(resolve, 1000));
@@ -1305,7 +1311,8 @@
         lookupError = null;
       }
       save.disabled = state.active || state.cleanup;
-      stop.hidden = !state.active; stop.disabled = state.cancelling || !state.task || Boolean(state.result) || state.phase === 'publishing';
+      const stopping = state.cancelling || Boolean(state.stopRequest);
+      stop.hidden = !state.active; stop.disabled = stopping || !state.task || Boolean(state.result) || state.phase === 'publishing';
       stop.textContent = state.preparation ? 'Stop preparation' : 'Stop current copy';
       progress.hidden = !state.active || !own;
       progress.value=({preparing:0,starting:0,tools:0,reading:1,resources:2,preview:2,rehearsal:2,saved:3,publishing:3})[state.phase]??0;
@@ -1317,7 +1324,9 @@
       if (state.cleanup) messages.push('Recovering the previous attempt…');
       if (state.active) {
         const phaseMessage = state.preview && state.phase === 'starting' ? 'Starting recorded preview…' : phases[state.phase] || 'Saving page copy…';
-        const activity = own ? (state.cancelling ? 'Stopping the background capture…' : phaseMessage) : 'Another job’s page copy is running. You can stop it here.';
+        const activity = stopping
+          ? (state.preparation ? 'Stopping preparation…' : 'Stopping the background capture…')
+          : own ? phaseMessage : 'Another job’s page copy is running. You can stop it here.';
         messages.push(activity);
         const selection = own ? state.preparation : null;
         if (selection?.source_attempt_id) {
@@ -1420,13 +1429,21 @@
     }
     save.addEventListener('click', () => start(job.id));
     stop.addEventListener('click', async () => {
-      if (!state.active || state.cancelling || !state.task) return;
-      state.cancelling = true; state.error = null; publish();
-      const task = state.task;
-      try { await client('/api/job-source/cancel', { task_id: task }); }
-      catch (error) {
-        if (!state.active || state.task !== task) return;
-        state.cancelling = false; state.error = error.message; publish();
+      if (!watching || !root.isConnected || !state.active || stop.disabled || !state.task) return;
+      const request = { task_id: state.task };
+      state.stopRequest = request;
+      state.error = null;
+      publish();
+      try {
+        await client('/api/job-source/cancel', request);
+        if (state.stopRequest === request) state.cancelling = true;
+      } catch (error) {
+        if (state.stopRequest === request && state.active && !state.cancelling) state.error = error.message;
+      } finally {
+        if (state.stopRequest === request) {
+          state.stopRequest = null;
+          publish();
+        }
       }
     });
     disclosure?.addEventListener('toggle', watch);

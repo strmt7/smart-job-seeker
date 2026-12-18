@@ -139,6 +139,72 @@ function harness(api, onFinished, latest = () => null) {
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
 (async () => {
+  const identity = {task_id:'run-stop', job_id:'prepared-job', preview:true};
+  const progress = {...identity, status:'running', phase:'rehearsal',
+    preparation:{source_attempt_id:'source-copy'}, cancelling:false};
+  const saved = {...identity, status:'cancelled', kind:'recorded_preview',
+    retained_preparation:{status:'saved',name:'stopped-preparation-manifest.json'}};
+  let active = true, requests = 0, release, polls = 0, refreshed = 0;
+  const h = harness(async (route, body) => {
+    if (route.endsWith('/pending')) return {...identity, active};
+    assert.equal(body.task_id, identity.task_id);
+    if (route.endsWith('/status')) {
+      polls++;
+      return active ? progress : saved;
+    }
+    assert.equal(route, '/api/job-source/cancel');
+    requests++;
+    return new Promise(resolve => { release = resolve; });
+  }, () => { refreshed++; }, () => active ? null : saved);
+  const panel = h.create(identity.job_id);
+  await settle();
+  const stop = button(panel, 'Stop preparation');
+  const pending = stop.listeners.click();
+  await h.tick();
+  assert(stop.disabled, 'An older poll cannot reopen a stop request');
+  await stop.listeners.click();
+  assert.equal(requests, 1);
+  release({ok:true,stop_state:'requested'});
+  await pending;
+  await h.tick();
+  assert(stop.disabled, 'Accepted cancellation remains pending until the terminal report');
+  assert.match(status(panel).textContent, /Stopping/);
+  active = false;
+  await h.tick();
+  assert.equal(refreshed, 1);
+  assert(stop.hidden);
+  assert.match(status(panel).textContent, /Stopped\..*stopped-preparation-manifest/);
+  const reopened = h.create(identity.job_id);
+  await settle();
+  assert.match(status(reopened).textContent, /Stopped\..*stopped-preparation-manifest/);
+  assert.equal(polls, 4);
+  assert.equal(requests, 1);
+})().catch(error => { console.error(error); process.exitCode = 1; });
+(async () => {
+  const identity = {task_id:'run-late', job_id:'prepared-job'};
+  let rejectStop, acknowledged = false, done = false;
+  const h = harness(async route => {
+    if (route.endsWith('/pending')) return {...identity, active:true};
+    if (route.endsWith('/cancel')) return new Promise((_, reject) => { rejectStop = reject; });
+    assert.equal(route, '/api/job-source/status');
+    return {...identity, status:done ? 'cancelled' : 'running', phase:'rehearsal',
+      preparation:{}, cancelling:acknowledged};
+  });
+  const panel = h.create(identity.job_id);
+  await settle();
+  const stop = button(panel, 'Stop preparation');
+  const pending = stop.listeners.click();
+  acknowledged = true;
+  await h.tick();
+  rejectStop(Error('Lost response'));
+  await pending;
+  assert(stop.disabled, 'A lost response cannot undo server-confirmed cancellation');
+  assert.doesNotMatch(status(panel).textContent, /Lost response/);
+  done = true;
+  await h.tick();
+  assert.match(status(panel).textContent, /Stopped\./);
+})().catch(error => { console.error(error); process.exitCode = 1; });
+(async () => {
   let recovering = true, pendingReads = 0, savedReads = 0;
   const h = harness(async route => {
     assert.equal(route, '/api/job-source/pending');

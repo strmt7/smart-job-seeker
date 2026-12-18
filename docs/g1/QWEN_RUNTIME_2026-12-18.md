@@ -521,6 +521,17 @@ cancellation through the workspace and interruption during recapture
 still need separate evidence. Subsequent receipt validation rejects
 incomplete process identities before removing scratch.
 
+## Cancellation in the web workspace
+
+The source-copy UI regression reproduced a delayed status poll re-enabling
+Stop preparation while the cancellation request was in flight. The monitor
+now keeps the request pending until it settles and preserves server
+acknowledgement through stale polls and a lost response. The test observes
+one cancel request, one completion refresh and a stopped inventory after
+reopening the panel. All 202 Node UI test files passed. These tests use
+simulated server replies. The compiled workspace still needs a cancellation
+run against a live isolated rehearsal after a verified edit.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,
