@@ -49,6 +49,7 @@ def main():
     scenario = parser.add_mutually_exclusive_group()
     scenario.add_argument('--rescan-run', type=Path, help='Replay the verified --cancel-rescan run directory')
     scenario.add_argument('--contact-scope', action='store_true', help='Check field caption geometry without a model')
+    scenario.add_argument('--career-redraw', action='store_true', help='Replace repeated editors during pending history review')
     parser.add_argument('--executable', type=Path, default=REPO / 'target/debug/waypoint_web.exe')
     parser.add_argument('--playwright', type=Path, default=REPO / 'target/layout-qa/node_modules/playwright-core')
     args = parser.parse_args()
@@ -56,12 +57,16 @@ def main():
     if not node or sys.platform != 'win32':
         parser.error('Requires Windows and Node.js')
     engine = args.browser_bundle.absolute()
-    executable = args.executable.resolve(strict=not args.contact_scope)
+    executable = args.executable.resolve(strict=not (args.contact_scope or args.career_redraw))
     playwright = args.playwright.resolve(strict=True)
     script = REPO / 'apps/web_app/scripts/qualify-review.cjs'
     worker = REPO / 'crates/waypoint_browser/src/rehearsal_worker.py'
     inputs = [Path(__file__), script, script.with_name('isolated-playwright.cjs'), worker, playwright / 'package.json']
-    if args.contact_scope:
+    if args.career_redraw:
+        inputs.append(script.with_name('qualify-career-redraw.cjs'))
+        inputs.extend(REPO / 'apps/web_app/web' / name for name in
+                      ('history-mapping.js', 'style.css', 'workspace-theme.css'))
+    elif args.contact_scope:
         inputs.extend([script.with_name('qualify-contact-scope.cjs'),
                        worker.with_name('field_label_context.js')])
         inputs.extend(REPO / f'apps/web_app/tests/fictional-form-vision/contact-{kind}.html'
@@ -92,6 +97,8 @@ def main():
         command = [node, str(script), str(folder), str(executable), str(playwright), sys.executable, str(worker)]
         if args.contact_scope:
             command.append('--contact-scope')
+        elif args.career_redraw:
+            command.append('--career-redraw')
         receipt['run'] = run(command, environment, folder / 'native.private.log', 140)
         if receipt['run']['exit_code'] or [digest(file) for file in inputs] != sources:
             raise RuntimeError('Review UI check failed or inputs changed')
@@ -100,7 +107,14 @@ def main():
                 or result['ready']['capabilities'] != 0 or result['ready']['appcontainer'] is not True
                 or result['ready']['network_isolation']['loopback_exempt'] is not False):
             raise RuntimeError('Missing isolation or cleanup evidence')
-        if args.contact_scope:
+        if args.career_redraw:
+            expected = [{'width': width, 'phase': phase, 'values': ['', 'Manual edit'], 'retired': True}
+                        for width in (1440, 390) for phase in ('pending', 'selected')]
+            if result['exits'] != [0] or result['cases'] != expected:
+                raise RuntimeError('Incomplete repeated career editor evidence')
+            receipt['screenshots'] = {p.name: digest(p) for width in (1440, 390)
+                                      for p in (folder / f'{width}-choices.png', folder / f'{width}-retired.png')}
+        elif args.contact_scope:
             ids = ['contact-sections', 'contact-regions']
             if (result['exits'] != [0] or [case['id'] for case in result['cases']] != ids
                     or result['invalid'] != dict(hidden=False, ambiguous=False, missing=False)

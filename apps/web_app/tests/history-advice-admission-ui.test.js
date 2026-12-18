@@ -44,12 +44,14 @@ function fixture(scenario,{saved=false,storageDenied=false,existing=false}={}){
    return {...receipt,status:'complete',expires_in_seconds:580,advice:{entry_label:'Fictional entry',proposals:[proposal],manual_review:[]}};
   }};
  vm.createContext(context);vm.runInContext(helpers+'\n'+code,context);
- const box=context.HistoryMapping.control({session_id:session,fields:selectors.map(selector=>({selector,label:selector,field_type:'text',sensitive:false}))},selectors.map((selector,i)=>({selector,input:inputs[i]})),{},{onExpiry:value=>expiry.push(value)});
+ const result={session_id:session,fields:selectors.map((selector,i)=>({selector,label:'Employer',field_type:'text',sensitive:false,context:{sections:[{id:'job-'+i,label:'Employment'}]}}))};
+ const editors=selectors.map((selector,i)=>({selector,input:inputs[i]}));
+ const box=context.HistoryMapping.control(result,editors,{},{onExpiry:value=>expiry.push(value)});
  const find=text=>walk(box).find(el=>el.textContent===text);
  const scope=walk(box).find(el=>el.tagName==='FIELDSET');
  walk(box).find(el=>el.tagName==='SELECT').value=entry;
  for(const choice of walk(scope).filter(el=>el.type==='checkbox'))choice.checked=true;
- return {box,inputs,storage,calls,notices,expiry,find,start:()=>find('Suggest answers').listeners.click(),recover:()=>find('Check pending suggestions').listeners.click(),setMode:value=>{mode=value;},release:()=>release?.(),select(){walk(box).find(el=>el.className==='history-proposal').children[0].checked=true;return find('Use selected suggestions');}};
+ return {box,result,editors,inputs,storage,calls,notices,expiry,find,start:()=>find('Suggest answers').listeners.click(),recover:()=>find('Check pending suggestions').listeners.click(),setMode:value=>{mode=value;},release:()=>release?.(),select(){walk(box).find(el=>el.className==='history-proposal').children[0].checked=true;return find('Use selected suggestions');}};
 }
 const reads=f=>f.calls.filter(call=>call.path.endsWith('-status'));
 const starts=f=>f.calls.filter(call=>call.path.endsWith('-start'));
@@ -114,6 +116,53 @@ test('superseded view cannot copy a late complete proposal',async()=>{
  while(reads(f).length<2)await Promise.resolve();
  walk(f.box).find(el=>el.tagName==='SELECT').listeners.change();
  f.release();await copying;assert.equal(f.inputs[0].value,'');
+});
+test('a replaced employment section cannot inherit an in-flight suggestion',async()=>{
+ const f=fixture('apply-wait'),pending=f.start();
+ while(!reads(f).length)await new Promise(resolve=>setImmediate(resolve));
+ f.result.fields[0].context.sections[0].id='replacement';
+ f.inputs[1].value='Kept edit';
+ f.release();await pending;
+ assert.equal(f.find('Use selected suggestions'),undefined);
+ assert.ok(walk(f.box).some(el=>/inspect the form again/i.test(el.textContent)));
+ assert.equal(f.inputs[1].value,'Kept edit');
+ assert.equal(f.storage.size,0);
+});
+test('the field picker and reviewed proposal identify the same repeated employment row',async()=>{
+ const f=fixture('normal');await f.start();
+ const scope=walk(f.box).find(el=>el.tagName==='FIELDSET');
+ const choices=walk(scope).filter(el=>el.className==='history-check');
+ assert.deepEqual(choices.map(el=>el.children[1].textContent),[
+  'Employment · Section 1 — Employer',
+  'Employment · Section 2 — Employer',
+  'Employment · Section 3 — Employer'
+ ]);
+ assert.equal(walk(f.box).find(el=>el.className==='history-proposal-label').textContent,
+  choices[0].children[1].textContent);
+ const picker=walk(scope).find(el=>el.tagName==='SELECT');
+ picker.value='job-1';picker.listeners.change();
+ assert.deepEqual(choices.map(el=>el.children[0].checked),[false,true,false]);
+ assert.equal(f.find('Use selected suggestions'),undefined);
+});
+test('rechecking must not write a selected value to a different editor or section',async()=>{
+ for(const change of [
+  f=>{f.editors[0].input=node('input');},
+  f=>{f.inputs[0].isConnected=false;},
+  f=>{f.result.fields[0].context.sections[0].id='job-4';},
+  f=>{f.result.fields[0].sensitive=true;},
+  f=>{f.result.model_review_selectors=[selectors[0]];}
+ ]){
+  const f=fixture('normal');await f.start();
+  const apply=f.select();f.setMode('apply-wait');
+  const pending=apply.listeners.click();
+  while(reads(f).length<2)await Promise.resolve();
+  change(f);f.inputs[1].value='Keep me';f.release();await pending;
+  assert.equal(f.inputs[0].value,'');
+  assert.equal(f.editors[0].input.value,'');
+  assert.equal(f.inputs[1].value,'Keep me');
+  assert.equal(f.find('Use selected suggestions'),undefined);
+  assert.equal(apply.disabled,true);
+ }
 });
 test('cancellation uses runtime receipt when session storage is unavailable',async()=>{
  const f=fixture('cancel',{storageDenied:true}),operation=f.start();

@@ -9,6 +9,7 @@ const {createHash} = require('node:crypto');
 const {isolatedBrowser} = require('./isolated-playwright.cjs');
 const [folder, executable, playwright, python, worker, mode] = process.argv.slice(2);
 const contactScope = mode === '--contact-scope';
+const careerRedraw = mode === '--career-redraw';
 const live = mode === '--live-contacts' ? require('./qualify-live-contacts.cjs').contactsBridge() : null;
 if (live) {
   assert.equal(process.env.WAYPOINT_HISTORY_DRAFT_CONTAINED, '1');
@@ -276,9 +277,10 @@ async function check(browser, server, width, height) {
 (async () => {
   let browser;
   try {
-    const server = contactScope ? null : live ? await live.server : await startWorkspace();
+    const server = contactScope || careerRedraw ? null : live ? await live.server : await startWorkspace();
     browser = await isolatedBrowser({start, python, worker, result, file, chromium});
     if (contactScope) await require('./qualify-contact-scope.cjs').checkContacts(browser, file, result);
+    else if (careerRedraw) await require('./qualify-career-redraw.cjs').checkCareer(browser, file, result);
     else if (live && server.narrow) await check(browser, server, 390, 844);
     else if (live) await check(browser, server, 1440, 900);
     else for (const size of [[1440, 900], [390, 844]]) await check(browser, server, ...size);
@@ -293,7 +295,7 @@ async function check(browser, server, width, height) {
       save();
     }
   }
-  assert.deepEqual(result.exits, contactScope || live ? [0] : [0, 0]);
+  assert.deepEqual(result.exits, contactScope || careerRedraw || live ? [0] : [0, 0]);
   assert.deepEqual(result.errors, []);
   assert.equal(result.closed.cleanup_complete, true);
 })().catch(error => {

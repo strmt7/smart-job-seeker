@@ -14,11 +14,15 @@
   let history;try{history=CandidateHistory.parse(profile?.career_history||'');}catch(_){return null;}
   const records=[...history.employment.map(row=>({...row,kind:'employment',label:[row.title,row.employer].filter(Boolean).join(' at ')})),...history.education.map(row=>({...row,kind:'education',label:[row.qualification,row.institution].filter(Boolean).join(' at ')}))].filter(row=>row.reviewed===true);
   const blocked=new Set(result.model_review_selectors||[]);
-  const fields=(result.fields||[]).filter(field=>!field.sensitive&&!blocked.has(field.selector)&&answers.some(answer=>answer.selector===field.selector)&&(['text','text_area','month'].includes(field.field_type)||(field.field_type&&typeof field.field_type==='object'&&['number','select','radio'].some(key=>key in field.field_type))));
+  const targets=new Map(answers.map(answer=>[answer.selector,answer]));
+  if(targets.size!==answers.length)return null;
+  const fields=(result.fields||[]).filter(field=>!field.sensitive&&!blocked.has(field.selector)&&targets.has(field.selector)&&(['text','text_area','month'].includes(field.field_type)||(field.field_type&&typeof field.field_type==='object'&&['number','select','radio'].some(key=>key in field.field_type))));
   if(!records.length||!fields.length)return null;
+  const bySelector=new Map(fields.map(field=>[field.selector,field]));
+  if(bySelector.size!==fields.length)return null;
   const box=node('details',null,'history-mapping'),summary=node('summary','Suggest answers from career history'),content=node('div',null,'history-mapping-content');
   box.append(summary,content);
-  content.append(node('p','Prepare employment and education answers from your checked history. Existing answers are kept. Review suggestions before copying them into the answer editors.','footnote'));
+  content.append(node('p','Use checked jobs and education records to answer blank fields. Review each suggestion before copying it.','footnote'));
   const all=node('button','Suggest history answers for blank fields'),cancel=node('button','Stop preparing answers','secondary-button'),status=node('p','','footnote');all.type=cancel.type='button';cancel.hidden=true;status.setAttribute('aria-live','polite');
   const specific=node('details'),specificContent=node('div',null,'history-mapping-content');specific.append(node('summary','Choose fields or a particular entry'),specificContent);
   let currentTask=null,pendingBaseline=null,reviewEpoch=0;
@@ -29,17 +33,65 @@
   const choices=[];
   const sectionPicker=document.createElement('select'),sectionLabel=node('label','Form section');
   sectionPicker.setAttribute('aria-label','Form section');sectionPicker.append(new Option('Choose fields below',''));
-  const sections=new Map();
-  for(const field of fields){const section=field.context?.sections?.at(-1);if(section&&!sections.has(section.id))sections.set(section.id,section.label);}
-  for(const [id,label] of sections){const repeated=[...sections.values()].filter(value=>value===label).length>1;sectionPicker.append(new Option(label+(repeated?` · Section ${[...sections.keys()].indexOf(id)+1}`:''),id));}
+  const sections=new Map(),sectionCounts=new Map(),labelCounts=new Map(),captions=new Map();
+  const fieldLabel=field=>field.label?.trim()||'Unlabelled field';
+  for(const field of fields){
+   const section=field.context?.sections?.at(-1);
+   if(section?.id&&!sections.has(section.id)){
+    const name=section.label?.trim()||'Untitled section';
+    sections.set(section.id,name);
+    sectionCounts.set(name,(sectionCounts.get(name)||0)+1);
+   }
+   const label=fieldLabel(field);
+   labelCounts.set(label,(labelCounts.get(label)||0)+1);
+  }
+  let sectionNumber=0;
+  for(const [id,label] of sections){
+   sectionNumber++;
+   const name=sectionCounts.get(label)>1?`${label} · Section ${sectionNumber}`:label;
+   sections.set(id,name);
+   sectionPicker.append(new Option(name,id));
+  }
   if(sections.size){sectionLabel.append(sectionPicker);scope.append(sectionLabel);}
-  const sectionIds=[...new Set(fields.map(field=>field.context?.sections?.at(-1)?.id).filter(Boolean))];
-  const duplicateLabels=new Set(fields.filter((field,index)=>fields.some((other,i)=>i!==index&&other.label===field.label)).map(field=>field.label));
-  for(const field of fields){const label=node('label',null,'history-check'),check=document.createElement('input');check.type='checkbox';check.value=field.selector;label.append(check,document.createTextNode((field.label||'Unlabelled field')+(duplicateLabels.has(field.label)&&field.context?.sections?.length?` · Section ${sectionIds.indexOf(field.context.sections.at(-1).id)+1}`:'')));scope.append(label);choices.push(check);}
-  sectionPicker.addEventListener('change',()=>{for(const check of choices){const field=fields.find(field=>field.selector===check.value);check.checked=!!sectionPicker.value&&field?.context?.sections?.some(section=>section.id===sectionPicker.value);check.dispatchEvent(new Event('change'));}});
+  const captionCounts=new Map();
+  for(const field of fields){
+   const label=fieldLabel(field),section=sections.get(field.context?.sections?.at(-1)?.id);
+   const caption=labelCounts.get(label)>1&&section?`${section} — ${label}`:label;
+   captions.set(field.selector,caption);
+   captionCounts.set(caption,(captionCounts.get(caption)||0)+1);
+  }
+  for(const [index,field] of fields.entries()){
+   const caption=captions.get(field.selector);
+   if(captionCounts.get(caption)>1)captions.set(field.selector,`${caption} · Field ${index+1}`);
+   const label=node('label',null,'history-check'),check=document.createElement('input');
+   check.type='checkbox';check.value=field.selector;
+   label.append(check,document.createTextNode(captions.get(field.selector)));
+   scope.append(label);choices.push(check);
+  }
+  sectionPicker.addEventListener('change',()=>{
+   for(const check of choices)check.checked=!!sectionPicker.value&&bySelector.get(check.value).context?.sections?.at(-1)?.id===sectionPicker.value;
+   changedSelection();
+  });
   specificContent.append(scope);
   const generate=node('button','Suggest answers'),recover=node('button','Check pending suggestions'),output=node('div',null,'history-mapping-result');generate.type=recover.type='button';specificContent.append(generate);recover.className='secondary-button';const actions=node('div',null,'history-mapping-actions');actions.append(all,recover,cancel);content.append(actions,status,specific,output);
-  let busy=false;
+  let busy=false,retired=false;
+  // Selectors and captions can be identical after a repeated row is rebuilt.
+  // Compare the captured schema and actual editor nodes separately from edits.
+  const formIdentity=()=>JSON.stringify([result.session_id,result.model_review_selectors||[],result.fields]);
+  const originalForm=formIdentity();
+  const editors=answers.map(({selector,input})=>({selector,input}));
+  /** @returns {boolean} Whether this review still belongs to the displayed controls. */
+  function currentForm(){
+   if(retired||!box.isConnected)return false;
+   if(originalForm===formIdentity()&&editors.length===answers.length&&editors.every(({selector,input},i)=>
+    answers[i].selector===selector&&answers[i].input===input&&input.isConnected!==false))return true;
+   retired=true;
+   reviewEpoch++;
+   output.replaceChildren();
+   status.textContent='The form changed. Inspect the form again to review new suggestions. Your edits were kept.';
+   lockControls(true);
+   return false;
+  }
   const snapshot=()=>new Map(answers.map(answer=>[answer.selector,answer.input.value]));
   const receiptKey='waypoint-history-advice';
   /**
@@ -99,7 +151,7 @@
    if(!['running','complete','failed'].includes(response?.status))throw Error('History advice status is incomplete');
    if(response.status==='complete'&&(!Array.isArray(response.advice?.proposals)
      ||new Set(response.advice.proposals.map(item=>item?.selector)).size!==response.advice.proposals.length
-     ||response.advice.proposals.some(item=>!fields.some(field=>field.selector===item?.selector)
+     ||response.advice.proposals.some(item=>!bySelector.has(item?.selector)
        ||(typeof item.value?.text==='string')===(typeof item.value?.date==='string')
        ||typeof item.label!=='string'||typeof item.entry_id!=='string'||typeof item.component!=='string'||!/^[0-9a-f]{64}$/.test(item.source_sha256||''))))throw Error('History advice proposals are incomplete');
   }
@@ -137,9 +189,11 @@
    if(!owns())return;
    if(!response||response.status==='running')throw Error('Suggestions are still running. Check the pending result later.');
    clearReceipt(receipt);status.textContent='';
+   if(!currentForm())return;
    if(response.status!=='complete')throw Error(response.error||'History suggestions need manual review');
    const advice=response.advice;
-   output.replaceChildren(node('p',advice.mode==='form'?`${advice.cancelled?'Stopped after preparing':'Prepared'} ${(advice.proposals||[]).length} history suggestions. Check each answer and its source entry.`:`Review suggestions for ${advice.entry_label}. Check that this is the right entry and that every answer is correct.`, 'review-label'));
+   const totalProposed=advice.proposals.length;
+   output.replaceChildren(node('p',advice.mode==='form'?`${advice.cancelled?'Stopped after preparing':'Prepared'} ${totalProposed} history ${totalProposed===1?'suggestion':'suggestions'}. Check each answer against its source.`:`Review suggestions for ${advice.entry_label}. Check that this is the right entry and that every answer is correct.`, 'review-label'));
    const errors=[...new Set((Array.isArray(advice.issues)?advice.issues:[]).map(issue=>typeof issue?.error==='string'?issue.error.slice(0,240):'').filter(Boolean))].slice(0,3);
    if(errors.length){const details=node('details');details.open=!(advice.proposals||[]).length;details.append(node('summary','Why some answers need review'));for(const error of errors)details.append(node('p',error,'footnote'));output.append(details);}
    const list=node('div',null,'history-proposals');output.append(list);
@@ -151,14 +205,14 @@
    }
    const proposals=[];
    for(const proposal of advice.proposals||[]){
-    const target=answers.find(answer=>answer.selector===proposal.selector),value=proposal.value?.text??proposal.value?.date;
+    const target=targets.get(proposal.selector),value=proposal.value?.text??proposal.value?.date;
     if(!target||typeof value!=='string')continue;
     const row=node('label',null,'history-proposal'),check=document.createElement('input');check.type='checkbox';
     const changed=target.input.value!==baseline.get(proposal.selector);
     check.disabled=changed;check.checked=false;
-    row.append(check,node('span',proposal.label,'history-proposal-label'),node('strong',value,'history-proposal-value'));
+    row.append(check,node('span',captions.get(proposal.selector),'history-proposal-label'),node('strong',value,'history-proposal-value'));
     if(advice.mode==='form'&&typeof proposal.entry_label==='string')row.append(node('small',proposal.entry_label,'history-proposal-source'));
-    if(changed)row.append(node('span','Your answer changed while suggestions ran; it has been kept.','review-label'));
+    if(changed)row.append(node('span','Your edited answer was kept.','review-label'));
     list.append(row);proposals.push({target,check,value,source:typeof proposal.entry_id==='string'&&typeof proposal.component==='string'&&typeof proposal.source_sha256==='string'?{entry_id:proposal.entry_id,component:proposal.component,source_sha256:proposal.source_sha256}:null,baseline:baseline.get(proposal.selector),identity:proposalIdentity(proposal)});
    }
    const selectAll=document.createElement('input');
@@ -173,7 +227,7 @@
    }
    selection.append(count);
    if(proposals.length)output.append(selection);
-   if(advice.manual_review?.length){const details=node('details'),labels={not_history:'Use another answer source',wrong_subject:"Another person's information",record_selection_ambiguous:'Choose a history entry',record_role_unavailable:'No checked history entry matches the requested role',saved_value_or_type_unavailable:'The saved detail does not fit this field',ambiguous:'Choose the intended history detail',not_supported:'This question needs another answer source',cancelled:'Not checked before stopping',time_budget:'Not checked within this run',model_call_budget:'Not checked within this run',model_batch_failed:'The local model could not classify this question',answer_check_failed:'The answer check did not finish',answer_check_wrong_period:'The saved entry does not match the requested period',answer_check_wrong_granularity:'The saved detail does not match the requested detail',answer_check_does_not_answer:'The saved detail does not answer this question',answer_check_uncertain:'Check which saved detail fits'};details.append(node('summary',`${advice.manual_review.length} questions not covered by these suggestions`));for(const item of advice.manual_review)details.append(node('p',`${item.label||'Question'}: ${labels[item.reason]||'Review this question separately'}`,'footnote'));output.append(details);}
+   if(advice.manual_review?.length){const details=node('details'),labels={not_history:'Use another answer source',wrong_subject:"Another person's information",record_selection_ambiguous:'Choose a history entry',record_role_unavailable:'No checked history entry matches the requested role',saved_value_or_type_unavailable:'The saved detail does not fit this field',ambiguous:'Choose the intended history detail',not_supported:'This question needs another answer source',cancelled:'Not checked before stopping',time_budget:'Not checked within this run',model_call_budget:'Not checked within this run',model_batch_failed:'The local model could not classify this question',answer_check_failed:'The answer check did not finish',answer_check_wrong_period:'The saved entry does not match the requested period',answer_check_wrong_granularity:'The saved detail does not match the requested detail',answer_check_does_not_answer:'The saved detail does not answer this question',answer_check_uncertain:'Check which saved detail fits'};details.append(node('summary',`${advice.manual_review.length} ${advice.manual_review.length===1?'question needs':'questions need'} separate review`));for(const item of advice.manual_review)details.append(node('p',`${captions.get(item.selector)||item.label||'Question'} — ${labels[item.reason]||'Review this question separately'}`,'footnote'));output.append(details);}
    const apply=node('button','Use selected suggestions');
    apply.type='button';
    let checking=false;
@@ -194,14 +248,14 @@
    for(const item of proposals)item.check.addEventListener('change',refresh);
    refresh();
    apply.addEventListener('click',async()=>{
-    if(checking||!box.isConnected||epoch!==reviewEpoch)return;
+    if(checking||epoch!==reviewEpoch||!currentForm())return;
     const selected=chosen();
     if(!selected.length)return;
     checking=true;
     refresh();
     try{
      const fresh=await api('/api/form/history-advice-status',statusScope(receipt));
-     if(!box.isConnected||epoch!==reviewEpoch)return;
+     if(epoch!==reviewEpoch||!currentForm())return;
      validateReply(receipt,fresh);
      if(fresh.status==='failed'){
       // A settled failure permanently retires the receipt, even if the user
@@ -225,14 +279,25 @@
      notify('History answers copied for review. Editing an answer removes its saved-source link.');
     }catch(error){notify(error.message);}finally{checking=false;refresh();}
    });
-   output.append(apply,node('p','This copies the selected answers into your review. Use “Fill reviewed fields” to enter them on the form.','footnote'));
+   output.append(apply,node('p','This only updates your review. Choose “Fill reviewed fields” to enter the answers on the form.','footnote'));
+  }
+  /** @param {boolean} locked Whether the panel is busy or needs a fresh inspection. */
+  function lockControls(locked){
+   all.disabled=generate.disabled=recover.disabled=entry.disabled=sectionPicker.disabled=locked;
+   for(const check of choices)check.disabled=locked;
   }
   /**
    * Runs one advisory history action at a time and restores controls after completion.
    * @param {Function} action Asynchronous action for the current mapping panel.
    * @returns {Promise<void>} Settles after result or error rendering; overlapping calls are ignored.
    */
-  async function run(action){if(busy)return;busy=true;all.disabled=generate.disabled=recover.disabled=entry.disabled=sectionPicker.disabled=true;for(const check of choices)check.disabled=true;try{await action();}catch(error){output.replaceChildren(node('p',error.message,'review-label'));}finally{busy=false;all.disabled=generate.disabled=recover.disabled=entry.disabled=sectionPicker.disabled=false;for(const check of choices)check.disabled=false;}}
+  async function run(action){
+   if(busy||!currentForm())return;
+   busy=true;lockControls(true);
+   try{await action();}
+   catch(error){output.replaceChildren(node('p',error.message,'review-label'));}
+   finally{busy=false;lockControls(retired);}
+  }
   /**
    * @param {string} entryId Chosen history entry.
    * @param {string[]} selectors Ordered fields.
@@ -242,7 +307,7 @@
    const prior=currentTask||storedReceipt();
    if(prior){await follow(prior,pendingBaseline||recoveryBaseline());return;}
    const baseline=snapshot(),requestId=newDraftRequestId(),digest=await requestDigest(entryId,selectors);
-   if(!box.isConnected)return;
+   if(!currentForm())return;
    const receipt={task_id:'history-advice-'+requestId,session_id:result.session_id,request_digest:digest};
    rememberReceipt(receipt);pendingBaseline=baseline;reviewEpoch++;
    output.replaceChildren();status.textContent='Preparing history answers locally…';
@@ -265,7 +330,7 @@
    }catch(error){notify(error.message);cancel.disabled=false;}
   });
   all.addEventListener('click',()=>run(async()=>{
-   const selectors=fields.filter(field=>{const target=answers.find(answer=>answer.selector===field.selector);return target&&typeof target.input.value==='string'&&!target.input.value.trim();}).map(field=>field.selector);
+   const selectors=fields.filter(field=>{const target=targets.get(field.selector);return typeof target.input.value==='string'&&!target.input.value.trim();}).map(field=>field.selector);
    if(!selectors.length&&!currentTask&&!storedReceipt())throw Error('No blank history-compatible fields are available. Choose specific fields to review an existing answer.');
    await admit('all',selectors);
   }));

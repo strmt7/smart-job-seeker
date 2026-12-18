@@ -38,6 +38,16 @@ suggestions. Measure field entry and visual verification separately.
 
 ## Mixed employment rows
 
+For changes to the workspace picker or career review lifecycle, start with
+the [isolated browser setup](#replay-a-stopped-review-in-the-compiled-workspace).
+Run `py -3.13 -B tools/qualify_review_ui.py --browser-bundle $browser --career-redraw`.
+This mode loads the current history controls and styles directly. It needs no
+compiled application or model. Delayed synthetic replies allow replacement
+of a same-selector editor before suggestions arrive and after selection.
+Check the empty replacement, unchanged detached input, retained manual edit
+and disabled stale actions at both widths. Inspect the screenshots under
+the printed private evidence directory.
+
 Use the [vision setup](RUNTIME_SETUP.md#strata-screenshot-review) and the
 [paired browser requirements](#automatic-review-in-the-rendered-workspace).
 These checks exercise both suggestion workflows, then the rendered selector,
