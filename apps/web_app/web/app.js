@@ -2188,6 +2188,28 @@ function showDuplicateCoverage(coverage,pendingFallback){const node=document.que
  */
 async function pollDuplicateCoverage(){duplicateCoverageTimer=null;try{const coverage=await api('/api/duplicate-coverage',{});state.duplicate_coverage=coverage;state.duplicate_index_pending=coverage.index_pending===true || coverage.pending>0;showDuplicateCoverage(coverage,state.duplicate_index_pending);}catch(error){const node=document.querySelector('#duplicate-index-status');node.hidden=false;node.textContent=`Could not refresh duplicate comparison coverage: ${error.message}`;duplicateCoverageTimer=setTimeout(pollDuplicateCoverage,10000);}}
 /**
+ * Format saved reasons for display only. Keep the original text and revision
+ * for resolution, even when two pending tasks share a label.
+ * @param {string} reason Saved reason or newline-separated job summary.
+ * @returns {string} Readable instructions without internal task identifiers.
+ */
+function reviewReasonLabel(reason) {
+  const pending = {
+    'Visual form review pending': 'A visual check is still pending.',
+    'Application review in progress or interrupted': 'The form review is unfinished.',
+    'Application navigation pending': 'The next application page still needs review.',
+    'Application recapture pending': 'The updated form still needs review.',
+    'Custom choice opening pending': 'A choice on the form still needs review.',
+  };
+  return reason.split('\n').map(line => {
+    const match = /^(.+): (?:form-visual-review-b-)?[a-f0-9]{32}$/i.exec(line);
+    if (match && Object.hasOwn(pending, match[1])) return pending[match[1]];
+    if (line === 'Visual form review failed; inspect the form manually') return 'The visual check failed. Review the form manually.';
+    return line;
+  }).join('\n');
+}
+
+/**
  * Builds a lazy per-job review reason resolution disclosure.
  * @param {object} job Saved job identity.
  * @param {Function} refreshJob Refreshes the affected job after changes.
@@ -2221,11 +2243,15 @@ function reviewReasonManager(job, refreshJob = refresh, expanded = false) {
       if (!box.isConnected) return;
       list.replaceChildren();
       if (!reasons.length) list.append(element('p', 'No review reasons remain.', 'footnote'));
-      for (const {reason, revision} of reasons) {
+      const labels = reasons.map(item => reviewReasonLabel(item.reason));
+      for (const [index, {reason, revision}] of reasons.entries()) {
+        const label = labels[index];
+        const description = labels.indexOf(label) === labels.lastIndexOf(label)
+          ? label : `${label} (Review ${revision})`;
         const row = element('div', '', 'review-reason-row');
         const resolve = element('button', 'Resolve');
         resolve.type = 'button';
-        resolve.setAttribute('aria-label', `Resolve review reason: ${reason}`);
+        resolve.setAttribute('aria-label', `Resolve review reason: ${description}`);
         resolve.addEventListener('click', async () => {
           if (document.activeElement === resolve) summary.focus({preventScroll: true});
           resolve.disabled = true;
@@ -2244,7 +2270,7 @@ function reviewReasonManager(job, refreshJob = refresh, expanded = false) {
             notify(error.message);
           } finally { resolve.disabled = false; }
         });
-        row.append(element('span', reason), resolve);
+        row.append(element('span', description), resolve);
         list.append(row);
       }
     } catch (error) {
@@ -3790,7 +3816,7 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
     panel.append(element('p', 'Open Why this score? to review search criteria for this job.', 'selected-review-notice'));
   }
   if (reviewEntry) {
-    panel.append(element('p', `Manual review needed: ${reviewEntry.reason || 'Check this listing.'}`, 'selected-review-notice'));
+    panel.append(element('p', `Manual review needed: ${reviewReasonLabel(reviewEntry.reason || 'Check this listing.')}`, 'selected-review-notice'));
     panel.append(reviewReasonManager(job, scoped?.refreshJob, previouslyOpenedReasons === job.id));
   }
   const description = element('div', '', 'selected-description');
@@ -5220,7 +5246,7 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
  findDuplicates.addEventListener('click',()=>runDuplicateSearch(false));scanMore.addEventListener('click',()=>runDuplicateSearch(true));scanAll.addEventListener('click',()=>runDuplicateBatch());details.append(findDuplicates,scanMore,scanAll,stopScan,element('p','Related scans cover up to 12 indexed employer or matching-requisition candidates at a time. The all-jobs scan checks up to three groups of 12 saved jobs in ID order, including employers with no matching tokens; it can require many runs and may miss duplicates. The first group may overlap the initial search. Progress is kept for one job in this tab; restarting can include newly added earlier jobs.','footnote'));details.append(attemptHistory(job));
 const reviewEntry = reviewById.get(job.id);
  const needsReview = Boolean(reviewEntry);
-if(needsReview)details.append(element('p',`Manual review needed: ${reviewEntry.reason || 'Check this listing.'}`,'review-label'));
+if(needsReview)details.append(element('p',`Manual review needed: ${reviewReasonLabel(reviewEntry.reason || 'Check this listing.')}`,'review-label'));
 details.append(duplicateReview(job,expandedDuplicateReviews.has(job.id)));
 more.append(element('summary','Details and records'));
 while(details.childNodes.length>compactCount)more.append(details.childNodes[compactCount]);

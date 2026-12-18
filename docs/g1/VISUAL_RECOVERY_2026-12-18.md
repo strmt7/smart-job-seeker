@@ -65,4 +65,26 @@ The status route now returns the task ID. The workspace checks that ID
 and the acknowledged page signature before displaying a completed result.
 The UI tests cover replacement during polling and the loss of a task on
 restart. The latter clears the original receipt without starting new work.
-The rendered workspace and restart tests ran separately.
+## Rendered restart
+
+The integrated run replayed the same frozen observation. After the staging
+child exited with code 43, two successive launches of the compiled Windows
+app opened the same private database. The first launch ended cleanly on
+stdin closure. In the retained headless tab both launches showed four
+review reasons. Missing and mismatched observations shared one reason.
+The newer pending review survived. Labels hide internal task IDs while
+resolution still carries the original reason and revision.
+
+The port changed. The runner navigated to the new launch URL with a fresh
+token. Browser storage stayed separate by origin. To test a stale receipt
+it inserted a fictional task at the second origin and reloaded. Exactly
+one status request occurred. The workspace cleared the receipt and showed
+manual recovery advice without starting a replacement task. Automatic
+reconnection and actual port reuse remain untested.
+
+The two 1440 × 900 expanded lists produced identical PNGs with SHA-256
+`fe15d0699011515967a23acf247ff8e8d3e5643323eed012706db853a252e6e8`.
+The warning view showed separate action buttons. Both app processes and
+the isolated browser exited with code zero. The result SHA-256 was
+`f60ae60462bc8c38109d1ffeab641ec9fe7aaf77a8dde6a2b3e7d719c5ea38e0`.
+No inference or employer interaction occurred during restart.

@@ -535,6 +535,21 @@ test process only. The test reuses just the observation in a new attempt.
 Leave both variables unset for the synthetic regression. The second
 test upgrades a database containing an existing review and checks that
 neither another attempt nor an older revision can consume the pending row.
+For a rendered restart, build the debug workspace first. Set `$browser` to
+the isolated browser bundle and `$observation` to the private fictional
+visual result described above. Omit `--observation $observation` for synthetic input.
+
+```powershell
+./apps/web_app/scripts/build-windows.ps1
+py -3.13 -B tools/qualify_review_ui.py --browser-bundle $browser --restart --observation $observation
+```
+
+The runner stages the interruption in a fresh encrypted workspace, opens
+the compiled app twice in one headless tab and compares the review rows.
+The second launch uses its own URL and token. If the port changes, the
+runner separately injects a fictional stale task receipt at the new origin
+to exercise retirement. It never transfers the previous token. The private
+receipt identifies the staged workspace and screenshots under `target`.
 See [visual result recovery](g1/VISUAL_RECOVERY_2026-12-18.md).
 
 ### Unexpected exit during a close-up

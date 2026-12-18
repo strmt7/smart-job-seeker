@@ -191,6 +191,9 @@ aside>section,.settings-content>section,.settings-content .local-tools { border-
 #application-job h3 { margin: 0 0 3px; font-size: 20px; }
 #application-job p { margin: 4px 0; }
 #application-job .selected-actions { margin-bottom: 10px; }
+#application-job > button { margin: 6px 8px 0 0; max-width: calc(100% - 8px); }
+.notice:has(+ #session-recovery) { margin-bottom: 12px; }
+.selected-review-notice:has(+ .review-reason-manager[open] .review-reason-row) { display: none; }
 #application-job .attempt-records { margin-top: 12px; }
 #manual-browser-status { margin-left: 8px; color: var(--accent); font-size: 12px; }
 .settings-layout { grid-template-columns: 170px minmax(0,1fr); gap: 20px; }

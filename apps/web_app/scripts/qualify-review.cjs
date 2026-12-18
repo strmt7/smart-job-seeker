@@ -8,6 +8,7 @@ const {once} = require('node:events');
 const {createHash} = require('node:crypto');
 const {isolatedBrowser} = require('./isolated-playwright.cjs');
 const [folder, executable, playwright, python, worker, mode] = process.argv.slice(2);
+const restart = mode === '--restart';
 const contactScope = mode === '--contact-scope';
 const careerRedraw = mode === '--career-redraw';
 const live = mode === '--live-contacts' ? require('./qualify-live-contacts.cjs').contactsBridge() : null;
@@ -46,11 +47,11 @@ function start(program, args, env = process.env) {
 
 async function startWorkspace() {
   const env = {...process.env, WAYPOINT_NO_BROWSER: '1', WAYPOINT_NO_TRAY: '1',
-    WAYPOINT_WORKSPACE_DIR: file('workspace')};
+    WAYPOINT_WORKSPACE_DIR: restart ? process.env.WAYPOINT_RESTART_FIXTURE : file('workspace')};
   delete env.WAYPOINT_UI_HANDOFF;
   for (const key of ['APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'USERPROFILE']) {
     env[key] = file(key);
-    fs.mkdirSync(env[key]);
+    fs.mkdirSync(env[key], {recursive: true});
   }
   const server = start(executable, ['--headless'], env);
   return new Promise((resolve, reject) => {
@@ -58,11 +59,12 @@ async function startWorkspace() {
     server.stdout.on('data', chunk => {
       output += chunk;
       if (output.length > 65536) return reject(Error('Workspace startup output limit'));
+      if (restart && !output.includes('Smart Jobseeker: http://')) return;
       const match = output.match(/(http:\/\/127\.0\.0\.1:\d+)\/#([a-f0-9]{64})/);
       if (match) {
         server.stdout.removeAllListeners('data');
         server.stdout.resume();
-        resolve({origin: match[1], token: match[2]});
+        resolve({origin: match[1], token: match[2], child: server});
       }
     });
     server.done.then(() => reject(Error('Workspace stopped during startup')));
@@ -129,6 +131,8 @@ async function check(browser, server, width, height) {
   page.setDefaultTimeout(7500);
   page.on('pageerror', error => result.errors.push(error.name));
   page.on('console', message => {
+    if (restart && current.lost && message.location().url === server.origin + '/api/form/visual-review-status'
+        && message.text().includes('status of 400')) return;
     if (['listing_changed','questions_added','form_changed'].includes(current.conflict) && !current.conflictLogged &&
         message.location().url === server.origin + '/api/form/fill' &&
         /^Failed to load resource: the server responded with a status of 409\b/.test(message.text())) {
@@ -159,11 +163,11 @@ async function check(browser, server, width, height) {
     try {
       assert.equal(origin, server.origin);
       if (live) live.observe(req, pathname, current);
-      else if (routeKey === 'POST /api/form/session-status') {
+      else if (!restart && routeKey === 'POST /api/form/session-status') {
         return await route.fulfill({json: current.settled ? replies.after
           : current.stops ? replies.stopping : replies.before});
       }
-      if (!live && ['POST /api/form/navigation-cancel','POST /api/form/open-link-status'].includes(routeKey)) {
+      if (!live && !restart && ['POST /api/form/navigation-cancel','POST /api/form/open-link-status'].includes(routeKey)) {
         assert.deepEqual(req.postDataJSON(), {task_id: pointer.task});
         if (pathname.endsWith('-cancel')) {
           current.stops++;
@@ -175,8 +179,13 @@ async function check(browser, server, width, height) {
         return await route.fulfill({json: current.settled ? replies.result : replies.running});
       }
       // Only read the disposable application's own static assets and workspace views.
-      assert.ok(readRoutes.has(routeKey) || (live && live.routes.has(routeKey)) || /^GET \/[a-z-]+\.(js|css)$/.test(routeKey), routeKey);
-      if (live && pathname.startsWith('/api/')) {
+      const recoveryRead = restart && [
+        'POST /api/form/session-status', 'POST /api/form/visual-review-status',
+        'POST /api/fit/batch', 'POST /api/listing-description', 'POST /api/review/reasons',
+        'POST /api/job-source/pending', 'POST /api/job-source/status',
+      ].includes(routeKey);
+      assert.ok(recoveryRead || readRoutes.has(routeKey) || (live && live.routes.has(routeKey)) || /^GET \/[a-z-]+\.(js|css)$/.test(routeKey), routeKey);
+      if ((live || restart) && pathname.startsWith('/api/')) {
         assert.ok(req.headers()['x-workspace-token'] === server.token, 'Missing browser workspace binding');
       }
       const slot = next++ % connections.length;
@@ -186,7 +195,12 @@ async function check(browser, server, width, height) {
       connections[slot] = fetch.then(() => undefined, () => undefined);
       const response = await fetch;
       try {
-        if (live && (server.stale || server.replaceCareer ? current.filled === 1 : current.filled <= server.transitions) && routeKey === 'POST /api/form/fill') {
+        if (restart && routeKey === 'POST /api/form/visual-review-status') {
+          current.polls++;
+          assert.equal(response.status(),400);
+          assert.equal((await response.json()).error, 'Visual review not found');
+          current.lost = true;
+        } else if (live && (server.stale || server.replaceCareer ? current.filled === 1 : current.filled <= server.transitions) && routeKey === 'POST /api/form/fill') {
           assert.equal(response.status(), 409);
           const failure = await response.json();
           assert.equal(failure.code, server.stale ? 'listing_changed' : server.replaceCareer ? 'form_changed' : 'questions_added');
@@ -214,9 +228,66 @@ async function check(browser, server, width, height) {
   const panel = page.locator('#form-inspection-progress');
   const screenshot = name => page.screenshot({path: file(width + '-' + name + '.png')});
   try {
-    await page.goto(server.origin + (live ? '/#' + server.token : '/'));
+    await page.goto(server.origin + (live || restart ? '/#' + server.token : '/'));
     assert.equal(await page.title(), 'Smart Jobseeker');
     assert.equal(new URL(page.url()).origin, server.origin);
+    if (restart) {
+      const queue = async name => {
+        await page.locator('.job-title').filter({hasText:'Designer'}).waitFor();
+        const details = page.locator('.job-more').first();
+        if (!await details.evaluate(el=>el.open)) await details.locator('summary').first().click();
+        const notice = details.getByText(/Manual review needed:/).first();
+        await notice.waitFor();
+        const text = await notice.innerText();
+        const reasons = ['Visual result saved before interruption', 'The visual check failed.',
+          'Visual review interrupted without a verified result', 'A visual check is still pending.'];
+        const manager = page.locator('.review-reason-manager').first();
+        await manager.locator('summary').click();
+        const list = manager.locator('.review-reason-row');
+        await list.nth(3).waitFor();
+        assert.equal(await list.count(), 4);
+        for (const rendered of [text, await manager.innerText()]) {
+          for (const reason of reasons) assert.ok(rendered.includes(reason), reason);
+          assert.doesNotMatch(rendered, /[a-f0-9]{32}/i);
+        }
+        await page.waitForLoadState('networkidle');
+        await screenshot(name);
+        return text;
+      };
+      try {
+        const before = await queue('recovered');
+        const receipt = {task:'1'.padStart(32,'0'),session:'former-session',segment:0,half:null,target_selector:null};
+        await page.evaluate(r=>sessionStorage.setItem('waypoint-form-vision',JSON.stringify(r)), receipt);
+        server.child.stdin.end();
+        assert.equal((await server.child.done)[0],0);
+        const nextServer = await startWorkspace();
+        assert.ok(nextServer.token !== server.token, 'Launch token was reused');
+        current.portChanged = server.origin !== nextServer.origin;
+        server = nextServer;
+        await page.goto(server.origin + '/#' + server.token);
+        assert.equal(await queue('reopened'),before);
+        // Exercise same-origin tab storage even when the OS issued a new port.
+        if (current.portChanged) {
+          assert.equal(await page.evaluate(()=>sessionStorage.getItem('waypoint-form-vision')),null);
+          await page.evaluate(r=>sessionStorage.setItem('waypoint-form-vision',JSON.stringify(r)), receipt);
+          await page.reload();
+        }
+        await page.getByText(/This visual check is no longer active/).waitFor();
+        const buttons = page.locator('#application-job > button');
+        await buttons.nth(1).waitFor();
+        const [first, second] = await buttons.evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
+        assert.ok(second.top >= first.bottom + 4 || second.left >= first.right + 4);
+        await screenshot('retired');
+        assert.equal(await page.evaluate(()=>sessionStorage.getItem('waypoint-form-vision')),null);
+        assert.equal(current.polls,1);
+        assert.equal(await page.getByText('Retry recovering visual review').count(),0);
+        current.settled = current.reopened = true;
+      } catch(error) {
+        await screenshot('failed').catch(()=>{});
+        throw error;
+      }
+      return;
+    }
     if (live) {
       try {await live.exercise(page, current, file);}
       catch (error) {
@@ -281,6 +352,7 @@ async function check(browser, server, width, height) {
     browser = await isolatedBrowser({start, python, worker, result, file, chromium});
     if (contactScope) await require('./qualify-contact-scope.cjs').checkContacts(browser, file, result);
     else if (careerRedraw) await require('./qualify-career-redraw.cjs').checkCareer(browser, file, result);
+    else if (restart) await check(browser, server, 1440, 900);
     else if (live && server.narrow) await check(browser, server, 390, 844);
     else if (live) await check(browser, server, 1440, 900);
     else for (const size of [[1440, 900], [390, 844]]) await check(browser, server, ...size);
@@ -295,7 +367,7 @@ async function check(browser, server, width, height) {
       save();
     }
   }
-  assert.deepEqual(result.exits, contactScope || careerRedraw || live ? [0] : [0, 0]);
+  assert.deepEqual(result.exits, restart ? [0,0,0] : contactScope || careerRedraw || live ? [0] : [0, 0]);
   assert.deepEqual(result.errors, []);
   assert.equal(result.closed.cleanup_complete, true);
 })().catch(error => {

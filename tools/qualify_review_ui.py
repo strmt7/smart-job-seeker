@@ -100,6 +100,35 @@ def native_review(engine, *, embedded=False):
         (folder / 'receipt.private.json').write_text(json.dumps(receipt, indent=2), encoding='utf-8')
 
 
+def stage_restart(folder, environment, observation):
+    """Leave a child-interrupted, private workspace for two application launches."""
+    target = (REPO / 'target').resolve(strict=True)
+    workspace = Path(tempfile.mkdtemp(prefix='visual-exit-', dir=target))
+    shell = shutil.which('pwsh') or shutil.which('powershell')
+    if not shell:
+        raise RuntimeError('Missing Windows PowerShell or pwsh')
+    evidence = {'workspace': workspace.name}
+    env = dict(environment, WAYPOINT_RESTART_FIXTURE=str(workspace), CARGO_INCREMENTAL='0',
+               CARGO_BUILD_JOBS='2', CARGO_NET_OFFLINE='true', CARGO_TERM_COLOR='never')
+    if observation:
+        source = observation.resolve(strict=True)
+        if not source.relative_to(target).parts[0].startswith('rendered-form-vision-native-'):
+            raise ValueError('Expected a private fictional contact observation')
+        evidence['observation_sha256'] = digest(source)
+        env.update(WAYPOINT_VISUAL_RECOVERY_INPUT=str(source),
+                   WAYPOINT_VISUAL_RECOVERY_SHA256=evidence['observation_sha256'])
+    command = [shell, '-NoProfile', '-NonInteractive', '-File',
+               str(REPO / 'apps/web_app/scripts/build-windows.ps1'), '-Test',
+               '-TestFilter', 'stage_visual_restart', '-Ignored', '-NoCapture']
+    log = folder / 'stage.private.log'
+    run_with_private_scratch(command, env, log, evidence, 900, 8 * 1024**3, 6 * 1024**3)
+    if evidence['run']['exit_code'] or not (workspace / 'jobs.encrypted.sqlite3').is_file():
+        raise RuntimeError('Restart fixture did not leave an encrypted workspace')
+    evidence['tests'] = test_denominator(log.read_text(encoding='utf-8'), 'rust', 1)
+    environment['WAYPOINT_RESTART_FIXTURE'] = str(workspace)
+    return evidence
+
+
 def main():
     """Bind the engine and build, own the process tree and retain each outcome under target."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -110,9 +139,13 @@ def main():
     scenario.add_argument('--career-redraw', action='store_true', help='Replace repeated editors during pending history review')
     scenario.add_argument('--native-embedded-review', action='store_true', help='Verify inline frame replacement and shadow-root guidance offline')
     scenario.add_argument('--native-career-redraw', action='store_true', help='Remount an employment row in an isolated native replay')
+    scenario.add_argument('--restart', action='store_true', help='Reopen interrupted visual review in a retained tab')
+    parser.add_argument('--observation', type=Path, help='Use a saved fictional visual result with --restart')
     parser.add_argument('--executable', type=Path, default=REPO / 'target/debug/waypoint_web.exe')
     parser.add_argument('--playwright', type=Path, default=REPO / 'target/layout-qa/node_modules/playwright-core')
     args = parser.parse_args()
+    if args.observation and not args.restart:
+        parser.error('--observation requires --restart')
     if args.native_career_redraw or args.native_embedded_review:
         return native_review(args.browser_bundle.absolute(), embedded=args.native_embedded_review)
     node = shutil.which('node')
@@ -156,8 +189,12 @@ def main():
         environment = {k: v for k, v in os.environ.items()
                        if not k.upper().startswith(('WAYPOINT_', 'SJS_STRATA_', 'LLAMA_ARG_', 'GGML_'))}
         environment['WAYPOINT_REVIEW_CONTAINED'] = '1'
+        if args.restart:
+            receipt['stage'] = stage_restart(folder, environment, args.observation)
         command = [node, str(script), str(folder), str(executable), str(playwright), sys.executable, str(worker)]
-        if args.contact_scope:
+        if args.restart:
+            command.append('--restart')
+        elif args.contact_scope:
             command.append('--contact-scope')
         elif args.career_redraw:
             command.append('--career-redraw')
@@ -169,7 +206,15 @@ def main():
                 or result['ready']['capabilities'] != 0 or result['ready']['appcontainer'] is not True
                 or result['ready']['network_isolation']['loopback_exempt'] is not False):
             raise RuntimeError('Missing isolation or cleanup evidence')
-        if args.career_redraw:
+        if args.restart:
+            if (result['exits'] != [0, 0, 0] or len(result['cases']) != 1
+                    or result['cases'][0].get('reopened') is not True
+                    or result['cases'][0].get('polls') != 1 or result['cases'][0].get('lost') is not True
+                    or not {'index.html', 'app.js', 'workspace-theme.css'} <= result['assets'].keys()):
+                raise RuntimeError('Missing workspace restart evidence')
+            receipt['screenshots'] = {name: digest(folder / name) for name in
+                                      ('1440-recovered.png', '1440-reopened.png', '1440-retired.png')}
+        elif args.career_redraw:
             expected = [{'width': width, 'phase': phase, 'values': ['', 'Manual edit'],
                          'retired': True, 'referenceOnly': True}
                         for width in (1440, 390) for phase in ('pending', 'selected')]

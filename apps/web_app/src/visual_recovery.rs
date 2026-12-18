@@ -144,6 +144,41 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "prepare isolated encrypted workspace for tools/qualify_review_ui.py --restart"]
+    fn stage_visual_restart() {
+        assert_eq!(
+            std::env::var("WAYPOINT_REVIEW_CONTAINED").as_deref(),
+            Ok("1")
+        );
+        let path = std::env::var_os("WAYPOINT_RESTART_FIXTURE").unwrap();
+        stage_exit(Path::new(&path));
+    }
+
+    fn stage_exit(path: &Path) {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.args(["--exact","visual_review::recovery::tests::interrupted_visual_worker_reopens_without_replaying"]).env("SMART_JOBSEEKER_VISUAL_EXIT_FIXTURE",path);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        let mut child = command.spawn().unwrap();
+        let until = Instant::now() + Duration::from_secs(60);
+        let status = loop {
+            if let Some(s) = child.try_wait().unwrap() {
+                break s;
+            }
+            if Instant::now() >= until {
+                let _ = child.kill();
+                child.wait().unwrap();
+                panic!("Visual fixture timed out");
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        };
+        assert_eq!(status.code(), Some(43));
+    }
+
+    #[test]
     fn interrupted_visual_worker_reopens_without_replaying() {
         const KEY: &str = "SMART_JOBSEEKER_VISUAL_EXIT_FIXTURE";
         let target = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -165,27 +200,7 @@ mod tests {
             .prefix("visual-exit-")
             .tempdir_in(target)
             .unwrap();
-        let mut command = Command::new(std::env::current_exe().unwrap());
-        command.args(["--exact","visual_review::recovery::tests::interrupted_visual_worker_reopens_without_replaying"]).env(KEY,dir.path());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000);
-        }
-        let mut child = command.spawn().unwrap();
-        let until = Instant::now() + Duration::from_secs(60);
-        let status = loop {
-            if let Some(s) = child.try_wait().unwrap() {
-                break s;
-            }
-            if Instant::now() >= until {
-                let _ = child.kill();
-                child.wait().unwrap();
-                panic!("Visual fixture timed out");
-            }
-            std::thread::sleep(Duration::from_millis(25));
-        };
-        assert_eq!(status.code(), Some(43));
+        stage_exit(dir.path());
         let ws = open(dir.path());
         let job = ws.jobs().unwrap().remove(0).id;
         let pending = ws.pending_visual_attempts(0).unwrap();
