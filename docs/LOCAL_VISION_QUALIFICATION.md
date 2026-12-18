@@ -62,6 +62,13 @@ After stable entry, expect two rescans with the same input IDs. The first
 changes the section heading and the second restores it. Both must reject
 the old links and leave the selections empty. Only the restored layout
 should report two matching prior values. Resolve fresh links for both.
+Before navigation, compare the four `step-*.png` crops. The progress
+counter changes from 20% to 40% without retiring the review. The active
+employment prompt changes at the same address and returns. Each change
+of prompt must invalidate the previous review. Verify that only the
+return reports both earlier values as matches. Check the selected tab
+and form description separately. See the [same-address results](g1/LIVE_CAREER_REDRAW_2026-12-18.md#a-step-change-at-the-same-address).
+
 The same check follows Next and Back in a fragment-based wizard. Require
 another inspection after each transition even though the form controls
 are unchanged. Verify the manually corrected year on return, the mismatch

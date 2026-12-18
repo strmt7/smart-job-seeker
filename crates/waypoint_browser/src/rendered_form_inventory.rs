@@ -34,6 +34,7 @@ pub(super) struct RenderedFormInventory {
     pub(super) reviews: Vec<CompletionReview>,
     pub(super) text: String,
     pub(super) possible_next_step: bool,
+    pub(super) has_step_context: bool,
     pub(super) css_paths: HashMap<u64, String>,
     pub(super) radio_scopes: HashMap<u64, NativeRadioScope>,
     pub(super) pending_frames: bool,
@@ -80,6 +81,7 @@ impl CdpDriver {
             shadow_nodes,
             text,
             mut possible_next_step,
+            has_step_context,
         } = form_tree_scan::scan(root, owned_rehearsal);
         let mut radio_scopes: HashMap<u64, NativeRadioScope> = HashMap::new();
         let mut pending_frames = false;
@@ -441,6 +443,7 @@ impl CdpDriver {
             reviews,
             text,
             possible_next_step,
+            has_step_context,
             css_paths,
             radio_scopes,
             pending_frames,

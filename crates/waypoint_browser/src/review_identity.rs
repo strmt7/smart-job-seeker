@@ -7,6 +7,7 @@ use serde_json::Value;
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Document {
     root: u64,
+    pub(super) step: Option<waypoint_domain::Sha256Digest>,
     controls: Vec<u64>,
     fields: Vec<(String, u64, bool)>,
     pub(super) hidden_required: Vec<u64>,
@@ -21,6 +22,7 @@ impl Document {
             .collect::<Option<Vec<_>>>()?;
         Some(Self {
             root,
+            step: None,
             controls,
             fields: Vec::new(),
             hidden_required: Vec::new(),
@@ -138,11 +140,18 @@ impl Snapshot {
         if url.is_empty() || documents.is_empty() {
             return None;
         }
+        let documents = documents.into_iter().collect::<Option<Vec<_>>>()?;
+        let steps: Vec<_> = documents
+            .iter()
+            .enumerate()
+            .filter_map(|(index, doc)| doc.step.as_ref().map(|step| (index, step.as_str())))
+            .collect();
+        let route = waypoint_domain::Sha256Digest::of(&serde_json::to_string(&(url, steps)).ok()?);
         Some(Self {
-            route: waypoint_domain::Sha256Digest::of(url),
+            route,
             frame: frame.filter(|id| !id.is_empty())?.to_owned(),
             loader: loader.filter(|id| !id.is_empty())?.to_owned(),
-            documents: documents.into_iter().collect::<Option<Vec<_>>>()?,
+            documents,
             embedded: embedded.map(str::to_owned),
         })
     }
@@ -273,7 +282,50 @@ impl CdpDriver {
         self.review_identity.extension.take()
     }
 
-    /// Digest of the exact address at review time, including fragment and query.
+    /// Observe active steps without retaining raw instructions or field values.
+    /// A failed read cannot establish that the current step is unchanged.
+    pub(super) fn rendered_step_context(
+        &mut self,
+        root: &Value,
+    ) -> Result<Option<waypoint_domain::Sha256Digest>, super::DriverError> {
+        use super::{derr, DriverError, FORM_CONTROL_INSPECTION_LIMIT};
+        use serde_json::json;
+        let unavailable = || {
+            DriverError(
+                "The active application step could not be verified. Inspect the page again.".into(),
+            )
+        };
+        let node = root["nodeId"]
+            .as_u64()
+            .filter(|id| *id != 0)
+            .ok_or_else(unavailable)?;
+        let resolved = self
+            .cdp
+            .call("DOM.resolveNode", json!({"nodeId":node}))
+            .map_err(derr)?;
+        let handle = resolved["object"]["objectId"]
+            .as_str()
+            .ok_or_else(unavailable)?;
+        let result = self.cdp.call(
+            "Runtime.callFunctionOn",
+            json!({
+                "objectId":handle, "returnByValue":true,
+                "functionDeclaration":include_str!("review_step_context.js"),
+                "arguments":[{"value":FORM_CONTROL_INSPECTION_LIMIT}]
+            }),
+        );
+        self.cdp
+            .call("Runtime.releaseObject", json!({"objectId":handle}))
+            .map_err(derr)?;
+        let result = result.map_err(derr)?;
+        let rows = result["result"]["value"]
+            .as_array()
+            .ok_or_else(unavailable)?;
+        Ok((!rows.is_empty())
+            .then(|| waypoint_domain::Sha256Digest::of(&result["result"]["value"].to_string())))
+    }
+
+    /// Digest of the exact address and active step instructions at review time.
     /// Use only for in-memory comparisons within this browser session.
     pub fn reviewed_route(&self) -> Option<waypoint_domain::Sha256Digest> {
         self.review_identity

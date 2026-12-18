@@ -42,9 +42,36 @@ fn career_group_replacement_retires_review_before_entry() {
     // Fragment navigation changes the active step without replacing the form.
     // These controls are separate from the frozen vision corpus.
     let wizard = r##"<style>nav {display:none} nav:target {display:block}</style>
+    <style>
+    [aria-current=step] {height:28px;line-height:24px}
+    .later, .updated, .other-tab, .other-guide {display:none}
+    body:has(#tab[open]) .other-tab, body:has(#guide[open]) .other-guide {display:inline}
+    body:has(#tab[open]) .first-tab, body:has(#guide[open]) .first-guide {display:none}
+    body:has(#switch[open]) .later, body:has(#progress[open]) .updated {display:inline}
+    body:has(#switch[open]) .initial, body:has(#progress[open]) .original {display:none}
+    </style>
+    <div aria-current="step">
+      <span class="initial">Enter your most recent completed job</span>
+      <span class="later">Enter an earlier completed job</span>
+      <span role="status"><span class="original">20%</span><span class="updated">40%</span></span>
+    </div>
+    <details id="progress"><summary id="progress-toggle">Update progress</summary></details>
+    <details id="switch"><summary id="switch-toggle">Change employment step</summary></details>
+    <div role="tablist"><span role="tab" aria-selected="true" aria-controls="job-form">
+      <span class="first-tab">Current role</span><span class="other-tab">Previous role</span>
+    </span></div>
+    <div id="instructions"><span class="first-guide">Use the current year</span>
+      <span class="other-guide">Use the previous year</span></div>
+    <details id="tab"><summary id="tab-toggle">Change tab</summary></details>
+    <details id="guide"><summary id="guide-toggle">Change form guidance</summary></details>
     <nav id="first">Employment 1 <a href="#second">Next</a></nav>
     <nav id="second">Employment 2 <a href="#first">Back</a></nav>"##;
-    let html = format!("{wizard}{}", case.html);
+    let body = case.html.replacen(
+        "<form ",
+        r#"<form id="job-form" aria-describedby="instructions" "#,
+        1,
+    );
+    let html = format!("{wizard}{body}");
     fs::write(content.join(&entry), &html).unwrap();
     let engine = PathBuf::from(std::env::var_os("WAYPOINT_NATIVE_VISION_BROWSER").unwrap())
         .canonicalize()
@@ -151,6 +178,8 @@ fn career_group_replacement_retires_review_before_entry() {
             results.push(json!({"phase":phase,"untouched":5,"filled":2}));
             check_section_return(&mut review, profile, &answers);
             results.push(json!({"phase":"return","rescans":2,"rejected_batches":2,"verified":2}));
+            check_step_change(&mut review, profile, &answers, &root);
+            results.push(json!({"phase":"instructions","rescans":2,"rejected_batches":2,"progress_retained":true,"other_context_changes":2}));
             check_wizard_return(&mut review, profile, &answers);
             let done = review.session.take().unwrap();
             let name = done
@@ -420,7 +449,7 @@ fn check_reopened_wizard(
     assert_eq!(history["unreadable"], 0);
     assert_eq!(history["truncated"], false);
     let rows = history["items"].as_array().unwrap();
-    assert_eq!(rows.len(), 6);
+    assert_eq!(rows.len(), 8);
     assert_eq!(rows[0]["data"]["type"], "fields_requested");
     assert_eq!(rows[1]["data"]["type"], "fill_commands_verified");
     let fields = rows[0]["data"]["fields"].as_array().unwrap();
@@ -447,4 +476,77 @@ fn check_reopened_wizard(
         crate::attempt_record::review_summary(root, job, attempt).unwrap()["submission_status"],
         "not_assessed"
     );
+}
+
+/// Two native disclosures change only CSS visibility. A counter update
+/// should keep the review, while changed instructions require reinspection.
+fn check_step_change(
+    review: &mut Review,
+    profile: &Value,
+    answers: &Value,
+    root: &std::path::Path,
+) {
+    let current = review.current().unwrap();
+    let url = current.driver.current_url().unwrap();
+    let original = current.driver.reviewed_route().unwrap();
+    let toggle = |driver: &mut CdpDriver, selector: &str| {
+        driver
+            .execute(&BrowserCommand::Click {
+                selector: selector.into(),
+            })
+            .unwrap();
+        assert_eq!(driver.current_url().unwrap(), url);
+    };
+    let capture = |driver: &mut CdpDriver, name: &str| {
+        let image = driver.screenshot_tile(0., 0., 500., 34.).unwrap();
+        super::save_image(&root.join(format!("step-{name}.png")), &image).unwrap();
+        image
+    };
+    let initial = capture(&mut current.driver, "initial");
+    toggle(&mut current.driver, "#progress-toggle");
+    let updated = capture(&mut current.driver, "progress");
+    assert!(updated != initial);
+    assert!(crate::form_links::controls_are_current(current));
+    for restored in [false, true] {
+        let mut previous = review.session.take().unwrap();
+        toggle(&mut previous.driver, "#switch-toggle");
+        let image = capture(
+            &mut previous.driver,
+            if restored { "original" } else { "changed" },
+        );
+        assert_eq!(image == updated, restored);
+        let live = previous.driver.inspect_current().unwrap();
+        assert!(live.schema == previous.preview.schema);
+        assert!(previous.driver.review_binding_changed());
+        assert!(!crate::form_links::controls_are_current(&mut previous));
+        reinspect(review, previous, profile);
+        let fresh = review.current().unwrap();
+        assert_eq!(fresh.driver.reviewed_route().unwrap() == original, restored);
+        assert!(fresh.requires_field_selection() && fresh.completed_selectors.is_empty());
+        assert_eq!(
+            fresh
+                .preview
+                .manual_review
+                .iter()
+                .any(|note| note.contains("browser readback matched 2 recorded")),
+            restored
+        );
+        rejected_batch(fresh, profile, answers);
+        fresh
+            .driver
+            .verify_text_value("#c1", "Maple Press")
+            .unwrap();
+        fresh.driver.verify_text_value("#c5", "2019").unwrap();
+        assert_eq!(fresh.driver.observed_non_read_requests().unwrap(), 0);
+    }
+
+    let fresh = review.current().unwrap();
+    for selector in ["#tab-toggle", "#guide-toggle"] {
+        toggle(&mut fresh.driver, selector);
+        let live = fresh.driver.inspect_current().unwrap();
+        assert!(live.schema == fresh.preview.schema);
+        assert!(fresh.driver.review_binding_changed(), "{selector}");
+        toggle(&mut fresh.driver, selector);
+        assert!(crate::form_links::controls_are_current(fresh), "{selector}");
+    }
 }

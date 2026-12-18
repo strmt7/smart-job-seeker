@@ -44,6 +44,7 @@ pub(super) struct FormTreeScan {
     pub(super) shadow_nodes: Vec<(u64, bool)>,
     pub(super) text: String,
     pub(super) possible_next_step: bool,
+    pub(super) has_step_context: bool,
 }
 
 /// Returns the bounded custom aria-label observation from the given attributes.
@@ -82,6 +83,7 @@ pub(super) fn scan(root: &Value, owned_rehearsal: bool) -> FormTreeScan {
     let mut shadow_nodes = Vec::new();
     let mut text = String::new();
     let mut possible_next_step = false;
+    let mut has_step_context = false;
     walk_with_visibility(root, false, false, &mut |node, in_control, hidden| {
         let tag = node
             .get("nodeName")
@@ -183,6 +185,18 @@ pub(super) fn scan(root: &Value, owned_rehearsal: bool) -> FormTreeScan {
             } else {
                 wall_flags.push(UNINSPECTED_FRAME_REVIEW.into());
             }
+        }
+        if !hidden && !has_step_context {
+            let role = attrs.get("role").map(String::as_str).unwrap_or_default();
+            has_step_context = attrs
+                .get("aria-current")
+                .is_some_and(|v| v.eq_ignore_ascii_case("step"))
+                || (role.eq_ignore_ascii_case("tab")
+                    && attrs
+                        .get("aria-selected")
+                        .is_some_and(|v| v.eq_ignore_ascii_case("true")))
+                || ((tag == "form" || role.eq_ignore_ascii_case("form"))
+                    && attrs.contains_key("aria-describedby"));
         }
         // An accessible current-step indicator is evidence of a staged
         // workflow independent of the language used by its buttons.
@@ -515,6 +529,7 @@ pub(super) fn scan(root: &Value, owned_rehearsal: bool) -> FormTreeScan {
         shadow_nodes,
         text,
         possible_next_step,
+        has_step_context,
     }
 }
 

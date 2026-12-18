@@ -4484,6 +4484,7 @@ impl CdpDriver {
             reviews,
             text,
             possible_next_step,
+            has_step_context,
             css_paths,
             radio_scopes,
             pending_frames,
@@ -4491,6 +4492,10 @@ impl CdpDriver {
         let mut native = review_identity::Document::new(root, &controls);
         if let Some(document) = &mut native {
             document.hidden_required = hidden_required_nodes;
+            if has_step_context {
+                document.step =
+                    self.with_review_timeout(|driver| driver.rendered_step_context(root))?;
+            }
         }
 
         let wanted =

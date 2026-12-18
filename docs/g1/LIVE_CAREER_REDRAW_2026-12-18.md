@@ -196,3 +196,30 @@ reinspection. It does not evaluate autonomous choice of a link, a server
 round trip, new model output or script-driven transitions with no change
 to the URL or form. The exact address check may require another inspection
 after a benign URL change. Native results SHA-256 `208527b63b1696c52187c1cf9a54612e66d6bb1d1b6e255bbf8817ca74e8c4bb`.
+
+## A step change at the same address
+
+The 18 December 2026 Windows run added two script-free disclosures to
+the isolated employment rehearsal. The step used `aria-current="step"`.
+The two disclosures changed CSS visibility without changing the address
+or replacing the employment inputs.
+
+| Observation | Result |
+|---|---|
+| A status counter advanced from 20% to 40% | The visible crop changed. The current review was still usable. |
+| The prompt changed from the most recent completed job to an earlier job | The old review failed the browser identity check despite an equal form schema. Reinspection did not report prior answers as matches. |
+| The original prompt returned | The crop matched the one after the progress update. Both recorded values matched again. The old links still failed and selections remained empty. |
+| The selected tab caption or the form description changed independently | Each change was detected while the URL and form schema remained unchanged. Restoring each caption restored the original browser observation. |
+
+Reopening the attempt showed one original fill and six later field
+inspections. The five unrelated fields were still empty at the end.
+The browser observed zero non-read requests.
+
+The browser reads current-step labels, selected tabs that control form
+panels, and descriptions referenced by forms. It compares a digest for
+each inspected document and keeps the checks in the browser session.
+These labels do not establish which profile facts to enter. The check
+does not interpret arbitrary nearby paragraphs or canvas-only changes.
+This was a browser regression with fictional answers and no model.
+The SHA-256 of the native results was
+`f8fb501378c83a2fd0c0cfacb75c5b2ea71d4354bbeb54850664de72fda7d5e0`.
