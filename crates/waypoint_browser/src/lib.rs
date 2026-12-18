@@ -4596,7 +4596,7 @@ impl CdpDriver {
             label_nodes: &label_nodes,
             wrapping_label_nodes: &wrapping_label_nodes,
             css_paths: &css_paths,
-            label_checks: 0,
+            label_time_left: Duration::from_secs(8),
         };
         let mut unannotated_choice_checks = 0usize;
         let mut unassociated_question_count = 0usize;

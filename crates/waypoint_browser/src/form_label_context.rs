@@ -26,7 +26,8 @@ pub(super) struct FieldLabelResolver<'a> {
     pub(super) label_nodes: &'a HashMap<String, u64>,
     pub(super) wrapping_label_nodes: &'a HashMap<u64, u64>,
     pub(super) css_paths: &'a HashMap<u64, String>,
-    pub(super) label_checks: usize,
+    /// Time left for live label reads, excluding unrelated inspection work.
+    pub(super) label_time_left: std::time::Duration,
 }
 
 impl FieldLabelResolver<'_> {
@@ -121,13 +122,15 @@ impl FieldLabelResolver<'_> {
                 self.wrapping_label_nodes.get(&control.node_id)
             };
             if let Some((label_node, path)) = label_node.zip(self.css_paths.get(&control.node_id)) {
-                let rendered = if self.label_checks < 64 {
-                    self.label_checks += 1;
-                    driver
-                        .with_review_timeout(|driver| driver.rendered_form_label(*label_node, path))
-                        .ok()
-                } else {
+                let rendered = if self.label_time_left.is_zero() {
                     None
+                } else {
+                    let start = std::time::Instant::now();
+                    let result = driver
+                        .with_review_timeout(|driver| driver.rendered_form_label(*label_node, path))
+                        .ok();
+                    self.label_time_left = self.label_time_left.saturating_sub(start.elapsed());
+                    result
                 };
                 match rendered {
                     Some(RenderedFormLabel::Associated(Some(rendered))) => {

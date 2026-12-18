@@ -352,7 +352,7 @@ def finish_evidence(evidence: dict, folder: Path, canary=None):
 
 
 def qualify_long_form(engine: Path, python: Path, files: dict[str, str]) -> int:
-    """Run the isolated, read-only long-form check under the standard Windows job."""
+    """Run isolated fictional prefill and long-form readback under the standard Windows job."""
     target = REPO / 'target'
     shell = shutil.which('pwsh')
     if not shell or not engine.resolve(strict=True).is_relative_to(target.resolve(strict=True)):
@@ -366,7 +366,8 @@ def qualify_long_form(engine: Path, python: Path, files: dict[str, str]) -> int:
                        CARGO_BUILD_JOBS='2', CARGO_INCREMENTAL='0', CARGO_TERM_COLOR='never')
     sources = [Path(__file__), build, REPO / 'apps/web_app/src/form_preview.rs',
                REPO / 'apps/web_app/tests/form-long-review.html', REPO / 'crates/waypoint_browser/src/lib.rs',
-               REPO / 'crates/waypoint_browser/src/rehearsal_worker.py']
+               REPO / 'crates/waypoint_browser/src/rehearsal_worker.py',
+               REPO / 'apps/web_app/src/suggestions.rs', REPO / 'crates/waypoint_browser/src/form_label_context.rs']
     hashes = {p.relative_to(REPO).as_posix(): digest(p) for p in sources}
     folder = Path(tempfile.mkdtemp(dir=target, prefix='long-check-'))
     print(folder, flush=True)
@@ -397,7 +398,7 @@ def main() -> int:
     parser.add_argument('--engine', type=Path, required=True)
     parser.add_argument('--python', type=Path, default=Path(sys.executable))
     parser.add_argument('--long-form-only', action='store_true',
-                        help='Verify 130 fictional controls and reject a late discrepancy offline')
+                        help='Prefill three blanks among 130 fictional controls and reject a late discrepancy offline')
     parser.add_argument('--network-controls', action='store_true',
         help='Run the matched unrestricted browser comparisons on a dedicated Windows runner (session 0)')
     parser.add_argument('--public-egress', action='store_true',

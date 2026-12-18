@@ -587,13 +587,18 @@ Use an absolute path to the verified headless browser bundle under `target`.
 py -3.13 -B tools/qualify_rehearsal.py --engine $browser --long-form-only
 ```
 
-The fixture starts with 130 fictional prefilled controls. The first pass must
-read all 130. The second pass changes only the expected answer at position
+The fixture starts with 127 fictional values and three blank text inputs at
+positions 1, 66 and 130. The app must identify all three from their labels,
+consume a single fictional prefill grant and record verified writes. The
+test compares every value against the independent fixture answers, including
+the 127 that should remain untouched. The second readback pass changes
+only the expected answer at position
 129. It must report 128 verified fields, the exact failed field and one
 unchecked field. Both passes share the production rule of eight seconds per
-pass, checked between reads. Expiry leaves the remainder unverified. Neither
-pass enters data or submits a form. This exercises the live browser value
-checks used by visual navigation. It does not measure model transcription.
+pass, checked between reads. Expiry leaves the remainder unverified.
+The browser must close with zero non-read requests. This checks exact
+profile mapping, reviewed entry and native readback without submission.
+It does not measure model transcription or imply 130 autonomous writes.
 
 ### Stopping automatic close-ups
 

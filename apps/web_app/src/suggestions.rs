@@ -648,7 +648,10 @@ pub fn suggest_exact(schema: &FormSchema, profile: &Value) -> Result<Vec<Propose
                             "full_name" | "first_name" | "last_name" | "preferred_name"
                         ) && hint_matches_applicant_label(&field.label, key))
                         || (key.as_str() == "email"
-                            && matches!(field.field_type, FormFieldType::Email)
+                            && matches!(
+                                field.field_type,
+                                FormFieldType::Email | FormFieldType::Text
+                            )
                             && hint_matches_applicant_label(&field.label, key)))
                     && value.as_str().is_some_and(|text| {
                         !text.trim().is_empty() && text.len() <= MAX_PROFILE_VALUE
@@ -3829,6 +3832,27 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn plain_text_email_requires_an_applicant_label_and_consistent_hints() {
+        let mut schema = form();
+        schema.fields.truncate(1);
+        let profile = json!({"email":"avery@example.invalid"});
+        for (label, hint, allowed) in [
+            ("Email address", None, true),
+            ("Your e-mail address", None, true),
+            ("Reference email address", None, false),
+            ("Employer email address", None, false),
+            ("Email address for updates", None, false),
+            ("Email address", Some("username"), false),
+            ("Email address", Some("family-name"), false),
+        ] {
+            schema.fields[0].label = label.into();
+            schema.fields[0].autocomplete = hint.map(str::to_owned);
+            let result = suggest_exact(&schema, &profile).unwrap();
+            assert_eq!(result.len(), usize::from(allowed), "{label} {hint:?}");
+        }
     }
 
     #[test]

@@ -3127,6 +3127,19 @@ mod tests {
             r#"<label for="f{i}">Fictional field {i}</label><input id="f{i}" value="fictional">"#
         )).collect();
         html.insert_str(html.find("</form>").unwrap(), &extra);
+        let targets = [
+            (0, "First name", "Avery"),
+            (65, "Last name", "Example"),
+            (129, "Email address", "avery@example.invalid"),
+        ];
+        for (index, label, _) in targets {
+            html = html.replace(
+                &format!(
+                    r#"Fictional field {index}</label><input id="f{index}" value="fictional">"#
+                ),
+                &format!(r#"{label}</label><input id="f{index}">"#),
+            );
+        }
         std::fs::write(root.path().join(entry), &html).unwrap();
         let config = RehearsalConfig {
             schema: 1,
@@ -3139,7 +3152,7 @@ mod tests {
             .into(),
             content_root: root.path().to_owned(),
             entry: entry.into(),
-            seconds: 120,
+            seconds: 240,
             replay_manifest: None,
             attachments: None,
         };
@@ -3158,6 +3171,80 @@ mod tests {
             .map(|f| f.selector.clone())
             .collect();
         assert_eq!(completed.len(), 130);
+        let profile =
+            json!({"first_name":"Avery","last_name":"Example","email":"avery@example.invalid"});
+        let selected =
+            suggest_without_model(live.clone(), &profile, "Offline exact mapping").unwrap();
+        assert_eq!(selected.suggestions.len(), targets.len());
+        for (index, label, answer) in targets {
+            let selector = format!("#f{index}");
+            assert_eq!(completed[index], selector);
+            assert_eq!(live.schema.fields[index].label, label);
+            driver.verify_text_value(&selector, "").unwrap();
+            assert!(selected.suggestions.contains(&ProposedMapping {
+                field_selector: selector,
+                value: PacketValue::Text(answer.into()),
+            }));
+        }
+        let mut ws = Workspace::in_memory().unwrap();
+        let job = JobIdentityId::new("long-form").unwrap();
+        ws.import_job(waypoint_store::StoredJob {
+            id: job.clone(),
+            title: "Fictional role".into(),
+            employer: "Example".into(),
+            location: String::new(),
+            state: ApplicationState::Shortlisted,
+            canonical_url: Some(ready.entry_url.clone()),
+            content_hash: None,
+            first_seen: None,
+            last_seen: None,
+            remote: false,
+            source: "user_supplied_url".into(),
+            requisition_id: None,
+            posted_at: None,
+        })
+        .unwrap();
+        let intent = IntentId::new("long-form-review").unwrap();
+        let packet = Sha256Digest::of(&profile.to_string());
+        let mut grant = ApprovalGrant {
+            id: waypoint_domain::GrantId::new("long-form-prefill").unwrap(),
+            intent_id: intent.clone(),
+            bound_payload_sha256: fill_payload_digest(&selected, &ReviewedReplacements::new())
+                .unwrap(),
+            profile_revision: 1,
+            packet_sha256: packet.clone(),
+            form_schema_sha256: Sha256Digest::of(&selected.schema.schema_hash_input()),
+            destination_origin: selected.schema.origin.clone(),
+            operation: GrantOperation::Prefill,
+            nonce: "fictional".into(),
+            explicit_user_gesture: true,
+            consumed: false,
+            expired: false,
+        };
+        let mut entries = Vec::new();
+        let filled = apply_reviewed_text_fields(
+            &mut ws,
+            &job,
+            &mut driver,
+            &ready.entry_url,
+            &selected,
+            &mut grant,
+            FillContext {
+                intent: &intent,
+                packet_digest: &packet,
+                source_reviewed: true,
+                timestamp: 1,
+                completed: &mut entries,
+            },
+        )
+        .unwrap();
+        assert!(grant.consumed);
+        assert_eq!(filled, targets.len());
+        assert_eq!(entries.len(), targets.len());
+        assert!(entries
+            .iter()
+            .all(|e| e["verified"] == true && e.get("already_matching").is_none()));
+        // Derive readback expectations from the fixture, independently of the proposals.
         let mut preview = FormPreview {
             schema: live.schema,
             suggestions: completed
@@ -3170,6 +3257,9 @@ mod tests {
             manual_review: vec![],
             model_review_selectors: Default::default(),
         };
+        for (index, _, answer) in targets {
+            preview.suggestions[index].value = PacketValue::Text(answer.into());
+        }
         let check = driver.with_review_timeout(|driver| {
             verify_completed_fields(driver, &preview, &completed, &completed[0])
         });
@@ -3184,10 +3274,7 @@ mod tests {
         assert!(check.selected_retained && check.failed_labels.is_empty());
         assert_eq!((check.verified, check.unverified), (130, 0));
         assert_eq!((changed.verified, changed.unverified), (128, 1));
-        assert_eq!(
-            changed.failed_labels,
-            ["Unverified label (review): Fictional field 128"]
-        );
+        assert_eq!(changed.failed_labels, ["Fictional field 128"]);
     }
 
     #[test]

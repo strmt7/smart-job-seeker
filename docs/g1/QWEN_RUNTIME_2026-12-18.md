@@ -272,6 +272,35 @@ remained blank, both criteria and both heading checks passed, and the
 browser closed with zero non-read requests. Native result SHA-256
 `89545646792f9bf7dbb5a6ef56f396c0828ab44630138c3346b3fec79733983a`.
 
+## Reviewed entry on a mixed 130-field form
+
+The next version of the [long-form check](../LOCAL_VISION_QUALIFICATION.md#checking-long-forms-after-scrolling)
+started with blank first name, last name and email address at positions 1,
+66 and 130. The other 127 inputs contained fictional text. The initial run
+proposed one of three answers. Inspection had stopped checking native label
+associations after 64 attempts. The exact mapper also required an email
+input for the longer email-address label without an autocomplete hint.
+
+The browser now counts time spent on live label checks against eight seconds
+per inspection. Expired or inconclusive reads retain the unverified warning.
+The mapper recognizes explicit applicant email labels on plain text inputs.
+Tests withheld suggestions for reference, employer, update preference,
+sign-in and conflicting family-name hints.
+
+The isolated Windows rerun matched all three targets, verified that they
+started empty, consumed one fictional prefill grant and recorded three
+verified writes. Readback matched 130/130 independent expectations.
+Changing only the expected value at position 129 yielded 128 verified,
+one failure and one unchecked field. The browser closed with zero non-read
+requests. Scratch was removed. The host audit found no remaining project
+processes, services, tasks or startup entries. Receipt SHA-256
+`a2ba1c8e6f09725ae3c22b5fbd1de9db945c59dc4282a4a864bd34b1a3fd4604`.
+
+The two Rust filters passed 66 and 32 tests respectively, with 5 and 32
+opt-in tests excluded. The isolated browser case ran separately. All 15
+rehearsal controller tests passed. This covers exact offline mapping and
+native entry. It does not measure Qwen reasoning or approval for submission.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,
