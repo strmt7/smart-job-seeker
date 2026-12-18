@@ -2716,8 +2716,7 @@ fn recorded_mapping_value<'a>(
     }
 }
 
-#[cfg(windows)]
-const SCREENSHOT_BUDGET_BYTES: usize = 256 * 1024 * 1024;
+pub(crate) const SCREENSHOT_BUDGET_BYTES: usize = 256 * 1024 * 1024;
 pub(crate) const MAX_SCREENSHOT_BYTES: usize = 6 * 1024 * 1024;
 
 #[cfg(windows)]

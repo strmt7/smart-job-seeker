@@ -510,6 +510,7 @@ function harness(api, onFinished, latest = () => null) {
       truncated:false,uninspected_frames:0,replay,manifest_sha256:digest,preparation_archive,
       verified_candidate_inputs:savedCandidate?.readback,
       final_review_image_verified:savedCandidate?.imageVerified,
+      final_review_detail_issue:savedCandidate?.detailIssue,
       rehearsal:{scope:savedCandidate?.source.scope || 'fictional_saved_form',candidate_source:savedCandidate?.source,
         halted:true,sections:[{view:1,status:'stopped',reason:'no_editable_fields',review_view:2}]}},options);
     button(panel,'Open review view')?.listeners.click();
@@ -548,6 +549,12 @@ function harness(api, onFinished, latest = () => null) {
   assert(find(missingReviewImage,node => node.textContent==='The final review image could not be verified. Check the saved evidence.'));
   assert(find(missingReviewImage,node => node.textContent==='Summary needs review'));
   assert.equal(find(missingReviewImage,node => node.textContent==='Summary answers verified'),undefined);
+  const missingDetail = summaryPreview(true,{...verifiedRecord,detail_reads:[
+    {key:{sections:['Previous employer','Contact'],label:'Email'},images:[{part:'answer'}]}
+  ]},{},isolatedReplay,inventory,{...boundInputs,imageVerified:false,detailIssue:0});
+  assert(find(missingDetail,node => node.textContent==='Previous employer · Contact · Email · A saved image is missing or has changed. Review this answer again.'));
+  assert(find(missingDetail,node => node.textContent==='Summary needs review'));
+  assert.equal(find(missingDetail,node => node.textContent==='2 of 2 prepared answers verified in the saved summary.'),undefined);
   for (const [archive, candidate] of [
     [undefined,boundInputs],
     [{status:'saved'},boundInputs],

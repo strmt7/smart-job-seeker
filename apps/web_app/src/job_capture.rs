@@ -3693,7 +3693,11 @@ mod tests {
         std::fs::write(root.join(checkpoint), answer).unwrap();
         let answer_digest = waypoint_domain::sha256_hex(answer);
         std::fs::write(snapshots.join("0001.png"), b"changed image").unwrap();
-        let images = json!({"0001.png":image_digest});
+        let detail = b"\x89PNG\r\n\x1a\nfictional detail";
+        let detail_digest = waypoint_domain::sha256_hex(detail);
+        let detail_path = snapshots.join("0002.png");
+        std::fs::write(&detail_path, detail).unwrap();
+        let images = json!({"0001.png":image_digest,"0002.png":detail_digest});
         assert!(
             crate::rehearsal_archive::publish(root, &json!({}), &binding, &images)
                 .unwrap_err()
@@ -3701,8 +3705,11 @@ mod tests {
         );
         std::fs::write(snapshots.join("0001.png"), image).unwrap();
         let final_view = json!({"kind":"page","review_observation":true,"final_review":true,
+            "final_summary":{"detail_reads":[{"key":{"sections":["Contact"],"label":"Email"},
+                "images":[{"part":"answer","image":"0002.png","sha256":detail_digest}]}]},
             "image":"0001.png","sha256":image_digest});
         let result = json!({"preview":{
+            "final_review_detail_issue":42,
             "retained_screenshot_digests":images,
             "views":[final_view],
             "rehearsal":{"candidate_source":candidate,"progress_checkpoints":[{"file":checkpoint,"sha256":answer_digest}]}
@@ -3768,6 +3775,32 @@ mod tests {
         assert_eq!(preview["verified_candidate_inputs"], candidate);
         assert_eq!(preview["linked_visual_context_current"], true);
         assert_eq!(preview["final_review_image_verified"], true);
+        assert!(preview.get("final_review_detail_issue").is_none());
+        std::fs::write(&detail_path, image).unwrap();
+        let changed = lookup();
+        let projection = &changed["result"]["preview"];
+        assert_eq!(projection["final_review_image_verified"], false);
+        assert_eq!(projection["final_review_detail_issue"], 0);
+        assert_eq!(projection["views"][0], final_view);
+        std::fs::remove_file(&detail_path).unwrap();
+        let history = crate::attempt_record::source_page_details(&ws, &job, ID).unwrap();
+        assert_eq!(
+            history["details"]["preview"]["final_review_detail_issue"],
+            0
+        );
+        assert_eq!(
+            history["details"]["preview"]["final_review_image_verified"],
+            false
+        );
+        std::fs::write(&detail_path, detail).unwrap();
+        let restored = lookup();
+        assert_eq!(
+            restored["result"]["preview"]["final_review_image_verified"],
+            true
+        );
+        assert!(restored["result"]["preview"]
+            .get("final_review_detail_issue")
+            .is_none());
         let final_image = snapshots.join("0001.png");
         std::fs::remove_file(&final_image).unwrap();
         let incomplete = lookup();

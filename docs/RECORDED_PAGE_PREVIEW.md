@@ -7,6 +7,13 @@ record offers a view selector, observed field labels, review messages and a
 saved image for each available view. Selecting an image opens the existing
 zoomable viewer.
 
+When you reopen a verified final review, the app checks the overview and
+every supporting heading and answer image against the saved fingerprints.
+If a detail image is missing or changed, the workspace identifies the first
+affected field and marks the summary for review. The original report stays
+intact. Restoring the exact files lets the next read verify them again.
+This check applies to a saved rehearsal and grants no delivery approval.
+
 Section review notes use an expandable list, with omitted notes counted. Entry
 barriers remain visible outside that list. A refusal during target-image review
 is shown as a stop before entry; it is not reported as failed readback. Supported

@@ -1155,6 +1155,7 @@ fn clear_verified_projection(value: &mut Value) -> Option<&mut serde_json::Map<S
     preview.remove("verified_candidate_inputs");
     preview.remove("linked_visual_context_current");
     preview.remove("final_review_image_verified");
+    preview.remove("final_review_detail_issue");
     preview.remove("source_page");
     Some(preview)
 }
@@ -1167,22 +1168,46 @@ fn final_review_view(report: &Value) -> Option<&Value> {
         .filter(|view| view["final_review"] == true)
 }
 
-fn verify_final_review_image(root: &Path, view: &Value) -> bool {
-    let Some(name) = view["image"]
-        .as_str()
-        .filter(|name| screenshot_number(name).is_some())
-    else {
-        return false;
+#[derive(Debug)]
+enum ReviewImageIssue {
+    Overview,
+    Detail(usize),
+}
+
+/// Recheck every image used to verify the final review on disk. A reused
+/// transcription still refers to a separately captured, numbered image.
+fn verify_final_review_images(root: &Path, view: &Value) -> Result<(), ReviewImageIssue> {
+    use crate::recorded_preview::{
+        directory, fingerprint_file, MAX_SCREENSHOT_BYTES, SCREENSHOT_BUDGET_BYTES,
     };
-    let directory = root.join("screenshots");
-    crate::recorded_preview::directory(&directory)
-        .and_then(|_| {
-            crate::recorded_preview::fingerprint_file(
-                &directory.join(name),
-                crate::recorded_preview::MAX_SCREENSHOT_BYTES,
-            )
-        })
-        .is_ok_and(|(digest, bytes)| bytes >= 8 && view["sha256"] == digest)
+    use ReviewImageIssue::{Detail, Overview};
+    let folder = root.join("screenshots");
+    directory(&folder).map_err(|_| Overview)?;
+    let mut remaining = SCREENSHOT_BUDGET_BYTES;
+    let mut seen = std::collections::HashSet::new();
+    let mut verify = |image: &Value| -> Option<()> {
+        let name = image["image"].as_str()?;
+        if !seen.insert(screenshot_number(name)?) {
+            return None;
+        }
+        let (digest, bytes) =
+            fingerprint_file(&folder.join(name), remaining.min(MAX_SCREENSHOT_BYTES)).ok()?;
+        remaining = remaining.checked_sub(bytes)?;
+        (bytes >= 8 && image["sha256"] == digest).then_some(())
+    };
+    verify(view).ok_or(Overview)?;
+    if let Some(details) = view["final_summary"].get("detail_reads") {
+        for (index, detail) in details.as_array().ok_or(Overview)?.iter().enumerate() {
+            let images = detail["images"]
+                .as_array()
+                .filter(|images| !images.is_empty())
+                .ok_or(Detail(index))?;
+            for image in images {
+                verify(image).ok_or(Detail(index))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn project_source_page_copy(
@@ -1333,7 +1358,7 @@ impl SourcePage {
             .filter(|run| run.kind != waypoint_store::source_runs::SourceRunKind::Copy)
             .and_then(|_| value.get("source_page").cloned());
         let final_review_image =
-            final_review_view(&value).map(|view| verify_final_review_image(&root, view));
+            final_review_view(&value).map(|view| verify_final_review_images(&root, view));
         if let Some(preview) = clear_verified_projection(&mut value) {
             if let Some(verified) = verified {
                 preview.insert("verified_candidate_inputs".into(), verified);
@@ -1342,7 +1367,13 @@ impl SourcePage {
                 preview.insert("source_page".into(), source_page);
             }
             if let Some(verified) = final_review_image {
-                preview.insert("final_review_image_verified".into(), json!(verified));
+                preview.insert(
+                    "final_review_image_verified".into(),
+                    json!(verified.is_ok()),
+                );
+                if let Err(ReviewImageIssue::Detail(index)) = verified {
+                    preview.insert("final_review_detail_issue".into(), json!(index));
+                }
             }
         }
         Ok((root, value))
@@ -3700,6 +3731,33 @@ mod tests {
         );
     }
     use super::*;
+
+    #[test]
+    fn final_review_images_require_distinct_bound_files() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("screenshots");
+        fs::create_dir(&folder).unwrap();
+        let data = b"\x89PNG\r\n\x1a\nfictional screenshot";
+        let hash = waypoint_domain::sha256_hex(data);
+        for name in ["0001.png", "0002.png", "0003.png"] {
+            fs::write(folder.join(name), data).unwrap();
+        }
+        let mut view = json!({"image":"0001.png","sha256":hash,"final_summary":{"detail_reads":[
+            {"images":[{"image":"0002.png","sha256":hash},{"image":"0003.png","sha256":hash}]}
+        ]}});
+        verify_final_review_images(root.path(), &view).unwrap();
+        for invalid in ["0001.png", "0002.png", "../0003.png", "0004.png"] {
+            view["final_summary"]["detail_reads"][0]["images"][1]["image"] = json!(invalid);
+            assert!(matches!(
+                verify_final_review_images(root.path(), &view),
+                Err(ReviewImageIssue::Detail(0))
+            ));
+        }
+        for malformed in [json!(null), json!({}), json!([{"images":[]}])] {
+            view["final_summary"]["detail_reads"] = malformed;
+            assert!(verify_final_review_images(root.path(), &view).is_err());
+        }
+    }
     #[test]
     fn page_capture_detects_navigation_and_dimension_changes() {
         let baseline = (1200.0, 3000.0);

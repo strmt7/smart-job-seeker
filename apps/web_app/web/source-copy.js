@@ -21,6 +21,11 @@
    * @returns {number|null} Nonnegative safe integer or null.
    */
   function count(value) { return Number.isSafeInteger(value) && value >= 0 ? value : null; }
+  /** Format a field name with the section path from the saved review. */
+  function scopedLabel(key) {
+    const sections = Array.isArray(key.sections) ? key.sections.filter(s => typeof s === 'string') : [];
+    return [...sections, key.label].join(' · ').slice(0, 500);
+  }
   /**
    * Checks the retained preparation and candidate-input manifest references represented by a preview.
    * @param {object} preview Saved preview and preparation receipts.
@@ -29,6 +34,12 @@
   function preparationArchiveIssue(preview) {
     const archive = preview?.preparation_archive;
     if (preview?.final_review_image_verified === false) {
+      const index = count(preview.final_review_detail_issue);
+      const details = Array.isArray(preview.views) && preview.views.at(-1)?.final_summary?.detail_reads;
+      const key = index !== null && Array.isArray(details) && details[index]?.key;
+      if (typeof key?.label === 'string' && key.label.trim()) {
+        return `${scopedLabel(key)} · A saved image is missing or has changed. Review this answer again.`;
+      }
       return 'The final review image could not be verified. Check the saved evidence.';
     }
     if (archive?.status === 'incomplete') {
@@ -438,14 +449,10 @@
         }
       }
       if (summary) {
-        const scopedLabel = key => {
-          const sections = Array.isArray(key.sections) ? key.sections.filter(s => typeof s === 'string') : [];
-          return [...sections, key.label].join(' · ').slice(0, 500);
-        };
         const expected = count(summary.expected_count);
         const matched = count(summary.matched_count);
         if (!stopNotice) details.append(el('p', summaryLabel, verifiedSummary ? 'footnote' : 'review-label'));
-        if (expected !== null && matched !== null && matched <= expected) {
+        if (preview.final_review_image_verified !== false && expected !== null && matched !== null && matched <= expected) {
           details.append(el('p', `${matched} of ${expected} prepared answers verified in the saved summary.`, 'footnote'));
         }
         const checkedFiles = count(summary.attachment_matched_count);
