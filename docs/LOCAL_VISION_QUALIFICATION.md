@@ -494,8 +494,17 @@ node apps/web_app/tests/visual-auto-retry-ui.test.js --contact-replay $pageRepor
 The replay checks fixture and browser inventories, field identity and
 both crop hashes. It supplies retained model responses to the workspace
 code in a simulated DOM. It does not open a window or run a model.
-Keep the original score and the restored observations separate. A
-successful field check cannot confirm the rest of the form.
+
+Automatic close-ups must retain the original page signature, selector,
+field label and reviewed value. The comparison index keeps each answer
+in the current review without copying it into browser session storage or
+focus requests. A changed binding stops the sequence before displaying
+a match. The original page comparison stays visible in the initial review.
+Test a changed page, a reused selector, a renamed question and a revised
+answer in `visual-auto-retry-ui.test.js`. Check the
+[compiled workspace result](g1/QWEN_RUNTIME_2026-12-18.md#automatic-field-recovery-in-the-workspace)
+separately from the replay. A successful field check cannot confirm the
+rest of the form.
 
 ### Automatic review in the rendered workspace
 

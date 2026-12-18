@@ -14,6 +14,7 @@ async function run(options={}){
  if(missing){expected[0].status=inconsistent?'differs_from_transcription':'unobserved';if(!domUnconfirmed)delete expected[0].dom_status;}
  if(ambiguous)expected[0].ambiguous=true;
  if(duplicate)fields.push({...fields[1],selector:'#other'});
+ if(options.reusedSelector)fields.push({label:'Different question',selector:fields[1].selector});
  let focusedSelector=null,clock=0,nonce=0;const starts=new Map();
  const context={job:{id:'saved-job'},element,Date:{now:()=>clock},performance:{now:()=>0},newDraftRequestId:()=>'b-'+(++nonce).toString(16).padStart(32,'0'),visualPanel:root,visualButton:{disabled:false},fieldVisionButton:{disabled:false,click(){}},fieldFocusSelect:{value:'',options:fields.map(field=>({value:field.selector}))},result:{session_id:'fixture',fields},fillInProgress:false,fillButton:null,fillCompleted:true,refresh:async()=>{},recoverFormVision(){},setTimeout:fn=>fn(),document:{createElement:tag=>element(tag)},sessionStorage:{getItem:key=>storage.get(key)||null,setItem:(key,v)=>storage.set(key,v),removeItem:key=>storage.delete(key)},api:async(path,body)=>{
   calls.push([path,body]);
@@ -30,7 +31,7 @@ async function run(options={}){
    focusedSelector=body.selector;
    if(options.stopDuringFocus)walk(root).find(node=>node.text==='Stop remaining close-ups').listeners.click();
    return {value_retained:retained,unverified_count:0,failed_fields:[],record_saved:focusSaved,failed_attachments:0,unverified_attachments:0};}
-  if(path.endsWith('visual-review-start')){const task=`form-visual-review-${body.request_id}`;starts.set(task,body);assert.equal(JSON.parse(storage.get('waypoint-form-vision')).task,task);assert.equal(JSON.parse(storage.get('waypoint-form-vision')).capture_metadata_known,false);if(startAck==='lost')throw Error('Interrupted transport');if(startAck==='empty')return {};if(startAck==='foreign')return {task_id:'foreign'};if(startAck==='refused')throw Object.assign(Error('Form session expired'),{httpStatus:400});return {task_id:task,segments:1,segment:0,half:null,target_selector:body.target_selector,coverage_complete:body.target_selector?false:coverage,page_signature:'fictional',screenshot:'fictional',record_saved:true};}
+  if(path.endsWith('visual-review-start')){const task=`form-visual-review-${body.request_id}`;starts.set(task,body);assert.equal(JSON.parse(storage.get('waypoint-form-vision')).task,task);assert.equal(JSON.parse(storage.get('waypoint-form-vision')).capture_metadata_known,false);if(startAck==='lost')throw Error('Interrupted transport');if(startAck==='empty')return {};if(startAck==='foreign')return {task_id:'foreign'};if(startAck==='refused')throw Object.assign(Error('Form session expired'),{httpStatus:400});return {task_id:task,segments:1,segment:0,half:null,target_selector:body.target_selector,coverage_complete:body.target_selector?false:coverage,page_signature:body.target_selector&&options.changedPage?'changed':'fictional',screenshot:'fictional',record_saved:true};}
   if(path.endsWith('visual-review-status')){
    const capture=starts.get(body.task_id);assert.ok(capture);assert.equal(body.target_selector,capture.target_selector);const full=capture.target_selector===null;
    if(options.replay){
@@ -40,11 +41,11 @@ async function run(options={}){
     assert.ok(recorded);
     return {...recorded.reply,session_id:'fixture',task_id:body.task_id,page_signature:'fictional'};
    }
-   const i=full?0:Number(focusedSelector.slice(2)),items=full?expected:[{...expected[i],status:'matches_transcription',dom_status:'matches'}];
+   const i=full?0:Number(focusedSelector.slice(2)),items=full?expected:[{...expected[i],status:'matches_transcription',dom_status:'matches',...options.changedComparison}];
    if(expire&&!full)clock=120001;
    if(cancel&&!full)walk(root).find(node=>node.text==='Stop remaining close-ups').listeners.click();
    if(detach&&!full)for(const node of walk(root))node.isConnected=false;
-   return {task_id:body.task_id,page_signature:'fictional',status:running?'running':'complete',session_id:'fixture',segment:0,half:null,target_selector:full?null:focusedSelector,visual_freshness:full?fresh:focusFresh,form_identity_status:full?options.pageIdentity:options.detailIdentity,record_saved:statusSaved,freshness_record_saved:!alreadySaved,freshness_record_status:alreadySaved?'already_saved':'saved',visual_review:{comparisons:items,observations:items.filter((_,index)=>!(unobserved||missing)||!full||index!==0).map((item,index)=>({label:item.label,visible_value:full&&expected.indexOf(item)>0||!full&&badFocused?'misread':item.expected}))}};
+   return {task_id:body.task_id,page_signature:!full&&options.changedPage?'changed':'fictional',status:running?'running':'complete',session_id:'fixture',segment:0,half:null,target_selector:full?null:focusedSelector,visual_freshness:full?fresh:focusFresh,form_identity_status:full?options.pageIdentity:options.detailIdentity,record_saved:statusSaved,freshness_record_saved:!alreadySaved,freshness_record_status:alreadySaved?'already_saved':'saved',visual_review:{comparisons:items,observations:items.filter((_,index)=>!(unobserved||missing)||!full||index!==0).map((item,index)=>({label:item.label,visible_value:full&&expected.indexOf(item)>0||!full&&badFocused?'misread':item.expected}))}};
   }
   throw Error('Unexpected endpoint');
  }};
@@ -95,6 +96,20 @@ async function replayContacts(fullFile,detailFile){
  x=await run({mismatches:5});assert.equal(x.outcome.followup.checked,3);assert.equal(x.outcome.followup.remaining,2);assert.ok(walk(x.root).some(n=>n.text.includes('limit was reached')));
  for(const options of [{coverage:false},{fresh:'changed'},{statusSaved:false},{unobserved:true},{duplicate:true},{domUnconfirmed:true}]){x=await run(options);assert.equal(x.calls.length,2,JSON.stringify(options));assert.equal(x.outcome.followup,undefined);}
  for(const options of [{retained:false},{focusSaved:false}]){x=await run(options);assert.equal(x.calls.length,3);assert.equal(x.outcome.followup.stopped,true);assert.equal(x.outcome.followup.remaining,2);}
+ x=await run({reusedSelector:true});
+ assert.equal(x.outcome.followup,undefined);
+ assert.equal(x.calls.length,2);
+ for(const changed of [{changedPage:true},{changedComparison:{expected:'Another answer'}},{changedComparison:{label:'Another question'}}]){
+  x=await run(changed);
+  assert.equal(x.outcome.followup.resolved,0);
+  assert.equal(x.outcome.followup.checked,0);
+  assert.equal(x.outcome.followup.stopped,true);
+  assert.equal(x.storage.size,0);
+  assert.equal(x.calls.length,5);
+  assert.doesNotMatch(JSON.stringify(x.calls),/Fictional|Another answer/);
+  assert.ok(walk(x.root).some(node=>node.text.includes('changed since the page review')));
+  assert.ok(!walk(x.root).some(node=>node.text.includes('Matched the reviewed answer at inspection')));
+ }
  for(const identity of ['changed','unavailable']){
   x=await run({pageIdentity:identity});assert.equal(x.calls.length,2);assert.equal(x.outcome.status,'incomplete');
   assert.equal(x.storage.size,0);assert.ok(walk(x.root).some(n=>n.text.includes('Visual review incomplete')));

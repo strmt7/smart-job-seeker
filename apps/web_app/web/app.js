@@ -1775,21 +1775,25 @@ function visualRetrySelector(fields,available,label){if(!Array.isArray(fields)||
  * @param {object[]} segmentComparisons Retained detail checks.
  * @param {object[]} fields Captured fields.
  * @param {Iterable} available Eligible retry options.
- * @returns {object} Up to three distinct selectors and remaining/total counts; empty when evidence is insufficient.
+ * @returns {object} Up to three distinct selectors and their original comparison indices.
+ * Expected answers stay in memory and never enter a focus request or session storage.
  */
 function visualAutoRetryCandidates(expected,observations,allFresh,coverage,segmentComparisons,fields,available){
- const empty={selectors:[],remaining:0,total:0};
+ const empty={selectors:[],indices:[],remaining:0,total:0};
  if(!allFresh||coverage!==true||!Array.isArray(expected)||!expected.length)return empty;
- const checks=expected.map(item=>{
+ const checks=expected.map((item,index)=>{
   const evidence=visualFieldEvidence(item,expected,observations,segmentComparisons);
   const status=classifyFreshVisualEvidence(item,evidence);
   const missing=status==='not uniquely observed'&&!evidence.conflictingScope&&!evidence.changedAnswer&&item.status==='unobserved'&&evidence.same.length===1&&evidence.matches.length===0&&evidence.checks.every(check=>check.status==='unobserved'&&check.ambiguous!==true&&check.dom_status!=='unconfirmed');
-  return {item,status,missing};
+  return {item,index,status,missing};
  });
  if(checks.some(check=>!check.missing&&!['transcription differs from reviewed answer','transcription and live value match reviewed answer'].includes(check.status)))return empty;
  const unresolved=checks.filter(check=>check.missing||check.status==='transcription differs from reviewed answer'),selectors=unresolved.map(check=>visualRetrySelector(fields,available,check.item.label));
- if(selectors.some(selector=>!selector)||new Set(selectors).size!==selectors.length)return empty;
- return {selectors:selectors.slice(0,3),remaining:Math.max(0,selectors.length-3),total:selectors.length};
+ if(selectors.some(selector=>!selector||fields.filter(field=>field?.selector===selector).length!==1)
+    ||new Set(selectors).size!==selectors.length||unresolved.some(check=>typeof check.item.expected!=='string'))return empty;
+ const selected=selectors.slice(0,3);
+ return {selectors:selected,indices:unresolved.slice(0,selected.length).map(check=>check.index),
+  remaining:selectors.length-selected.length,total:selectors.length};
 }
 /**
  * Formats a retained comparison result without presenting old observations as current.
@@ -11401,9 +11405,10 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
   * Requests field focus and verifies retained values before visual review.
   * @param {string} selector - Mapped field selector.
   * @param {HTMLElement} output - Target review region.
+  * @param {object|null} binding - Original page and answer for an automatic close-up.
   * @returns {Promise<object|undefined>} Targeted result or explicit failed/unavailable status.
   */
- async function focusFieldVision(selector,output=visualPanel){
+ async function focusFieldVision(selector,output=visualPanel,binding=null){
  if(fillInProgress||visualButton.disabled||!selector)return {status:'unavailable'};
  fieldVisionButton.disabled=true;visualButton.disabled=true;
  try{
@@ -11414,7 +11419,7 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
    await refresh().catch(()=>{});return {status:'unavailable'};
   }
   if(focused.record_saved!==true){output.replaceChildren(element('p','The focus capture could not be saved to the application record. Inspect the field manually.','review-label'));return {status:'unavailable'};}
-  visualButton.disabled=false;return await inspectVisual(selector,output);
+  visualButton.disabled=false;return await inspectVisual(selector,output,binding);
  }catch(e){output.replaceChildren(element('p',`Field inspection could not start: ${e.message}. Inspect the live form manually.`, 'review-label'));return {status:'failed'};}
  finally{visualButton.disabled=false;fieldVisionButton.disabled=false;}
 }
@@ -11425,9 +11430,10 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
   * Collects the bounded page or targeted visual review in the current session.
   * @param {string|null} targetSelector - Optional target field.
   * @param {HTMLElement|null} destination - Optional result region.
+  * @param {object|null} binding - In-memory identity from the page review that requested this check.
   * @returns {Promise<object|undefined>} Advisory outcome, or undefined if unavailable or already pending.
   */
- async function inspectVisual(targetSelector=null,destination=null){
+ async function inspectVisual(targetSelector=null,destination=null,binding=null){
   function requireCurrentForm(reply){
    if(reply.form_identity_status==='changed')throw new Error('The form changed during review. Earlier readings may refer to different fields');
    if(reply.form_identity_status==='unavailable')throw new Error('The form could not be checked again');
@@ -11472,6 +11478,13 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
     completedTasks.push(pendingReceipt);
     if(observation.visual_freshness!=='same')allFresh=false;if(observation.freshness_record_saved===false&&observation.freshness_record_status!=='already_saved')reviewPanel.append(element('p','This fresh-capture check was not saved to the application record.','review-label'));if(['changed','unavailable'].includes(observation.visual_freshness))await refresh().catch(()=>{});if(observation.visual_freshness==='changed')reviewPanel.append(element('p','This page segment changed after the captured image. Inspect the live form and review again; animations can also cause this warning.','review-label'));else if(observation.visual_freshness==='unavailable')reviewPanel.append(element('p','A fresh page capture was unavailable. Inspect the live form manually.','review-label'));
     const review=observation.visual_review;if(!review || !Array.isArray(review.observations) || !Array.isArray(review.comparisons))throw new Error('Invalid visual review result');
+    if(binding){
+     const [field]=review.comparisons;
+     if(binding.signature!==signature||binding.selector!==targetSelector||review.comparisons.length!==1||
+        field?.label!==binding.label||field?.expected!==binding.expected){
+      throw new Error('The page, field or answer changed since the page review. Check the form again');
+     }
+    }
     if(observation.target_unobserved===true){reviewPanel.append(element('p','The selected field could not be identified in the capture. Check for an overlay or scrolling, then inspect it again; it may still need manual review.','review-label'));await refresh().catch(()=>{});}else if(visualReviewNeedsQueueRefresh(review))await refresh().catch(()=>{});
     if(segment===0 && half===null)expected=review.comparisons;
     if(review.observation_limit_reached===true)retryCoverage=false;
@@ -11519,7 +11532,13 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
    if(!targeted)reviewPanel.append(element('p','The final rechecks are sequential, so the page can still change afterward or between checks. This is not proof of correctness or submission approval; review the live form yourself.','footnote'));
    const comparisons=expected.map(item=>({selector:visualRetrySelector(result.fields,fieldFocusSelect.options,item.label),label:item.label,status:visualComparisonStatus(item,expected,observations,allFresh,segmentComparisons)}));
    outcome={status:'complete',fresh:allFresh,evidence_ready:retryCoverage,coverage_complete:coverage,comparisons,page_signature:signature,task_ids:completedTasks.map(receipt=>receipt.task)};
-   if(!targeted&&retryCoverage)automaticRetry=visualAutoRetryCandidates(expected,observations,allFresh,coverage,segmentComparisons,result.fields,fieldFocusSelect.options);
+   if(!targeted&&retryCoverage&&signature){
+    automaticRetry=visualAutoRetryCandidates(expected,observations,allFresh,coverage,segmentComparisons,result.fields,fieldFocusSelect.options);
+    automaticRetry.bindings=automaticRetry.selectors.map((selector,position)=>{
+     const {label,expected:answer}=expected[automaticRetry.indices[position]];
+     return {signature,selector,label,expected:answer};
+    });
+   }
   }catch(e){
    if(pendingReceipt&&formVisualReceiptEnded(e))clearFormVisualReceipt(pendingReceipt);
    if(reviewPanel.isConnected) {
@@ -11560,14 +11579,15 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
    });
    followup.append(heading,element('p','Scrolling makes the earlier page captures historical. Each close-up is a separate observation; it does not establish that the whole form is correct.','review-label'),progress,stop);reviewPanel.append(followup);
    const checks=[],followupStarted=Date.now();
-   for(const selector of automaticRetry.selectors){
+   for(const target of automaticRetry.bindings){
+    const {selector}=target;
     if(stopped||!reviewPanel.isConnected||fillInProgress||Date.now()-followupStarted>120000)break;
     const field=result.fields.find(field=>field.selector===selector),card=element('section','','visual-followup-field'),closeup=element('div');
     card.append(element('h5',field?.label||'Selected field'),closeup);followup.append(card);
     progress.textContent=`Checking field ${checks.length+1} of ${automaticRetry.selectors.length}…`;
     checking=selector;
     stop.hidden = checks.length+1 >= automaticRetry.selectors.length;
-    const check=await focusFieldVision(selector,closeup);
+    const check=await focusFieldVision(selector,closeup,target);
     if (check?.task_ids?.length===1) saveStop(check.task_ids[0]);
     checks.push({selector,result:check});
     const current=check?.status==='complete'&&check.fresh===true&&check.evidence_ready===true&&check.comparisons?.length===1&&check.comparisons[0].selector===selector&&['transcription and live value match reviewed answer','transcription differs from reviewed answer'].includes(check.comparisons[0].status);

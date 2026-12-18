@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const receiptHelpers=source.slice(source.indexOf('const formVisualReceiptKey ='),source.indexOf('async function captureFilledFieldViews('));
-const start = source.indexOf(' async function inspectVisual(targetSelector=null,destination=null){');
+const start = source.indexOf(' async function inspectVisual(');
 const end = source.indexOf('\n visualButton.addEventListener', start);
 assert.ok(start >= 0 && end > start);
 const calls = [], store = new Map(), messages = []; let refreshes=0,nonce=0;const starts=new Map();

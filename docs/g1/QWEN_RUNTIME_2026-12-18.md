@@ -177,6 +177,32 @@ Native result SHA-256 digests in table order
 - `5387ab7a02b7eac6e02a4bd432d8f9e3ac98f885392ce56b0546cbf3b2745fb5`
 - `0e84e1d5ecfd31528420c3ced2e885e1d9fcfaf41b36096e4cc7f81e1f134ad8`
 
+## Automatic field recovery in the workspace
+
+The compiled 1440 × 900 workspace exercised the fictional contact regions
+case through the HTTP handlers, with two saved jobs and separate isolated
+headless browsers. Both attempts to use a missing or incorrect job binding
+were rejected. Switching away and back preserved the selection. Only the
+two applicant controls were filled. Both emergency contact controls stayed
+blank. The browser reported zero non-read requests and closed successfully.
+
+The page read transcribed Candidate as Candiate and matched 0/2. Automatic
+focus recovered 2/2 fields with exact live readback. The page and both
+close-ups retained the same session, job and page signature, with fresh
+captures and saved results. The three vision calls used Lite 0.1.83 on HIP,
+65,536 tokens and xhigh. A separate process reopened the pending review.
+Minimum sampled free physical RAM was 19,356,164,096 bytes. Four temporary
+firewall block rules had matching removal events. Native result SHA-256
+`23058e385709984d40ca7c364205ce1f6495f75f8da28cae5481101652213256`.
+
+The UI simulation previously credited three matches after the follow-up
+page signature changed. The new comparison stopped after the first changed
+capture and credited zero. Separate changed-label and changed-answer cases
+also stopped. A reused selector prevented scheduling. All 202 workspace
+UI test files passed. These mutation checks used simulated replies. The
+compiled case established recovery on a stable page only. The original
+overview failure and the outstanding manual review remain visible.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,
