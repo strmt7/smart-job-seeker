@@ -906,6 +906,17 @@ function harness(api, onFinished, latest = () => null) {
   assert(find(stages,node => node.tag==='li' && node.textContent==='Earlier employment — End month'));
   assert(find(stages,node => node.textContent==='Later answer · Text verified in form · visual review unavailable'));
 
+  const staleAnswer = harness(async () => {}).preview({
+    views:[preview.views[0],{kind:'frame',section:1,scope_view:2,fields:[{label:'Contact'}]}],
+    rehearsal:{scope:'fictional_saved_form',halted:true,
+      fields:[{view:2,label:'Contact',kind:'text',status:'changed_after_entry',native_verified:false}],
+      sections:[{view:1,status:'stopped',reason:'no_forward_control'},
+        {view:2,status:'stopped',reason:'field_changed'}]},
+  }, {});
+  assert.equal(find(staleAnswer,node => node.tag==='select').value,'1');
+  assert(find(staleAnswer,node => node.textContent==='Contact · Field could not be reverified after entry'));
+  assert(find(staleAnswer,node => node.textContent==='A field could not be reverified before continuing.'));
+
   const earlierFields = Array.from({length:8}, (_, index) => ({
     view:1,label:`Earlier field ${index+1}`,kind:'text',status:'visually_matched'
   }));

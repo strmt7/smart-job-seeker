@@ -2126,12 +2126,19 @@ fn mixed_form_rejects_competing_and_replaced_owners() {
         (
             host,
             format!(
-                r#"<label for=name>Applicant name</label><input id=name><br><iframe width=600 height=360 src="{child}"></iframe>"#
+                r#"<label for=name>Applicant name</label><input id=name><br><iframe width=600 height=360 src="{child}"></iframe>
+                <script>addEventListener('message', event => {{
+                    if (event.origin === 'https://reference.invalid' &&
+                        event.source === document.querySelector('iframe').contentWindow &&
+                        event.data === 'changed') document.getElementById('name').value = 'Replaced';
+                }});</script>"#
             ),
         ),
         (
             child,
-            "<label for=name>Supervisor name</label><input id=name>".to_owned(),
+            r#"<label for=name>Supervisor name</label><input id=name
+                oninput="parent.postMessage('changed','https://team.invalid')">"#
+                .to_owned(),
         ),
     ] {
         let body = format!("<!doctype html><link rel=icon href=data:,>{html}");
@@ -2159,6 +2166,30 @@ fn mixed_form_rejects_competing_and_replaced_owners() {
         let verified = driver.prepare_mixed_parent(frame, &parent)?;
         assert!(!verified.independent_field_entry_blocked());
         assert_eq!(verified, driver.inspect_current()?);
+        let applicant = driver.rehearse_recorded_field_reviewed(
+            &verified,
+            &verified.schema.fields[0].selector,
+            "Avery",
+            &[],
+            |_| Ok(()),
+        )?;
+        driver.verify_recorded_field(&applicant)?;
+        let embedded = driver.enter_captured_frame(frame)?;
+        let supervisor = driver.rehearse_recorded_field_reviewed(
+            &embedded,
+            &embedded.schema.fields[0].selector,
+            "Taylor",
+            &[],
+            |_| Ok(()),
+        )?;
+        driver.verify_recorded_field(&supervisor)?;
+        let restored = driver.leave_captured_frame()?;
+        assert_eq!(
+            restored, verified,
+            "A value change must be tested separately from a schema change"
+        );
+        assert_eq!(driver.text_value_snapshot("#name")?.value, "Replaced");
+        assert!(driver.verify_recorded_field(&applicant).is_err());
         for expression in [
             "const rival=document.createElement('iframe'); rival.hidden=true; document.body.append(rival); true",
             "rival.remove(); const original=document.querySelector('iframe'); original.replaceWith(original.cloneNode()); true"

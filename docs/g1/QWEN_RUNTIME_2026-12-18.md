@@ -904,10 +904,40 @@ The isolated browser rejected hidden competing and replaced owners.
 processes, services, tasks or startup entries. No matching firewall
 events were recorded during this work.
 
-Next verify changes to a parent answer triggered by child activity.
-Require combined evidence across both documents before advancing a
-mixed section. Test stale or disconnected controls and competing actions
-before measuring additional complete journeys.
+### Parent answer changed by an embedded form
+
+The fictional native test used a message from the child input to
+overwrite the applicant name. The restored form equaled the original
+schema and ownership snapshot while a fresh value read found the
+replacement. The original answer failed verification. The same test
+also rejected a competing hidden frame and a replacement owner.
+
+The saved rehearsal checks retained parent values on return even if
+child entry or capture fails. A failed check clears native verification
+and attachment eligibility while preserving the original field image.
+The workspace opens the affected view. Fourteen preview tests and the
+source-copy UI suite passed. The child capture error path has code
+coverage by inspection only, without an injected capture failure.
+
+On the working tree after a4413884, two isolated Spanish development
+replays used the same field layout and fictional inputs. Each produced
+ten Strata completions at xhigh and 65,536 tokens.
+
+| Child behavior | Verified answers | Observed handoff | Grading |
+| --- | ---: | --- | --- |
+| Replaced parent email on child input | 1/2 | Parent field changed | Failed the original unchanged-form expectation |
+| Left parent intact | 2/2 | No forward control | Passed |
+
+Both left the optional reference blank. The changed email had
+`native_verified=false`, the child's name stayed verified and both
+original image hashes matched. No changed run claimed final review.
+Minimum available physical memory exceeded 19 GiB in both runs. No
+external delivery occurred. The host audit found no remaining project
+processes, services, tasks, startup entries or matching firewall events.
+
+Next require combined evidence across both documents before advancing a
+mixed section. Test stale or disconnected controls, failed captures and
+competing actions before measuring additional complete journeys.
 
 ## Upstream recheck
 

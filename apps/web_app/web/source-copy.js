@@ -799,7 +799,7 @@
       const review = captures[lastStop.view];
       if (supportedView(source)) {
         if (['required_fields_unverified', 'no_forward_control', 'ambiguous_control', 'incomplete_controls',
-          'navigation_needs_review', 'control_changed', 'unsupported_control'].includes(lastStop.reason)) {
+          'navigation_needs_review', 'control_changed', 'field_changed', 'unsupported_control'].includes(lastStop.reason)) {
           initialView = lastStop.view - 1;
         } else if (lastStop.reason === 'no_editable_fields' && lastStop.review_view === lastStop.view + 1
             && supportedView(review) && review.review_observation === true

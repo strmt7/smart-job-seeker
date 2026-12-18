@@ -532,28 +532,16 @@ fn render_archive<'a>(
                 for frame in frames.frames {
                     let mut parent_entries = Vec::new();
                     if let (Some(binding), Some(run)) = (&parent_binding, rehearsal.as_mut()) {
-                        if !run.halted {
-                            if views.len() != 1
-                                || driver.inspect_current().as_ref().ok() != Some(binding)
-                                || run.captures.iter().any(|(_, capture, _)| {
-                                    driver.verify_recorded_field(capture).is_err()
-                                })
-                            {
-                                run.record_section_stop(
-                                    1,
-                                    waypoint_browser::RecordedSectionStop::FieldChanged,
-                                    &[],
-                                );
-                            } else {
-                                parent_entries = std::mem::take(&mut run.captures);
-                            }
-                        }
+                        parent_entries = std::mem::take(&mut run.captures);
+                        let unchanged = views.len() == 1
+                            && driver.inspect_current().as_ref().ok() == Some(binding);
+                        run.check_parent_entries(unchanged, &parent_entries, &mut driver);
                     }
+                    let delegated = candidate && rehearsal.as_ref().is_some_and(|run| !run.halted);
+                    let child_view = views.len() + 1;
+                    let mut restored = None;
                     let view = match driver.enter_captured_frame(&frame) {
                         Ok(form) => {
-                            let delegated =
-                                candidate && rehearsal.as_ref().is_some_and(|run| !run.halted);
-                            let child_view = views.len() + 1;
                             let captured = record_scope(
                                 &mut driver,
                                 &mut evidence,
@@ -563,33 +551,31 @@ fn render_archive<'a>(
                                 true,
                                 rehearsal.as_mut(),
                             );
-                            let restored = driver
-                                .leave_captured_frame()
-                                .map_err(|error| error.to_string())?;
-                            if delegated && captured.is_ok() {
-                                if parent_binding
-                                    .as_ref()
-                                    .is_some_and(|binding| binding != &restored)
-                                    || parent_entries.iter().any(|(_, capture, _)| {
-                                        driver.verify_recorded_field(capture).is_err()
-                                    })
-                                {
-                                    if let Some(run) = rehearsal.as_mut() {
-                                        run.captures = parent_entries;
-                                        run.record_section_stop(
-                                            1,
-                                            waypoint_browser::RecordedSectionStop::FieldChanged,
-                                            &[],
-                                        );
-                                    }
-                                } else {
-                                    views[0]["verified_frame_view"] = json!(child_view);
-                                }
-                            }
+                            restored = Some(
+                                driver
+                                    .leave_captured_frame()
+                                    .map_err(|error| error.to_string())?,
+                            );
                             captured
                         }
                         Err(error) => Err(error.to_string()),
                     };
+                    // A child can change its parent even if entry or screenshot
+                    // capture failed. Check the original answers on every return.
+                    let parent_valid = match (&parent_binding, rehearsal.as_mut()) {
+                        (Some(binding), Some(run)) => {
+                            let current = restored.or_else(|| driver.inspect_current().ok());
+                            run.check_parent_entries(
+                                current.as_ref() == Some(binding),
+                                &parent_entries,
+                                &mut driver,
+                            )
+                        }
+                        _ => true,
+                    };
+                    if delegated && view.is_ok() && parent_valid {
+                        views[0]["verified_frame_view"] = json!(child_view);
+                    }
                     match view {
                         Ok(()) => {}
                         Err(error) => {
@@ -1404,7 +1390,7 @@ impl<'a> RehearsalVision<'a> {
                 .map_err(|error| error.to_string())
                 .and_then(|()| verify_recovery_replay(driver, replay_before));
             if let Err(reason) = current {
-                result["status"] = json!("changed_after_entry");
+                invalidate_entry(result);
                 result["review_reason"] = json!(bounded_text(&reason));
             }
             result["visual_recovery"]["status"] =
@@ -1592,10 +1578,23 @@ struct RetainedHistoryPlan {
 }
 
 #[cfg(windows)]
+type FieldEvidence = (usize, waypoint_browser::RecordedFieldCapture, bool);
+
+#[cfg(windows)]
+fn invalidate_entry(entry: &mut Value) {
+    entry["status"] = json!("changed_after_entry");
+    entry["native_verified"] = json!(false);
+    entry
+        .as_object_mut()
+        .expect("field record")
+        .remove("attachment");
+}
+
+#[cfg(windows)]
 struct Rehearsal<'a> {
     vision: RehearsalVision<'a>,
     fields: Vec<Value>,
-    captures: Vec<(usize, waypoint_browser::RecordedFieldCapture, bool)>,
+    captures: Vec<FieldEvidence>,
     halted: bool,
     sections: Vec<Value>,
     navigation_plans: Vec<Value>,
@@ -1738,6 +1737,29 @@ impl<'a> Rehearsal<'a> {
         }
     }
 
+    fn check_parent_entries(
+        &mut self,
+        same_document: bool,
+        entries: &[FieldEvidence],
+        driver: &mut waypoint_browser::CdpDriver,
+    ) -> bool {
+        let mut valid = same_document;
+        for (index, capture, _) in entries {
+            if !same_document || driver.verify_recorded_field(capture).is_err() {
+                invalidate_entry(&mut self.fields[*index]);
+                valid = false;
+            }
+        }
+        if !valid {
+            self.halted = true;
+            let stop = json!({"view":1,"status":"stopped","reason":"field_changed"});
+            if self.sections.last() != Some(&stop) {
+                self.sections.push(stop);
+            }
+        }
+        valid
+    }
+
     fn record_section_stop(
         &mut self,
         view: usize,
@@ -1748,11 +1770,7 @@ impl<'a> Rehearsal<'a> {
 
         if matches!(reason, FieldChanged) {
             for (index, _, _) in self.captures.drain(..) {
-                self.fields[index]["status"] = json!("changed_after_entry");
-                self.fields[index]
-                    .as_object_mut()
-                    .expect("field record")
-                    .remove("attachment");
+                invalidate_entry(&mut self.fields[index]);
             }
         }
         // Only a clean end to this scope permits entry in the next one.
@@ -1803,8 +1821,7 @@ impl<'a> Rehearsal<'a> {
         let mut scope = crate::suggestions::ContactPlanningScope::default();
         for (index, capture, image_saved) in &self.captures {
             if driver.verify_recorded_field(capture).is_err() {
-                self.fields[*index]["status"] = json!("changed_after_entry");
-                self.fields[*index]["native_verified"] = json!(false);
+                invalidate_entry(&mut self.fields[*index]);
                 self.halted = true;
                 return None;
             }
@@ -2347,9 +2364,10 @@ impl<'a> Rehearsal<'a> {
                     if !image_saved || result["status"] != "visually_matched" {
                         self.halted = true;
                     }
-                    if driver.verify_recorded_field(&capture).is_err() {
-                        result["status"] = json!("changed_after_entry");
-                        result["native_verified"] = json!(false);
+                    if result["status"] == "changed_after_entry"
+                        || driver.verify_recorded_field(&capture).is_err()
+                    {
+                        invalidate_entry(&mut result);
                         self.halted = true;
                     } else {
                         result["native_verified"] = json!(true);
@@ -2451,7 +2469,10 @@ impl<'a> Rehearsal<'a> {
                 .inspect_current()
                 .is_ok_and(|current| current == settled_form);
             for (index, capture, image_saved) in captures {
-                if unchanged && driver.verify_recorded_field(&capture).is_ok() {
+                if self.fields[index]["status"] != "changed_after_entry"
+                    && unchanged
+                    && driver.verify_recorded_field(&capture).is_ok()
+                {
                     self.fields[index]["native_verified"] = json!(true);
                     self.fields[index]["native_value"] = json!(capture.observed_value());
                     self.fields[index]["intended_value"] = json!(capture.value());
@@ -2467,8 +2488,7 @@ impl<'a> Rehearsal<'a> {
                                 .map(waypoint_domain::sha256_hex)
                         };
                         let Some(sha256) = sha256 else {
-                            self.fields[index]["status"] = json!("changed_after_entry");
-                            self.fields[index]["native_verified"] = json!(false);
+                            invalidate_entry(&mut self.fields[index]);
                             self.halted = true;
                             continue;
                         };
@@ -2477,8 +2497,7 @@ impl<'a> Rehearsal<'a> {
                     }
                     self.captures.push((index, capture, image_saved));
                 } else {
-                    self.fields[index]["status"] = json!("changed_after_entry");
-                    self.fields[index]["native_verified"] = json!(false);
+                    invalidate_entry(&mut self.fields[index]);
                     self.halted = true;
                 }
             }
@@ -4029,6 +4048,20 @@ pub(crate) mod tests {
         assert_eq!(result["visual_gate"]["available"], false);
         assert_eq!(result["visual_gate"]["targets"], json!([]));
         assert_eq!(result["fields"], json!([]));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn invalidation_retires_verification_but_preserves_original_evidence() {
+        let mut field = json!({"status":"visually_matched","native_verified":true,
+            "attachment":{"name":"example.pdf"},"image":"0003.png","native_value":"example.pdf"});
+        invalidate_entry(&mut field);
+        invalidate_entry(&mut field);
+        assert_eq!(field["status"], "changed_after_entry");
+        assert_eq!(field["native_verified"], false);
+        assert!(field.get("attachment").is_none());
+        assert_eq!(field["image"], "0003.png");
+        assert_eq!(field["native_value"], "example.pdf");
     }
 
     #[cfg(windows)]
