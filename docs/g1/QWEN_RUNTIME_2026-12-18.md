@@ -152,10 +152,34 @@ The browser closed with zero non-read requests. Sampled minimum free RAM
 and commit were 16,065,454,080 and 36,405,338,112 bytes. Native result
 SHA-256 `2626311effa34c476e917ca0e10c973264d2b6f914db17fc7fad00403db4c116`.
 The admission check deferred the follow-up regions probe for low free RAM.
+After recovery, three further regions checks ran with Lite 0.1.83, the same
+Compact weights, 65,536 context, xhigh and greedy decoding.
+
+| Experiment | Overview image tokens | First heading | Overall criteria |
+| --- | ---: | --- | ---: |
+| Heading probe with both field close-ups | 532 | Candide | 1/2 |
+| Separate headings and field labels in JSON | 532 | Candiate | 0/2 |
+| Chromium rasterized at 125%, standard prompt | 840 | Candiate | 0/2 |
+
+Both field close-ups read the correct values and rejected the wrong ones.
+The isolated heading reads passed 2/2. All three overviews left the wrong
+email unobserved, which fails the required mismatch check. The structured
+response got the two blank emergency contact controls right. The other
+two rows failed the exact section check. The larger PNG measured 1125 by
+775 pixels and retained the original prompt digest. Each run verified
+both native entries and a blank parent, closed the browser and recorded
+zero non-read requests. These are repeated measurements on one fictional
+layout. Keep both new modes experimental.
+
+Native result SHA-256 digests in table order
+
+- `cbca40ae688f82ab01430e435508a2bfa2ca6bd44121dcb3b60ca442958fd9bc`
+- `5387ab7a02b7eac6e02a4bd432d8f9e3ac98f885392ce56b0546cbf3b2745fb5`
+- `0e84e1d5ecfd31528420c3ced2e885e1d9fcfaf41b36096e4cc7f81e1f134ad8`
 
 ## Remaining work
 
-1. Repeat the read-only request for an isolated heading crop bound to a frame,
+1. Test new layouts with an isolated heading crop bound to a frame,
    section and fresh image. Compare the original overview, the independent
    crop and native ownership separately. Reject conflicts, clipped text,
    stale captures and wrong answers. Keep expected words out of the prompt.

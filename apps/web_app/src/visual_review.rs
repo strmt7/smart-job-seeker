@@ -1442,6 +1442,22 @@ pub(crate) fn analyze_strata_image(
     })
 }
 
+/// Blind whole-image text experiment. Preserve the separate native response
+/// so a collapsed heading in the label cannot pass as a section read.
+#[cfg(all(test, windows))]
+pub(crate) fn analyze_structured_overview(
+    read: &mut crate::strata_runtime::Transcribe<'_>,
+    image: &str,
+    expected: &[(String, String)],
+) -> Result<Value, String> {
+    let prompt = format!("{LITERAL_READBACK_PROMPT} Copy each heading separately from the field label. Do not copy placeholders or example text as entered values. Omit a field if its text could be a hint or is clipped.");
+    let raw = read(&prompt, image, &literal_readback_schema())?;
+    let observed = normalize_literal_readback(&raw)?;
+    let mut result = compare(&observed, expected);
+    result["structured_observations"] = raw["observations"].clone();
+    Ok(result)
+}
+
 #[cfg(windows)]
 fn analyze_with_transcriber(
     expected: &[(String, String)],

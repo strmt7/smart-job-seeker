@@ -90,6 +90,13 @@ py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strat
 ```
 
 Add `--overview-only` to test the complete child form without close-ups.
+Two other whole-frame modes also disable close-ups. Use one switch at a
+time. `--structured-overview` asks for a separate list of enclosing headings
+and checks all four original controls, including both blank values.
+`--dense-overview` keeps the standard prompt and requests a 125% raster
+from Chromium without resizing the viewport. For these fixtures, require
+a 1125 by 775 PNG matching the model input digest. Inspect the retained
+observations and report failures even when native entry was correct.
 Use `--heading-probe` separately to test isolated section headings against
 the fixture's independent answers. Keep both the original overview grade
 and the wrong-answer checks. A correct heading alone cannot establish

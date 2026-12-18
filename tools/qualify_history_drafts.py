@@ -748,6 +748,34 @@ def verify_cross_site_decoding(result, seed):
         raise RuntimeError('Incomplete visual reasoning token evidence')
 
 
+def verify_dense_capture(result, native, scenario):
+    """Prove the frozen 900 by 620 CSS viewport was captured at 125 percent."""
+    image = (native / 'vision-fixtures' / f'{scenario}.png').read_bytes()
+    if (image[:16] != b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'
+            or int.from_bytes(image[16:20], 'big') != 1125
+            or int.from_bytes(image[20:24], 'big') != 775
+            or result['runtime']['frames'][0]['png_sha256'] != hashlib.sha256(image).hexdigest()):
+        raise RuntimeError('Unexpected full-frame dimensions or model input')
+
+
+def grade_structured_overview(result, scenario):
+    """Check each repeated control and both blank values without joining headings to labels."""
+    truth = REPO / 'apps/web_app/tests/fictional-form-vision/contact-truth.json'
+    key = json.loads(truth.read_bytes())[scenario]
+    headings = key['heading_checks']
+    empty_group = headings[key['untouched'][0]]
+    expected = []
+    for _, scoped, value in key['applicant']:
+        group, label = scoped.split(' — ')
+        expected.extend([{'sections': [group], 'label': label, 'visible_value': value},
+                         {'sections': [empty_group], 'label': label, 'visible_value': ''}])
+    rows = result['cases'][0]['raw']['Ok']['structured_observations']
+    if not isinstance(rows, list):
+        raise RuntimeError('Missing structured visual observations')
+    return {'matched': sum(rows.count(row) == 1 for row in expected),
+            'total': len(expected), 'observed': len(rows)}
+
+
 def verify_overview_only(result, scenario):
     """Bind the sole visual input to the selected unchanged child form, even on a failed grade."""
     frames = result['runtime']['frames']
@@ -776,6 +804,10 @@ def main():
     parser.add_argument('--strata', action='store_true', help='Use the configured Strata profile')
     overview = parser.add_mutually_exclusive_group()
     overview.add_argument('--overview-only', action='store_true', help='Grade just the complete application frame without focused recovery')
+    overview.add_argument('--structured-overview', action='store_true',
+                          help='Grade the whole child form with separate heading, label and value outputs')
+    overview.add_argument('--dense-overview', action='store_true',
+                          help='Grade the same whole child form rasterized at 125 percent by Chromium')
     overview.add_argument('--heading-probe', action='store_true', help='Read isolated cross-site section headings without expected answers')
     parser.add_argument('--vision-seed', type=int,
                         help='Compare Qwen thinking sampling against greedy cross-site vision with a fixed seed')
@@ -839,6 +871,8 @@ def main():
     mutation.add_argument('--replace-control', action='store_true',
                           help='Replace one input without changing its schema or pixels during full-page review')
     args = parser.parse_args()
+    if args.structured_overview or args.dense_overview:
+        args.overview_only = True
     if args.overview_only and (not args.strata or not args.cross_site):
         parser.error('--overview-only requires --strata --cross-site')
     if args.heading_probe and (not args.strata or not args.cross_site):
@@ -1022,6 +1056,12 @@ def main():
             if args.overview_only:
                 env['WAYPOINT_OVERVIEW_ONLY'] = '1'
                 receipt['overview_only'] = True
+                if args.dense_overview:
+                    env['WAYPOINT_DENSE_OVERVIEW'] = '1'
+                    receipt['dense_overview'] = True
+                if args.structured_overview:
+                    env['WAYPOINT_STRUCTURED_OVERVIEW'] = '1'
+                    receipt['structured_overview'] = True
             if args.heading_probe:
                 env['WAYPOINT_HEADING_PROBE'] = '1'
                 receipt['heading_probe'] = True
@@ -1180,6 +1220,13 @@ def main():
                         verify_cross_site_decoding(data, args.vision_seed)
                         if args.overview_only:
                             receipt['overview_base64_sha256'] = verify_overview_only(data, args.grouped_contacts)
+                            if args.dense_overview:
+                                verify_dense_capture(data, native, args.grouped_contacts)
+                            if args.structured_overview:
+                                score = grade_structured_overview(data, args.grouped_contacts)
+                                receipt['structured_fields'] = score
+                                if not score['matched'] == score['total'] == score['observed']:
+                                    raise RuntimeError('Whole-form section, label or value mismatch')
                     elif not receipt['run']['exit_code']:
                         raise RuntimeError('Missing visual decoding evidence')
                 else:

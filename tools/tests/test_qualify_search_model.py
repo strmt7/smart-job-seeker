@@ -62,6 +62,42 @@ class StrataProtocolTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 grade()
 
+    def test_dense_capture_requires_the_input_digest_and_both_dimensions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixtures = root / 'vision-fixtures'
+            fixtures.mkdir()
+            path = fixtures / 'example.png'
+            frame = {}
+            result = {'runtime': {'frames': [frame]}}
+            for width, height in [(1125, 775), (900, 620), (1125, 774), (1124, 775)]:
+                header = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'
+                image = header + width.to_bytes(4, 'big') + height.to_bytes(4, 'big')
+                path.write_bytes(image)
+                frame['png_sha256'] = hashlib.sha256(image).hexdigest()
+                if (width, height) == (1125, 775):
+                    drafts.verify_dense_capture(result, root, 'example')
+                    path.write_bytes(image + b'changed')
+                with self.assertRaises(RuntimeError):
+                    drafts.verify_dense_capture(result, root, 'example')
+
+    def test_structured_overview_requires_both_sections_and_blank_controls(self):
+        rows = [{'sections': [section], 'label': label, 'visible_value': value if section == 'Candidate' else ''}
+                for section in ('Candidate', 'Emergency contact')
+                for label, value in [('Full name', 'Elena Example'), ('Email address', 'elena+careers@example.invalid')]]
+
+        def score(items):
+            data = {'cases': [{'raw': {'Ok': {'structured_observations': items}}}]}
+            return drafts.grade_structured_overview(data, 'contact-regions')
+
+        self.assertEqual(score(rows[::-1]), {'matched': 4, 'total': 4, 'observed': 4})
+        self.assertEqual(score(rows + [rows[0]])['matched'], 3)
+        self.assertEqual(score(rows[:-1])['matched'], 3)
+        for changed in [{'sections': [], 'label': 'Candidate — Full name'},
+                        {'sections': ['Emergency contact']}, {'visible_value': ''}]:
+            with patch.dict(rows[0], changed):
+                self.assertLess(score(rows)['matched'], 4)
+
     def test_failed_overview_still_requires_exactly_one_unchanged_form(self):
         case = {'id': 'example', 'focused': [], 'frame_unchanged': True,
                 'criterion_passed': False, 'image_base64_sha256': 'a' * 64}

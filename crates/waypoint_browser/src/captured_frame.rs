@@ -3796,6 +3796,18 @@ impl CdpDriver {
     }
     /// A parent-rendered viewport image, never an asserted full child-document capture.
     pub fn screenshot_captured_frame(&mut self) -> Result<String, DriverError> {
+        self.capture_frame_image(FieldContextCrop::Standard)
+    }
+
+    /// Ask Chromium to rasterize the entire frame at 125% without changing
+    /// its viewport, layout or focus. The ordinary screenshot limits apply.
+    /// # Errors
+    /// Returns an error if frame identity, bounds or the PNG cannot be verified.
+    pub fn screenshot_dense_captured_frame(&mut self) -> Result<String, DriverError> {
+        self.capture_frame_image(FieldContextCrop::DenseFrame)
+    }
+
+    fn capture_frame_image(&mut self, crop: FieldContextCrop) -> Result<String, DriverError> {
         self.validate_captured_frame(false)?;
         let frame = self
             .captured_scope
@@ -3809,7 +3821,12 @@ impl CdpDriver {
                 .cdp
                 .call("DOM.scrollIntoViewIfNeeded", json!({"nodeId":owner}))
                 .map_err(derr)?;
-            driver.screenshot_node(owner, false, true)
+            let bounds = driver.node_capture_bounds(owner)?;
+            let image = driver.screenshot_bounds_with_crop(&bounds, false, true, crop)?;
+            if driver.node_capture_bounds(owner)? != bounds {
+                return Err(DriverError("Frame moved during capture".into()));
+            }
+            Ok(image)
         })
     }
 

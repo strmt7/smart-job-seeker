@@ -888,6 +888,10 @@ fn native_runtime_verifies_rendered_form_values() {
     let mut rows = Vec::new();
     let mut baseline = None;
     let overview_only = std::env::var("WAYPOINT_OVERVIEW_ONLY").as_deref() == Ok("1");
+    let structured = std::env::var("WAYPOINT_STRUCTURED_OVERVIEW").as_deref() == Ok("1");
+    let dense = std::env::var("WAYPOINT_DENSE_OVERVIEW").as_deref() == Ok("1");
+    assert!(!(structured && dense));
+    assert!(!(structured || dense) || (overview_only && strata));
     if overview_only {
         assert!(cross_site && std::env::var_os("WAYPOINT_HEADING_PROBE").is_none());
     }
@@ -1076,7 +1080,9 @@ fn native_runtime_verifies_rendered_form_values() {
         .cloned();
     let _lease = crate::doc_suggest::lease().unwrap();
     let overview = |driver: &mut waypoint_browser::CdpDriver| {
-        if cross_site {
+        if dense {
+            driver.screenshot_dense_captured_frame()
+        } else if cross_site {
             driver.screenshot_captured_frame()
         } else {
             driver.screenshot_tile(0.0, 0.0, 900.0, 620.0)
@@ -1418,6 +1424,13 @@ fn native_runtime_verifies_rendered_form_values() {
                 send(prompt, image, schema)
             };
             evaluate(&mut |image, task| match task {
+                Reading::Values(expected, None) if structured => {
+                    crate::visual_review::analyze_structured_overview(
+                        &mut observed,
+                        image,
+                        expected,
+                    )
+                }
                 Reading::Values(expected, target) => crate::visual_review::analyze_strata_image(
                     &mut observed,
                     image,

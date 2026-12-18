@@ -255,6 +255,7 @@ fn context_capture_width(left: f64, field_right: f64, visible_right: f64, file: 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FieldContextCrop {
     Standard,
+    DenseFrame,
     FileFeedback,
     Detail,
     Radio,
@@ -2876,6 +2877,11 @@ impl CdpDriver {
         // Beyond-viewport capture can fetch inactive responsive backgrounds for
         // a narrow clip even when final layout metrics are unchanged. Keep inspection in the current
         // viewport rather than creating new resource gaps while reviewing it.
+        let scale = if crop == FieldContextCrop::DenseFrame {
+            1.25
+        } else {
+            f64::from(scale)
+        };
         let captured = self.capture_png(json!({"format":"png","captureBeyondViewport":false,"clip":{"x":left,"y":top,"width":width,"height":height,"scale":scale}}))?;
         let data = captured
             .get("data")
