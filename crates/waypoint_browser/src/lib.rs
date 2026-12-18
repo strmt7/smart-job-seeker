@@ -68,6 +68,8 @@ pub use captured_frame::{
     RecordedSectionOption, RecordedSectionReviewer,
 };
 pub use conditional_field::review_addition;
+#[cfg(all(windows, feature = "paired-ui-test"))]
+pub use review_identity::FixtureRemount;
 pub use review_identity::ReviewExtension;
 pub mod capture_discovery;
 pub mod capture_privacy;
@@ -3487,14 +3489,18 @@ impl CdpDriver {
             const path = parts.join(' > ');
             // Named radios in the document share a native group by form owner,
             // including when all members have no owner. Keep other trees separate.
-            let radioScope = -1;
-            if (this instanceof HTMLInputElement && this.type === 'radio' && this.getRootNode() === this.ownerDocument) {
-                if (this.form === null) radioScope = 0;
-                else {
-                    const index = Array.prototype.indexOf.call(this.ownerDocument.forms, this.form);
-                    if (index >= 0) radioScope = index + 1;
+            const tree = this.getRootNode();
+            let formIndex = null;
+            if (this instanceof HTMLInputElement || this instanceof HTMLSelectElement || this instanceof HTMLTextAreaElement) {
+                const owner = this.form;
+                if (owner !== null) {
+                    const forms = tree === this.ownerDocument ? tree.forms : tree.querySelectorAll('form');
+                    formIndex = Array.prototype.indexOf.call(forms, owner);
+                    if (formIndex < 0) return null;
                 }
             }
+            const radioScope = this instanceof HTMLInputElement && this.type === 'radio' && tree === this.ownerDocument
+                ? (formIndex === null ? 0 : formIndex + 1) : -1;
             const nativeDisabled = this.matches(':disabled');
             const nativeReadOnly = (this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) &&
                 this.hasAttribute('readonly') && this.willValidate === false;
@@ -3515,7 +3521,7 @@ impl CdpDriver {
                         Array.prototype.every.call(references, control => inactiveContainer.contains(control));
                 }
             }
-            return path.length <= 4096 ? {visible, path, available, nativeDisabled, nativeReadOnly, radioScope, needsReview, dialogObscured, inactiveForm} : null;
+            return path.length <= 4096 ? {visible, path, available, nativeDisabled, nativeReadOnly, formIndex, radioScope, needsReview, dialogObscured, inactiveForm} : null;
         }"#.replace("/*RECORDED_TAB_SCOPE*/", RECORDED_TAB_SCOPE),
         "arguments":[{"value":inspect_inactive_container},{"value":FORM_CONTROL_INSPECTION_LIMIT}],"returnByValue":true}));
         let released = self
@@ -3561,6 +3567,7 @@ impl CdpDriver {
             visible,
             path: path.to_owned(),
             available,
+            form_index: value["formIndex"].as_u64().map(|index| index as usize),
             radio_scope: value
                 .get("radioScope")
                 .and_then(Value::as_u64)
@@ -4460,9 +4467,10 @@ impl CdpDriver {
             has_step_context,
             css_paths,
             radio_scopes,
+            form_indices,
             pending_frames,
         } = self.read_rendered_form_inventory(root, owned_rehearsal)?;
-        let mut native = review_identity::Document::new(root, &controls);
+        let mut native = review_identity::Document::new(root, &controls, &form_indices);
         if let Some(document) = &mut native {
             document.hidden_required = hidden_required_nodes;
             if has_step_context {
@@ -6657,6 +6665,7 @@ struct ControlVisibility {
     visible: bool,
     path: String,
     available: bool,
+    form_index: Option<usize>,
     radio_scope: Option<NativeRadioScope>,
     native_disabled: bool,
     native_read_only: bool,

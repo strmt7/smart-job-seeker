@@ -42,3 +42,32 @@ The private results file has SHA-256
 All six PNGs have SHA-256
 `4a0ab87c93f7f9c4552221e2a142e8e04d30675925afdb5eeca3d2de01a2345b`.
 The employment wizard regression also passed with the shared fixture setup.
+
+## Identical schema with a different form owner
+
+On 18 December the extended fixture moved both original inputs into a
+clone of their enclosing form. It verified that the old form detached,
+the new form owned both nodes and the markup stayed identical. The first
+run accepted the navigation check despite the replacement. It stopped
+at that assertion before navigating or trying to fill the changed form.
+
+The browser now reads the native form association during control inspection.
+It maps the form position in that DOM root to a browser backend node ID.
+The review compares each available control and its owner together. This
+also applies when new fields appear or a hidden field is reinspected.
+The temporary IDs stay out of the model input and portable schema.
+
+On rerun, both replacement cases refused navigation and two consecutive
+fill requests each. All four fields across the two cases stayed blank.
+The unchanged and sidebar cases each filled only the requested first name.
+The form-only case retained byte-identical serialized schema. All eight
+screenshots matched the earlier PNG digest. The results SHA-256 was
+`2415f2e0168f00294a4584bdb63e27ddb6f340a17447a2813afe7ac576499a0c`.
+The browser observed zero non-read requests.
+
+The seven employment wizard cases reproduced the [prior result digest](LIVE_CAREER_REDRAW_2026-12-18.md).
+
+A unit test covered a shifted form position, detachment, invalid owner IDs
+and a nested frame. This evidence covers replacement between observations.
+It does not establish atomicity during a DOM read, changes to attributes
+on the same node or coverage across origins.

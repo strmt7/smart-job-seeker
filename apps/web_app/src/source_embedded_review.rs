@@ -9,14 +9,16 @@ use std::{
 };
 use waypoint_applications::{driver::BrowserDriver, form_mapping::BrowserCommand};
 
+use waypoint_browser::FixtureRemount;
+
 const FRAME: &str = r#"<!doctype html><meta charset="utf-8">
 <style>body {font:18px sans-serif;margin:20px} iframe{display:block;width:600px;height:220px;border:0}</style>
 <aside id="sidebar">Fictional employer</aside>
 <iframe id="job" title="Applicant information" srcdoc="<!doctype html>
 <style>body{font:18px sans-serif}input{font:inherit;display:block;margin:6px 0 16px}</style>
 <div aria-current='step'>Personal details</div>
-<label for='given'>First name</label><input id='given'>
-<label for='family'>Last name</label><input id='family'>"></iframe>
+<form id='contact'><label for='given'>First name</label><input id='given'>
+<label for='family'>Last name</label><input id='family'></form>"></iframe>
 <a href="https://jobs.example.org/details">Apply now</a>"#;
 
 const SHADOW: &str = r#"<!doctype html><meta charset="utf-8">
@@ -33,7 +35,7 @@ details[open] ~ p .first{display:none}</style>
 fn embedded_owner_replacement_retires_review() {
     let (root, mut driver) = native_fixture("frame", FRAME);
     let mut results = Vec::new();
-    for phase in ["unchanged", "sibling", "owner"] {
+    for phase in ["unchanged", "sibling", "owner", "form"] {
         let live = driver.open(ENTRY).unwrap();
         assert_eq!(live.schema.fields.len(), 2, "{:?}", live.walls);
         assert!(live.walls.is_empty(), "{:?}", live.walls);
@@ -64,7 +66,7 @@ fn embedded_owner_replacement_retires_review() {
             "selectors":[],"answers":[{"selector":given,"value":"Avery"}]});
         let before = current.driver.screenshot_tile(0., 0., 660., 300.).unwrap();
         super::save_image(&root.join(format!("{phase}-before.png")), &before).unwrap();
-        let changed = phase == "owner";
+        let changed = matches!(phase, "owner" | "form");
         let navigation = crate::form_links::rehearsal_navigation_check(
             &mut current,
             &links.likely[0],
@@ -72,23 +74,33 @@ fn embedded_owner_replacement_retires_review() {
                 if phase != "unchanged" {
                     during_capture
                         .driver
-                        .remount_fixture_frame_node(changed)
+                        .remount_fixture_frame_node(match phase {
+                            "owner" => FixtureRemount::Frame,
+                            "form" => FixtureRemount::Form,
+                            _ => FixtureRemount::Sidebar,
+                        })
                         .unwrap();
                 }
             },
         );
-        if changed {
-            assert!(navigation.unwrap_err().contains("page changed"));
-        } else {
-            navigation.unwrap();
-        }
         let fresh = current.driver.inspect_current().unwrap();
         assert_eq!(current.driver.current_url().unwrap(), ENTRY);
         assert_eq!(fresh.schema.fields.len(), 2, "{:?}", fresh.walls);
         let new_given = &fresh.schema.fields[0].selector;
         let new_family = &fresh.schema.fields[1].selector;
-        assert_eq!(given != *new_given, changed);
-        assert_eq!(family != *new_family, changed);
+        assert_eq!(given != *new_given, phase == "owner");
+        assert_eq!(family != *new_family, phase == "owner");
+        if phase != "owner" {
+            assert_eq!(
+                serde_json::to_vec(&live.schema).unwrap(),
+                serde_json::to_vec(&fresh.schema).unwrap()
+            );
+        }
+        if changed {
+            assert!(navigation.unwrap_err().contains("page changed"));
+        } else {
+            navigation.unwrap();
+        }
         for (old, new) in live.schema.fields.iter().zip(&fresh.schema.fields) {
             assert_eq!(old.label, new.label);
             assert_eq!(old.field_type, new.field_type);
@@ -132,7 +144,10 @@ fn embedded_owner_replacement_retires_review() {
                 assert_eq!(evidence["verified_count"], 1);
                 assert_eq!(evidence["value_retained"], true);
                 let filled = review.current().unwrap();
-                filled.driver.remount_fixture_frame_node(true).unwrap();
+                filled
+                    .driver
+                    .remount_fixture_frame_node(FixtureRemount::Frame)
+                    .unwrap();
                 let replaced = filled.driver.inspect_current().unwrap();
                 assert_eq!(replaced.schema.fields.len(), 2);
                 assert_ne!(replaced.schema.fields[0].selector, given);

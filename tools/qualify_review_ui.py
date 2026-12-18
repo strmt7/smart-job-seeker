@@ -76,6 +76,7 @@ def native_review(engine, *, embedded=False):
         if embedded:
             expected = [dict(phase='unchanged', filled=1, focus_verified=True, stale_focus_refused=True),
                         dict(phase='sibling', filled=1), dict(phase='owner', refusals=2, untouched=2, navigation_refused=True),
+                        dict(phase='form', refusals=2, untouched=2, navigation_refused=True),
                         dict(phase='late_listing', requested=2, verified=1, other_attempts=0, retry_refused=True),
                         dict(phase='expiry', interruptions=1, indexed=1, archive_preserved=True),
                         dict(phase='shadow', stable=True, guidance_changed=True)]
@@ -88,7 +89,7 @@ def native_review(engine, *, embedded=False):
             expected.append(dict(phase='destinations', late_change_refused=True, conflict_excluded=True))
         if rows != expected:
             raise RuntimeError('Missing native replacement checks')
-        for row in rows[:3 if embedded else 2]:
+        for row in rows[:4 if embedded else 2]:
             before, after = [digest(folder / f"{row['phase']}-{state}.png") for state in ('before', 'after')]
             if before != after:
                 raise RuntimeError('Remount changed the page image')

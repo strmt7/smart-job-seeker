@@ -4,26 +4,64 @@
 use super::{CdpDriver, Control, LiveForm};
 use serde_json::Value;
 
+/// Fixed mutation targets in the offline embedded review fixture.
+#[cfg(all(windows, feature = "paired-ui-test"))]
+pub enum FixtureRemount {
+    Sidebar,
+    Frame,
+    Form,
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Document {
     root: u64,
     pub(super) step: Option<waypoint_domain::Sha256Digest>,
     controls: Vec<u64>,
+    owners: Vec<(u64, Option<u64>)>,
     fields: Vec<(String, u64, bool)>,
     pub(super) hidden_required: Vec<u64>,
 }
 
 impl Document {
-    pub(super) fn new(root: &Value, controls: &[Control]) -> Option<Self> {
+    pub(super) fn new(
+        root: &Value,
+        controls: &[Control],
+        form_indices: &std::collections::HashMap<u64, usize>,
+    ) -> Option<Self> {
+        // Resolve the browser's form association (including external form=)
+        // to a native ID. An ordinal alone survives replacement and changes
+        // when an unrelated form is inserted. Stay within this DOM root.
+        let mut forms = Vec::new();
+        if !form_indices.is_empty() {
+            let mut pending = vec![root];
+            while let Some(node) = pending.pop() {
+                if node["nodeName"]
+                    .as_str()
+                    .is_some_and(|tag| tag.eq_ignore_ascii_case("form"))
+                {
+                    forms.push(node["backendNodeId"].as_u64().filter(|id| *id != 0));
+                }
+                if let Some(children) = node["children"].as_array() {
+                    pending.extend(children.iter().rev());
+                }
+            }
+        }
         let root = root["backendNodeId"].as_u64().filter(|id| *id != 0)?;
-        let controls = controls
-            .iter()
-            .map(|c| c.backend.filter(|id| *id != 0))
-            .collect::<Option<Vec<_>>>()?;
+        let mut owners = Vec::with_capacity(controls.len());
+        for control in controls {
+            let id = control.backend.filter(|id| *id != 0)?;
+            let owner = match form_indices.get(&control.node_id) {
+                Some(index) => Some((*forms.get(*index)?)?),
+                None => None,
+            };
+            owners.push((id, owner));
+        }
+        let controls = owners.iter().map(|(id, _)| *id).collect();
         Some(Self {
             root,
             step: None,
             controls,
+            owners,
             fields: Vec::new(),
             hidden_required: Vec::new(),
         })
@@ -77,6 +115,7 @@ impl Document {
         self.root == next.root
             && self.revealed_required(next)
             && retained(&self.controls, &next.controls)
+            && retained(&self.owners, &next.owners)
             && retained(&self.fields, &next.fields)
     }
 }
@@ -120,6 +159,7 @@ impl Snapshot {
                     let mut hidden = std::collections::HashSet::new();
                     prior.root == fresh.root
                         && prior.controls == fresh.controls
+                        && prior.owners == fresh.owners
                         && prior.fields == fresh.fields
                         && fresh
                             .hidden_required
@@ -360,10 +400,13 @@ impl CdpDriver {
         self.change_fixture_input("r6", remove)
     }
 
-    /// Replace the offline fixture's inline frame or an unrelated sibling
+    /// Replace the offline fixture's frame, form owner or unrelated sibling
     /// with its original markup. No caller-supplied markup is accepted.
     #[cfg(all(windows, feature = "paired-ui-test"))]
-    pub fn remount_fixture_frame_node(&mut self, owner: bool) -> Result<(), super::DriverError> {
+    pub fn remount_fixture_frame_node(
+        &mut self,
+        target: FixtureRemount,
+    ) -> Result<(), super::DriverError> {
         use super::{derr, BrowserOwner, DriverError};
         use serde_json::json;
         if !matches!(self.browser, BrowserOwner::Rehearsal(_))
@@ -372,10 +415,9 @@ impl CdpDriver {
             return Err(DriverError("Expected the offline frame fixture".into()));
         }
         let root = self.document_with_frames(false)?;
-        let selector = if owner {
-            "iframe#job[srcdoc]"
-        } else {
-            "aside#sidebar"
+        let selector = match target {
+            FixtureRemount::Sidebar => "aside#sidebar",
+            FixtureRemount::Frame | FixtureRemount::Form => "iframe#job[srcdoc]",
         };
         let found = self
             .cdp
@@ -400,8 +442,19 @@ impl CdpDriver {
         // actual detachment and wait for the replacement srcdoc to load.
         let result = self.cdp.call("Runtime.callFunctionOn", json!({
             "objectId":object,"returnByValue":true,"awaitPromise":true,
-            "functionDeclaration":r#"async function() {
+            "functionDeclaration":r#"async function(formOnly) {
                 if (!this.isConnected || !this.matches('iframe#job[srcdoc],aside#sidebar')) return false;
+                if (formOnly) {
+                    const old = this.contentDocument?.querySelector('form#contact');
+                    const inputs = Array.from(old?.elements ?? []);
+                    if (inputs.length !== 2 || !inputs.every(input => input.form === old)) return false;
+                    const markup = old.outerHTML;
+                    const next = old.cloneNode(false);
+                    next.append(...old.childNodes);
+                    old.replaceWith(next);
+                    return !old.isConnected && next.isConnected && next.outerHTML === markup &&
+                        inputs.every(input => input.isConnected && input.form === next);
+                }
                 const replacement = this.cloneNode(true);
                 if (replacement instanceof HTMLIFrameElement) {
                     const loaded = new Promise(resolve => replacement.addEventListener('load', resolve, {once:true}));
@@ -412,7 +465,8 @@ impl CdpDriver {
                     this.replaceWith(replacement);
                 }
                 return !this.isConnected && replacement.isConnected && replacement.isEqualNode(this);
-            }"#
+            }"#,
+            "arguments":[{"value":matches!(target, FixtureRemount::Form)}]
         }));
         self.cdp
             .call("Runtime.releaseObject", json!({"objectId":object}))
@@ -541,7 +595,54 @@ mod tests {
             options: vec![],
             select_prompt: None,
         };
-        Document::new(&json!({"backendNodeId":1}), &[input])
+        Document::new(&json!({"backendNodeId":1}), &[input], &Default::default())
+    }
+
+    #[test]
+    fn native_owner_survives_ordinal_changes_but_not_replacement_or_detachment() {
+        let observe = |index: Option<usize>, id| {
+            let input = Control {
+                backend: Some(12),
+                node_id: 8,
+                tag: "input".into(),
+                attrs: [("form".into(), "external".into())].into(),
+                options: vec![],
+                select_prompt: None,
+            };
+            let mut children = vec![
+                json!({"nodeName":"IFRAME","contentDocument":{"children":[{"nodeName":"FORM","backendNodeId":88}]}}),
+                json!({"nodeName":"DIV","children":[{"nodeName":"FORM","backendNodeId":id}]}),
+            ];
+            if index == Some(1) {
+                children.insert(0, json!({"nodeName":"FORM","backendNodeId":50}));
+            }
+            Document::new(
+                &json!({"backendNodeId":1,"children":children}),
+                &[input],
+                &index.into_iter().map(|n| (8, n)).collect(),
+            )
+        };
+        let snapshot = |doc| {
+            Snapshot::new(
+                "https://fixture.invalid/",
+                Some("f"),
+                Some("l"),
+                vec![doc],
+                None,
+            )
+            .unwrap()
+        };
+        let initial = snapshot(observe(Some(0), 21));
+        let shifted = snapshot(observe(Some(1), 21));
+        assert!(initial == shifted);
+        for changed in [snapshot(observe(Some(0), 22)), snapshot(observe(None, 21))] {
+            assert!(initial != changed);
+            assert!(!initial.retained_in(&changed));
+            assert!(!initial.same_visible_page(&changed));
+            assert!(!changed.retained_in(&initial));
+        }
+        assert!(observe(Some(2), 21).is_none());
+        assert!(observe(Some(0), 0).is_none());
     }
 
     #[test]
@@ -713,7 +814,7 @@ mod tests {
 
     #[test]
     fn missing_native_identity_cannot_certify_a_review() {
-        assert!(Document::new(&json!({}), &[]).is_none());
+        assert!(Document::new(&json!({}), &[], &Default::default()).is_none());
         assert!(document(1, 0).is_none());
         assert!(Snapshot::new(
             "https://fixture.invalid/#one",

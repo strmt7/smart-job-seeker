@@ -45,10 +45,12 @@ runner as the employment wizard. This check needs no model.
 py -3.13 -B tools/qualify_review_ui.py --browser-bundle $browser --native-embedded-review
 ```
 
-Compare the three pairs of screenshots with the field identities and
+Compare the four pairs of screenshots with the field identities and
 navigation decisions in the private results. Unrelated sidebar changes
 should preserve review. Replacing the frame should stop navigation and
-entry even when the image stays identical. A separate open shadow root
+entry even when the image stays identical. The form-only case should also
+stop both actions when the original input nodes move into a cloned form.
+The serialized schema must remain byte-identical. A separate open shadow root
 tests changes to instructions. See the [measured cases](g1/EMBEDDED_REVIEW_2026-12-18.md).
 The same run [reopens a partial attempt](g1/LATE_LISTING_2026-12-18.md)
 after the saved job changes between two field commands. It checks the

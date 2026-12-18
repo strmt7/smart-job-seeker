@@ -36,6 +36,7 @@ pub(super) struct RenderedFormInventory {
     pub(super) possible_next_step: bool,
     pub(super) has_step_context: bool,
     pub(super) css_paths: HashMap<u64, String>,
+    pub(super) form_indices: HashMap<u64, usize>,
     pub(super) radio_scopes: HashMap<u64, NativeRadioScope>,
     pub(super) pending_frames: bool,
 }
@@ -83,6 +84,7 @@ impl CdpDriver {
             mut possible_next_step,
             has_step_context,
         } = form_tree_scan::scan(root, owned_rehearsal);
+        let mut form_indices = HashMap::new();
         let mut radio_scopes: HashMap<u64, NativeRadioScope> = HashMap::new();
         let mut pending_frames = false;
         let custom_label = form_tree_scan::custom_label;
@@ -220,6 +222,7 @@ impl CdpDriver {
                     visible: rendered,
                     path,
                     available,
+                    form_index,
                     radio_scope,
                     native_disabled,
                     native_read_only,
@@ -304,6 +307,9 @@ impl CdpDriver {
                     }
                 }
                 if rendered && available {
+                    if let Some(index) = form_index {
+                        form_indices.insert(control.node_id, index);
+                    }
                     if let Some(scope) = radio_scope {
                         radio_scopes.insert(control.node_id, scope);
                     }
@@ -446,6 +452,7 @@ impl CdpDriver {
             has_step_context,
             css_paths,
             radio_scopes,
+            form_indices,
             pending_frames,
         })
     }
