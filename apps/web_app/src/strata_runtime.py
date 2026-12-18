@@ -115,7 +115,7 @@ def repeated_tail(tokens):
     return span, period
 
 
-def stopped_generation(reason, tokens, limit, prompt_size, image_tokens):
+def stopped_generation(reason, tokens, limit, prompt_size, image_tokens, span, period):
     """Describe an incomplete turn without retaining any generated text or IDs."""
     boundaries = tokens.count(248069)
     if not boundaries:
@@ -124,10 +124,17 @@ def stopped_generation(reason, tokens, limit, prompt_size, image_tokens):
         phase = f'after_closing_think={len(tokens) - tokens.index(248069) - 1}'
     else:
         phase = 'invalid_think_boundary'
-    span, period = repeated_tail(tokens)
     return (f'Strata generation stopped without a final answer ({reason}, {len(tokens)}/{limit} tokens, '
             f'prompt={prompt_size}, image={image_tokens}, context={CONTEXT}, {phase}, '
             f'repeated_tail={span}, period={period})')
+
+
+class RepeatedReasoning(ValueError):
+    """A fully accounted length stop, never a partial answer."""
+
+    def __init__(self, message, evidence):
+        super().__init__(message)
+        self.evidence = evidence
 
 
 def read_reply(stream, prompt_size, *, image=False, on_first_token=None):
@@ -159,15 +166,24 @@ def read_reply(stream, prompt_size, *, image=False, on_first_token=None):
                 raise ValueError('Incomplete Strata generation receipt')
             if row[1] != str(len(tokens)).encode() or row[2] != str(prompt_size).encode():
                 raise ValueError('Strata token accounting did not match the observed stream')
-            if row[5] != b'stop':
-                reason = row[5].decode() if row[5] in (b'length', b'cancel', b'nonfinite') else 'unknown'
-                raise ValueError(stopped_generation(reason, tokens, limit, prompt_size, image_tokens))
             try:
                 prefill, decode = map(float, row[3:5])
             except ValueError:
                 raise ValueError('Invalid Strata timing') from None
             if not all(math.isfinite(x) and x > 0 for x in (prefill, decode)):
                 raise ValueError('Missing native timings')
+            if row[5] != b'stop':
+                reason = row[5].decode() if row[5] in (b'length', b'cancel', b'nonfinite') else 'unknown'
+                span, period = repeated_tail(tokens)
+                message = stopped_generation(reason, tokens, limit, prompt_size, image_tokens, span, period)
+                if (reason == 'length' and image and len(tokens) == limit
+                        and not any(t in (248069, 248046, 248044) for t in tokens)):
+                    # Most of the budget and at least three complete identical cycles.
+                    if span * 2 > limit and span >= 3 * period:
+                        raise RepeatedReasoning(message, dict(tokens=limit, prompt_tokens=prompt_size,
+                            image_tokens=image_tokens, repeated_tail=span, period=period,
+                            prefill_ms=prefill, elapsed_ms=decode))
+                raise ValueError(message)
             if tokens[-1] not in (248046, 248044) or any(t in (248046, 248044) for t in tokens[:-1]):
                 raise ValueError('Missing or misplaced Qwen4 end token')
             timing = {'tokens': len(tokens), 'elapsed_ms': decode, 'prefill_ms': prefill}
@@ -293,11 +309,37 @@ def image_request(task, request, sequence):
     raise ValueError('Invalid Strata request fields')
 
 
+def generate_turn(child, ids, attachment, sampling, marker, recover):
+    """Re-read the held image once after a greedy reasoning loop. Never replay a browser action."""
+    image = bool(attachment)
+    limit = generation_budget(len(ids), image)
+    encoded = ','.join(map(str, ids)).encode() + b'\n'
+
+    def request(profile):
+        decoding = ' '.join(f'{key}={value}' for key, value in profile.items())
+        child.stdin.write(f'GEN {limit} {decoding} {attachment}'.encode() + encoded)
+        child.stdin.flush()
+        return read_reply(child.stdout, len(ids), image=image, on_first_token=marker)
+
+    try:
+        tokens, timing = request(sampling)
+        return tokens, timing, None
+    except RepeatedReasoning as stopped:
+        if not recover or sampling != {'temperature': 0}:
+            raise
+        evidence = stopped.evidence
+    # Leave the exception scope so the previous token buffers are released.
+    evidence['retry_sampling'] = sampling_profile('rehearsal', 137)
+    tokens, timing = request(evidence['retry_sampling'])
+    if timing['image_tokens'] != evidence['image_tokens']:
+        raise ValueError('Image expansion changed during reasoning recovery')
+    return tokens, timing, evidence
+
+
 def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=None, first=None):
     """Run one private HIP child inside the application-owned Windows Job."""
     from tokenizers import Tokenizer
     sampling = sampling_profile(task, seed)
-    decoding = ' '.join(f'{key}={value}' for key, value in sampling.items())
     weights, ple, vocab = paths
     tokenizer = Tokenizer.from_file(str(vocab))
     directory = Path(__file__).resolve().parent
@@ -347,6 +389,7 @@ def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=
             totals = {'tokens': 0, 'reasoning_tokens': 0, 'elapsed_ms': 0., 'prefill_ms': 0.}
             prompts = 0
             image_total = 0
+            recoveries = []
             while True:
                 request = first if first is not None else receive()
                 first = None
@@ -361,24 +404,20 @@ def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=
                                'Use double quotes, no comments, no Markdown and no surrounding prose.')
                 rendered = render(prompt, image)
                 ids = tokenizer.encode(rendered, add_special_tokens=False).ids
-                limit = generation_budget(len(ids), image)
                 with contextlib.ExitStack() as frame:
                     attachment = ''
                     if image:
                         name = f'frame-{count + 1}.png'
                         hold(frame, directory, name, request['png_bytes'], request['png_sha256'])
                         attachment = f'image={name} '
-                    header = f'GEN {limit} {decoding} {attachment}'.encode()
-                    child.stdin.write(header + ','.join(map(str, ids)).encode() + b'\n')
-                    child.stdin.flush()
                     # Isolated tests need a real generation boundary,
                     # without exposing prompt, token or candidate contents.
                     marker = None
                     if task in ('mapping', 'history') and not count and sys.argv[1:] == ['--observe-first-token']:
                         marker = (directory / 'generation.started').touch
                     try:
-                        tokens, timing = read_reply(child.stdout, len(ids), image=image,
-                                                    on_first_token=marker)
+                        tokens, timing, recovery = generate_turn(
+                            child, ids, attachment, sampling, marker, task == 'rehearsal')
                     except ValueError as error:
                         raise ValueError(f'Generation {count + 1}: {error}') from None
                     if marker and task == 'history':
@@ -387,6 +426,10 @@ def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=
                 image_total += timing.get('image_tokens', 0)
                 timing['reasoning_tokens'] = reasoning_tokens(tokens)
                 count += 1
+                if recovery:
+                    recovery.update(sequence=count, png_sha256=request['png_sha256'],
+                                    rendered_sha256=hashlib.sha256(rendered.encode()).hexdigest())
+                    recoveries.append(recovery)
                 prompts += prompt_size
                 for key in totals:
                     totals[key] += timing[key]
@@ -399,6 +442,7 @@ def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=
                     invalid += 1
                     parsed = None
                 send({'sequence': count, 'response': parsed, 'prompt_tokens': prompt_size,
+                      **({'recovery': recovery} if recovery else {}),
                       **({'png_sha256': request['png_sha256'],
                           'rendered_sha256': hashlib.sha256(rendered.encode()).hexdigest()} if image else {}),
                       'invalid_answer': parsed is None, 'timing': timing, 'reasoning_present': True})
@@ -426,6 +470,7 @@ def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=
         'weights_sha256': ARTIFACTS[0][2], 'ple_sha256': ARTIFACTS[1][2], 'tokenizer_sha256': ARTIFACTS[2][2],
         'model': 'Qwen4-35B-A3B-Unbound-Compact', 'context_tokens': CONTEXT,
         'sampling': sampling,
+        **({'recoveries': recoveries} if recoveries else {}),
         'reasoning_effort': 'xhigh', 'reasoning_present': True, 'kv': 'int8', 'ple_io': 'mmap',
         'prompt_tokens': prompts, 'verified_completions': count - invalid,
         'invalid_completions': invalid, 'decode_timing': totals,

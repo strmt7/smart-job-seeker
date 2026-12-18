@@ -1084,6 +1084,26 @@ turn separately from sampler changes. Preserve incomplete generations as
 failures. The bounded diagnostic reader matched all three private logs
 after the trials. It has no role in grading.
 
+## Recovering a repeated image read
+
+[Strata issue 8669](https://github.com/Niko1221/Strata/issues/8669)
+discusses loop recognition in the server. [Issue 9547](https://github.com/Niko1221/Strata/issues/9547)
+reports request-order effects even with greedy decoding. [Issue 10001](https://github.com/Niko1221/Strata/issues/10001)
+distinguishes verbatim and paraphrased repetition. These reports involve
+other configurations. Our private pipe experiment uses only observed
+token IDs from a completed length receipt. It cannot identify paraphrase
+loops or prove the origin of repetition.
+
+The first development replay with recovery enabled stopped on the host
+physical memory change guard after 212.015 seconds. The minimum
+sampled available memory was 8.57 GiB. No recovery or grade was established.
+The subsequent worker change computes the suffix once instead of twice.
+Simulated streams tested a complete text, image, text sequence with one
+discarded 8,192-token image generation, unchanged image and prompt,
+one sampled answer and greedy decoding restored for the last turn.
+The simulated result does not establish native repeat-image behavior.
+Requalify on a stable host before expanding this experiment.
+
 ## Upstream recheck
 
 [Strata 0.2.34](https://github.com/Niko1221/Strata/releases/tag/v0.2.34)

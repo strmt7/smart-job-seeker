@@ -8,6 +8,7 @@ from pathlib import Path
 import base64
 import hashlib
 import json
+import math
 import re
 
 MAX_BYTES = 1024 * 1024
@@ -640,6 +641,21 @@ def strata_rehearsal_digest(assets, seed=None):
     return hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
+def check_image_recovery(frame):
+    """Validate a discarded greedy length stop independently of the credited answer."""
+    row = frame['recovery']
+    prompt = frame['usage']['prompt_tokens']
+    limit = min(8192, 65536 - prompt - (1024 - frame['image_tokens']))
+    expected = {key: frame[key] for key in ('sequence', 'image_tokens', 'png_sha256', 'rendered_sha256')}
+    expected.update(prompt_tokens=prompt, tokens=limit, retry_sampling=rehearsal_sampling(137))
+    if (not isinstance(row, dict) or set(row) != set(expected) | {'repeated_tail', 'period', 'prefill_ms', 'elapsed_ms'}
+            or json.dumps({k: row[k] for k in expected}, sort_keys=True) != json.dumps(expected, sort_keys=True)
+            or any(type(row[k]) not in (int, float) or not 0 < row[k] < math.inf for k in ('prefill_ms', 'elapsed_ms'))
+            or type(row['repeated_tail']) is not int or not limit // 2 < row['repeated_tail'] <= limit
+            or type(row['period']) is not int or not 1 <= row['period'] <= row['repeated_tail'] // 3):
+        raise ValueError('Invalid discarded image generation')
+
+
 def strata_frames(admission):
     """Reconcile generation order, token budgets and totals and count actual image reads."""
     frames, timing = admission.get('frames'), admission.get('decode_timing')
@@ -647,6 +663,7 @@ def strata_frames(admission):
             or not exact_count(admission.get('verified_completions'), len(frames))):
         raise ValueError('Missing Strata generations')
     images = {}
+    recoveries = []
     prompts = outputs = thinking = image_tokens = 0
     for index, frame in enumerate(frames, 1):
         if (not isinstance(frame, dict) or not exact_count(frame.get('sequence'), index)
@@ -672,6 +689,11 @@ def strata_frames(admission):
                 or not image < prompt <= 61440 - spare or not 1 <= reasoning <= output - 3
                 or output > (8192 if image else 4096) or prompt + output + spare > 65536):
             raise ValueError('Invalid Strata generation budget')
+        if 'recovery' in frame:
+            if not image or admission.get('sampling') != {'temperature': 0}:
+                raise ValueError('Unexpected recovery outside greedy image review')
+            check_image_recovery(frame)
+            recoveries.append(frame['recovery'])
         prompts += prompt
         outputs += output
         thinking += reasoning
@@ -679,6 +701,9 @@ def strata_frames(admission):
     if not (exact_count(admission.get('prompt_tokens'), prompts) and exact_count(admission.get('image_tokens'), image_tokens)
             and exact_count(timing.get('tokens'), outputs) and exact_count(timing.get('reasoning_tokens'), thinking)):
         raise ValueError('Inconsistent Strata token totals')
+    if (('recoveries' in admission) != bool(recoveries)
+            or json.dumps(admission.get('recoveries', []), sort_keys=True) != json.dumps(recoveries, sort_keys=True)):
+        raise ValueError('Inconsistent Strata recovery history')
     return images
 
 
@@ -752,6 +777,8 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
     return dict(model_engine='Strata', model_digest=expected['weights_sha256'], context_length=65536,
                 projector_digest=expected['vision_sha256'], runtime_profile_digest=profile,
                 reasoning_effort='xhigh', verified_completions=admission['verified_completions'],
+                recovered_reads=len(admission.get('recoveries', [])),
+                discarded_tokens=sum(item['tokens'] for item in admission.get('recoveries', [])),
                 development_only=True)
 
 

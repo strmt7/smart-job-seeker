@@ -225,7 +225,7 @@ non-stop finish and mismatched token counts each stop the review.
 The [runtime audit](g1/QWEN_RUNTIME_2026-12-18.md) checks the xhigh
 template, token counts, sampling and image limits. Runtime receipts
 include the decoding parameters and total reasoning token count.
-Vision frames also report individual counts. The deployed worker
+Vision frames also report individual counts. Standalone screenshot review
 retains greedy decoding. The [offline comparison](LOCAL_VISION_QUALIFICATION.md#cross-origin-frame-classification-and-recorded-entry)
 allows seeded sampling in a qualification build.
 
@@ -262,6 +262,24 @@ With the same verified pack and vision directory, set
 offline form. Leave it unset for normal operation. This option is separate
 from the interactive review override. A custom native selection conflicts
 with it. It does not change saved preferences or authorize delivery.
+
+The experimental rehearsal starts with greedy decoding. If an image
+request exhausts its output while still reasoning, the worker may read
+the same held image again. It requires a complete native length receipt,
+valid timings, no terminal or closing reasoning token and an exact periodic
+suffix covering more than half the budget and at least three full cycles.
+These are experimental criteria. The second read uses the unchanged
+prompt and the seeded thinking sampler (137). It cannot repeat a browser
+action. Normal review requirements still apply to the fresh answer.
+There is no further retry for that request. Explicitly seeded trials,
+text requests and standalone vision checks do not use this recovery.
+
+For recovered reads, `sampling` describes the starting profile and
+`recoveries` records discarded generation counts, timings, image and
+prompt hashes, and the replacement sampler. The corresponding frame
+contains the same record. The ordinary totals cover finished generations.
+Include discarded work when comparing costs. Count recovered journeys
+separately from first-read successes.
 
 Before launching the rehearsal worker, the app samples available physical
 memory. It assigns a 16 GiB Job at 25 GiB free or more, 12 GiB at 21 to

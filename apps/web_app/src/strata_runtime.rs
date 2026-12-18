@@ -93,6 +93,7 @@ fn structured_prompt(prompt: &str, schema: &Value) -> String {
 
 struct Session<'a> {
     task: &'a str,
+    allow_image_recovery: bool,
     directory: &'a std::path::Path,
     frames: Vec<Value>,
     runtime: &'a tokio::runtime::Runtime,
@@ -136,11 +137,17 @@ impl Session<'_> {
         {
             return Err("Strata did not confirm the requested image".into());
         }
-        self.frames
-            .push(json!({"sequence":sequence,"png_sha256":digest,
+        let mut frame = json!({"sequence":sequence,"png_sha256":digest,
             "image_base64_sha256":waypoint_domain::sha256_hex(image.as_bytes()),
             "rendered_sha256":reply["rendered_sha256"],
-            "image_tokens":image_tokens,"reasoning_tokens":reply["timing"]["reasoning_tokens"],"usage":usage}));
+            "image_tokens":image_tokens,"reasoning_tokens":reply["timing"]["reasoning_tokens"],"usage":usage});
+        if let Some(recovery) = reply.get("recovery") {
+            if !self.allow_image_recovery || !valid_recovery(recovery, &frame) {
+                return Err("Invalid Strata image recovery".into());
+            }
+            frame["recovery"] = recovery.clone();
+        }
+        self.frames.push(frame);
         self.count = sequence;
         Ok(reply["response"].take())
     }
@@ -233,6 +240,34 @@ fn screenshot(image: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+// Called only after the prompt and expanded image counts have been admitted.
+fn valid_recovery(recovery: &Value, frame: &Value) -> bool {
+    let prompt = frame["usage"]["prompt_tokens"].as_u64().unwrap_or_default();
+    let image = frame["image_tokens"].as_u64().unwrap_or_default();
+    if !(1..=1024).contains(&image) || !(image + 1..=61440 - (1024 - image)).contains(&prompt) {
+        return false;
+    }
+    let limit = (u64::from(CONTEXT_TOKENS) - prompt - (1024 - image)).min(8192);
+    let span = recovery["repeated_tail"].as_u64().unwrap_or_default();
+    let period = recovery["period"].as_u64().unwrap_or_default();
+    recovery.as_object().is_some_and(|obj| obj.len() == 11)
+        && ["sequence", "png_sha256", "rendered_sha256", "image_tokens"]
+            .iter()
+            .all(|&key| recovery[key] == frame[key])
+        && recovery["prompt_tokens"] == prompt
+        && recovery["tokens"] == limit
+        && (limit / 2 + 1..=limit).contains(&span)
+        && (1..=span / 3).contains(&period)
+        && ["prefill_ms", "elapsed_ms"].iter().all(|&key| {
+            recovery[key]
+                .as_f64()
+                .is_some_and(|n| n.is_finite() && n > 0.0)
+        })
+        && recovery["retry_sampling"]
+            == json!({"temperature":1,"top_k":20,"top_p":0.95,
+            "min_p":0,"penalty_repeat":1,"penalty_present":0,"seed":137})
+}
+
 fn verify_generation(
     reply: &Value,
     sequence: u64,
@@ -256,7 +291,8 @@ fn verify_generation(
         0
     };
     let limit = if vision { 8192 } else { 4096 };
-    if reply["sequence"] != sequence
+    if (!vision && reply.get("recovery").is_some())
+        || reply["sequence"] != sequence
         || !matches!(
             (reply.get("response"), reply["invalid_answer"].as_bool()),
             (Some(Value::Object(_)), Some(false)) | (Some(Value::Null), Some(true))
@@ -662,6 +698,7 @@ fn run_session<T>(
             .block_on(input.write_line(&config.to_string()))
             .map_err(|_| "Cannot start Strata worker")?;
         let mut session = Session {
+            allow_image_recovery: task == "rehearsal" && vision_seed.is_none(),
             task,
             directory: &scratch,
             frames: Vec::new(),
@@ -689,6 +726,16 @@ fn run_session<T>(
         }
         let mut receipt = reply["inference"].clone();
         if matches!(task, "vision" | "rehearsal") {
+            let recovered: Vec<_> = session
+                .frames
+                .iter()
+                .filter_map(|f| f.get("recovery"))
+                .collect();
+            if receipt.get("recoveries")
+                != (!recovered.is_empty()).then(|| json!(recovered)).as_ref()
+            {
+                return Err("Strata image recovery record changed".into());
+            }
             let total: u64 = session
                 .frames
                 .iter()
@@ -1004,6 +1051,41 @@ mod tests {
         for value in [Value::Null, json!("0".repeat(63)), json!("z".repeat(64))] {
             assert!(!is_digest(&value));
         }
+    }
+
+    #[test]
+    fn recovery_requires_the_same_image_prompt_and_a_repeated_length_stop() {
+        let frame = json!({"sequence":6,"png_sha256":"a","rendered_sha256":"b",
+            "image_tokens":243,"usage":{"prompt_tokens":558}});
+        let mut recovery = json!({"sequence":6,"png_sha256":"a","rendered_sha256":"b",
+            "image_tokens":243,"prompt_tokens":558,"tokens":8192,"elapsed_ms":20,"prefill_ms":10,
+            "repeated_tail":5091,"period":721,"retry_sampling":{"temperature":1,"top_k":20,
+            "top_p":0.95,"min_p":0,"penalty_repeat":1,"penalty_present":0,"seed":137}});
+        assert!(valid_recovery(&recovery, &frame));
+        for (key, value) in [
+            ("sequence", json!(5)),
+            ("png_sha256", json!("x")),
+            ("rendered_sha256", json!("x")),
+            ("image_tokens", json!(244)),
+            ("prompt_tokens", json!(559)),
+            ("tokens", json!(8191)),
+            ("period", json!(0)),
+            ("period", json!(2000)),
+            ("repeated_tail", json!(4096)),
+            ("elapsed_ms", json!(0)),
+            ("retry_sampling", json!({})),
+            ("extra", Value::Null),
+        ] {
+            let mut changed = recovery.clone();
+            changed[key] = value;
+            assert!(!valid_recovery(&changed, &frame), "{key}");
+        }
+        let mut expanded = frame;
+        expanded["usage"]["prompt_tokens"] = json!(60659);
+        recovery["prompt_tokens"] = json!(60659);
+        recovery["tokens"] = json!(4096);
+        recovery["repeated_tail"] = json!(3000);
+        assert!(valid_recovery(&recovery, &expanded));
     }
 
     #[test]

@@ -192,13 +192,56 @@ class StrataProtocolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             strata.generation_budget(60418, True)
 
+    def test_repeated_reasoning_is_discarded_before_one_same_image_retry(self):
+        stop = b'IMG 1 32\n' + b'T 17\nT 18\n' * 4096 + b'DONE 8192 34 3 2 length 0 0 0 0 0\n'
+        good = b'IMG 1 32\nT 19\nT 248069\nT 42\nT 248046\nDONE 4 34 3 2 stop 0 0 0 0 0\n'
+        child = unittest.mock.Mock()
+
+        def run(output, recover=True, seed=None):
+            child.stdout = io.BytesIO(output)
+            child.stdin = io.BytesIO()
+            return strata.generate_turn(child, [1, 2, 3], 'image=frame-6.png ',
+                                        strata.sampling_profile('rehearsal', seed), None, recover)
+
+        ids, timing, recovery = run(stop + good)
+        self.assertEqual(ids, [19, 248069, 42])
+        self.assertEqual(timing['tokens'], 4)
+        self.assertEqual((recovery['tokens'], recovery['period'], recovery['repeated_tail']), (8192, 2, 8192))
+        commands = child.stdin.getvalue().splitlines()
+        self.assertEqual(len(commands), 2)
+        for command in commands:
+            self.assertTrue(command.endswith(b'image=frame-6.png 1,2,3'))
+        self.assertIn(b'temperature=0 ', commands[0])
+        self.assertIn(b'seed=137 ', commands[1])
+        for bad in (stop, good.replace(b'1 32', b'1 33').replace(b'4 34', b'4 35')):
+            with self.assertRaises(ValueError):
+                run(stop + bad + good)
+            self.assertEqual(len(child.stdin.getvalue().splitlines()), 2)
+        for data, recover, seed in [
+                (stop, False, None), (stop, True, 137), (stop.replace(b'length', b'cancel'), True, None),
+                (stop.replace(b'3 2 length', b'nan 2 length'), True, None),
+                (stop.replace(b'T 17', b'T 248069', 1), True, None),
+                (stop.replace(b'T 17', b'T 248046', 1), True, None),
+                (stop.replace(b'8192 34', b'8191 34'), True, None)]:
+            with self.assertRaises(ValueError):
+                run(data + good, recover, seed)
+            self.assertEqual(len(child.stdin.getvalue().splitlines()), 1)
+
     def test_one_worker_alternates_text_image_text_without_leaking_a_frame(self):
+        self.check_mixed_worker(recover=False)
+
+    def test_recovered_image_retains_the_original_request_and_resets_the_sampler(self):
+        self.check_mixed_worker(recover=True)
+
+    def check_mixed_worker(self, recover):
         requests = [{'prompt': 'Plan', 'sequence': 1},
                     {'prompt': 'Read', 'sequence': 2, 'png_bytes': 120, 'png_sha256': 'a' * 64},
                     {'prompt': 'Plan again', 'sequence': 3}, {'finish': True}]
         output = b'INFO engine=strata-q4-lite-serve-0 arch=qwen4exp_q4_lite images=1\nREADY 65536 stop\n'
         for size in (3, 18, 3):
             if size == 18:
+                if recover:
+                    output += b'IMG 1 16\n' + b'T 17\nT 18\n' * 4096 + b'DONE 8192 18 3 2 length 0 0 0 0 0\n'
                 output += b'IMG 1 16\n'
             output += b'T 17\nT 248069\nT 42\nT 248046\nDONE 4 %d 3 2 stop 0 0 0 0 0\n' % size
         with (patch.object(os, 'environ', {**os.environ, 'SystemRoot': 'system'}),
@@ -221,7 +264,21 @@ class StrataProtocolTests(unittest.TestCase):
             launch.assert_called_once()
             hold.assert_called_once()
             self.assertEqual(hold.call_args.args[2], 'frame-2.png')
-            self.assertEqual(child.stdin.getvalue().splitlines(), [
+            commands = child.stdin.getvalue().splitlines()
+            if recover:
+                self.assertEqual(commands.pop(2), b'GEN 8192 temperature=1 top_k=20 top_p=0.95 min_p=0 '
+                                 b'penalty_repeat=1 penalty_present=0 seed=137 image=frame-2.png 1,2,3')
+                reply = send.call_args_list[1].args[0]
+                discarded = reply['recovery']
+                self.assertEqual(receipt['recoveries'], [discarded])
+                for key in ('png_sha256', 'rendered_sha256', 'sequence', 'prompt_tokens'):
+                    self.assertEqual(discarded[key], reply[key])
+                self.assertEqual(discarded['tokens'], 8192)
+                self.assertEqual(receipt['decode_timing']['tokens'], 12)
+                self.assertEqual(tokenizer.decode.call_count, 3)
+            else:
+                self.assertNotIn('recoveries', receipt)
+            self.assertEqual(commands, [
                 b'GEN 4096 temperature=0 1,2,3', b'GEN 8192 temperature=0 image=frame-2.png 1,2,3',
                 b'GEN 4096 temperature=0 1,2,3', b'QUIT'])
             self.assertEqual(['<|image_pad|>' in c.args[0] for c in tokenizer.encode.call_args_list],

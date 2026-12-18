@@ -617,6 +617,26 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             digest=admission['weights_sha256'], profile_sha256=admission['profile_sha256'])
         return admission
 
+    def test_recovered_image_retains_discarded_tokens_and_never_credits_an_extra_read(self):
+        admission = self.use_strata()
+        frame = admission['frames'][-1]
+        recovery = {k: frame[k] for k in ('sequence', 'png_sha256', 'image_tokens', 'rendered_sha256')}
+        recovery.update(prompt_tokens=150, tokens=8192, period=721, repeated_tail=5091,
+                        prefill_ms=100, elapsed_ms=200, retry_sampling=corpus.rehearsal_sampling(137))
+        frame['recovery'] = recovery
+        with self.assertRaises(ValueError):
+            self.score()
+        admission['recoveries'] = [recovery]
+        grade = self.score()
+        self.assertEqual(grade['recovered_reads'], 1)
+        self.assertEqual(grade['discarded_tokens'], 8192)
+        self.assertEqual(grade['verified_completions'], len(admission['frames']))
+        for key, bad in [('period', 0), ('period', 2000), ('repeated_tail', 4096),
+                         ('tokens', 8191), ('png_sha256', '0' * 64), ('sequence', True),
+                         ('elapsed_ms', -1), ('retry_sampling', corpus.rehearsal_sampling(1))]:
+            with patch.dict(recovery, {key: bad}), self.assertRaises(ValueError):
+                self.score()
+
     def test_requested_seed_binds_sampler_and_both_profile_digests(self):
         def grade(seed):
             return corpus.evaluate_saved_preview(self.bind(), self.preview, evidence_root=self.root,

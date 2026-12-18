@@ -159,8 +159,11 @@ first divergent observation before attributing later differences to the
 sampler. A length failure reports the request number, expanded prompt,
 image and generation counts, closing reasoning boundary and the longest
 exactly periodic token suffix. The suffix can include a partial last
-period. It describes repetition without revealing text. It cannot prove a
-loop, authorize a retry or establish a correct response. Never grade an
+period. It describes repetition without revealing text. The failure log cannot
+authorize a retry or establish a correct response. For the greedy-start
+condition, track the [experimental image recovery](RUNTIME_SETUP.md#experimental-strata-rehearsal)
+in the native receipt. Compare recovered reads and discarded tokens
+separately. A completed retry is never a first-read success. Never grade an
 unfinished answer as an observation.
 
 ## Saved handoffs across frames
