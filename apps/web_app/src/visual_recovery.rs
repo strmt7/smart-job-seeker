@@ -72,6 +72,38 @@ mod tests {
         Workspace::open(root).unwrap()
     }
 
+    // Optional frozen observation from a local fictional browser run. Only
+    // the transcription is reused. Its old task and live freshness are not.
+    fn observation() -> serde_json::Value {
+        let Some(input) = std::env::var_os("WAYPOINT_VISUAL_RECOVERY_INPUT") else {
+            return json!({"observations":[]});
+        };
+        let path = Path::new(&input).canonicalize().unwrap();
+        let target = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target")
+            .canonicalize()
+            .unwrap();
+        let relative = path.strip_prefix(target).unwrap();
+        assert!(relative
+            .iter()
+            .next()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("rendered-form-vision-native-"));
+        assert!(path.metadata().unwrap().len() <= 512 * 1024);
+        let text = std::fs::read_to_string(path).unwrap();
+        let digest = waypoint_domain::Sha256Digest::of(&text);
+        assert!(digest.as_str() == std::env::var("WAYPOINT_VISUAL_RECOVERY_SHA256").unwrap());
+        let mut saved: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(saved["type"], "visual_result");
+        assert_eq!(saved["status"], "complete");
+        assert_eq!(saved["job_id"], "grouped-ui");
+        assert!(saved["visual_review"]["observations"]
+            .as_array()
+            .is_some_and(|rows| !rows.is_empty()));
+        saved["visual_review"].take()
+    }
+
     fn interrupt(root: &Path) -> ! {
         let mut ws = open(root);
         let added=crate::manual_job::add(&mut ws,&json!({"url":"https://example.invalid/recovery","title":"Designer","employer":"Fixture"}),1).unwrap();
@@ -91,7 +123,9 @@ mod tests {
             if n == 5 {
                 ws.mark_manual_review(&job, &reason, 4).unwrap();
             }
-            let result = if n == 2 {
+            let result = if n == 1 {
+                Ok(observation())
+            } else if n == 2 {
                 Err("fixture failure".into())
             } else {
                 Ok(json!({"observations":[]}))
@@ -172,8 +206,23 @@ mod tests {
         assert_eq!(outcome(&ws, &pending[3]), None);
         recover(&ws, &AtomicBool::new(true)).unwrap();
         assert_eq!(ws.pending_visual_attempts(0).unwrap().len(), 4);
-        recover(&ws, &AtomicBool::new(false)).unwrap();
+        drop(ws);
+        let opened = crate::workspace_start::open_at(dir.path(), &AtomicBool::new(false)).unwrap();
+        let ws = opened.workspace;
         assert!(ws.pending_visual_attempts(0).unwrap().is_empty());
+        let task = format!("{:032x}", 1);
+        let archived =
+            crate::attempt_record::saved_visual_result(dir.path(), &job, "visual-recovery", &task)
+                .unwrap();
+        assert!(archived["visual_review"] == observation());
+        assert!(archived.get("visual_freshness").is_none());
+        let mut response = Vec::new();
+        let error=crate::form_visual_routes::reply(&mut response,&ws,&mut None,
+            "/api/form/visual-review-status",&json!({"task_id":task,"session_id":"former-session","segment":0,"half":null,"target_selector":null}))
+            .unwrap().unwrap_err();
+        error.reply(&mut response);
+        let reply = String::from_utf8(response).unwrap();
+        assert!(reply.starts_with("HTTP/1.1 400 ") && reply.contains("Visual review not found"));
         let reasons = ws.manual_review_reasons(&job).unwrap();
         assert!(reasons.contains(&before));
         for text in [SAVED, MISSING, super::super::VISUAL_FAILURE_REASON] {

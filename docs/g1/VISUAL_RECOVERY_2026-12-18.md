@@ -36,3 +36,33 @@ test a power failure. Legacy reasons and sessions without an attempt
 remain unbound and require manual review. Local archive contents are
 advisory. Matching metadata cannot establish page freshness or prove
 that a field still contains the observed value.
+
+## Native observation replay
+
+The isolated `contact-sections` workspace run used Strata with
+Qwen4-35B-A3B-Unbound-Compact, HIP inference, CPU vision encoding,
+32,768 context tokens and xhigh reasoning. At 1440 × 900 the model
+transcribed both applicant fields correctly. Native readback agreed
+on both. The two professional reference fields stayed under manual
+review. The page identity, visual freshness and final signature were
+unchanged. The browser reported zero non-read requests. A separate
+process reopened the archive. Whole-host available RAM reached a sampled
+minimum of 24,302,882,816 bytes over 429 observations.
+
+The private native report SHA-256 was
+`ceb0d884839897dd5c7d15ef18f51c7ee15e390a4a5a498a718ce90efc7e0c27`.
+The saved visual result SHA-256 was
+`51bd43b1d39a100772f6d83808adcfaa14c86fb7fe4afd560d3ffcd82d358400`.
+
+A separate child-process test replayed that observation through the
+result writer. The parent opened the temporary workspace through the
+application startup path. The observation survived intact without a
+freshness claim. The former session's status request returned HTTP 400.
+This was a replay after a successful native run. The native worker was
+not terminated during generation.
+
+The status route now returns the task ID. The workspace checks that ID
+and the acknowledged page signature before displaying a completed result.
+The UI tests cover replacement during polling and the loss of a task on
+restart. The latter clears the original receipt without starting new work.
+The rendered workspace and restart tests ran separately.

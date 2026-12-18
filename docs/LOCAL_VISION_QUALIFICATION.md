@@ -525,7 +525,14 @@ The first test starts a hidden copy of the test binary in an empty private
 workspace. It writes fictional observations through the worker's result
 writer and exits without polling or settling the queue. The parent verifies
 the exit code, reopens the database, and invokes the startup recovery
-function. No browser, model or external service is involved. The second
+path for the selected workspace. It checks the archive and the status
+route after reopening. No browser, model or external service is involved.
+To replay a frozen observation, set `WAYPOINT_VISUAL_RECOVERY_INPUT` to
+the absolute path of a completed grouped contact visual result in a
+`target/rendered-form-vision-native-*` run and
+`WAYPOINT_VISUAL_RECOVERY_SHA256` to its lowercase SHA-256 digest in the
+test process only. The test reuses just the observation in a new attempt.
+Leave both variables unset for the synthetic regression. The second
 test upgrades a database containing an existing review and checks that
 neither another attempt nor an older revision can consume the pending row.
 See [visual result recovery](g1/VISUAL_RECOVERY_2026-12-18.md).

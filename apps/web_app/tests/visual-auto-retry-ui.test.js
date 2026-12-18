@@ -34,17 +34,17 @@ async function run(options={}){
   if(path.endsWith('visual-review-status')){
    const capture=starts.get(body.task_id);assert.ok(capture);assert.equal(body.target_selector,capture.target_selector);const full=capture.target_selector===null;
    if(options.replay){
-    if(full)return {status:'complete',session_id:'fixture',segment:0,half:null,target_selector:null,
+    if(full)return {task_id:body.task_id,page_signature:'fictional',status:'complete',session_id:'fixture',segment:0,half:null,target_selector:null,
      visual_freshness:'same',record_saved:true,freshness_record_saved:true,visual_review:options.replay.page};
     const recorded=options.replay.closeups.find(entry=>entry.selector===focusedSelector);
     assert.ok(recorded);
-    return {...recorded.reply,session_id:'fixture'};
+    return {...recorded.reply,session_id:'fixture',task_id:body.task_id,page_signature:'fictional'};
    }
    const i=full?0:Number(focusedSelector.slice(2)),items=full?expected:[{...expected[i],status:'matches_transcription',dom_status:'matches'}];
    if(expire&&!full)clock=120001;
    if(cancel&&!full)walk(root).find(node=>node.text==='Stop remaining close-ups').listeners.click();
    if(detach&&!full)for(const node of walk(root))node.isConnected=false;
-   return {status:running?'running':'complete',session_id:'fixture',segment:0,half:null,target_selector:full?null:focusedSelector,visual_freshness:full?fresh:focusFresh,form_identity_status:full?options.pageIdentity:options.detailIdentity,record_saved:statusSaved,freshness_record_saved:!alreadySaved,freshness_record_status:alreadySaved?'already_saved':'saved',visual_review:{comparisons:items,observations:items.filter((_,index)=>!(unobserved||missing)||!full||index!==0).map((item,index)=>({label:item.label,visible_value:full&&expected.indexOf(item)>0||!full&&badFocused?'misread':item.expected}))}};
+   return {task_id:body.task_id,page_signature:'fictional',status:running?'running':'complete',session_id:'fixture',segment:0,half:null,target_selector:full?null:focusedSelector,visual_freshness:full?fresh:focusFresh,form_identity_status:full?options.pageIdentity:options.detailIdentity,record_saved:statusSaved,freshness_record_saved:!alreadySaved,freshness_record_status:alreadySaved?'already_saved':'saved',visual_review:{comparisons:items,observations:items.filter((_,index)=>!(unobserved||missing)||!full||index!==0).map((item,index)=>({label:item.label,visible_value:full&&expected.indexOf(item)>0||!full&&badFocused?'misread':item.expected}))}};
   }
   throw Error('Unexpected endpoint');
  }};

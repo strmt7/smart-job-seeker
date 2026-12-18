@@ -706,6 +706,7 @@ fn status(
         }
         current.created = Instant::now();
     }
+    result["task_id"] = json!(id);
     Ok(result)
 }
 

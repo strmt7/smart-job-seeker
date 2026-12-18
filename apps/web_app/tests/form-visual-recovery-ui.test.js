@@ -8,7 +8,7 @@ const recovery = source.slice(source.indexOf('let recoveringFormVision = false;'
 assert.ok(helpers.includes('collectFormVisualStatus') && recovery.includes('async function recoverFormVision'));
 const key = 'waypoint-form-vision';
 const capture = {task:'fixture-capture',session:'original',segment:2,half:1,target_selector:null,comparisons_truncated:true,omitted_labels:['Missing label']};
-const complete = {status:'complete',session_id:capture.session,segment:capture.segment,half:capture.half,target_selector:null,
+const complete = {task_id:capture.task,status:'complete',session_id:capture.session,segment:capture.segment,half:capture.half,target_selector:null,
   record_saved:true,freshness_record_saved:true,visual_freshness:'same',
   visual_review:{observations:[{label:'City',visible_value:'Berlin'}],comparisons:[]}};
 function node(tag,text='') {
@@ -63,7 +63,7 @@ test('recovery returns control after 240 running statuses and retries the origin
 });
 
 test('incomplete and mismatched status never clear the original receipt or render observations',async()=>{
-  for(const reply of [{},{...complete,session_id:'other'},{...complete,segment:1},
+  for(const reply of [{},{...complete,task_id:'other'},{...complete,session_id:'other'},{...complete,segment:1},
     {...complete,half:0},{...complete,target_selector:'#other'},{...complete,visual_review:{}},{...complete,visual_review:{observations:[null],comparisons:[]}},Error('Interrupted transport')]){
     const f=fixture(capture,[reply]);
     await f.run();
@@ -81,6 +81,8 @@ test('closing the destination preserves the receipt and a replacement is never c
   const replaced=fixture(capture,[saved=>{saved.set(key,JSON.stringify(replacement));return complete;}]);
   await replaced.run();
   assert.deepEqual(JSON.parse(replaced.saved.get(key)),replacement);
+  assert.equal(replaced.panels[0].isConnected,false);
+  assert.doesNotMatch(text(replaced.panels[0]),/City: Berlin/);
 });
 
 test('definitive stale status retires only the original capture',async()=>{
@@ -92,7 +94,7 @@ test('definitive stale status retires only the original capture',async()=>{
 
 test('legacy receipts recover a targeted close-up without claiming page-wide coverage',async()=>{
   const legacy={task:'legacy',session:'original',segment:0,half:null};
-  const f=fixture(legacy,[{...complete,segment:0,half:null,target_selector:'#field'}]);
+  const f=fixture(legacy,[{...complete,task_id:legacy.task,segment:0,half:null,target_selector:'#field'}]);
   await f.run();
   assert.deepEqual(f.calls,[{task_id:'legacy',session_id:'original',segment:0,half:null}]);
   assert.match(text(f.panels[0]),/Recovered visual review · field close-up/);
@@ -111,4 +113,28 @@ test('unknown start metadata does not imply capture coverage',async()=>{
   const f=fixture(first,[complete]);
   await f.run();
   assert.match(text(f.panels[0]),/Coverage and omitted fields are unknown/);
+});
+
+test('a late poll cannot continue against a replacement page or consume its receipt',async()=>{
+  const first={...capture,page_signature:'original'};
+  const newer={...first,page_signature:'next'};
+  const f=fixture(first,[saved=>{saved.set(key,JSON.stringify(newer));return {...complete,status:'running'};}]);
+  await f.run();
+  assert.equal(f.calls.length,1);
+  assert.equal(f.panels[0].isConnected,false);
+  assert.deepEqual(JSON.parse(f.saved.get(key)),newer);
+  const mismatch=fixture(first,[{...complete,page_signature:'next'}]);
+  await mismatch.run();
+  assert.deepEqual(JSON.parse(mismatch.saved.get(key)),first);
+  assert.doesNotMatch(text(mismatch.panels[0]),/City: Berlin/);
+});
+
+test('restart retires the lost task without starting a replacement or claiming success',async()=>{
+  const f=fixture(capture,[Object.assign(Error('Visual review not found'),{httpStatus:400})]);
+  await f.run();
+  await f.run();
+  assert.deepEqual(f.calls,[scope]);
+  assert.equal(f.saved.has(key),false);
+  assert.match(text(f.panels[0]),/Check the application record/);
+  assert.doesNotMatch(text(f.panels[0]),/Retry|Recovered visual review/);
 });

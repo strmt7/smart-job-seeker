@@ -90,11 +90,16 @@ fn open(stop: &AtomicBool) -> Result<Opened, String> {
         &crate::storage_settings::default_workspace()?,
         workspace_override.as_deref(),
     )?;
+    open_at(&data, stop)
+}
+
+/// Open the selected directory and reconcile interrupted work before accepting requests.
+pub(crate) fn open_at(data: &std::path::Path, stop: &AtomicBool) -> Result<Opened, String> {
     check_stop(stop)?;
     #[cfg(all(feature = "sqlcipher", windows))]
-    let workspace = Workspace::open_encrypted(&data);
+    let workspace = Workspace::open_encrypted(data);
     #[cfg(not(all(feature = "sqlcipher", windows)))]
-    let workspace = Workspace::open(&data);
+    let workspace = Workspace::open(data);
     let workspace = workspace.map_err(|error| match error {
         WorkspaceError::Export(detail) => detail,
         error => error.to_string(),

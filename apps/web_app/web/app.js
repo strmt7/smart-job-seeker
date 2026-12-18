@@ -1803,14 +1803,24 @@ function savedFormVisualReceipt() {
 }
 
 /**
+ * Checks whether this capture still owns the tab's pending review.
+ * @param {object} receipt Original capture scope and any acknowledged page signature.
+ * @returns {boolean} Whether a delayed reply may update this review.
+ */
+function ownsFormVisualReceipt(receipt) {
+  const saved = savedFormVisualReceipt();
+  return saved?.task === receipt.task && saved.session === receipt.session
+    && saved.segment === receipt.segment && saved.half === receipt.half
+    && saved.target_selector === receipt.target_selector && saved.page_signature === receipt.page_signature;
+}
+
+/**
  * Retires only the exact saved capture. A replacement receipt is left intact.
  * @param {object} receipt Original task, review and capture location.
  * @returns {void}
  */
 function clearFormVisualReceipt(receipt) {
-  const saved = savedFormVisualReceipt();
-  if (saved?.task === receipt.task && saved.session === receipt.session && saved.segment === receipt.segment
-    && saved.half === receipt.half && saved.target_selector === receipt.target_selector) {
+  if (ownsFormVisualReceipt(receipt)) {
     sessionStorage.removeItem(formVisualReceiptKey);
   }
 }
@@ -1825,7 +1835,8 @@ async function formVisualStatus(receipt) {
   const {task, session, segment, half, target_selector} = receipt;
   const result = await api('/api/form/visual-review-status', {task_id:task, session_id:session,
     segment, half, ...(target_selector === undefined ? {} : {target_selector})});
-  if (result?.session_id !== session || result.segment !== segment || result.half !== half
+  if (result?.task_id !== task || result.session_id !== session || result.segment !== segment || result.half !== half
+    || (result.status === 'complete' && receipt.page_signature !== undefined && result.page_signature !== receipt.page_signature)
     || (target_selector !== undefined && result.target_selector !== target_selector)
     || !['running', 'complete', 'failed'].includes(result.status)
     || (result.status === 'complete' && (!Array.isArray(result.visual_review?.observations)
@@ -11383,16 +11394,17 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
       if(error.httpStatus>=400 && error.httpStatus<500 && error.httpStatus!==408) clearFormVisualReceipt(pendingReceipt);
       throw error;
     }
+    if(!ownsFormVisualReceipt(pendingReceipt))return;
     if(started?.task_id!==pendingReceipt.task)throw new Error('The visual capture start reply did not match its request.');
     if(!Number.isSafeInteger(started.segments) || started.segments<1 || started.segments>6 || started.segment!==segment || started.half!==half || typeof started.page_signature!=='string' || started.target_selector!==pendingReceipt.target_selector || typeof started.screenshot!=='string')throw new Error('Invalid visual capture metadata');
-    pendingReceipt={...pendingReceipt,capture_metadata_known:true,comparisons_truncated:started.comparisons_truncated===true,omitted_labels:Array.isArray(started.omitted_labels)?started.omitted_labels.slice(0,200).filter(label=>typeof label==='string' && label.length<=200):[]};
+    pendingReceipt={...pendingReceipt,page_signature:started.page_signature,capture_metadata_known:true,comparisons_truncated:started.comparisons_truncated===true,omitted_labels:Array.isArray(started.omitted_labels)?started.omitted_labels.slice(0,200).filter(label=>typeof label==='string' && label.length<=200):[]};
     sessionStorage.setItem(formVisualReceiptKey,JSON.stringify(pendingReceipt));
     if(started.record_saved!==true || started.comparisons_truncated===true || (Array.isArray(started.omitted_labels)&&started.omitted_labels.length))retryCoverage=false;
     if(total===null){total=started.segments;signature=started.page_signature;coverage=started.coverage_complete;for(let next=1;next<total;next++)queue.push({segment:next,half:null});reviewPanel.replaceChildren(element('p',targeted?'This close-up checks only the selected field.':`The model inspects these captured page segments sequentially. Hidden content, nested scrollers and cross-origin frames may be missed. Up to 200 supported filled fields are compared; inspect all fields manually.${started.comparisons_truncated?' Some filled fields exceed comparison limits or cannot be compared; inspect them manually.':''}`,'footnote'));if(Array.isArray(started.omitted_labels))for(const label of started.omitted_labels.slice(0,200))if(typeof label==='string' && label.length<=200)reviewPanel.append(element('p',`Not compared: ${label}`,'review-label'));}
     else if(started.segments!==total || started.page_signature!==signature)throw new Error('The page URL or dimensions changed between captures; inspect again');
     if(started.record_saved===false)reviewPanel.append(element('p','This visual capture could not be saved to the application record.','review-label'));
     const captured=document.createElement('img');captured.alt=`${targeted?'Selected field crop, ':'Page segment '}${segment+1}${half===null?'':`, half ${half+1}`} sent to the local vision model`;captured.src=`data:image/png;base64,${started.screenshot}`;reviewPanel.append(element('h4',targeted?'Field close-up':`Page segment ${segment+1} of ${total}${half===null?'':`, half ${half+1}`}`),captured);
-    const observation=await collectFormVisualStatus(pendingReceipt,()=>reviewPanel.isConnected);
+    const observation=await collectFormVisualStatus(pendingReceipt,()=>reviewPanel.isConnected && ownsFormVisualReceipt(pendingReceipt));
     if(!observation)return;
     clearFormVisualReceipt(pendingReceipt);
     if(observation.record_saved!==true || !(observation.freshness_record_saved===true||observation.freshness_record_status==='already_saved'))retryCoverage=false;
@@ -11454,7 +11466,7 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
    if(pendingReceipt&&formVisualReceiptEnded(e))clearFormVisualReceipt(pendingReceipt);
    if(reviewPanel.isConnected) {
     reviewPanel.append(element('p',`Visual review incomplete: ${e.message}. Inspect the live form manually.`, 'review-label'));
-    if(pendingReceipt && savedFormVisualReceipt()?.task===pendingReceipt.task) {
+    if(pendingReceipt && ownsFormVisualReceipt(pendingReceipt)) {
      const retry=element('button','Recover the original visual result');
      retry.type='button';
      retry.addEventListener('click',()=>{if(!visualButton.disabled)void recoverFormVision();});
@@ -16326,8 +16338,11 @@ async function recoverFormVision() {
   panel.append(element('p',`Recovering visual review for ${captureLabel(pending)}…`));
   anchor.before(panel);
   try {
-    const result = await collectFormVisualStatus(pending, () => panel.isConnected);
-    if (!result) return;
+    const result = await collectFormVisualStatus(pending, () => panel.isConnected && ownsFormVisualReceipt(pending));
+    if (!result || !ownsFormVisualReceipt(pending)) {
+      panel.remove();
+      return;
+    }
     clearFormVisualReceipt(pending);
     if (result.status !== 'complete') throw new Error(result.error || 'Visual review failed');
     panel.replaceChildren(element('h3',`Recovered visual review · ${captureLabel(result)}`),
@@ -16354,11 +16369,18 @@ async function recoverFormVision() {
     if (['changed','unavailable'].includes(result.visual_freshness) || visualReviewNeedsQueueRefresh(review)
       || review.observation_limit_reached === true) await refresh().catch(()=>{});
   } catch (error) {
+    if (savedFormVisualReceipt() && !ownsFormVisualReceipt(pending)) {
+      panel.remove();
+      return;
+    }
     if (formVisualReceiptEnded(error)) clearFormVisualReceipt(pending);
     if (!panel.isConnected) return;
-    panel.replaceChildren(element('p',`Could not recover visual review: ${error.message}. Inspect the current form manually.`,'review-label'));
+    const message = error.httpStatus === 400 && error.message === 'Visual review not found'
+      ? 'This visual check is no longer active. Check the application record for saved results and inspect the form again.'
+      : `Could not recover visual review: ${error.message}. Inspect the current form manually.`;
+    panel.replaceChildren(element('p',message,'review-label'));
     await refresh().catch(()=>{});
-    if (panel.isConnected && savedFormVisualReceipt()?.task === pending.task) {
+    if (panel.isConnected && ownsFormVisualReceipt(pending)) {
       const retry = element('button','Retry recovering visual review');
       retry.type = 'button';
       retry.addEventListener('click', () => {panel.remove();void recoverFormVision();});

@@ -22,7 +22,7 @@ const context = {
       return {task_id:task, segment:body.segment, half:body.half, segments:1, target_selector:body.target_selector, page_signature:'page', coverage_complete:true, screenshot:'fixture', record_saved:true};
     }
     const full = starts.get(body.task_id) === 1;
-    return {status:'complete', session_id:'fictional',segment:body.segment,half:body.half,target_selector:body.target_selector, visual_freshness:'same', record_saved:true, target_unobserved:calls[0]?.target_selector!=null,
+    return {task_id:body.task_id,page_signature:'page',status:'complete', session_id:'fictional',segment:body.segment,half:body.half,target_selector:body.target_selector, visual_freshness:'same', record_saved:true, target_unobserved:calls[0]?.target_selector!=null,
       visual_review:{observations:full ? Array(20).fill({label:'x',visible_value:'y'}) : [], comparisons:[], observation_limit_reached:full}};
   }
 };
