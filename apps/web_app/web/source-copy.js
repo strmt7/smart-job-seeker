@@ -719,6 +719,7 @@
             no_forward_control: 'No next step was found in this section.',
             incomplete_controls: 'The section controls could not be fully inspected.',
             ambiguous_control: 'More than one possible forward control needs review.',
+            navigation_needs_review: 'Check which section the next step belongs to before continuing.',
             unsupported_control: 'The forward control could not be used safely in rehearsal.',
             required_fields_unverified: 'Required fields need review before continuing.',
             dropdown_options_unverified: 'The saved dropdown choices need review before continuing.',
@@ -797,7 +798,8 @@
       const source = captures[lastStop.view - 1];
       const review = captures[lastStop.view];
       if (supportedView(source)) {
-        if (['required_fields_unverified', 'no_forward_control'].includes(lastStop.reason)) {
+        if (['required_fields_unverified', 'no_forward_control', 'ambiguous_control', 'incomplete_controls',
+          'navigation_needs_review', 'control_changed', 'unsupported_control'].includes(lastStop.reason)) {
           initialView = lastStop.view - 1;
         } else if (lastStop.reason === 'no_editable_fields' && lastStop.review_view === lastStop.view + 1
             && supportedView(review) && review.review_observation === true

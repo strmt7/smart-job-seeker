@@ -550,6 +550,7 @@ enum ClickGuard<'a> {
     RecordedSection {
         label: &'a str,
         non_read_before: u64,
+        composite: Option<&'a captured_frame::CompositeNavigation<'a>>,
     },
     #[cfg(windows)]
     RecordedDialog {
@@ -5591,6 +5592,20 @@ impl CdpDriver {
         guard: ClickGuard<'_>,
     ) -> Result<(), DriverError> {
         let locator = self.control_dom_locator(node)?;
+        #[cfg(windows)]
+        let locator = if let ClickGuard::RecordedSection {
+            composite: Some(binding),
+            ..
+        } = guard
+        {
+            let backend = self.backend_node_id(node)?;
+            if backend != binding.button {
+                return Err(DriverError("The saved section button changed".into()));
+            }
+            json!({"backendNodeId": backend})
+        } else {
+            locator
+        };
         let model = self
             .cdp
             .call("DOM.getBoxModel", locator.clone())
@@ -5671,6 +5686,14 @@ impl CdpDriver {
         }
         // Hover handlers can move or cover a control. Recheck the target after
         // moving the pointer so a changed page cannot redirect the click.
+        #[cfg(windows)]
+        if let ClickGuard::RecordedSection {
+            composite: Some(binding),
+            ..
+        } = guard
+        {
+            binding.recheck(self)?;
+        }
         let resolved = self
             .cdp
             .call("DOM.resolveNode", locator.clone())

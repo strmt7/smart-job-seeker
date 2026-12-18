@@ -1734,6 +1734,126 @@ fn planned_navigation_crosses_verified_archived_documents() {
 }
 
 #[test]
+#[ignore = "explicit pipe-only contained engine; composite form navigation and owner changes"]
+fn composite_navigation_requires_one_stable_enclosing_form() {
+    let (template, folder, python) = crate::capture_session::qualification::qualification_config();
+    let url = "https://composition.invalid/apply";
+    for case in ["shared", "competing", "unrelated", "replaced"] {
+        let frame = r#"<iframe id="editor" title="Applicant" width="640" height="210" src="/editor"></iframe>"#;
+        let button = r#"<button type="button" id="next" onclick="window.activations++;location.href='/details'">Continue</button>"#;
+        let contents = if case == "unrelated" {
+            format!("{frame}</form><form>{button}")
+        } else {
+            format!("{frame}{button}")
+        };
+        let hover = if case == "replaced" {
+            "document.querySelector('#next').onpointerenter=()=>{const f=document.querySelector('#editor');f.replaceWith(f.cloneNode(true));window.replaced=true;};"
+        } else {
+            ""
+        };
+        let parent = format!(
+            r#"<!doctype html><link rel=icon href=data:,><style>iframe{{display:block;margin:16px}} button{{padding:16px}}</style>
+        <form><label>Referral code<input id=ref></label>{contents}</form>
+        <script>window.activations=0;window.replaced=false;{hover}</script>"#
+        );
+        let extra = if case == "competing" {
+            "<button type=button>Continue</button>"
+        } else {
+            ""
+        };
+        let editor =
+            format!("<!doctype html><label>First name<input id=person required></label>{extra}");
+        let mut builder =
+            crate::rehearsal_capture::SnapshotBuilder::start(&folder.join(case), url).unwrap();
+        for (page, html) in [
+            (url,parent.as_str()),("https://composition.invalid/editor",editor.as_str()),
+            ("https://composition.invalid/details","<!doctype html><link rel=icon href=data:,><label>City<input id=city required></label>"),
+        ] {
+            let wire = format!("HTTP/1.1 200 Fictional\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{html}",html.len());
+            builder.add(page,waypoint_net::read_asset_response(&mut std::io::Cursor::new(wire.into_bytes()),"GET",1024*1024).unwrap()).unwrap();
+        }
+        let snapshot = builder.finish().unwrap();
+        let mut config = template.clone();
+        config.schema = 2;
+        config.content_root = snapshot.root;
+        config.content_files = snapshot.files;
+        config.entry = snapshot.entry;
+        config.replay_manifest = Some(snapshot.manifest);
+        let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
+        let result = (|| -> Result<(), DriverError> {
+            assert!(ready.appcontainer && ready.capabilities == 0);
+            let form = driver.open(url)?;
+            assert_eq!(form.schema.fields.len(), 2);
+            let field = form.schema.fields.iter().find(|f| f.required).unwrap();
+            let capture = driver.rehearse_recorded_field_progressive(
+                &form,
+                &field.selector,
+                "Taylor",
+                &[],
+                |_| Ok(()),
+            )?;
+            let mut reviewer = Reviewer {
+                label: "Continue",
+                intent: RecordedSectionIntent::Advance,
+                inventory: vec![],
+                visual_checks: 0,
+            };
+            let outcome = driver.advance_recorded_section_planned(
+                &form,
+                &[],
+                &[&capture],
+                true,
+                &mut reviewer,
+            )?;
+            match (case, outcome) {
+                (
+                    "shared",
+                    RecordedSectionOutcome::Advanced {
+                        form: next,
+                        document_transition: Some(_),
+                        ..
+                    },
+                ) => {
+                    assert_eq!(next.schema.fields.len(), 1);
+                    assert_eq!(next.schema.fields[0].label, "City");
+                }
+                (
+                    "competing",
+                    RecordedSectionOutcome::Stopped(RecordedSectionStop::AmbiguousControl),
+                )
+                | (
+                    "unrelated",
+                    RecordedSectionOutcome::Stopped(RecordedSectionStop::NavigationNeedsReview),
+                )
+                | (
+                    "replaced",
+                    RecordedSectionOutcome::Stopped(RecordedSectionStop::UnsupportedControl),
+                ) => {
+                    let state = driver.cdp.call("Runtime.evaluate",json!({"expression":"[window.activations,window.replaced]","returnByValue":true})).map_err(derr)?;
+                    assert_eq!(state["result"]["value"], json!([0, case == "replaced"]));
+                }
+                _ => {
+                    return Err(DriverError(format!(
+                        "Unexpected navigation result for {case}, checks {}",
+                        reviewer.visual_checks
+                    )))
+                }
+            }
+            assert_eq!(
+                reviewer.visual_checks,
+                usize::from(matches!(case, "shared" | "replaced"))
+            );
+            let replay = driver.rehearsal_replay_report()?;
+            assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+            assert_eq!(replay["blocked"], 0);
+            Ok(())
+        })();
+        driver.execute(&BrowserCommand::Close).unwrap();
+        result.unwrap();
+    }
+}
+
+#[test]
 #[ignore = "explicit pipe-only contained engine; embedded forms across enclosing documents"]
 fn planned_navigation_binds_both_embedded_forms() {
     let (mut config, folder, python) =

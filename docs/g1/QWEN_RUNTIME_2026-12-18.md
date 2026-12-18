@@ -759,6 +759,43 @@ of sampled free physical RAM. No delivery occurred. The host audit found
 no project processes, startup items, services or tasks and no matching
 firewall events were observed.
 
+## Enclosing form navigation
+
+The [isolated browser test](../LOCAL_VISION_QUALIFICATION.md#enclosing-form-navigation)
+used a deterministic reviewer in four saved archives. The driver
+verified an answer in a child frame, then advanced to the archived
+destination through the single enclosing form. Three negative cases
+recorded zero button activations. A competing child action and a
+button in an unrelated form stopped before visual review. A frame
+replacement on hover stopped after visual review and before the press.
+No blocked requests or external deliveries were reported.
+
+The model comparison used two independently specified fictional outcomes
+in corpus `44e85687f30fc7f6be3cadb93efe4fbce77cdfd56f0f58130597f65150cd6ce1`.
+Both cases share a layout. They measure a control change, not diversity
+of sites. The parent contains an optional referring employee name and
+the embedded application requires the applicant name. Only the applicant
+name is known.
+
+The first launch stopped before inference because the 12 GiB test worker
+could not keep the host reserve after compilation. With the 10 GiB
+worker, 11 GiB Windows Job and 8 GiB reserve, the single-action case
+verified the applicant, left the referral blank and reached verified
+final review in eight model calls. Peak Job commit was 5.86 GiB.
+The competing-action run stopped on the system commit guard. Its Job
+peaked at 1.98 GiB. A separate model process started during the run.
+The host audit after exit found zero project processes and about 25 MiB
+of available RAM. That observation falls outside the run samples.
+An interrupted run establishes neither successful nor failed navigation.
+
+The earlier child-only navigation regression also passed with an
+archived transition between two enclosing pages. Thirteen focused
+saved-preview tests passed, including refusal to edit later frames
+after an uncertain stop. Five opt-in tests were skipped by that filter.
+The source-copy UI suite checked initial selection of the affected
+view. The closing host audit reported no project processes, startup
+items, services or tasks and no matching firewall events.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,

@@ -159,6 +159,33 @@ inside its logical identity. Distinguish that case from independent captured
 frames with separate view numbers. Preserve any incorrect test assumptions
 and reclassify corrected cases as development.
 
+### Enclosing form navigation
+
+The ignored Windows browser test
+`composite_navigation_requires_one_stable_enclosing_form` uses the
+same private engine configuration and interpreter bindings as
+`planned_navigation_binds_both_embedded_forms`. Use a fresh private
+directory under `target` and an owned, memory-bounded test job. The
+test builds four fictional archives and checks activation in a
+zero-capability browser. It supplies a deterministic reviewer, so
+measure model decisions separately.
+
+For the mixed parent and child case, keep these checks distinct.
+
+- A single parent form contains the optional field, frame and
+  non-submit forward button. An archived destination must be
+  witnessed after the action.
+- If the child also offers a forward button, source ownership is
+  ambiguous. Neither button should be activated.
+- If the button belongs to another form, its label does not establish
+  authority to advance. Inspect both forms without activating it.
+- If pointer movement replaces the frame, the old observations expire.
+  Require zero activations even if the replacement has the same URL.
+
+Keep the existing independent checks for child-only forms, captured
+frames, stale owners and wrong summary answers. A genuine submission
+or an employer page is outside this test.
+
 ## Mixed employment rows
 
 For changes to the workspace picker or career review lifecycle, start with

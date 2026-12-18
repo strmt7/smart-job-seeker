@@ -596,6 +596,10 @@ function harness(api, onFinished, latest = () => null) {
     return find(saved,node => node.tag==='select').value;
   };
   assert.equal(handoffSelection([handoffStop]), '1');
+  for (const reason of ['ambiguous_control','incomplete_controls','navigation_needs_review',
+    'control_changed','unsupported_control']) {
+    assert.equal(handoffSelection([{...handoffStop,reason}]), '1', reason);
+  }
   for (const view of [0, -1, 3, 1.5, '2', null]) {
     assert.equal(handoffSelection([{...handoffStop, view}]), '0');
   }

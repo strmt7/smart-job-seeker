@@ -19,9 +19,14 @@ mod section_document;
 pub use section_document::RecordedDocumentTransition;
 
 use super::*;
+#[cfg(windows)]
+#[path = "composite_navigation.rs"]
+mod composite_navigation;
 use crate::frame_identity::FrameCensusLease;
 #[cfg(windows)]
 use crate::frame_identity::{InlineRecordedAddress, InlineRecordedScope};
+#[cfg(windows)]
+pub(super) use composite_navigation::CompositeNavigation;
 use std::{
     borrow::Cow,
     panic::{catch_unwind, AssertUnwindSafe},
@@ -1016,6 +1021,7 @@ impl CdpDriver {
                 replay_stop(self)?.unwrap_or(RequiredFieldsUnverified),
             ));
         }
+        let mut composite = None;
         let mut inline = match list {
             Some(list) => {
                 if self.verify_recorded_view_document(list).is_err()
@@ -1025,9 +1031,21 @@ impl CdpDriver {
                 }
                 list.inline.clone()
             }
-            None => match self.recorded_section_address(std::iter::once(before).chain(visited))? {
-                Some(address) => Some(self.bind_recorded_inline_scope(&document.frame, address)?),
-                None => None,
+            None => match self.section_documents(std::iter::once(before).chain(visited))? {
+                (false, Some(address)) => {
+                    Some(self.bind_recorded_inline_scope(&document.frame, address)?)
+                }
+                (true, Some(address)) => {
+                    if !matches!(&strategy, SectionReview::Planned(_, None))
+                        || self.section_documents(std::iter::once(before))?
+                            != (true, Some(address.clone()))
+                    {
+                        return Ok(Stopped(NavigationNeedsReview));
+                    }
+                    composite = Some(self.bind_recorded_inline_scope(&document.frame, address)?);
+                    None
+                }
+                (_, None) => None,
             },
         };
         let mut controls = self.recorded_section_controls(inline.as_ref())?;
@@ -1047,6 +1065,26 @@ impl CdpDriver {
         if controls.incomplete {
             return Ok(Stopped(IncompleteControls));
         }
+        let composite_guard = if let Some(scope) = &composite {
+            let child = self.recorded_section_controls(Some(scope))?;
+            if child.incomplete {
+                return Ok(Stopped(IncompleteControls));
+            }
+            if !child.controls.is_empty() || controls.controls.len() > 1 {
+                return Ok(Stopped(AmbiguousControl));
+            }
+            if controls.controls.is_empty() {
+                return Ok(Stopped(NoForwardControl));
+            }
+            let Some(guard) =
+                CompositeNavigation::bind(self, scope, &controls, before, verified_fields)?
+            else {
+                return Ok(Stopped(NavigationNeedsReview));
+            };
+            Some(guard)
+        } else {
+            None
+        };
         if controls.controls.is_empty() {
             return Ok(Stopped(NoForwardControl));
         }
@@ -1187,6 +1225,7 @@ impl CdpDriver {
                 ClickGuard::RecordedSection {
                     label: &target.label,
                     non_read_before: network_before,
+                    composite: composite_guard.as_ref(),
                 },
             )
             .is_err()
@@ -1442,6 +1481,18 @@ impl CdpDriver {
         &self,
         forms: impl Iterator<Item = &'a LiveForm>,
     ) -> Result<Option<InlineRecordedAddress>, DriverError> {
+        match self.section_documents(forms)? {
+            (true, Some(_)) => Err(review()),
+            (_, address) => Ok(address),
+        }
+    }
+
+    #[cfg(windows)]
+    fn section_documents<'a>(
+        &self,
+        forms: impl Iterator<Item = &'a LiveForm>,
+    ) -> Result<(bool, Option<InlineRecordedAddress>), DriverError> {
+        let mut container = false;
         let mut address = None;
         for field in forms.flat_map(|form| &form.schema.fields) {
             let raw = match &self.captured_scope {
@@ -1454,7 +1505,10 @@ impl CdpDriver {
                     .ok_or_else(review)?,
                 None => &field.selector,
             };
-            let current = InlineRecordedAddress::from_selector(raw)?;
+            let Some(current) = InlineRecordedAddress::from_selector(raw)? else {
+                container = true;
+                continue;
+            };
             if address
                 .as_ref()
                 .is_some_and(|previous| *previous != current)
@@ -1465,7 +1519,7 @@ impl CdpDriver {
             }
             address = Some(current);
         }
-        Ok(address.flatten())
+        Ok((container, address))
     }
 
     #[cfg(windows)]

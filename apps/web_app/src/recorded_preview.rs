@@ -1665,22 +1665,9 @@ impl<'a> Rehearsal<'a> {
                     .remove("attachment");
             }
         }
-        // After an unresolved required field, later frames may be inspected
-        // but cannot receive entries from this rehearsal.
-        self.halted |= matches!(
-            reason,
-            FieldChanged
-                | RequiredFieldsUnverified
-                | ReplayGap
-                | DocumentChanged
-                | PageNeedsReview
-                | RelatedPageNeedsReview
-                | WorkerNeedsReview
-                | TransportNeedsReview
-                | NoNewSection
-                | NavigationNeedsReview
-                | UnsupportedControl
-        );
+        // Only a clean end to this scope permits entry in the next one.
+        // Ambiguity or a changed owner still allows read-only inspection.
+        self.halted |= !matches!(reason, NoForwardControl);
         let mut record = json!({"view":view,"status":"stopped","reason":reason});
         if matches!(reason, RequiredFieldsUnverified) {
             let labels: Vec<_> = fields
@@ -3979,6 +3966,29 @@ pub(crate) mod tests {
             );
             assert!(run.halted);
             assert_eq!(run.sections, before);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn uncertain_navigation_blocks_later_frame_edits() {
+        use waypoint_browser::RecordedSectionStop::*;
+        for reason in [
+            AmbiguousControl,
+            IncompleteControls,
+            ControlChanged,
+            NavigationNeedsReview,
+        ] {
+            let mut run = Rehearsal::with_vision(
+                RehearsalVision::manual(std::time::Instant::now()),
+                false,
+                None,
+                std::time::Duration::ZERO,
+            );
+            run.halted = false;
+            run.record_section_stop(1, reason, &[]);
+            run.record_section_stop(2, NoForwardControl, &[]);
+            assert!(run.halted);
         }
     }
 
