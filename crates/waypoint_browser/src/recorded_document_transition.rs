@@ -427,6 +427,59 @@ impl CdpDriver {
         }
     }
 
+    pub(super) fn verify_parent_for_navigation(
+        &mut self,
+        parent: RecordedParent<'_>,
+    ) -> Result<(), DriverError> {
+        let frame = self.mixed_frame.as_ref().ok_or_else(review)?;
+        let scope = self.captured_scope.as_ref().ok_or_else(review)?;
+        if frame.id != scope.frame.id
+            || self.cdp.session != scope.session
+            || parent.form.independent_field_entry_blocked()
+            || parent.form.schema.fields.is_empty()
+            || parent
+                .form
+                .schema
+                .fields
+                .iter()
+                .filter(|field| field.required)
+                .any(|field| {
+                    !parent
+                        .entries
+                        .iter()
+                        .any(|capture| capture.matches_field(field))
+                })
+        {
+            return Err(review());
+        }
+        self.validate_captured_frame(false)?;
+        // Keep the child attached so its field bindings survive the parent
+        // read. Inspector state and frontend node IDs belong to one session.
+        let child = self.captured_scope.take().ok_or_else(review)?;
+        let root = self.root_node.take();
+        let status = self.document_status.take();
+        let identity = std::mem::take(&mut self.review_identity);
+        let result = self.with_protocol_session(&child.frame.parent_session, |driver| {
+            if driver.inspect_current()? != *parent.form {
+                return Err(review());
+            }
+            let controls = driver.recorded_section_controls(None)?;
+            if controls.incomplete || !controls.controls.is_empty() {
+                return Err(review());
+            }
+            for entry in parent.entries {
+                driver.verify_recorded_field(entry)?;
+            }
+            Ok(())
+        });
+        self.captured_scope = Some(child);
+        self.root_node = root;
+        self.document_status = status;
+        self.review_identity = identity;
+        result?;
+        self.validate_captured_frame(false)
+    }
+
     pub(crate) fn verify_mixed_parent(
         &mut self,
         walls: &[String],

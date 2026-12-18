@@ -533,6 +533,36 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             with self.subTest(key=key), patch.dict(row, {key: wrong}), self.assertRaises(ValueError):
                 observe()
 
+    def test_mixed_navigation_requires_same_child_and_rechecked_parent(self):
+        host, first = self.views[:2]
+        self.add_section('city', 'City', 'text', {'value': 'Salem'}, 'Salem')
+        last = self.views[-1]
+        self.fields[-1]['view'] = 3
+        host.update(kind='page', verified_frame_view=2,
+                    document_url_sha256=hashlib.sha256(b'https://fixture.invalid/apply').hexdigest())
+        host['independent_entry']['blocked'] = False
+        for section, view in enumerate([first, last], 1):
+            view.update(kind='frame', section=section, scope_view=2,
+                        document_url_sha256=hashlib.sha256(b'https://forms.invalid/job').hexdigest())
+            view['fields'][0]['control']['logical']['scopes'] = [
+                dict(kind='frame', owner_selector='iframe', document_url='https://forms.invalid/job')]
+        workflow = dict(sections=[['address', 'cv'], ['city']], terminal=dict(kind='manual_review',
+            reason='no_forward_control', document_url_sha256=last['document_url_sha256'], barriers=[]))
+        steps = [dict(status='stopped', reason='no_forward_control', view=1),
+                 dict(status='advanced', view=2, to=3, rechecked_parent_view=1),
+                 dict(status='stopped', reason='no_forward_control', view=3)]
+
+        def observe():
+            return corpus.observe_journey_views(workflow, self.case['expected_fields'],
+                dict(halted=True, sections=steps, fields=self.fields), [host, first, last], self.root)
+
+        self.assertIs(observe(), last)
+        with patch.dict(steps[1], rechecked_parent_view=True), self.assertRaisesRegex(ValueError, 'parent recheck'):
+            observe()
+        last['fields'][0]['control']['logical']['scopes'][0]['owner_selector'] = 'another'
+        with self.assertRaisesRegex(ValueError, 'Changed embedded owner'):
+            observe()
+
     def use_strata(self):
         frames = [dict(sequence=1, task='contact_intent', reasoning_tokens=8,
                        usage=dict(prompt_tokens=100, completion_tokens=12, wall_time_ms=50))]

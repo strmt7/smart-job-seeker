@@ -64,7 +64,7 @@ pub use captured_frame::{
 };
 #[cfg(windows)]
 pub use captured_frame::{
-    RecordedDocumentTransition, RecordedSectionChoice, RecordedSectionIntent,
+    RecordedDocumentTransition, RecordedParent, RecordedSectionChoice, RecordedSectionIntent,
     RecordedSectionOption, RecordedSectionReviewer,
 };
 pub use conditional_field::review_addition;
@@ -551,6 +551,7 @@ enum ClickGuard<'a> {
         label: &'a str,
         non_read_before: u64,
         composite: Option<&'a captured_frame::CompositeNavigation<'a>>,
+        mixed: Option<&'a captured_frame::MixedNavigation<'a>>,
     },
     #[cfg(windows)]
     RecordedDialog {
@@ -5703,6 +5704,14 @@ impl CdpDriver {
         #[cfg(windows)]
         if let ClickGuard::RecordedSection {
             composite: Some(binding),
+            ..
+        } = guard
+        {
+            binding.recheck(self)?;
+        }
+        #[cfg(windows)]
+        if let ClickGuard::RecordedSection {
+            mixed: Some(binding),
             ..
         } = guard
         {

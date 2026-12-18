@@ -2116,17 +2116,65 @@ fn start_saved_form_fixture<'a>(
 #[test]
 #[ignore = "explicit fictional mixed ownership test with an isolated headless engine"]
 fn mixed_form_rejects_competing_and_replaced_owners() {
+    mixed_form_case(MixedCase::ChangedOnInput);
+}
+
+#[test]
+#[ignore = "explicit fictional mixed navigation with isolated headless engine"]
+fn mixed_form_advances_child_with_stable_parent() {
+    mixed_form_case(MixedCase::Stable);
+}
+
+#[test]
+#[ignore = "explicit fictional mixed navigation with isolated headless engine"]
+fn mixed_form_continues_to_another_editor() {
+    mixed_form_case(MixedCase::Continue);
+}
+
+#[test]
+#[ignore = "explicit fictional mixed navigation with isolated headless engine"]
+fn mixed_form_refuses_parent_change_on_hover() {
+    mixed_form_case(MixedCase::ChangedOnHover);
+}
+
+#[test]
+#[ignore = "explicit fictional mixed navigation with isolated headless engine"]
+fn mixed_form_refuses_competing_parent_action() {
+    mixed_form_case(MixedCase::Competing);
+}
+
+#[derive(Debug, PartialEq)]
+enum MixedCase {
+    ChangedOnInput,
+    Stable,
+    Continue,
+    ChangedOnHover,
+    Competing,
+}
+
+fn mixed_form_case(case: MixedCase) {
+    let navigate = case != MixedCase::ChangedOnInput;
+    let hover = case == MixedCase::ChangedOnHover;
+    let competing = case == MixedCase::Competing;
+    let extra = if competing {
+        "<button type=button>Continue</button>"
+    } else {
+        ""
+    };
     let (mut config, folder, python) =
         crate::capture_session::qualification::qualification_config();
     let host = "https://team.invalid/job";
     let child = "https://reference.invalid/details";
-    let mut builder =
-        crate::rehearsal_capture::SnapshotBuilder::start(&folder.join("mixed"), host).unwrap();
+    let mut builder = crate::rehearsal_capture::SnapshotBuilder::start(
+        &folder.join(format!("mixed-{case:?}")),
+        host,
+    )
+    .unwrap();
     for (url, html) in [
         (
             host,
             format!(
-                r#"<label for=name>Applicant name</label><input id=name><br><iframe width=600 height=360 src="{child}"></iframe>
+                r#"<label for=name>Applicant name</label><input id=name>{extra}<br><iframe width=600 height=360 src="{child}"></iframe>
                 <script>addEventListener('message', event => {{
                     if (event.origin === 'https://reference.invalid' &&
                         event.source === document.querySelector('iframe').contentWindow &&
@@ -2136,9 +2184,21 @@ fn mixed_form_rejects_competing_and_replaced_owners() {
         ),
         (
             child,
-            r#"<label for=name>Supervisor name</label><input id=name
+            if navigate {
+                let on_hover = if hover {
+                    "parent.postMessage('changed','https://team.invalid')"
+                } else {
+                    ""
+                };
+                format!(
+                    r#"<main><label for=name>Supervisor name</label><input id=name required>
+                    <button type=button onmouseenter="{on_hover}" onclick="document.body.dataset.used='yes'; document.querySelector('main').innerHTML='&lt;label for=city&gt;City&lt;/label&gt;&lt;input id=city&gt;'">Next section</button></main>"#
+                )
+            } else {
+                r#"<label for=name>Supervisor name</label><input id=name
                 oninput="parent.postMessage('changed','https://team.invalid')">"#
-                .to_owned(),
+                    .to_owned()
+            },
         ),
     ] {
         let body = format!("<!doctype html><link rel=icon href=data:,>{html}");
@@ -2183,6 +2243,47 @@ fn mixed_form_rejects_competing_and_replaced_owners() {
             |_| Ok(()),
         )?;
         driver.verify_recorded_field(&supervisor)?;
+        if navigate {
+            let mut reviewer = Reviewer {
+                label: "Next section",
+                intent: if case == MixedCase::Continue {
+                    RecordedSectionIntent::Continue
+                } else {
+                    RecordedSectionIntent::Advance
+                },
+                inventory: vec![],
+                visual_checks: 0,
+            };
+            let outcome = driver.advance_mixed_child_planned(
+                RecordedParent {
+                    form: &verified,
+                    entries: &[&applicant],
+                },
+                &embedded,
+                &[],
+                &[&supervisor],
+                &mut reviewer,
+            )?;
+            assert_eq!(
+                reviewer.visual_checks,
+                usize::from(!competing),
+                "{:?}",
+                reviewer.inventory
+            );
+            let used = driver.cdp.call("Runtime.evaluate", json!({"expression":"document.body.dataset.used === 'yes'","returnByValue":true})).map_err(derr)?;
+            assert_eq!(used["result"]["value"], !hover && !competing);
+            if hover || competing {
+                assert!(matches!(outcome, RecordedSectionOutcome::Stopped(_)));
+            } else {
+                let RecordedSectionOutcome::Advanced { form, .. } = outcome else {
+                    return Err(DriverError("Expected new child section".into()));
+                };
+                assert_eq!(form.schema.fields[0].label, "City");
+            }
+            assert_eq!(driver.leave_captured_frame()?, verified);
+            assert_eq!(driver.verify_recorded_field(&applicant).is_ok(), !hover);
+            return Ok(());
+        }
         let restored = driver.leave_captured_frame()?;
         assert_eq!(
             restored, verified,

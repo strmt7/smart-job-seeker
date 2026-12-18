@@ -935,9 +935,36 @@ Minimum available physical memory exceeded 19 GiB in both runs. No
 external delivery occurred. The host audit found no remaining project
 processes, services, tasks, startup entries or matching firewall events.
 
-Next require combined evidence across both documents before advancing a
-mixed section. Test stale or disconnected controls, failed captures and
-competing actions before measuring additional complete journeys.
+### Same-document navigation in a separately hosted editor
+
+After f51bf25d, the browser can advance a mixed rehearsal with a single
+eligible button in the child and no competing parent action. It checks
+the bound parent and its required entries before planning, checks both
+documents after pointer movement, and checks the parent again before
+returning a new section. The grader requires a recorded parent recheck
+and a stable child owner across sections. A child summary cannot confirm
+answers on the parent. The browser still stops for mixed document changes.
+
+The first frozen Spanish run verified two of three answers. Qwen selected
+the correct next button with the intent `continue`. The initial browser
+rule only admitted `advance`. Both next-section intents now use the same
+native and visual checks. The development repeat verified the email on
+the parent, the name in the first child section and the city in the next.
+All three matched the independent answers. The run stopped for manual
+review with no further control, without final review or external delivery.
+The repeat used 17 Strata completions at xhigh and 65,536 tokens with
+over 20 GiB minimum available physical memory. Preserve the first failure.
+
+The first grouped native run reused a snapshot directory and two cases
+could not start. Each case now uses a separate destination. Five native
+tests passed, including competing actions, an overwrite during hover,
+replaced owners and both continuation intents. The 64 corpus and 14
+preview tests passed. No project processes, registrations or matching
+firewall events were observed at cleanup.
+
+Next test interrupted child capture and a child section that changes
+documents. Require fresh archive and loader evidence before crossing a
+document boundary, and combined answer evidence before final review.
 
 ## Upstream recheck
 

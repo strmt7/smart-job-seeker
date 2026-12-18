@@ -1136,6 +1136,12 @@ def check_frame_host(host, child, root, *, mixed=False):
             if (any(scope['kind'] == 'frame' for scope in logical['scopes'])
                     or hashlib.sha256(logical['document_url'].encode()).hexdigest() != host.get('document_url_sha256')):
                 raise ValueError('Control does not belong to the parent document')
+    return check_child_owner(host, child, inventory)
+
+
+def check_child_owner(host, child, inventory):
+    """Return one frame owner for the observed child and its controls."""
+    owner = None
     for row in inventory:
         control = row.get('control') if isinstance(row, dict) else None
         control_key(control, 5)
@@ -1145,6 +1151,11 @@ def check_frame_host(host, child, root, *, mixed=False):
                 or hashlib.sha256(logical['document_url'].encode()).hexdigest() != host.get('document_url_sha256')
                 or hashlib.sha256(frames[0]['document_url'].encode()).hexdigest() != child.get('document_url_sha256')):
             raise ValueError('Embedded control does not bind both saved documents')
+        current = frames[0]['owner_selector']
+        if owner is not None and owner != current:
+            raise ValueError('The embedded controls belong to different frames')
+        owner = current
+    return owner
 
 
 def observe_journey_views(workflow, fields, rehearsal, views, root):
@@ -1186,7 +1197,7 @@ def observe_journey_views(workflow, fields, rehearsal, views, root):
     if scope != 1:
         if scope != 2:
             raise ValueError('Unexpected views before the active form')
-        check_frame_host(view_at(1), view_at(2), root, mixed=mixed)
+        owner = check_frame_host(view_at(1), view_at(2), root, mixed=mixed)
         if mixed:
             if (final or len(steps) < 2 or not exact_count(steps[0].get('view'), 1)
                     or steps[0] != {'view': 1, 'status': 'stopped', 'reason': 'no_forward_control'}
@@ -1237,6 +1248,10 @@ def observe_journey_views(workflow, fields, rehearsal, views, root):
                 or not exact_count(view.get('omitted_fields'), 0)
                 or not exact_count(view.get('omitted_walls'), 0)):
             raise ValueError('Incomplete section inventory')
+        if mixed and index > scope and (view.get('kind') != 'frame'
+                or view.get('document_url_sha256') != view_at(scope).get('document_url_sha256')
+                or check_child_owner(view_at(1), view, inventory) != owner):
+            raise ValueError('Changed embedded owner or document during mixed entry')
         observed = set()
         for row in inventory:
             if not isinstance(row, dict):
@@ -1263,6 +1278,8 @@ def observe_journey_views(workflow, fields, rehearsal, views, root):
         source = view_at(step.get('view'))
         status = step.get('status')
         if status == 'advanced':
+            if mixed and not exact_count(step.get('rechecked_parent_view'), 1):
+                raise ValueError('Missing parent recheck during embedded navigation')
             destination, next_ordinal = step.get('to'), ordinal + 1
         elif status == 'conditional_reinspection':
             destination, next_ordinal = step.get('next_view'), ordinal

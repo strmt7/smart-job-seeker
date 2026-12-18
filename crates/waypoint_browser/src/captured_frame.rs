@@ -171,6 +171,38 @@ pub trait RecordedSectionReviewer {
 }
 
 #[cfg(windows)]
+#[derive(Clone, Copy)]
+/// Retained host inspection and verified answers for a separately hosted editor.
+pub struct RecordedParent<'a> {
+    pub form: &'a LiveForm,
+    pub entries: &'a [&'a RecordedFieldCapture],
+}
+
+#[cfg(windows)]
+pub(super) struct MixedNavigation<'a> {
+    parent: RecordedParent<'a>,
+    child: &'a LiveForm,
+    entries: &'a [&'a RecordedFieldCapture],
+    controls: &'a PageControls,
+}
+
+#[cfg(windows)]
+impl MixedNavigation<'_> {
+    pub(super) fn recheck(&self, driver: &mut CdpDriver) -> Result<(), DriverError> {
+        driver.verify_parent_for_navigation(self.parent)?;
+        if driver.inspect_current()? != *self.child
+            || driver.recorded_section_controls(None)? != *self.controls
+        {
+            return Err(review());
+        }
+        for capture in self.entries {
+            driver.verify_recorded_field(capture)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
 enum SectionReview<'a> {
     KnownLabels(&'a mut dyn FnMut(&RecordedTargetCapture) -> Result<(), DriverError>),
     Planned(
@@ -867,6 +899,7 @@ impl CdpDriver {
             verified_fields,
             budget_available,
             SectionReview::KnownLabels(&mut review_target),
+            None,
         )
     }
 
@@ -890,7 +923,40 @@ impl CdpDriver {
             verified_fields,
             budget_available,
             SectionReview::Planned(reviewer, None),
+            None,
         )
+    }
+
+    /// Advance a single child editor with both sets of answers bound to the
+    /// same isolated replay. A child-only summary cannot certify the parent.
+    /// # Errors
+    /// Returns inspection, reviewer or transport failures.
+    #[cfg(windows)]
+    pub fn advance_mixed_child_planned(
+        &mut self,
+        parent: RecordedParent<'_>,
+        before: &LiveForm,
+        visited: &[LiveForm],
+        verified_fields: &[&RecordedFieldCapture],
+        reviewer: &mut dyn RecordedSectionReviewer,
+    ) -> Result<RecordedSectionOutcome, DriverError> {
+        use RecordedSectionOutcome::Stopped;
+        let result = self.advance_recorded_section_inner(
+            before,
+            visited,
+            verified_fields,
+            true,
+            SectionReview::Planned(reviewer, None),
+            Some(parent),
+        )?;
+        if matches!(
+            result,
+            RecordedSectionOutcome::Advanced { .. } | RecordedSectionOutcome::ReviewRequired { .. }
+        ) && self.verify_parent_for_navigation(parent).is_err()
+        {
+            return Ok(Stopped(RecordedSectionStop::NavigationNeedsReview));
+        }
+        Ok(result)
     }
 
     /// Continue from a bound, noneditable list reached in the recorded workflow.
@@ -907,6 +973,7 @@ impl CdpDriver {
             &[],
             true,
             SectionReview::Planned(reviewer, Some(document)),
+            None,
         )
     }
 
@@ -918,6 +985,7 @@ impl CdpDriver {
         verified_fields: &[&RecordedFieldCapture],
         budget_available: bool,
         mut strategy: SectionReview<'_>,
+        parent: Option<RecordedParent<'_>>,
     ) -> Result<RecordedSectionOutcome, DriverError> {
         use RecordedSectionOutcome::{Advanced, ReviewRequired, Stopped};
         use RecordedSectionStop::*;
@@ -1080,9 +1148,16 @@ impl CdpDriver {
         if controls.controls.is_empty() {
             return Ok(Stopped(NoForwardControl));
         }
-        // A control on either document may invalidate answers on the other.
-        // Do not advance until the entire pair can travel together.
-        if self.mixed_frame.is_some() {
+        if self.mixed_frame.is_some()
+            && (parent.is_none()
+                || inline.is_some()
+                || composite.is_some()
+                || embedded_fields.is_some()
+                || controls.controls.len() != 1)
+        {
+            return Ok(Stopped(NavigationNeedsReview));
+        }
+        if parent.is_some_and(|binding| self.verify_parent_for_navigation(binding).is_err()) {
             return Ok(Stopped(NavigationNeedsReview));
         }
         let (target, intent, backend) = match &mut strategy {
@@ -1128,7 +1203,13 @@ impl CdpDriver {
                 let Some(choice) = reviewer.choose(before, &options)? else {
                     return Ok(Stopped(NavigationNeedsReview));
                 };
-                if list.is_some() && choice.intent != RecordedSectionIntent::Advance {
+                if (list.is_some() && choice.intent != RecordedSectionIntent::Advance)
+                    || (parent.is_some()
+                        && !matches!(
+                            choice.intent,
+                            RecordedSectionIntent::Advance | RecordedSectionIntent::Continue
+                        ))
+                {
                     return Ok(Stopped(NavigationNeedsReview));
                 }
                 let Some((target, Some(backend))) = choice
@@ -1230,6 +1311,12 @@ impl CdpDriver {
         if let Some(reason) = replay_stop(self)? {
             return Ok(Stopped(reason));
         }
+        let mixed = parent.map(|parent| MixedNavigation {
+            parent,
+            child: before,
+            entries: verified_fields,
+            controls: &controls,
+        });
         let node = self.node_id(&target.selector)?.ok_or_else(review)?;
         if self
             .click_node_guarded(
@@ -1239,6 +1326,7 @@ impl CdpDriver {
                     label: &target.label,
                     non_read_before: network_before,
                     composite: composite_guard.as_ref(),
+                    mixed: mixed.as_ref(),
                 },
             )
             .is_err()
@@ -1270,7 +1358,11 @@ impl CdpDriver {
             }
             let mut current_document = self.recorded_document()?;
             if current_document != active_document {
-                if inline.is_some() || backend.is_none() || document_transition.is_some() {
+                if parent.is_some()
+                    || inline.is_some()
+                    || backend.is_none()
+                    || document_transition.is_some()
+                {
                     return Ok(Stopped(DocumentChanged));
                 }
                 if self.captured_scope.is_some() {
@@ -1371,7 +1463,7 @@ impl CdpDriver {
                     observation = Some((after, UnexpectedTransition));
                     break;
                 }
-                if (item_list || same_document_editor)
+                if (item_list || same_document_editor || parent.is_some())
                     && (self.inspect_current()? != after
                         || self.recorded_document()? != active_document)
                 {

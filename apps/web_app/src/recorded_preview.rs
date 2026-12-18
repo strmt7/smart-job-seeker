@@ -499,7 +499,7 @@ fn render_archive<'a>(
             &mut views,
             "Page",
             parent,
-            false,
+            SavedScope::Page,
             rehearsal.as_mut().filter(|_| !host),
         )?;
         if host {
@@ -542,13 +542,24 @@ fn render_archive<'a>(
                     let mut restored = None;
                     let view = match driver.enter_captured_frame(&frame) {
                         Ok(form) => {
+                            let answers: Vec<_> =
+                                parent_entries.iter().map(|(_, entry, _)| entry).collect();
+                            let scope = match &parent_binding {
+                                Some(binding) => {
+                                    SavedScope::Mixed(waypoint_browser::RecordedParent {
+                                        form: binding,
+                                        entries: &answers,
+                                    })
+                                }
+                                None => SavedScope::Frame,
+                            };
                             let captured = record_scope(
                                 &mut driver,
                                 &mut evidence,
                                 &mut views,
                                 frame.label(),
                                 form,
-                                true,
+                                scope,
                                 rehearsal.as_mut(),
                             );
                             restored = Some(
@@ -660,18 +671,26 @@ pub(crate) const REHEARSAL_SECONDS: u64 = waypoint_browser::rehearsal::MAX_SESSI
 const VIEW_FIELD_LIMIT: usize = 40;
 
 #[cfg(windows)]
+enum SavedScope<'a> {
+    Page,
+    Frame,
+    Mixed(waypoint_browser::RecordedParent<'a>),
+}
+
+#[cfg(windows)]
 fn record_scope(
     driver: &mut waypoint_browser::CdpDriver,
     evidence: &mut ScreenshotArchive<'_>,
     views: &mut Vec<Value>,
     label: &str,
     mut form: waypoint_applications::driver::LiveForm,
-    embedded: bool,
+    scope: SavedScope<'_>,
     mut rehearsal: Option<&mut Rehearsal<'_>>,
 ) -> Result<(), String> {
     use waypoint_browser::{
         RecordedDocumentTransition, RecordedSectionOutcome, RecordedViewDocument,
     };
+    let embedded = !matches!(scope, SavedScope::Page);
     let first_view = views.len() + 1;
     let first_entry = rehearsal.as_ref().map_or(0, |run| run.fields.len());
     let mut summary_attachments = std::collections::BTreeMap::new();
@@ -731,6 +750,9 @@ fn record_scope(
             capture["section"] = json!(section);
             if let Some((from, control, document_transition)) = pending.take() {
                 let mut record = json!({"view":from,"status":"advanced","to":view,"control":bounded_text(&control)});
+                if matches!(scope, SavedScope::Mixed(_)) {
+                    record["rechecked_parent_view"] = json!(1);
+                }
                 if let Some(proof) = document_transition {
                     record["document_transition"] = json!(proof);
                 }
@@ -824,9 +846,14 @@ fn record_scope(
             view,
             item_list_image: item_list.as_ref().map(|_| image.as_str()),
         };
-        let advance = match &item_list {
-            Some(document) => driver.advance_recorded_item_list(&form, document, &mut reviewer),
-            None => driver.advance_recorded_section_planned(
+        let advance = match (&scope, &item_list) {
+            (SavedScope::Mixed(parent), None) => {
+                driver.advance_mixed_child_planned(*parent, &form, &prior, &verified, &mut reviewer)
+            }
+            (_, Some(document)) => {
+                driver.advance_recorded_item_list(&form, document, &mut reviewer)
+            }
+            (_, None) => driver.advance_recorded_section_planned(
                 &form,
                 &prior,
                 &verified,
@@ -891,7 +918,10 @@ fn record_scope(
                     (first_view, section, view),
                 ) {
                     Ok(mut captured) => {
-                        if let Some(summary) = summary {
+                        // A child-only summary has no evidence for the host's answers.
+                        if let Some(summary) =
+                            summary.filter(|_| !matches!(scope, SavedScope::Mixed(_)))
+                        {
                             let report = crate::recorded_summary::inspect(
                                 driver,
                                 &form,
