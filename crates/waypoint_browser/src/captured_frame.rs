@@ -1007,7 +1007,7 @@ impl CdpDriver {
                     .iter()
                     .any(|capture| capture.command_selector() == Some(field.selector.as_str()))
             });
-        if required_unverified {
+        if required_unverified || self.mixed_frame.is_some() {
             if self.inspect_current()? != *before || self.recorded_document()? != document {
                 return Ok(Stopped(DocumentChanged));
             }
@@ -1017,9 +1017,12 @@ impl CdpDriver {
             {
                 return Ok(Stopped(FieldChanged));
             }
-            return Ok(Stopped(
-                replay_stop(self)?.unwrap_or(RequiredFieldsUnverified),
-            ));
+            if let Some(reason) = replay_stop(self)? {
+                return Ok(Stopped(reason));
+            }
+            if required_unverified {
+                return Ok(Stopped(RequiredFieldsUnverified));
+            }
         }
         let mut composite = None;
         let mut inline = match list {
@@ -1076,6 +1079,11 @@ impl CdpDriver {
         }
         if controls.controls.is_empty() {
             return Ok(Stopped(NoForwardControl));
+        }
+        // A control on either document may invalidate answers on the other.
+        // Do not advance until the entire pair can travel together.
+        if self.mixed_frame.is_some() {
+            return Ok(Stopped(NavigationNeedsReview));
         }
         let (target, intent, backend) = match &mut strategy {
             SectionReview::KnownLabels(_) => {

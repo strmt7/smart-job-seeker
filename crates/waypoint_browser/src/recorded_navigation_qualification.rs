@@ -2113,6 +2113,72 @@ fn start_saved_form_fixture<'a>(
     (builder, entry)
 }
 
+#[test]
+#[ignore = "explicit fictional mixed ownership test with an isolated headless engine"]
+fn mixed_form_rejects_competing_and_replaced_owners() {
+    let (mut config, folder, python) =
+        crate::capture_session::qualification::qualification_config();
+    let host = "https://team.invalid/job";
+    let child = "https://reference.invalid/details";
+    let mut builder =
+        crate::rehearsal_capture::SnapshotBuilder::start(&folder.join("mixed"), host).unwrap();
+    for (url, html) in [
+        (
+            host,
+            format!(
+                r#"<label for=name>Applicant name</label><input id=name><br><iframe width=600 height=360 src="{child}"></iframe>"#
+            ),
+        ),
+        (
+            child,
+            "<label for=name>Supervisor name</label><input id=name>".to_owned(),
+        ),
+    ] {
+        let body = format!("<!doctype html><link rel=icon href=data:,>{html}");
+        let wire = format!("HTTP/1.1 200 Fictional\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        let response =
+            waypoint_net::read_asset_response(&mut std::io::Cursor::new(wire), "GET", 1024 * 1024)
+                .unwrap();
+        builder.add(url, response).unwrap();
+    }
+    let snapshot = builder.finish().unwrap();
+    config.schema = 2;
+    config.content_root = snapshot.root;
+    config.content_files = snapshot.files;
+    config.entry = snapshot.entry;
+    config.replay_manifest = Some(snapshot.manifest);
+    let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
+    assert!(ready.appcontainer && ready.capabilities == 0);
+    let outcome = (|| -> Result<(), DriverError> {
+        let parent = driver.open(host)?;
+        assert!(parent.independent_field_entry_blocked());
+        let census = driver.captured_frames()?;
+        let [frame] = census.frames.as_slice() else {
+            return Err(DriverError("Expected one owner".into()));
+        };
+        let verified = driver.prepare_mixed_parent(frame, &parent)?;
+        assert!(!verified.independent_field_entry_blocked());
+        assert_eq!(verified, driver.inspect_current()?);
+        for expression in [
+            "const rival=document.createElement('iframe'); rival.hidden=true; document.body.append(rival); true",
+            "rival.remove(); const original=document.querySelector('iframe'); original.replaceWith(original.cloneNode()); true"
+        ] {
+            let result = driver.cdp.call("Runtime.evaluate", json!({"expression":expression, "returnByValue":true})).map_err(derr)?;
+            assert_eq!(result["result"]["value"], true);
+            assert!(driver.inspect_current().is_err());
+            assert!(driver.enter_captured_frame(frame).is_err());
+        }
+        Ok(())
+    })();
+    let replay = driver.rehearsal_replay_report();
+    driver.execute(&BrowserCommand::Close).unwrap();
+    assert_eq!(
+        replay.unwrap()["external_delivery"],
+        "not_performed_by_replay"
+    );
+    outcome.unwrap();
+}
+
 fn open_saved_form_fixture(
     driver: &mut CdpDriver,
     entry: &str,

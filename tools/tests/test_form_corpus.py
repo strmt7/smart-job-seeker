@@ -507,6 +507,32 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             corpus.check_frame_host(host, dict(child, document_url_sha256=self.current), self.root)
 
+    def test_mixed_form_requires_verified_parent_and_separate_child_inventory(self):
+        host, child = self.views[:2]
+        host.update(kind='page', verified_frame_view=2)
+        host['independent_entry']['blocked'] = False
+        child.update(kind='frame', section=1, scope_view=2)
+        logical = child['fields'][0]['control']['logical']
+        logical['scopes'] = [dict(kind='frame', owner_selector='iframe', document_url='https://forms.invalid/job')]
+        host['document_url_sha256'] = hashlib.sha256(logical['document_url'].encode()).hexdigest()
+        child['document_url_sha256'] = hashlib.sha256(b'https://forms.invalid/job').hexdigest()
+        workflow = dict(sections=[['address', 'cv']], terminal=dict(kind='manual_review',
+            reason='no_forward_control', document_url_sha256=child['document_url_sha256'], barriers=[]))
+        steps = [dict(status='stopped', reason='no_forward_control', view=index) for index in (1, 2)]
+
+        def observe():
+            return corpus.observe_journey_views(workflow, self.case['expected_fields'],
+                dict(halted=True, sections=steps, fields=self.fields), [host, child], self.root)
+
+        self.assertIs(observe(), child)
+        for row, key, wrong in [
+                (host, 'wall_count', 1), (host, 'verified_frame_view', 3),
+                (host, 'document_url_sha256', self.review), (host, 'fields', child['fields']),
+                (steps[0], 'reason', 'required_fields_unverified'), (self.fields[0], 'native_verified', False),
+                (self.fields[1], 'view', 1), (child, 'image', host['image'])]:
+            with self.subTest(key=key), patch.dict(row, {key: wrong}), self.assertRaises(ValueError):
+                observe()
+
     def use_strata(self):
         frames = [dict(sequence=1, task='contact_intent', reasoning_tokens=8,
                        usage=dict(prompt_tokens=100, completion_tokens=12, wall_time_ms=50))]

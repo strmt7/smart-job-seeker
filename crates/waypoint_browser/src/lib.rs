@@ -782,6 +782,8 @@ pub struct CdpDriver {
     // One owned inspector sheet per main-frame document, empty outside captures.
     capture_sheet: Option<(String, String, String)>,
     captured_scope: Option<captured_frame::CapturedScope>,
+    #[cfg(windows)]
+    mixed_frame: Option<CapturedFrame>,
     review_identity: review_identity::Binding,
 }
 
@@ -2110,6 +2112,8 @@ impl CdpDriver {
             document_status: None,
             capture_sheet: None,
             captured_scope: None,
+            #[cfg(windows)]
+            mixed_frame: None,
             review_identity: Default::default(),
         };
         driver.cdp.call("Page.enable", json!({})).map_err(derr)?;
@@ -3449,6 +3453,16 @@ impl CdpDriver {
                 _ => walls.push("The main page response status could not be verified; manual review is required".into()),
             }
         }
+        #[cfg(windows)]
+        let scope_identity = if self.mixed_frame.is_some() && self.captured_scope.is_none() {
+            let identity = self.verify_mixed_parent(&walls, scope_identity.as_deref())?;
+            // Both documents have a current native binding. No other wall
+            // type is eligible and any change invalidates this inspection.
+            walls.clear();
+            Some(identity)
+        } else {
+            scope_identity
+        };
         Ok(LiveForm::from_scoped_inspection(
             schema,
             walls,

@@ -1111,17 +1111,31 @@ def check_conditional_steps(expected_steps, steps, views, inventories, entries, 
             raise ValueError('Conditional reinspection lacks its verified triggering entry')
 
 
-def check_frame_host(host, child, root):
-    """Bind the saved empty host and first child controls to both document images."""
+def check_frame_host(host, child, root, *, mixed=False):
+    """Bind the saved host and first child controls to both document images."""
     inventory = child.get('fields')
     if (host.get('kind') != 'page' or child.get('kind') != 'frame'
             or not exact_count(host.get('verified_frame_view'), 2)
             or not exact_count(host.get('scope_view'), 1) or not exact_count(host.get('section'), 1)
-            or host.get('fields') != [] or not exact_count(host.get('field_count'), 0)
+            or not isinstance(host.get('fields'), list) or bool(host['fields']) != mixed
+            or not exact_count(host.get('field_count'), len(host['fields']))
             or not exact_count(host.get('omitted_fields'), 0) or not exact_count(host.get('omitted_walls'), 0)
             or not image_bound(host, root) or host.get('image') == child.get('image')
             or not isinstance(inventory, list) or not inventory):
-        raise ValueError('Missing verified empty host or embedded form evidence')
+        raise ValueError('Missing verified host or embedded form evidence')
+    if mixed:
+        entry = host.get('independent_entry')
+        if (not exact_count(host.get('wall_count'), 0) or not isinstance(entry, dict)
+                or entry.get('blocked') is not False or entry.get('barriers') != []
+                or not exact_count(entry.get('barrier_count'), 0)):
+            raise ValueError('Unresolved parent entry barrier')
+        for row in host['fields']:
+            control = row.get('control') if isinstance(row, dict) else None
+            control_key(control, 5)
+            logical = control['logical']
+            if (any(scope['kind'] == 'frame' for scope in logical['scopes'])
+                    or hashlib.sha256(logical['document_url'].encode()).hexdigest() != host.get('document_url_sha256')):
+                raise ValueError('Control does not belong to the parent document')
     for row in inventory:
         control = row.get('control') if isinstance(row, dict) else None
         control_key(control, 5)
@@ -1168,10 +1182,17 @@ def observe_journey_views(workflow, fields, rehearsal, views, root):
     active = view_at(stop.get('view'))
     scope = active.get('scope_view')
     view_at(scope)
+    mixed = scope == 2 and bool(view_at(1).get('fields'))
     if scope != 1:
         if scope != 2:
             raise ValueError('Unexpected views before the active form')
-        check_frame_host(view_at(1), view_at(2), root)
+        check_frame_host(view_at(1), view_at(2), root, mixed=mixed)
+        if mixed:
+            if (final or len(steps) < 2 or not exact_count(steps[0].get('view'), 1)
+                    or steps[0] != {'view': 1, 'status': 'stopped', 'reason': 'no_forward_control'}
+                    or end_index != len(views)):
+                raise ValueError('Unverified transition from the parent to the embedded form')
+            steps = steps[1:]
     if (scope > stop['view'] or end.get('document_url_sha256') != terminal['document_url_sha256']
             or end.get('scope_view') != scope or not exact_count(end.get('section'), len(workflow['sections']))
             or not image_bound(end, root)):
@@ -1202,10 +1223,10 @@ def observe_journey_views(workflow, fields, rehearsal, views, root):
     grouped = [set() for _ in workflow['sections']]
     inventories = {}
     section = 1
-    for index in range(scope, stop['view'] + 1):
+    for index in range(1 if mixed else scope, stop['view'] + 1):
         view = view_at(index)
         ordinal = view.get('section')
-        if (view.get('scope_view') != scope or type(ordinal) is not int
+        if (not exact_count(view.get('scope_view'), 1 if mixed and index == 1 else scope) or type(ordinal) is not int
                 or ordinal not in (section, section + 1) or ordinal > len(grouped)
                 or not image_bound(view, root)):
             raise ValueError('Invalid ordered native section or screenshot')
@@ -1228,6 +1249,12 @@ def observe_journey_views(workflow, fields, rehearsal, views, root):
             observed.add(field['id'])
         inventories[index] = observed
         grouped[ordinal - 1].update(observed)
+    if mixed:
+        verified = {control_key(entry.get('control'), 5) for entry in rehearsal['fields']
+                    if exact_count(entry.get('view'), 1) and entry.get('status') == 'visually_matched'
+                    and entry.get('native_verified') is True}
+        if any(row['required'] and control_key(row['control'], 5) not in verified for row in view_at(1)['fields']):
+            raise ValueError('Missing verified required parent entry')
     if section != len(grouped) or grouped != [set(items) for items in workflow['sections']]:
         raise ValueError('Native sections differ from the declared order or control inventory')
 

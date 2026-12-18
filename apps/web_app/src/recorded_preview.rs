@@ -463,15 +463,35 @@ fn render_archive<'a>(
         {
             return Err("Saved page entry changed during setup".into());
         }
-        let parent = driver.open(&entry).map_err(|error| error.to_string())?;
+        let mut parent = driver.open(&entry).map_err(|error| error.to_string())?;
         // Keep the host's blocked inspection intact. Only the child can
         // receive entries, after the complete census and archive checks.
-        let host = rehearsal.as_ref().is_some_and(|run| !run.halted)
-            && waypoint_browser::CdpDriver::recorded_frame_host(&parent);
+        let candidate = rehearsal.as_ref().is_some_and(|run| !run.halted)
+            && waypoint_browser::CdpDriver::recorded_frame_candidate(&parent);
+        let host = candidate && parent.schema.fields.is_empty();
         let host_barriers = host.then(|| parent.independent_field_barriers());
         // Pin the owner before the host screenshot. Ordinary pages can
         // navigate during entry, so enumerate those only after record_scope.
-        let initial_frames = host.then(|| driver.captured_frames());
+        let initial_frames = candidate.then(|| driver.captured_frames());
+        let mut mixed = false;
+        if let Some(Ok(frames)) = &initial_frames {
+            if !host && !frames.truncated && frames.uninspected == 0 && frames.frames.len() == 1 {
+                match driver.prepare_mixed_parent(&frames.frames[0], &parent) {
+                    Ok(verified) => {
+                        parent = verified;
+                        mixed = true;
+                    }
+                    Err(error) => {
+                        // Retain a read-only handoff only if the blocked
+                        // parent was restored exactly after preflight.
+                        if driver.inspect_current().as_ref().ok() != Some(&parent) {
+                            return Err(error.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        let parent_binding = mixed.then(|| parent.clone());
         let mut views = Vec::new();
         record_scope(
             &mut driver,
@@ -510,10 +530,29 @@ fn render_archive<'a>(
                 uninspected = frames.uninspected;
                 truncated = frames.truncated;
                 for frame in frames.frames {
+                    let mut parent_entries = Vec::new();
+                    if let (Some(binding), Some(run)) = (&parent_binding, rehearsal.as_mut()) {
+                        if !run.halted {
+                            if views.len() != 1
+                                || driver.inspect_current().as_ref().ok() != Some(binding)
+                                || run.captures.iter().any(|(_, capture, _)| {
+                                    driver.verify_recorded_field(capture).is_err()
+                                })
+                            {
+                                run.record_section_stop(
+                                    1,
+                                    waypoint_browser::RecordedSectionStop::FieldChanged,
+                                    &[],
+                                );
+                            } else {
+                                parent_entries = std::mem::take(&mut run.captures);
+                            }
+                        }
+                    }
                     let view = match driver.enter_captured_frame(&frame) {
                         Ok(form) => {
                             let delegated =
-                                host && rehearsal.as_ref().is_some_and(|run| !run.halted);
+                                candidate && rehearsal.as_ref().is_some_and(|run| !run.halted);
                             let child_view = views.len() + 1;
                             let captured = record_scope(
                                 &mut driver,
@@ -524,11 +563,28 @@ fn render_archive<'a>(
                                 true,
                                 rehearsal.as_mut(),
                             );
-                            driver
+                            let restored = driver
                                 .leave_captured_frame()
                                 .map_err(|error| error.to_string())?;
                             if delegated && captured.is_ok() {
-                                views[0]["verified_frame_view"] = json!(child_view);
+                                if parent_binding
+                                    .as_ref()
+                                    .is_some_and(|binding| binding != &restored)
+                                    || parent_entries.iter().any(|(_, capture, _)| {
+                                        driver.verify_recorded_field(capture).is_err()
+                                    })
+                                {
+                                    if let Some(run) = rehearsal.as_mut() {
+                                        run.captures = parent_entries;
+                                        run.record_section_stop(
+                                            1,
+                                            waypoint_browser::RecordedSectionStop::FieldChanged,
+                                            &[],
+                                        );
+                                    }
+                                } else {
+                                    views[0]["verified_frame_view"] = json!(child_view);
+                                }
                             }
                             captured
                         }

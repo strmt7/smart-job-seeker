@@ -873,6 +873,42 @@ Checks passed for 62 corpus tests, 13 preview tests, a native response
 test and isolated navigation across saved child documents. The host audit
 reported zero project processes, registrations or matching firewall events.
 
+### Mixed parent and child entries
+
+On the working tree following 453f6411, the isolated saved browser
+inspected the direct child and restored the blocked parent before
+permitting independent entry. Each fresh parent inspection checks the
+single owner, target, original document responses and loader identities.
+The parent must finish without a forward control. The browser checks the
+parent answers before switching and after returning. Mixed navigation
+still requires review. This evidence does not authorize live edits.
+
+The English development case previously stopped before inference. Its
+first mixed run verified the applicant name, left the unknown supervisor
+blank and reported the required field. The old grader rejected the
+nonempty host. The revised grader accepted the retained evidence, rejected
+a missing host link and passed a fresh end-to-end rerun. Keep the original
+failure and both development observations separate from held-out results.
+
+One new frozen Spanish case required an email on the parent and a full
+name in the child beside a reference with the same label. The first run
+verified 2/2 answers natively and visually, left the optional reference
+blank and stopped for review without a forward control. No incorrect or
+unexpected entries, blocked replay requests or external delivery occurred
+in either final run. Neither case reached a final review screen.
+
+Strata used xhigh at 65,536 tokens with six completions in the English
+rerun and ten in Spanish. Minimum available RAM exceeded 21 GiB in both.
+The isolated browser rejected hidden competing and replaced owners.
+63 corpus and 13 preview tests passed. The host audit found no project
+processes, services, tasks or startup entries. No matching firewall
+events were recorded during this work.
+
+Next verify changes to a parent answer triggered by child activity.
+Require combined evidence across both documents before advancing a
+mixed section. Test stale or disconnected controls and competing actions
+before measuring additional complete journeys.
+
 ## Upstream recheck
 
 [Strata 0.2.34](https://github.com/Niko1221/Strata/releases/tag/v0.2.34)

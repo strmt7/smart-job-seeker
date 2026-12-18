@@ -319,20 +319,27 @@ fn transition(
 }
 
 impl CdpDriver {
-    /// Only an empty host with exclusively frame-related barriers can defer
-    /// entry to a separately verified child. This does not authorize edits.
+    /// Identify an empty host eligible for separate child inspection.
     pub fn recorded_frame_host(form: &LiveForm) -> bool {
-        form.schema.fields.is_empty()
-            && form
-                .walls
-                .iter()
-                .any(|wall| wall == INACCESSIBLE_FRAME_FORM_REVIEW)
-            && form.walls.iter().all(|wall| {
+        form.schema.fields.is_empty() && Self::recorded_frame_candidate(form)
+    }
+
+    fn only_frame_walls(walls: &[String]) -> bool {
+        walls
+            .iter()
+            .any(|wall| wall == INACCESSIBLE_FRAME_FORM_REVIEW)
+            && walls.iter().all(|wall| {
                 matches!(
                     wall.as_str(),
                     INACCESSIBLE_FRAME_FORM_REVIEW | UNINSPECTED_FRAME_REVIEW
                 )
             })
+    }
+
+    /// Identify forms whose only unresolved barriers concern the child.
+    /// This does not certify the owner or permit entry.
+    pub fn recorded_frame_candidate(form: &LiveForm) -> bool {
+        Self::only_frame_walls(&form.walls)
             && form
                 .independent_field_barriers()
                 .iter()
@@ -351,6 +358,10 @@ impl CdpDriver {
         {
             return Err(review());
         }
+        self.verify_frame_documents(frame)
+    }
+
+    fn verify_frame_documents(&mut self, frame: &CapturedFrame) -> Result<(), DriverError> {
         self.parent_frame_owner(frame)?;
         let root = self.document_with_frames(true)?;
         let mut owners = Vec::new();
@@ -374,6 +385,75 @@ impl CdpDriver {
             return Err(review());
         }
         Ok(())
+    }
+
+    /// Inspect a single separately archived child before enabling independent
+    /// entry on its parent. The lease lasts only for this isolated rehearsal.
+    /// # Errors
+    /// Rejects incomplete inspections, other barriers and changed documents.
+    pub fn prepare_mixed_parent(
+        &mut self,
+        frame: &CapturedFrame,
+        parent: &LiveForm,
+    ) -> Result<LiveForm, DriverError> {
+        self.require_recorded_frames()?;
+        if self.mixed_frame.is_some()
+            || self.captured_scope.is_some()
+            || parent.schema.fields.is_empty()
+            || !Self::recorded_frame_candidate(parent)
+            || self.inspect_current()? != *parent
+        {
+            return Err(review());
+        }
+        self.verify_frame_documents(frame)?;
+        let child = self.enter_captured_frame(frame)?;
+        let parent_again = self.leave_captured_frame()?;
+        if child.schema.fields.is_empty()
+            || !child.walls.is_empty()
+            || child.independent_field_entry_blocked()
+            || parent_again != *parent
+        {
+            return Err(review());
+        }
+        self.mixed_frame = Some(frame.clone());
+        match self.inspect_current() {
+            Ok(form) if form.schema == parent.schema && !form.independent_field_entry_blocked() => {
+                Ok(form)
+            }
+            _ => {
+                self.mixed_frame = None;
+                Err(review())
+            }
+        }
+    }
+
+    pub(crate) fn verify_mixed_parent(
+        &mut self,
+        walls: &[String],
+        prior: Option<&str>,
+    ) -> Result<String, DriverError> {
+        if !Self::only_frame_walls(walls) {
+            return Err(review());
+        }
+        let pinned = self.mixed_frame.clone().ok_or_else(review)?;
+        let current = self.captured_frames()?;
+        let [frame] = current.frames.as_slice() else {
+            return Err(review());
+        };
+        if current.truncated
+            || current.uninspected != 0
+            || frame.target != pinned.target
+            || frame.loader != pinned.loader
+            || frame.url != pinned.url
+            || frame.owner != pinned.owner
+            || frame.parent_session != pinned.parent_session
+        {
+            return Err(review());
+        }
+        self.verify_frame_documents(&pinned)?;
+        Ok(waypoint_domain::sha256_hex(
+            format!("{}:{}", pinned.id, prior.unwrap_or_default()).as_bytes(),
+        ))
     }
 
     /// Returns the recorded transition proof from the supplied prior and active documents, replay
