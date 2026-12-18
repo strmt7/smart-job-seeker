@@ -1333,6 +1333,8 @@ fn native_runtime_verifies_rendered_form_values() {
                 }
                 let mut seen = std::collections::BTreeSet::new();
                 mapping["headings"] = json!([]);
+                let enlarge = std::env::var("WAYPOINT_HEADING_DOUBLE").as_deref() == Ok("1");
+                mapping["heading_scale"] = json!(if enlarge { 2 } else { 1 });
                 for field in &preview.schema.fields {
                     let scope: Vec<_> = field
                         .context
@@ -1350,6 +1352,11 @@ fn native_runtime_verifies_rendered_form_values() {
                     for (index, expected) in scope.iter().enumerate() {
                         let image = crate::recorded_target_image::isolate_heading(&capture, index)?
                             .ok_or("Overlapping heading")?;
+                        let image = if enlarge {
+                            crate::recorded_target_image::double_samples(&image)?
+                        } else {
+                            image
+                        };
                         let headings = mapping["headings"].as_array_mut().unwrap();
                         save_image(
                             &fixtures.join(format!("heading-source-{}.png", headings.len())),

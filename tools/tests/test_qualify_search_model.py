@@ -48,13 +48,18 @@ class StrataProtocolTests(unittest.TestCase):
                                  source_sha256=hashlib.sha256(base64.b64encode(source)).hexdigest(),
                                  observed=label, index=0, matched=True, image_base64_sha256=encoded))
                 frames.append(dict(image_base64_sha256=encoded, png_sha256=hashlib.sha256(image).hexdigest()))
-            result = {'mapping': {'headings': rows, 'child_scope': {'id': 'scope'}},
+            result = {'mapping': {'headings': rows, 'heading_scale': 1, 'child_scope': {'id': 'scope'}},
                       'runtime': {'frames': frames}}
 
             def grade():
                 return drafts.verify_heading_probe(result, root, 'contact-regions')
 
             self.assertEqual(grade(), {'matched': 2, 'total': 2})
+            with patch.dict(result['mapping'], heading_scale=2):
+                with self.assertRaises(RuntimeError):
+                    grade()
+                self.assertEqual(drafts.verify_heading_probe(
+                    result, root, 'contact-regions', 2), {'matched': 2, 'total': 2})
             with patch.dict(rows[0], observed='Candide', matched=False):
                 self.assertEqual(grade(), {'matched': 1, 'total': 2})
             for change in (dict(selector=rows[1]['selector']), dict(expected='Other', observed='Other'),

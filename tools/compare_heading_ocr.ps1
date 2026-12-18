@@ -4,7 +4,8 @@
 param(
     [Parameter(Mandatory)][string]$Regions,
     [Parameter(Mandatory)][string]$Sections,
-    [Parameter(Mandatory)][string]$Similar
+    [Parameter(Mandatory)][string]$Similar,
+    [string]$French
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -52,6 +53,12 @@ $fixtures = @(
     @('contact-sections', $Sections, '972ce48c76de5099e5fb443977670d9894deee36a2495132cc97dfb5881ebd30'),
     @('contact-similar', $Similar, '094ad6fc29631f799f13f648d8fcf59d86e076faeda8082805b6393e1c973d6d')
 )
+if ($French) {
+    $fixtures += ,@('contact-fr', $French, '3f3e925f851531618e171a3564afbd8940ca6710f91c6cbd4a18a9a24a300d09')
+}
+function Test-UniqueLine([string[]]$Lines, [string]$Expected) {
+    return @($Lines | Where-Object { [string]::Equals($_, $Expected, [StringComparison]::Ordinal) }).Count -eq 1
+}
 $truth = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot '../apps/web_app/tests/fictional-form-vision/contact-truth.json') | ConvertFrom-Json
 $rows = foreach ($fixture in $fixtures) {
     $name, $path, $digest = $fixture
@@ -62,8 +69,8 @@ $rows = foreach ($fixture in $fixtures) {
     [pscustomobject]@{
         fixture = $name
         sha256 = $digest
-        headings = @($headings | Where-Object { @($lines -ceq $_).Count -eq 1 }).Count
-        values = @($values | Where-Object { @($lines -ceq $_).Count -eq 1 }).Count
+        headings = @($headings | Where-Object { Test-UniqueLine $lines $_ }).Count
+        values = @($values | Where-Object { Test-UniqueLine $lines $_ }).Count
         lines = $lines
     }
 }

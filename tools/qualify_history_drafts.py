@@ -707,12 +707,14 @@ def rendered_job_limits(available, reserve):
     return 10, max(12, usable)
 
 
-def verify_heading_probe(result, native, scenario):
+def verify_heading_probe(result, native, scenario, scale=1):
     """Grade the two fictional sections independently of the DOM and value checks."""
     truth = REPO / 'apps/web_app/tests/fictional-form-vision/contact-truth.json'
     expected = json.loads(truth.read_bytes())[scenario]['heading_checks']
     mapping = result['mapping']
     rows = mapping['headings']
+    if type(mapping.get('heading_scale')) is not int or mapping['heading_scale'] != scale:
+        raise RuntimeError('Unexpected heading image scale')
     prefix = 'waypoint-captured:' + mapping['child_scope']['id'] + ':'
     frames = result['runtime']['frames']
     if (not rows or len(rows) != len(expected) or len(frames) <= len(rows)
@@ -813,6 +815,7 @@ def main():
     overview.add_argument('--dense-overview', action='store_true',
                           help='Grade the same whole child form rasterized at 125 percent by Chromium')
     overview.add_argument('--heading-probe', action='store_true', help='Read isolated cross-site section headings without expected answers')
+    parser.add_argument('--double-headings', action='store_true', help='Duplicate every heading pixel in both dimensions for a matched comparison')
     parser.add_argument('--vision-seed', type=int,
                         help='Compare Qwen thinking sampling against greedy cross-site vision with a fixed seed')
     entry = parser.add_mutually_exclusive_group()
@@ -880,6 +883,8 @@ def main():
         args.overview_only = True
     if args.overview_only and (not args.strata or not args.cross_site):
         parser.error('--overview-only requires --strata --cross-site')
+    if args.double_headings and not args.heading_probe:
+        parser.error('--double-headings requires --heading-probe')
     if args.heading_probe and (not args.strata or not args.cross_site):
         parser.error('--heading-probe requires --strata --cross-site')
     if args.vision_seed is not None and (not args.strata or not args.cross_site
@@ -1069,6 +1074,8 @@ def main():
                     receipt['structured_overview'] = True
             if args.heading_probe:
                 env['WAYPOINT_HEADING_PROBE'] = '1'
+                env['WAYPOINT_HEADING_DOUBLE'] = '1' if args.double_headings else '0'
+                receipt['heading_scale'] = 2 if args.double_headings else 1
                 receipt['heading_probe'] = True
             if args.vision_seed is not None:
                 env['WAYPOINT_STRATA_VISION_SEED'] = str(args.vision_seed)
@@ -1238,7 +1245,8 @@ def main():
                     receipt['result_sha256'] = digest(result)
                 if args.heading_probe:
                     if data.get('runtime') and (data.get('mapping') or {}).get('headings'):
-                        receipt['headings'] = verify_heading_probe(data, native, args.grouped_contacts)
+                        receipt['headings'] = verify_heading_probe(
+                            data, native, args.grouped_contacts, receipt['heading_scale'])
                     score = receipt.get('headings')
                     if not receipt['run']['exit_code'] and (not score or score['matched'] != score['total']):
                         raise RuntimeError('Incomplete heading comparison')

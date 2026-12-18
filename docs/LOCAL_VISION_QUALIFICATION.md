@@ -102,6 +102,14 @@ the fixture's independent answers. Keep both the original overview grade
 and the wrong-answer checks. A correct heading alone cannot establish
 which email address belongs to that section.
 
+For a paired image-size experiment, repeat the same `--heading-probe`
+command with `--double-headings`. Only the isolated heading changes. Each
+sample becomes a 2×2 block, preserving alpha and the original margins in
+proportion. This adds no new visual detail. Compare the source capture
+digests and rendered prompts before attributing any change to scaling.
+Record image tokens and exact matches for both runs, including failures.
+Keep this experimental setting separate from production review.
+
 The `contact-similar` case places the reference first and reverses the order
 of the controls between sections. Both headings start with the same word.
 The `contact-fr` case places an emergency contact before the applicant,

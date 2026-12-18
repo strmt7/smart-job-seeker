@@ -183,6 +183,29 @@ pub(crate) fn separate(
     render_regions(&pixels, &info, channels, &regions)
 }
 
+/// Experimental second view. Duplicate samples without interpolation so no
+/// neighboring region or synthetic stroke enters the transcription input.
+#[cfg(test)]
+pub(crate) fn double_samples(source: &str) -> Result<String, String> {
+    let (pixels, info) = read_image(source)?;
+    let channels = image_channels(&info)?;
+    let size = pixels
+        .len()
+        .checked_mul(4)
+        .filter(|&n| n <= MAX_RASTER_BYTES)
+        .ok_or("Enlarged image exceeds its raster budget")?;
+    let mut output = Vec::with_capacity(size);
+    for row in pixels.chunks_exact(info.line_size) {
+        let start = output.len();
+        for pixel in row.chunks_exact(channels) {
+            output.extend_from_slice(pixel);
+            output.extend_from_slice(pixel);
+        }
+        output.extend_from_within(start..);
+    }
+    write_image(&output, info.width * 2, info.height * 2, info.color_type)
+}
+
 #[cfg(test)]
 pub(crate) fn isolate_heading(
     capture: &waypoint_browser::ReviewSectionCapture,
@@ -252,6 +275,22 @@ fn render_regions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn enlarged_view_preserves_samples_and_alpha() {
+        for color in [ColorType::Rgb, ColorType::Rgba] {
+            let channels = color.samples();
+            let pixels: Vec<_> = (0..(channels * 6) as u8).collect();
+            let original = write_image(&pixels, 3, 2, color).unwrap();
+            let (output, info) = read_image(&double_samples(&original).unwrap()).unwrap();
+            assert_eq!((info.width, info.height, info.color_type), (6, 4, color));
+            for (i, sample) in output.chunks_exact(channels).enumerate() {
+                let start = (i / 12 * 3 + i % 6 / 2) * channels;
+                assert_eq!(sample, &pixels[start..start + channels]);
+            }
+        }
+        assert!(double_samples("invalid").is_err());
+    }
 
     #[test]
     fn isolated_heading_keeps_original_samples_and_refuses_intersections() {

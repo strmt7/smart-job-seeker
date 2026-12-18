@@ -90,6 +90,29 @@ corresponding full screenshot in its native run's vision-fixtures directory.
 powershell.exe -NoProfile -NonInteractive -File tools/compare_heading_ocr.ps1 -Regions $regions -Sections $sections -Similar $similar
 ```
 
+### French paired comparison
+
+The [French cross-frame case](QWEN_RUNTIME_2026-12-18.md#french-contact-ownership-in-a-child-frame)
+used identical source captures, overview and rendered prompt hashes with
+and without `--double-headings`. An independent bitmap comparison verified
+every output pixel against the original sample at half the coordinates.
+
+| Heading | Original tokens | Doubled tokens | Qwen at both sizes | Windows OCR on overview |
+|---|---:|---:|---|---|
+| Contact d’urgence | 80 | 312 | Contact d'urgence | Contact d'urgence |
+| Vos coordonnées | 76 | 296 | Vos coorddonnées | Vos coordonnées |
+
+Both Qwen runs failed strict heading verification despite correct field
+values. Keep enlargement experimental. The doubled run closed the browser,
+stopped the worker and recorded zero non-read requests. Native receipt
+SHA-256 `a1d3983d247a9a54101a5e45761f51c4440f8ec568d94e07840cd4dddf1f4048`.
+
+Append `-French $french` to the OCR command for the frozen French overview.
+The en-US reader matched one heading and both values using ordinal comparison.
+Both readers missed the same punctuation. Agreement between them cannot
+replace independent verification. The English controls retained six of six
+headings and six of six values.
+
 Next, evaluate box overlap with native section and field bounds, translated
 labels, identical headings, reordered sections, clipped text, low contrast,
 blank fields and deliberately incorrect answers. Require the current image,
