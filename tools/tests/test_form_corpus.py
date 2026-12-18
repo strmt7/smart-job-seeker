@@ -490,6 +490,23 @@ class SavedJourneyCorpusTests(unittest.TestCase):
     def score(self):
         return corpus.evaluate_saved_preview(self.bind(), self.preview, evidence_root=self.root)
 
+    def test_frame_host_requires_both_documents_and_empty_inventory(self):
+        child = self.views[0]
+        logical = child['fields'][0]['control']['logical']
+        document = logical['document_url']
+        logical['document_url'] = 'https://portal.invalid/job'
+        logical['scopes'] = [dict(kind='frame', owner_selector='iframe', document_url=document)]
+        child.update(kind='frame', scope_view=2, document_url_sha256=hashlib.sha256(document.encode()).hexdigest())
+        host = self.view(4, 1, [], hashlib.sha256(logical['document_url'].encode()).hexdigest())
+        host.update(kind='page', verified_frame_view=2)
+        corpus.check_frame_host(host, child, self.root)
+        for change in (dict(verified_frame_view=3), dict(field_count=1), dict(omitted_fields=1),
+                       dict(document_url_sha256=self.current), dict(sha256=self.review)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                corpus.check_frame_host({**host, **change}, child, self.root)
+        with self.assertRaises(ValueError):
+            corpus.check_frame_host(host, dict(child, document_url_sha256=self.current), self.root)
+
     def use_strata(self):
         frames = [dict(sequence=1, task='contact_intent', reasoning_tokens=8,
                        usage=dict(prompt_tokens=100, completion_tokens=12, wall_time_ms=50))]

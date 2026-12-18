@@ -1111,6 +1111,28 @@ def check_conditional_steps(expected_steps, steps, views, inventories, entries, 
             raise ValueError('Conditional reinspection lacks its verified triggering entry')
 
 
+def check_frame_host(host, child, root):
+    """Bind the saved empty host and first child controls to both document images."""
+    inventory = child.get('fields')
+    if (host.get('kind') != 'page' or child.get('kind') != 'frame'
+            or not exact_count(host.get('verified_frame_view'), 2)
+            or not exact_count(host.get('scope_view'), 1) or not exact_count(host.get('section'), 1)
+            or host.get('fields') != [] or not exact_count(host.get('field_count'), 0)
+            or not exact_count(host.get('omitted_fields'), 0) or not exact_count(host.get('omitted_walls'), 0)
+            or not image_bound(host, root) or host.get('image') == child.get('image')
+            or not isinstance(inventory, list) or not inventory):
+        raise ValueError('Missing verified empty host or embedded form evidence')
+    for row in inventory:
+        control = row.get('control') if isinstance(row, dict) else None
+        control_key(control, 5)
+        logical = control['logical']
+        frames = [scope for scope in logical['scopes'] if scope['kind'] == 'frame']
+        if (len(frames) != 1
+                or hashlib.sha256(logical['document_url'].encode()).hexdigest() != host.get('document_url_sha256')
+                or hashlib.sha256(frames[0]['document_url'].encode()).hexdigest() != child.get('document_url_sha256')):
+            raise ValueError('Embedded control does not bind both saved documents')
+
+
 def observe_journey_views(workflow, fields, rehearsal, views, root):
     """Verify the ordered observed section and terminal evidence against the frozen workflow.
 
@@ -1146,6 +1168,10 @@ def observe_journey_views(workflow, fields, rehearsal, views, root):
     active = view_at(stop.get('view'))
     scope = active.get('scope_view')
     view_at(scope)
+    if scope != 1:
+        if scope != 2:
+            raise ValueError('Unexpected views before the active form')
+        check_frame_host(view_at(1), view_at(2), root)
     if (scope > stop['view'] or end.get('document_url_sha256') != terminal['document_url_sha256']
             or end.get('scope_view') != scope or not exact_count(end.get('section'), len(workflow['sections']))
             or not image_bound(end, root)):

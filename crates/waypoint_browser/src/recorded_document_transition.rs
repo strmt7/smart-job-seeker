@@ -171,6 +171,28 @@ fn digest(value: &Value) -> Option<&str> {
     Some(digest)
 }
 
+fn initial_document_matches(report: &Value, frame: &str, loader: &str, url: &str) -> bool {
+    let Some(rows) = document_responses(report) else {
+        return false;
+    };
+    let Some((origin, url_hash)) = request_digest(url) else {
+        return false;
+    };
+    let mut scoped = rows.iter().filter(|row| row["frame"] == frame);
+    let Some(row) = scoped.next() else {
+        return false;
+    };
+    scoped.next().is_none()
+        && !loader.is_empty()
+        && row["network_request"] == loader
+        && row["bodyless_get"] == true
+        && row["status"] == 200
+        && row["url_sha256"] == url_hash
+        && row["origin_sha256"]
+            == waypoint_domain::sha256_hex(origin.ascii_serialization().as_bytes())
+        && digest(&row["body_sha256"]).is_some()
+}
+
 fn transition(
     before: &RecordedDocument,
     current: &RecordedDocument,
@@ -297,6 +319,63 @@ fn transition(
 }
 
 impl CdpDriver {
+    /// Only an empty host with exclusively frame-related barriers can defer
+    /// entry to a separately verified child. This does not authorize edits.
+    pub fn recorded_frame_host(form: &LiveForm) -> bool {
+        form.schema.fields.is_empty()
+            && form
+                .walls
+                .iter()
+                .any(|wall| wall == INACCESSIBLE_FRAME_FORM_REVIEW)
+            && form.walls.iter().all(|wall| {
+                matches!(
+                    wall.as_str(),
+                    INACCESSIBLE_FRAME_FORM_REVIEW | UNINSPECTED_FRAME_REVIEW
+                )
+            })
+            && form
+                .independent_field_barriers()
+                .iter()
+                .all(|wall| form.walls.contains(wall))
+    }
+
+    /// Check the sole visible owner and both original archive responses before
+    /// delegating a saved rehearsal to the independently inspected child.
+    /// # Errors
+    /// Rejects changed hosts, ambiguous owners and incomplete replay evidence.
+    pub fn verify_recorded_frame_host(&mut self, frame: &CapturedFrame) -> Result<(), DriverError> {
+        self.require_recorded_frames()?;
+        if self.captured_scope.is_some()
+            || self.cdp.session != frame.parent_session
+            || !Self::recorded_frame_host(&self.inspect_current()?)
+        {
+            return Err(review());
+        }
+        self.parent_frame_owner(frame)?;
+        let root = self.document_with_frames(true)?;
+        let mut owners = Vec::new();
+        walk_with_visibility(&root, false, false, &mut |node, _, hidden| {
+            if matches!(node["nodeName"].as_str(), Some("IFRAME" | "FRAME")) {
+                owners.push((node["backendNodeId"].as_u64(), hidden));
+            }
+            owners.len() < 2
+        });
+        let report = self.rehearsal_replay_report()?;
+        if owners != [(Some(frame.owner), false)]
+            || report["blocked"] != 0
+            || !initial_document_matches(
+                &report,
+                &frame.parent_frame,
+                &frame.parent_loader,
+                &frame.parent_url,
+            )
+            || !initial_document_matches(&report, &frame.target, &frame.loader, &frame.url)
+        {
+            return Err(review());
+        }
+        Ok(())
+    }
+
     /// Returns the recorded transition proof from the supplied prior and active documents, replay
     /// checkpoint and observed events, optionally binding the embedded source. None means the
     /// retained evidence is insufficient.
@@ -357,6 +436,23 @@ mod tests {
         };
         let checkpoint = report(vec![first.clone()]);
         let complete = report(vec![first.clone(), next.clone()]);
+        let matches_host =
+            |report: &Value| initial_document_matches(report, "root", "first-request", &before.url);
+        assert!(matches_host(&checkpoint));
+        assert!(!matches_host(&complete));
+        assert!(!matches_host(&report(vec![first.clone(), first.clone()])));
+        for (key, bad) in [
+            ("network_request", json!("stale")),
+            ("frame", json!("sibling")),
+            ("url_sha256", json!("b".repeat(64))),
+            ("body_sha256", Value::Null),
+            ("bodyless_get", json!(false)),
+            ("status", json!(404)),
+        ] {
+            let mut changed = first.clone();
+            changed[key] = bad;
+            assert!(!matches_host(&report(vec![changed])), "{key}");
+        }
         let event = (
             "Network.responseReceived".to_owned(),
             json!({"params":{

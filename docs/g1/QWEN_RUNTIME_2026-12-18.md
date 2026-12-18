@@ -846,11 +846,32 @@ diagnostic rerun preserved that failure and reported an ungraded stop at
 view 1 before inference. Neither is a Qwen observation or a successful
 manual handoff. Five launcher tests passed. Retain the case for development.
 
-Next, inventory child ownership before entry in isolated replay. Require
-an exact match to the archive and recheck the owner, document and barriers
-after switching scopes. Keep unknown, replaced, truncated and nested
-unverified frames read-only. Grade each scope against its own screenshot
-and field inventory before allowing a combined result.
+### Empty host with a separate application
+
+The saved rehearsal now pins the sole child before taking the host
+screenshot. It checks the empty host again, including its barriers, owner
+visibility, native identity and both original archived GET responses.
+The host stays blocked. Only the separate child enters the normal field
+workflow. The grader checks the host image and empty inventory, the
+verified child view number and both document hashes in the initial controls.
+
+One new frozen fictional museum application and a development repeat
+after moving the census before the screenshot both reached the declared
+manual stop. Each verified one applicant name natively and visually,
+with no incorrect or unexpected entries, no forward control and no
+external delivery. Both used five Strata completions at xhigh and 65,536
+context. Minimum available RAM exceeded 22 GiB in both. The first run
+also passed retrospective grading and failed when the frame link was
+removed in memory. These are two runs of one case, with no final review.
+
+The mixed applicant and supervisor case still stopped before inference.
+Keep that failure visible. Next qualify separate parent and child entries
+with stale, nested, replaced and competing owner controls. Require
+independent screenshots, control inventories and stop records per scope.
+
+Checks passed for 62 corpus tests, 13 preview tests, a native response
+test and isolated navigation across saved child documents. The host audit
+reported zero project processes, registrations or matching firewall events.
 
 ## Upstream recheck
 

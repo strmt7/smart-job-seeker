@@ -2133,6 +2133,13 @@ fn open_saved_form_fixture(
         .iter()
         .find(|frame| frame.origin() == expected)
         .ok_or_else(|| DriverError("Saved application frame unavailable".into()))?;
+    if location == FormLocation::CapturedFrame {
+        assert!(CdpDriver::recorded_frame_host(&host), "{:?}", host.walls);
+        driver.verify_recorded_frame_host(frame)?;
+        let mut blocked = host.clone();
+        blocked.walls.push("Additional review required".into());
+        assert!(!CdpDriver::recorded_frame_host(&blocked));
+    }
     driver.enter_captured_frame(frame)
 }
 

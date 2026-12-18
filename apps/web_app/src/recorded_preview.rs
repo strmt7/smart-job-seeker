@@ -464,6 +464,14 @@ fn render_archive<'a>(
             return Err("Saved page entry changed during setup".into());
         }
         let parent = driver.open(&entry).map_err(|error| error.to_string())?;
+        // Keep the host's blocked inspection intact. Only the child can
+        // receive entries, after the complete census and archive checks.
+        let host = rehearsal.as_ref().is_some_and(|run| !run.halted)
+            && waypoint_browser::CdpDriver::recorded_frame_host(&parent);
+        let host_barriers = host.then(|| parent.independent_field_barriers());
+        // Pin the owner before the host screenshot. Ordinary pages can
+        // navigate during entry, so enumerate those only after record_scope.
+        let initial_frames = host.then(|| driver.captured_frames());
         let mut views = Vec::new();
         record_scope(
             &mut driver,
@@ -472,18 +480,41 @@ fn render_archive<'a>(
             "Page",
             parent,
             false,
-            rehearsal.as_mut(),
+            rehearsal.as_mut().filter(|_| !host),
         )?;
+        if host {
+            views[0]["scope_view"] = json!(1);
+            views[0]["section"] = json!(1);
+        }
         let mut uninspected = 0;
         let truncated;
         let mut notices = Vec::new();
-        match driver.captured_frames() {
+        let census = initial_frames.unwrap_or_else(|| driver.captured_frames());
+        if let Some(barriers) = host_barriers {
+            let verified = census.as_ref().is_ok_and(|frames| {
+                !frames.truncated
+                    && frames.uninspected == 0
+                    && frames.frames.len() == 1
+                    && driver.verify_recorded_frame_host(&frames.frames[0]).is_ok()
+            });
+            if !verified {
+                if let Some(run) = rehearsal.as_mut() {
+                    run.halted = true;
+                    run.sections.push(json!({"view":1,"status":"stopped",
+                        "reason":"page_needs_review","barriers":barriers}));
+                }
+            }
+        }
+        match census {
             Ok(frames) => {
                 uninspected = frames.uninspected;
                 truncated = frames.truncated;
                 for frame in frames.frames {
                     let view = match driver.enter_captured_frame(&frame) {
                         Ok(form) => {
+                            let delegated =
+                                host && rehearsal.as_ref().is_some_and(|run| !run.halted);
+                            let child_view = views.len() + 1;
                             let captured = record_scope(
                                 &mut driver,
                                 &mut evidence,
@@ -496,6 +527,9 @@ fn render_archive<'a>(
                             driver
                                 .leave_captured_frame()
                                 .map_err(|error| error.to_string())?;
+                            if delegated && captured.is_ok() {
+                                views[0]["verified_frame_view"] = json!(child_view);
+                            }
                             captured
                         }
                         Err(error) => Err(error.to_string()),
