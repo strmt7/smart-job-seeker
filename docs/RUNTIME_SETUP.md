@@ -281,6 +281,18 @@ no separate UI browser.
 py -3.13 -B tools/qualify_preparation_ui.py --strata-cancel --package $extractedApp
 ```
 
+To exercise the rendered controls, supply Node and Playwright Core as
+well. Use the versions in [isolated workspace replay](LOCAL_VISION_QUALIFICATION.md#replay-a-stopped-review-in-the-compiled-workspace).
+The UI browser uses a separate Windows AppContainer, admission lock and
+recovery directory. Each browser retains zero network capabilities.
+The controller forwards a restricted set of workspace reads and one
+preparation and stop pair to the compiled app. After restart it permits
+reads only. This check uses fictional data and never authorizes delivery.
+
+```powershell
+py -3.13 -B tools/qualify_preparation_ui.py --strata-cancel --package $extractedApp --node (Get-Command node.exe).Source --playwright $playwrightCore
+```
+
 The Windows rehearsal borrows one private worker for structured text and
 PNG requests. Each turn has its own prompt, response and sequence number.
 Only image turns pass a screenshot and consume image tokens. The worker

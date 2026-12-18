@@ -259,6 +259,47 @@ class PreparationPanelTests(unittest.TestCase):
         self.assertTrue((preparation.panel_case_folder(directory, "first") / preparation.RECEIPT_NAME).is_file())
         self.assertFalse(preparation.panel_case_folder(directory, "second").exists())
 
+    def test_rendered_stop_requires_isolation_and_exact_operation_counts(self):
+        args = argparse.Namespace(fixture=None, interrupt=False, strata_cancel=True)
+        for key, value in (("stops", 2), ("starts", 0), ("loopback_exempt", True),
+                           ("cleanup_complete", False), ("capabilities", 1), ("errors", ["blocked"]),
+                           ("valid", True)):
+            work = self.root / key
+            work.mkdir()
+
+            def run(command, environment, log, *_args, **_kwargs):
+                if log.name == "rendered.private.log":
+                    self.assertIn("--strata-stop", command)
+                    self.assertEqual(environment["WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY"], "1")
+                    self.assertEqual(environment["SJS_STRATA_REHEARSAL"], "1")
+                    result = {"scope": "isolated rendered workspace", "terminal": "cancelled",
+                              "history_verified": True, "workspace_reopened": True}
+                    isolation = {"ready": {"appcontainer": True, "capabilities": 0,
+                                            "network_isolation": {"loopback_exempt": False}},
+                                 "closed": {"cleanup_complete": True}, "starts": 1, "stops": 1, "errors": []}
+                    for section in (isolation, isolation["ready"], isolation["ready"]["network_isolation"],
+                                    isolation["closed"]):
+                        if key in section:
+                            section[key] = value
+                    (work / "recovery.private.json").write_text(json.dumps(result))
+                    (work / "isolation.private.json").write_text(json.dumps(isolation))
+                return {"exit_code": 0, "seconds": 1}
+
+            with (self.subTest(key=key), patch.object(preparation, "REPO", self.repo),
+                  patch.object(preparation, "preparation_source_state", return_value=({}, {})),
+                  patch.object(preparation, "digest", return_value="a" * 64),
+                  patch.object(preparation, "inventory", return_value={}),
+                  patch.object(preparation, "available_physical_bytes", return_value=32 * 2**30),
+                  patch.object(preparation, "prepare_runtime", return_value=(work / "browser", "f" * 64)),
+                  patch.object(preparation, "run", side_effect=run), redirect_stdout(StringIO())):
+                if key == "valid":
+                    self.assertTrue(preparation.run_case(work, args, *self.flags[:3], None))
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "Missing isolated workspace"):
+                        preparation.run_case(work, args, *self.flags[:3], None)
+                receipt = json.loads((work / preparation.RECEIPT_NAME).read_bytes())
+                self.assertEqual(receipt["complete"], key == "valid")
+
     def test_build_source_drift_is_detected_before_starting_ui(self):
         work = self.root / "build-drift"
         work.mkdir()

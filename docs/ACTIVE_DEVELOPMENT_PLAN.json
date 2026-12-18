@@ -3147,7 +3147,7 @@
     "whole_workflow_qualification": false,
     "model_promotion": false,
     "next": [
-      "Extend the passing compiled API cancellation check to a rendered workspace stop on an isolated runner. Instrument inference and outbound transport counts during recovery to verify no automatic retries or writes.",
+      "Instrument backend inference and outbound transport counts during recovery. The rendered stop and restart check observed only workspace reads after reopening, without measuring backend activity directly.",
       "Regrade matching final and manual outcomes under the same worker fingerprint. Keep development runs separate from the compiled release panel.",
       "Freeze unseen controls with independently known values, hints and repeated labels before tuning.",
       "Compare prior and Strata reviewers on identical crops, preserving every abstention and incorrect acceptance.",

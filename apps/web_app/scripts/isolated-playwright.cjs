@@ -38,4 +38,14 @@ async function isolatedBrowser({start, python, worker, result, file, chromium}) 
   return chromium.connectOverCDP(transport, {timeout: 15000});
 }
 
-module.exports = {isolatedBrowser};
+const readRoutes = new Set([
+  'GET /', 'GET /api/state', 'GET /api/tool-status', 'GET /api/native-model-preferences',
+  'GET /api/model-status', 'GET /api/runtime-start/active', 'GET /api/model-install/active',
+  ...['letter/export-pending', 'search-plan/pending', 'discover/pending', 'gmail/status',
+    'storage/status', 'documents/convert-pdf-pending', 'web-search/selection', 'web-search/pending',
+    'web-search/batch-pending', 'application-check/pending', 'listing-inspect/pending',
+    'documents/edit-template-pending', 'draft/pending', 'form/recapture-pending',
+    'tools-setup/pending', 'pdf-setup/pending', 'pdf-probe/pending'].map(name => 'POST /api/' + name),
+]);
+
+module.exports = {isolatedBrowser, readRoutes};

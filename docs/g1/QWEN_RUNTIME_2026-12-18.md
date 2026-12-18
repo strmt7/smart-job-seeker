@@ -559,6 +559,38 @@ entry. The compiled check used only read routes after reopening. It did
 not instrument every inference or browser transport during recovery,
 exercise a rendered workspace click or qualify an entire application.
 
+### Rendered cancellation after a verified edit
+
+The first rendered attempt selected the fictional contact and CV, but
+the workspace browser held the form worker's exclusive admission lock.
+The isolated UI worker now has a distinct lock, Windows Job name,
+AppContainer prefix and recovery directory. It accepts static content
+only and rejects a form capture identity. The normal worker retains its
+existing admission lock and ownership records.
+
+The next run stopped and restored the answer but failed qualification.
+Two reads errored during transitions. The controller now waits for
+background requests before reloading and drains handlers before closing
+the page. It still rejects any route errors.
+
+The Windows rerun took 253.69 seconds for the rendered stage. Its
+controller forwarded one preparation request and one stop. It reloaded
+the running workspace, waited for the first native and visual match,
+clicked Stop preparation and checked the cancelled record. After app
+restart the controller forwarded 44 reads including static assets, with
+no further start or stop. Answer history matched the checkpoint, the
+referenced screenshot digest was unchanged and the stopped inventory
+matched its receipt. The 1,150 and 390 CSS pixel viewport screenshots
+both showed the saved email check and the submission disclaimer.
+
+The UI browser reported zero capabilities, no loopback exemption and
+complete cleanup. The enclosing Job peaked at 6,634,237,952 committed
+bytes. Staging removed all 2,009 tracked inputs. The host audit found
+no project processes, services, tasks or startup entries and the event
+check found no matching firewall records. This is a single fictional
+development case. Controller counts do not measure backend inference
+or every outbound transport during recovery.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,

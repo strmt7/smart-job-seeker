@@ -185,6 +185,29 @@ class RecoveryTests(unittest.TestCase):
         state.remove_profile = state.removed.append
         return state
 
+    def test_workspace_observer_cannot_recover_rehearsals_or_load_replay(self):
+        rehearsal = self.receipt()
+        original = worker.RecoveryState.directory(Path('local'))
+        self.assertEqual(original, Path('local/SmartJobseeker/rehearsal-state-v1'))
+        self.assertEqual(rehearsal['job'], 'Global\\SmartJobseeker.RehearsalJob.' + self.SID + '.' + '1'*32)
+        with patch.multiple(worker, WORKSPACE_UI=True, ROLE='WorkspaceUI', PREFIX='SmartJobseeker.WorkspaceUI.'):
+            self.assertNotEqual(worker.RecoveryState.directory(Path('local')), original)
+            with self.assertRaises(worker.WorkerError):
+                worker.validate_receipt(rehearsal, self.SID)
+            other = dict(rehearsal)
+            other['profile'] = worker.PREFIX + '1'*32
+            other['job'] = worker.job_name(self.SID, other['profile'])
+            self.assertNotEqual(rehearsal['job'], other['job'])
+            config = dict(schema=1, engine_root='fixture', engine_files={}, content_root='fixture',
+                          content_files={}, entry='index.html', seconds=30)
+            with patch.dict(os.environ, {'WAYPOINT_REHEARSAL_CAPTURE_ID':'1'*32}):
+                with self.assertRaisesRegex(worker.WorkerError, 'workspace_ui_requires_static_content'):
+                    worker.validate_config(config)
+            with self.assertRaisesRegex(worker.WorkerError, 'workspace_ui_requires_static_content'):
+                worker.validate_config(dict(config, schema=2, replay_manifest='replay.json'))
+        with self.assertRaises(worker.WorkerError):
+            worker.validate_receipt(other, self.SID)
+
     def test_ownership_and_process_stamps_require_exact_shapes(self):
         good = self.receipt()
         self.assertEqual(worker.validate_receipt(good, self.SID), good)

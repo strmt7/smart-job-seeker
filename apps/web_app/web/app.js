@@ -2546,7 +2546,7 @@ function renderAttemptAnswers(panel,history){panel.classList.add('answer-history
   const hasPreparation=Array.isArray(preparation?.items) && (preparation.items.length>0 || preparation.unreadable>0 || preparation.truncated===true);
   if(hasPreparation){
     const group=element('div','','web-candidate answer-history-entry');
-    group.append(element('strong','Saved preparation entries'),element('p','These checks describe the form as it appeared during preparation. See the review summary for the overall outcome.','footnote'));
+    group.append(element('strong','Saved preparation entries'),element('p','These checks reflect the saved form at the time of entry. They do not confirm submission.','footnote'));
     for(const entry of preparation.items){
       const label=entry.label || 'Field';
       const check=entry.matched_at_capture===true?'Visual and form checks matched at capture':'Needs review at capture';

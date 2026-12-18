@@ -28,7 +28,11 @@ import uuid
 MAX_FRAME = 16 * 1024 * 1024
 MAX_CONFIG = 1024 * 1024
 WAIT_TIMEOUT = 0x102
-PREFIX = 'SmartJobseeker.Rehearsal.'
+# The isolated test workspace can observe a live rehearsal. Its lock, Job,
+# profiles and recovery inventory must never overlap the application's.
+WORKSPACE_UI = __name__ == '__main__' and sys.argv[1:] == ['--workspace-ui']
+ROLE = 'WorkspaceUI' if WORKSPACE_UI else 'Rehearsal'
+PREFIX = f'SmartJobseeker.{ROLE}.'
 CONTENT_SUFFIXES = {'.html', '.htm', '.js', '.mjs', '.css', '.json', '.png', '.jpg',
                     '.jpeg', '.svg', '.gif', '.webp', '.ico', '.woff', '.woff2',
                     '.ttf', '.otf', '.pdf', '.webmanifest', '.txt'}
@@ -564,7 +568,7 @@ class Windows:
         Raises:
             WorkerError: Admission is unavailable or already held.
         """
-        handle = self.CreateMutexW(None, False, 'Global\\SmartJobseeker.RehearsalAdmission.' + self.user_sid)
+        handle = self.CreateMutexW(None, False, f'Global\\SmartJobseeker.{ROLE}Admission.' + self.user_sid)
         self.check(handle, 'rehearsal_admission_failed')
         # An abandoned mutex is acquired normally after its owning thread dies.
         result = self.WaitForSingleObject(handle, 0)
@@ -618,7 +622,7 @@ def job_name(user_sid, name):
     Raises:
         WorkerError: Invalid profile identity.
     """
-    return 'Global\\SmartJobseeker.RehearsalJob.' + user_sid + '.' + profile_id(name)
+    return f'Global\\SmartJobseeker.{ROLE}Job.' + user_sid + '.' + profile_id(name)
 
 
 def validate_identity(value):
@@ -772,7 +776,7 @@ class RecoveryState:
         Returns:
             Recovery directory Path.
         """
-        return local / 'SmartJobseeker' / 'rehearsal-state-v1'
+        return local / 'SmartJobseeker' / ('workspace-ui-state-v1' if WORKSPACE_UI else 'rehearsal-state-v1')
 
     @classmethod
     def has_scope(cls, local, scope):
@@ -1542,6 +1546,8 @@ def validate_config(config):
             or config['schema'] not in (1,2,3)
             or set(config) - {'attachments'} != required | ({'replay_manifest'} if config['schema'] in (2,3) else set())):
         raise WorkerError('invalid_worker_configuration')
+    if WORKSPACE_UI and (config['schema'] != 1 or os.environ.get('WAYPOINT_REHEARSAL_CAPTURE_ID')):
+        raise WorkerError('workspace_ui_requires_static_content')
     if 'attachments' in config:
         attachments = config['attachments']
         if (config['schema'] != 2 or not isinstance(attachments, dict)
@@ -1736,7 +1742,7 @@ if __name__ == '__main__':
             if scope is not None:
                 report['capture_scope'] = scope
             emit(report)
-        elif sys.argv[1:]:
+        elif sys.argv[1:] and not WORKSPACE_UI:
             raise WorkerError('unsupported_worker_arguments')
         else:
             run()

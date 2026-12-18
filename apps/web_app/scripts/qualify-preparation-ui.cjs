@@ -11,7 +11,13 @@ const {setTimeout: delay} = require('node:timers/promises');
 const [root, app, engine, playwright, mode] = process.argv.slice(2);
 const reopenOnly = mode === '--reopen-only';
 const recoverOnly = mode === '--recover-only';
-assert(mode === undefined || reopenOnly || recoverOnly);
+const renderedStop = mode === '--strata-stop';
+assert(mode === undefined || reopenOnly || recoverOnly || renderedStop);
+if (renderedStop) {
+  assert.equal(process.env.SJS_STRATA_REHEARSAL, '1');
+  assert.equal(process.env.WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY, '1');
+  assert(path.isAbsolute(process.argv[7]));
+}
 for (const file of [root, app, engine, playwright]) assert(path.isAbsolute(file));
 assert.equal(process.env.WAYPOINT_WORKSPACE_DIR, path.join(root, 'workspace'));
 assert.equal(process.env.WAYPOINT_PREPARATION_UI_ROOT, root);
@@ -160,20 +166,23 @@ async function qualify() {
       capture:readOwner(path.join(record,'capture-owner.json')),
       model:readOwner(path.join(record,'model-session.json'))};
   }
+  const isolated = renderedStop
+    ? require('./isolated-preparation.cjs').controller(root, fixture, chromium, process.argv[7]) : null;
   let workspace = await launchWorkspace();
   let browser, evidence;
   const external = [], errors = [];
   try {
-    browser = await chromium.launch({
+    browser = isolated ? await isolated.launch() : await chromium.launch({
       executablePath:engine, headless:true,
       args:['--disable-background-networking','--disable-component-update',
             '--no-first-run','--no-default-browser-check','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
     });
-    const openPage = async ({url}) => {
+    const openPage = async ({url}, reopened = false) => {
       const origin = new URL(url).origin;
       const page = await browser.newPage({viewport:{width:1150,height:950}});
       page.on('pageerror', error => errors.push(error.message.replace(/#[a-f0-9]{64}/g,'#[redacted]')));
-      await page.route('**/*', route => {
+      if (isolated) await isolated.bind(page, url, reopened);
+      else await page.route('**/*', route => {
         const request = route.request();
         if (new URL(request.url()).origin === origin) return route.continue();
         external.push(request.resourceType());
@@ -436,7 +445,7 @@ async function qualify() {
       })));
     }
 
-    if (scenario === 'interrupt') {
+    if (scenario === 'interrupt' && !renderedStop) {
       const record = attemptRecord(started.task_id);
       const file = 'progress-entries-001.json';
       const checkpoint = path.join(record,'answers',file);
@@ -488,7 +497,7 @@ async function qualify() {
         const labels = [
           ...(withHistory ? ['checked career history'] : []),
           ...(withContacts ? ['saved contacts'] : []),
-          ...(frozenDocuments.length ? ['Selected PDFs'] : []),
+          ...(frozenDocuments.length ? [frozenDocuments.length === 1 ? 'Using ' : 'Selected PDFs'] : []),
         ];
         await page.waitForFunction(labels => labels.every(label => document.querySelector('.source-copy-status')?.textContent.includes(label)),labels);
         const screenshot = mixed ? 'reloaded-mixed.private.png' : withHistory ? 'reloaded-history.private.png' : 'reloaded-contacts.private.png';
@@ -534,6 +543,8 @@ async function qualify() {
       return evidence;
     }
 
+    // Finish background workspace reads before replacing the document.
+    if (renderedStop) await page.waitForLoadState('networkidle');
     await page.reload({waitUntil:'domcontentloaded'});
     await openJob();
     const stop = page.getByRole('button',{name:'Stop preparation',exact:true});
@@ -546,6 +557,26 @@ async function qualify() {
     assert(message.includes(fixture.copy_id) && message.includes(fixture.pdf_name),message);
     await page.locator('.source-copy').screenshot({path:path.join(root,'recovered-active.private.png')});
 
+    let verified, record;
+    if (renderedStop) {
+      record = attemptRecord(started.task_id);
+      const file = 'progress-entries-001.json';
+      const deadline = performance.now() + 1100000;
+      while (!fs.existsSync(path.join(record,'answers',file))) {
+        assert(performance.now() < deadline, 'Missing verified entry');
+        await delay(500);
+        const running = await status();
+        assert.equal(running.status,'running',running.error);
+      }
+      verified = verifiedCheckpoint(record,file);
+      const capture = readOwner(path.join(record,'capture-owner.json'));
+      const model = readOwner(path.join(record,'model-session.json'));
+      assert.equal(capture.parent_pid, workspace.pid);
+      assert.equal(model.parent_pid, capture.pid);
+      assert.equal(model.engine, 'Strata');
+      assert.equal(model.session_state, 'starting');
+      assert(isRunning(model.pid) && isRunning(capture.pid));
+    }
     const stopReply = responseFor('/api/job-source/cancel');
     await stop.click();
     const acknowledgement = await stopReply;
@@ -568,8 +599,49 @@ async function qualify() {
     assert.equal(pending.cleanup,undefined);
     await page.waitForFunction(() => document.querySelector('.source-copy-status')?.textContent.includes('Stopped'));
     assert.deepEqual(external,[]);
+    if (renderedStop) {
+      assert.equal(terminal.retained_preparation.status,'saved');
+      await page.waitForLoadState('networkidle');
+      await page.unrouteAll({behavior:'wait'});
+      await page.close();
+      await workspace.close();
+      workspace = null;
+      workspace = await launchWorkspace();
+      page = await openPage(workspace,true);
+      await openJob();
+      const restored = await status();
+      assert.equal(restored.status,'cancelled');
+      assert.deepEqual(restored.retained_preparation,terminal.retained_preparation);
+      assert.deepEqual(verifiedCheckpoint(record,verified.file),verified);
+      assert.equal(sha(fs.readFileSync(path.join(record,'stopped-preparation-manifest.json'))),
+        restored.retained_preparation.sha256);
+      await page.locator('.source-copy-status').filter({hasText:'Stopped.'}).waitFor();
+      await page.locator('#jobs summary').filter({hasText:/^Application records$/}).click();
+      const attempt = page.locator('.attempt-entry').filter({hasText:path.basename(record)});
+      const historyReply = responseFor('/api/attempts/answers');
+      await attempt.getByRole('button',{name:'View answer history',exact:true}).click();
+      const history = await (await historyReply).json();
+      assert.deepEqual(history.preparation.items,[{entry_index:verified.entry_index,
+        label:verified.label, matched_at_capture:true}]);
+      const entries = attempt.locator('.answer-history-entry').filter({hasText:'Saved preparation entries'});
+      await entries.getByText(/Visual and form checks matched at capture/).waitFor();
+      for (const width of [1150,390]) {
+        await page.setViewportSize({width,height:844});
+        await entries.screenshot({path:path.join(root,'saved-entries-' + width + '.private.png')});
+      }
+      assert.equal((await api('/api/job-source/pending',{include_last:false})).active,false);
+      assert.equal(isolated.result.starts,1);
+      assert.equal(isolated.result.stops,1);
+      assert(isolated.result.reopenedReads > 0);
+      await page.waitForLoadState('networkidle');
+      await page.unrouteAll({behavior:'wait'});
+      await page.close();
+    }
     assert.deepEqual(errors,[]);
+    assert.deepEqual(external,[]);
     evidence = {
+      ...(renderedStop ? {scope:'isolated rendered workspace',checkpoint_sha256:verified.sha256,
+        workspace_reopened:true,history_verified:true} : {}),
       browser:browser.version(), task_id:started.task_id, running_phase:before.phase,
       reopened_phase:after.phase, preparation:after.preparation, stop_requested:true, terminal:terminal.status,
       saved_source:terminal.source_page, candidate_snapshot_sha256:terminal.candidate_snapshot_sha256,
@@ -580,7 +652,8 @@ async function qualify() {
     try {
       if (browser) await browser.close();
     } finally {
-      if (workspace) await workspace.close();
+      try { if (workspace) await workspace.close(); }
+      finally { if (isolated) await isolated.close(); }
     }
   }
 }

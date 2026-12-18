@@ -26,15 +26,7 @@ const result = {cases: [], errors: [], routes: new Set(), assets: {}};
 const save = () => fs.writeFileSync(file('results.private.json'),
   JSON.stringify({...result, routes: [...result.routes]}, null, 2));
 const children = [];
-const readRoutes = new Set([
-  'GET /', 'GET /api/state', 'GET /api/tool-status', 'GET /api/native-model-preferences',
-  'GET /api/model-status', 'GET /api/runtime-start/active', 'GET /api/model-install/active',
-  ...['letter/export-pending', 'search-plan/pending', 'discover/pending', 'gmail/status',
-    'storage/status', 'documents/convert-pdf-pending', 'web-search/selection', 'web-search/pending',
-    'web-search/batch-pending', 'application-check/pending', 'listing-inspect/pending',
-    'documents/edit-template-pending', 'draft/pending', 'form/recapture-pending',
-    'tools-setup/pending', 'pdf-setup/pending', 'pdf-probe/pending'].map(name => 'POST /api/' + name),
-]);
+const {readRoutes} = require('./isolated-playwright.cjs');
 
 // Both children inherit the controller's aggregate Windows Job.
 function start(program, args, env = process.env) {

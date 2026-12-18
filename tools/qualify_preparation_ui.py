@@ -18,7 +18,7 @@ from json_input import decode_json
 from qualify_model_preferences import CATALOGUE, StagedInputs, stage_reviewed_model
 from qualify_private_rehearsal import source_snapshot
 from qualify_rehearsal import (INTERRUPTION_REASONS, QualificationInterrupted, available_physical_bytes,
-                               digest, fictional_pdf, run)
+                               digest, fictional_pdf, inventory, run)
 
 REPO = Path(__file__).resolve().parent.parent
 ENTRY = "https://example.org/fictional-preparation"
@@ -832,6 +832,8 @@ def preparation_source_state() -> tuple[dict[str, str], dict[str, str]]:
     qualifier = {str(path.relative_to(REPO)): digest(path) for path in (
         Path(__file__), REPO / "tools/qualify_model_preferences.py",
         REPO / "tools/strata_cancel_case.py", REPO / "tools/qualify_headless.py",
+        REPO / "apps/web_app/scripts/isolated-playwright.cjs",
+        REPO / "apps/web_app/scripts/isolated-preparation.cjs",
         REPO / "tools/form_corpus.py", REPO / "apps/web_app/scripts/qualify-preparation-ui.cjs"
     )}
     return sources, qualifier
@@ -987,7 +989,7 @@ def main():
     parser.add_argument("--model-directory", type=Path,
                         help="reviewed model cache pair for the complete fictional journey")
     parser.add_argument("--strata-cancel", action="store_true",
-                        help="cancel after a verified Strata edit through the compiled API without a UI browser")
+                        help="cancel a verified Strata edit via API or use --node and --playwright for the isolated UI")
     parser.add_argument("--interrupt", action="store_true",
                         help="restart after interrupting the first verified model-driven entry")
     parser.add_argument("--fixture", type=Path, help="private frozen fictional preparation case")
@@ -1017,9 +1019,10 @@ def main():
     if args.strata_cancel:
         if any((args.fixture, args.corpus, args.case_id, args.source_directory,
                 args.candidate_snapshot, args.candidate_documents, args.preflight_only,
-                args.preflight_panel, args.run_panel, args.model_directory, args.interrupt,
-                args.node, args.playwright)):
-            parser.error("--strata-cancel takes only --package")
+                args.preflight_panel, args.run_panel, args.model_directory, args.interrupt)):
+            parser.error("--strata-cancel requires its own fictional case")
+        if bool(args.node) != bool(args.playwright):
+            parser.error("Provide both --node and --playwright for rendered cancellation")
         for key in ("SJS_STRATA_PYTHON", "SJS_STRATA_ENGINE", "SJS_STRATA_PACK", "SJS_STRATA_VISION_DIR"):
             if not os.environ.get(key) or not Path(os.environ[key]).is_absolute() or not Path(os.environ[key]).exists():
                 parser.error(f"Provide an existing absolute {key}")
@@ -1055,7 +1058,7 @@ def main():
                                  (args.package, args.node, args.playwright))
     model_directory = args.model_directory.resolve(strict=True) if args.model_directory else None
     shell = shutil.which("pwsh") or shutil.which("powershell")
-    if not shell or (not args.strata_cancel and (not node.is_file() or not (playwright / "package.json").is_file())):
+    if not shell or (node and (not node.is_file() or not (playwright / "package.json").is_file())):
         parser.error("Provide PowerShell, a Node executable, and playwright-core")
     target = REPO / "target"
     target.mkdir(exist_ok=True)
@@ -1096,8 +1099,9 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
     shell = shutil.which("pwsh") or shutil.which("powershell")
     sources, qualifier = preparation_source_state() if execution is None else execution.source_state
     cancel = getattr(args, "strata_cancel", False)
+    rendered = cancel and node is not None
     if cancel:
-        scenario = "strata-cancel"
+        scenario = "strata-cancel-ui" if rendered else "strata-cancel"
     elif args.fixture:
         scenario = "history" if model_directory else "history-review"
     else:
@@ -1149,8 +1153,24 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         ui_seconds = 3930 if args.fixture and model_directory else 1800 if model_directory else 150
         if cancel:
             runtime_env.update(SJS_STRATA_REHEARSAL="1", WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY="1")
-            steps.append(("api", [sys.executable, "-B", str(REPO / "tools/strata_cancel_case.py")],
-                          runtime_env, 1300, 16))
+            if rendered:
+                content = root / "ui-content"
+                content.mkdir()
+                entry = content / "index.html"
+                entry.write_text("<!doctype html><title>Offline preparation</title>", encoding="utf-8")
+                config = dict(schema=1, engine_root=str(browser.parent), engine_files=inventory(browser.parent),
+                              content_root=str(content), content_files={entry.name: digest(entry)},
+                              entry=entry.name, seconds=1250)
+                configuration = root / "browser.private.json"
+                configuration.write_text(json.dumps(config), encoding="utf-8")
+                receipt["isolation_sha256"] = digest(configuration)
+                receipt["playwright_sha256"] = digest(playwright / "package.json")
+                steps.append(("rendered", [str(node), str(REPO / "apps/web_app/scripts/qualify-preparation-ui.cjs"),
+                             str(root), str(app), str(browser), str(playwright), "--strata-stop", sys.executable],
+                             runtime_env, 1300, 16))
+            else:
+                steps.append(("api", [sys.executable, "-B", str(REPO / "tools/strata_cancel_case.py")],
+                              runtime_env, 1300, 16))
         else:
             steps.append(("ui", [str(node), str(REPO / "apps/web_app/scripts/qualify-preparation-ui.cjs"),
                                  str(root), str(app), str(browser), str(playwright)], runtime_env,
@@ -1158,7 +1178,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         for name, command, environment, seconds, gib in steps:
             reserve = 6 * 2**30
             memory_limit = gib * 2**30
-            if name == "api":
+            if name in {"api", "rendered"}:
                 # Keep the outer app + browser Job within current headroom. The
                 # nested worker independently enforces its eight GiB reserve.
                 available = available_physical_bytes()
@@ -1204,7 +1224,19 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         receipt["ui_sha256"] = digest(root / "recovery.private.json")
         if cancel:
             case = json.loads((root / "recovery.private.json").read_bytes())
-            if case["terminal"] != "cancelled" or case["scope"] != "compiled workspace API":
+            if rendered:
+                isolation = json.loads((root / "isolation.private.json").read_bytes())
+                if (case["scope"] != "isolated rendered workspace" or not case["history_verified"]
+                        or not case["workspace_reopened"] or case["terminal"] != "cancelled"
+                        or isolation["ready"]["capabilities"] != 0 or not isolation["ready"]["appcontainer"]
+                        or isolation["ready"]["network_isolation"]["loopback_exempt"]
+                        or not isolation["closed"]["cleanup_complete"] or isolation["errors"]
+                        or isolation["starts"] != 1 or isolation["stops"] != 1
+                        or receipt["isolation_sha256"] != digest(configuration)
+                        or receipt["playwright_sha256"] != digest(playwright / "package.json")):
+                    raise RuntimeError("Missing isolated workspace recovery evidence")
+                receipt["isolation_result_sha256"] = digest(root / "isolation.private.json")
+            elif case["terminal"] != "cancelled" or case["scope"] != "compiled workspace API":
                 raise RuntimeError("Missing compiled cancellation evidence")
         elif scenario not in {"stop", "interrupt"}:
             terminal = root / "terminal.private.json"

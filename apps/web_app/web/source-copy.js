@@ -1334,7 +1334,8 @@
           const catalog = dependencies.documents?.() || [];
           const names = (selection.documents || []).map(doc =>
             catalog.find(item => item.id === doc.document_id)?.name || doc.document_id);
-          if (names.length) messages.push(`Selected PDFs are ${names.join(', ')}.`);
+          if (names.length === 1) messages.push(`Using ${names[0]}.`);
+          else if (names.length) messages.push(`Selected PDFs include ${names.join(', ')}.`);
           const inputs = [
             [selection.saved_contacts, 'saved contacts'],
             [selection.saved_history, 'checked career history'],

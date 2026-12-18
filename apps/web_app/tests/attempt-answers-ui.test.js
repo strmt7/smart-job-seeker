@@ -38,6 +38,8 @@ context.renderAttemptAnswers(panel, {available:true,items:[],preparation:{items:
 ],unreadable:1,truncated:false}});
 const preparation = panel.children.flatMap(item => [item.text, ...item.children.map(child => child.text)]).join('\n');
 assert.match(preparation, /Saved preparation entries/);
+assert.match(preparation, /do not confirm submission/);
+assert.doesNotMatch(preparation, /See the review summary/);
 assert.match(preparation, /Email · Visual and form checks matched at capture/);
 assert.match(preparation, /Country · Needs review at capture/);
 assert.match(preparation, /1 unreadable/);
