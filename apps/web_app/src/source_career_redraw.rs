@@ -17,28 +17,8 @@ use waypoint_browser::{rehearsal::RehearsalConfig, CdpDriver};
 #[test]
 #[ignore = "use tools/qualify_review_ui.py --native-career-redraw with the isolated browser"]
 fn career_group_replacement_retires_review_before_entry() {
-    assert_eq!(
-        std::env::var("WAYPOINT_REVIEW_CONTAINED").as_deref(),
-        Ok("1")
-    );
-    let target = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target")
-        .canonicalize()
-        .unwrap();
-    let root = PathBuf::from(std::env::var_os("WAYPOINT_CAREER_PROBE").unwrap())
-        .canonicalize()
-        .unwrap();
-    assert_eq!(root.parent(), Some(target.as_path()));
-    assert!(root
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .starts_with("career-native-"));
     let (case, truth) = super::super::grouped_contacts("career-order");
     let profile = truth.profile.as_ref().unwrap();
-    let content = root.join("content");
-    fs::create_dir(&content).unwrap();
-    let entry = "career.html".to_string();
     // Fragment navigation changes the active step without replacing the form.
     // These controls are separate from the frozen vision corpus.
     let wizard = r##"<style>nav {display:none} nav:target {display:block}</style>
@@ -78,29 +58,7 @@ fn career_group_replacement_retires_review_before_entry() {
         <a href="https://jobs.example.org/conflicting">Apply now</a>
         <a href="https://jobs.example.org/conflicting">Submit application</a>"#;
     let html = format!("{wizard}{body}{destinations}");
-    fs::write(content.join(&entry), &html).unwrap();
-    let engine = PathBuf::from(std::env::var_os("WAYPOINT_NATIVE_VISION_BROWSER").unwrap())
-        .canonicalize()
-        .unwrap();
-    assert!(engine.starts_with(&target));
-    let mut config = RehearsalConfig {
-        schema: 1,
-        engine_files: crate::job_capture::inventory(&engine).unwrap(),
-        engine_root: engine,
-        content_root: content,
-        content_files: [(entry.clone(), waypoint_domain::sha256_hex(html.as_bytes()))].into(),
-        entry,
-        seconds: 180,
-        replay_manifest: None,
-        attachments: None,
-    };
-    configure_replay(&mut config, &root).unwrap();
-    let python = crate::pdf_extract::configured_python().unwrap();
-    let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
-    assert!(
-        ready.appcontainer && ready.capabilities == 0 && !ready.network_isolation.loopback_exempt
-    );
-    assert_eq!(ready.entry_url, ENTRY);
+    let (root, mut driver) = native_fixture("career", &html);
     let mut results = Vec::new();
     for phase in ["pending", "selected", "stable"] {
         let first = format!("{ENTRY}#first");
@@ -560,4 +518,61 @@ fn check_step_change(
         toggle(&mut fresh.driver, selector);
         assert!(crate::form_links::controls_are_current(fresh), "{selector}");
     }
+}
+
+/// Launch one named fictional page under the same isolated replay contract.
+pub(super) fn native_fixture(name: &str, html: &str) -> (PathBuf, CdpDriver) {
+    assert_eq!(
+        std::env::var("WAYPOINT_REVIEW_CONTAINED").as_deref(),
+        Ok("1")
+    );
+    let target = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target")
+        .canonicalize()
+        .unwrap();
+    let root = PathBuf::from(std::env::var_os("WAYPOINT_CAREER_PROBE").unwrap())
+        .canonicalize()
+        .unwrap();
+    assert_eq!(root.parent(), Some(target.as_path()));
+    assert!(root
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with("career-native-"));
+    let dir = match name {
+        "career" => root.clone(),
+        "frame" | "shadow" => {
+            let path = root.join(name);
+            fs::create_dir(&path).unwrap();
+            path
+        }
+        _ => panic!("Unknown native fixture"),
+    };
+    let content = dir.join("content");
+    fs::create_dir(&content).unwrap();
+    let entry = "career.html".to_string();
+    fs::write(content.join(&entry), html).unwrap();
+    let engine = PathBuf::from(std::env::var_os("WAYPOINT_NATIVE_VISION_BROWSER").unwrap())
+        .canonicalize()
+        .unwrap();
+    assert!(engine.starts_with(&target));
+    let mut config = RehearsalConfig {
+        schema: 1,
+        engine_files: crate::job_capture::inventory(&engine).unwrap(),
+        engine_root: engine,
+        content_root: content,
+        content_files: [(entry.clone(), waypoint_domain::sha256_hex(html.as_bytes()))].into(),
+        entry,
+        seconds: 180,
+        replay_manifest: None,
+        attachments: None,
+    };
+    configure_replay(&mut config, &dir).unwrap();
+    let python = crate::pdf_extract::configured_python().unwrap();
+    let (driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
+    assert!(
+        ready.appcontainer && ready.capabilities == 0 && !ready.network_isolation.loopback_exempt
+    );
+    assert_eq!(ready.entry_url, ENTRY);
+    (root, driver)
 }

@@ -749,6 +749,8 @@ fn session(
 mod career_redraw;
 #[path = "source_closeup_qualification.rs"]
 pub(super) mod closeups;
+#[path = "source_embedded_review.rs"]
+mod embedded_review;
 #[path = "source_live_review_ui.rs"]
 pub(super) mod live_ui;
 #[path = "source_progressive_qualification.rs"]

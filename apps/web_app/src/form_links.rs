@@ -888,6 +888,25 @@ fn capture_then_recheck(
     Ok(())
 }
 
+/// Exercise the final navigation check without opening a destination.
+/// The caller controls only the local fixture mutation during capture.
+#[cfg(all(test, windows))]
+pub(crate) fn rehearsal_navigation_check(
+    session: &mut ReviewSession,
+    link: &PageLink,
+    capture: impl FnOnce(&mut ReviewSession),
+) -> Result<(), String> {
+    let label = Some(link.label.as_str());
+    verify_navigation_state(session)?;
+    if !reviewed_target_present(&mut session.driver, &link.url, false, label)? {
+        return Err("Missing initial reviewed destination".into());
+    }
+    capture_then_recheck(session, &link.url, false, label, &mut None, |session| {
+        capture(session);
+        None
+    })
+}
+
 /// Exercise the last gate before navigation on the script-free rehearsal.
 /// Swapping accessible names keeps both URLs in the likely list.
 #[cfg(all(test, windows))]

@@ -36,6 +36,21 @@ checks through the application handlers. It also checks a reload with
 identical pixels and fresh document identity, a profile edit and cancellation. The test stops at
 suggestions. Measure field entry and visual verification separately.
 
+## Embedded form review
+
+Use the verified Windows headless bundle and the same isolated native
+runner as the employment wizard. This check needs no model.
+
+```powershell
+py -3.13 -B tools/qualify_review_ui.py --browser-bundle $browser --native-embedded-review
+```
+
+Compare the three pairs of screenshots with the field identities and
+navigation decisions in the private results. Unrelated sidebar changes
+should preserve review. Replacing the frame should stop navigation and
+entry even when the image stays identical. A separate open shadow root
+tests changes to instructions. See the [measured cases](g1/EMBEDDED_REVIEW_2026-12-18.md).
+
 ## Mixed employment rows
 
 For changes to the workspace picker or career review lifecycle, start with

@@ -1,6 +1,9 @@
 function(limit) {
     // Read semantic workflow indicators only. Page-wide text would change on
     // every keystroke, validation message or progress announcement.
+    // A shadow root owns its selectors and ID references. Its document owns
+    // the tree walker, including when that document belongs to an iframe.
+    const doc = this.ownerDocument || this;
     const markers = this.querySelectorAll(
         '[aria-current="step" i], [role="tab" i][aria-selected="true" i], ' +
         'form[aria-describedby], [role="form" i][aria-describedby]'
@@ -21,7 +24,7 @@ function(limit) {
     const normalize = value => (value || '').trim().replace(/\s+/g, ' ');
     let remaining = 2048;
     const text = node => {
-        const walker = this.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        const walker = doc.createTreeWalker(node, NodeFilter.SHOW_TEXT);
         const parts = [];
         for (let child; (child = walker.nextNode());) {
             if (--remaining < 0 || child.length > 4096) return null;

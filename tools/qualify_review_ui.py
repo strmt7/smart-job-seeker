@@ -42,7 +42,7 @@ def recorded_rescan(directory, engine_sha256):
     return {**stop['workspace'], 'result': stop['result']}, trial['result_sha256']
 
 
-def native_career_redraw(engine):
+def native_review(engine, *, embedded=False):
     """Run the offline native replacement probe without a model or a UI listener."""
     shell = shutil.which('pwsh') or shutil.which('powershell')
     if not shell or sys.platform != 'win32':
@@ -51,7 +51,7 @@ def native_career_redraw(engine):
     if not engine.is_relative_to(target) or engine.resolve(strict=True) != engine:
         raise ValueError('Select the ordinary private browser directory under target')
     folder = Path(tempfile.mkdtemp(prefix='career-native-', dir=target))
-    print('Native career evidence:', folder, flush=True)
+    print('Native review evidence:', folder, flush=True)
     appdata = folder / 'appdata'
     appdata.mkdir()
     env = {key: value for key, value in os.environ.items()
@@ -61,31 +61,38 @@ def native_career_redraw(engine):
                WAYPOINT_PDF_PYTHON=sys.executable, APPDATA=str(appdata), CARGO_BUILD_JOBS='2',
                CARGO_NET_OFFLINE='true', CARGO_TERM_COLOR='never', PYTHONUTF8='1')
     log = folder / 'native.private.log'
+    test = ('embedded_owner_replacement_retires_review' if embedded else
+            'career_group_replacement_retires_review_before_entry')
     command = [shell, '-NoProfile', '-NonInteractive', '-File',
                str(REPO / 'apps/web_app/scripts/build-windows.ps1'), '-Test', '-TestFilter',
-               'career_group_replacement_retires_review_before_entry', '-Ignored', '-NoCapture']
+               test, '-Ignored', '-NoCapture']
     receipt = {'complete': False, 'sources': source_snapshot(REPO), 'engine': inventory(engine)}
     try:
         run_with_private_scratch(command, env, log, receipt, 900, 8 * 1024**3, 6 * 1024**3)
         if receipt['run']['exit_code']:
-            raise RuntimeError('Native career probe failed. See the retained log.')
+            raise RuntimeError('Native review probe failed. See the retained log.')
         receipt['tests'] = test_denominator(log.read_text(encoding='utf-8'), 'rust', 1)
         rows = json.loads((folder / 'results.private.json').read_bytes())
-        expected = [dict(phase=p, untouched=7, refusals=2) for p in ('pending', 'selected')]
-        expected.append(dict(phase='stable', untouched=5, filled=2))
-        expected.append(dict(phase='return', rescans=2, rejected_batches=2, verified=2))
-        expected.append(dict(phase='instructions', rescans=2, rejected_batches=2, progress_retained=True, other_context_changes=2))
-        expected.append(dict(phase='wizard', rescans=2, rejected_batches=2, preserved_edits=1, archived_batches=1))
-        expected.append(dict(phase='destinations', late_change_refused=True, conflict_excluded=True))
+        if embedded:
+            expected = [dict(phase='unchanged', filled=1, focus_verified=True, stale_focus_refused=True),
+                        dict(phase='sibling', filled=1), dict(phase='owner', refusals=2, untouched=2, navigation_refused=True),
+                        dict(phase='shadow', stable=True, guidance_changed=True)]
+        else:
+            expected = [dict(phase=p, untouched=7, refusals=2) for p in ('pending', 'selected')]
+            expected.append(dict(phase='stable', untouched=5, filled=2))
+            expected.append(dict(phase='return', rescans=2, rejected_batches=2, verified=2))
+            expected.append(dict(phase='instructions', rescans=2, rejected_batches=2, progress_retained=True, other_context_changes=2))
+            expected.append(dict(phase='wizard', rescans=2, rejected_batches=2, preserved_edits=1, archived_batches=1))
+            expected.append(dict(phase='destinations', late_change_refused=True, conflict_excluded=True))
         if rows != expected:
-            raise RuntimeError('Missing career replacement checks')
-        for row in rows[:2]:
+            raise RuntimeError('Missing native replacement checks')
+        for row in rows[:3 if embedded else 2]:
             before, after = [digest(folder / f"{row['phase']}-{state}.png") for state in ('before', 'after')]
             if before != after:
                 raise RuntimeError('Remount changed the page image')
             row['image_sha256'] = before
         if receipt['sources'] != source_snapshot(REPO) or receipt['engine'] != inventory(engine):
-            raise RuntimeError('Native career probe inputs changed')
+            raise RuntimeError('Native review probe inputs changed')
         receipt.update(complete=True, cases=rows)
     finally:
         (folder / 'receipt.private.json').write_text(json.dumps(receipt, indent=2), encoding='utf-8')
@@ -99,12 +106,13 @@ def main():
     scenario.add_argument('--rescan-run', type=Path, help='Replay the verified --cancel-rescan run directory')
     scenario.add_argument('--contact-scope', action='store_true', help='Check field caption geometry without a model')
     scenario.add_argument('--career-redraw', action='store_true', help='Replace repeated editors during pending history review')
+    scenario.add_argument('--native-embedded-review', action='store_true', help='Verify inline frame replacement and shadow-root guidance offline')
     scenario.add_argument('--native-career-redraw', action='store_true', help='Remount an employment row in an isolated native replay')
     parser.add_argument('--executable', type=Path, default=REPO / 'target/debug/waypoint_web.exe')
     parser.add_argument('--playwright', type=Path, default=REPO / 'target/layout-qa/node_modules/playwright-core')
     args = parser.parse_args()
-    if args.native_career_redraw:
-        return native_career_redraw(args.browser_bundle.absolute())
+    if args.native_career_redraw or args.native_embedded_review:
+        return native_review(args.browser_bundle.absolute(), embedded=args.native_embedded_review)
     node = shutil.which('node')
     if not node or sys.platform != 'win32':
         parser.error('Requires Windows and Node.js')

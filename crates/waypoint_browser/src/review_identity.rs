@@ -360,6 +360,71 @@ impl CdpDriver {
         self.change_fixture_input("r6", remove)
     }
 
+    /// Replace the offline fixture's inline frame or an unrelated sibling
+    /// with its original markup. No caller-supplied markup is accepted.
+    #[cfg(all(windows, feature = "paired-ui-test"))]
+    pub fn remount_fixture_frame_node(&mut self, owner: bool) -> Result<(), super::DriverError> {
+        use super::{derr, BrowserOwner, DriverError};
+        use serde_json::json;
+        if !matches!(self.browser, BrowserOwner::Rehearsal(_))
+            || self.current_url()? != "https://fixture.invalid/repeated-contacts.html"
+        {
+            return Err(DriverError("Expected the offline frame fixture".into()));
+        }
+        let root = self.document_with_frames(false)?;
+        let selector = if owner {
+            "iframe#job[srcdoc]"
+        } else {
+            "aside#sidebar"
+        };
+        let found = self
+            .cdp
+            .call(
+                "DOM.querySelectorAll",
+                json!({"nodeId":root["nodeId"],"selector":selector}),
+            )
+            .map_err(derr)?;
+        let id = found["nodeIds"]
+            .as_array()
+            .filter(|nodes| nodes.len() == 1)
+            .and_then(|nodes| nodes[0].as_u64())
+            .ok_or_else(|| DriverError("Missing unique fixture element".into()))?;
+        let resolved = self
+            .cdp
+            .call("DOM.resolveNode", json!({"nodeId":id}))
+            .map_err(derr)?;
+        let object = resolved["object"]["objectId"]
+            .as_str()
+            .ok_or_else(|| DriverError("Missing fixture node handle".into()))?;
+        // Setting identical outerHTML may preserve the old node. Require
+        // actual detachment and wait for the replacement srcdoc to load.
+        let result = self.cdp.call("Runtime.callFunctionOn", json!({
+            "objectId":object,"returnByValue":true,"awaitPromise":true,
+            "functionDeclaration":r#"async function() {
+                if (!this.isConnected || !this.matches('iframe#job[srcdoc],aside#sidebar')) return false;
+                const replacement = this.cloneNode(true);
+                if (replacement instanceof HTMLIFrameElement) {
+                    const loaded = new Promise(resolve => replacement.addEventListener('load', resolve, {once:true}));
+                    this.replaceWith(replacement);
+                    await loaded;
+                    if (!replacement.contentDocument?.querySelector('input#given')) return false;
+                } else {
+                    this.replaceWith(replacement);
+                }
+                return !this.isConnected && replacement.isConnected && replacement.isEqualNode(this);
+            }"#
+        }));
+        self.cdp
+            .call("Runtime.releaseObject", json!({"objectId":object}))
+            .map_err(derr)?;
+        if result.map_err(derr)?["result"]["value"] != true {
+            return Err(DriverError(
+                "The fixture replacement could not be verified".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Remount a complete blank employment row on the offline career fixture.
     #[cfg(all(windows, feature = "paired-ui-test"))]
     pub fn replace_career_group(&mut self) -> Result<(), super::DriverError> {
