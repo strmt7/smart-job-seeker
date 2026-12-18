@@ -191,6 +191,24 @@ fn embedded_owner_replacement_retires_review() {
     results.push(
         json!({"phase":"during_scan","sidebar_preserved":true,"owner_retired":true,"untouched":2}),
     );
+    let baseline = driver.open(ENTRY).unwrap();
+    driver.bind_form_review();
+    let changed = driver
+        .inspect_during_fixture_remount(FixtureRemount::Question)
+        .unwrap();
+    assert!(changed
+        .walls
+        .iter()
+        .any(|wall| wall == waypoint_browser::CHANGED_DURING_INSPECTION));
+    assert!(driver.review_binding_changed());
+    assert_eq!(changed.schema.fields[0].label, "Preferred name");
+    assert_eq!(changed.schema.fields.len(), baseline.schema.fields.len());
+    for (old, new) in baseline.schema.fields.iter().zip(&changed.schema.fields) {
+        assert_eq!(old.selector, new.selector);
+        driver.verify_text_value(&old.selector, "").unwrap();
+    }
+    assert_eq!(driver.observed_non_read_requests().unwrap(), 0);
+    results.push(json!({"phase":"question_edit","label_refreshed":true,"untouched":2}));
     check_partial(&root, driver);
     results.push(json!({"phase":"late_listing","requested":2,"verified":1,"other_attempts":0,"retry_refused":true}));
 

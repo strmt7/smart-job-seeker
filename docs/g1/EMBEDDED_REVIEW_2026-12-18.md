@@ -181,3 +181,26 @@ Native results SHA-256 in table order
 
 - `b0d08df285e997a883971bc687992c4d02560ffaf7645a4de3814b98eab19b6d`
 - `b7116d1b4a169179f0fa6dc79139faa7ab5b44aed2f8e4a0ded046d6345b2b64`
+
+## In-place question changes during inspection
+
+The offline fixture changed First name to Preferred name by editing a
+text node after the field reads. Both input elements, the label element
+and its association stayed in place. The original scan missed the change.
+Comparing prompts caught the edit, but the prior review still appeared
+current after retry because the browser identities had survived.
+
+The browser now discards the previous binding and pending extension
+when the closing structure differs. A retry supplies a fresh observation.
+The final run reported the new label and the inspection warning, retired
+the old review and verified both original selectors were still blank.
+The unrelated sidebar case preserved review. The browser observed zero
+non-read requests during the question edit.
+
+The nine-phase results SHA-256 was
+`f913ef27385e7a4537e54dca2f2581ff2891bc14e606724e000a2fc4889610e4`.
+All eight images in the four existing replacement pairs were identical.
+The question edit itself was checked through the native schema and field
+readback. This is a scan consistency check. It does not establish that
+every visual instruction is reflected in the DOM or that a page cannot
+change again after inspection.

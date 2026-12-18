@@ -7,6 +7,7 @@ use serde_json::Value;
 /// Fixed mutation targets in the offline embedded review fixture.
 #[cfg(all(windows, feature = "paired-ui-test"))]
 pub enum FixtureRemount {
+    Question,
     Sidebar,
     Frame,
     Form,
@@ -15,7 +16,55 @@ pub enum FixtureRemount {
 /// Short-lived native structure for checking a scan before publication.
 /// Keep field values, presentation changes and unrelated siblings out of it.
 #[derive(PartialEq, Eq)]
-pub(super) struct FormStructure(Vec<BindingNode>);
+pub(super) struct FormStructure {
+    nodes: Vec<BindingNode>,
+    prompts: Vec<PromptSource>,
+}
+
+#[derive(PartialEq, Eq)]
+struct PromptSource {
+    tree: u64,
+    backend: u64,
+    id: Option<String>,
+    text: String,
+}
+
+// Do not read text from editable descendants of wrapping labels. Nested
+// prompt sources are compared independently, so each subtree is read once.
+fn prompt_text(root: &Value, sources: &std::collections::HashSet<u64>) -> String {
+    let mut text = String::new();
+    super::walk(root, false, &mut |node, _| {
+        if !std::ptr::eq(node, root)
+            && node["backendNodeId"]
+                .as_u64()
+                .is_some_and(|id| sources.contains(&id))
+        {
+            return false;
+        }
+        let tag = node["nodeName"].as_str().unwrap_or("");
+        if matches!(
+            tag,
+            "SCRIPT" | "STYLE" | "NOSCRIPT" | "TEMPLATE" | "INPUT" | "TEXTAREA" | "SELECT"
+        ) {
+            return false;
+        }
+        if node["attributes"].as_array().is_some_and(|attrs| {
+            attrs.as_chunks::<2>().0.iter().any(|pair| {
+                pair[0] == "contenteditable"
+                    && !pair[1]
+                        .as_str()
+                        .is_some_and(|s| s.eq_ignore_ascii_case("false"))
+            })
+        }) {
+            return false;
+        }
+        if tag == "#text" {
+            text.push_str(node["nodeValue"].as_str().unwrap_or(""));
+        }
+        true
+    });
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
 
 #[derive(PartialEq, Eq)]
 struct BindingNode {
@@ -30,11 +79,33 @@ impl FormStructure {
         let backend = |node: &Value| node["backendNodeId"].as_u64().filter(|id| *id != 0);
         let mut pending = vec![(root, backend(root)?, None)];
         let mut nodes = Vec::new();
+        let mut references = std::collections::HashSet::new();
+        let mut candidates = Vec::new();
         while let Some((node, tree, mut form)) = pending.pop() {
             let tag = node["nodeName"].as_str().unwrap_or("");
+            let id = node["attributes"].as_array().and_then(|attrs| {
+                attrs
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .find(|pair| pair[0] == "id")
+                    .and_then(|pair| pair[1].as_str())
+            });
+            let direct = matches!(tag, "LABEL" | "LEGEND" | "OPTION");
+            if direct || id.is_some() {
+                candidates.push((tree, node, direct, id));
+            }
             let native = matches!(
                 tag,
-                "FORM" | "INPUT" | "TEXTAREA" | "SELECT" | "FIELDSET" | "LABEL"
+                "FORM"
+                    | "INPUT"
+                    | "TEXTAREA"
+                    | "SELECT"
+                    | "FIELDSET"
+                    | "LABEL"
+                    | "LEGEND"
+                    | "OPTION"
+                    | "OPTGROUP"
             );
             if native
                 || node["attributes"].as_array().is_some_and(|attrs| {
@@ -54,24 +125,35 @@ impl FormStructure {
                 if let Some(attrs) = node["attributes"].as_array() {
                     for pair in attrs.chunks(2) {
                         let name = pair[0].as_str()?;
-                        if matches!(
-                            name,
-                            "id" | "form"
-                                | "for"
-                                | "type"
-                                | "name"
-                                | "action"
-                                | "method"
-                                | "target"
-                                | "required"
-                                | "disabled"
-                                | "readonly"
-                                | "role"
-                                | "contenteditable"
-                                | "aria-label"
-                                | "aria-labelledby"
-                        ) {
-                            attributes.push((name.to_owned(), pair.get(1)?.as_str()?.to_owned()));
+                        if (tag == "OPTION" && name == "value")
+                            || matches!(
+                                name,
+                                "id" | "form"
+                                    | "for"
+                                    | "type"
+                                    | "name"
+                                    | "action"
+                                    | "method"
+                                    | "target"
+                                    | "required"
+                                    | "disabled"
+                                    | "readonly"
+                                    | "role"
+                                    | "contenteditable"
+                                    | "aria-label"
+                                    | "aria-labelledby"
+                                    | "aria-describedby"
+                                    | "aria-required"
+                                    | "placeholder"
+                                    | "label"
+                            )
+                        {
+                            let value = pair.get(1)?.as_str()?;
+                            if matches!(name, "aria-labelledby" | "aria-describedby") {
+                                references
+                                    .extend(value.split_ascii_whitespace().map(|id| (tree, id)));
+                            }
+                            attributes.push((name.to_owned(), value.to_owned()));
                         }
                     }
                     attributes.sort_unstable();
@@ -102,11 +184,31 @@ impl FormStructure {
                 pending.extend(children.iter().rev().map(|child| (child, tree, form)));
             }
         }
-        Some(Self(nodes))
+        // Resolve forward and backward references within their own document
+        // or shadow tree. Identical IDs in a different frame are unrelated.
+        let mut sources = std::collections::HashSet::new();
+        let mut selected = Vec::new();
+        for (tree, node, direct, id) in candidates {
+            if direct || id.is_some_and(|id| references.contains(&(tree, id))) {
+                let key = backend(node)?;
+                sources.insert(key);
+                selected.push((tree, key, id, node));
+            }
+        }
+        let prompts = selected
+            .into_iter()
+            .map(|(tree, backend, id, node)| PromptSource {
+                tree,
+                backend,
+                id: id.map(str::to_owned),
+                text: prompt_text(node, &sources),
+            })
+            .collect();
+        Some(Self { nodes, prompts })
     }
 
     pub(super) fn has_controls(&self) -> bool {
-        !self.0.is_empty()
+        !self.nodes.is_empty()
     }
 }
 
@@ -310,6 +412,13 @@ impl Binding {
         self.pinned.clone_from(&self.latest);
     }
 
+    /// A retry can recover a coherent scan but cannot reinstate old authority,
+    /// even if the same nodes survive or a transient question reverts.
+    pub(super) fn invalidate(&mut self) {
+        self.pinned = None;
+        self.extension = None;
+    }
+
     pub(super) fn changed(&self) -> bool {
         self.active && (self.pinned.is_none() || self.latest != self.pinned)
     }
@@ -510,8 +619,7 @@ impl CdpDriver {
         Ok(self.bind_captured_form(result))
     }
 
-    /// Replace the offline fixture's frame, form owner or unrelated sibling
-    /// with its original markup. No caller-supplied markup is accepted.
+    /// Mutate a question or remount an offline fixture node. No caller-supplied markup is accepted.
     #[cfg(all(windows, feature = "paired-ui-test"))]
     pub fn remount_fixture_frame_node(
         &mut self,
@@ -527,7 +635,9 @@ impl CdpDriver {
         let root = self.document_with_frames(false)?;
         let selector = match target {
             FixtureRemount::Sidebar => "aside#sidebar",
-            FixtureRemount::Frame | FixtureRemount::Form => "iframe#job[srcdoc]",
+            FixtureRemount::Question | FixtureRemount::Frame | FixtureRemount::Form => {
+                "iframe#job[srcdoc]"
+            }
         };
         let found = self
             .cdp
@@ -552,8 +662,16 @@ impl CdpDriver {
         // actual detachment and wait for the replacement srcdoc to load.
         let result = self.cdp.call("Runtime.callFunctionOn", json!({
             "objectId":object,"returnByValue":true,"awaitPromise":true,
-            "functionDeclaration":r#"async function(formOnly) {
+            "functionDeclaration":r#"async function(formOnly, questionOnly) {
                 if (!this.isConnected || !this.matches('iframe#job[srcdoc],aside#sidebar')) return false;
+                if (questionOnly) {
+                    const doc = this.contentDocument;
+                    const label = doc?.querySelector('label[for=given]');
+                    const input = doc?.getElementById('given');
+                    if (!input || label?.control !== input || label.textContent !== 'First name') return false;
+                    label.firstChild.data = 'Preferred name';
+                    return label.control === input && input.isConnected && label.textContent === 'Preferred name';
+                }
                 if (formOnly) {
                     const old = this.contentDocument?.querySelector('form#contact');
                     const inputs = Array.from(old?.elements ?? []);
@@ -576,7 +694,7 @@ impl CdpDriver {
                 }
                 return !this.isConnected && replacement.isConnected && replacement.isEqualNode(this);
             }"#,
-            "arguments":[{"value":matches!(target, FixtureRemount::Form)}]
+            "arguments":[{"value":matches!(target, FixtureRemount::Form)},{"value":matches!(target, FixtureRemount::Question)}]
         }));
         self.cdp
             .call("Runtime.releaseObject", json!({"objectId":object}))
@@ -738,6 +856,52 @@ mod tests {
                 .pointer_mut(path)
                 .unwrap() = replacement;
             assert!(FormStructure::read(&changed).unwrap() != before);
+        }
+    }
+
+    #[test]
+    fn scan_structure_limits_question_text_to_the_owning_tree_and_excludes_answers() {
+        let root = json!({"backendNodeId":1,"children":[
+            {"nodeName":"SPAN","backendNodeId":2,"attributes":["id","what"],"children":[{"nodeName":"#text","nodeValue":"Sidebar"}]},
+            {"nodeName":"IFRAME","contentDocument":{"backendNodeId":3,"children":[
+                {"nodeName":"SPAN","backendNodeId":4,"attributes":["id","what"],"children":[{"nodeName":"#text","nodeValue":"Duration"}]},
+                {"nodeName":"INPUT","backendNodeId":5,"attributes":["aria-labelledby","what units","aria-describedby","hint"]},
+                {"nodeName":"SPAN","backendNodeId":6,"attributes":["id","units"],"children":[{"nodeName":"#text","nodeValue":"years"}]},
+                {"nodeName":"DIV","backendNodeId":7,"attributes":["id","hint"],"children":[{"nodeName":"#text","nodeValue":"Round down"}]},
+                {"nodeName":"LABEL","backendNodeId":8,"children":[
+                    {"nodeName":"B","children":[{"nodeName":"#text","nodeValue":"Details"}]},
+                    {"nodeName":"TEXTAREA","backendNodeId":9,"children":[{"nodeName":"#text","nodeValue":"Answer"}]}
+                ]},
+                {"nodeName":"LEGEND","backendNodeId":10,"children":[{"nodeName":"#text","nodeValue":"Applicant"}]},
+                {"nodeName":"OPTION","backendNodeId":11,"attributes":["value","y"],"children":[{"nodeName":"#text","nodeValue":"Yes"}]}
+            ]}}
+        ]});
+        let before = FormStructure::read(&root).unwrap();
+        let mut next = root.clone();
+        next["children"][0]["children"][0]["nodeValue"] = json!("New sidebar");
+        let fields = &mut next["children"][1]["contentDocument"]["children"];
+        fields[4]["children"][1]["children"][0]["nodeValue"] = json!("Other answer");
+        fields[3]["children"][0]["nodeValue"] = json!(" Round   down ");
+        assert!(FormStructure::read(&next).unwrap() == before);
+        let mut swapped = next.clone();
+        let fields = &mut swapped["children"][1]["contentDocument"]["children"];
+        fields[0]["attributes"][1] = json!("units");
+        fields[2]["attributes"][1] = json!("what");
+        assert!(FormStructure::read(&swapped).unwrap() != before);
+        for path in [
+            "/0/children/0/nodeValue",
+            "/2/children/0/nodeValue",
+            "/3/children/0/nodeValue",
+            "/4/children/0/children/0/nodeValue",
+            "/5/children/0/nodeValue",
+            "/6/children/0/nodeValue",
+            "/6/attributes/1",
+        ] {
+            let mut changed = next.clone();
+            *changed["children"][1]["contentDocument"]["children"]
+                .pointer_mut(path)
+                .unwrap() = json!("Changed");
+            assert!(FormStructure::read(&changed).unwrap() != before, "{path}");
         }
     }
 

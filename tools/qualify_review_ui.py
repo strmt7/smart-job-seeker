@@ -86,6 +86,7 @@ def native_review(engine, *, embedded=False, origin=False):
                         dict(phase='sibling', filled=1), dict(phase='owner', refusals=2, untouched=2, navigation_refused=True),
                         dict(phase='form', refusals=2, untouched=2, navigation_refused=True),
                         dict(phase='during_scan', sidebar_preserved=True, owner_retired=True, untouched=2),
+                        dict(phase='question_edit', label_refreshed=True, untouched=2),
                         dict(phase='late_listing', requested=2, verified=1, other_attempts=0, retry_refused=True),
                         dict(phase='expiry', interruptions=1, indexed=1, archive_preserved=True),
                         dict(phase='shadow', stable=True, guidance_changed=True)]

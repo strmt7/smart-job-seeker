@@ -4405,6 +4405,7 @@ impl CdpDriver {
         {
             let root = self.with_review_timeout(|driver| driver.document_with_frames(true))?;
             if review_identity::FormStructure::read(&root).as_ref() != Some(&structure) {
+                self.review_identity.invalidate();
                 return Err(DriverError(INSPECTION_BINDING_CHANGED.into()));
             }
             Some(root)
