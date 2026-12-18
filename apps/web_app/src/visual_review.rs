@@ -373,14 +373,18 @@ pub fn expected_from_preview(
     );
     let truncated = over_limit || !omitted_labels.is_empty();
     omitted_labels.truncate(MAX_EXPECTED_FIELDS);
-    let repeated: std::collections::HashSet<_> =
-        preview.repeated_label_selectors().into_iter().collect();
-    let ambiguous_labels = preview
+    // Include untouched fields. A reference's email can otherwise look like
+    // evidence for an unscoped applicant email in a partial screenshot.
+    let labels: Vec<_> = preview
         .schema
         .fields
         .iter()
-        .filter(|field| repeated.contains(&field.selector))
-        .map(|field| field.label.clone())
+        .map(|field| normalized_label(&field.label))
+        .collect();
+    let ambiguous_labels = values
+        .iter()
+        .filter(|(label, _)| !unique_visual_label(&normalized_label(label), &labels))
+        .map(|(label, _)| label.clone())
         .collect();
     (
         ExpectedFields {
@@ -426,6 +430,38 @@ fn matches_scoped_label(expected: &str, mut observed: &str) -> bool {
         observed = rest;
     }
     false
+}
+
+/// Whether one possible transcription could name both native fields. This
+/// test can withhold credit only. It never substitutes punctuation in values
+/// or infers a heading for a missing section.
+fn competing_labels(left: &str, right: &str) -> bool {
+    match (left.rsplit_once('—'), right.rsplit_once('—')) {
+        (None, None) => left == right,
+        (Some((_, leaf)), None) if leaf.trim() == right => true,
+        (None, Some((_, leaf))) if leaf.trim() == left => true,
+        _ => {
+            // Either section boundary can be rendered as an alternate dash.
+            // Literal dashes still have to match when neither side is structural.
+            let mut other = right.split(' ');
+            left.split(' ').all(|word| {
+                other.next().is_some_and(|part| {
+                    word == part
+                        || matches!(
+                            (word, part),
+                            ("—", "-" | "--" | "–") | ("-" | "--" | "–", "—")
+                        )
+                })
+            }) && other.next().is_none()
+        }
+    }
+}
+
+fn unique_visual_label(label: &str, normalized: &[String]) -> bool {
+    let mut candidates = normalized
+        .iter()
+        .filter(|other| competing_labels(label, other));
+    candidates.next().is_some() && candidates.next().is_none()
 }
 
 /// A screenshot cannot identify which of several similarly labeled fields is
@@ -555,17 +591,20 @@ fn compare_values(
     let items = observed["observations"]
         .as_array()
         .expect("validated observations");
+    let labels: Vec<_> = expected
+        .iter()
+        .map(|(name, _)| normalized_label(name))
+        .collect();
     let comparisons: Vec<_> = expected
         .iter()
-        .map(|(label, value)| {
-            let normalized = normalized_label(label);
-            let leaf = normalized.rsplit('—').next().unwrap_or("").trim();
+        .zip(&labels)
+        .map(|((label, value), normalized)| {
             let matches: Vec<_> = items
                 .iter()
                 .filter(|item| {
                     item["label"].as_str().is_some_and(|name| {
                         let observed = normalized_label(name);
-                        matches_scoped_label(&normalized, &observed)
+                        matches_scoped_label(normalized, &observed)
                             || (!normalized.contains('—')
                                 && observed.contains('—')
                                 && observed
@@ -575,21 +614,7 @@ fn compare_values(
                     })
                 })
                 .collect();
-            let unique_expected = expected
-                .iter()
-                .filter(|(name, _)| {
-                    let other = normalized_label(name);
-                    if normalized.contains('—') {
-                        matches_scoped_label(&normalized, &other)
-                            || (!other.contains('—') && other == leaf)
-                    } else {
-                        matches_scoped_label(&other, &normalized)
-                            || other.rsplit('—').next().unwrap_or("").trim() == leaf
-                    }
-                })
-                .count()
-                == 1;
-            let status = if !unique_expected || matches.len() != 1 {
+            let status = if matches.len() != 1 || !unique_visual_label(normalized, &labels) {
                 "unobserved"
             } else if matches[0]["visible_value"]
                 .as_str()
@@ -5245,6 +5270,45 @@ mod tests {
         assert_eq!(result["comparisons"][0]["status"], "unobserved");
         assert_eq!(result["comparisons"][0]["ambiguous"], true);
         assert_eq!(result["comparisons"].as_array().unwrap().len(), 1);
+
+        for (filled, untouched, caption) in [
+            ("Email", "Reference — Email", "Reference — Email"),
+            ("Contact — Email", "Contact - Email", "Contact - Email"),
+            ("Contact — Email", "Contact—Email", "Contact—Email"),
+            (
+                "Team — Role - Name",
+                "Team - Role — Name",
+                "Team - Role - Name",
+            ),
+        ] {
+            let mut form = preview.clone();
+            form.schema.fields[0].label = filled.into();
+            form.schema.fields[1].label = untouched.into();
+            let (fields, omitted) = expected_from_preview(&form, &["#one".into()]);
+            assert!(!omitted);
+            let observed = json!({"observations":[{"label":caption,"visible_value":"Élodie"}]});
+            let mut checked = compare(&observed, &fields.values);
+            mark_ambiguous(&mut checked, &fields.ambiguous_labels);
+            assert_eq!(
+                checked["comparisons"][0]["status"], "unobserved",
+                "{filled}"
+            );
+            assert!(eligible_text(&form.schema.fields[0], &fields).is_none());
+            let both = [
+                (filled.to_owned(), "Élodie".into()),
+                (untouched.to_owned(), "Élodie".into()),
+            ];
+            assert!(compare(&observed, &both)["comparisons"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row["status"] == "unobserved"));
+        }
+        let mut distinct = preview;
+        distinct.schema.fields[0].label = "Applicant — Email".into();
+        distinct.schema.fields[1].label = "Reference — Email".into();
+        let (fields, _) = expected_from_preview(&distinct, &["#one".into()]);
+        assert!(fields.ambiguous_labels.is_empty());
     }
 
     #[test]
