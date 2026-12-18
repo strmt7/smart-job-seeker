@@ -152,8 +152,15 @@ section path through that heading. The original transcription must match
 the native heading exactly. The new image receipt records the first
 independently read row in `reused_from_row` (one-based). The grader rejects
 chains, forward references, repeated row identities and changes to the
-binding. Every answer still requires its own read. An
-earlier correct fill receives field credit even when a later value changes.
+binding. Every answer still requires its own read.
+
+The corpus and compiled journey graders reconstruct visual answers from the
+raw overview and row transcriptions. Captions allow case and whitespace
+differences. Values, including filenames, must match exactly. Offscreen rows
+require a bound detail read. A detail cannot override a contradictory
+overview. Regrading an old combined crop without separate heading evidence
+does not qualify the current capture path. Keep historical grades separately.
+An earlier correct fill receives field credit even when a later value changes.
 The latter case counts as false ready if the renderer claimed final review.
 
 For a declared conditional step, the grader checks the two native

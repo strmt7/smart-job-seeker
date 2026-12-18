@@ -1126,6 +1126,21 @@ def check_final_rows(terminal, fields, entries, view, root):
             or not exact_count(summary.get('matched_count'), len(expected))
             or not exact_count(summary.get('attachment_matched_count'), len(file_fields))):
         raise ValueError('Final review did not verify the complete packet')
+    check_final_transcriptions(summary, root)
+
+
+def check_final_transcriptions(summary, root):
+    """Verify final image receipts and raw observations after grading native answer values."""
+    native = summary.get('native_rows')
+    visual = summary.get('visual')
+    if (not isinstance(native, list) or not native or not isinstance(visual, dict)
+            or visual.get('phase') != 'final_review'):
+        raise ValueError('Missing final native or visual rows')
+    for row in native:
+        answer = row.get('answer') if isinstance(row, dict) else None
+        if not isinstance(answer, dict) or not bounded_value(answer.get('value')):
+            raise ValueError('Malformed final native answer')
+        summary_key(answer.get('key'))
     details = summary.get('detail_reads', [])
     if (not isinstance(details, list) or len(details) > 128
             or any(not isinstance(detail, dict) or not isinstance(detail.get('images'), list)
@@ -1134,6 +1149,80 @@ def check_final_rows(terminal, fields, entries, view, root):
                    for detail in details)):
         raise ValueError('Final review detail screenshot did not match its receipt')
     check_heading_reuse(details, native)
+    check_visual_rows(visual, details, native)
+
+
+def visual_row_key(sections, label):
+    """Apply the renderer's whitespace and case rules to captions only."""
+    if not isinstance(sections, list) or len(sections) > 16:
+        raise ValueError('Invalid visual section path')
+    parts = [*sections, label]
+    if any(not bounded_value(part) or not part.strip() or len(part.encode('utf-8')) > 1000
+           for part in parts):
+        raise ValueError('Invalid visual caption')
+    return tuple(' '.join(part.split()).lower() for part in parts)
+
+
+def visual_observation(item):
+    """Decode a raw observation without substituting native text for visual evidence."""
+    if (not isinstance(item, dict) or set(item) != {'sections', 'label', 'visible_value'}
+            or not bounded_value(item['visible_value'])
+            or len(item['visible_value'].encode('utf-8')) > 1000):
+        raise ValueError('Malformed final visual observation')
+    return visual_row_key(item['sections'], item['label']), item['visible_value']
+
+
+def check_visual_rows(visual, details, native):
+    """Reconstruct the readback from retained model outputs and independently checked rows."""
+    observations = visual.get('observations')
+    if (set(visual) != {'phase', 'observations'} or not isinstance(observations, list)
+            or len(observations) > 20):
+        raise ValueError('Missing or invalid final overview observations')
+    required = {}
+    offscreen = set()
+    for row in native:
+        answer = row['answer']
+        key = visual_row_key(**answer['key'])
+        if key in required or type(row.get('in_image')) is not bool:
+            raise ValueError('Ambiguous native visual identity or missing viewport evidence')
+        required[key] = answer['value']
+        if not row['in_image']:
+            offscreen.add(key)
+    overview = set()
+    for item in observations:
+        key, value = visual_observation(item)
+        if key in overview or required.get(key) != value:
+            raise ValueError('Duplicate, unexpected or contradictory visual overview row')
+        overview.add(key)
+    focused = set()
+    for detail in details:
+        key = visual_row_key(**detail['key'])
+        images = detail['images']
+        raw = detail.get('visual')
+        if (len(key) > 1 and len(images) == 1 and 'capture_mode' not in images[0]
+                and 'viewport' not in images[0]):
+            raise ValueError('Legacy combined crop lacks separate heading evidence')
+        if (detail.get('status') != 'bound_observation' or not images
+                or len(images) != len(key) or images[-1].get('part') != 'answer'
+                or not isinstance(raw, dict) or set(raw) != {'observations'}
+                or not isinstance(raw['observations'], list) or len(raw['observations']) != 1):
+            raise ValueError('Incomplete final detail observation')
+        headings = []
+        for image in images[:-1]:
+            read = image.get('visual')
+            if image.get('part') != 'heading' or not isinstance(read, dict) or set(read) != {'heading'}:
+                raise ValueError('Missing final heading transcription')
+            headings.append(read['heading'])
+        item = raw['observations'][0]
+        visual_observation(item)
+        combined = dict(item, sections=headings)
+        if (item['sections'] or visual_observation(combined) != (key, required[key])
+                or (headings and detail.get('combined_observations') != [combined])
+                or (not headings and 'combined_observations' in detail)):
+            raise ValueError('Final visual detail contradicts the expected row')
+        focused.add(key)
+    if not offscreen <= focused or required.keys() != overview | focused:
+        raise ValueError('Final answer lacks a visible transcription')
 
 
 def check_heading_reuse(details, native):

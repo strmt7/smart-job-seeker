@@ -338,6 +338,22 @@ the host audit reported no remaining project processes. This English
 regression does not resolve the French transcription failure.
 Native receipt SHA-256 `446c54e4598726dfd99f7960a329f97ab699659b670e224fe3e08d3f02cae57a`.
 
+## Independent final review regrade
+
+The grader now checks saved visual observations independently of the
+application's comparison statuses. A targeted replay of archived summary
+reports from the nested-frame and terminal-attachment development runs
+found six previously verified summaries. Five passed raw answer, heading
+and screenshot checks. The sixth, a below-viewport attachment case, used
+the earlier single combined crop format. It lacks current separate heading
+evidence. The original reports remain unchanged.
+
+Appending one character to the first visual answer in memory, leaving
+the native rows and successful statuses intact, caused all five compatible
+reports to fail. The corpus, preparation panel and development panel suites
+passed 90 tests. This measures the grader on historical outputs only.
+It supplies no new model completion or held-out accuracy measurements.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,

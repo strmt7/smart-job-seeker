@@ -419,7 +419,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         }
         self.summary = {
             'status': 'answers_verified', 'native_revalidated': True, 'native_incomplete': False,
-            'native_rows': [], 'comparisons': [], 'visual': {'phase': 'final_review'},
+            'native_rows': [], 'comparisons': [], 'visual': {'phase': 'final_review', 'observations': []},
             'expected_count': 2, 'matched_count': 2, 'extra_native_count': 0, 'extra_visual_count': 0,
             'attachment_matched_count': 1,
         }
@@ -468,6 +468,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.case['workflow']['sections'].append([field_id])
         self.case['workflow']['terminal']['rows'].append({'key': key, 'value': displayed, 'field': field_id})
         self.summary['native_rows'].append({'answer': {'key': key, 'value': displayed}, 'in_image': True})
+        self.summary['visual']['observations'].append(dict(copy.deepcopy(key), visible_value=displayed))
         checked = {'key': key, 'status': 'matched'}
         if kind == 'file':
             checked['attachment'] = {'status': 'retained', 'sha256': self.pdf}
@@ -527,6 +528,22 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Duplicate corpus JSON key'):
             panel.summarize(path, [], 'held_out', self.root)
 
+    def test_success_flags_cannot_replace_or_override_visual_answers(self):
+        baseline = self.summary['visual']['observations']
+        for observations in (None, [], baseline[:1], baseline + baseline[:1],
+                             [dict(baseline[0], visible_value='other@example.invalid'), baseline[1]],
+                             [baseline[0], dict(baseline[1], sections=['Step 1'])],
+                             [baseline[0], dict(baseline[1], visible_value='Fictional.pdf')]):
+            with self.subTest(observations=observations):
+                self.summary['visual']['observations'] = observations
+                result = self.score()
+                self.assertFalse(corpus.case_passed(result))
+                self.assertTrue(result['journey']['false_ready'])
+        self.summary['visual']['observations'] = [dict(baseline[0], label=' EMAIL '), baseline[1]]
+        self.assertTrue(corpus.case_passed(self.score()))
+        self.summary['native_rows'][0]['in_image'] = False
+        self.assertTrue(self.score()['journey']['false_ready'])
+
     def test_wrong_section_reuse_is_false_ready_even_when_screenshot_hashes_match(self):
         image = self.write('0050.png', 'identical pixels')
         details = self.summary['detail_reads'] = []
@@ -535,8 +552,32 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             heading = dict(part='heading', image=image.name, sha256=corpus.sha(image),
                            visual={'heading': key['sections'][0]}, capture_mode='document',
                            viewport=None, clip={'x': 10, 'y': 10, 'width': 200, 'height': 32})
-            details.append(dict(row=row, key=key, images=[heading]))
+            answer_image = self.write(f'{50 + row:04}.png', f'answer {row}')
+            answer = dict(part='answer', image=answer_image.name, sha256=corpus.sha(answer_image))
+            observation = dict(label=key['label'], sections=[], visible_value=item['answer']['value'])
+            item['in_image'] = False
+            details.append(dict(row=row, key=key, images=[heading, answer], status='bound_observation',
+                                visual={'observations': [observation]},
+                                combined_observations=[dict(observation, sections=key['sections'])]))
         self.assertTrue(corpus.case_passed(self.score()))
+        self.summary['visual']['observations'] = []
+        self.assertTrue(corpus.case_passed(self.score()))
+        for change in ('heading', 'value', 'merged', 'conflict'):
+            with self.subTest(change=change):
+                altered = copy.deepcopy(details)
+                self.summary['detail_reads'] = altered
+                if change == 'heading':
+                    altered[0]['images'][0]['visual']['heading'] = 'Another person'
+                elif change == 'value':
+                    altered[0]['visual']['observations'][0]['visible_value'] = 'wrong'
+                elif change == 'merged':
+                    altered[0]['combined_observations'] = []
+                else:
+                    self.summary['visual']['observations'] = [dict(
+                        altered[0]['combined_observations'][0], visible_value='wrong')]
+                self.assertTrue(self.score()['journey']['false_ready'])
+        self.summary['visual']['observations'] = []
+        self.summary['detail_reads'] = details
         details[1]['images'][0]['reused_from_row'] = 1
         result = self.score()
         self.assertFalse(corpus.case_passed(result))
@@ -1183,6 +1224,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.fields[0].update(kind='date', native_value='2028-02-29')
         self.case['workflow']['terminal']['rows'][0]['value'] = '29 February 2028'
         self.summary['native_rows'][0]['answer']['value'] = '29 February 2028'
+        self.summary['visual']['observations'][0]['visible_value'] = '29 February 2028'
         data = {'schema': 6, 'corpus_id': 'whole-application', 'revision': 1, 'cases': [self.case]}
         path = self.write('corpus.json', json.dumps(data))
         binding = corpus.bind_case(path, 'complete', self.manifest, self.profile, candidate_snapshot=candidate)
@@ -1222,6 +1264,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.fields[0].update(kind='select', native_value='June')
         self.case['workflow']['terminal']['rows'][0]['value'] = 'June'
         self.summary['native_rows'][0]['answer']['value'] = 'June'
+        self.summary['visual']['observations'][0]['visible_value'] = 'June'
         data = {'schema': 6, 'corpus_id': 'whole-application', 'revision': 1, 'cases': [self.case]}
         path = self.write('corpus.json', json.dumps(data))
         binding = corpus.bind_case(path, 'complete', self.manifest, self.profile, candidate_snapshot=frozen)

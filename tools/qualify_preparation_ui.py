@@ -11,8 +11,8 @@ import tempfile
 from urllib.parse import urlsplit
 
 from form_corpus import (MAX_CANDIDATE_BYTES, SHA, archived_transition_binds, bind_case, case_passed,
-                         evaluate_saved_preview, exact_count, image_bound, model_evidence, read_corpus,
-                         validate_corpus)
+                         check_final_transcriptions, evaluate_saved_preview, exact_count, image_bound,
+                         model_evidence, read_corpus, validate_corpus)
 from json_input import decode_json
 from qualify_model_preferences import CATALOGUE, StagedInputs, stage_reviewed_model
 from qualify_private_rehearsal import source_snapshot
@@ -674,12 +674,21 @@ def grade_journey(root):
     final = [view for view in views if view.get("final_review") is True]
     summary = final[0].get("final_summary", {}) if len(final) == 1 else {}
     rows = summary.get("native_rows", [])
-    row_values = {row["answer"]["key"]["label"]: row["answer"]["value"] for row in rows}
     comparisons = summary.get("comparisons", [])
-    checks["verified_final_review"] = (summary.get("status") == "answers_verified"
+    try:
+        check_final_transcriptions(summary, screenshots)
+        row_values = {row["answer"]["key"]["label"]: row["answer"]["value"] for row in rows}
+        checks["final_transcriptions"] = True
+    except ValueError:
+        checks["final_transcriptions"] = False
+    checks["verified_final_review"] = (checks["final_transcriptions"]
+        and summary.get("status") == "answers_verified"
         and summary.get("native_revalidated") is True and summary.get("native_incomplete") is False
+        and isinstance(comparisons, list)
         and len(rows) == len(comparisons) == len(REVIEW_ROWS) and row_values == REVIEW_ROWS
-        and all(row.get("status") == "matched" for row in comparisons)
+        and all(isinstance(row, dict) and row.get("status") == "matched" for row in comparisons)
+        and all(sum(check.get("key") == row["answer"]["key"] for check in comparisons) == 1
+                for row in rows)
         and any(row.get("key", {}).get("label") == "Resume"
                 and row.get("attachment", {}).get("status") == "retained"
                 and row["attachment"].get("sha256") == fixture["pdf_sha256"] for row in comparisons))
