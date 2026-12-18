@@ -9,7 +9,12 @@ Run `python tools/audit_target_storage.py` from the checkout when investigating
 disk growth. It reports logical lengths for all files and separate allocation
 for files of at least 1 MiB, counting hard links once. Small files contribute
 only to the logical totals. Check volume free space separately. A file may
-also have a link outside the checkout.
+also have a link outside the checkout. The `by_extension` entries show DLLs,
+models, databases and debug symbols separately. Each group counts a file
+once for allocation even if several names use that extension. A file with
+links under different extensions appears in both groups. Use the top-level
+allocation for the combined figure. Neither figure estimates space freed
+by removing a directory.
 
 The Settings and preparation qualifications record `staging` in the owner
 or case receipt. The supervisor releases unchanged private model links and

@@ -30,6 +30,25 @@ class StorageTests(unittest.TestCase):
                 allocated(str(path), path.stat()) for path in (source, root / "copy")
             ))
 
+    def test_extension_totals_are_independent_without_recounting_storage(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "library.DLL"
+            source.write_bytes(b"abcd")
+            os.link(source, root / "alias.dll")
+            os.link(source, root / "mixed.gguf")
+            (root / "small.dll").write_bytes(b"x")
+            with patch.object(storage, "allocation_reader") as reader:
+                reader.return_value.return_value = 4096
+                report = storage.inventory(root, 4)
+                reader.return_value.assert_called_once()
+            self.assertEqual(report["large_allocated_bytes"], 4096)
+            self.assertEqual(report["large_link_aliases"], 2)
+            self.assertEqual(report["by_extension"][".dll"], dict(
+                files=3, logical_bytes=9, small_logical_bytes=1,
+                large_link_aliases=1, large_allocated_bytes=4096))
+            self.assertEqual(report["by_extension"][".gguf"]["large_allocated_bytes"], 4096)
+
     def test_unavailable_allocation_is_reported(self):
         with tempfile.TemporaryDirectory() as folder:
             (Path(folder) / "busy").write_bytes(b"x")

@@ -34,16 +34,23 @@ def linked(info):
     )
 
 
+def totals():
+    """Create counters shared by the tree and each selected file type."""
+    return dict(files=0, logical_bytes=0, small_logical_bytes=0,
+                large_link_aliases=0, large_allocated_bytes=0)
+
+
 def inventory(root, minimum=1024**2):
     """Count all lengths and measure distinct large files by volume and file ID."""
     root = Path(root).absolute()
     if linked(root.lstat()) or not root.is_dir():
         raise ValueError("Expected an ordinary target directory")
     allocated = allocation_reader()
-    seen = set()
-    counts = dict(files=0, logical_bytes=0, skipped_links=0, errors=0,
-                  small_logical_bytes=0, large_link_aliases=0,
-                  large_allocated_bytes=0, minimum_large_bytes=minimum)
+    allocations = {}
+    groups = {ext: totals() for ext in (".dll", ".gguf", ".duckdb", ".db", ".pdb")}
+    seen = {ext: set() for ext in groups}
+    counts = dict(totals(), skipped_links=0, errors=0, minimum_large_bytes=minimum,
+                  by_extension=groups)
     start = str(root)
     if os.name == "nt" and not start.startswith("\\\\?\\"):
         start = "\\\\?\\UNC\\" + start[2:] if start.startswith("\\\\") else "\\\\?\\" + start
@@ -60,10 +67,14 @@ def inventory(root, minimum=1024**2):
                         elif stat.S_ISDIR(info.st_mode):
                             pending.append(entry.path)
                         elif stat.S_ISREG(info.st_mode):
-                            counts["files"] += 1
-                            counts["logical_bytes"] += info.st_size
+                            ext = os.path.splitext(entry.name)[1].lower()
+                            buckets = (counts, groups[ext]) if ext in groups else (counts,)
+                            for bucket in buckets:
+                                bucket["files"] += 1
+                                bucket["logical_bytes"] += info.st_size
+                                if info.st_size < minimum:
+                                    bucket["small_logical_bytes"] += info.st_size
                             if info.st_size < minimum:
-                                counts["small_logical_bytes"] += info.st_size
                                 continue
                             # Windows DirEntry.stat can omit the file ID.
                             info = os.stat(entry.path, follow_symlinks=False)
@@ -71,11 +82,18 @@ def inventory(root, minimum=1024**2):
                                 counts["errors"] += 1
                                 continue
                             key = (info.st_dev, info.st_ino)
-                            if key in seen:
+                            if key in allocations:
                                 counts["large_link_aliases"] += 1
-                                continue
-                            counts["large_allocated_bytes"] += allocated(entry.path, info)
-                            seen.add(key)
+                            else:
+                                allocations[key] = allocated(entry.path, info)
+                                counts["large_allocated_bytes"] += allocations[key]
+                            # A single file may have names in multiple groups.
+                            if ext in groups:
+                                if key in seen[ext]:
+                                    groups[ext]["large_link_aliases"] += 1
+                                else:
+                                    seen[ext].add(key)
+                                    groups[ext]["large_allocated_bytes"] += allocations[key]
                     except OSError:
                         counts["errors"] += 1
         except OSError:
