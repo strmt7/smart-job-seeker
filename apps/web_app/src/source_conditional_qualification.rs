@@ -193,6 +193,13 @@ impl Review {
                 body,
                 None,
             ),
+            "/api/form/history-value" => crate::history_advice_routes::reply(
+                &mut bytes,
+                &self.ws,
+                &mut self.session,
+                path,
+                body,
+            ),
             "/api/form/fill" => crate::form_fill_routes::reply(
                 &mut bytes,
                 &mut self.ws,
@@ -783,7 +790,7 @@ fn check_saved_career(ws: &Workspace, root: &Path, job: &JobIdentityId, ui: &Val
                 .unwrap();
             assert_eq!(row["value"]["text"], answer["value"]);
             let source = &row["source_career_history"];
-            for key in ["entry_id", "component", "source_sha256"] {
+            for key in ["entry_id", "component", "source_sha256", "review_sha256"] {
                 assert_eq!(source[key], answer["history_source"][key]);
             }
             let expected = if corrected && source["entry_id"] == entry {

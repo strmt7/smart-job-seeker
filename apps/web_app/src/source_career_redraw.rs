@@ -2,7 +2,7 @@
 //! The model result is synthetic. Browser identity, history checks and entry are native.
 use super::{configure_replay, fictional_workspace, live_ui::ENTRY, session, Review, INSPECTION};
 use crate::history_advice_routes::{history_advice_status, history_inputs};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::{
     fs,
     path::PathBuf,
@@ -89,9 +89,18 @@ fn career_group_replacement_retires_review_before_entry() {
         )
         .unwrap();
         let answer = |selector: &str, component: &str| {
+            let source = crate::history_answer_source::source_digest(&record, component).unwrap();
+            let schema =
+                waypoint_domain::Sha256Digest::of(&current.preview.schema.schema_hash_input());
+            let review = crate::history_answer_source::review_digest(
+                &current.id,
+                &schema,
+                selector,
+                source.as_str(),
+            );
             json!({"selector":selector,"value":record.values[component],
             "history_source":{"entry_id":record.id,"component":component,
-            "source_sha256":crate::history_answer_source::source_digest(&record,component).unwrap().as_str()}})
+            "source_sha256":source.as_str(),"review_sha256":review.as_str()}})
         };
         let answers = json!([answer("#c1", "employer"), answer("#c5", "start_year")]);
         let request = json!({"session_id":current.id,"reviewed":true,"job_id":phase,"selectors":[],"answers":answers});
@@ -119,19 +128,22 @@ fn career_group_replacement_retires_review_before_entry() {
                 deadline,
             };
             review.post("/api/form/fill", &request).unwrap();
-            let filled = review.session.take().unwrap();
+            let filled = review.current().unwrap();
             assert!(filled.fill_attempted && filled.filled && filled.record.is_some());
-            driver = filled.driver;
-            driver.verify_text_value("#c1", "Maple Press").unwrap();
-            driver.verify_text_value("#c5", "2019").unwrap();
+            let driver_ref = &mut filled.driver;
+            driver_ref.verify_text_value("#c1", "Maple Press").unwrap();
+            driver_ref.verify_text_value("#c5", "2019").unwrap();
             for selector in ["#c3", "#c4", "#c2", "#c6", "#c8"] {
-                driver.verify_text_value(selector, "").unwrap();
+                driver_ref.verify_text_value(selector, "").unwrap();
             }
-            assert_eq!(driver.observed_non_read_requests().unwrap(), 0);
-            let filled = driver.screenshot_tile(0., 0., width, height).unwrap();
-            super::save_image(&root.join("stable-filled.png"), &filled).unwrap();
-            assert!(filled != before);
+            assert_eq!(driver_ref.observed_non_read_requests().unwrap(), 0);
+            let image = driver_ref.screenshot_tile(0., 0., width, height).unwrap();
+            super::save_image(&root.join("stable-filled.png"), &image).unwrap();
+            assert!(image != before);
             results.push(json!({"phase":phase,"untouched":5,"filled":2}));
+            check_section_return(&mut review, profile, &answers);
+            driver = review.session.take().unwrap().driver;
+            results.push(json!({"phase":"return","rescans":2,"rejected_batches":2,"verified":2}));
             continue;
         }
         current.driver.replace_career_group().unwrap();
@@ -179,4 +191,123 @@ fn career_group_replacement_retires_review_before_entry() {
         serde_json::to_vec(&results).unwrap(),
     )
     .unwrap();
+}
+
+/// Reuse the same input nodes under another heading and then restore the
+/// original schema. Previous values can be verified without reauthorizing entry.
+fn check_section_return(review: &mut Review, profile: &Value, answers: &Value) {
+    let original = review.current().unwrap().id.clone();
+    for restore in [false, true] {
+        let mut previous = review.session.take().unwrap();
+        previous.driver.relabel_career_group(restore).unwrap();
+        let old_id = previous.id.clone();
+        let task = crate::random_id().unwrap();
+        let revision =
+            crate::form_links::begin_pending(&review.ws, &previous.job_id, &task, crate::now())
+                .unwrap();
+        crate::form_links::start(
+            task.clone(),
+            previous,
+            None,
+            false,
+            None,
+            profile.clone(),
+            (
+                revision,
+                vec![],
+                crate::form_task::ModelSource::WithoutModel(None),
+            ),
+        )
+        .map_err(|(_, message)| message)
+        .unwrap();
+        loop {
+            let result = review
+                .post("/api/form/open-link-status", &json!({"task_id":task}))
+                .unwrap();
+            if result["status"] != "running" {
+                assert_eq!(result["status"], "complete", "{}", result["error"]);
+                break;
+            }
+            assert!(Instant::now() < review.deadline);
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let current = review.current().unwrap();
+        assert_ne!(current.id, old_id);
+        assert_ne!(current.id, original);
+        assert!(current.requires_field_selection() && current.completed_selectors.is_empty());
+        assert_eq!(current.prior_sections.len(), 1);
+        let prior = &current.prior_sections[0];
+        assert_eq!(prior.inspection_id, original);
+        assert_eq!(prior.completed.len(), 2);
+        assert_eq!(prior.preview.schema == current.preview.schema, restore);
+        assert_eq!(
+            current
+                .preview
+                .manual_review
+                .iter()
+                .any(|note| note.contains("browser readback matched 2 recorded")),
+            restore
+        );
+        let mut fields = [
+            json!({"selector":"#c1","value":{"text":"Maple Press"}}),
+            json!({"selector":"#c5","value":{"text":"2019"}}),
+        ];
+        assert!(crate::history_answer_source::attach(
+            &current.id,
+            profile,
+            &current.preview,
+            answers.as_array().unwrap(),
+            &mut fields
+        )
+        .unwrap_err()
+        .contains("different field or inspection"));
+        assert!(fields
+            .iter()
+            .all(|item| item.get("source_career_history").is_none()));
+        current
+            .driver
+            .verify_text_value("#c1", "Maple Press")
+            .unwrap();
+        current.driver.verify_text_value("#c5", "2019").unwrap();
+        if restore {
+            let id = current.id.clone();
+            let mut fresh = Vec::new();
+            for answer in answers.as_array().unwrap() {
+                let source = &answer["history_source"];
+                let new = review.post("/api/form/history-value", &json!({"session_id":id,
+                    "selector":answer["selector"],"entry_id":source["entry_id"],"component":source["component"]})).unwrap();
+                assert_eq!(
+                    new["history_source"]["source_sha256"],
+                    source["source_sha256"]
+                );
+                assert_ne!(
+                    new["history_source"]["review_sha256"],
+                    source["review_sha256"]
+                );
+                assert_eq!(new["selector"], answer["selector"]);
+                assert_eq!(new["value"]["text"], answer["value"]);
+                fresh.push(
+                    json!({"selector":new["selector"],"value":new["value"]["text"],
+                    "history_source":new["history_source"]}),
+                );
+            }
+            crate::history_answer_source::attach(
+                &id,
+                profile,
+                &review.current().unwrap().preview,
+                &fresh,
+                &mut fields,
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            review
+                .current()
+                .unwrap()
+                .driver
+                .observed_non_read_requests()
+                .unwrap(),
+            0
+        );
+    }
 }

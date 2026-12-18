@@ -107,7 +107,8 @@ class StrataProtocolTests(unittest.TestCase):
               'wrong_start_year': {'comparisons': [{'status': 'differs_from_transcription',
                                                     'label': 'Year', 'expected': '2018'}]}}
         for selector, (entry, component) in key['sources'].items():
-            link = {'entry_id': entry, 'component': component, 'source_sha256': entry*2}
+            link = {'entry_id': entry, 'component': component, 'source_sha256': entry*2,
+                    'review_sha256': 'e'*64}
             ui['history']['proposals'].append({**link, 'selector': selector, 'value': {'text': 'Fictional'},
                                                 'semantic_check': {'status': 'supported'}})
             ui['history_answers'].append({'history_source': link, 'selector': selector, 'value': 'Fictional'})

@@ -159,8 +159,9 @@ function contactsBridge() {
           assert.equal(current.filled + current.visualStarts + current.followups + current.polls,0);
           await difference.scrollIntoViewIfNeeded();
           await page.screenshot({path:file('career-reinspection.png')});
-          current.reinspected = current.settled = true;
-          return;
+          current.reinspected = true;
+          await history.locator('summary').first().click();
+          await history.getByRole('button', {name:'Suggest history answers for blank fields'}).click();
         }
         const apply = history.getByRole('button', {name:'Use selected suggestions'});
         await Promise.race([interrupted.promise.then(() => { throw Error('History controller stopped'); }),
@@ -193,6 +194,18 @@ function contactsBridge() {
         await page.waitForFunction(() => document.querySelectorAll('.history-proposal input:disabled').length === 5);
         assert.equal(current.filled, 0);
         current.historyReviewed = true;
+        if (duringHistory) {
+          current.editorLinks = await review.locator('label.manual-answer input').evaluateAll(inputs =>
+            inputs.filter(input=>input._historySource).map(input=>({
+              label:input.getAttribute('aria-label'),value:input.value,history_source:input._historySource
+            })));
+          assert.equal(current.editorLinks.length,5);
+          assert.equal(await panel.locator('.earlier-answer').innerText(),'Local edit');
+          assert.equal(await review.locator('.field-selection input:checked').count(),0);
+          assert.equal(current.filled + current.visualStarts + current.followups + current.polls,0);
+          current.settled = true;
+          return;
+        }
       }
       await switchReview();
       await fill.scrollIntoViewIfNeeded();

@@ -300,8 +300,24 @@ impl CdpDriver {
         self.change_fixture_input("c1", false)
     }
 
+    /// Relabel only the isolated employment row, preserving the original controls.
+    #[cfg(all(windows, feature = "paired-ui-test"))]
+    pub fn relabel_career_group(&mut self, restore: bool) -> Result<(), super::DriverError> {
+        self.mutate_fixture("c1", false, Some(restore))
+    }
+
     #[cfg(all(windows, feature = "paired-ui-test"))]
     fn change_fixture_input(&mut self, id: &str, remove: bool) -> Result<(), super::DriverError> {
+        self.mutate_fixture(id, remove, None)
+    }
+
+    #[cfg(all(windows, feature = "paired-ui-test"))]
+    fn mutate_fixture(
+        &mut self,
+        id: &str,
+        remove: bool,
+        restore: Option<bool>,
+    ) -> Result<(), super::DriverError> {
         use super::{derr, BrowserOwner, DriverError};
         use serde_json::json;
         const PAIRED: &str = "https://fixture.invalid/repeated-contacts.html";
@@ -328,12 +344,21 @@ impl CdpDriver {
             "Runtime.callFunctionOn",
             json!({
                 "objectId":object, "returnByValue":true,
-                "arguments":[{"value":id},{"value":remove}],
-                "functionDeclaration":r#"function(id, remove) {
+                "arguments":[{"value":id},{"value":remove},{"value":restore}],
+                "functionDeclaration":r#"function(id, remove, restore) {
                 if (!(this instanceof HTMLInputElement) || this === document.activeElement ||
                     !this.isConnected || this.id !== id) return false;
                 if (id === "c1") {
                     const row = this.closest("fieldset");
+                    if (restore !== null) {
+                        const legend = row?.querySelector(":scope > legend");
+                        const original = "Most recent completed employment", other = "Earlier employment";
+                        if (!legend || legend.textContent !== (restore ? other : original) ||
+                            !row.querySelector("input#c5") || row.querySelectorAll("input").length !== 2)
+                            return false;
+                        legend.textContent = restore ? original : other;
+                        return this.isConnected && this.closest("fieldset") === row;
+                    }
                     if (!row || row.querySelector("input") !== this ||
                         row.querySelectorAll("input").length !== 2 || !row.querySelector("input#c5") ||
                         row.querySelector(":focus") || [...row.querySelectorAll("input")].some(input => input.value))

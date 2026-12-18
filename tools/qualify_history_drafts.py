@@ -180,7 +180,8 @@ def verify_career_refusal(native, result, *, during=False):
         raise RuntimeError('Missing proof of native career replacement and refusal')
     if during:
         if (ui['rendered'].get('preservedEdit') is not True or ui.get('during_generation') is not True
-                or ui['rendered']['filled'] != 0 or ui.get('history') or ui.get('history_answers')):
+                or ui['rendered']['filled'] != 0 or ui.get('history_answers')
+                or (ui.get('history') and ui['rendered'].get('reinspected') is not True)):
             raise RuntimeError('Missing proof of rejection during generation')
     elif ui['rendered']['conflict'] != 'form_changed':
         raise RuntimeError('Missing fill refusal')
@@ -224,23 +225,39 @@ def verify_career(profile, ui, key, *, replaced=False):
     expected = {k: v for k, v in profile.expected.items() if k != 'vision_device'}
     NativeQualificationProfile({}, expected, None).verify_runtime(runtime)
     sources = key['sources']
+    if ui['rendered'].get('reinspected'):
+        if (not ui.get('retired_history_task') or not ui.get('history_task')
+                or ui['history_task'] == ui['retired_history_task']):
+            raise RuntimeError('No fresh history task after inspection')
+        # This fixture has distinct, fully qualified labels. The workspace
+        # editor must still carry the exact source after copying suggestions.
+        labels = {label: selector for selector, label, _ in key['applicant'] if selector in sources}
+        if len(labels) != len(sources):
+            raise RuntimeError('Ambiguous career editor labels')
+        answers = [dict(row, selector=labels[row['label']]) for row in ui['rendered']['editorLinks']]
+    else:
+        answers = ui['history_answers']
     if (ui['rendered'].get('historyReviewed') is not True or ui['history_rechecked'] is not True
             or history['manual_review'] or history['cancelled'] or history['complete'] is not True
             or runtime['invalid_completions'] or runtime['verified_completions'] < 2
             or not {'history_form_mapping', 'history_form_answer_check'}.issubset(
                 row['schema'] for row in runtime['requests'])
-            or len(ui['history_answers']) != len(sources) or len(history['proposals']) != len(sources)):
+            or len(answers) != len(sources) or len(history['proposals']) != len(sources)):
         raise RuntimeError('Incomplete career review')
     proposals = {p['selector']: p for p in history['proposals']}
-    selected = {row['selector']: row for row in ui['history_answers']}
+    selected = {row['selector']: row for row in answers}
+    if set(selected) != set(sources) or set(proposals) != set(sources):
+        raise RuntimeError('Missing or duplicated career source')
     for selector, (entry, component) in sources.items():
         proposal = proposals[selector]
         answer = selected[selector]
         if (proposal['entry_id'] != entry or proposal['component'] != component
                 or proposal['semantic_check']['status'] != 'supported'
                 or proposal['value'] != {'text': answer['value']}
+                or not re.fullmatch('[a-f0-9]{64}', proposal.get('review_sha256', ''))
                 or answer['history_source'] != {'entry_id': entry, 'component': component,
-                                                 'source_sha256': proposal['source_sha256']}):
+                                                 'source_sha256': proposal['source_sha256'],
+                                                 'review_sha256': proposal['review_sha256']}):
             raise RuntimeError('A reviewed career component changed')
     if replaced:
         return
@@ -1188,7 +1205,7 @@ def main():
                     else:
                         verify_live_workspace(profile, result_data, key, mutation_kind,
                                               stopped=args.stop_closeups, worker_exit=args.exit_closeup)
-                    if career and not args.during_history:
+                    if career:
                         verify_career(profile, ui, key, replaced=args.replace_career_row)
                         size = 390 if args.career_date_change else 1440
                         if ui['rendered']['careerLayout'] != {'width': size, 'fits': True}:

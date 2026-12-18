@@ -275,7 +275,7 @@ pub(crate) fn attach_answer_provenance(
         if Sha256Digest::of(&profile.to_string()) != session.profile_digest {
             return Err("Profile changed; inspect the form again".into());
         }
-        history_answer_source::attach(&profile, &session.preview, answers, fields)?;
+        history_answer_source::attach(&session.id, &profile, &session.preview, answers, fields)?;
     }
     let mut used = std::collections::HashSet::new();
     for answer in answers {

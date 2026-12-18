@@ -11,6 +11,27 @@ pub struct HistoryLink {
     pub entry_id: String,
     pub component: String,
     pub source_sha256: String,
+    pub review_sha256: String,
+}
+
+/// Tie a checked component to its current inspection and destination. This
+/// detects accidental reuse, and conveys no authority to fill or submit.
+pub(crate) fn review_digest(
+    session_id: &str,
+    schema: &Sha256Digest,
+    selector: &str,
+    source: &str,
+) -> Sha256Digest {
+    Sha256Digest::of(
+        &json!([
+            "career-review-v1",
+            session_id,
+            schema.as_str(),
+            selector,
+            source
+        ])
+        .to_string(),
+    )
 }
 
 /// Preserve the original history-proposal digest encoding.
@@ -27,6 +48,7 @@ pub fn source_digest(record: &SelectedRecord, component: &str) -> Option<Sha256D
 /// # Errors
 /// Reports invalid, unavailable, changed or ambiguous history answer binding.
 pub fn attach(
+    session_id: &str,
     profile: &Value,
     preview: &FormPreview,
     answers: &[Value],
@@ -100,6 +122,11 @@ pub fn attach(
         if digest.as_str() != link.source_sha256 {
             return Err("The linked history source changed; review the answer again".into());
         }
+        if review_digest(session_id, &schema_digest, selector, digest.as_str()).as_str()
+            != link.review_sha256
+        {
+            return Err("The history answer belongs to a different field or inspection. Choose the source again.".into());
+        }
         let saved = record
             .values
             .get(&link.component)
@@ -145,7 +172,7 @@ pub fn attach(
         // may ask about current and previous roles in independently named fields.
         // Validate each explicit source; automatic advice already selects one
         // complete record for its own scoped request.
-        pending.push((index,json!({"version":1,"entry_id":record.id,"entry_kind":record.kind,"entry_label":record.label,"component":link.component,"source_sha256":digest.as_str(),"profile_sha256":profile_digest.as_str(),"form_schema_sha256":schema_digest.as_str(),"relationship":relationship,"checked":true,"note":"The requested value was resolved from a user-checked history component. This does not independently verify the experience or confirm filling or submission."})));
+        pending.push((index,json!({"version":1,"entry_id":record.id,"entry_kind":record.kind,"entry_label":record.label,"component":link.component,"source_sha256":digest.as_str(),"review_sha256":link.review_sha256,"profile_sha256":profile_digest.as_str(),"form_schema_sha256":schema_digest.as_str(),"relationship":relationship,"checked":true,"note":"The requested value was resolved from a user-checked history component. This does not independently verify the experience or confirm filling or submission."})));
     }
     for (index, source) in pending {
         fields[index]["source_career_history"] = source;
@@ -278,13 +305,26 @@ mod tests {
             model_review_selectors: Default::default(),
         }
     }
+    fn bind(answer: &mut Value, preview: &FormPreview) {
+        let schema = Sha256Digest::of(&preview.schema.schema_hash_input());
+        let digest = review_digest(
+            "original",
+            &schema,
+            answer["selector"].as_str().unwrap(),
+            answer["history_source"]["source_sha256"].as_str().unwrap(),
+        );
+        answer["history_source"]["review_sha256"] = json!(digest.as_str());
+    }
+
     fn answer(profile: &Value, selector: &str, component: &str) -> Value {
         let record = crate::candidate_history::selected(
             profile["career_history"].as_str().unwrap(),
             &"a".repeat(32),
         )
         .unwrap();
-        json!({"selector":selector,"value":record.values[component],"history_source":{"entry_id":record.id,"component":component,"source_sha256":source_digest(&record,component).unwrap().as_str()}})
+        let mut answer = json!({"selector":selector,"value":record.values[component],"history_source":{"entry_id":record.id,"component":component,"source_sha256":source_digest(&record,component).unwrap().as_str()}});
+        bind(&mut answer, &preview());
+        answer
     }
     fn requested() -> Vec<Value> {
         vec![
@@ -293,11 +333,42 @@ mod tests {
         ]
     }
     #[test]
+    fn a_reused_selector_does_not_transfer_a_checked_history_answer() {
+        let profile = profile();
+        let mut current = preview();
+        let answer = answer(&profile, "#company", "employer");
+        let mut fields = requested();
+        let mut stale = |session: &str, preview: &FormPreview, answer: &Value| {
+            assert!(attach(
+                session,
+                &profile,
+                preview,
+                std::slice::from_ref(answer),
+                &mut fields
+            )
+            .unwrap_err()
+            .contains("different field or inspection"));
+            assert_eq!(fields, requested());
+        };
+        stale("returned", &current, &answer);
+        current.schema.fields[0].context.sections[0].label = "Previous role".into();
+        stale("original", &current, &answer);
+        let mut moved = current.schema.fields[0].clone();
+        moved.selector = "#new".into();
+        current.schema.fields.push(moved);
+        let mut copied = answer;
+        bind(&mut copied, &current);
+        copied["selector"] = json!("#new");
+        stale("original", &current, &copied);
+    }
+
+    #[test]
     fn exact_typed_links_are_atomic_and_record_no_unrelated_history() {
         let profile = profile();
         let preview = preview();
         let mut fields = requested();
         attach(
+            "original",
             &profile,
             &preview,
             &[
@@ -323,6 +394,7 @@ mod tests {
         let mut wrong = answer(&profile, "#month", "start_year_month");
         wrong["value"] = json!("2021-06");
         assert!(attach(
+            "original",
             &profile,
             &preview,
             &[answer(&profile, "#company", "employer"), wrong],
@@ -344,17 +416,18 @@ mod tests {
         ] {
             let mut changed = good.clone();
             changed[key] = value;
-            assert!(attach(&profile, &preview, &[changed], &mut requested()).is_err());
+            assert!(attach("original", &profile, &preview, &[changed], &mut requested()).is_err());
         }
         for (key, value) in [
             ("entry_id", json!("f".repeat(32))),
             ("component", json!("made_up")),
             ("source_sha256", json!("0".repeat(64))),
+            ("review_sha256", json!("0".repeat(64))),
             ("extra", json!(true)),
         ] {
             let mut changed = good.clone();
             changed["history_source"][key] = value;
-            assert!(attach(&profile, &preview, &[changed], &mut requested()).is_err());
+            assert!(attach("original", &profile, &preview, &[changed], &mut requested()).is_err());
         }
         for (key, value) in [
             ("employer", json!("Corrected Co")),
@@ -365,6 +438,7 @@ mod tests {
             history["employment"][0][key] = value;
             let changed = json!({"career_history":history.to_string()});
             assert!(attach(
+                "original",
                 &changed,
                 &preview,
                 std::slice::from_ref(&good),
@@ -372,7 +446,14 @@ mod tests {
             )
             .is_err());
         }
-        assert!(attach(&profile, &preview, &[good.clone(), good], &mut requested()).is_err());
+        assert!(attach(
+            "original",
+            &profile,
+            &preview,
+            &[good.clone(), good],
+            &mut requested()
+        )
+        .is_err());
     }
     #[test]
     fn sources_cannot_bypass_subject_type_review_or_requested_value_checks() {
@@ -392,10 +473,13 @@ mod tests {
                 }
                 _ => preview.schema.fields[0].max_length_utf16 = Some(1),
             };
+            let mut rebound = good.clone();
+            bind(&mut rebound, &preview);
             assert!(attach(
+                "original",
                 &profile,
                 &preview,
-                std::slice::from_ref(&good),
+                std::slice::from_ref(&rebound),
                 &mut requested()
             )
             .is_err());
@@ -403,19 +487,21 @@ mod tests {
         let mut fields = requested();
         fields[0]["value"] = json!({"text":"Other"});
         assert!(attach(
+            "original",
             &profile,
             &preview(),
             std::slice::from_ref(&good),
             &mut fields
         )
         .is_err());
-        assert!(attach(&profile, &preview(), &[good], &mut []).is_err());
+        assert!(attach("original", &profile, &preview(), &[good], &mut []).is_err());
     }
     #[test]
     fn archived_source_status_distinguishes_correction_absence_and_read_failure() {
         let profile = profile();
         let mut fields = requested();
         attach(
+            "original",
             &profile,
             &preview(),
             &[answer(&profile, "#company", "employer")],
@@ -427,6 +513,16 @@ mod tests {
         let records = current_records(&profile);
         assert_eq!(
             current_status(&records, &source, &requested),
+            "entry_unchanged"
+        );
+        let mut legacy = source.clone();
+        legacy
+            .as_object_mut()
+            .unwrap()
+            .remove("review_sha256")
+            .unwrap();
+        assert_eq!(
+            current_status(&records, &legacy, &requested),
             "entry_unchanged"
         );
         assert_eq!(
@@ -485,7 +581,9 @@ mod tests {
         fields[0]["value"] = json!({"text":"fictional & co"});
         let mut linked = answer(&profile, "#company", "employer");
         linked["value"] = json!("fictional & co");
+        bind(&mut linked, &preview);
         attach(
+            "original",
             &profile,
             &preview,
             std::slice::from_ref(&linked),
@@ -500,7 +598,8 @@ mod tests {
             waypoint_applications::form_mapping::FormFieldType::Select {
                 options: vec!["fictional & co".into(), "Fictional & Co".into()],
             };
-        assert!(attach(&profile, &preview, &[linked], &mut requested()).is_err());
+        bind(&mut linked, &preview);
+        assert!(attach("original", &profile, &preview, &[linked], &mut requested()).is_err());
     }
     #[test]
     fn selected_month_label_keeps_its_checked_source() {
@@ -513,9 +612,10 @@ mod tests {
         );
         let mut linked = answer(&profile, "#month", "start_month");
         linked["value"] = json!("juin");
+        bind(&mut linked, &preview);
         let mut fields = requested();
         fields[1]["value"] = json!({"text":"juin"});
-        attach(&profile, &preview, &[linked], &mut fields).unwrap();
+        attach("original", &profile, &preview, &[linked], &mut fields).unwrap();
         let source = &fields[1]["source_career_history"];
         let records = current_records(&profile);
         assert_eq!(
@@ -539,16 +639,23 @@ mod tests {
         )
         .unwrap();
         let other = json!({"selector":"#month","value":"Lead","history_source":{"entry_id":record.id,"component":"title","source_sha256":source_digest(&record,"title").unwrap().as_str()}});
-        let answers = [answer(&profile, "#company", "employer"), other];
+        let mut answers = [answer(&profile, "#company", "employer"), other];
+        for answer in &mut answers {
+            bind(answer, &preview);
+        }
         let mut fields = requested();
         fields[1]["value"] = json!({"text":"Lead"});
-        attach(&profile, &preview, &answers, &mut fields).unwrap();
+        attach("original", &profile, &preview, &answers, &mut fields).unwrap();
         assert_eq!(
             fields[0]["source_career_history"]["entry_id"],
             "a".repeat(32)
         );
         preview.schema.fields[1].context.sections[0].id = "group:2".into();
-        attach(&profile, &preview, &answers, &mut fields).unwrap();
+        assert!(attach("original", &profile, &preview, &answers, &mut fields).is_err());
+        for answer in &mut answers {
+            bind(answer, &preview);
+        }
+        attach("original", &profile, &preview, &answers, &mut fields).unwrap();
         assert_eq!(
             fields[1]["source_career_history"]["entry_id"],
             "b".repeat(32)

@@ -159,14 +159,14 @@
      ||new Set(response.advice.proposals.map(item=>item?.selector)).size!==response.advice.proposals.length
      ||response.advice.proposals.some(item=>!bySelector.has(item?.selector)
        ||(typeof item.value?.text==='string')===(typeof item.value?.date==='string')
-       ||typeof item.label!=='string'||typeof item.entry_id!=='string'||typeof item.component!=='string'||!/^[0-9a-f]{64}$/.test(item.source_sha256||''))))throw Error('History advice proposals are incomplete');
+       ||typeof item.label!=='string'||typeof item.entry_id!=='string'||typeof item.component!=='string'||![item.source_sha256,item.review_sha256].every(hash=>typeof hash==='string'&&/^[0-9a-f]{64}$/.test(hash)))))throw Error('History advice proposals are incomplete');
   }
   /**
    * @param {object} proposal Suggested value and source.
    * @returns {string} Exact reviewed proposal identity.
    */
   function proposalIdentity(proposal){
-   return JSON.stringify([proposal?.selector,proposal?.label??null,proposal?.entry_label??null,typeof proposal?.value?.text==='string'?['text',proposal.value.text]:['date',proposal?.value?.date],proposal?.entry_id??null,proposal?.component??null,proposal?.source_sha256??null]);
+   return JSON.stringify([proposal?.selector,proposal?.label??null,proposal?.entry_label??null,typeof proposal?.value?.text==='string'?['text',proposal.value.text]:['date',proposal?.value?.date],proposal?.entry_id??null,proposal?.component??null,proposal?.source_sha256??null,proposal?.review_sha256??null]);
   }
   /** @returns {Map} Conservative editor snapshot for a recovered request. */
   function recoveryBaseline(){const baseline=snapshot();for(const [selector,value] of baseline)if(value)baseline.set(selector,Symbol('review-existing-answer'));return baseline;}
@@ -220,7 +220,7 @@
     row.append(check,node('span',captions.get(proposal.selector),'history-proposal-label'),node('strong',value,'history-proposal-value'));
     if(advice.mode==='form'&&typeof proposal.entry_label==='string')row.append(node('small',proposal.entry_label,'history-proposal-source'));
     if(changed)row.append(node('span','Your edited answer was kept.','review-label'));
-    list.append(row);proposals.push({target,check,value,source:typeof proposal.entry_id==='string'&&typeof proposal.component==='string'&&typeof proposal.source_sha256==='string'?{entry_id:proposal.entry_id,component:proposal.component,source_sha256:proposal.source_sha256}:null,baseline:baseline.get(proposal.selector),identity:proposalIdentity(proposal)});
+    list.append(row);proposals.push({target,check,value,source:typeof proposal.entry_id==='string'&&typeof proposal.component==='string'&&typeof proposal.source_sha256==='string'?{entry_id:proposal.entry_id,component:proposal.component,source_sha256:proposal.source_sha256,review_sha256:proposal.review_sha256}:null,baseline:baseline.get(proposal.selector),identity:proposalIdentity(proposal)});
    }
    const selectAll=document.createElement('input');
    selectAll.type='checkbox';

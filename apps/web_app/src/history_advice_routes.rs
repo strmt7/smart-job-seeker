@@ -67,9 +67,16 @@ fn read_value(
         .ok_or("The saved value does not fit this field or its subject")?;
     let digest = history_answer_source::source_digest(&record, component)
         .ok_or("History component is unavailable")?;
-    Ok(
-        json!({"selector":selector,"value":value,"history_source":history_answer_source::HistoryLink {entry_id:record.id,component:component.into(),source_sha256:digest.as_str().into()}}),
-    )
+    let schema = Sha256Digest::of(&current.preview.schema.schema_hash_input());
+    let review =
+        history_answer_source::review_digest(&current.id, &schema, selector, digest.as_str());
+    let source = history_answer_source::HistoryLink {
+        entry_id: record.id,
+        component: component.into(),
+        source_sha256: digest.as_str().into(),
+        review_sha256: review.as_str().into(),
+    };
+    Ok(json!({"selector":selector,"value":value,"history_source":source}))
 }
 
 /// Admits the original reviewed history request or recovers its exact existing receipt.
@@ -171,14 +178,32 @@ fn cancel(body: &Value) -> Result<Value, RequestError> {
 /// Rejects mismatched scope or invalid/unavailable task status.
 fn status(
     ws: &Workspace,
-    session: Option<&mut ReviewSession>,
+    mut session: Option<&mut ReviewSession>,
     body: &Value,
 ) -> Result<Value, RequestError> {
     let id = body["task_id"]
         .as_str()
         .ok_or("Missing history advice task")?;
     let scope = history_admission_scope(body, id)?;
-    let mut result = history_advice_status_scoped(ws, session, id, scope)?;
+    let mut result = history_advice_status_scoped(ws, session.as_deref_mut(), id, scope)?;
+    if result["status"] == "complete" {
+        let current = session.ok_or("Form session expired")?;
+        let schema = Sha256Digest::of(&current.preview.schema.schema_hash_input());
+        for proposal in result["advice"]["proposals"]
+            .as_array_mut()
+            .ok_or("Missing history proposals")?
+        {
+            let selector = proposal["selector"]
+                .as_str()
+                .ok_or("Missing history field")?;
+            let source = proposal["source_sha256"]
+                .as_str()
+                .ok_or("Missing history source")?;
+            let digest =
+                history_answer_source::review_digest(&current.id, &schema, selector, source);
+            proposal["review_sha256"] = json!(digest.as_str());
+        }
+    }
     result
         .as_object_mut()
         .ok_or("Invalid history advice state")?

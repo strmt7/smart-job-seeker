@@ -11,7 +11,7 @@ const receipt={task_id:'history-advice-'+nonce,session_id:session,request_digest
 function node(tag,text=''){return {tagName:tag.toUpperCase(),textContent:text,value:'',children:[],listeners:{},isConnected:true,append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},setAttribute(key,value){(this.attributes??={})[key]=value;},addEventListener(key,handler){this.listeners[key]=handler;},dispatchEvent(event){this.listeners[event.type]?.(event);},get options(){return this.children;}};}
 const walk=root=>[root,...root.children.flatMap(item=>item?.children?walk(item):[])];
 const clone=value=>JSON.parse(JSON.stringify(value));
-const proposed={selector:selectors[0],label:'Employer',value:{text:'Fictional employer'},entry_id:entry,component:'employer',source_sha256:'c'.repeat(64)};
+const proposed={selector:selectors[0],label:'Employer',value:{text:'Fictional employer'},entry_id:entry,component:'employer',source_sha256:'c'.repeat(64),review_sha256:'f'.repeat(64)};
 function fixture(scenario,{saved=false,storageDenied=false,existing=false}={}){
  const storage=new Map(saved?[[key,JSON.stringify(receipt)]]:[]),calls=[],notices=[],expiry=[];
  const inputs=selectors.map(()=>node('input'));if(existing)inputs[0].value='Existing answer';
@@ -40,7 +40,8 @@ function fixture(scenario,{saved=false,storageDenied=false,existing=false}={}){
    if(mode==='elapsed'){time=600001;return {...receipt,status:'running'};}
    if(mode==='cancel')await new Promise(resolve=>{release=resolve;});
    if(mode==='apply-wait')await new Promise(resolve=>{release=resolve;});
-   const proposal=mode==='changed-proposal'?{...proposed,source_sha256:'d'.repeat(64)}:proposed;
+   const proposal=mode==='changed-proposal'?{...proposed,source_sha256:'d'.repeat(64)}
+    :mode==='changed-review'?{...proposed,review_sha256:'e'.repeat(64)}:proposed;
    return {...receipt,status:'complete',expires_in_seconds:580,advice:{entry_label:'Fictional entry',proposals:[proposal],manual_review:[]}};
   }};
  vm.createContext(context);vm.runInContext(helpers+'\n'+code,context);
@@ -87,6 +88,8 @@ test('saved receipt takes precedence and recovered existing editors stay protect
 test('fresh exact proposal source and value are required before copying',async()=>{
  const f=fixture('normal');await f.start();const apply=f.select();f.setMode('changed-proposal');
  await apply.listeners.click();assert.equal(f.inputs[0].value,'');assert.match(f.notices.at(-1),/suggestion changed/);
+ f.setMode('changed-review');await apply.listeners.click();
+ assert.equal(f.inputs[0].value,'');assert.match(f.notices.at(-1),/suggestion changed/);
  f.setMode('normal');await apply.listeners.click();assert.equal(f.inputs[0].value,'Fictional employer');
  assert.equal(f.inputs[0]._historySource.source_sha256,'c'.repeat(64));
 });

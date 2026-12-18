@@ -668,7 +668,9 @@ fn drive(
     if during_history()
         && (ui["during_generation"] != true
             || ui["rendered"]["filled"] != 0
-            || !ui["history"].is_null()
+            || !ui["retired_history_task"].is_string()
+            || ui["history_rechecked"] != true
+            || ui["rendered"]["historyReviewed"] != true
             || !ui["history_answers"].is_null()
             || ui["context_checked"] != true)
     {

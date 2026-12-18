@@ -68,7 +68,7 @@ async function checkCareer(browser, file, result) {
               await new Promise(resolve => {window.release = resolve;});
             }
             return {status:'complete',advice:{mode:'form',proposals:fields.map(({selector},i)=>({
-              selector,label:'Employer',entry_id:'one',component:'employer',source_sha256:'a'.repeat(64),
+              selector,label:'Employer',entry_id:'one',component:'employer',source_sha256:'a'.repeat(64),review_sha256:'f'.repeat(64),
               value:{text:i?'River Press':'Oak Books'}
             }))}};
           };

@@ -117,7 +117,7 @@ const started=Date.now();
   const historyCalls=[],historyStarts=[];let historyReceipt;
   await page.route('**/api/form/history-advice-*',async route=>{
    const name=new URL(route.request().url()).pathname,body=route.request().postDataJSON();historyCalls.push(name);if(name.endsWith('-start')){historyStarts.push(body);historyReceipt={task_id:'history-advice-'+body.request_id,session_id:body.session_id,request_digest:body.request_digest};}
-   const response=name.endsWith('-start')?historyReceipt:{status:'complete',advice:{entry_label:'Engineer at Fictional Co',selection:{basis:'current',evidence:'Current employment'},proposals:[{selector:'#history-employer',label:'Employer',value:{text:'Fictional Co'},entry_id:'c'.repeat(32),component:'employer',source_sha256:'d'.repeat(64)},{selector:'#history-month',label:'Start month',value:{date:'2020-06'},entry_id:'c'.repeat(32),component:'start_year_month',source_sha256:'e'.repeat(64)}],manual_review:[]}};
+   const response=name.endsWith('-start')?historyReceipt:{status:'complete',advice:{entry_label:'Engineer at Fictional Co',selection:{basis:'current',evidence:'Current employment'},proposals:[{selector:'#history-employer',label:'Employer',value:{text:'Fictional Co'},entry_id:'c'.repeat(32),component:'employer',source_sha256:'d'.repeat(64),review_sha256:'f'.repeat(64)},{selector:'#history-month',label:'Start month',value:{date:'2020-06'},entry_id:'c'.repeat(32),component:'start_year_month',source_sha256:'e'.repeat(64),review_sha256:'f'.repeat(64)}],manual_review:[]}};
    if(!name.endsWith('-start')&&historyStarts.at(-1)?.entry_id==='all'){
     response.advice.mode='form';response.advice.entry_label='saved career history';delete response.advice.selection;
     response.advice.proposals[0].entry_label='Engineer at Fictional Co';response.advice.proposals[1].entry_label='Engineer at Fictional Co';
@@ -192,7 +192,7 @@ const started=Date.now();
   assert.equal(await advice.locator('#history-employer').inputValue(),'Fictional Co');
   assert.equal(await advice.locator('#history-month').inputValue(),'2020-06');
   const savedSource=await page.evaluate(()=>formAnswerPayload({selector:'#history-employer',kind:'text',input:document.querySelector('#history-employer')}));
-  assert.deepEqual(savedSource.history_source,{entry_id:'c'.repeat(32),component:'employer',source_sha256:'d'.repeat(64)});
+  assert.deepEqual(savedSource.history_source,{entry_id:'c'.repeat(32),component:'employer',source_sha256:'d'.repeat(64),review_sha256:'f'.repeat(64)});
   const monthSource=await page.evaluate(()=>formAnswerPayload({selector:'#history-month',kind:'month',input:document.querySelector('#history-month')}));
   assert.equal(monthSource.history_source.component,'start_year_month');
   await advice.locator('#history-employer').fill('Manual revision');

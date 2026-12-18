@@ -175,6 +175,10 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   defaults actually write. Discover paths on each host. Avoid filling the
   system drive when a bulk drive is unavailable. Use judgment based on the
   workload and current headroom instead of fixed quotas.
+- Resolve the checkout once and use the same physical path for builds,
+  lint and tests. Alternating between a junction and its destination can
+  trigger expensive native rebuilds even when both share one target folder.
+  Point temporary files at the chosen work drive for the current process.
 - Check what already exists before downloading, extracting or building again.
   Reuse one verified read-only copy of each model, projector, SDK, browser
   and runtime wherever isolation permits. Never copy a checkout's existing

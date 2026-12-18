@@ -596,6 +596,10 @@ impl<'a> Journey<'a> {
                 {
                     return Err("Reinspection did not renew the career review".into());
                 }
+                if !ui["history"].is_null() || !ui["history_answers"].is_null() {
+                    return Err("Stale history present before fresh request".into());
+                }
+                ui["retired_history_task"] = ui["history_task"].take();
                 ui["expanded_session"] = json!(current.id);
                 ui["expanded_image"] = json!(waypoint_domain::Sha256Digest::of(
                     reply["screenshot"]
@@ -700,9 +704,14 @@ impl<'a> Journey<'a> {
             }
             POLL => return Err(format!("Inspection failed: {}", reply["error"])),
             HISTORY => {
+                if ui["retired_history_task"].is_string()
+                    && reply["task_id"] == ui["retired_history_task"]
+                {
+                    return Err("History task reused across inspections".into());
+                }
                 ui["history_task"] = reply["task_id"].clone();
             }
-            HISTORY_STATUS if super::during_history() => {
+            HISTORY_STATUS if super::during_history() && ui["expanded_session"].is_null() => {
                 if reply["task_id"] != ui["history_task"] || !reply["advice"].is_null() {
                     return Err("Unexpected advice after employment row replacement".into());
                 }
@@ -768,6 +777,26 @@ impl<'a> Journey<'a> {
                 let proposals = advice["proposals"]
                     .as_array()
                     .ok_or("Missing history proposals")?;
+                let current = self.review.current()?;
+                let schema =
+                    waypoint_domain::Sha256Digest::of(&current.preview.schema.schema_hash_input());
+                for proposal in proposals {
+                    let selector = proposal["selector"]
+                        .as_str()
+                        .ok_or("Missing career selector")?;
+                    let source = proposal["source_sha256"]
+                        .as_str()
+                        .ok_or("Missing career source")?;
+                    let digest = crate::history_answer_source::review_digest(
+                        &current.id,
+                        &schema,
+                        selector,
+                        source,
+                    );
+                    if proposal["review_sha256"] != digest.as_str() {
+                        return Err("Career source did not match the active inspection".into());
+                    }
+                }
                 if proposals.len() + 1 != self.key.applicant.len()
                     || !self
                         .key

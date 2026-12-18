@@ -105,7 +105,7 @@ on the form. Peak Job commit for the second run was 4,530,429,952 bytes.
 | Workspace reinspection | `bd75435b31e462238cc05fd6aa75f5f7f8e4326e4966056bb51a460a8292ca40` |
 | Reinspection with server refusal | `2e2f731bda45dd0a214a393883ca95b1bd8b93612a1e0dd6d580532096e21eb4` |
 
-This case stops before new history suggestions. It does not establish
+These two runs stopped before new history suggestions. It does not establish
 correct reassignment across different wizard sections or prove that a
 newly selected answer still refers to the intended record after returning.
 
@@ -121,3 +121,50 @@ page transcription and native readback. The previous address stayed blank.
 The workspace reopened the archive without inference. Observed non-read
 requests on the fictional form totaled zero. Native result SHA-256
 `f5227fbe29847802eecc4c79e55102bccb3d418d4ae3427362973d5c72553b42`.
+
+## Fresh history after replacement
+
+The next run continued past reinspection. The first request had already
+started when the employment row was replaced. Its result could no longer
+populate the editors. A second request in the new session returned five
+correct history values. The workspace checked each visible label, record,
+component and value against the answer key and the current saved source.
+The manual correction remained available separately. All seven browser
+inputs stayed blank. The native result SHA-256 was
+`414ef902756f5ce7db28e1c38bcbdf359078a91bbd95a23fb388176ebdce5f11`.
+
+A separate stable run of `career-return` exercised entry and visual review.
+Five values matched on the page and the email matched in a focused crop.
+The earlier year 2014 failed comparison with 2018. The referee field stayed
+blank. Reopening the archive retained the source links and detected a
+simulated correction. The native result SHA-256 was
+`33dfe54f245cd9031700949354d766aa95ce383fd79d5b3c76e9dbcf5c2daa12`.
+The fictional forms recorded zero non-read requests in both runs. These are
+regressions on known layouts. They do not measure first-pass performance
+on unfamiliar sites.
+
+## How a saved answer stays linked
+
+An answer carries a digest of its saved component and a second digest
+covering that source, the inspection ID, the full form schema and the
+selector. The second digest detects accidental reuse. It grants no
+permission to fill or submit. Older archives still use their original
+source data for correction checks.
+
+## Same inputs under a different section heading
+
+The isolated browser test used synthetic history advice. It entered the
+employer and start year and left five controls blank. It changed only the
+employment legend, inspected again, restored the legend and inspected once
+more. Neither inspection inherited a selection. Both rejected the original
+source links. Only the restored layout reported two matching prior values
+from browser readback. The history picker resolved fresh links to both
+original components without another write to the form.
+
+The first version of this test passed structured packet values directly
+to the editor validation step and was rejected. The corrected test checks
+the returned text against each original answer and uses the same string
+representation as the editor. The result file SHA-256 was
+`fdb1bd0a5d76045d55e98b61fe3df7b488b7f3695876603664f4819e69437c7d`.
+This exercise kept the same input nodes on one page. It did not follow
+wizard links or test changes to values while a section is hidden.

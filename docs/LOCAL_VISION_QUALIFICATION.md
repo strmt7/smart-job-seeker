@@ -58,6 +58,10 @@ builds the ignored Rust test offline and runs it against a fictional page
 in an isolated browser. Compare the before and after images and the stable
 fill with the recorded cases. The native test uses synthetic suggestions.
 It checks the review and fill routes without starting a model.
+After stable entry, expect two rescans with the same input IDs. The first
+changes the section heading and the second restores it. Both must reject
+the old links and leave the selections empty. Only the restored layout
+should report two matching prior values. Resolve fresh links for both.
 
 Use the [vision setup](RUNTIME_SETUP.md#strata-screenshot-review) and the
 [paired browser requirements](#automatic-review-in-the-rendered-workspace).
@@ -97,7 +101,11 @@ current page**. Require a second contact mapping in a new session, a
 summary naming the two changed fields and the manual edit in a separate
 note. Verify that no suggestion is selected. An isolated request without
 a selector list must fail before entry. Check both inspection records and
-the second mapping receipt on disk. The later replacement must produce a
+the second mapping receipt on disk. Start a fresh history request and
+copy its five answers into the workspace. Check each label, value, record,
+component and inspection digest. Keep the existing manual note separate
+and verify all seven browser fields remain blank.
+The later replacement must produce a
 form conflict and an invalidation event.
 
 Run the independently keyed returning-employer case without either mutation.
