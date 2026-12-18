@@ -1775,7 +1775,7 @@ function visualRetrySelector(fields,available,label){if(!Array.isArray(fields)||
  * @param {object[]} segmentComparisons Retained detail checks.
  * @param {object[]} fields Captured fields.
  * @param {Iterable} available Eligible retry options.
- * @returns {object} Up to three distinct selectors and their original comparison indices.
+ * @returns {object} Distinct selectors and their original comparison indices, in review order.
  * Expected answers stay in memory and never enter a focus request or session storage.
  */
 function visualAutoRetryCandidates(expected,observations,allFresh,coverage,segmentComparisons,fields,available){
@@ -1791,9 +1791,7 @@ function visualAutoRetryCandidates(expected,observations,allFresh,coverage,segme
  const unresolved=checks.filter(check=>check.missing||check.status==='transcription differs from reviewed answer'),selectors=unresolved.map(check=>visualRetrySelector(fields,available,check.item.label));
  if(selectors.some(selector=>!selector||fields.filter(field=>field?.selector===selector).length!==1)
     ||new Set(selectors).size!==selectors.length||unresolved.some(check=>typeof check.item.expected!=='string'))return empty;
- const selected=selectors.slice(0,3);
- return {selectors:selected,indices:unresolved.slice(0,selected.length).map(check=>check.index),
-  remaining:selectors.length-selected.length,total:selectors.length};
+ return {selectors,indices:unresolved.map(check=>check.index),remaining:0,total:selectors.length};
 }
 /**
  * Formats a retained comparison result without presenting old observations as current.
@@ -1816,6 +1814,9 @@ function recoveredVisualComparisonLabel(item){
  */
 function visualReviewNeedsQueueRefresh(review){return Array.isArray(review?.comparisons) && review.comparisons.some(item=>item.status==='differs_from_transcription' || item.dom_status==='unconfirmed');}
 const formVisualReceiptKey = 'waypoint-form-vision';
+
+/** Monotonic end of one polling window or one automatic follow-up admission window. */
+function visualReviewDeadline(){return performance.now()+360000;}
 
 /**
  * Reads a pending page or field capture, retaining compatibility with receipts
@@ -1893,7 +1894,7 @@ async function formVisualStatus(receipt) {
  * @throws {Error} On timeout or unavailable status; a retry can follow the same receipt.
  */
 async function collectFormVisualStatus(receipt, stillVisible) {
-  const deadline = performance.now() + 360000;
+  const deadline = visualReviewDeadline();
   for (let attempt=0; attempt<240 && stillVisible(); attempt++) {
     const remaining = deadline - performance.now();
     if (remaining <= 0) break;
@@ -11578,10 +11579,23 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
         receipt.target_selector===checking) saveStop(receipt.task);
    });
    followup.append(heading,element('p','Scrolling makes the earlier page captures historical. Each close-up is a separate observation; it does not establish that the whole form is correct.','review-label'),progress,stop);reviewPanel.append(followup);
-   const checks=[],followupStarted=Date.now();
+   // Admit each unique selector at most once within one visual polling window.
+   // An admitted capture still needs its terminal status and archival checks.
+   const checks=[],recentImages=[],deadline=visualReviewDeadline();
+   const confirmedResult=(selector,check)=>check?.status==='complete'&&check.fresh===true&&
+    check.evidence_ready===true&&check.comparisons?.length===1&&check.comparisons[0].selector===selector&&
+    ['transcription and live value match reviewed answer','transcription differs from reviewed answer'].includes(check.comparisons[0].status);
    for(const target of automaticRetry.bindings){
     const {selector}=target;
-    if(stopped||!reviewPanel.isConnected||fillInProgress||Date.now()-followupStarted>120000)break;
+    if(stopped||!reviewPanel.isConnected||fillInProgress){stopped=true;break;}
+    if(performance.now()>=deadline)break;
+    // Drop only the inline image of an already saved check. Preserve its
+    // comparison and the original evidence in the application record.
+    if(recentImages.length===3){
+     const oldest=recentImages.shift();
+     oldest.removeAttribute('src');
+     oldest.replaceWith(element('p','Image saved in the application record.','footnote'));
+    }
     const field=result.fields.find(field=>field.selector===selector),card=element('section','','visual-followup-field'),closeup=element('div');
     card.append(element('h5',field?.label||'Selected field'),closeup);followup.append(card);
     progress.textContent=`Checking field ${checks.length+1} of ${automaticRetry.selectors.length}…`;
@@ -11590,17 +11604,18 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
     const check=await focusFieldVision(selector,closeup,target);
     if (check?.task_ids?.length===1) saveStop(check.task_ids[0]);
     checks.push({selector,result:check});
-    const current=check?.status==='complete'&&check.fresh===true&&check.evidence_ready===true&&check.comparisons?.length===1&&check.comparisons[0].selector===selector&&['transcription and live value match reviewed answer','transcription differs from reviewed answer'].includes(check.comparisons[0].status);
-    if(!current){stopped=true;break;}
+    if(!confirmedResult(selector,check)){stopped=true;break;}
+    const image=closeup.querySelector('img');
+    if(image)recentImages.push(image);
     // A fresh mismatch is still a review result. Never alter the saved answer.
    }
    stop.disabled=true;
    stop.hidden=true;
-   const observed=checks.filter(check=>check.result?.status==='complete'&&check.result?.fresh===true&&check.result?.evidence_ready===true&&check.result?.comparisons?.length===1&&check.result.comparisons[0].selector===check.selector&&['transcription and live value match reviewed answer','transcription differs from reviewed answer'].includes(check.result.comparisons[0].status));
+   const observed=checks.filter(check=>confirmedResult(check.selector,check.result));
    const resolved=observed.filter(check=>check.result.comparisons[0].status==='transcription and live value match reviewed answer').length;
    const remaining=automaticRetry.total-checks.length,unchecked=automaticRetry.total-observed.length;
    progress.textContent=`${observed.length} of ${automaticRetry.total} close-ups checked · ${resolved} matched at inspection${unchecked?` · ${unchecked} not checked`:''}.`;
-   if(stopped||remaining)followup.append(element('p',stopped?'Follow-up stopped. Remaining fields need manual review.':'The close-up or time limit was reached. Review the remaining fields individually.','review-label'));
+   if(stopped||remaining)followup.append(element('p',stopped?'Follow-up stopped. Remaining fields need manual review.':'The close-up time limit was reached. Review the remaining fields individually.','review-label'));
    if (userStopped) {
     const saved = await stopRecord;
     followup.append(element('p',saved ? 'Stop recorded in the application history.' :

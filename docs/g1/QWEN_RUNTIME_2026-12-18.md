@@ -203,6 +203,26 @@ UI test files passed. These mutation checks used simulated replies. The
 compiled case established recovery on a stable page only. The original
 overview failure and the outstanding manual review remain visible.
 
+## Sequential review and cancellation
+
+Paired offline contact-region workspace runs used identical fixture, browser,
+UI, model and projector inputs. The overview missed both labels in both runs.
+The common page and first close-up screenshots were byte-identical.
+Stopping during the first close-up preserved its result and prevented the
+second. The uninterrupted run matched both focused readings. Both retained
+the overview failure for manual review, reopened the encrypted store in a
+fresh process and recorded zero non-read browser requests.
+
+Native result SHA-256 digests, stopped then uninterrupted
+
+- `f4fdcf172b649b6ded2c1fdda73abeaea9113b236640a60c41a530fe27e1e8f2`
+- `84582ef9314bc6c16e06036cf12138d4d781832192edb8aa6ffef92450c8e030`
+
+All 202 workspace UI test scripts passed. More than three sequential checks,
+preview eviction and deadline expiry were exercised in simulation. The paired
+model runs covered two fields only. Browser zoom for the revised four-field
+fixture remains unverified.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,

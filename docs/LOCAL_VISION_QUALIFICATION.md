@@ -566,6 +566,11 @@ attributing any difference in results to the interruption.
 
 ### Stopping automatic close-ups
 
+Distinct fields are checked in order, one at a time. A shared six-minute
+monotonic deadline limits when another check can start. A check already
+underway may finish. Only the three most recent close-up images stay
+inline. Earlier comparisons and archived captures remain available.
+
 Run the `contact-regions` workspace case with `--stop-closeups`, then
 repeat without that option. Keep the profile, model, projector, browser,
 fixture and UI bytes unchanged. The controller waits for a running
