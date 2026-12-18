@@ -1233,6 +1233,9 @@ pub(crate) fn verify_final_review_images(
                 verify(&json!({"image":field["detail_image"], "sha256":field["detail_sha256"]}))
                     .ok_or(Overview)?;
             }
+            if let Some(focused) = field.get("focused_image") {
+                verify(focused).ok_or(Overview)?;
+            }
             if let Some(panes) = field.get("horizontal_input") {
                 verify(&panes["start"]).ok_or(Overview)?;
                 verify(&panes["end"]).ok_or(Overview)?;

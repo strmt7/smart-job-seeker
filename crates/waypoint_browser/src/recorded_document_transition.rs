@@ -494,11 +494,7 @@ impl CdpDriver {
         &mut self,
         parent: RecordedParent<'_>,
     ) -> Result<(), DriverError> {
-        let frame = &self.mixed_frame.as_ref().ok_or_else(review)?.frame;
-        let scope = self.captured_scope.as_ref().ok_or_else(review)?;
-        if frame.id != scope.frame.id
-            || self.cdp.session != scope.session
-            || parent.form.independent_field_entry_blocked()
+        if parent.form.independent_field_entry_blocked()
             || parent.form.schema.fields.is_empty()
             || parent
                 .form
@@ -515,14 +511,7 @@ impl CdpDriver {
         {
             return Err(review());
         }
-        self.validate_captured_frame(false)?;
-        // Keep the child attached so its field bindings survive the parent
-        // read. Inspector state and frontend node IDs belong to one session.
-        let child = self.captured_scope.take().ok_or_else(review)?;
-        let root = self.root_node.take();
-        let status = self.document_status.take();
-        let identity = std::mem::take(&mut self.review_identity);
-        let result = self.with_protocol_session(&child.frame.parent_session, |driver| {
+        self.with_mixed_parent(|driver| {
             if driver.inspect_current()? != *parent.form {
                 return Err(review());
             }
@@ -534,13 +523,34 @@ impl CdpDriver {
                 driver.verify_recorded_field(entry)?;
             }
             Ok(())
-        });
+        })
+    }
+
+    /// Inspect the admitted parent without invalidating the child's browser objects.
+    /// Restore the child session and its inspector state even when the read fails.
+    pub(super) fn with_mixed_parent<T>(
+        &mut self,
+        read: impl FnOnce(&mut Self) -> Result<T, DriverError>,
+    ) -> Result<T, DriverError> {
+        let pinned = &self.mixed_frame.as_ref().ok_or_else(review)?.frame;
+        let scope = self.captured_scope.as_ref().ok_or_else(review)?;
+        if pinned.id != scope.frame.id || self.cdp.session != scope.session {
+            return Err(review());
+        }
+        self.validate_captured_frame(false)?;
+        // Keep the child attached so its field bindings survive the parent
+        // read. Inspector state and frontend node IDs belong to one session.
+        let child = self.captured_scope.take().ok_or_else(review)?;
+        let root = self.root_node.take();
+        let status = self.document_status.take();
+        let identity = std::mem::take(&mut self.review_identity);
+        let result = self.with_protocol_session(&child.frame.parent_session, read);
         self.captured_scope = Some(child);
         self.root_node = root;
         self.document_status = status;
         self.review_identity = identity;
-        result?;
-        self.validate_captured_frame(false)
+        self.validate_captured_frame(false)?;
+        result
     }
 
     pub(crate) fn verify_mixed_parent(

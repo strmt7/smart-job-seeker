@@ -1025,6 +1025,37 @@ tests and the source-copy UI suite passed. Host audit found no remaining
 project processes, services, tasks or startup entries. The firewall log
 had no matching project or headless browser events during the checks.
 
+## Mixed review and attachment retention
+
+These were isolated development replays with fictional data. The child-only
+summary case stopped once on host memory pressure. On retry both entries
+were verified, but just one appeared in the rendered summary. The application
+correctly requested manual review for the missing parent row.
+
+Two English upload runs mistook the browser file button for the question.
+Separating label, caption and filename evidence produced a 2/2 final review
+on the third run. The parent PDF still matched the original input and digest
+after the child navigated. The worker generated 5,069 tokens including 4,737
+reasoning tokens in 103.648 seconds of decode across 14 requests. Total
+elapsed time was 370.29 seconds. This is one development success before
+the subsequent pre-entry instruction change.
+
+Greek first failed on the file button despite a correct overview. A second
+run with numbered pre-entry evidence progressed further but exhausted its
+8,192 generated tokens in one request. It yielded no graded result. Neither
+run demonstrates Greek completion. The generation limit and 65,536-token
+context are separate. No weights changed.
+
+The new panel stages 22 locales with complete and missing-parent summaries
+(44 cases, corpus SHA-256
+`f2a87adee0540ff92eebe905e3f3aef64fc81e7a96f82c4e47a3e4ab256cab60`).
+Staging checks replay structure. It establishes no additional model passes.
+Nine mixed browser checks passed. Two attachment checks collided in a
+shared folder in a combined run. After directory isolation all three
+attachment checks passed together. Focused checks passed for recorded
+preview (23), visual review (59 with nine opt-in tests skipped) and the
+two Python panel suites (14).
+
 ## Upstream recheck
 
 [Strata 0.2.34](https://github.com/Niko1221/Strata/releases/tag/v0.2.34)

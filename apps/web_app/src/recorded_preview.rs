@@ -741,7 +741,6 @@ fn record_scope(
     } else {
         rehearsal.as_ref().map_or(0, |run| run.fields.len())
     };
-    let mut summary_attachments = std::collections::BTreeMap::new();
     let mut document_transitions: Vec<RecordedDocumentTransition> = Vec::new();
     let mut prior = Vec::new();
     let mut pending: Option<(usize, String, Option<RecordedDocumentTransition>)> = None;
@@ -750,6 +749,9 @@ fn record_scope(
     let mut section = 1;
     let mut section_dialogs = crate::dialog_planning::SectionDialogs::default();
     if let Some(rehearsal) = rehearsal.as_deref_mut() {
+        if !mixed {
+            rehearsal.summary_attachments.clear();
+        }
         rehearsal.captures.clear();
         rehearsal.contact_review = None;
         rehearsal.previous_history = None;
@@ -869,7 +871,8 @@ fn record_scope(
             let entry = &rehearsal.fields[*index];
             if entry["status"] == "visually_matched" {
                 if let Some(sha256) = entry["attachment"]["sha256"].as_str() {
-                    summary_attachments
+                    rehearsal
+                        .summary_attachments
                         .entry(*index - first_entry)
                         .or_insert_with(|| {
                             driver
@@ -974,7 +977,7 @@ fn record_scope(
                                 summary,
                                 crate::recorded_summary::PreparedSummary {
                                     entries: &rehearsal.fields[first_entry..],
-                                    attachments: &summary_attachments,
+                                    attachments: &rehearsal.summary_attachments,
                                     transitions: &document_transitions,
                                 },
                                 |image| evidence.save(image),
@@ -1670,6 +1673,11 @@ struct Rehearsal<'a> {
     vision: RehearsalVision<'a>,
     fields: Vec<Value>,
     captures: Vec<FieldEvidence>,
+    // Parent witnesses must survive entering the one verified mixed child.
+    summary_attachments: std::collections::BTreeMap<
+        usize,
+        Result<waypoint_browser::RecordedAttachmentWitness, String>,
+    >,
     halted: bool,
     sections: Vec<Value>,
     navigation_plans: Vec<Value>,
@@ -1745,6 +1753,7 @@ impl<'a> Rehearsal<'a> {
             vision,
             fields: Vec::new(),
             captures: Vec::new(),
+            summary_attachments: Default::default(),
             halted,
             sections: Vec::new(),
             navigation_plans: Vec::new(),
@@ -3079,6 +3088,11 @@ pub(crate) mod tests {
         assert!(check(&entries, true));
         assert!(!check(&entries, false));
         assert!(!check(&entries[1..], true));
+        let mut focused = entries.clone();
+        focused[1]["focused_image"] = json!({"image":"0006.png","sha256":hash});
+        assert!(!check(&focused, true));
+        std::fs::write(dir.path().join("0006.png"), data).unwrap();
+        assert!(check(&focused, true));
         std::fs::write(dir.path().join("0004.png"), b"other entry").unwrap();
         assert!(!check(&entries, true));
         std::fs::write(dir.path().join("0004.png"), data).unwrap();

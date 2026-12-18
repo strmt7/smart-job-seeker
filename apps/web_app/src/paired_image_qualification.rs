@@ -130,7 +130,7 @@ fn read_pre_entry(
     };
     let overview_schema = transcription_schema();
     let detail_schema = scoped_control_schema(target.sections.len());
-    let detail_prompt = separated_control_prompt(target.sections.len());
+    let detail_prompt = separated_control_prompt(target.sections.len(), target.kind == "file");
     let pair = match mode {
         Mode::Sequential => None,
         Mode::Paired => {

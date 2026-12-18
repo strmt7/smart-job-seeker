@@ -138,6 +138,26 @@ struct SummaryBlobReadbacks {
 }
 
 impl RecordedSummaryCapture {
+    fn attachment_row(&self, witness: &RecordedAttachmentWitness) -> Result<usize, DriverError> {
+        let mut matches = self
+            .native
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row.answer.key == witness.key);
+        let Some((row, entry)) = matches.next() else {
+            return Err(DriverError(
+                "An attachment review row could not be identified".into(),
+            ));
+        };
+        if matches.next().is_some() || entry.answer.value.trim() != witness.prepared.name {
+            return Err(DriverError(
+                "The attachment review row is ambiguous or differs".into(),
+            ));
+        }
+        Ok(row)
+    }
+
     fn review_document(&self) -> &RecordedDocument {
         self.inline
             .as_ref()
@@ -401,6 +421,70 @@ impl CdpDriver {
         if let Some(inline) = &summary.inline {
             self.recorded_inline_root(inline)?;
         }
+        // The child's archive transition cannot prove anything about a
+        // parent upload. Read those bytes in the original parent session.
+        if self.mixed_frame.is_some()
+            && self.captured_scope.is_some()
+            && witnesses.iter().any(|w| w.document.lease.is_none())
+        {
+            let (parents, children): (Vec<_>, Vec<_>) = witnesses
+                .iter()
+                .copied()
+                .partition(|w| w.document.lease.is_none());
+            let mut rows = std::collections::BTreeSet::new();
+            for witness in witnesses {
+                if !rows.insert(summary.attachment_row(witness)?) {
+                    return Err(summary_changed());
+                }
+            }
+            let mut from_child = if children.is_empty() {
+                Vec::new()
+            } else {
+                self.verify_review_document_attachments(summary, &children, transitions)?
+            }
+            .into_iter();
+            let mut from_parent = self
+                .with_mixed_parent(|driver| {
+                    let parent = driver.recorded_document()?;
+                    if parents
+                        .iter()
+                        .any(|w| w.document != parent || w.inline_document.is_some())
+                        || driver.inspect_current()?.independent_field_entry_blocked()
+                    {
+                        return Err(summary_changed());
+                    }
+                    let results = driver.read_original_attachments(&parent, None, &parents)?;
+                    if driver.recorded_document()? != parent {
+                        return Err(summary_changed());
+                    }
+                    Ok(results)
+                })?
+                .into_iter();
+            if self.recorded_document()? != summary.document {
+                return Err(summary_changed());
+            }
+            require_summary_replay(self)?;
+            return witnesses
+                .iter()
+                .map(|w| {
+                    if w.document.lease.is_none() {
+                        from_parent.next()
+                    } else {
+                        from_child.next()
+                    }
+                    .ok_or_else(summary_changed)
+                })
+                .collect();
+        }
+        self.verify_review_document_attachments(summary, witnesses, transitions)
+    }
+
+    fn verify_review_document_attachments(
+        &mut self,
+        summary: &RecordedSummaryCapture,
+        witnesses: &[&RecordedAttachmentWitness],
+        transitions: &[RecordedDocumentTransition],
+    ) -> Result<Vec<RecordedAttachmentVerification>, DriverError> {
         let review_document = summary.review_document();
         if witnesses
             .iter()
@@ -408,15 +492,51 @@ impl CdpDriver {
         {
             return self.verify_recorded_summary_blob_links(summary, witnesses, transitions);
         }
-        let context =
-            self.file_inspection_context(summary.inline.as_ref().map(InlineRecordedScope::frame))?;
+        let mut outcomes =
+            self.read_original_attachments(review_document, summary.inline.as_ref(), witnesses)?;
+        if self.recorded_document()? != summary.document {
+            return Err(summary_changed());
+        }
+        if let Some(inline) = &summary.inline {
+            self.recorded_inline_root(inline)?;
+        }
+        require_summary_replay(self)?;
+        // Single-page forms can replace the original inputs with file links
+        // while keeping the same document. Check bytes from those review rows.
+        let (indices, removed_inputs): (Vec<_>, Vec<_>) = outcomes
+            .iter()
+            .zip(witnesses)
+            .enumerate()
+            .filter_map(|(index, (outcome, witness))| {
+                matches!(outcome, RecordedAttachmentVerification::NotRetained)
+                    .then_some((index, *witness))
+            })
+            .unzip();
+        if !removed_inputs.is_empty() {
+            let verified =
+                self.verify_recorded_summary_blob_links(summary, &removed_inputs, transitions)?;
+            for (index, outcome) in indices.into_iter().zip(verified) {
+                if !matches!(outcome, RecordedAttachmentVerification::Unavailable { .. }) {
+                    outcomes[index] = outcome;
+                }
+            }
+        }
+        Ok(outcomes)
+    }
+
+    fn read_original_attachments(
+        &mut self,
+        review_document: &RecordedDocument,
+        inline: Option<&InlineRecordedScope>,
+        witnesses: &[&RecordedAttachmentWitness],
+    ) -> Result<Vec<RecordedAttachmentVerification>, DriverError> {
+        let context = self.file_inspection_context(inline.map(InlineRecordedScope::frame))?;
         let mut resolved = Vec::new();
         let mut outcomes = Vec::new();
         for (index, witness) in witnesses.iter().enumerate() {
             let objects = (|| -> Result<(String, Option<String>), DriverError> {
                 if witness.document != *review_document
-                    || witness.inline_document
-                        != summary.inline.as_ref().map(|scope| scope.document)
+                    || witness.inline_document != inline.map(|scope| scope.document)
                 {
                     return Err(summary_changed());
                 }
@@ -486,33 +606,6 @@ impl CdpDriver {
                 }
             };
         }
-        if self.recorded_document()? != summary.document {
-            return Err(summary_changed());
-        }
-        if let Some(inline) = &summary.inline {
-            self.recorded_inline_root(inline)?;
-        }
-        require_summary_replay(self)?;
-        // Single-page forms can replace the original inputs with file links
-        // while keeping the same document. Check bytes from those review rows.
-        let (indices, removed_inputs): (Vec<_>, Vec<_>) = outcomes
-            .iter()
-            .zip(witnesses)
-            .enumerate()
-            .filter_map(|(index, (outcome, witness))| {
-                matches!(outcome, RecordedAttachmentVerification::NotRetained)
-                    .then_some((index, *witness))
-            })
-            .unzip();
-        if !removed_inputs.is_empty() {
-            let verified =
-                self.verify_recorded_summary_blob_links(summary, &removed_inputs, transitions)?;
-            for (index, outcome) in indices.into_iter().zip(verified) {
-                if !matches!(outcome, RecordedAttachmentVerification::Unavailable { .. }) {
-                    outcomes[index] = outcome;
-                }
-            }
-        }
         Ok(outcomes)
     }
 
@@ -546,23 +639,7 @@ impl CdpDriver {
                     ));
                 }
                 self.verify_prepared_attachment(witness)?;
-                let mut matches = summary
-                    .native
-                    .rows
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, row)| row.answer.key == witness.key);
-                let Some((row, entry)) = matches.next() else {
-                    return Err(DriverError(
-                        "An attachment review row could not be identified".into(),
-                    ));
-                };
-                if matches.next().is_some() || entry.answer.value.trim() != witness.prepared.name {
-                    return Err(DriverError(
-                        "The attachment review row is ambiguous or differs".into(),
-                    ));
-                }
-                Ok(row)
+                summary.attachment_row(witness)
             })();
             let reason = match plan {
                 Ok(row) => {

@@ -2048,7 +2048,7 @@ fn planned_navigation_refuses_a_replaced_frame_owner() {
     );
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FormLocation {
     Page,
     CapturedFrame,
@@ -2145,6 +2145,12 @@ fn mixed_form_refuses_competing_parent_action() {
 
 #[test]
 #[ignore = "explicit fictional mixed navigation with isolated headless engine"]
+fn mixed_form_rechecks_parent_upload_at_child_review() {
+    mixed_form_case(MixedCase::Upload);
+}
+
+#[test]
+#[ignore = "explicit fictional mixed navigation with isolated headless engine"]
 fn mixed_form_reads_archived_review() {
     mixed_form_case(MixedCase::Review);
 }
@@ -2163,6 +2169,7 @@ fn mixed_form_rejects_unsolicited_child_document() {
 
 #[derive(Debug, PartialEq)]
 enum MixedCase {
+    Upload,
     Review,
     Document,
     Unsolicited,
@@ -2184,6 +2191,21 @@ fn mixed_form_case(case: MixedCase) {
     };
     let (mut config, folder, python) =
         crate::capture_session::qualification::qualification_config();
+    let review = matches!(case, MixedCase::Review | MixedCase::Upload);
+    let upload = case == MixedCase::Upload;
+    let resume_hash =
+        upload.then(|| config.attachments.as_ref().unwrap().files["sample-resume.pdf"].clone());
+    let parent_control = if upload {
+        r#"<form><label for=name>Resume</label><input id=name type=file accept=".pdf" required></form>
+        <script>addEventListener('message', event => {
+            if (event.origin==='https://reference.invalid' && event.data==='detach') {
+                document.getElementById('name').setAttribute('form','missing');
+                event.source.postMessage('detached',event.origin);
+            }
+        });</script>"#
+    } else {
+        "<label for=name>Applicant name</label><input id=name>"
+    };
     let host = "https://team.invalid/job";
     let child = "https://reference.invalid/details";
     let mut builder = crate::rehearsal_capture::SnapshotBuilder::start(
@@ -2195,7 +2217,7 @@ fn mixed_form_case(case: MixedCase) {
         (
             host,
             format!(
-                r#"<label for=name>Applicant name</label><input id=name>{extra}<br><iframe width=600 height=360 src="{child}"></iframe>
+                r#"{parent_control}{extra}<br><iframe width=600 height=360 src="{child}"></iframe>
                 <script>addEventListener('message', event => {{
                     if (event.origin === 'https://reference.invalid' &&
                         event.source === document.querySelector('iframe').contentWindow &&
@@ -2205,7 +2227,7 @@ fn mixed_form_case(case: MixedCase) {
         ),
         (
             child,
-            if case == MixedCase::Review {
+            if review {
                 r#"<label for=name>Supervisor name</label><input id=name required>
                 <button type=button onclick="location.assign('/location')">Review answers</button>"#
                     .to_owned()
@@ -2239,9 +2261,11 @@ fn mixed_form_case(case: MixedCase) {
     }
     if matches!(
         case,
-        MixedCase::Document | MixedCase::Unsolicited | MixedCase::Review
+        MixedCase::Document | MixedCase::Unsolicited | MixedCase::Review | MixedCase::Upload
     ) {
-        let body = if case == MixedCase::Review {
+        let body = if upload {
+            r#"<!doctype html><link rel=icon href=data:,><h1>Review answers</h1><dl><dt>Resume</dt><dd>sample-resume.pdf</dd><dt>Supervisor name</dt><dd>Taylor</dd></dl>"#
+        } else if review {
             r#"<!doctype html><link rel=icon href=data:,><h1>Review answers</h1><dl><dt>Applicant name</dt><dd>Avery</dd><dt>Supervisor name</dt><dd>Taylor</dd></dl>"#
         } else {
             r#"<!doctype html><link rel=icon href=data:,><label for=city>City</label><input id=city required>"#
@@ -2275,11 +2299,15 @@ fn mixed_form_case(case: MixedCase) {
         let applicant = driver.rehearse_recorded_field_reviewed(
             &verified,
             &verified.schema.fields[0].selector,
-            "Avery",
+            if upload { "sample-resume.pdf" } else { "Avery" },
             &[],
             |_| Ok(()),
         )?;
         driver.verify_recorded_field(&applicant)?;
+        let witness = resume_hash
+            .as_ref()
+            .map(|hash| driver.capture_recorded_attachment_witness(&applicant, hash))
+            .transpose()?;
         let embedded = driver.enter_captured_frame(frame)?;
         let supervisor = driver.rehearse_recorded_field_reviewed(
             &embedded,
@@ -2317,12 +2345,12 @@ fn mixed_form_case(case: MixedCase) {
         }
         if navigate {
             let mut reviewer = Reviewer {
-                label: if case == MixedCase::Review {
+                label: if review {
                     "Review answers"
                 } else {
                     "Next section"
                 },
-                intent: if case == MixedCase::Review {
+                intent: if review {
                     RecordedSectionIntent::Review
                 } else if case == MixedCase::Continue {
                     RecordedSectionIntent::Continue
@@ -2348,19 +2376,41 @@ fn mixed_form_case(case: MixedCase) {
                 "{:?}",
                 reviewer.inventory
             );
-            if case == MixedCase::Review {
+            if review {
                 if let RecordedSectionOutcome::Stopped(reason) = outcome {
                     return Err(DriverError(format!("Review stopped: {}", json!(reason))));
                 }
-                assert!(matches!(
-                    outcome,
-                    RecordedSectionOutcome::ReviewRequired {
-                        reason: RecordedSectionStop::NoEditableFields,
-                        summary: Some(Ok(_)),
-                        document_transition: Some(_),
-                        ..
-                    }
-                ));
+                let RecordedSectionOutcome::ReviewRequired {
+                    reason: RecordedSectionStop::NoEditableFields,
+                    summary: Some(Ok(summary)),
+                    document_transition: Some(proof),
+                    ..
+                } = outcome
+                else {
+                    return Err(DriverError("Expected read-only review".into()));
+                };
+                if let Some(witness) = witness {
+                    let proofs = [proof];
+                    let result = driver.verify_recorded_summary_attachments(
+                        &summary,
+                        &[&witness],
+                        &proofs,
+                    )?;
+                    assert_eq!(json!(result)[0]["sha256"], resume_hash.unwrap());
+                    let ack = driver.cdp.call("Runtime.evaluate",json!({
+                        "expression": "new Promise(resolve=>{setTimeout(()=>resolve('timeout'),5000);addEventListener('message',e=>resolve(e.data),{once:true});parent.postMessage('detach','https://team.invalid')})",
+                        "awaitPromise":true,"returnByValue":true
+                    })).map_err(derr)?;
+                    assert_eq!(ack["result"]["value"], "detached");
+                    let changed = driver.verify_recorded_summary_attachments(
+                        &summary,
+                        &[&witness],
+                        &proofs,
+                    )?;
+                    assert_ne!(json!(changed)[0]["status"], "retained");
+                    driver.leave_captured_frame()?;
+                    return Ok(());
+                }
                 assert_eq!(driver.leave_captured_frame()?, verified);
                 return driver.verify_recorded_field(&applicant);
             }
@@ -2801,7 +2851,7 @@ fn planned_navigation_verifies_labelled_attachment_review() {
     qualify_attachment_document_navigation(FormLocation::Page, AttachmentReviewLayout::Labelled);
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AttachmentReviewLayout {
     List,
     Labelled,
@@ -2815,6 +2865,8 @@ fn qualify_attachment_document_navigation(location: FormLocation, layout: Attach
         .as_ref()
         .expect("Two fictional PDFs are required")
         .files;
+    let folder = folder.join(format!("review-{location:?}-{layout:?}"));
+    std::fs::create_dir(&folder).unwrap();
     let resume_hash = files["sample-resume.pdf"].clone();
     let cover_hash = files["sample-cover-letter.pdf"].clone();
     assert_ne!(resume_hash, cover_hash);

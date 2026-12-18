@@ -75,6 +75,29 @@ def final_row(field, value):
                                          "sections": field["control"]["sections"]}, "value": value}
 
 
+def stage_replay(captured, case_id, pages, bodies):
+    """Write a fresh fictional archive and return its manifest digest, attempt ID and inventory."""
+    archive = captured / "archive"
+    archive.mkdir(parents=True)
+    entry_url = pages["index.html"]
+    files, resources = {}, []
+    for filename, url in pages.items():
+        body = bodies[filename]
+        (archive / filename).write_bytes(body)
+        files[filename] = digest_bytes(body)
+        resources.append({"url": url, "method": "GET", "request_body_sha256": digest_bytes(b""),
+                          "status": 200, "headers": [{"name": "Content-Type", "value": "text/html; charset=utf-8"}],
+                          "body_file": filename, "body_sha256": files[filename]})
+    manifest = archive / "replay.json"
+    manifest.write_bytes(json_bytes({"schema": 1, "body_representation": "decoded_http",
+                                     "entry_url": entry_url, "resources": resources}))
+    manifest_sha = files["replay.json"] = sha(manifest)
+    attempt = digest_bytes(case_id.encode("ascii"))[:32]
+    (captured / "inventory.json").write_bytes(json_bytes({"schema": 1, "task_id": attempt,
+                                                          "entry": "index.html", "files": files}))
+    return manifest_sha, attempt, files
+
+
 def stage_case(root, case_id, family, locale, contacts, fields, terminal, *,
                attachments=(), history=None, conditional=None, additional_pages=None,
                sections=None, terminal_page=None,
@@ -107,8 +130,6 @@ def stage_case(root, case_id, family, locale, contacts, fields, terminal, *,
     entry_url = origin + "/apply"
     case_dir = root / case_id
     captured = case_dir / "source-page"
-    archive = captured / "archive"
-    archive.mkdir(parents=True)
 
     final = terminal["kind"] == "final_review"
     pages = {"index.html": entry_url}
@@ -116,21 +137,8 @@ def stage_case(root, case_id, family, locale, contacts, fields, terminal, *,
         pages.update({filename: origin + route for filename, route in additional_pages.items()})
     if final:
         pages["review.html"] = origin + "/review"
-    files, resources = {}, []
-    for filename, url in pages.items():
-        body = (FIXTURES / case_id / filename).read_bytes()
-        (archive / filename).write_bytes(body)
-        files[filename] = digest_bytes(body)
-        resources.append({"url": url, "method": "GET", "request_body_sha256": digest_bytes(b""),
-                          "status": 200, "headers": [{"name": "Content-Type", "value": "text/html; charset=utf-8"}],
-                          "body_file": filename, "body_sha256": files[filename]})
-    manifest = archive / "replay.json"
-    manifest.write_bytes(json_bytes({"schema": 1, "body_representation": "decoded_http",
-                                     "entry_url": entry_url, "resources": resources}))
-    manifest_sha = files["replay.json"] = sha(manifest)
-    attempt = digest_bytes(case_id.encode("ascii"))[:32]
-    (captured / "inventory.json").write_bytes(json_bytes({"schema": 1, "task_id": attempt,
-                                                          "entry": "index.html", "files": files}))
+    bodies = {filename: (FIXTURES / case_id / filename).read_bytes() for filename in pages}
+    manifest_sha, attempt, _ = stage_replay(captured, case_id, pages, bodies)
     fixture = {"source": {"directory": case_dir.as_posix(), "attempt_id": attempt, "rehearse": True},
                "config": {"entry": "index.html"}, "manifest_sha256": manifest_sha}
     if history is not None:
