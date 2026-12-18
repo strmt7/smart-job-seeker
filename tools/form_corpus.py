@@ -5,6 +5,7 @@ Real source manifests and corpus files stay in ignored/private qualification dat
 """
 from datetime import date
 from pathlib import Path
+import base64
 import hashlib
 import json
 import re
@@ -588,7 +589,146 @@ def model_evidence(admission):
     return evidence
 
 
-def evaluate_case(binding, rehearsal, admission, *, evidence_root=None):
+# Independent pins for the development grader. Never import or execute the worker here.
+STRATA_PROFILE = {
+    'engine': 'Strata', 'version': '0.1.83', 'backend': 'HIP', 'vision_device': 'cpu',
+    'model': 'Qwen4-35B-A3B-Unbound-Compact', 'context_tokens': 65536,
+    'sampling': {'temperature': 0}, 'reasoning_effort': 'xhigh', 'reasoning_present': True,
+    'kv': 'int8', 'ple_io': 'mmap', 'invalid_completions': 0, 'mode': 'private',
+    'session_closed': True, 'stopped': True,
+}
+
+
+def strata_assets():
+    """Load independently reviewed Lite and Compact asset checksums by filename."""
+    names = {
+        'strata-q4-lite.exe': 'engine_sha256',
+        'Qwen4-35B-A3B-Unbound-Compact.strata': 'weights_sha256',
+        'Qwen4-35B-A3B-PLE-Q4.gguf': 'ple_sha256',
+        'tokenizer/tokenizer.json': 'tokenizer_sha256',
+        'Qwen4-35B-A3B-Vision.strata': 'vision_sha256',
+    }
+    hashes = {}
+    manifest = Path(__file__).with_name('strata-rehearsal.sha256')
+    for line in manifest.read_text(encoding='ascii').splitlines():
+        digest, _, name = line.partition('  ')
+        if name not in names or not SHA.fullmatch(digest):
+            raise ValueError('Invalid Strata checksum entry')
+        hashes[names.pop(name)] = digest
+    if names:
+        raise ValueError('Incomplete Strata checksum manifest')
+    return hashes
+
+
+def strata_rehearsal_digest(assets):
+    """Reconstruct the Rust profile using the exact worker bytes in this checkout."""
+    worker = Path(__file__).resolve().parents[1] / 'apps/web_app/src/strata_runtime.py'
+    identity = {'worker': sha(worker), 'task': 'rehearsal', 'sampling': STRATA_PROFILE['sampling'],
+                'schema_header': 'Return exactly one JSON object conforming to this JSON Schema. '
+                                 'Preserve the property names and enum values exactly.'}
+    for key in ('engine', 'weights', 'ple', 'tokenizer', 'vision'):
+        identity['model' if key == 'weights' else key] = assets[key + '_sha256']
+    return hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def strata_frames(admission):
+    """Reconcile generation order, token budgets and totals and count actual image reads."""
+    frames, timing = admission.get('frames'), admission.get('decode_timing')
+    if (not isinstance(frames, list) or not frames or not isinstance(timing, dict)
+            or not exact_count(admission.get('verified_completions'), len(frames))):
+        raise ValueError('Missing Strata generations')
+    images = {}
+    prompts = outputs = thinking = image_tokens = 0
+    for index, frame in enumerate(frames, 1):
+        if (not isinstance(frame, dict) or not exact_count(frame.get('sequence'), index)
+                or not isinstance(frame.get('usage'), dict)):
+            raise ValueError('Invalid Strata frame order or usage')
+        usage = frame['usage']
+        prompt, output = usage.get('prompt_tokens'), usage.get('completion_tokens')
+        reasoning = frame.get('reasoning_tokens')
+        image = frame.get('image_tokens', 0)
+        if 'task' in frame:
+            if (not isinstance(frame['task'], str) or not frame['task'].strip()
+                    or set(frame) != {'sequence', 'task', 'reasoning_tokens', 'usage'}):
+                raise ValueError('Invalid Strata text frame')
+        else:
+            keys = ('png_sha256', 'image_base64_sha256', 'rendered_sha256')
+            if (type(image) is not int or not 1 <= image <= 1024
+                    or any(not isinstance(frame.get(k), str) or not SHA.fullmatch(frame[k]) for k in keys)):
+                raise ValueError('Invalid Strata image frame')
+            pair = (frame['png_sha256'], frame['image_base64_sha256'])
+            images[pair] = images.get(pair, 0) + 1
+        spare = 1024 - image if image else 0
+        if (any(type(n) is not int for n in (prompt, output, reasoning))
+                or not image < prompt <= 61440 - spare or not 1 <= reasoning <= output - 3
+                or output > (8192 if image else 4096) or prompt + output + spare > 65536):
+            raise ValueError('Invalid Strata generation budget')
+        prompts += prompt
+        outputs += output
+        thinking += reasoning
+        image_tokens += image
+    if not (exact_count(admission.get('prompt_tokens'), prompts) and exact_count(admission.get('image_tokens'), image_tokens)
+            and exact_count(timing.get('tokens'), outputs) and exact_count(timing.get('reasoning_tokens'), thinking)):
+        raise ValueError('Inconsistent Strata token totals')
+    return images
+
+
+def strata_rehearsal_evidence(admission, rehearsal, views, root):
+    """Bind credited field and final reads to retained images, including repeated identical captures."""
+    assets = strata_assets()
+    profile = strata_rehearsal_digest(assets)
+    expected = dict(STRATA_PROFILE, **assets, profile_sha256=profile)
+    if json.dumps({k: admission.get(k) for k in expected}, sort_keys=True) != json.dumps(expected, sort_keys=True):
+        raise ValueError('Unrecognized Strata rehearsal profile or lifecycle')
+    if rehearsal.get('vision_model') != dict(engine='Strata', name=expected['model'],
+                                             digest=expected['weights_sha256'], profile_sha256=profile):
+        raise ValueError('Strata rehearsal model differs from admission')
+    images = strata_frames(admission)
+
+    def consume(row):
+        data = retained_image(row, root) if isinstance(row, dict) else None
+        if data is None:
+            raise ValueError('Missing retained Strata screenshot')
+        encoded = base64.b64encode(data)
+        pair = (row['sha256'], hashlib.sha256(encoded).hexdigest())
+        if not images.get(pair):
+            raise ValueError('Missing Strata generation for retained screenshot')
+        images[pair] -= 1
+
+    for field in rehearsal['fields']:
+        if field.get('status') != 'visually_matched':
+            continue
+        if 'horizontal_input' in field:
+            panes = field['horizontal_input']
+            if not isinstance(panes, dict):
+                raise ValueError('Invalid Strata input panes')
+            consume(panes.get('start'))
+            consume(field.get('focused_image', panes.get('end')))
+        else:
+            consume(field)
+            if 'focused_image' in field:
+                consume(field['focused_image'])
+    for view in views:
+        if view.get('final_review') is True:
+            consume(view)
+            summary = view.get('final_summary')
+            details = summary.get('detail_reads', []) if isinstance(summary, dict) else None
+            if not isinstance(details, list) or len(details) > 128:
+                raise ValueError('Invalid Strata final review')
+            for detail in details:
+                reads = detail.get('images') if isinstance(detail, dict) else None
+                if not isinstance(reads, list) or len(reads) > 16:
+                    raise ValueError('Invalid Strata detail evidence')
+                for row in reads:
+                    if not isinstance(row, dict) or 'reused_from_row' not in row:
+                        consume(row)
+    return dict(model_engine='Strata', model_digest=expected['weights_sha256'], context_length=65536,
+                projector_digest=expected['vision_sha256'], runtime_profile_digest=profile,
+                reasoning_effort='xhigh', verified_completions=admission['verified_completions'],
+                development_only=True)
+
+
+def evaluate_case(binding, rehearsal, admission, *, evidence_root=None, _views=None):
     """Account for observed entries against the independently bound frozen case and runtime evidence.
 
     Args:
@@ -596,6 +736,7 @@ def evaluate_case(binding, rehearsal, admission, *, evidence_root=None):
         rehearsal: Retained observed rehearsal report.
         admission: Actual native runtime evidence.
         evidence_root: Optional owned evidence directory required by applicable schema.
+        _views: Saved journey views supplied only by the whole-journey grader.
 
     Returns:
         Case scoring result retaining field gate and uncertainty; not submission evidence.
@@ -607,7 +748,6 @@ def evaluate_case(binding, rehearsal, admission, *, evidence_root=None):
     if (rehearsal.get('profile_sha256') != case['profile_sha256']
             or rehearsal.get('profile_error') is not None):
         raise ValueError('Missing actual candidate profile evidence')
-    model = model_evidence(admission)
     if binding['schema'] == 6:
         candidate = rehearsal.get('candidate_source')
         root = Path(evidence_root) if evidence_root is not None else None
@@ -619,6 +759,16 @@ def evaluate_case(binding, rehearsal, admission, *, evidence_root=None):
     actual = rehearsal.get('fields')
     if not isinstance(actual, list) or len(actual) > 128 or any(not isinstance(row, dict) for row in actual):
         raise ValueError('Invalid actual field observations')
+    if isinstance(admission, dict) and admission.get('engine') == 'Strata':
+        if (binding['schema'] < 5 or evidence_root is None or not isinstance(_views, list)
+                or not 1 <= len(_views) <= 128 or any(not isinstance(v, dict) for v in _views)):
+            raise ValueError('Strata grading requires a complete saved journey')
+        root = Path(evidence_root)
+        if not root.is_absolute() or not root.is_dir() or root.is_symlink() or root.is_junction():
+            raise ValueError('Missing Strata evidence directory')
+        model = strata_rehearsal_evidence(admission, rehearsal, _views, root)
+    else:
+        model = model_evidence(admission)
     if binding['schema'] >= 2:
         return evaluate_values(binding, rehearsal, model, actual, evidence_root)
     expected = case['expected_fields']
@@ -669,12 +819,24 @@ def image_bound(row, root):
     Returns:
         True for matching ordinary screenshot evidence.
     """
+    return retained_image(row, root) is not None
+
+
+def retained_image(row, root):
+    """Return only the exact bytes that passed the retained screenshot checks."""
     name, digest = row.get('image'), row.get('sha256')
     if not isinstance(name, str) or not re.fullmatch(r'[0-9]{4}\.png', name) or not isinstance(digest, str) or not SHA.fullmatch(digest):
-        return False
+        return None
     path = root / name
-    return (path.is_file() and not path.is_symlink() and not path.is_junction()
-            and 0 < path.stat().st_size <= 8 * 1024 * 1024 and sha(path) == digest)
+    if not path.is_file() or path.is_symlink() or path.is_junction():
+        return None
+    limit = 8 * 1024 * 1024
+    size = path.stat().st_size
+    if not 0 < size <= limit:
+        return None
+    with path.open('rb') as stream:
+        data = stream.read(size + 1)
+    return data if len(data) == size and hashlib.sha256(data).hexdigest() == digest else None
 
 
 def evaluate_values(binding, rehearsal, model, actual, evidence_root):
@@ -746,7 +908,7 @@ def evaluate_values(binding, rehearsal, model, actual, evidence_root):
 def evaluate_saved_preview(binding, preview, *, evidence_root):
     """Grade the collected result of the real saved-form flow against frozen truth."""
     rehearsal, admission = preview['rehearsal'], preview['model_admission']
-    result = evaluate_case(binding, rehearsal, admission, evidence_root=evidence_root)
+    result = evaluate_case(binding, rehearsal, admission, evidence_root=evidence_root, _views=preview.get('views'))
     if binding['schema'] < 5:
         return result
     case = binding['case']

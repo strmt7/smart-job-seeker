@@ -2,6 +2,8 @@
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
+import base64
+import hashlib
 import importlib.util
 import tempfile
 import unittest
@@ -487,6 +489,55 @@ class SavedJourneyCorpusTests(unittest.TestCase):
 
     def score(self):
         return corpus.evaluate_saved_preview(self.bind(), self.preview, evidence_root=self.root)
+
+    def use_strata(self):
+        frames = [dict(sequence=1, task='contact_intent', reasoning_tokens=8,
+                       usage=dict(prompt_tokens=100, completion_tokens=12, wall_time_ms=50))]
+        for view in self.views:
+            data = (self.root / view['image']).read_bytes()
+            frames.append(dict(sequence=len(frames) + 1, image_tokens=64, reasoning_tokens=10,
+                               usage=dict(prompt_tokens=150, completion_tokens=20, wall_time_ms=100),
+                               png_sha256=view['sha256'], rendered_sha256='f' * 64,
+                               image_base64_sha256=hashlib.sha256(base64.b64encode(data)).hexdigest()))
+        n = len(self.views)
+        assets = corpus.strata_assets()
+        admission = dict(corpus.STRATA_PROFILE, **assets, profile_sha256=corpus.strata_rehearsal_digest(assets),
+                         frames=frames, verified_completions=n + 1, image_tokens=64 * n,
+                         prompt_tokens=100 + 150 * n, decode_timing=dict(tokens=12 + 20 * n, reasoning_tokens=8 + 10 * n))
+        self.preview['model_admission'] = admission
+        self.preview['rehearsal']['vision_model'] = dict(engine='Strata', name=admission['model'],
+            digest=admission['weights_sha256'], profile_sha256=admission['profile_sha256'])
+        return admission
+
+    def test_strata_journey_is_development_only(self):
+        admission = self.use_strata()
+        grade = self.score()
+        self.assertEqual(grade['workflow_completion'], 'verified_declared_final_review')
+        self.assertIs(grade['development_only'], True)
+        self.assertEqual(grade['model_engine'], 'Strata')
+        with self.assertRaises(ValueError):
+            corpus.model_evidence(admission)
+        with self.assertRaises(ValueError):
+            corpus.evaluate_case(self.bind(), self.preview['rehearsal'], admission, evidence_root=self.root)
+
+    def test_strata_rejects_stale_profile_frames_and_unread_images(self):
+        for key, value in [('profile_sha256', 'a' * 64), ('engine_sha256', '0' * 64),
+                           ('sampling', {'temperature': False}), ('stopped', 1), ('session_closed', False),
+                           ('context_tokens', 32768), ('prompt_tokens', 1), ('image_tokens', 0),
+                           ('verified_completions', True), ('invalid_completions', 1)]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.use_strata()[key] = value
+                self.score()
+        for key, value in [('sequence', True), ('reasoning_tokens', 0), ('image_tokens', 1025),
+                           ('png_sha256', '3' * 64), ('image_base64_sha256', 'e' * 64),
+                           ('rendered_sha256', None), ('task', 'contact_intent')]:
+            with self.subTest(frame=key), self.assertRaises(ValueError):
+                self.use_strata()['frames'][-1][key] = value
+                self.score()
+        self.use_strata()
+        self.fields[0]['focused_image'] = self.views[0]
+        with self.assertRaisesRegex(ValueError, 'Missing Strata generation'):
+            self.score()
 
     def test_heading_reuse_requires_an_earlier_independent_read_of_the_same_region(self):
         native = self.summary['native_rows']

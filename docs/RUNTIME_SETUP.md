@@ -272,6 +272,14 @@ attempt's owned model directory. Errors stop the session. Do not retry
 automatically with another model. The compiled panel still requires its
 original runtime evidence and cannot qualify this profile.
 
+For development, `tools/form_corpus.py` can grade a schema 5 or 6
+saved journey from Lite 0.1.83 via `evaluate_saved_preview`. Use the
+checkout that built the worker and the private evidence directory.
+The grader checks the worker fingerprint, model assets, generation
+counts, reasoning and image budgets, retained screenshots and native
+answers. Results carry `development_only: true`. Standalone field
+reports and release panel admission remain separate.
+
 To exercise the adapter without a browser or candidate files, use a
 configured Windows development shell with the rehearsal option enabled.
 

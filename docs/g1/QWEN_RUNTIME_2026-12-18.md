@@ -374,6 +374,35 @@ default until the mixed GPU test, offline saved browser journey, stop
 recovery and independent panel grading all pass. The compiled panel
 currently accepts only its original model and projector identities.
 
+### Follow-up with available host memory
+
+After physical headroom recovered, the opt-in Windows test
+`strata_rehearsal_alternates_planning_and_blind_readback` passed on
+`a2bd8471` with the 12 GiB test budget and 8 GiB reserve. Strata Lite
+0.1.83 with the Compact pack classified the applicant, transcribed both
+fictional values from the frozen baseline PNG and classified the
+reference in the same worker. The three generations used 1,331 prompt
+tokens including 532 image tokens and produced 644 tokens including
+599 reasoning tokens. Minimum sampled free physical RAM was 17.74 GiB.
+The host audit found zero project processes, startup entries, services
+or tasks afterwards.
+
+The independent Python check reproduced the runtime profile digest from
+source, reconciled all three frames and verified both the PNG and its
+base64 digest against the fixture. The adapter test does not emit the
+saved preview's private-mode and session-closure fields. Only synthetic
+journeys exercised those checks. The grader rejects inconsistent receipts
+and requires separate generations for repeated reads, except for validated
+heading reuse. Digest matches establish consistency, not authenticity.
+The next evidence needed is a saved browser journey through the application
+with its own retained images and a negative case on the same build.
+
+The [Windows RX 9070 XT tuning report](https://www.reddit.com/r/LocalLLM/comments/1yeydfd/for_people_who_using_strata_remember_to_tune_your/)
+measures prefill and reports instability at larger ring sizes. Compare
+on the same engine and workload before adopting settings. Neither that
+report nor the upstream AMD speed measurements establish better field
+recognition. Keep the existing baseline for matched quality comparisons.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,
