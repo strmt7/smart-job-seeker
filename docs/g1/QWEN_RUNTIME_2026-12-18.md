@@ -403,6 +403,44 @@ on the same engine and workload before adopting settings. Neither that
 report nor the upstream AMD speed measurements establish better field
 recognition. Keep the existing baseline for matched quality comparisons.
 
+### Isolated saved browser journey
+
+The Windows [private launcher](../RUNTIME_SETUP.md#experimental-strata-rehearsal)
+now accepts an explicit Strata selection. It requires a frozen journey,
+isolates application settings, and verifies the owned worker's creation
+identity and exit. It leaves the original package qualification separate.
+
+The first attempt stopped before inference because the schema 6 candidate
+snapshot differed bytewise. The archived and newly staged JSON matched
+after parsing and sorting keys. Preserve the original case. Revision 2
+bound the current serialization before retrying, with no change to the
+fictional input facts, expected fields, sections or terminal rows.
+Corpus digest
+`806eddba7360dce9330517375a3df72c446d79f36889f4614e5bee86779cca94`.
+
+The tabbed employment case reached the declared final review in both
+sections' prescribed order. All five answerable fields matched the frozen
+truth and the one unknown field remained empty. The private worker
+completed 31 generations, including 23 screenshot reads. The browser
+reported zero blocked requests, zero unreplayed transports and no
+external delivery. The host sampler recorded 1,188 observations with
+17.39 GiB minimum available RAM. The post-run audit found no project
+processes, services, tasks or startup entries. The firewall event check
+found no matching project or headless shell records during the run.
+
+The initial grader missed follow-up reads without a separate focused
+image. After correction, the unchanged native archive still passed.
+Changing one encoded-image digest at a time in memory caused all five
+altered field rechecks to fail, including the focused selection.
+The targeted launcher, corpus and panel suites passed 96 Python tests.
+The recorded preview suite passed 11 ordinary Rust tests and skipped
+five opt-in tests, one of which ran separately for this journey.
+
+This is one development replay of a previously used fictional case.
+It cannot establish generalization, live employer safety or release
+readiness. Still needed are independent negative browser journeys,
+interrupted-session recovery and broader panel qualification.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,

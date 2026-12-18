@@ -580,6 +580,31 @@ fn run_session<T>(
     } = launch(&runtime, &group, command)?;
     let result = (|| {
         let mut input = input.ok_or("Missing Strata input pipe")?;
+        // The worker is waiting for configuration. No engine child can exist yet.
+        #[cfg(test)]
+        let worker = if task == "rehearsal" {
+            // A Windows virtual environment may already have a Python child.
+            let members: Vec<_> = group
+                .members_info()
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .filter(|member| member.ppid() == Some(std::process::id()))
+                .collect();
+            let [owner] = members.as_slice() else {
+                return Err("Missing unique rehearsal worker".into());
+            };
+            if owner.exe_name().is_none_or(|name| {
+                python
+                    .file_name()
+                    .is_none_or(|file| !name.eq_ignore_ascii_case(&file.to_string_lossy()))
+            }) {
+                return Err("Unexpected rehearsal worker identity".into());
+            }
+            Some(json!({"pid":owner.pid(),"parent_pid":owner.ppid(),
+                "creation_token":owner.start_time().ok_or("Missing rehearsal creation time")?}))
+        } else {
+            None
+        };
         let config = json!({"engine":engine,"pack":pack,"task":task,"reserve_mib":reserve,
             "ram_budget_gib":ram_gib,"vision_dir":vision_dir,"vision_seed":vision_seed});
         runtime
@@ -604,6 +629,10 @@ fn run_session<T>(
         }
         let reply = session.exchange(&json!({"finish":true}))?;
         let mut receipt = reply["inference"].clone();
+        #[cfg(test)]
+        if let Some(worker) = worker {
+            receipt["worker"] = worker;
+        }
         if matches!(task, "vision" | "rehearsal") {
             let total: u64 = session
                 .frames

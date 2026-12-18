@@ -16,6 +16,65 @@ with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.p
 
 @unittest.skipUnless(os.name == 'nt', 'The private rehearsal launcher targets Windows')
 class PrivateRehearsalLaunchTest(unittest.TestCase):
+    def test_strata_uses_isolated_settings_and_requires_a_graded_journey(self):
+        target = launcher.REPO / 'target'
+        target.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=target) as directory:
+            root = Path(directory)
+            manifest = root / 'source-page/archive/replay.json'
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text('{"entry_url":"https://fixture.invalid/"}', encoding='utf-8')
+            digest = launcher.digest(manifest)
+            fixture = root / 'fixture.json'
+            fixture.write_text(json.dumps(dict(source=dict(rehearse=True, directory=directory),
+                python=sys.executable, config=dict(seconds=1800), manifest_sha256=digest)), encoding='utf-8')
+            binding = dict(schema=5, case=dict(input_manifest_sha256=digest))
+            assets = launcher.strata_assets()
+            grade = dict(development_only=True, model_engine='Strata', model_digest=assets['weights_sha256'],
+                         projector_digest=assets['vision_sha256'], context_length=65536,
+                         runtime_profile_digest='a' * 64, reasoning_effort='xhigh', verified_completions=4)
+            paths = dict.fromkeys(('SJS_STRATA_ENGINE', 'SJS_STRATA_PACK', 'SJS_STRATA_VISION_DIR'), directory)
+            paths['SJS_STRATA_PYTHON'] = sys.executable
+
+            def run(command, environment, log, seconds, **budget):
+                self.assertEqual(environment['SJS_STRATA_REHEARSAL'], '1')
+                self.assertEqual(Path(environment['APPDATA']), log.parent / 'scratch/appdata')
+                self.assertEqual(budget['host_reserve_bytes'], 8 * launcher.GIB)
+                payload = json.loads(Path(environment['WAYPOINT_AUTO_MODEL_FIXTURE']).read_bytes())
+                self.assertTrue(payload['collect_only'])
+                self.assertNotIn('journey', payload)
+                log.write_text('test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out\n')
+                (log.parent / 'automatic-rehearsal.private.json').write_text(json.dumps(dict(
+                    manifest_sha256=digest, model_admission=dict(engine='Strata', mode='private',
+                    session_closed=True, model=launcher.STRATA_PROFILE['model']))))
+                return {'exit_code': 0}
+
+            argv = ['qualify_private_rehearsal', '--fixture', str(fixture), '--strata',
+                    '--corpus', str(fixture), '--case-id', 'test']
+            for passed in (True, False):
+                receipt = root / str(passed)
+                receipt.mkdir()
+                with (patch.dict(os.environ, paths), patch.object(sys, 'argv', argv),
+                      patch.object(launcher, 'available_physical_bytes', return_value=30 * launcher.GIB),
+                      patch.object(launcher, 'RamSamples') as sampler,
+                      patch.object(launcher, 'source_snapshot', return_value={}),
+                      patch.object(launcher, 'bind_case', return_value=binding),
+                      patch.object(launcher, 'evaluate_saved_preview', return_value=grade) as evaluate,
+                      patch.object(launcher, 'case_passed', return_value=passed),
+                      patch.object(launcher.tempfile, 'mkdtemp', return_value=str(receipt)),
+                      patch.object(launcher.shutil, 'which', return_value='pwsh'),
+                      patch.object(launcher, 'run', side_effect=run)):
+                    sampler.return_value.finish.return_value = {}
+                    if passed:
+                        launcher.main()
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, 'outcome gate'):
+                            launcher.main()
+                    evaluate.assert_called_once()
+                    report = json.loads((receipt / 'result.private.json').read_bytes())
+                    self.assertTrue(report['development_only'])
+                    self.assertEqual(report['evaluation'], grade)
+
     def test_source_snapshot_observes_new_changed_and_removed_build_inputs(self):
         target = launcher.REPO / 'target'
         target.mkdir(exist_ok=True)

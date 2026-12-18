@@ -280,6 +280,24 @@ counts, reasoning and image budgets, retained screenshots and native
 answers. Results carry `development_only: true`. Standalone field
 reports and release panel admission remain separate.
 
+For an isolated Windows browser run, set the absolute paths
+`SJS_STRATA_ENGINE`, `SJS_STRATA_PACK`, `SJS_STRATA_PYTHON` and
+`SJS_STRATA_VISION_DIR` as above. Select a fictional archive with a
+verified headless engine inventory and frozen inputs under `target`.
+The launcher sets the rehearsal override in the child and provides
+private application settings. It preserves at least 8 GiB of host RAM.
+Use a job allocation that accommodates the worker, browser and harness.
+
+```powershell
+py -3.13 -B tools/qualify_private_rehearsal.py --strata --fixture $fixture --corpus $truth --case-id $caseId --candidate-snapshot $snapshot
+```
+
+Omit `--candidate-snapshot` for schema 5. Keep the candidate's exact
+serialized bytes frozen for schema 6. Keep the journey oracle out of
+the fixture. A successful process exit alone does not establish a
+successful application. Read the independent evaluation in the private
+result. An outcome gate failure returns a nonzero launcher status.
+
 To exercise the adapter without a browser or candidate files, use a
 configured Windows development shell with the rehearsal option enabled.
 

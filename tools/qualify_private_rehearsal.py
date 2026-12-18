@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 
 from owned_process import available_physical_bytes
-from form_corpus import bind_case, case_passed, evaluate_saved_preview, model_evidence
+from form_corpus import STRATA_PROFILE, bind_case, case_passed, evaluate_saved_preview, model_evidence, strata_assets
 from qualify_rehearsal import QualificationInterrupted, run, test_denominator
 from qualify_history_ui import RamSamples
 
@@ -31,7 +31,7 @@ SOURCE_INPUTS = (
     'apps/web_app', 'crates', 'third_party/libsqlite3-sys',
     'tools/qualify_private_rehearsal.py', 'tools/owned_process.py',
     'tools/qualify_rehearsal.py', 'tools/qualify_history_ui.py', 'tools/form_corpus.py',
-    'tools/native_qualification_profile.py',
+    'tools/native_qualification_profile.py', 'tools/strata-rehearsal.sha256',
 )
 
 
@@ -121,7 +121,10 @@ def main():
     parser.add_argument('--fixture', type=Path, required=True)
     parser.add_argument('--browser-bundle', type=Path,
                         help='Alternate local Chromium bundle with the exact engine inventory in the fixture')
-    parser.add_argument('--native-appdata', type=Path, required=True,
+    backend = parser.add_mutually_exclusive_group(required=True)
+    backend.add_argument('--strata', action='store_true',
+                         help='Use the configured Strata rehearsal worker with a frozen schema 5 or 6 case')
+    backend.add_argument('--native-appdata', type=Path,
                         help='Private APPDATA under target with the installed llama.cpp package and managed GGUF')
     parser.add_argument('--job-memory-gib', type=int,
                         help='Override the aggregate test-job limit, subject to host admission')
@@ -135,11 +138,25 @@ def main():
                         help='Exact native candidate snapshot frozen for a schema 6 case')
     args = parser.parse_args()
     if os.name != 'nt': parser.error('Windows native qualification only')
-    native_appdata = args.native_appdata.resolve(strict=True)
-    if (not native_appdata.is_relative_to(REPO / 'target') or not native_appdata.is_dir()
-            or args.native_appdata.is_symlink() or args.native_appdata.is_junction()):
-        parser.error('Select an ordinary private APPDATA directory under target')
-    native_catalogue = json.loads((REPO / 'apps/web_app/native-model.json').read_bytes())
+    if args.strata:
+        if not args.corpus or not args.case_id:
+            parser.error('Strata requires a frozen journey with --corpus and --case-id')
+        for key in ('SJS_STRATA_ENGINE', 'SJS_STRATA_PACK', 'SJS_STRATA_PYTHON', 'SJS_STRATA_VISION_DIR'):
+            if not os.environ.get(key) or not Path(os.environ[key]).is_absolute():
+                parser.error(f'Select an absolute path for {key}')
+        engine = 'Strata'
+        model_name = STRATA_PROFILE['model']
+        assets = strata_assets()
+        expected_binding = (assets['weights_sha256'], assets['vision_sha256'])
+    else:
+        native_appdata = args.native_appdata.resolve(strict=True)
+        if (not native_appdata.is_relative_to(REPO / 'target') or not native_appdata.is_dir()
+                or args.native_appdata.is_symlink() or args.native_appdata.is_junction()):
+            parser.error('Select an ordinary private APPDATA directory under target')
+        engine = 'llama.cpp'
+        native_catalogue = json.loads((REPO / 'apps/web_app/native-model.json').read_bytes())
+        model_name = native_catalogue['weights']['name']
+        expected_binding = (native_catalogue['weights']['sha256'], native_catalogue['projector']['sha256'])
     if bool(args.corpus) != bool(args.case_id):
         parser.error('--corpus and --case-id are required together')
     if args.candidate_snapshot is not None and args.corpus is None:
@@ -159,6 +176,8 @@ def main():
         parser.error('Invalid saved rehearsal duration')
     timeout = args.timeout_seconds or max(1000, seconds + 300)
     reserve_bytes = args.host_reserve_gib * GIB
+    if args.strata:
+        reserve_bytes = max(8 * GIB, reserve_bytes)
     available_budget = available_physical_bytes() - reserve_bytes
     job_budget = min(22 * GIB, available_budget) if args.job_memory_gib is None else args.job_memory_gib * GIB
     if not 0 < job_budget <= available_budget:
@@ -186,6 +205,8 @@ def main():
         elif value.get('checked_history') is not None or value.get('include_fictional_contacts'):
             parser.error('Explicit candidate input needs a frozen schema 6 snapshot')
         binding = bind_case(corpus, args.case_id, manifest, profile, candidate_snapshot=candidate_snapshot)
+        if args.strata and binding['schema'] not in (5, 6):
+            parser.error('Strata requires schema 5 or 6 journey evidence')
         if value['manifest_sha256'] != binding['case']['input_manifest_sha256']:
             parser.error('Fixture has a different manifest from the frozen case')
     folder = Path(tempfile.mkdtemp(prefix='private-rehearsal-qualification-', dir=REPO / 'target'))
@@ -211,9 +232,8 @@ def main():
     input_path = folder / 'fixture.private.json'
     input_path.write_text(json.dumps(payload), encoding='utf-8')
     report = {'complete': False, 'started_at': datetime.now(timezone.utc).isoformat(),
-        'scope': 'Fictional saved archive with owned local model admission', 'engine': 'llama.cpp',
-        'model': native_catalogue['weights']['name'],
-        'digest': native_catalogue['weights']['sha256'],
+        'scope': 'Fictional saved archive with owned local model admission', 'engine': engine,
+        'model': model_name, 'digest': expected_binding[0],
         'source_scope': 'working-tree-build-inputs-v1',
         'sources': source_snapshot(REPO), 'fixture_sha256': digest(input_path),
         'source_fixture_sha256': hashlib.sha256(fixture_bytes).hexdigest(),
@@ -230,6 +250,13 @@ def main():
             'CARGO_BUILD_JOBS': '2', 'RUST_TEST_THREADS': '1', 'CARGO_TERM_COLOR': 'never'}
         scratch = folder / 'scratch'
         scratch.mkdir()
+        if args.strata:
+            environment['SJS_STRATA_REHEARSAL'] = '1'
+            native_appdata = scratch / 'appdata'
+            native_appdata.mkdir()
+            report['development_only'] = True
+        else:
+            environment.pop('SJS_STRATA_REHEARSAL', None)
         environment.update(APPDATA=str(native_appdata), TEMP=str(scratch), TMP=str(scratch),
                            WAYPOINT_PDF_PYTHON=str(Path(value['python']).resolve(strict=True)))
         log = folder / 'native.private.log'
@@ -253,23 +280,29 @@ def main():
         admission = result['model_admission']
         if admission['mode'] != 'private' or admission['session_closed'] is not True:
             raise RuntimeError('Private runtime lifecycle was not confirmed')
-        observed = model_evidence(admission)
-        expected_binding = (native_catalogue['weights']['sha256'], native_catalogue['projector']['sha256'])
-        observed_binding = (observed['model_digest'], observed.get('projector_digest'))
-        if (observed.get('model_engine') != 'llama.cpp' or observed_binding != expected_binding
-                or result.get('manifest_sha256') != value['manifest_sha256']):
+        if admission.get('engine') != engine or result.get('manifest_sha256') != value['manifest_sha256']:
             raise RuntimeError('Private model or archive observation differs from the request')
-        report.update(reported_model=admission['model'], verified_model=observed)
-        report['native_result_sha256'] = digest(result_path)
-        report['complete'] = True
         if binding is not None:
             if bind_case(corpus, args.case_id, manifest, profile, candidate_snapshot=candidate_snapshot) != binding:
                 raise RuntimeError('Frozen corpus inputs changed during qualification')
             evaluation = evaluate_saved_preview(binding, result,
                 evidence_root=folder / 'automatic-rehearsal/screenshots')
             report['evaluation'] = evaluation
-            if not case_passed(evaluation):
-                raise RuntimeError('The frozen case did not meet its outcome gate; inspect ' + str(folder))
+        if args.strata:
+            if evaluation.get('development_only') is not True:
+                raise RuntimeError('Missing Strata development evidence')
+            observed = {key: evaluation[key] for key in ('model_engine', 'model_digest', 'projector_digest',
+                'context_length', 'runtime_profile_digest', 'reasoning_effort', 'verified_completions')}
+        else:
+            observed = model_evidence(admission)
+        observed_binding = (observed['model_digest'], observed.get('projector_digest'))
+        if observed.get('model_engine') != engine or observed_binding != expected_binding:
+            raise RuntimeError('Private model or archive observation differs from the request')
+        report.update(reported_model=admission['model'], verified_model=observed)
+        report['native_result_sha256'] = digest(result_path)
+        report['complete'] = True
+        if binding is not None and not case_passed(evaluation):
+            raise RuntimeError('The frozen case did not meet its outcome gate; inspect ' + str(folder))
     except QualificationInterrupted as stop:
         if stop.result is not None:
             report['run'] = stop.result

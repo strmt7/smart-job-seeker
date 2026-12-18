@@ -539,6 +539,32 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Missing Strata generation'):
             self.score()
 
+    def test_strata_second_read_requires_distinct_generation_and_retained_detail(self):
+        admission = self.use_strata()
+        field = self.fields[0]
+        check = dict(scope='same_immutable_image', attempts=2, overlap_conflict=False, status='complete')
+        field['transcription'] = dict(initial_review={}, coverage_recheck=check)
+        with self.assertRaisesRegex(ValueError, 'Missing Strata generation'):
+            self.score()
+        frames = admission['frames']
+        frames.insert(2, copy.deepcopy(frames[1]))
+        for i, frame in enumerate(frames, 1):
+            frame['sequence'] = i
+        admission['verified_completions'] += 1
+        admission['prompt_tokens'] += 150
+        admission['image_tokens'] += 64
+        admission['decode_timing']['tokens'] += 20
+        admission['decode_timing']['reasoning_tokens'] += 10
+        self.assertEqual(self.score()['workflow_completion'], 'verified_declared_final_review')
+        check['scope'] = 'same_native_field_detail'
+        with self.assertRaisesRegex(ValueError, 'Missing retained'):
+            self.score()
+        field.update(detail_image=field['image'], detail_sha256=field['sha256'])
+        self.assertEqual(self.score()['workflow_completion'], 'verified_declared_final_review')
+        check['overlap_conflict'] = True
+        with self.assertRaisesRegex(ValueError, 'Incomplete Strata field recheck'):
+            self.score()
+
     def test_heading_reuse_requires_an_earlier_independent_read_of_the_same_region(self):
         native = self.summary['native_rows']
         native[1]['answer']['key']['sections'] = ['Step 1']

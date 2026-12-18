@@ -706,8 +706,26 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root):
             consume(field.get('focused_image', panes.get('end')))
         else:
             consume(field)
-            if 'focused_image' in field:
-                consume(field['focused_image'])
+            transcription = field.get('transcription', {})
+            if not isinstance(transcription, dict):
+                raise ValueError('Invalid Strata field transcription')
+            if 'coverage_recheck' in transcription:
+                check = transcription['coverage_recheck']
+                if (not isinstance(check, dict) or not exact_count(check.get('attempts'), 2)
+                        or check.get('status') != 'complete' or check.get('overlap_conflict') is not False
+                        or not isinstance(transcription.get('initial_review'), dict)):
+                    raise ValueError('Incomplete Strata field recheck')
+                if check.get('scope') == 'same_native_field_detail':
+                    detail = dict(image=field.get('detail_image'), sha256=field.get('detail_sha256'))
+                    if 'focused_image' in field and not image_bound(detail, root):
+                        raise ValueError('Missing source of focused Strata screenshot')
+                    consume(field.get('focused_image', detail))
+                elif check.get('scope') == 'same_immutable_image' and 'focused_image' not in field:
+                    consume(field)
+                else:
+                    raise ValueError('Invalid Strata field recheck scope')
+            elif 'focused_image' in field or 'initial_review' in transcription:
+                raise ValueError('Missing Strata generation recheck evidence')
     for view in views:
         if view.get('final_review') is True:
             consume(view)

@@ -4169,10 +4169,16 @@ mod tests {
             );
         }
         let lease = crate::doc_suggest::lease().unwrap();
-        assert!(
-            crate::llama_cpp_runtime::verified_runtime().is_ok(),
-            "Stage the verified native runtime before qualification"
-        );
+        let strata = std::env::var_os("SJS_STRATA_REHEARSAL").is_some();
+        if strata {
+            assert_eq!(std::env::var("SJS_STRATA_REHEARSAL").as_deref(), Ok("1"));
+            assert!(fixture.collect_only, "Grade Strata against frozen truth");
+        } else {
+            assert!(
+                crate::llama_cpp_runtime::verified_runtime().is_ok(),
+                "Stage the verified native runtime before qualification"
+            );
+        }
         crate::private_inference::create_namespace(&attempt, TASK).unwrap();
         let mut simulated: std::collections::BTreeSet<_> = fixture
             .simulate_review_pressure_entries
@@ -4214,13 +4220,21 @@ mod tests {
         let admission = &result["model_admission"];
         assert_eq!(admission["mode"], "private");
         assert_eq!(admission["session_closed"], true);
-        let process_state: Value =
-            serde_json::from_slice(&read(&attempt.join("model-session.json"), 4096).unwrap())
-                .unwrap();
-        assert_eq!(admission["engine"], "llama.cpp");
+        let engine = if strata { "Strata" } else { "llama.cpp" };
+        assert_eq!(admission["engine"], engine);
         assert_eq!(admission["stopped"], true);
-        assert_eq!(process_state["engine"], "llama.cpp");
-        assert_eq!(process_state["session_state"], "runtime_closed");
+        let process_state: Value = if strata {
+            let mut worker = admission["worker"].clone();
+            worker["engine"] = json!(engine);
+            worker
+        } else {
+            let state: Value =
+                serde_json::from_slice(&read(&attempt.join("model-session.json"), 4096).unwrap())
+                    .unwrap();
+            assert_eq!(state["session_state"], "runtime_closed");
+            state
+        };
+        assert_eq!(process_state["engine"], engine);
         assert_eq!(process_state["parent_pid"], std::process::id());
         let pid = u32::try_from(process_state["pid"].as_u64().unwrap()).unwrap();
         let creation = process_state["creation_token"].as_u64().unwrap();
