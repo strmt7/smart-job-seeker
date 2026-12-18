@@ -89,6 +89,12 @@ py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strat
 py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts contact-regions --cross-site
 ```
 
+Add `--overview-only` to test the complete child form without close-ups.
+Use `--heading-probe` separately to test isolated section headings against
+the fixture's independent answers. Keep both the original overview grade
+and the wrong-answer checks. A correct heading alone cannot establish
+which email address belongs to that section.
+
 For a controlled sampling comparison, repeat a cross-site command with
 `--vision-seed 137` or another preselected integer from 1 to 4294967295.
 Omission keeps the greedy baseline. Only the test binary's visual reader

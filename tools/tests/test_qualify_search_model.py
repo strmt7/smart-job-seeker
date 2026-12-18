@@ -23,6 +23,61 @@ with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path
 
 
 class StrataProtocolTests(unittest.TestCase):
+    def test_runtime_diagnostic_omits_private_exception_values(self):
+        try:
+            raise OSError(13, 'private prompt', 'private path')
+        except OSError as error:
+            message = strata.failure_summary(error)
+        self.assertIn('OS 13', message)
+        self.assertNotIn('private', message)
+        self.assertNotIn(__file__, message)
+
+    def test_independent_heading_grades_require_unique_selectors_and_exact_frame_bytes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            fixtures = root / 'vision-fixtures'
+            fixtures.mkdir()
+            rows, frames = [], [{}]
+            for i, (selector, label) in enumerate([('#v3', 'Candidate'), ('#v1', 'Emergency contact')]):
+                image = bytes([i])
+                (fixtures / f'heading-{i}.png').write_bytes(image)
+                encoded = hashlib.sha256(base64.b64encode(image)).hexdigest()
+                rows.append(dict(selector='waypoint-captured:scope:' + selector, expected=label,
+                                 observed=label, index=0, matched=True, image_base64_sha256=encoded))
+                frames.append(dict(image_base64_sha256=encoded, png_sha256=hashlib.sha256(image).hexdigest()))
+            result = {'mapping': {'headings': rows, 'child_scope': {'id': 'scope'}},
+                      'runtime': {'frames': frames}}
+
+            def grade():
+                return drafts.verify_heading_probe(result, root, 'contact-regions')
+
+            self.assertEqual(grade(), {'matched': 2, 'total': 2})
+            with patch.dict(rows[0], observed='Candide', matched=False):
+                self.assertEqual(grade(), {'matched': 1, 'total': 2})
+            for change in (dict(selector=rows[1]['selector']), dict(expected='Other', observed='Other'),
+                           dict(observed='Candide'), dict(index=1)):
+                with patch.dict(rows[0], change), self.assertRaises(RuntimeError):
+                    grade()
+            (fixtures / 'heading-0.png').write_bytes(b'changed')
+            with self.assertRaises(RuntimeError):
+                grade()
+
+    def test_failed_overview_still_requires_exactly_one_unchanged_form(self):
+        case = {'id': 'example', 'focused': [], 'frame_unchanged': True,
+                'criterion_passed': False, 'image_base64_sha256': 'a' * 64}
+        frame = {'image_base64_sha256': 'a' * 64}
+        negative = {'id': 'counterfactual_reviewed_answer', 'reuses_image_and_transcription': 'example'}
+        result = {'cases': [case, negative], 'runtime': {'frames': [frame]}, 'mapping': {}}
+        self.assertEqual(drafts.verify_overview_only(result, 'example'), 'a' * 64)
+        for obj, change in [(case, {'focused': [{}]}), (case, {'id': 'other'}),
+                            (case, {'frame_unchanged': False}), (result, {'cases': []}),
+                            (negative, {'reuses_image_and_transcription': 'other'}),
+                            (frame, {'image_base64_sha256': 'b' * 64}),
+                            (result['mapping'], {'headings': []}),
+                            (result['runtime'], {'frames': [frame, frame]})]:
+            with patch.dict(obj, change), self.assertRaises(RuntimeError):
+                drafts.verify_overview_only(result, 'example')
+
     def test_vision_trial_cannot_change_planner_or_miscount_reasoning(self):
         frame = {'reasoning_tokens': 9, 'usage': {'completion_tokens': 12}}
         runtime = {'sampling': strata.sampling_profile('vision', 42), 'frames': [frame],
@@ -60,10 +115,10 @@ class StrataProtocolTests(unittest.TestCase):
     def test_vision_generation_reserves_image_expansion_and_preserves_text_limits(self):
         self.assertEqual(strata.generation_budget(11, False), 4096)
         self.assertEqual(strata.generation_budget(11, True), 8192)
-        self.assertEqual(strata.generation_budget(26000, True), 5745)
-        self.assertEqual(strata.generation_budget(27649, True), 4096)
+        self.assertEqual(strata.generation_budget(58768, True), 5745)
+        self.assertEqual(strata.generation_budget(60417, True), 4096)
         with self.assertRaises(ValueError):
-            strata.generation_budget(27650, True)
+            strata.generation_budget(60418, True)
         ack = b'IMG 1 32\n'
         output = b'T 17\n' * 4096 + b'T 248046\nDONE 4097 42 3 2 stop 0 0 0 0 0\n'
         _, timing = strata.read_reply(io.BytesIO(ack + output), 11, image=True)
@@ -128,7 +183,7 @@ class StrataProtocolTests(unittest.TestCase):
                 drafts.verify_career_reinspection(None, result)
 
     def test_career_answers_bind_the_record_even_if_two_companies_have_the_same_name(self):
-        expected = {'engine': 'Strata', 'backend': 'HIP', 'context_tokens': 32768,
+        expected = {'engine': 'Strata', 'backend': 'HIP', 'context_tokens': 65536,
                     'stopped': True, 'reasoning_effort': 'xhigh'}
         profile = drafts.NativeQualificationProfile({}, expected, None)
         runtime = {**expected, 'invalid_completions': 0, 'verified_completions': 2,
@@ -571,6 +626,9 @@ class StrataProtocolTests(unittest.TestCase):
     def test_strata_keeps_commit_guard_independent_of_physical_job_limit(self):
         gib = 1024**3
         start = (24 * gib, 40 * gib)
+        self.assertIsNone(strata.memory_stop((24 * gib, 60 * gib), (16 * gib, 24 * gib), 12))
+        self.assertIn('physical RAM', strata.memory_stop((24 * gib, 60 * gib),
+                                                        (11 * gib, 40 * gib), 12))
         self.assertIsNone(strata.memory_stop(start, (12 * gib, 24 * gib), 12))
         self.assertIn('physical RAM', strata.memory_stop(start, (12 * gib - 1, 40 * gib), 12))
         self.assertIn('system commit', strata.memory_stop(start, (20 * gib, 24 * gib - 1), 12))

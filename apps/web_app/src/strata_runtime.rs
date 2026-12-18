@@ -11,6 +11,7 @@ use std::{
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader, DuplexStream};
 use waypoint_inference::{CapabilityReport, Inference, InferenceError, UsageReport};
 
+pub(crate) const CONTEXT_TOKENS: u32 = 65_536;
 const GIB: u64 = 1024u64.pow(3);
 const MIB: u64 = 1024u64.pow(2);
 
@@ -247,11 +248,11 @@ fn verify_generation(
             (Some(Value::Object(_)), Some(false)) | (Some(Value::Null), Some(true))
         )
         || reply["reasoning_present"] != true
-        || !(1..=32768 - 4096 - spare_image_slots).contains(&prompt)
+        || !(1..=u64::from(CONTEXT_TOKENS) - 4096 - spare_image_slots).contains(&prompt)
         || !(1..=limit).contains(&completion)
         // Leave room for the closing think token, final response and stop.
         || reasoning == 0 || reasoning > completion.saturating_sub(3)
-        || prompt + spare_image_slots + completion > 32768
+        || prompt + spare_image_slots + completion > u64::from(CONTEXT_TOKENS)
     {
         return Err("Incomplete or out-of-order Strata generation".into());
     }
@@ -581,7 +582,7 @@ fn run_session<T>(
             || receipt["engine"] != "Strata"
             || receipt["ram_budget_gib"] != ram_gib
             || receipt["ram_reserve_gib"] != 8
-            || receipt["context_tokens"] != 32768
+            || receipt["context_tokens"] != CONTEXT_TOKENS
             || receipt["reasoning_effort"] != "xhigh"
             || receipt["reasoning_present"] != true
         {
@@ -795,7 +796,7 @@ mod tests {
             ("sequence", json!(1)),
             ("response", Value::Null),
             ("reasoning_present", json!(false)),
-            ("prompt_tokens", json!(28673)),
+            ("prompt_tokens", json!(61441)),
             ("timing", json!({"tokens":4097,"reasoning_tokens":90})),
             ("timing", json!({"tokens":128})),
             ("timing", json!({"tokens":128,"reasoning_tokens":0})),
@@ -807,9 +808,9 @@ mod tests {
         }
         let mut visual = reply;
         visual["timing"] = json!({"tokens":8192,"image_tokens":512,"reasoning_tokens":8000});
-        visual["prompt_tokens"] = json!(24064);
+        visual["prompt_tokens"] = json!(56832);
         assert!(verify_generation(&visual, 2, Duration::ZERO, true).is_ok());
-        visual["prompt_tokens"] = json!(24065);
+        visual["prompt_tokens"] = json!(56833);
         assert!(verify_generation(&visual, 2, Duration::ZERO, true).is_err());
         visual["prompt_tokens"] = json!(1024);
         visual["timing"]["tokens"] = json!(8193);

@@ -179,7 +179,7 @@ def collect_assessment(request, job, path, with_model, *, engine="llama.cpp"):
         fit = terminal["assessment"]
         native = fit["inference"]
         assert fit["model_identity_verified"] and native["stopped"] and native["engine"] == engine
-        assert native["context_tokens"] == terminal["context_length"] == {"llama.cpp": 65_536, "Strata": 32_768}[engine]
+        assert native["context_tokens"] == terminal["context_length"] == 65_536
         assert native["reasoning_effort"] == "xhigh" and native["verified_completions"] > 0
         assert native["profile_sha256"] == terminal["model_digest"]
         if engine == "Strata":

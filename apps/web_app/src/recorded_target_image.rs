@@ -180,6 +180,37 @@ pub(crate) fn separate(
     {
         return Ok(None);
     }
+    render_regions(&pixels, &info, channels, &regions)
+}
+
+#[cfg(test)]
+pub(crate) fn isolate_heading(
+    capture: &waypoint_browser::ReviewSectionCapture,
+    index: usize,
+) -> Result<Option<String>, String> {
+    let (pixels, info) = read_image(&capture.image)?;
+    let channels = image_channels(&info)?;
+    let bounds = capture.sections.get(index).ok_or("Missing heading")?;
+    let heading = Region::from_bounds(*bounds, &info)?;
+    for (i, other) in capture
+        .sections
+        .iter()
+        .chain([&capture.label, &capture.control])
+        .enumerate()
+    {
+        if i != index && heading.overlaps(&Region::from_bounds(*other, &info)?) {
+            return Ok(None);
+        }
+    }
+    render_regions(&pixels, &info, channels, &[heading])
+}
+
+fn render_regions(
+    pixels: &[u8],
+    info: &OutputInfo,
+    channels: usize,
+    regions: &[Region],
+) -> Result<Option<String>, String> {
     let width = regions
         .iter()
         .map(|region| region.right - region.left)
@@ -221,6 +252,40 @@ pub(crate) fn separate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn isolated_heading_keeps_original_samples_and_refuses_intersections() {
+        let pixels: Vec<_> = (0..256).flat_map(|i| [i as u8, 17, 200]).collect();
+        let mut capture = waypoint_browser::ReviewSectionCapture {
+            image: write_image(&pixels, 16, 16, ColorType::Rgb).unwrap(),
+            sections: vec![[0.125, 0.125, 0.875, 0.25], [0.125, 0.25, 0.875, 0.5]],
+            label: [0., 0.5, 1., 0.75],
+            control: [0., 0.75, 1., 1.],
+        };
+        let isolated = isolate_heading(&capture, 0).unwrap().unwrap();
+        let (output, info) = read_image(&isolated).unwrap();
+        assert_eq!((info.width, info.height), (60, 50));
+        for (i, pixel) in output.as_chunks::<3>().0.iter().enumerate() {
+            let (x, y) = (i % 60, i / 60);
+            if (24..36).contains(&x) && (24..26).contains(&y) {
+                let from = 3 * ((y - 22) * 16 + x - 22);
+                assert_eq!(pixel, &pixels[from..from + 3]);
+            } else {
+                assert_eq!(pixel, &[128; 3]);
+            }
+        }
+        assert!(isolate_heading(&capture, 2).is_err());
+        capture.sections[0][3] = 0.251;
+        assert!(isolate_heading(&capture, 0).unwrap().is_none());
+        capture.sections.remove(1);
+        capture.label[1] = 0.25;
+        assert!(isolate_heading(&capture, 0).unwrap().is_none());
+        capture.label[1] = 0.5;
+        capture.control[1] = 0.2;
+        assert!(isolate_heading(&capture, 0).unwrap().is_none());
+        capture.sections[0][0] = f64::NAN;
+        assert!(isolate_heading(&capture, 0).is_err());
+    }
 
     #[test]
     fn suffix_crop_begins_at_a_clean_column_inside_the_overlap() {

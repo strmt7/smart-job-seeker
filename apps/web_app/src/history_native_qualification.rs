@@ -198,7 +198,10 @@ fn native_history_api_preserves_checked_records_and_cancellation() {
         let receipt = &advice["inference"];
         if strata {
             assert_eq!(receipt["engine"], "Strata");
-            assert_eq!(receipt["context_tokens"], 32_768);
+            assert_eq!(
+                receipt["context_tokens"],
+                crate::strata_runtime::CONTEXT_TOKENS
+            );
             assert_eq!(receipt["invalid_completions"], 0);
             let requests = receipt["requests"].as_array().unwrap();
             assert_eq!(requests.len() as u64, receipt["verified_completions"]);

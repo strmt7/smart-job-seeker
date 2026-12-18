@@ -10,14 +10,19 @@ import subprocess
 import sys
 import threading
 
-CONTEXT = 32768
+CONTEXT = 65536
 OUTPUT = 4096
 VISION_OUTPUT = 8192
 MAX_IMAGE_TOKENS = 1024
 OBJECT_TASKS = ('fit', 'vision', 'mapping', 'history')
 GIB = 1024**3
-MANIFEST = '3e67c147e916eb9732ae23bf98d031974ac00643f88a9f713693ccdfbbf6e1a0'
-ENGINE = '40dcc4d0a42f0a35575d5fc24e09d5006a569bb0401567fbb902e8546decd270'
+MANIFEST = '12f3aa36131ee6397a84ecdf6d004a83d3fa28cb8f6b38b165f49512b53067ad'
+ENGINE = '4a63b26929ccc57ca4b42111050ae387de784a7e14020a37ce5cb51b928d3fd2'
+ENGINES = {
+    MANIFEST: ('0.1.83', ENGINE),
+    '3e67c147e916eb9732ae23bf98d031974ac00643f88a9f713693ccdfbbf6e1a0': (
+        '0.1.79', '40dcc4d0a42f0a35575d5fc24e09d5006a569bb0401567fbb902e8546decd270'),
+}
 VISION = ('Qwen4-35B-A3B-Vision.strata', 893190144,
           '950cf1924f70cc7022d77a8608e2530441c877c4668095571392ded39f2005b0')
 ARTIFACTS = (
@@ -171,16 +176,17 @@ def verify(stack, engine, pack):
     from local_model_worker import under, reader
     manifest = stack.enter_context(reader(under(engine, 'engine-component.json')))
     raw = manifest.read(1024**2)
-    if hashlib.sha256(raw).hexdigest() != MANIFEST:
-        raise ValueError('Select the Strata 0.1.79 Windows HIP engine directory')
+    identity = ENGINES.get(hashlib.sha256(raw).hexdigest())
+    if not identity:
+        raise ValueError('Select a verified Strata 0.1.83 or 0.1.79 Windows HIP engine directory')
     files = json.loads(raw)['files']
     expected = {entry['path']: entry for entry in files}
     check_inventory(engine, expected)
-    if expected['strata-q4-lite.exe']['sha256'] != ENGINE:
+    if expected['strata-q4-lite.exe']['sha256'] != identity[1]:
         raise ValueError('Strata runtime inventory changed')
     for item in files:
         hold(stack, engine, item['path'], item['bytes'], item['sha256'])
-    return [hold(stack, pack, *item) for item in ARTIFACTS]
+    return [hold(stack, pack, *item) for item in ARTIFACTS], identity
 
 
 class PerformanceInfo(ctypes.Structure):
@@ -219,6 +225,11 @@ def memory_stop(before, current, ram_gib):
                                            before, current, (ram_gib, 16), strict=True):
         if free < 8 * GIB:
             return f'Strata stopped with under 8 GiB available {label}'
+        # Windows commit includes GPU reservations and other processes. If
+        # enough remains to admit another full worker, the global delta alone
+        # is not pressure. The Job cap and physical checks remain independent.
+        if label == 'system commit' and free >= 24 * GIB:
+            continue
         if start - free > ceiling * GIB:
             return f'Strata stopped after available {label} fell by more than {ceiling} GiB'
     return None
@@ -234,7 +245,7 @@ def sampling_profile(task, seed):
             'penalty_repeat': 1, 'penalty_present': 0, 'seed': seed}
 
 
-def generate(engine, paths, task, reserve, ram_gib, vision=None, seed=None):
+def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=None):
     """Run one private HIP child inside the application-owned Windows Job."""
     from tokenizers import Tokenizer
     sampling = sampling_profile(task, seed)
@@ -282,7 +293,7 @@ def generate(engine, paths, task, reserve, ram_gib, vision=None, seed=None):
             if (not info.startswith(b'INFO engine=strata-q4-lite-serve-0 ')
                     or b'arch=qwen4exp_q4_lite' not in info
                     or (vision and b'images=1' not in info.split())
-                    or child.stdout.readline(256).split() != [b'READY', b'32768', b'stop']):
+                    or child.stdout.readline(256).split() != [b'READY', str(CONTEXT).encode(), b'stop']):
                 raise ValueError('Strata did not confirm its Qwen4 context')
             count = invalid = 0
             totals = {'tokens': 0, 'reasoning_tokens': 0, 'elapsed_ms': 0., 'prefill_ms': 0.}
@@ -360,7 +371,7 @@ def generate(engine, paths, task, reserve, ram_gib, vision=None, seed=None):
     if not count:
         raise ValueError('Strata finished without a generation')
     return {'inference': {
-        'engine': 'Strata', 'version': '0.1.79', 'engine_sha256': ENGINE, 'backend': 'HIP',
+        'engine': 'Strata', 'version': identity[0], 'engine_sha256': identity[1], 'backend': 'HIP',
         **({'vision_sha256': VISION[2], 'image_tokens': image_total, 'vision_device': 'cpu'} if vision else {}),
         'weights_sha256': ARTIFACTS[0][2], 'ple_sha256': ARTIFACTS[1][2], 'tokenizer_sha256': ARTIFACTS[2][2],
         'model': 'Qwen4-35B-A3B-Unbound-Compact', 'context_tokens': CONTEXT,
@@ -389,9 +400,9 @@ def execute(request):
         raise ValueError('Unsupported local model task')
     with contextlib.ExitStack() as stack:
         engine = root(request['engine'])
-        paths = verify(stack, engine, root(request['pack']))
+        paths, identity = verify(stack, engine, root(request['pack']))
         vision = hold(stack, root(request['vision_dir']), *VISION) if request['task'] == 'vision' else None
-        return generate(engine, paths, request['task'], request['reserve_mib'], ram_gib, vision,
+        return generate(engine, paths, identity, request['task'], request['reserve_mib'], ram_gib, vision,
                         request.get('vision_seed'))
 
 
@@ -406,6 +417,22 @@ def receive():
     return request
 
 
+def failure_summary(error):
+    """Report only worker-owned call sites and numeric OS errors, never payloads."""
+    trace = error.__traceback__
+    sites = []
+    while trace is not None:
+        code = trace.tb_frame.f_code
+        if code.co_filename == __file__ and code.co_name != '<module>':
+            sites.append(f'{code.co_name}:{trace.tb_lineno}')
+        trace = trace.tb_next
+    location = ' / '.join(sites[-3:]) or 'startup'
+    kind = type(error).__name__ if type(error).__module__ == 'builtins' else 'RuntimeError'
+    number = getattr(error, 'winerror', None) or getattr(error, 'errno', None)
+    suffix = f' OS {number}' if type(number) is int else ''
+    return f'Local Strata execution failed at {location} ({kind}{suffix})'
+
+
 def send(result):
     """Emit only complete structured results and numeric generation evidence."""
     print(json.dumps(result, allow_nan=False, separators=(',', ':')), flush=True)
@@ -418,6 +445,6 @@ if __name__ == '__main__':
     except ValueError as error:
         send({'error': str(error)[:300]})
         sys.exit(1)
-    except Exception:
-        send({'error': 'Local Strata execution failed. Check the runtime and model pack.'})
+    except Exception as error:
+        send({'error': failure_summary(error)})
         sys.exit(1)

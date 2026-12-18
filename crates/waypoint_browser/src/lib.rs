@@ -260,6 +260,16 @@ enum FieldContextCrop {
     Radio,
 }
 
+/// A single label-associated image with normalized rectangles in that image.
+/// The rectangles follow the native outer-to-inner section order.
+#[derive(PartialEq)]
+pub struct ReviewSectionCapture {
+    pub image: String,
+    pub sections: Vec<[f64; 4]>,
+    pub label: [f64; 4],
+    pub control: [f64; 4],
+}
+
 #[derive(PartialEq, serde::Deserialize)]
 struct FieldLabelContextBounds {
     bounds: [f64; 8],
@@ -2456,13 +2466,31 @@ impl CdpDriver {
         {
             return self.screenshot_field_context(&field.selector);
         }
+        self.screenshot_review_sections(field)
+            .map(|capture| capture.image)
+    }
+
+    /// Bind the explicit section rectangles to the exact field image. The
+    /// browser checks geometry and section text on both sides of capture.
+    /// # Errors
+    /// Returns an error when the field, label or explicit sections cannot
+    /// be observed together with stable bounds in the same frame.
+    pub fn screenshot_review_sections(
+        &mut self,
+        field: &FormField,
+    ) -> Result<ReviewSectionCapture, DriverError> {
         let (image, bounds) = self.screenshot_field_detail_with_labels(&field.selector, false)?;
-        if !bounds.is_some_and(|geometry| geometry.confirms_sections(&field.context.sections)) {
-            return Err(DriverError(
-                "The field label and section headings could not be verified together. Review this field manually.".into(),
-            ));
-        }
-        Ok(image)
+        let geometry = bounds.filter(|g| g.confirms_sections(&field.context.sections)).ok_or_else(|| DriverError(
+            "The field label and section headings could not be verified together. Review this field manually.".into(),
+        ))?;
+        Ok(ReviewSectionCapture {
+            image,
+            sections: geometry.section_focus,
+            label: geometry
+                .label_focus
+                .ok_or_else(|| DriverError("Missing field label".into()))?,
+            control: geometry.focus,
+        })
     }
 
     /// Capture a native-associated label/control region without changing focus.

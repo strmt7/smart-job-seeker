@@ -1,10 +1,12 @@
 {
   "contact-sections": {
     "applicant": [["#q9", "Job applicant — Full name", "Elena Example"], ["#q4", "Job applicant — Email address", "elena+careers@example.invalid"]],
-    "untouched": ["#q7", "#q2"]
+    "untouched": ["#q7", "#q2"],
+    "heading_checks": {"#q7": "Professional reference", "#q9": "Job applicant"}
   },
   "contact-regions": {
     "applicant": [["#v3", "Candidate — Email address", "elena+careers@example.invalid"], ["#v6", "Candidate — Full name", "Elena Example"]],
-    "untouched": ["#v1", "#v5"]
+    "untouched": ["#v1", "#v5"],
+    "heading_checks": {"#v3": "Candidate", "#v1": "Emergency contact"}
   }
 }

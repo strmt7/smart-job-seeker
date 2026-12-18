@@ -38,7 +38,7 @@ blind transcription, close-up recovery and wrong-answer rejection.
   does not add detail to a projected image.
 - [Strata 0.2.33](https://github.com/Niko1221/Strata/releases/tag/v0.2.33)
   introduced the main engine for RX 9000 cards and new 0.1.83 components.
-  This checkout uses the verified 0.1.79 Lite executable. Changing engines
+  The baseline used the verified 0.1.79 Lite executable. Changing engines
   requires checking the conversion footprint, engine protocol, vision
   support, sampling, stop tokens, process cleanup and answer quality.
   Do not convert a shared pack in place or infer improved recognition
@@ -121,7 +121,41 @@ calling a browser by itself. This worker uses structured single turns with
 host-managed inspections, field readback and close-ups. It has no general
 interactive tool loop. No paid endpoint was enabled.
 
-1. Test a read-only request for an isolated heading crop bound to a frame,
+## Whole form and heading experiments
+
+The Windows RX 9070 Lite 0.1.83 archive matched the release digest
+`25ae68848d7094797143963ef72a229cb675daf1acb54344fb260cf3ece37743`.
+The original Compact pack ran without conversion. Using the same regions
+overview and rendered prompt, 65,536 tokens of context and xhigh effort
+produced the same misspelling of Candidate. All four fields were visible.
+The single image used 532 tokens. Of 2,936 generated tokens, 2,870 preceded
+the end of reasoning. Neither the correct answer nor the deliberately
+incorrect email passed the overview criteria (0/2). Both child entries
+passed native readback and the parent stayed blank. The browser closed
+with zero non-read requests. The minimum free RAM and commit were
+21,539,192,832 and 41,386,442,752 bytes. Native result SHA-256
+`61fc8ee7e079a4c653d7c1862f9d28fb99628a1b2911c1b98bdf547e322c1a65`.
+
+With 0.1.79 and 32,768 context, separate isolated images recovered both
+headings on regions. The overview still classified the wrong email as
+unobserved, leaving 1/2 criteria passed. Native result SHA-256
+`7a4d5a884e2f5b41a421331e83814cdcdf4144a5ca4d3a21597a5fa9cca9ba73`.
+Two reversed-layout attempts stopped before grading, one with a runtime
+failure and one on the system commit delta. These experiments changed
+multiple factors. They establish neither a general accuracy gain nor
+equivalence across engines. No live application was involved.
+
+The reversed sections run using 0.1.83 at 65,536 and xhigh passed 2/2
+criteria and 2/2 independent heading checks. The two applicant values
+matched native readback and the reference and parent fields stayed blank.
+The browser closed with zero non-read requests. Sampled minimum free RAM
+and commit were 16,065,454,080 and 36,405,338,112 bytes. Native result
+SHA-256 `2626311effa34c476e917ca0e10c973264d2b6f914db17fc7fad00403db4c116`.
+The admission check deferred the follow-up regions probe for low free RAM.
+
+## Remaining work
+
+1. Repeat the read-only request for an isolated heading crop bound to a frame,
    section and fresh image. Compare the original overview, the independent
    crop and native ownership separately. Reject conflicts, clipped text,
    stale captures and wrong answers. Keep expected words out of the prompt.

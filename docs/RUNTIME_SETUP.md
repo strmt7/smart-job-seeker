@@ -99,7 +99,7 @@ It has no network listener. The
 worker reads a selected engine and pack in place. Do not copy model files into
 the repository. No other project, model service or background task is required.
 
-1. Select the unpacked Strata Windows HIP engine 0.1.79 directory containing
+1. Select the unpacked Strata Windows HIP Lite 0.1.83 directory containing
    `engine-component.json` and `strata-q4-lite.exe`. Select the [pinned model
    pack](https://huggingface.co/nokeepai/Qwen4-35B-A3B-Unbound-Strata/tree/f8dbaf25e718a8d18cd386de8bc4e103eba79b3e)
    directory with `Qwen4-35B-A3B-Unbound-Compact.strata`,
@@ -133,9 +133,14 @@ the repository. No other project, model service or background task is required.
    The installed app does not yet provision this profile. Keep the environment
    available while using it. Cleaning `target` removes the automatic environment.
 
-The profile allocates a 32,768-token context with up to 4,096 generated tokens,
+The previous pinned Lite 0.1.79 engine remains selectable. The worker verifies
+the manifest and executable as a pair and checks the context reported at startup.
+The profile allocates a 65,536-token context with up to 4,096 generated text tokens,
 including reasoning. It checks for 24 GiB free physical RAM and commit capacity
-at startup. It monitors an 8 GiB host and 1 GiB dedicated GPU reserve. Model
+at startup. It monitors an 8 GiB host and 1 GiB dedicated GPU reserve.
+If available system commit falls below 24 GiB, a drop of more than 16 GiB
+from startup also stops the worker. Windows counts other workloads in this
+measurement. Physical RAM and process memory checks apply independently. Model
 loading, cancellation and exit share a ten-minute worker deadline. A failed
 check stops planning and leaves manual search available. This text path has no
 vision or tool qualification. Search execution still requires review.
@@ -210,7 +215,7 @@ the saved model selection and screenshot configuration unchanged.
 
 ### Strata screenshot review
 
-Vision requests use the same 32,768-token context. Before generation the
+Vision requests use the same 65,536-token context. Before generation the
 worker reserves room for the image to expand from one placeholder to as
 many as 1,024 tokens. It permits up to 8,192 generated tokens, including
 reasoning, within the remaining context. It rejects a prompt that would

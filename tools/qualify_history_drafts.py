@@ -87,7 +87,7 @@ def strata_profile(args, parser):
             parser.error(f'Set {key} to an absolute path')
         env[key] = selected
     expected = {
-        'engine': 'Strata', 'backend': 'HIP', 'context_tokens': 32768,
+        'engine': 'Strata', 'backend': 'HIP', 'context_tokens': 65536,
         'reasoning_effort': 'xhigh', 'stopped': True,
     }
     if not history and not args.cancel_rescan:
@@ -706,6 +706,31 @@ def rendered_job_limits(available, reserve):
     return 10, max(12, usable)
 
 
+def verify_heading_probe(result, native, scenario):
+    """Grade the two fictional sections independently of the DOM and value checks."""
+    truth = REPO / 'apps/web_app/tests/fictional-form-vision/contact-truth.json'
+    expected = json.loads(truth.read_bytes())[scenario]['heading_checks']
+    mapping = result['mapping']
+    rows = mapping['headings']
+    prefix = 'waypoint-captured:' + mapping['child_scope']['id'] + ':'
+    frames = result['runtime']['frames']
+    if (not rows or len(rows) != len(expected) or len(frames) <= len(rows)
+            or {row['selector'] for row in rows} != {prefix + selector for selector in expected}):
+        raise RuntimeError('Missing or duplicated section evidence')
+    matched = 0
+    for i, (row, frame) in enumerate(zip(rows, frames[-len(rows):], strict=True)):
+        image = (native / 'vision-fixtures' / f'heading-{i}.png').read_bytes()
+        encoded = hashlib.sha256(base64.b64encode(image)).hexdigest()
+        label = expected[row['selector'][len(prefix):]]
+        correct = row['observed'] == label
+        if (row['expected'] != label or row['index'] != 0 or row['matched'] is not correct
+                or row['image_base64_sha256'] != encoded or frame['image_base64_sha256'] != encoded
+                or frame['png_sha256'] != hashlib.sha256(image).hexdigest()):
+            raise RuntimeError('Heading result disagrees with the fixture or model input')
+        matched += int(correct)
+    return {'matched': matched, 'total': len(rows)}
+
+
 def verify_cross_site_decoding(result, seed):
     """Check that the experiment changed only vision sampling and recorded token use."""
     runtime = result['runtime']
@@ -723,6 +748,21 @@ def verify_cross_site_decoding(result, seed):
         raise RuntimeError('Incomplete visual reasoning token evidence')
 
 
+def verify_overview_only(result, scenario):
+    """Bind the sole visual input to the selected unchanged child form, even on a failed grade."""
+    frames = result['runtime']['frames']
+    cases = result['cases']
+    if (len(frames) != 1 or len(cases) != 2 or cases[0]['id'] != scenario
+            or cases[1]['id'] != 'counterfactual_reviewed_answer'
+            or cases[1]['reuses_image_and_transcription'] != scenario
+            or cases[0]['focused'] != [] or 'headings' in result['mapping']
+            or cases[0]['frame_unchanged'] is not True
+            or not frames[0]['image_base64_sha256']
+            or frames[0]['image_base64_sha256'] != cases[0]['image_base64_sha256']):
+        raise RuntimeError('Missing or inconsistent overview-only evidence')
+    return frames[0]['image_base64_sha256']
+
+
 def main():
     """Run the selected fictional saved-history drafting qualification.
 
@@ -734,6 +774,9 @@ def main():
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--strata', action='store_true', help='Use the configured Strata profile')
+    overview = parser.add_mutually_exclusive_group()
+    overview.add_argument('--overview-only', action='store_true', help='Grade just the complete application frame without focused recovery')
+    overview.add_argument('--heading-probe', action='store_true', help='Read isolated cross-site section headings without expected answers')
     parser.add_argument('--vision-seed', type=int,
                         help='Compare Qwen thinking sampling against greedy cross-site vision with a fixed seed')
     entry = parser.add_mutually_exclusive_group()
@@ -796,6 +839,10 @@ def main():
     mutation.add_argument('--replace-control', action='store_true',
                           help='Replace one input without changing its schema or pixels during full-page review')
     args = parser.parse_args()
+    if args.overview_only and (not args.strata or not args.cross_site):
+        parser.error('--overview-only requires --strata --cross-site')
+    if args.heading_probe and (not args.strata or not args.cross_site):
+        parser.error('--heading-probe requires --strata --cross-site')
     if args.vision_seed is not None and (not args.strata or not args.cross_site
                                          or not 1 <= args.vision_seed <= 2**32 - 1):
         parser.error('--vision-seed requires --strata --cross-site and a positive 32-bit seed')
@@ -972,6 +1019,12 @@ def main():
             env['SJS_STRATA_MAPPING'] = '1'
         if args.cross_site:
             env['WAYPOINT_CROSS_SITE_CONTACTS'] = '1'
+            if args.overview_only:
+                env['WAYPOINT_OVERVIEW_ONLY'] = '1'
+                receipt['overview_only'] = True
+            if args.heading_probe:
+                env['WAYPOINT_HEADING_PROBE'] = '1'
+                receipt['heading_probe'] = True
             if args.vision_seed is not None:
                 env['WAYPOINT_STRATA_VISION_SEED'] = str(args.vision_seed)
                 receipt['vision_seed'] = args.vision_seed
@@ -1119,7 +1172,24 @@ def main():
             result = native / 'results.private.json'
             receipt['native'] = str(native)
             if result.is_file():
-                receipt['result_sha256'] = digest(result)
+                if args.cross_site:
+                    payload = result.read_bytes()
+                    receipt['result_sha256'] = hashlib.sha256(payload).hexdigest()
+                    data = json.loads(payload)
+                    if data.get('runtime') and data['runtime'].get('frames'):
+                        verify_cross_site_decoding(data, args.vision_seed)
+                        if args.overview_only:
+                            receipt['overview_base64_sha256'] = verify_overview_only(data, args.grouped_contacts)
+                    elif not receipt['run']['exit_code']:
+                        raise RuntimeError('Missing visual decoding evidence')
+                else:
+                    receipt['result_sha256'] = digest(result)
+                if args.heading_probe:
+                    if data.get('runtime') and (data.get('mapping') or {}).get('headings'):
+                        receipt['headings'] = verify_heading_probe(data, native, args.grouped_contacts)
+                    score = receipt.get('headings')
+                    if not receipt['run']['exit_code'] and (not score or score['matched'] != score['total']):
+                        raise RuntimeError('Incomplete heading comparison')
         if receipt['run']['exit_code']:
             raise RuntimeError('Local-model qualification failed; inspect ' + str(log))
         receipt['tests'] = test_denominator(text, 'rust', 1)
@@ -1135,11 +1205,11 @@ def main():
         else:
             if 'result_sha256' not in receipt:
                 raise RuntimeError('Missing native result')
-            result_data = json.loads(result.read_bytes())
+            result_data = data if args.cross_site else json.loads(result.read_bytes())
             if args.suite != 'history-drafts' and result_data['complete'] is not True:
                 raise RuntimeError('Model criteria or runtime teardown were not verified')
-            if args.cross_site:
-                verify_cross_site_decoding(result_data, args.vision_seed)
+            if args.cross_site and digest(result) != receipt['result_sha256']:
+                raise RuntimeError('Cross-site evidence changed during verification')
             if args.stale_listing or args.replace_career_row or args.stop_rescan or (args.pending_change and not args.recover_rescan):
                 if result_data['runtime'] != result_data['mapping']['runtime']:
                     raise RuntimeError('Unexpected additional model activity')

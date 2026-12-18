@@ -135,7 +135,7 @@ impl Progress {
         let mut state = self.state();
         if let Some(active) = state.active.as_mut().filter(|call| call.schema == schema) {
             active.native = Some(NativeCompletion {
-                context_tokens: 32768,
+                context_tokens: crate::strata_runtime::CONTEXT_TOKENS,
                 finish_reason: "stop",
                 reasoning_observed: true,
                 prompt_tokens: Some(usage.prompt_tokens),

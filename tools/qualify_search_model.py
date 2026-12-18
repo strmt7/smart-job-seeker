@@ -152,7 +152,7 @@ def execute(folder, settings, report):
             raise RuntimeError('Search planning failed')
         observed = plan['inference']
         if (observed['engine'] != 'Strata' or observed['stopped'] is not True
-                or observed['context_tokens'] != 32768 or observed['reasoning_effort'] != 'xhigh'
+                or observed['context_tokens'] != 65536 or observed['reasoning_effort'] != 'xhigh'
                 or observed['reasoning_present'] is not True or observed['verified_completions'] != 1):
             raise ValueError('Missing Strata runtime evidence')
         if not request('/api/search-plan/current', {'input_digest': plan['input_digest']})['current']:
