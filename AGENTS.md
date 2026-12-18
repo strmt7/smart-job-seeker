@@ -198,7 +198,8 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   Preserve user data, training inputs, checkpoints, unique evidence, shared
   dependencies and anything of uncertain ownership. Report leftovers.
 - After large work, compare free space with the starting value. Use
-  `python tools/audit_target_storage.py` to investigate growth. Distinguish
+  `python tools/audit_target_storage.py --run NAME` for one output directory
+  under `target`. Omit `--run NAME` when a full inventory is useful. Distinguish
   logical file sizes from physical allocation, including compression and hard
   links. Explain significant retained space and fix recurring growth at its source.
 

@@ -1,5 +1,6 @@
 """Read-only inventory of build and qualification outputs. Never follows links."""
 
+import argparse
 import ctypes
 import json
 import os
@@ -102,7 +103,26 @@ def inventory(root, minimum=1024**2):
     return counts
 
 
-if __name__ == "__main__":
-    report = inventory(Path(__file__).resolve().parents[1] / "target")
+def main(argv=None):
+    """Audit the project target tree or one immediate output directory."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run", help="Inspect only this directory name under target")
+    args = parser.parse_args(argv)
+    root = Path(__file__).resolve().parents[1] / "target"
+    try:
+        if args.run is not None:
+            if (not args.run or args.run.rstrip(". ") != args.run
+                    or any(c in args.run for c in "/\\:") or Path(args.run).name != args.run):
+                parser.error("--run requires a single directory name")
+            if linked(root.lstat()):
+                parser.error("Expected an ordinary target directory")
+            root /= args.run
+        report = inventory(root)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     print(json.dumps(report, indent=2))
-    raise SystemExit(int(bool(report["errors"])))
+    return int(bool(report["errors"]))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

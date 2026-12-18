@@ -11,6 +11,26 @@ with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.p
 
 
 class StorageTests(unittest.TestCase):
+    def test_usage_never_starts_an_inventory(self):
+        with patch.object(storage, "inventory") as scan, patch("sys.stdout"), patch("sys.stderr"):
+            for args, code in [(["--help"], 0), (["--unknown"], 2), (["--run"], 2)] + [
+                (["--run", name], 2) for name in ("", "..", ".. ", "../x", "a\\b", "C:x")
+            ]:
+                with self.subTest(args=args), self.assertRaises(SystemExit) as result:
+                    storage.main(args)
+                self.assertEqual(result.exception.code, code)
+            scan.assert_not_called()
+
+    def test_run_scopes_inventory_to_one_output(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            (root / "target").mkdir()
+            with patch.object(storage, "__file__", str(root / "tools" / "audit.py")), patch(
+                "sys.stdout"
+            ), patch.object(storage, "inventory", return_value={"errors": 0}) as scan:
+                self.assertEqual(storage.main(["--run", "run-1"]), 0)
+                scan.assert_called_once_with(root / "target" / "run-1")
+
     def test_links_and_independent_copies(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
