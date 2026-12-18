@@ -6,7 +6,7 @@ use crate::{
 };
 use std::sync::{atomic::AtomicBool, Arc, Mutex};
 use std::thread::JoinHandle;
-use waypoint_applications::driver::BrowserDriver;
+use waypoint_applications::driver::{BrowserDriver, PageLink};
 use waypoint_applications::form_mapping::BrowserCommand;
 use waypoint_domain::Sha256Digest;
 use waypoint_policy::Operation;
@@ -348,113 +348,86 @@ pub fn check_job_and_destination(
 /// # Errors
 /// Reports native link observation failure.
 pub fn candidates(driver: &mut dyn BrowserDriver) -> Result<Vec<String>, String> {
-    Ok(filtered_candidates(driver, false)?
+    Ok(link_choices(driver)?
+        .likely
         .into_iter()
         .map(|link| link.url)
         .collect())
 }
 
-/// Returns the additional observed eligible page-link candidates, preserving their labels and URL
-/// evidence. Does not navigate.
-/// # Errors
-/// Reports native link observation failure.
-pub fn other_candidates(
-    driver: &mut dyn BrowserDriver,
-) -> Result<Vec<waypoint_applications::driver::PageLink>, String> {
-    filtered_candidates(driver, true)
+const LINK_SCAN_LIMIT: &str = "The page link-inspection limit was reached";
+const LIKELY_LIMIT: usize = 10;
+const OTHER_LIMIT: usize = 30;
+
+/// Both lists come from the same observation. The ranking input excludes
+/// destinations already presented as application links.
+pub(crate) struct LinkChoices {
+    pub(crate) page: String,
+    pub(crate) likely: Vec<PageLink>,
+    pub(crate) other: Vec<PageLink>,
+}
+
+#[cfg(test)]
+fn other_candidates(driver: &mut dyn BrowserDriver) -> Result<Vec<PageLink>, String> {
+    Ok(link_choices(driver)?.other)
 }
 
 /// Preserve link-read failures as review obligations instead of treating them as empty pages.
 pub fn links_for_review(
     driver: &mut dyn BrowserDriver,
     review: &mut Vec<String>,
-) -> (
-    Vec<String>,
-    Vec<waypoint_applications::driver::PageLink>,
-    bool,
-) {
-    let likely = match candidates(driver) {
+) -> (Vec<PageLink>, Vec<PageLink>, bool) {
+    match link_choices(driver) {
         Ok(links) => {
-            if links.len() == 10 {
+            if links.likely.len() == LIKELY_LIMIT {
                 review.push("The likely application-link limit was reached; additional links may be missing".into());
             }
-            links
-        }
-        Err(error) if error == LINK_SCAN_LIMIT => {
-            review.push("The page link-inspection limit was reached; navigate manually".into());
-            Vec::new()
-        }
-        Err(_) => {
-            review
-                .push("Likely application links could not be inspected; navigate manually".into());
-            Vec::new()
-        }
-    };
-    let (other, available) = match other_candidates(driver) {
-        Ok(links) => {
-            if links.len() == 30 {
+            if links.other.len() == OTHER_LIMIT {
                 review.push(
                     "The other-link limit was reached; additional links may be missing".into(),
                 );
             }
-            (links, true)
+            (links.likely, links.other, true)
         }
-        Err(error) if error == LINK_SCAN_LIMIT => {
-            if !review.iter().any(|reason| {
-                reason == "The page link-inspection limit was reached; navigate manually"
-            }) {
-                review.push("The page link-inspection limit was reached; navigate manually".into());
-            }
-            (Vec::new(), false)
+        Err(error) => {
+            review.push(if error == LINK_SCAN_LIMIT {
+                "The page link-inspection limit was reached; navigate manually".into()
+            } else {
+                "Page links could not be inspected. Inspect the page again.".into()
+            });
+            (Vec::new(), Vec::new(), false)
         }
-        Err(_) => {
-            review.push("Other page links could not be inspected; navigate manually".into());
-            (Vec::new(), false)
-        }
-    };
-    (likely, other, available)
+    }
 }
 
-const LINK_SCAN_LIMIT: &str = "The page link-inspection limit was reached";
-
-fn filtered_candidates(
-    driver: &mut dyn BrowserDriver,
-    other: bool,
-) -> Result<Vec<waypoint_applications::driver::PageLink>, String> {
-    let current = url::Url::parse(&driver.current_url().map_err(|e| e.to_string())?)
-        .map_err(|_| "Invalid current URL")?;
-    let mut result = Vec::new();
-    let page_links = driver.page_links().map_err(|e| e.to_string())?;
-    // The browser caps its inventory at 200. At the cap, a later anchor may
-    // share a destination and carry a final-action label we did not observe.
-    // Refuse reviewed navigation instead of presenting an incomplete filter.
-    if page_links.len() >= waypoint_applications::driver::PAGE_LINK_LIMIT {
+/// Resolve links against a stable page address. Reject a partial list because
+/// an unseen anchor may carry a final-action label for the same destination.
+pub(crate) fn link_choices(driver: &mut dyn BrowserDriver) -> Result<LinkChoices, String> {
+    let page = driver.current_url().map_err(|e| e.to_string())?;
+    let current = url::Url::parse(&page).map_err(|_| "Invalid current URL")?;
+    let inventory = driver.review_links().map_err(|e| e.to_string())?;
+    if inventory.len() >= waypoint_applications::driver::PAGE_LINK_LIMIT {
         return Err(LINK_SCAN_LIMIT.into());
     }
-    let likely = if other {
-        None
-    } else {
-        Some(driver.application_links().map_err(|e| e.to_string())?)
-    };
-    // Multiple visible anchors may share a destination with different labels.
-    // If any label suggests a final action, exclude that destination entirely.
-    let blocked: std::collections::HashSet<String> = page_links
-        .iter()
-        .filter(|link| final_action_label(&link.label))
-        .filter_map(|link| current.join(&link.url).ok().map(|url| url.to_string()))
-        .collect();
-    let hrefs = page_links.into_iter().filter(|link| {
-        likely
-            .as_ref()
-            .is_none_or(|items| items.contains(&link.url))
-    });
-    for link in hrefs.take(waypoint_applications::driver::PAGE_LINK_LIMIT) {
+    if driver.current_url().map_err(|e| e.to_string())? != page {
+        return Err("The page changed while reading its links. Inspect again.".into());
+    }
+    let mut blocked = std::collections::HashSet::new();
+    let mut observed = Vec::new();
+    for (link, recognized) in inventory {
         let Ok(url) = current.join(&link.url) else {
             continue;
         };
-        // Hash-based applications use the fragment as a route. Removing it
-        // changes the reviewed destination and can reopen the wrong section.
-        // Include it when excluding obvious final-action links as well.
+        let target = url.to_string();
+        if link.label.trim().is_empty()
+            || link.label == "Label unavailable"
+            || link.label.chars().count() > 200
+            || final_action_label(&link.label)
+        {
+            blocked.insert(target);
+            continue;
+        }
+        // Keep hash routes intact. The fragment may identify a wizard step.
         let route = format!(
             "{}?{}#{}",
             url.path(),
@@ -469,24 +442,36 @@ fn filtered_candidates(
         {
             continue;
         }
-        let target = url.to_string();
-        if blocked.contains(&target) {
-            continue;
-        }
-        if !result
-            .iter()
-            .any(|link: &waypoint_applications::driver::PageLink| link.url == target)
-        {
-            result.push(waypoint_applications::driver::PageLink {
+        observed.push((
+            PageLink {
                 url: target,
                 label: link.label,
-            });
+            },
+            recognized,
+        ));
+    }
+    let mut choices = LinkChoices {
+        page,
+        likely: vec![],
+        other: vec![],
+    };
+    for (link, recognized) in observed {
+        if blocked.contains(&link.url) {
+            continue;
         }
-        if result.len() == if other { 30 } else { 10 } {
-            break;
+        if recognized
+            && choices.likely.len() < LIKELY_LIMIT
+            && !choices.likely.iter().any(|item| item.url == link.url)
+        {
+            choices.likely.push(link.clone());
+        }
+        if choices.other.len() < OTHER_LIMIT
+            && !choices.other.iter().any(|item| item.url == link.url)
+        {
+            choices.other.push(link);
         }
     }
-    Ok(result)
+    Ok(choices)
 }
 
 fn final_action_label(label: &str) -> bool {
@@ -868,20 +853,23 @@ fn verify_navigation_state(session: &mut ReviewSession) -> Result<(), String> {
 }
 
 fn reviewed_target_present(
-    session: &mut ReviewSession,
+    driver: &mut dyn BrowserDriver,
     target: &str,
     allow_other: bool,
     reviewed_label: Option<&str>,
 ) -> Result<bool, String> {
-    if allow_other {
-        Ok(other_candidates(&mut session.driver)?.iter().any(|link| {
-            reviewed_label.is_some_and(|label| reviewed_link_matches(link, target, label))
-        }))
+    let Some(label) = reviewed_label else {
+        return Ok(false);
+    };
+    let choices = link_choices(driver)?;
+    let links = if allow_other {
+        &choices.other
     } else {
-        Ok(candidates(&mut session.driver)?
-            .iter()
-            .any(|candidate| candidate == target))
-    }
+        &choices.likely
+    };
+    Ok(links
+        .iter()
+        .any(|link| reviewed_link_matches(link, target, label)))
 }
 
 fn capture_then_recheck(
@@ -894,10 +882,63 @@ fn capture_then_recheck(
 ) -> Result<(), String> {
     *warning = capture(session);
     verify_navigation_state(session)?;
-    if !reviewed_target_present(session, target, allow_other, reviewed_label)? {
+    if !reviewed_target_present(&mut session.driver, target, allow_other, reviewed_label)? {
         return Err("The selected link changed during capture; inspect again".into());
     }
     Ok(())
+}
+
+/// Exercise the last gate before navigation on the script-free rehearsal.
+/// Swapping accessible names keeps both URLs in the likely list.
+#[cfg(all(test, windows))]
+pub(crate) fn check_rehearsal_link_change(session: &mut ReviewSession) {
+    let choices = link_choices(&mut session.driver).unwrap();
+    let target = "https://jobs.example.org/opening-a";
+    let label = "Apply now";
+    let matches = |choices: &LinkChoices, url: &str, name: &str| {
+        choices
+            .likely
+            .iter()
+            .any(|link| reviewed_link_matches(link, url, name))
+    };
+    assert!(matches(&choices, target, label));
+    assert!(matches(
+        &choices,
+        "https://jobs.example.org/opening-b",
+        "Start application"
+    ));
+    assert!(matches(
+        &choices,
+        "https://jobs.example.org/opening-c",
+        label
+    ));
+    for links in [&choices.likely, &choices.other] {
+        assert!(!links.iter().any(|link| link.url.ends_with("/conflicting")));
+    }
+    let ids = ["opening-a-label", "opening-b-label"];
+    capture_then_recheck(session, target, false, Some(label), &mut None, |_| None).unwrap();
+    let refusal = capture_then_recheck(session, target, false, Some(label), &mut None, |session| {
+        session.driver.swap_rehearsal_headings(ids).unwrap();
+        None
+    })
+    .unwrap_err();
+    assert!(
+        refusal.contains("selected link changed during capture"),
+        "{refusal}"
+    );
+    let changed = link_choices(&mut session.driver).unwrap();
+    assert_eq!(changed.page, choices.page);
+    assert!(matches(&changed, target, "Start application"));
+    assert!(matches(
+        &changed,
+        "https://jobs.example.org/opening-b",
+        label
+    ));
+    assert!(!reviewed_target_present(&mut session.driver, target, true, Some(label)).unwrap());
+    session.driver.swap_rehearsal_headings(ids).unwrap();
+    assert_eq!(session.driver.current_url().unwrap(), choices.page);
+    assert!(!session.fill_attempted && session.record.is_none());
+    assert_eq!(session.driver.observed_non_read_requests().unwrap(), 0);
 }
 
 fn observe_navigation(
@@ -922,7 +963,7 @@ fn observe_navigation(
     if session.driver.review_binding_changed() || !fresh.walls.is_empty() {
         return Err("The current page requires manual review".into());
     }
-    if !reviewed_target_present(session, target, allow_other, reviewed_label)? {
+    if !reviewed_target_present(&mut session.driver, target, allow_other, reviewed_label)? {
         return Err("The selected link changed; inspect again".into());
     }
     let parsed = waypoint_net::parse_url(target).map_err(|error| error.to_string())?;
@@ -2543,7 +2584,7 @@ mod tests {
         let mut review = Vec::new();
         let (likely, other, available) = links_for_review(&mut FailingLinks, &mut review);
         assert!(likely.is_empty() && other.is_empty() && !available);
-        assert_eq!(review.len(), 2);
+        assert_eq!(review.len(), 1);
         assert!(review[0].contains("could not be inspected"));
         let mut review = Vec::new();
         let (likely, other, available) = links_for_review(&mut Links(vec![]), &mut review);
@@ -2563,6 +2604,20 @@ mod tests {
             "Continue"
         ));
     }
+    #[test]
+    fn recognized_navigation_rechecks_the_exact_reviewed_pair() {
+        let target = "https://jobs.example.org/apply";
+        let mut driver = Links(vec!["/apply".into()]);
+        let check = |driver: &mut Links, label| {
+            reviewed_target_present(driver, target, false, label).unwrap()
+        };
+        assert!(check(&mut driver, Some("Example")));
+        assert!(!check(&mut driver, None));
+        assert!(!check(&mut driver, Some("Other role")));
+        driver.0[0] = "/different".into();
+        assert!(!check(&mut driver, Some("Example")));
+    }
+
     #[test]
     fn other_links_remain_bounded_and_exclude_final_action_routes() {
         let mut driver = Links(vec![

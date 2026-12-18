@@ -223,3 +223,36 @@ does not interpret arbitrary nearby paragraphs or canvas-only changes.
 This was a browser regression with fictional answers and no model.
 The SHA-256 of the native results was
 `f8fb501378c83a2fd0c0cfacb75c5b2ea71d4354bbeb54850664de72fda7d5e0`.
+
+## Recheck a reviewed destination
+
+The Windows rehearsal on 18 December 2026 used three fictional application
+destinations. Two shared the same label. The browser kept them separate
+by URL. A fourth destination had both an application link and a submission
+link. Neither review list offered it.
+
+The same label and URL passed the final check on an unchanged page.
+Swapping two accessible names during the capture callback kept both URLs
+and both names in the application list. The original pair failed the
+post-capture check. The additional-links check also rejected the old pair.
+The browser remained at the fixture URL with no fill attempt, no attempt
+record and zero observed non-read requests.
+
+This check exercised the production decision immediately before navigation.
+It never opened a destination. It does not establish that a redirect is
+safe or that a third-party page cannot write data when loaded.
+
+### Review protocol
+
+The native browser derives both link lists from one DOM snapshot and the
+app checks the current URL on both sides of that read. The response retains
+`links` for URL consumers and includes `application_links` with each URL and
+its observed label. Both kinds of link now require the exact
+`reviewed_label` and `target` at `/api/form/open-link-start`. Reinspect to
+refresh an older workspace result. Empty, unresolved and overlong labels
+exclude the destination from the reviewed lists. The browser still limits
+collection to 200 distinct observations. A full inventory requires manual
+review.
+
+The SHA-256 of the native results was
+`0a748d0fa43ba448e6f36c45eed33585949d0a7a6ae44b3b1ff7790a045e4208`.

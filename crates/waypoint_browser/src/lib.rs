@@ -914,50 +914,23 @@ impl CdpDriver {
 
     /// Read application-looking anchor destinations without clicking or executing script.
     pub fn application_links(&mut self) -> Result<Vec<String>, DriverError> {
-        Ok(application_links_from_document(&self.document()?))
+        let mut urls = Vec::new();
+        for (link, recognized) in reviewed_anchors(&self.document()?) {
+            if recognized && !urls.contains(&link.url) {
+                urls.push(link.url);
+            }
+        }
+        Ok(urls)
     }
+
     /// Read bounded anchor destinations without clicking or executing script.
     pub fn page_links(
         &mut self,
     ) -> Result<Vec<waypoint_applications::driver::PageLink>, DriverError> {
-        let root = self.document()?;
-        let referenced = anchor_references(&root);
-        let mut links = Vec::new();
-        walk_with_visibility(&root, false, false, &mut |node, _, hidden| {
-            if !hidden
-                && node
-                    .get("nodeName")
-                    .and_then(Value::as_str)
-                    .is_some_and(|tag| tag.eq_ignore_ascii_case("a"))
-            {
-                let attrs = attributes(node);
-                if let Some(href) = attrs
-                    .get("href")
-                    .filter(|href| !href.trim().is_empty() && href.len() <= 2048)
-                {
-                    if links.len() < waypoint_applications::driver::PAGE_LINK_LIMIT {
-                        let label: String = anchor_label(node, &attrs, &referenced)
-                            .unwrap_or_else(|| "Label unavailable".into())
-                            .chars()
-                            .take(200)
-                            .collect();
-                        if !links
-                            .iter()
-                            .any(|link: &waypoint_applications::driver::PageLink| {
-                                link.url == *href && link.label == label
-                            })
-                        {
-                            links.push(waypoint_applications::driver::PageLink {
-                                url: href.clone(),
-                                label,
-                            });
-                        }
-                    }
-                }
-            }
-            true
-        });
-        Ok(links)
+        Ok(reviewed_anchors(&self.document()?)
+            .into_iter()
+            .map(|(link, _)| link)
+            .collect())
     }
     /// Inventory a bounded set of rendered button-like controls for advisory
     /// review. This does not expose a click operation or determine side effects.
@@ -6116,6 +6089,12 @@ impl BrowserDriver for CdpDriver {
         CdpDriver::page_links(self)
     }
 
+    fn review_links(
+        &mut self,
+    ) -> Result<Vec<(waypoint_applications::driver::PageLink, bool)>, DriverError> {
+        Ok(reviewed_anchors(&self.document()?))
+    }
+
     fn open(&mut self, url: &str) -> Result<LiveForm, DriverError> {
         if self.captured_scope.is_some() {
             return Err(DriverError(
@@ -6942,69 +6921,115 @@ fn anchor_label(
     Some(label.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
-fn application_links_from_document(root: &Value) -> Vec<String> {
+fn application_label(label: &str, attrs: &HashMap<String, String>) -> bool {
+    let label = label.to_lowercase();
+    // Decorative arrows and punctuation are often part of a link's accessible name.
+    // Keep the vocabulary conservative: this only proposes a destination, not a submission.
+    let mut normalized = label.trim_matches(|c: char| !c.is_alphanumeric());
+    // A new-tab warning is part of the full accessible name, which
+    // is kept by page_links. Use just the action for classification.
+    if let Some(action) = attrs
+        .get("target")
+        .filter(|target| target.eq_ignore_ascii_case("_blank"))
+        .and_then(|_| {
+            normalized
+                .strip_suffix(" opens in a new tab")
+                .or_else(|| normalized.strip_suffix(" (opens in a new tab"))
+        })
+    {
+        normalized = action.trim_end_matches(|c: char| !c.is_alphanumeric());
+    }
+    let words: Vec<_> = normalized.split_whitespace().collect();
+    matches!(
+        words.as_slice(),
+        ["apply", "for", "job" | "position" | "role"]
+            | ["apply", "for", "this" | "the", "job" | "position" | "role"]
+    ) || [
+        "apply",
+        "apply now",
+        "start application",
+        "start your application",
+        "bewerben",
+        "jetzt bewerben",
+        "postuler",
+        "postuler maintenant",
+        "postularse",
+        "solicitar empleo",
+        "candidatar-se",
+        "candidatar-me",
+        "aplikuj",
+        "aplikuj teraz",
+    ]
+    .contains(&normalized)
+}
+
+/// Keep the full label and its classification together. A hidden or unrelated
+/// anchor with the same href must never promote another anchor to likely.
+fn reviewed_anchors(root: &Value) -> Vec<(waypoint_applications::driver::PageLink, bool)> {
+    use waypoint_applications::driver::{PageLink, PAGE_LINK_LIMIT};
     let referenced = anchor_references(root);
     let mut links = Vec::new();
-    walk(root, false, &mut |node, _| {
-        let tag = node.get("nodeName").and_then(Value::as_str).unwrap_or("");
+    walk_with_visibility(root, false, false, &mut |node, _, hidden| {
+        if hidden || links.len() >= PAGE_LINK_LIMIT {
+            return false;
+        }
+        let tag = node["nodeName"].as_str().unwrap_or_default();
+        if matches!(
+            tag.to_ascii_lowercase().as_str(),
+            "script" | "style" | "template" | "noscript"
+        ) {
+            return false;
+        }
         if tag.eq_ignore_ascii_case("a") {
             let attrs = attributes(node);
-            let Some(label) = anchor_label(node, &attrs, &referenced) else {
-                return true;
-            };
-            let label = label.to_lowercase();
-            // Decorative arrows and punctuation are often part of a link's accessible name.
-            // Keep the vocabulary conservative: this only proposes a destination, not a submission.
-            let mut normalized = label.trim_matches(|c: char| !c.is_alphanumeric());
-            // A new-tab warning is part of the full accessible name, which
-            // is kept by page_links. Use just the action for classification.
-            if let Some(action) = attrs
-                .get("target")
-                .filter(|target| target.eq_ignore_ascii_case("_blank"))
-                .and_then(|_| {
-                    normalized
-                        .strip_suffix(" opens in a new tab")
-                        .or_else(|| normalized.strip_suffix(" (opens in a new tab"))
-                })
+            if let Some(href) = attrs
+                .get("href")
+                .filter(|href| !href.trim().is_empty() && href.len() <= 2048)
             {
-                normalized = action.trim_end_matches(|c: char| !c.is_alphanumeric());
-            }
-            let words: Vec<_> = normalized.split_whitespace().collect();
-            let candidate = matches!(
-                words.as_slice(),
-                ["apply", "for", "job" | "position" | "role"]
-                    | ["apply", "for", "this" | "the", "job" | "position" | "role"]
-            ) || [
-                "apply",
-                "apply now",
-                "start application",
-                "start your application",
-                "bewerben",
-                "jetzt bewerben",
-                "postuler",
-                "postuler maintenant",
-                "postularse",
-                "solicitar empleo",
-                "candidatar-se",
-                "candidatar-me",
-                "aplikuj",
-                "aplikuj teraz",
-            ]
-            .contains(&normalized);
-            if candidate {
-                if let Some(href) = attrs.get("href").filter(|href| !href.trim().is_empty()) {
-                    if !links.contains(href) {
-                        links.push(href.clone());
-                    }
+                let name = anchor_label(node, &attrs, &referenced)
+                    .filter(|text| !text.is_empty() && text.chars().count() <= 200);
+                let recognized = name
+                    .as_deref()
+                    .is_some_and(|text| application_label(text, &attrs));
+                let link = PageLink {
+                    url: href.clone(),
+                    label: name.unwrap_or_else(|| "Label unavailable".into()),
+                };
+                if !links.iter().any(|(existing, _)| existing == &link) {
+                    links.push((link, recognized));
                 }
             }
         }
-        !matches!(
-            tag.to_ascii_lowercase().as_str(),
-            "script" | "style" | "template" | "noscript"
-        )
+        true
     });
     links
+}
+
+#[test]
+fn application_classification_belongs_to_the_observed_anchor() {
+    let root = json!({"nodeName":"#document","children":[
+        {"nodeName":"A","attributes":["href","/role","hidden","","aria-label","Apply now"]},
+        {"nodeName":"A","attributes":["href","/role","aria-label","Learn more"]},
+        {"nodeName":"A","attributes":["href","/next","aria-label","About us"]},
+        {"nodeName":"A","attributes":["href","/next","aria-label","Apply now"]},
+        {"nodeName":"A","attributes":["href","/apply","target","_blank","aria-label","Apply (opens in a new tab)"]},
+        {"nodeName":"A","attributes":["href","/long","aria-label","X".repeat(201)]}
+    ]});
+    let links = reviewed_anchors(&root);
+    let observed: Vec<_> = links
+        .iter()
+        .map(|(item, likely)| (item.label.as_str(), *likely))
+        .collect();
+    assert_eq!(
+        observed,
+        [
+            ("Learn more", false),
+            ("About us", false),
+            ("Apply now", true),
+            ("Apply (opens in a new tab)", true),
+            ("Label unavailable", false)
+        ]
+    );
 }
 
 fn leading_empty_select_option<'a>(

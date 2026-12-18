@@ -71,7 +71,13 @@ fn career_group_replacement_retires_review_before_entry() {
         r#"<form id="job-form" aria-describedby="instructions" "#,
         1,
     );
-    let html = format!("{wizard}{body}");
+    let destinations = r#"
+        <a href="https://jobs.example.org/opening-a" aria-labelledby="opening-a-label"><span id="opening-a-label">Apply now</span></a>
+        <a href="https://jobs.example.org/opening-b" aria-labelledby="opening-b-label"><span id="opening-b-label">Start application</span></a>
+        <a href="https://jobs.example.org/opening-c">Apply now</a>
+        <a href="https://jobs.example.org/conflicting">Apply now</a>
+        <a href="https://jobs.example.org/conflicting">Submit application</a>"#;
+    let html = format!("{wizard}{body}{destinations}");
     fs::write(content.join(&entry), &html).unwrap();
     let engine = PathBuf::from(std::env::var_os("WAYPOINT_NATIVE_VISION_BROWSER").unwrap())
         .canonicalize()
@@ -114,6 +120,9 @@ fn career_group_replacement_retires_review_before_entry() {
         };
         let mut current = session(driver, preview, job, ENTRY, profile, revision, deadline);
         assert!(crate::form_links::controls_are_current(&mut current));
+        if phase == "pending" {
+            crate::form_links::check_rehearsal_link_change(&mut current);
+        }
         let selectors = vec!["#c1".to_string(), "#c5".to_string()];
         let (_, digest) = history_inputs(&ws, &current, "all", &selectors).unwrap();
         let binding =
@@ -237,6 +246,8 @@ fn career_group_replacement_retires_review_before_entry() {
         assert_eq!(driver.observed_non_read_requests().unwrap(), 0);
         results.push(json!({"phase":phase,"untouched":7,"refusals":2}));
     }
+    results
+        .push(json!({"phase":"destinations","late_change_refused":true,"conflict_excluded":true}));
     driver.execute(&BrowserCommand::Close).unwrap();
     fs::write(
         root.join("results.private.json"),

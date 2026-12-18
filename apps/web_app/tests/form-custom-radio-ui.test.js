@@ -5,7 +5,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const start = source.indexOf(' const radioButton=');
-const end = source.indexOf('\n for(const target of (result.links', start);
+const end = source.indexOf('\n appendApplicationLinks(panel,', start);
 const reviewStart = source.indexOf('const selectedChoiceReviewKey =');
 const reviewEnd = source.indexOf('const focusedControlReviewKey =', reviewStart);
 assert.ok(start >= 0 && end > start && reviewStart >= 0 && reviewEnd > reviewStart);

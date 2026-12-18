@@ -470,6 +470,22 @@ pub trait BrowserDriver {
     fn page_links(&mut self) -> Result<Vec<PageLink>, DriverError> {
         Err(DriverError("Page links are unavailable".into()))
     }
+    /// Return each observed anchor with its application-link classification.
+    /// Drivers with a native DOM should derive both from the same observation.
+    /// The fallback supports drivers exposing only separate link inventories.
+    /// # Errors
+    /// Returns either observation failure without inventing empty results.
+    fn review_links(&mut self) -> Result<Vec<(PageLink, bool)>, DriverError> {
+        let links = self.page_links()?;
+        let likely = self.application_links()?;
+        Ok(links
+            .into_iter()
+            .map(|link| {
+                let recognized = likely.contains(&link.url);
+                (link, recognized)
+            })
+            .collect())
+    }
     /// Verify a text-like field after other form commands have run.
     fn verify_text_value(&mut self, _selector: &str, _expected: &str) -> Result<(), DriverError> {
         Err(DriverError("Post-fill verification is unavailable".into()))

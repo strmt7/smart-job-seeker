@@ -58,6 +58,9 @@ builds the ignored Rust test offline and runs it against a fictional page
 in an isolated browser. Compare the before and after images and the stable
 fill with the recorded cases. The native test uses synthetic suggestions.
 It checks the review and fill routes without starting a model.
+The pending case also checks [reviewed destinations](g1/LIVE_CAREER_REDRAW_2026-12-18.md#recheck-a-reviewed-destination).
+Expect the unchanged selection to pass and the same URL with a different
+label to fail during the capture callback. Neither case opens the URL.
 After stable entry, expect two rescans with the same input IDs. The first
 changes the section heading and the second restores it. Both must reject
 the old links and leave the selections empty. Only the restored layout

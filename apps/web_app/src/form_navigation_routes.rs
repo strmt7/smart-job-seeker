@@ -102,11 +102,11 @@ fn start(
                 }
                 None => json!({}),
             };
-            let reviewed_label = if allow_other {
+            let reviewed_label = if open_link {
                 Some(
                     body["reviewed_label"]
                         .as_str()
-                        .filter(|label| label.chars().count() <= 200)
+                        .filter(|label| !label.trim().is_empty() && label.chars().count() <= 200)
                         .ok_or("Missing or invalid reviewed link label")?
                         .to_owned(),
                 )

@@ -76,6 +76,7 @@ def native_career_redraw(engine):
         expected.append(dict(phase='return', rescans=2, rejected_batches=2, verified=2))
         expected.append(dict(phase='instructions', rescans=2, rejected_batches=2, progress_retained=True, other_context_changes=2))
         expected.append(dict(phase='wizard', rescans=2, rejected_batches=2, preserved_edits=1, archived_batches=1))
+        expected.append(dict(phase='destinations', late_change_refused=True, conflict_excluded=True))
         if rows != expected:
             raise RuntimeError('Missing career replacement checks')
         for row in rows[:2]:

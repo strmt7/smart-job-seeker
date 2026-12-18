@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const start = source.indexOf(' const choicesButton=');
-const end = source.indexOf('\n for(const target of (result.links', start);
+const end = source.indexOf('\n appendApplicationLinks(panel,', start);
 const selectedStart = source.indexOf('const selectedChoiceReviewKey =');
 const selectedEnd = source.indexOf('const focusedControlReviewKey =', selectedStart);
 assert.ok(start >= 0 && end > start && selectedStart >= 0 && selectedEnd > selectedStart);

@@ -22,7 +22,7 @@ impl ReviewSession {
 /// Page observations returned with a completed inspection or navigation.
 pub(super) struct CompletedReviewPage {
     pub screenshot: Option<String>,
-    pub links: Vec<String>,
+    pub links: Vec<PageLink>,
     pub other_links: Vec<PageLink>,
     pub other_links_available: bool,
     pub inference: Option<Value>,
@@ -48,7 +48,8 @@ impl CompletedReviewPage {
             "fill_attempted": review.fill_attempted,
             "requires_selection": review.requires_field_selection(),
             "screenshot": self.screenshot,
-            "links": self.links,
+            "links": self.links.iter().map(|link| &link.url).collect::<Vec<_>>(),
+            "application_links": self.links,
             "other_links": self.other_links,
             "other_links_available": self.other_links_available,
             "inference": self.inference,

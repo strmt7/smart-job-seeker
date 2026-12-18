@@ -10336,7 +10336,7 @@ async function renderCompletedFormReview(jobId, result, {task, navigation = fals
     && result.review_mode === context.review_mode && !context.review_only_reason;
   const preview = current ? result : {
     ...result, review_mode: 'inspect_again', suggestions: [], inference: null,
-    links: [], other_links: [], other_links_available: false,
+    links: [], application_links: [], other_links: [], other_links_available: false,
     manual_review: [context.review_only_reason || 'Inspect the current page again before making changes.'],
   };
   showFormPreview(context.job, preview, previous, context);
@@ -11256,12 +11256,7 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
    radioPanel.append(element('p','These are page-reported states. Review and change them in the visible browser.','footnote'));
   }catch(error){radioPanel.replaceChildren(element('p',`Radio group inspection failed: ${error.message}`,'review-label'));}finally{radioButton.disabled=false;}
  });
- for(const target of (result.links || [])){const row=element('div','','application-link');row.append(element('p',`Application link: ${target}`));const open=element('button','Open this application page');open.type='button';open.addEventListener('click',async()=>{open.disabled=true;try{const task=await startFormReview('/api/form/open-link-start',{session_id:result.session_id,target,reviewed:true},job.id);notify('Opening the selected application page');await followFormNavigation(task,job.id);}catch(e){notify(e.message);open.disabled=false;await recoverReviewSession();}});row.append(open);panel.append(row);}
- if(result.other_links_available===false)panel.append(element('p','Other page links could not be inspected; use the visible browser for manual navigation.','review-label'));
- const otherLinks=(result.other_links || []).filter(link=>link && typeof link.url==='string' && !(result.links || []).includes(link.url));
- if (otherLinks.length) {
-   panel.append(formLinkSuggestions(otherLinks, result.session_id, job.id));
- }
+ appendApplicationLinks(panel, result, job.id);
  const controlsBox=element('details','','application-link'),controlsButton=element('button','Suggest navigation or overlay controls with local AI'),controlsStatus=element('div','','review-label');controlsButton.type='button';const controlsFocus=element('div','','answer-draft');controlsBox.append(element('summary','Navigation and overlays'),element('p','Suggestions are advisory. Each pass selects up to five controls; obscured pages may have two passes. Other controls may be missed. Choose any cookie preference yourself. Locating a control scrolls the site but does not click it. Scrolling can change the page; a label does not prove what a button does. Hidden content, frames and controls beyond the inspection limit may be missed.','footnote'),controlsButton,controlsStatus,controlsFocus);panel.append(controlsBox);
  controlsFocus.setAttribute('aria-live', 'polite');
  const controlAdviceLabel = controlsButton.textContent;
@@ -16160,6 +16155,54 @@ function linkRankCoverage(coverage) {
   return `${details.join(' · ')}. Suggestions can be wrong or incomplete. Inspect all links manually.`;
 }
 
+/** Render only links observed for this inspection, keeping their labels with their URLs. */
+function appendApplicationLinks(panel, result, jobId) {
+  const recognized = new Set(result.links || []);
+  for (const link of result.application_links || []) {
+    if (!link || !recognized.has(link.url)) continue;
+    const row = element('div', '', 'application-link');
+    row.append(element('strong', link.label), element('p', link.url),
+      reviewedLinkButton(link, result.session_id, jobId, false));
+    panel.append(row);
+  }
+  if (result.other_links_available === false) {
+    panel.append(element('p', 'Page links could not be inspected. Inspect the current page again.', 'review-label'));
+  }
+  const others = (result.other_links || []).filter(link => link && typeof link.url === 'string' && !recognized.has(link.url));
+  if (others.length) panel.append(formLinkSuggestions(others, result.session_id, jobId));
+}
+
+/**
+ * Bind the label and destination shown in this review at render time.
+ * Both lists use the same request and stale-review recovery.
+ * @param {{url:string,label:string}} link Inspected anchor.
+ * @param {string} session Review that produced the link.
+ * @param {string} jobId Job that owns this review.
+ * @param {boolean} other Whether the user selected an additional page link.
+ * @returns {HTMLButtonElement} Explicit navigation control.
+ */
+function reviewedLinkButton({url, label}, session, jobId, other) {
+  const open = element('button', other ? 'Open reviewed link' : 'Open this application page');
+  open.type = 'button';
+  open.disabled = typeof url !== 'string' || !url || typeof label !== 'string' || !label.trim();
+  open.addEventListener('click', async () => {
+    if (open.disabled) return;
+    open.disabled = true;
+    try {
+      const task = await startFormReview('/api/form/open-link-start', {
+        session_id: session, target: url, reviewed: true, allow_other: other, reviewed_label: label
+      }, jobId);
+      notify('Opening the selected page');
+      await followFormNavigation(task, jobId);
+    } catch (error) {
+      notify(error.message);
+      await recoverReviewSession();
+      if (open.isConnected && activeReviewSession === session) open.disabled = false;
+    }
+  });
+  return open;
+}
+
 /**
  * Builds the live list and annotates suggestions matching both the URL and label.
  * @param {{url: string, label: string}[]} links Links displayed in the review.
@@ -16183,24 +16226,9 @@ function formLinkSuggestions(links, session, jobId) {
     const label = typeof link.label === 'string' ? link.label : '';
     const row = element('div', '', 'web-candidate');
     const hint = element('span', '', 'review-label');
-    const open = element('button', 'Open reviewed link');
-    open.type = 'button';
     rows.set(url, {hint, label});
-    row.append(element('strong', label || 'Unlabelled link'), hint, element('p', url), open);
-    open.addEventListener('click', async () => {
-      open.disabled = true;
-      try {
-        const task = await startFormReview('/api/form/open-link-start', {
-          session_id: session, target: url, reviewed: true, allow_other: true, reviewed_label: label
-        }, jobId);
-        notify('Opening the selected page');
-        await followFormNavigation(task, jobId);
-      } catch (error) {
-        notify(error.message);
-        open.disabled = false;
-        await recoverReviewSession();
-      }
-    });
+    row.append(element('strong', label), hint, element('p', url),
+      reviewedLinkButton(link, session, jobId, true));
     details.append(row);
   }
   rank.addEventListener('click', async () => {

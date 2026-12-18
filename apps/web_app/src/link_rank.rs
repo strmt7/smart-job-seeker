@@ -114,13 +114,13 @@ pub fn snapshot(
     if !live.walls.is_empty() {
         return Err("The current page requires manual review".into());
     }
-    let url = driver.current_url().map_err(|e| e.to_string())?;
-    let recognized = crate::form_links::candidates(driver)?;
-    let links: Vec<_> = crate::form_links::other_candidates(driver)?
+    let choices = crate::form_links::link_choices(driver)?;
+    let links: Vec<_> = choices
+        .other
         .into_iter()
-        .filter(|link| !recognized.contains(&link.url))
+        .filter(|link| !choices.likely.iter().any(|known| known.url == link.url))
         .collect();
-    let digest = snapshot_digest(&url, &live.schema, &links);
+    let digest = snapshot_digest(&choices.page, &live.schema, &links);
     Ok((page_context(&live.origin, &live.schema), links, digest))
 }
 
