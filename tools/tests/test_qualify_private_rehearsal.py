@@ -16,6 +16,22 @@ with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.p
 
 @unittest.skipUnless(os.name == 'nt', 'The private rehearsal launcher targets Windows')
 class PrivateRehearsalLaunchTest(unittest.TestCase):
+    def test_pre_inference_stop_requires_matching_native_barrier(self):
+        entry = dict(blocked=True, barriers=['private detail'], barrier_count=1)
+        stop = dict(status='stopped', reason='page_needs_review', view=1, barriers=entry['barriers'])
+        run = dict(halted=True, fields=[], sections=[stop])
+        result = dict(manifest_sha256='archive', rehearsal=run,
+                      model_admission=dict(mode='unused', session_closed=True),
+                      views=[dict(kind='page', independent_entry=entry), dict(kind='frame')])
+        self.assertEqual(launcher.unused_model_stop(result, 'archive'),
+                         dict(reason='page_needs_review', view=1, barrier_count=1, saved_frame_views=1))
+        for change in (dict(manifest_sha256='other'), dict(model_admission=dict(mode='private')),
+                       dict(rehearsal=dict(run, fields=[{}])), dict(views=[{}]),
+                       dict(rehearsal=dict(run, sections=[dict(stop, view=True)])),
+                       dict(rehearsal=dict(run, sections=[dict(stop, barriers=['different'])]))):
+            with self.subTest(change=change):
+                self.assertIsNone(launcher.unused_model_stop({**result, **change}, 'archive'))
+
     def test_frozen_contact_staging_preserves_truth_and_rejects_drift(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -832,6 +832,43 @@ establish a causal performance improvement. Eight runtime tests passed
 and two opt-in tests were skipped. The final audit found no project
 processes, startup entries, services, tasks or matching firewall events.
 
+## Separate origins and repeated names
+
+A frozen fictional fellowship at 406e067d asked for the applicant's full
+name in the parent and an academic supervisor's full name in a separately
+hosted frame. The browser recorded distinct origins, sections and frame
+paths. It stopped before editing either field. The parent had two embedded
+content barriers at entry. Later read-only inspection saved one child view.
+Neither replay performed external delivery.
+
+The original model test failed its private admission assertion. The
+diagnostic rerun preserved that failure and reported an ungraded stop at
+view 1 before inference. Neither is a Qwen observation or a successful
+manual handoff. Five launcher tests passed. Retain the case for development.
+
+Next, inventory child ownership before entry in isolated replay. Require
+an exact match to the archive and recheck the owner, document and barriers
+after switching scopes. Keep unknown, replaced, truncated and nested
+unverified frames read-only. Grade each scope against its own screenshot
+and field inventory before allowing a combined result.
+
+## Upstream recheck
+
+[Strata 0.2.34](https://github.com/Niko1221/Strata/releases/tag/v0.2.34)
+removes the separate Lite engine from AMD packages and changes cache
+allocation on Windows. Test a separate main-engine adapter and private
+pack before touching the shared installation. Compare vision, stop handling,
+peak commit and complete workflows on the RX 9070 XT. The earlier forum
+prefill measurements used a different pack and release.
+
+The [Qwen model card](https://huggingface.co/Qwen/Qwen4-35B-A3B) lists
+xhigh as the highest effort. Compare the deterministic baseline against
+temperature 1, top-p 0.95 and top-k 20 across repeated frozen trials.
+[Qwen-Agent](https://github.com/QwenLM/Qwen-Agent) demonstrates zoom in
+a Qwen3-VL example. Verify local image requests independently before
+attributing that capability to this worker. No sampler, model or context
+change can fix the pre-inference stop above.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,

@@ -145,6 +145,41 @@ def partial_checkpoints(folder):
     return result
 
 
+def unused_model_stop(result, manifest):
+    """Describe an observed pre-inference barrier without grading the failed run.
+
+    Args:
+        result: Unqualified native preview.
+        manifest: Requested archive digest.
+
+    Returns:
+        A small diagnostic with no page text, or None for ambiguous failures.
+    """
+    if (not isinstance(result, dict) or result.get('manifest_sha256') != manifest
+            or result.get('model_admission') != {'mode': 'unused', 'session_closed': True}):
+        return None
+    run, views = result.get('rehearsal'), result.get('views')
+    if (not isinstance(run, dict) or run.get('halted') is not True or run.get('fields') != []
+            or not isinstance(views, list) or not all(isinstance(view, dict) for view in views)):
+        return None
+    steps = run.get('sections')
+    if not isinstance(steps, list) or not steps or not isinstance(steps[-1], dict):
+        return None
+    stop = steps[-1]
+    index = stop.get('view')
+    if (stop.get('status') != 'stopped' or stop.get('reason') != 'page_needs_review'
+            or type(index) is not int or not 1 <= index <= len(views)):
+        return None
+    entry = views[index - 1].get('independent_entry')
+    barriers = stop.get('barriers')
+    if (not isinstance(entry, dict) or entry.get('blocked') is not True
+            or not isinstance(barriers, list) or not barriers or entry.get('barriers') != barriers
+            or entry.get('barrier_count') != len(barriers)):
+        return None
+    return {'reason': 'page_needs_review', 'view': index, 'barrier_count': len(barriers),
+            'saved_frame_views': sum(view.get('kind') == 'frame' for view in views)}
+
+
 def main():
     """Run the selected owned isolated rehearsal qualification.
 
@@ -314,6 +349,14 @@ def main():
             retained = folder / 'automatic-rehearsal.private.json'
             if retained.is_file():
                 report['unqualified_result_sha256'] = digest(retained)
+                try:
+                    stop = unused_model_stop(json.loads(retained.read_bytes()), value['manifest_sha256'])
+                except (ValueError, RecursionError):
+                    stop = None
+                if stop:
+                    report['pre_inference_stop'] = stop
+                    raise RuntimeError(f"Page needs review at view {stop['view']} before inference. "
+                                       f"Qualification failed. Inspect {folder}")
             raise RuntimeError('Automatic private-model qualification failed; inspect ' + str(folder))
         report['run']['tests'] = test_denominator(log.read_text(encoding='utf-8', errors='replace'), 'rust', 1)
         if report['sources'] != source_snapshot(REPO):
@@ -369,6 +412,8 @@ def main():
             report['memory'] = {'status': 'sampler_shutdown_unverified'}
             raise
         finally:
+            if report.get('evaluation', {}).get('status') == 'pending':
+                report['evaluation']['status'] = 'ungraded'
             report['ended_at'] = datetime.now(timezone.utc).isoformat()
             pending = folder / 'result.pending'
             with pending.open('x', encoding='utf-8') as output:
