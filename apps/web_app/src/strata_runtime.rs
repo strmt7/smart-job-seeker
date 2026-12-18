@@ -184,6 +184,14 @@ impl Session<'_> {
         let start = Instant::now();
         let reply = self.exchange(&json!({"sequence":self.count+1, "prompt":prompt}))?;
         let usage = verify_generation(&reply, self.count + 1, start.elapsed(), false)?;
+        if self.task == "rehearsal" {
+            if reply.get("png_sha256").is_some() || reply["timing"].get("image_tokens").is_some() {
+                return Err("Unexpected image acknowledgment on a text request".into());
+            }
+            self.frames
+                .push(json!({"sequence":self.count+1,"task":schema,
+                "reasoning_tokens":reply["timing"]["reasoning_tokens"],"usage":usage}));
+        }
         self.count += 1;
         if reply["invalid_answer"] == true {
             self.invalid += 1;
@@ -277,7 +285,9 @@ impl Inference for Session<'_> {
             return Err(InferenceError::RuntimeUnreachable(error.clone()));
         }
         let bound;
-        let prompt = if self.task == "history" {
+        let prompt = if self.task == "history"
+            || (self.task == "rehearsal" && schema.starts_with("history_"))
+        {
             bound = history_prompt(schema, prompt)?;
             &bound
         } else {
@@ -301,7 +311,9 @@ impl Inference for Session<'_> {
         prompt: &str,
         tokens: u32,
     ) -> Result<Option<(String, UsageReport)>, InferenceError> {
-        if self.task != "history" || purpose != "history_classification_recheck" {
+        if !matches!(self.task, "history" | "rehearsal")
+            || purpose != "history_classification_recheck"
+        {
             return Ok(None);
         }
         let (value, usage) = self.generate_structured("history_form_mapping", prompt, tokens)?;
@@ -317,6 +329,14 @@ impl Inference for Session<'_> {
     ) -> Result<(Value, UsageReport), InferenceError> {
         // Strata accepts token IDs, not an out-of-band JSON grammar. The
         // caller still validates the object and its citations independently.
+        if self.task == "rehearsal" && name.starts_with("history_") {
+            if waypoint_inference::registered_schema(name)?.as_ref() != Some(schema) {
+                return Err(InferenceError::StructuredOutputFailed(
+                    "Unexpected history contract".into(),
+                ));
+            }
+            return self.generate_structured(name, prompt, tokens);
+        }
         self.generate_structured(name, &structured_prompt(prompt, schema), tokens)
     }
 }
@@ -341,8 +361,9 @@ pub(crate) fn history(
             .borrow_mut()
             .push(json!({"schema":name,"usage":usage}));
     };
-    let (value, mut receipt) =
-        run_session("history", guard, &observe, |session| operation(session))?;
+    let (value, mut receipt) = run_session("history", None, guard, &observe, |session| {
+        operation(session)
+    })?;
     receipt["requests"] = Value::Array(requests.into_inner());
     Ok((value, receipt))
 }
@@ -376,6 +397,7 @@ pub(crate) fn run<T>(
     }
     run_session(
         task,
+        None,
         &|| {
             if cancelled.load(Ordering::Acquire) {
                 Err(stopped.into())
@@ -390,25 +412,45 @@ pub(crate) fn run<T>(
 
 pub(crate) type Transcribe<'a> = dyn FnMut(&str, &str, &Value) -> Result<Value, String> + 'a;
 
+/// One owned worker for alternating form planning and screenshot inspection.
+pub(crate) trait FormSession: Inference {
+    fn transcribe(&mut self, prompt: &str, image: &str, schema: &Value) -> Result<Value, String>;
+}
+
+impl FormSession for Session<'_> {
+    fn transcribe(&mut self, prompt: &str, image: &str, schema: &Value) -> Result<Value, String> {
+        let result = self.image(prompt, image, schema);
+        if let Err(error) = &result {
+            self.failed.get_or_insert_with(|| error.clone());
+        }
+        result
+    }
+}
+
+pub(crate) fn rehearsal<T>(
+    namespace: &std::path::Path,
+    guard: &dyn Fn() -> Result<(), String>,
+    operation: impl FnOnce(&mut dyn FormSession) -> Result<T, String>,
+) -> Result<(T, Value), String> {
+    run_session("rehearsal", Some(namespace), guard, &|_, _| {}, |session| {
+        operation(session)
+    })
+}
+
 /// Run a screenshot-only workflow under the originating review's lifetime.
 /// A lost frame or transport failure invalidates the entire visual result.
 pub(crate) fn vision<T>(
     guard: &dyn Fn() -> Result<(), String>,
     operation: impl FnOnce(&mut Transcribe<'_>) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
-    run_session("vision", guard, &|_, _| {}, |session| {
-        operation(&mut |prompt, image, schema| {
-            let result = session.image(prompt, image, schema);
-            if let Err(error) = &result {
-                session.failed.get_or_insert_with(|| error.clone());
-            }
-            result
-        })
+    run_session("vision", None, guard, &|_, _| {}, |session| {
+        operation(&mut |prompt, image, schema| session.transcribe(prompt, image, schema))
     })
 }
 
 fn run_session<T>(
     task: &str,
+    parent: Option<&std::path::Path>,
     guard: &dyn Fn() -> Result<(), String>,
     observe: &dyn Fn(&str, &UsageReport),
     operation: impl FnOnce(&mut Session<'_>) -> Result<T, String>,
@@ -417,13 +459,16 @@ fn run_session<T>(
         + Duration::from_secs(match task {
             "search" | "vision" | "history" => 600,
             "mapping" => 900,
+            "rehearsal" => crate::recorded_preview::REHEARSAL_SECONDS,
             "fit" => 1440,
             _ => return Err("Unsupported Strata task".into()),
         });
     let python = path("SJS_STRATA_PYTHON")?;
     let engine = path("SJS_STRATA_ENGINE")?;
     let pack = path("SJS_STRATA_PACK")?;
-    let vision_dir = if task == "vision" && std::env::var_os("SJS_STRATA_VISION_DIR").is_some() {
+    let vision_dir = if matches!(task, "vision" | "rehearsal")
+        && std::env::var_os("SJS_STRATA_VISION_DIR").is_some()
+    {
         path("SJS_STRATA_VISION_DIR")?
     } else {
         pack.clone()
@@ -463,10 +508,15 @@ fn run_session<T>(
         }
         Ok(())
     };
-    let root = tempfile::Builder::new()
-        .prefix("sjs-strata-")
-        .tempdir()
-        .map_err(|_| "Cannot create the Strata work folder")?;
+    // The parent worker can reclaim a rehearsal's private frames even
+    // after an abrupt exit. Other workflows own their standalone scratch.
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("sjs-strata-");
+    let root = match parent {
+        Some(parent) => builder.tempdir_in(parent),
+        None => builder.tempdir(),
+    }
+    .map_err(|_| "Cannot create the Strata work folder")?;
     let identity = root
         .path()
         .file_name()
@@ -491,7 +541,7 @@ fn run_session<T>(
         .map_err(|e| e.to_string())?;
     // The smaller limit is under qualification on isolated, rendered forms.
     // Never change a user's profile or reduce the host reserve to admit a test.
-    let ram_gib = if cfg!(test) && matches!(task, "mapping" | "vision" | "history") {
+    let ram_gib = if cfg!(test) && matches!(task, "mapping" | "vision" | "history" | "rehearsal") {
         match std::env::var("WAYPOINT_STRATA_FORM_BUDGET_GIB").as_deref() {
             Ok("10") => 10,
             Ok("12") => 12,
@@ -554,7 +604,7 @@ fn run_session<T>(
         }
         let reply = session.exchange(&json!({"finish":true}))?;
         let mut receipt = reply["inference"].clone();
-        if task == "vision" {
+        if matches!(task, "vision" | "rehearsal") {
             let total: u64 = session
                 .frames
                 .iter()

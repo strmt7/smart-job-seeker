@@ -156,6 +156,21 @@ class StrataProtocolTests(unittest.TestCase):
             with self.subTest(tokens=invalid), self.assertRaises(ValueError):
                 strata.reasoning_tokens(invalid)
 
+    def test_rehearsal_selects_the_modality_per_turn_and_does_not_relax_other_tasks(self):
+        plain = {'prompt': 'Read the field', 'sequence': 1}
+        image = dict(plain, png_sha256='0' * 64, png_bytes=123)
+        self.assertFalse(strata.image_request('rehearsal', plain, 1))
+        self.assertTrue(strata.image_request('rehearsal', dict(image, sequence=2), 2))
+        self.assertFalse(strata.image_request('rehearsal', dict(plain, sequence=3), 3))
+        self.assertTrue(strata.image_request('vision', image, 1))
+        for task, row in [('vision', plain), ('mapping', image), ('history', image),
+                          ('rehearsal', dict(plain, png_bytes=123)),
+                          ('rehearsal', dict(plain, sequence=True)),
+                          ('rehearsal', dict(image, sequence=2)),
+                          ('rehearsal', dict(image, path='other.png'))]:
+            with self.subTest(task=task, fields=list(row)), self.assertRaises(ValueError):
+                strata.image_request(task, row, 1)
+
     def test_vision_generation_reserves_image_expansion_and_preserves_text_limits(self):
         self.assertEqual(strata.generation_budget(11, False), 4096)
         self.assertEqual(strata.generation_budget(11, True), 8192)
@@ -163,6 +178,44 @@ class StrataProtocolTests(unittest.TestCase):
         self.assertEqual(strata.generation_budget(60417, True), 4096)
         with self.assertRaises(ValueError):
             strata.generation_budget(60418, True)
+
+    def test_one_worker_alternates_text_image_text_without_leaking_a_frame(self):
+        requests = [{'prompt': 'Plan', 'sequence': 1},
+                    {'prompt': 'Read', 'sequence': 2, 'png_bytes': 120, 'png_sha256': 'a' * 64},
+                    {'prompt': 'Plan again', 'sequence': 3}, {'finish': True}]
+        output = b'INFO engine=strata-q4-lite-serve-0 arch=qwen4exp_q4_lite images=1\nREADY 65536 stop\n'
+        for size in (3, 18, 3):
+            if size == 18:
+                output += b'IMG 1 16\n'
+            output += b'T 17\nT 248069\nT 42\nT 248046\nDONE 4 %d 3 2 stop 0 0 0 0 0\n' % size
+        with (patch.dict(os.environ, SystemRoot='system'),
+              patch.dict(sys.modules, tokenizers=unittest.mock.MagicMock()),
+              patch.object(strata.subprocess, 'CREATE_NO_WINDOW', 0, create=True),
+              patch.object(strata.subprocess, 'Popen') as launch,
+              patch.object(strata, 'receive', side_effect=requests),
+              patch.object(strata, 'send') as send,
+              patch.object(strata, 'hold') as hold,
+              patch.object(strata, 'available', return_value=(32 * strata.GIB, 48 * strata.GIB))):
+            tokenizer = sys.modules['tokenizers'].Tokenizer.from_file.return_value
+            tokenizer.encode.return_value.ids = [1, 2, 3]
+            tokenizer.decode.return_value = 'reason</think>{"ok":true}'
+            child = launch.return_value.__enter__.return_value
+            child.stdout = io.BytesIO(output)
+            child.stdin = io.BytesIO()
+            child.wait.return_value = child.poll.return_value = 0
+            receipt = strata.generate(Path('engine'), ('w', 'p', 't'), ('version', 'digest'),
+                                      'rehearsal', 2304, 16, vision='projector')['inference']
+            launch.assert_called_once()
+            hold.assert_called_once()
+            self.assertEqual(hold.call_args.args[2], 'frame-2.png')
+            self.assertEqual(child.stdin.getvalue().splitlines(), [
+                b'GEN 4096 temperature=0 1,2,3', b'GEN 8192 temperature=0 image=frame-2.png 1,2,3',
+                b'GEN 4096 temperature=0 1,2,3', b'QUIT'])
+            self.assertEqual(['<|image_pad|>' in c.args[0] for c in tokenizer.encode.call_args_list],
+                             [False, True, False])
+            self.assertEqual([c.args[0]['prompt_tokens'] for c in send.call_args_list], [3, 18, 3])
+            self.assertEqual((receipt['verified_completions'], receipt['image_tokens'],
+                              receipt['prompt_tokens'], receipt['stopped']), (3, 16, 24, True))
         ack = b'IMG 1 32\n'
         output = b'T 17\n' * 4096 + b'T 248046\nDONE 4097 42 3 2 stop 0 0 0 0 0\n'
         _, timing = strata.read_reply(io.BytesIO(ack + output), 11, image=True)

@@ -14,7 +14,7 @@ CONTEXT = 65536
 OUTPUT = 4096
 VISION_OUTPUT = 8192
 MAX_IMAGE_TOKENS = 1024
-OBJECT_TASKS = ('fit', 'vision', 'mapping', 'history')
+OBJECT_TASKS = ('fit', 'vision', 'mapping', 'history', 'rehearsal')
 GIB = 1024**3
 MANIFEST = '12f3aa36131ee6397a84ecdf6d004a83d3fa28cb8f6b38b165f49512b53067ad'
 ENGINE = '4a63b26929ccc57ca4b42111050ae387de784a7e14020a37ce5cb51b928d3fd2'
@@ -245,6 +245,20 @@ def sampling_profile(task, seed):
             'penalty_repeat': 1, 'penalty_present': 0, 'seed': seed}
 
 
+def image_request(task, request, sequence):
+    """Require the exact frame shape for this task, even with a resident projector."""
+    plain = {'prompt', 'sequence'}
+    picture = plain | {'png_sha256', 'png_bytes'}
+    if (not isinstance(request, dict) or type(request.get('sequence')) is not int
+            or request['sequence'] != sequence or not isinstance(request.get('prompt'), str)):
+        raise ValueError('Invalid Strata request sequence')
+    if task in ('vision', 'rehearsal') and set(request) == picture:
+        return True
+    if task != 'vision' and set(request) == plain:
+        return False
+    raise ValueError('Invalid Strata request fields')
+
+
 def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=None):
     """Run one private HIP child inside the application-owned Windows Job."""
     from tokenizers import Tokenizer
@@ -305,19 +319,17 @@ def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=
                     break
                 if task == 'search' and count:
                     raise ValueError('Search accepts one generation only')
-                fields = {'prompt', 'sequence', 'png_sha256', 'png_bytes'} if vision else {'prompt', 'sequence'}
-                if set(request) != fields or request['sequence'] != count + 1:
-                    raise ValueError('Invalid Strata request sequence')
+                image = image_request(task, request, count + 1)
                 prompt = request['prompt']
                 if task in OBJECT_TASKS:
                     prompt += ('\nAfter reasoning, return one valid JSON object in the requested shape. '
                                'Use double quotes, no comments, no Markdown and no surrounding prose.')
-                rendered = render(prompt, bool(vision))
+                rendered = render(prompt, image)
                 ids = tokenizer.encode(rendered, add_special_tokens=False).ids
-                limit = generation_budget(len(ids), bool(vision))
+                limit = generation_budget(len(ids), image)
                 with contextlib.ExitStack() as frame:
                     attachment = ''
-                    if vision:
+                    if image:
                         name = f'frame-{count + 1}.png'
                         hold(frame, directory, name, request['png_bytes'], request['png_sha256'])
                         attachment = f'image={name} '
@@ -329,11 +341,11 @@ def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=
                     marker = None
                     if task in ('mapping', 'history') and not count and sys.argv[1:] == ['--observe-first-token']:
                         marker = (directory / 'generation.started').touch
-                    tokens, timing = read_reply(child.stdout, len(ids), image=bool(vision),
+                    tokens, timing = read_reply(child.stdout, len(ids), image=image,
                                                 on_first_token=marker)
                     if marker and task == 'history':
                         (directory / 'generation.finished').touch()
-                prompt_size = len(ids) + (timing['image_tokens'] - 1 if vision else 0)
+                prompt_size = len(ids) + (timing['image_tokens'] - 1 if image else 0)
                 image_total += timing.get('image_tokens', 0)
                 timing['reasoning_tokens'] = reasoning_tokens(tokens)
                 count += 1
@@ -350,7 +362,7 @@ def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=
                     parsed = None
                 send({'sequence': count, 'response': parsed, 'prompt_tokens': prompt_size,
                       **({'png_sha256': request['png_sha256'],
-                          'rendered_sha256': hashlib.sha256(rendered.encode()).hexdigest()} if vision else {}),
+                          'rendered_sha256': hashlib.sha256(rendered.encode()).hexdigest()} if image else {}),
                       'invalid_answer': parsed is None, 'timing': timing, 'reasoning_present': True})
             child.stdin.write(b'QUIT\n')
             child.stdin.flush()
@@ -401,7 +413,7 @@ def execute(request):
     with contextlib.ExitStack() as stack:
         engine = root(request['engine'])
         paths, identity = verify(stack, engine, root(request['pack']))
-        vision = hold(stack, root(request['vision_dir']), *VISION) if request['task'] == 'vision' else None
+        vision = hold(stack, root(request['vision_dir']), *VISION) if request['task'] in ('vision', 'rehearsal') else None
         return generate(engine, paths, identity, request['task'], request['reserve_mib'], ram_gib, vision,
                         request.get('vision_seed'))
 

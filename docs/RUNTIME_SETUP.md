@@ -253,8 +253,31 @@ if the engine does not confirm the image, the review session ends or the
 worker cannot verify a complete response. A matching transcription still
 requires independent live readback and screenshot freshness checks. Set this
 override only for development. It covers interactive screenshot review.
-Other visual workflows, including document layout and recorded journeys,
-retain their existing runtime. [Measured scope](g1/STRATA_VISION_2026-12-15.md)
+Document layout retains its existing runtime.
+[Measured scope](g1/STRATA_VISION_2026-12-15.md)
+
+### Experimental Strata rehearsal
+
+With the same verified pack and vision directory, set
+`$env:SJS_STRATA_REHEARSAL = '1'` in the launching shell to try a saved
+offline form. Leave it unset for normal operation. This option is separate
+from the interactive review override. A custom native selection conflicts
+with it. It does not change saved preferences or authorize delivery.
+
+The Windows rehearsal borrows one private worker for structured text and
+PNG requests. Each turn has its own prompt, response and sequence number.
+Only image turns pass a screenshot and consume image tokens. The worker
+shares the rehearsal deadline and stores temporary frames inside the
+attempt's owned model directory. Errors stop the session. Do not retry
+automatically with another model. The compiled panel still requires its
+original runtime evidence and cannot qualify this profile.
+
+To exercise the adapter without a browser or candidate files, use a
+configured Windows development shell with the rehearsal option enabled.
+
+```powershell
+./apps/web_app/scripts/build-windows.ps1 -Test -Ignored -NoCapture -TestFilter strata_rehearsal_alternates
+```
 
 ## Native model installation
 

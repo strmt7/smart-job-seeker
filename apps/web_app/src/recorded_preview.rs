@@ -259,6 +259,39 @@ pub(crate) fn render(
         .ok_or("Model record folder is unavailable")?;
     let namespace = crate::private_inference::checked_namespace(attempt, task)?;
     let duration = std::time::Duration::from_secs(archive.config.seconds);
+    if let Some(enabled) = std::env::var_os("SJS_STRATA_REHEARSAL") {
+        if enabled != "1" || selection.native_choice.is_some() {
+            return Err(
+                "Strata rehearsal requires SJS_STRATA_REHEARSAL=1 and no custom model selection"
+                    .into(),
+            );
+        }
+        let deadline = std::time::Instant::now()
+            .checked_add(duration)
+            .ok_or("Invalid rehearsal duration")?;
+        let guard = RehearsalVision::owned_guard(deadline);
+        let (mut result, mut receipt) =
+            crate::strata_runtime::rehearsal(&namespace, &*guard, |session| {
+                render_archive(source, python, screenshots, archive, |browser_deadline| {
+                    RehearsalVision {
+                        memory: crate::InferenceMemoryPolicy::Owned,
+                        model: Some(crate::visual_review::RecordedModel::strata(
+                            session,
+                            guard.clone(),
+                        )),
+                        identity: json!({"engine":"Strata"}),
+                        targets: Vec::new(),
+                        deadline: browser_deadline.min(deadline),
+                    }
+                })
+            })?;
+        result["rehearsal"]["vision_model"] = json!({"engine":"Strata","name":receipt["model"],
+            "digest":receipt["weights_sha256"],"profile_sha256":receipt["profile_sha256"]});
+        receipt["mode"] = json!("private");
+        receipt["session_closed"] = json!(true);
+        result["model_admission"] = receipt;
+        return Ok(result);
+    }
     let mut archive = Some(archive);
     let model = selection.native_selection();
     let runtime = run_rehearsal(model, &namespace, duration, |native| {
@@ -1052,19 +1085,22 @@ impl<'a> RehearsalVision<'a> {
         }
     }
 
+    fn owned_guard(deadline: std::time::Instant) -> crate::visual_review::RequestGuard {
+        std::sync::Arc::new(move || {
+            if std::time::Instant::now() >= deadline {
+                return Err("The rehearsal time budget was reached".into());
+            }
+            crate::InferenceMemoryPolicy::Owned.check()
+        })
+    }
+
     fn native(
         client: &'a mut waypoint_inference::llama_cpp::LlamaCppInference,
         deadline: std::time::Instant,
     ) -> Self {
-        let memory = crate::InferenceMemoryPolicy::Owned;
-        let guard: crate::visual_review::RequestGuard = std::sync::Arc::new(move || {
-            if std::time::Instant::now() >= deadline {
-                return Err("The rehearsal time budget was reached".into());
-            }
-            memory.check()
-        });
+        let guard = Self::owned_guard(deadline);
         Self {
-            memory,
+            memory: crate::InferenceMemoryPolicy::Owned,
             model: Some(crate::visual_review::RecordedModel::native(client, guard)),
             identity: json!({"engine":"llama.cpp"}),
             targets: Vec::new(),

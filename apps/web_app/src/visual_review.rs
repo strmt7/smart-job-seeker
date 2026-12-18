@@ -2355,8 +2355,14 @@ pub(crate) fn propose_recorded_qualifications(
 }
 
 #[cfg(windows)]
+enum RecordedBackend<'a> {
+    Native(&'a mut waypoint_inference::llama_cpp::LlamaCppInference),
+    Strata(&'a mut dyn crate::strata_runtime::FormSession),
+}
+
+#[cfg(windows)]
 pub(crate) struct RecordedModel<'a> {
-    native: &'a mut waypoint_inference::llama_cpp::LlamaCppInference,
+    backend: RecordedBackend<'a>,
     guard: RequestGuard,
     advice_reuse: Option<waypoint_inference::AdviceReuse>,
 }
@@ -2371,9 +2377,20 @@ impl<'a> RecordedModel<'a> {
     ) -> Self {
         waypoint_inference::Inference::set_request_guard(native, guard.clone());
         Self {
-            native,
+            backend: RecordedBackend::Native(native),
             guard,
             advice_reuse: Some(Default::default()),
+        }
+    }
+
+    pub(crate) fn strata(
+        session: &'a mut dyn crate::strata_runtime::FormSession,
+        guard: RequestGuard,
+    ) -> Self {
+        Self {
+            backend: RecordedBackend::Strata(session),
+            guard,
+            advice_reuse: None,
         }
     }
 
@@ -2401,17 +2418,21 @@ impl<'a> RecordedModel<'a> {
                 return Err("Recorded image review requires an explicit schema".into());
             }
         };
-        self.native
-            .verify_session()
-            .map_err(|error| error.to_string())?;
-        let observation = self
-            .native
+        let native = match &mut self.backend {
+            RecordedBackend::Native(native) => &mut **native,
+            RecordedBackend::Strata(session) => {
+                (self.guard)()?;
+                let result = session.transcribe(prompt, image, schema)?;
+                (self.guard)()?;
+                return Ok(Ok(result));
+            }
+        };
+        native.verify_session().map_err(|error| error.to_string())?;
+        let observation = native
             .generate_png_structured(prompt, image, schema, 1024)
             .map(|(value, _)| value)
             .map_err(|error| error.to_string());
-        self.native
-            .verify_session()
-            .map_err(|error| error.to_string())?;
+        native.verify_session().map_err(|error| error.to_string())?;
         Ok(observation)
     }
 
@@ -2426,11 +2447,18 @@ impl<'a> RecordedModel<'a> {
         } else {
             None
         };
-        self.native
-            .verify_session()
-            .map_err(|error| error.to_string())?;
+        let native = match &mut self.backend {
+            RecordedBackend::Native(native) => &mut **native,
+            RecordedBackend::Strata(session) => {
+                (self.guard)()?;
+                let result = operation(*session);
+                (self.guard)()?;
+                return result;
+            }
+        };
+        native.verify_session().map_err(|error| error.to_string())?;
         let result = if let Some(observer) = capture.cloned() {
-            self.native.with_generation_tracking(
+            native.with_generation_tracking(
                 move |schema, response, request, context| {
                     observer.observe_llama_cpp(schema, response, request, context);
                 },
@@ -2438,11 +2466,9 @@ impl<'a> RecordedModel<'a> {
                 |inference| operation(inference),
             )
         } else {
-            operation(self.native)
+            operation(native)
         };
-        self.native
-            .verify_session()
-            .map_err(|error| error.to_string())?;
+        native.verify_session().map_err(|error| error.to_string())?;
         result
     }
 }
@@ -3044,6 +3070,56 @@ mod paired_image_qualification;
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires the pinned Strata HIP runtime and vision pack"]
+    fn strata_rehearsal_alternates_planning_and_blind_readback() {
+        use base64::Engine as _;
+        assert_eq!(std::env::var("SJS_STRATA_REHEARSAL").as_deref(), Ok("1"));
+        let bytes = include_bytes!("../tests/fictional-form-vision/baseline.png");
+        let digest = waypoint_domain::sha256_hex(bytes);
+        assert_eq!(
+            digest,
+            "5f5a8838b9264fc52bf77b7a6eba6228b32c81ec2a0d66799443969cc612845a"
+        );
+        let image = base64::engine::general_purpose::STANDARD.encode(bytes);
+        let parent = tempfile::tempdir().unwrap();
+        let ((before, seen, after), receipt) = crate::strata_runtime::rehearsal(parent.path(), &|| Ok(()), |session| {
+            let mut model = super::RecordedModel::strata(session, std::sync::Arc::new(|| Ok(())));
+            let plan = |model: &mut super::RecordedModel<'_>, label: &str| {
+                model.with_inference(None, false, |llm| {
+                    llm.generate_structured_with_schema("contact_intent", &format!("Classify this job application field as applicant or reference contact information. Label: {label}"),512,
+                        &serde_json::json!({"type":"object","properties":{"owner":{"type":"string","enum":["applicant","reference"]}},"required":["owner"],"additionalProperties":false}))
+                        .map(|pair|pair.0).map_err(|error| error.to_string())
+                })
+            };
+            let before = plan(&mut model, "Your email address")?;
+            let seen = super::analyze_strata_image(&mut |prompt, png, schema| {
+                model.image(png, prompt, super::VisionFormat::Transcription(schema))?
+            }, &image, &[("Full name".into(),"Avery Example".into()),("Email".into(),"avery+jobs@example.invalid".into())], None)?;
+            let after = plan(&mut model, "Email address of your referee")?;
+            Ok((before,seen,after))
+        }).unwrap();
+        println!("Mixed rehearsal receipt: {receipt}");
+        assert!(parent.path().read_dir().unwrap().next().is_none());
+        assert_eq!(receipt["stopped"], true);
+        assert_eq!(receipt["verified_completions"], 3);
+        let frames = receipt["frames"].as_array().unwrap();
+        assert_eq!(frames.len(), 3);
+        assert_eq!(frames[1]["png_sha256"], digest);
+        for i in [0, 2] {
+            assert_eq!(frames[i]["task"], "contact_intent");
+            assert!(frames[i].get("image_tokens").is_none());
+        }
+        assert_eq!(before["owner"], "applicant");
+        assert_eq!(after["owner"], "reference");
+        let comparisons = seen["comparisons"].as_array().unwrap();
+        assert_eq!(comparisons.len(), 2);
+        assert!(comparisons
+            .iter()
+            .all(|c| c["status"] == "matches_transcription"));
+    }
+
     #[test]
     fn horizontal_text_needs_two_agreeing_anchored_fragments() {
         let full = "élise.morgan@fixture.invalid";

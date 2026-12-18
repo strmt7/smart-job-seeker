@@ -354,6 +354,26 @@ reports to fail. The corpus, preparation panel and development panel suites
 passed 90 tests. This measures the grader on historical outputs only.
 It supplies no new model completion or held-out accuracy measurements.
 
+## Mixed saved-form session
+
+The [development override](../RUNTIME_SETUP.md#experimental-strata-rehearsal)
+connects the recorded form planner and image reader to one Strata worker.
+The standalone mixed test uses two fictional contact classification
+requests around one frozen screenshot. The 16 GiB allocation stopped at
+the 24 GiB free RAM check. The test-only 12 GiB allocation subsequently
+stopped at the 20 GiB check. Both retained the 8 GiB reserve. Neither
+produced a model answer. A host audit found no project processes after
+the attempts.
+
+The simulated pipe test verified one launch, text/image/text framing,
+per-turn context accounting and shutdown. The three Windows filters
+passed 72 tests with 11 opt-in exclusions. The Python controller suite
+passed 46 tests. These results establish neither GPU compatibility for
+alternating requests nor application completion. Retain the current
+default until the mixed GPU test, offline saved browser journey, stop
+recovery and independent panel grading all pass. The compiled panel
+currently accepts only its original model and projector identities.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,
