@@ -4,6 +4,11 @@
     "untouched": ["#q7", "#q2"],
     "heading_checks": {"#q7": "Professional reference", "#q9": "Job applicant"}
   },
+  "contact-similar": {
+    "applicant": [["#m7", "Applicant details — Full name", "Elena Example"], ["#m4", "Applicant details — Email address", "elena+careers@example.invalid"]],
+    "untouched": ["#m8", "#m2"],
+    "heading_checks": {"#m8": "Applicant reference", "#m7": "Applicant details"}
+  },
   "contact-regions": {
     "applicant": [["#v3", "Candidate — Email address", "elena+careers@example.invalid"], ["#v6", "Candidate — Full name", "Elena Example"]],
     "untouched": ["#v1", "#v5"],

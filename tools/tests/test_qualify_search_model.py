@@ -40,9 +40,12 @@ class StrataProtocolTests(unittest.TestCase):
             rows, frames = [], [{}]
             for i, (selector, label) in enumerate([('#v3', 'Candidate'), ('#v1', 'Emergency contact')]):
                 image = bytes([i])
+                source = b'section' + image
+                (fixtures / f'heading-source-{i}.png').write_bytes(source)
                 (fixtures / f'heading-{i}.png').write_bytes(image)
                 encoded = hashlib.sha256(base64.b64encode(image)).hexdigest()
                 rows.append(dict(selector='waypoint-captured:scope:' + selector, expected=label,
+                                 source_sha256=hashlib.sha256(base64.b64encode(source)).hexdigest(),
                                  observed=label, index=0, matched=True, image_base64_sha256=encoded))
                 frames.append(dict(image_base64_sha256=encoded, png_sha256=hashlib.sha256(image).hexdigest()))
             result = {'mapping': {'headings': rows, 'child_scope': {'id': 'scope'}},
@@ -55,7 +58,7 @@ class StrataProtocolTests(unittest.TestCase):
             with patch.dict(rows[0], observed='Candide', matched=False):
                 self.assertEqual(grade(), {'matched': 1, 'total': 2})
             for change in (dict(selector=rows[1]['selector']), dict(expected='Other', observed='Other'),
-                           dict(observed='Candide'), dict(index=1)):
+                           dict(observed='Candide'), dict(index=1), dict(source_sha256=rows[1]['source_sha256'])):
                 with patch.dict(rows[0], change), self.assertRaises(RuntimeError):
                     grade()
             (fixtures / 'heading-0.png').write_bytes(b'changed')

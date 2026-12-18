@@ -719,6 +719,9 @@ def verify_heading_probe(result, native, scenario):
         raise RuntimeError('Missing or duplicated section evidence')
     matched = 0
     for i, (row, frame) in enumerate(zip(rows, frames[-len(rows):], strict=True)):
+        source = (native / 'vision-fixtures' / f'heading-source-{i}.png').read_bytes()
+        if not source or row.get('source_sha256') != hashlib.sha256(base64.b64encode(source)).hexdigest():
+            raise RuntimeError('Heading source capture changed')
         image = (native / 'vision-fixtures' / f'heading-{i}.png').read_bytes()
         encoded = hashlib.sha256(base64.b64encode(image)).hexdigest()
         label = expected[row['selector'][len(prefix):]]
@@ -814,7 +817,8 @@ def main():
     entry = parser.add_mutually_exclusive_group()
     entry.add_argument('--map-contacts', action='store_true',
                        help='Exercise Strata contact planning, entry and live verification on a separate page')
-    entry.add_argument('--grouped-contacts', choices=('contact-sections', 'contact-regions', 'conditional-contact', 'progressive-address',
+    entry.add_argument('--grouped-contacts', choices=('contact-sections', 'contact-regions', 'contact-similar',
+                                                    'conditional-contact', 'progressive-address',
                                                     'residence-fr', 'residence-es', 'residence-nl', 'career-order', 'career-return'),
                        help='Map identical labels across separately named people and verify untouched fields')
     workspace = parser.add_mutually_exclusive_group()
@@ -880,8 +884,8 @@ def main():
     if args.vision_seed is not None and (not args.strata or not args.cross_site
                                          or not 1 <= args.vision_seed <= 2**32 - 1):
         parser.error('--vision-seed requires --strata --cross-site and a positive 32-bit seed')
-    if args.cross_site and args.grouped_contacts not in ('contact-sections', 'contact-regions'):
-        parser.error('--cross-site requires --grouped-contacts contact-sections or contact-regions')
+    if args.cross_site and args.grouped_contacts not in ('contact-sections', 'contact-regions', 'contact-similar'):
+        parser.error('--cross-site requires --grouped-contacts contact-sections, contact-regions or contact-similar')
     career = args.grouped_contacts in ('career-order', 'career-return')
     if args.during_history and not args.replace_career_row:
         parser.error('--during-history requires --replace-career-row')

@@ -223,14 +223,34 @@ preview eviction and deadline expiry were exercised in simulation. The paired
 model runs covered two fields only. Browser zoom for the revised four-field
 fixture remains unverified.
 
+## Similar headings in a separate frame
+
+The new contact-similar fixture puts the reference before the applicant,
+switches field order and uses two headings beginning with Applicant.
+With Lite 0.1.83, HIP, 65,536 context and xhigh, both child values verified
+and the reference and parent fields stayed blank. The full image passed
+both criteria without field close-ups. The incorrect email comparison
+reused that transcription. Independent heading reads matched 2/2. Each
+saved section image matched its native digest and each isolated crop
+matched the corresponding inference frame. These reads did not change
+the overview grade or resolve the earlier contact-regions failure.
+
+The browser closed with zero non-read requests. Minimum sampled available
+RAM was 20,379,918,336 bytes. The host audit found no remaining project
+processes, services, tasks or startup entries. All 44 focused Python tests
+passed, including rejection of a substituted section digest.
+
+- Fixture SHA-256 `36d00fdaf0e8d6fa1e7af8abba6341b233ae9d35704005d463d7c87f368961f0`
+- Native result SHA-256 `9ab0060e24450f62e7da1ce7d40afa0552f31452985026fdcffebd781ec92746`
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,
    section and fresh image. Compare the original overview, the independent
    crop and native ownership separately. Reject conflicts, clipped text,
    stale captures and wrong answers. Keep expected words out of the prompt.
-2. Freeze additional layouts with similar section names, reordered groups
-   and translated questions. Measure complete journeys, false acceptance,
+2. Extend the similar-heading and reordered controls case to translated
+   questions and repeated group titles. Measure complete journeys, false acceptance,
    false stops and manual recovery separately. Use the same images and
    prompts across candidate profiles. Separate changes to model weights,
    image processing, sampler and runtime.

@@ -102,6 +102,20 @@ the fixture's independent answers. Keep both the original overview grade
 and the wrong-answer checks. A correct heading alone cannot establish
 which email address belongs to that section.
 
+The `contact-similar` case places the reference first and reverses the order
+of the controls between sections. Both headings start with the same word.
+Run it with the same verified browser bundle and model profile.
+
+```powershell
+py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --strata --browser-bundle $browser --grouped-contacts contact-similar --cross-site --heading-probe
+```
+
+Keep the private `heading-source-N.png` section captures alongside the
+`heading-N.png` model inputs. The launcher checks each source digest against
+the native record and each crop digest against the inference frame. The
+browser recaptures the section after reading it. Older runs without source
+images cannot establish this additional check.
+
 For a controlled sampling comparison, repeat a cross-site command with
 `--vision-seed 137` or another preselected integer from 1 to 4294967295.
 Omission keeps the greedy baseline. Only the test binary's visual reader
