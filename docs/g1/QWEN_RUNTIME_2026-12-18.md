@@ -320,6 +320,24 @@ Keep this result when comparing alternate image processing or OCR.
 The browser closed with zero non-read requests and the worker stopped.
 Native receipt SHA-256 `59c7233dca5d9eff9364f574fbd427fd5a5d1fcbb47ed1cbde2f2cee3cdc46f3`.
 
+## Visual ownership regression
+
+The comparison now withholds credit for a bare name observed only under
+a recognized third-party heading. It also checks for competing nested
+paths and apostrophe variants among visible observations and untouched
+native fields. A collision never corrects the expected spelling or value.
+The third-party vocabulary is incomplete. Unknown headings still need
+evaluation, especially across languages.
+
+The visual review filter passed 54 tests with four opt-in exclusions.
+The separate headless `contact-similar --cross-site --heading-probe`
+rehearsal passed both raw criteria and both exact heading reads at
+xhigh and 65,536 tokens. Reference inputs and the parent stayed blank.
+The browser closed with zero non-read requests, the worker stopped and
+the host audit reported no remaining project processes. This English
+regression does not resolve the French transcription failure.
+Native receipt SHA-256 `446c54e4598726dfd99f7960a329f97ab699659b670e224fe3e08d3f02cae57a`.
+
 ## Remaining work
 
 1. Test new layouts with an isolated heading crop bound to a frame,

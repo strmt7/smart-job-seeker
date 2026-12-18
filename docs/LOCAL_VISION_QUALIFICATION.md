@@ -464,6 +464,15 @@ The employer page is fictional and offline.
 
 ### Identical labels for different people
 
+Check ownership against the complete inspected schema, including fields
+that were left untouched. If a partial view can hide an outer section,
+`Reference — Contact — Email` can compete with `Contact — Email`. A
+straight and a curly apostrophe can also collapse into one transcription.
+Both situations withhold credit. Neither permits punctuation changes in
+answers. A lone `Reference — Name` cannot verify a bare `Name`, even when
+the value matches. Distinct complete paths such as `Applicant — Name` and
+`Reference — Name` remain independently comparable.
+
 The [frozen contact layouts](../apps/web_app/tests/fictional-form-vision/)
 put the same two questions under different named sections. The two
 layouts reverse the people and field order. The first includes matching

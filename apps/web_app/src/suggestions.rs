@@ -604,7 +604,7 @@ pub(crate) fn hold_address_history(
     }
 }
 
-fn names_third_party(label: &str) -> bool {
+pub(crate) fn names_third_party(label: &str) -> bool {
     let (other_person, organization) = subject_flags(label);
     other_person || organization
 }

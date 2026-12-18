@@ -436,23 +436,20 @@ fn matches_scoped_label(expected: &str, mut observed: &str) -> bool {
 /// test can withhold credit only. It never substitutes punctuation in values
 /// or infers a heading for a missing section.
 fn competing_labels(left: &str, right: &str) -> bool {
-    match (left.rsplit_once('—'), right.rsplit_once('—')) {
-        (None, None) => left == right,
-        (Some((_, leaf)), None) if leaf.trim() == right => true,
-        (None, Some((_, leaf))) if leaf.trim() == left => true,
-        _ => {
-            // Either section boundary can be rendered as an alternate dash.
-            // Literal dashes still have to match when neither side is structural.
-            let mut other = right.split(' ');
-            left.split(' ').all(|word| {
-                other.next().is_some_and(|part| {
-                    word == part
-                        || matches!(
-                            (word, part),
-                            ("—", "-" | "--" | "–") | ("-" | "--" | "–", "—")
-                        )
-                })
-            }) && other.next().is_none()
+    // A partial view may omit outer headings, leaving an entire nested
+    // path visible. Only a structural boundary permits this suffix.
+    let mut left = left.rsplit(' ');
+    let mut right = right.rsplit(' ');
+    loop {
+        match (left.next(), right.next()) {
+            (None, None) | (None, Some("—")) | (Some("—"), None) => return true,
+            (Some("—"), Some("-" | "--" | "–")) | (Some("-" | "--" | "–"), Some("—")) => {}
+            (Some(a), Some(b)) if a == b => {}
+            // Both OCR and visual inference can flatten a curly apostrophe.
+            (Some(a), Some(b))
+                if (a.contains('’') || b.contains('’'))
+                    && a.replace('’', "'") == b.replace('’', "'") => {}
+            _ => return false,
         }
     }
 }
@@ -591,6 +588,10 @@ fn compare_values(
     let items = observed["observations"]
         .as_array()
         .expect("validated observations");
+    let visible: Vec<_> = items
+        .iter()
+        .filter_map(|item| Some((normalized_label(item["label"].as_str()?), item)))
+        .collect();
     let labels: Vec<_> = expected
         .iter()
         .map(|(name, _)| normalized_label(name))
@@ -599,30 +600,30 @@ fn compare_values(
         .iter()
         .zip(&labels)
         .map(|((label, value), normalized)| {
-            let matches: Vec<_> = items
+            // Count conflicting scopes before assessing ownership. Dropping
+            // a reference first could make a second observation look unique.
+            let mut candidates = visible
                 .iter()
-                .filter(|item| {
-                    item["label"].as_str().is_some_and(|name| {
-                        let observed = normalized_label(name);
-                        matches_scoped_label(normalized, &observed)
-                            || (!normalized.contains('—')
-                                && observed.contains('—')
-                                && observed
-                                    .rsplit('—')
-                                    .next()
-                                    .is_some_and(|part| part.trim() == normalized))
-                    })
-                })
-                .collect();
-            let status = if matches.len() != 1 || !unique_visual_label(normalized, &labels) {
-                "unobserved"
-            } else if matches[0]["visible_value"]
-                .as_str()
-                .is_some_and(|observed| comparison.matches(value, observed))
-            {
-                "matches_transcription"
-            } else {
-                "differs_from_transcription"
+                .filter(|(name, _)| competing_labels(normalized, name));
+            let target = candidates.next().filter(|(name, _)| {
+                candidates.next().is_none()
+                    && unique_visual_label(normalized, &labels)
+                    && (matches_scoped_label(normalized, name)
+                        || (!normalized.contains('—')
+                            && name.rsplit_once(" — ").is_some_and(|(scope, leaf)| {
+                                leaf == normalized && !crate::suggestions::names_third_party(scope)
+                            })))
+            });
+            let status = match target {
+                None => "unobserved",
+                Some((_, item))
+                    if item["visible_value"]
+                        .as_str()
+                        .is_some_and(|observed| comparison.matches(value, observed)) =>
+                {
+                    "matches_transcription"
+                }
+                Some(_) => "differs_from_transcription",
             };
             json!({"label":label,"expected":value,"status":status})
         })
@@ -5183,6 +5184,57 @@ mod tests {
     }
 
     #[test]
+    fn third_party_headings_cannot_verify_an_unscoped_value() {
+        let expected = [("Name".into(), "Example".into())];
+        for label in [
+            "Reference — Name",
+            "Application — Emergency contact — Name",
+            "Contact d'urgence — Identity — Name",
+            "Employer — Name",
+        ] {
+            for value in ["Example", "Another"] {
+                let observed = json!({"observations":[{"label":label,"visible_value":value}]});
+                assert_eq!(
+                    compare(&observed, &expected)["comparisons"][0]["status"],
+                    "unobserved",
+                    "{label}"
+                );
+                let marked =
+                    json!({"observations":[{"label":format!("{label} *"),"visible_value":value}]});
+                assert_eq!(
+                    compare_required_marker(&marked, &expected, true)["comparisons"][0]["status"],
+                    "unobserved"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn possible_punctuation_collisions_only_withhold_evidence() {
+        let expected = [("Applicant’s name".into(), "O’Brien".into())];
+        let mut observed =
+            json!({"observations":[{"label":"Applicant's name","visible_value":"O’Brien"}]});
+        assert_eq!(
+            compare(&observed, &expected)["comparisons"][0]["status"],
+            "unobserved"
+        );
+        observed["observations"][0]["label"] = json!("Applicant’s name");
+        observed["observations"][0]["visible_value"] = json!("O'Brien");
+        assert_eq!(
+            compare(&observed, &expected)["comparisons"][0]["status"],
+            "differs_from_transcription"
+        );
+        observed["observations"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"label":"Applicant's name","visible_value":"O’Brien"}));
+        assert_eq!(
+            compare(&observed, &expected)["comparisons"][0]["status"],
+            "unobserved"
+        );
+    }
+
+    #[test]
     fn section_prefixes_match_only_unique_field_labels() {
         let one = validate(
             &json!({"observations":[{"label":"Application — Name","visible_value":"Example"}]}),
@@ -5289,6 +5341,16 @@ mod tests {
 
         for (filled, untouched, caption) in [
             ("Email", "Reference — Email", "Reference — Email"),
+            (
+                "Contact — Email",
+                "Reference — Contact — Email",
+                "Contact — Email",
+            ),
+            (
+                "Applicant's email",
+                "Applicant’s email",
+                "Applicant's email",
+            ),
             ("Contact — Email", "Contact - Email", "Contact - Email"),
             ("Contact — Email", "Contact—Email", "Contact—Email"),
             (
