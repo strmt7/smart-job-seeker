@@ -50,6 +50,8 @@ navigation decisions in the private results. Unrelated sidebar changes
 should preserve review. Replacing the frame should stop navigation and
 entry even when the image stays identical. A separate open shadow root
 tests changes to instructions. See the [measured cases](g1/EMBEDDED_REVIEW_2026-12-18.md).
+The same run [reopens a partial attempt](g1/LATE_LISTING_2026-12-18.md)
+after the saved job changes between two field commands.
 
 ## Mixed employment rows
 

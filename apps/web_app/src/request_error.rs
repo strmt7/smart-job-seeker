@@ -9,6 +9,7 @@ pub(crate) enum RequestError {
     WorkspaceSnapshotLimit,
     ProfileChanged,
     ListingChanged,
+    FillReviewInvalidated(String),
     FormChanged(String),
     QuestionsAdded(String),
     FillNetworkUncertain(String),
@@ -28,7 +29,7 @@ impl fmt::Display for RequestError {
                 f.write_str("Personal details changed in another session. Compare your edits with the latest saved profile.")
             }
             Self::DraftBatchJobUnavailable(message) => f.write_str(message),
-            Self::Message(message) | Self::QuestionsAdded(message) | Self::FormChanged(message) | Self::FillNetworkUncertain(message) => f.write_str(message),
+            Self::FillReviewInvalidated(message) | Self::Message(message) | Self::QuestionsAdded(message) | Self::FormChanged(message) | Self::FillNetworkUncertain(message) => f.write_str(message),
         }
     }
 }
@@ -106,6 +107,11 @@ impl RequestError {
                 stream,
                 "400 Bad Request",
                 json!({"code":"draft_batch_job_unavailable","error":message}),
+            ),
+            Self::FillReviewInvalidated(message) => crate::json_reply(
+                stream,
+                "409 Conflict",
+                json!({"code":"fill_review_invalidated","error":message}),
             ),
             Self::QuestionsAdded(message) => crate::json_reply(
                 stream,

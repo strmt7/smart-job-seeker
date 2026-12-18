@@ -95,6 +95,11 @@ async function exercise(message, visionFails=false, status={active:true,session_
   assert.equal(listing.context.fillCompleted,false);
   assert.ok(listing.events.some(([event,text])=>event==='message' && text.includes('No fields were filled. The saved job changed.')));
   assert.deepEqual(listing.events.map(([event])=>event),['notify','message','refresh']);
+  const late = await exercise({code:'fill_review_invalidated',message:'Autofill stopped after checking one field. Job or destination changed.'});
+  assert.equal(late.fill.disabled,true);
+  assert.equal(late.context.fillButton,null);
+  assert.deepEqual(late.events.map(([event])=>event),['notify','message','refresh']);
+  assert.ok(late.events.some(([event,text])=>event==='message' && text.includes('checking one field') && !text.includes('No fields were filled')));
   const added = {code:'questions_added',message:'A new question appeared.'};
   const proposed = await exercise(added);
   assert.deepEqual(proposed.events.filter(([type])=>type==='start'||type==='follow'),[

@@ -11530,12 +11530,14 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
   */
  async function reviewAfterFillFailure(error,fill){
   notify(error.message);
-  if (error.code === 'listing_changed') {
+  if (error.code === 'listing_changed' || error.code === 'fill_review_invalidated') {
     // No later visual or control inspection may re-enable this plan.
     fillButton = null;
     fill.disabled = true;
     visualPanel.replaceChildren(element('p',
-      'No fields were filled. The saved job changed. Close this review and inspect the updated listing.', 'review-label'));
+      error.code === 'fill_review_invalidated'
+        ? `${error.message} Close this review and inspect the saved job again before making more changes.`
+        : 'No fields were filled. The saved job changed. Close this review and inspect the updated listing.', 'review-label'));
     await refresh().catch(problem => notify(problem.message));
     return;
   }

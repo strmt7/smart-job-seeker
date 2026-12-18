@@ -447,6 +447,7 @@ fn fill(
                 form_preview::FillError::FormChanged { .. }
                     | form_preview::FillError::QuestionsAdded(..)
             );
+            let invalidated = matches!(error, form_preview::FillError::ReviewInvalidated(_));
             let message = error.to_string();
             // The grant is already spent. This candidate only permits a new
             // inspection. Any uncertainty leaves the ordinary manual path.
@@ -553,7 +554,9 @@ fn fill(
             let message = format!(
                 "{progress} {error}. Check the current values before continuing.{attachment_note}{network_note}{network_record_note}{flag_note}{outcome_note}{capture_note}"
             );
-            return Err(if offer {
+            return Err(if invalidated {
+                RequestError::FillReviewInvalidated(message)
+            } else if offer {
                 RequestError::QuestionsAdded(message)
             } else if changed {
                 RequestError::FormChanged(message)

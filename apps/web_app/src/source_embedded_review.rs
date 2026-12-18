@@ -153,8 +153,8 @@ fn embedded_owner_replacement_retires_review() {
         }
         assert_eq!(driver.observed_non_read_requests().unwrap(), 0);
     }
-    driver.execute(&BrowserCommand::Close).unwrap();
-    drop(driver);
+    check_partial(&root, driver);
+    results.push(json!({"phase":"late_listing","requested":2,"verified":1,"other_attempts":0,"retry_refused":true}));
 
     let (_, mut shadow) = native_fixture("shadow", SHADOW);
     let live = shadow.open(ENTRY).unwrap();
@@ -182,4 +182,144 @@ fn embedded_owner_replacement_retires_review() {
         serde_json::to_vec(&results).unwrap(),
     )
     .unwrap();
+}
+
+/// Change the saved listing on a separate connection after native readback.
+/// Keep a second shortlisted job in the same workspace across reopen.
+fn check_partial(root: &std::path::Path, mut driver: waypoint_browser::CdpDriver) {
+    use crate::attempt_record;
+    use waypoint_workspace::Workspace;
+    let folder = root.join("partial");
+    let (mut ws, job) = fictional_workspace(&folder, "partial", ENTRY).unwrap();
+    let saved = ws.job(&job).unwrap().unwrap();
+    let mut other = saved.clone();
+    other.id = waypoint_domain::JobIdentityId::new("other").unwrap();
+    other.title = "Designer".into();
+    other.employer = "Other studio".into();
+    other.canonical_url = Some("https://example.org/designer".into());
+    ws.import_manual_job(other.clone(), Some("Create illustrations"))
+        .unwrap();
+    crate::require_duplicate_index_ready(&ws).unwrap();
+    let profile = json!({"first_name":"Avery","last_name":"Example"});
+    ws.save_candidate_profile(&profile.to_string()).unwrap();
+    let live = driver.open(ENTRY).unwrap();
+    let given = live.schema.fields[0].selector.clone();
+    let family = live.schema.fields[1].selector.clone();
+    let preview = crate::form_preview::FormPreview {
+        schema: live.schema,
+        suggestions: vec![],
+        manual_review: vec![],
+        model_review_selectors: Default::default(),
+    };
+    let revision = crate::form_task::begin_pending(&ws, &job, INSPECTION, crate::now()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(90);
+    let mut current = session(
+        driver,
+        preview,
+        job.clone(),
+        ENTRY,
+        &profile,
+        revision,
+        deadline,
+    );
+    current.listing_binding = Some(
+        crate::saved_listing_binding::SavedListingBinding::capture(
+            &saved,
+            Some(super::DESCRIPTION),
+            false,
+        )
+        .unwrap(),
+    );
+    let request = json!({"session_id":current.id,"reviewed":true,"job_id":"partial",
+        "selectors":[],"answers":[{"selector":given,"value":"Avery"},{"selector":family,"value":"Example"}]});
+    let mut review = Review {
+        ws,
+        session: Some(current),
+        deadline,
+    };
+    let path = folder.join("jobs.sqlite3");
+    let key = job.clone();
+    crate::form_preview::AFTER_REVIEWED_FIELD.set(Some(Box::new(move || {
+        std::thread::spawn(move || {
+            let writer = Workspace::open_workspace_rank_worker(&path).unwrap();
+            assert_eq!(
+                writer
+                    .replace_reviewed_description(
+                        &key,
+                        Some(super::DESCRIPTION),
+                        "Revised opening",
+                        "110"
+                    )
+                    .unwrap(),
+                waypoint_store::ReviewedDescriptionResult::Updated
+            );
+        })
+        .join()
+        .unwrap();
+    })));
+    let error = review.post("/api/form/fill", &request).unwrap_err();
+    assert!(
+        error.starts_with("fill_review_invalidated: Autofill stopped after checking one field."),
+        "{error}"
+    );
+    assert!(error.contains("Job or destination changed"), "{error}");
+    let retry = review.post("/api/form/fill", &request).unwrap_err();
+    assert!(retry.starts_with("listing_changed:"), "{retry}");
+    let mut done = review.session.take().unwrap();
+    assert_eq!(done.completed_selectors, vec![given.clone()]);
+    done.driver.verify_text_value(&given, "Avery").unwrap();
+    done.driver.verify_text_value(&family, "").unwrap();
+    assert_eq!(done.driver.observed_non_read_requests().unwrap(), 0);
+    done.driver.execute(&BrowserCommand::Close).unwrap();
+    drop(done);
+    drop(review);
+    let reopened = Workspace::open(&folder).unwrap();
+    assert_eq!(
+        reopened.job_description(&job).unwrap().as_deref(),
+        Some("Revised opening")
+    );
+    assert!(reopened
+        .manual_review_reasons(&job)
+        .unwrap()
+        .iter()
+        .any(|r| r.reason == "Application needs manual review"));
+    assert_eq!(reopened.job(&other.id).unwrap().unwrap().state, other.state);
+    assert!(reopened.manual_review(&other.id).unwrap().is_none());
+    assert_eq!(
+        attempt_record::list(&reopened, &other.id).unwrap()["attempts"],
+        json!([])
+    );
+    let list = attempt_record::list(&reopened, &job).unwrap();
+    assert_eq!(list["attempts"].as_array().unwrap().len(), 1);
+    let id = list["attempts"][0]["attempt_id"].as_str().unwrap();
+    let dir = attempt_record::attempt_directory(&reopened, &job, id).unwrap();
+    let read = |file: &str| -> serde_json::Value {
+        serde_json::from_slice(&fs::read(dir.join(file)).unwrap()).unwrap()
+    };
+    assert_eq!(read("original-job.json")["description"], super::DESCRIPTION);
+    assert_eq!(read("attempt.json")["status"], "manual_review");
+    assert_eq!(
+        attempt_record::review_summary(&folder, &job, id).unwrap()["submission_status"],
+        "not_assessed"
+    );
+    let history = attempt_record::answer_history(&reopened, &job, id, 0).unwrap();
+    assert_eq!(history["unreadable"], 0);
+    let items = history["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["data"]["type"], "fields_requested");
+    assert_eq!(items[0]["data"]["fields"].as_array().unwrap().len(), 2);
+    assert_eq!(items[1]["data"]["type"], "fill_incomplete");
+    let commands = items[1]["data"]["completed_commands"].as_array().unwrap();
+    assert_eq!(commands.len(), 1);
+    assert_eq!(commands[0]["selector"], given);
+    assert_eq!(commands[0]["verified"], true);
+    let events = fs::read_to_string(dir.join("events.jsonl")).unwrap();
+    let capture = events
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .find(|event| event["type"] == "fill_failure_viewport")
+        .unwrap();
+    assert!(fs::read(dir.join(capture["screenshot"].as_str().unwrap()))
+        .unwrap()
+        .starts_with(b"\x89PNG\r\n\x1a\n"));
 }

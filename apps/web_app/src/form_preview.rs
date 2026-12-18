@@ -685,6 +685,7 @@ pub fn apply_reviewed_text_fields(
 /// Recovery decisions must survive changes to the user-facing explanation.
 #[derive(Debug)]
 pub(crate) enum FillError {
+    ReviewInvalidated(String),
     FormChanged { started: bool },
     QuestionsAdded(Box<waypoint_applications::driver::LiveForm>, usize),
     Network { observed: bool },
@@ -694,6 +695,7 @@ pub(crate) enum FillError {
 impl std::fmt::Display for FillError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::ReviewInvalidated(reason) => f.write_str(reason),
             Self::QuestionsAdded(..) => f.write_str("The form changed after filling; additional questions need a new review"),
             Self::FormChanged { started } => {
                 let phase = if *started { "after filling" } else { "before filling" };
@@ -770,7 +772,7 @@ pub fn apply_reviewed_text_fields_with_replacements(
             }
             Ok(job)
         })
-        .map_err(|error| error.to_string())
+        .map_err(|error| FillError::ReviewInvalidated(error.to_string()))
     };
     let job = checked_job(ws)?;
     if !source_reviewed {
@@ -943,6 +945,10 @@ pub fn apply_reviewed_text_fields_with_replacements(
         execute_and_verify_field(driver, preview, field, &command, completed, || {
             checked_job(ws).map(|_| ())
         })?;
+        #[cfg(all(test, windows))]
+        if let Some(change) = AFTER_REVIEWED_FIELD.take() {
+            change();
+        }
         verify_batch_network(driver, network_count)?;
     }
     // Check again after all writes because later fields can change earlier ones.
@@ -954,6 +960,11 @@ pub fn apply_reviewed_text_fields_with_replacements(
     verify_batch_network(driver, network_count)?;
     checked_job(ws)?;
     Ok(preview.suggestions.len())
+}
+
+#[cfg(all(test, windows))]
+thread_local! {
+    pub(crate) static AFTER_REVIEWED_FIELD: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }
 
 fn verify_batch_network(driver: &mut dyn BrowserDriver, baseline: u64) -> Result<(), FillError> {
@@ -1000,8 +1011,8 @@ fn execute_and_verify_field(
     field: &waypoint_applications::form_mapping::FormField,
     command: &BrowserCommand,
     completed: &mut Vec<Value>,
-    before_write: impl FnOnce() -> Result<(), String>,
-) -> Result<(), String> {
+    before_write: impl FnOnce() -> Result<(), FillError>,
+) -> Result<(), FillError> {
     // Avoid generating input/change events when the exact reviewed value is
     // already visible and valid. Verification remains required and the field
     // stays in the completed set for subsequent checks.
@@ -3176,7 +3187,7 @@ mod tests {
         };
         let mut driver = RejectingDriver { written: vec![] };
         let mut completed = vec![];
-        let outcome: Result<(), String> = preview.suggestions.iter().try_for_each(|mapping| {
+        let outcome = preview.suggestions.iter().try_for_each(|mapping| {
             let field = preview
                 .schema
                 .fields
@@ -3196,7 +3207,10 @@ mod tests {
                 || Ok(()),
             )
         });
-        assert!(outcome.unwrap_err().contains("Name (field 1 of 2)"));
+        assert!(outcome
+            .unwrap_err()
+            .to_string()
+            .contains("Name (field 1 of 2)"));
         assert_eq!(driver.written, vec!["#first"]);
         assert_eq!(completed.len(), 1);
         assert_eq!(completed[0]["verified"], false);
@@ -3255,9 +3269,9 @@ mod tests {
             || Ok(()),
         )
         .unwrap_err();
-        assert!(error.contains("Reference code"));
-        assert!(error.contains("required format"));
-        assert!(!error.contains("private-fixture"));
+        assert!(error.to_string().contains("Reference code"));
+        assert!(error.to_string().contains("required format"));
+        assert!(!error.to_string().contains("private-fixture"));
         assert!(completed.is_empty());
     }
 
