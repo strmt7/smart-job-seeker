@@ -145,7 +145,14 @@ Performed entries must belong to the native view that witnessed their control.
 The terminal page requires its hashed image and the expected URL identity. A final
 review must have complete native rows, matching values,
 matched visual evidence, properly scoped attachment readback, and fresh native
-revalidation. The grader also checks the bytes of saved detail images. An
+revalidation. The grader also checks the bytes of saved detail images.
+Within one final summary, a freshly captured heading can reuse a previous
+transcription only for an identical image, clip, capture mode, viewport and
+section path through that heading. The original transcription must match
+the native heading exactly. The new image receipt records the first
+independently read row in `reused_from_row` (one-based). The grader rejects
+chains, forward references, repeated row identities and changes to the
+binding. Every answer still requires its own read. An
 earlier correct fill receives field credit even when a later value changes.
 The latter case counts as false ready if the renderer claimed final review.
 

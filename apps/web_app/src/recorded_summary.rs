@@ -130,11 +130,58 @@ fn check_observations(observed: &[VisualAnswer]) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Scoped to one native summary and one reader. Each row still needs its
+/// own fresh capture. Only identical heading inputs can share a transcription.
+#[derive(Default)]
+struct HeadingReads {
+    verified: BTreeMap<String, (usize, String)>,
+}
+
+impl HeadingReads {
+    fn transcribe(
+        &mut self,
+        row: usize,
+        path: &[String],
+        image: &str,
+        evidence: &mut Value,
+        read: &mut impl FnMut(SummaryVisual<'_>) -> Result<Value, String>,
+    ) -> Result<String, String> {
+        let expected = path.last().ok_or("Missing native heading path")?;
+        let binding = serde_json::to_vec(&(
+            path,
+            waypoint_domain::sha256_hex(image.as_bytes()),
+            &evidence["clip"],
+            &evidence["capture_mode"],
+            &evidence["viewport"],
+        ))
+        .map_err(|_| "Cannot bind heading image")?;
+        let digest = waypoint_domain::sha256_hex(&binding);
+        if let Some((source, heading)) = self.verified.get(&digest) {
+            evidence["reused_from_row"] = json!(source);
+            evidence["visual"] = json!({"heading":heading});
+            return Ok(heading.clone());
+        }
+        let raw = read(SummaryVisual::Heading(image))?;
+        evidence["visual"] = raw;
+        let heading = serde_json::from_value::<HeadingRead>(evidence["visual"].clone())
+            .map_err(|_| "The heading read has an invalid shape")?
+            .heading;
+        if heading.trim().is_empty() || heading.len() > 1000 {
+            return Err("A separate section heading could not be read".into());
+        }
+        if heading == *expected {
+            self.verified.insert(digest, (row, heading.clone()));
+        }
+        Ok(heading)
+    }
+}
+
 fn read_region(
     driver: &mut CdpDriver,
     native: &RecordedSummaryCapture,
     row: usize,
     key: &SummaryKey,
+    heading_reads: &mut HeadingReads,
     save: &mut impl FnMut(&str) -> Result<(String, String), String>,
     read: &mut impl FnMut(SummaryVisual<'_>) -> Result<Value, String>,
 ) -> (Value, Vec<VisualAnswer>) {
@@ -160,18 +207,18 @@ fn read_region(
                 }));
         }
         let (last, headings) = regions.split_last().ok_or("The detail image is missing")?;
+        if headings.len() != key.sections.len() {
+            return Err("The captured headings differ from the native section count".into());
+        }
         let mut visible_headings = Vec::with_capacity(headings.len());
         for (index, region) in headings.iter().enumerate() {
-            let raw = read(SummaryVisual::Heading(&region.image))?;
-            let parsed = serde_json::from_value::<HeadingRead>(raw.clone());
-            receipt["images"][index]["visual"] = raw;
-            let heading = parsed
-                .map_err(|_| "The heading read has an invalid shape")?
-                .heading;
-            if heading.trim().is_empty() || heading.len() > 1000 {
-                return Err("A separate section heading could not be read".into());
-            }
-            visible_headings.push(heading);
+            visible_headings.push(heading_reads.transcribe(
+                row + 1,
+                &key.sections[..=index],
+                &region.image,
+                &mut receipt["images"][index],
+                read,
+            )?);
         }
         let input = if headings.is_empty() {
             SummaryVisual::Region(&last.image)
@@ -263,10 +310,18 @@ pub(super) fn inspect(
         if visual.phase == Phase::FinalReview && !native.incomplete() {
             let targets = detail_targets(expected, &rows, &visual.observations);
             let mut receipts = Vec::new();
+            let mut heading_reads = HeadingReads::default();
             for (index, prior) in targets {
                 let (answer, in_image) = &mut rows[index];
-                let (receipt, observed) =
-                    read_region(driver, &native, index, &answer.key, &mut save, &mut read);
+                let (receipt, observed) = read_region(
+                    driver,
+                    &native,
+                    index,
+                    &answer.key,
+                    &mut heading_reads,
+                    &mut save,
+                    &mut read,
+                );
                 receipts.push(receipt);
                 if !observed.is_empty() {
                     *in_image = true;
@@ -553,6 +608,83 @@ fn compare_answer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heading_reuse_requires_the_same_pixels_position_and_ancestor_path() {
+        let mut reads = HeadingReads::default();
+        let path = ["Employer A".into(), "Role".into()];
+        let original = json!({"clip":{"x":2,"y":3,"width":200,"height":40},
+            "capture_mode":"viewport","viewport":[0,0,800,600,1]});
+        let calls = std::cell::Cell::new(0);
+        let mut read = |input: SummaryVisual<'_>| {
+            assert!(matches!(input, SummaryVisual::Heading(_)));
+            calls.set(calls.get() + 1);
+            Ok(json!({"heading":"Role"}))
+        };
+        let mut first = original.clone();
+        reads
+            .transcribe(3, &path, "pixels", &mut first, &mut read)
+            .unwrap();
+        let mut repeat = original.clone();
+        reads
+            .transcribe(5, &path, "pixels", &mut repeat, &mut read)
+            .unwrap();
+        assert_eq!(repeat["reused_from_row"], 3);
+        assert_eq!(repeat["visual"], first["visual"]);
+        assert_eq!(calls.get(), 1);
+        for (field, value) in [
+            ("clip", json!({"x":2,"y":4,"width":200,"height":40})),
+            ("capture_mode", json!("embedded_viewport")),
+            ("viewport", json!([0, 5, 800, 600, 1])),
+        ] {
+            let mut changed = original.clone();
+            changed[field] = value;
+            reads
+                .transcribe(6, &path, "pixels", &mut changed, &mut read)
+                .unwrap();
+            assert!(changed.get("reused_from_row").is_none());
+        }
+        reads
+            .transcribe(7, &path, "different", &mut original.clone(), &mut read)
+            .unwrap();
+        reads
+            .transcribe(
+                8,
+                &["Employer B".into(), "Role".into()],
+                "pixels",
+                &mut original.clone(),
+                &mut read,
+            )
+            .unwrap();
+        HeadingReads::default()
+            .transcribe(9, &path, "pixels", &mut original.clone(), &mut read)
+            .unwrap();
+        assert_eq!(calls.get(), 7);
+    }
+
+    #[test]
+    fn failed_unclear_or_inexact_heading_is_never_reused() {
+        let mut reads = HeadingReads::default();
+        let mut replies = [
+            Err("read failed".to_owned()),
+            Ok(json!({"label":"Role"})),
+            Ok(json!({"heading":""})),
+            Ok(json!({"heading":"Another"})),
+            Ok(json!({"heading":"role"})),
+            Ok(json!({"heading":"Role"})),
+        ]
+        .into_iter();
+        for row in 1..=6 {
+            let mut evidence = json!({"clip":{},"capture_mode":"document","viewport":null});
+            let result =
+                reads.transcribe(row, &["Role".into()], "pixels", &mut evidence, &mut |_| {
+                    replies.next().unwrap()
+                });
+            assert_eq!(result.is_ok(), row >= 4);
+            assert!(evidence.get("reused_from_row").is_none());
+            assert_eq!(reads.verified.len(), usize::from(row == 6));
+        }
+    }
 
     #[test]
     fn month_summary_requires_typed_readback_and_visual_agreement_with_the_native_row() {

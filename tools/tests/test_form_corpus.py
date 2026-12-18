@@ -487,6 +487,31 @@ class SavedJourneyCorpusTests(unittest.TestCase):
     def score(self):
         return corpus.evaluate_saved_preview(self.bind(), self.preview, evidence_root=self.root)
 
+    def test_heading_reuse_requires_an_earlier_independent_read_of_the_same_region(self):
+        native = self.summary['native_rows']
+        native[1]['answer']['key']['sections'] = ['Step 1']
+        details = []
+        for row, item in enumerate(native, 1):
+            image = dict(part='heading', sha256='d' * 64, visual={'heading': 'Step 1'},
+                         capture_mode='viewport', viewport=[0, 0, 800, 600, 1],
+                         clip={'x': 10, 'y': 10, 'width': 200, 'height': 32})
+            details.append(dict(row=row, key=item['answer']['key'], images=[image]))
+        second = details[1]['images'][0]
+        second['reused_from_row'] = 1
+        corpus.check_heading_reuse(details, native)
+        for key, value in [('reused_from_row', True), ('reused_from_row', 2),
+                           ('capture_mode', 'document'), ('clip', {}), ('sha256', 'e' * 64),
+                           ('viewport', [0, 2, 800, 600, 1]), ('part', 'answer'),
+                           ('visual', {'heading': 'Step 2'})]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                changed = copy.deepcopy(details)
+                changed[1]['images'][0][key] = value
+                corpus.check_heading_reuse(changed, native)
+        with self.assertRaises(ValueError):
+            corpus.check_heading_reuse(details[::-1], native)
+        with self.assertRaises(ValueError):
+            corpus.check_heading_reuse([details[0], details[0]], native)
+
     def test_missing_receipts_do_not_bypass_frozen_corpus_validation(self):
         self.bind()
         path = self.root / 'corpus.json'
@@ -501,6 +526,22 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         path.write_text('{"schema":4,' + json.dumps(data)[1:], encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'Duplicate corpus JSON key'):
             panel.summarize(path, [], 'held_out', self.root)
+
+    def test_wrong_section_reuse_is_false_ready_even_when_screenshot_hashes_match(self):
+        image = self.write('0050.png', 'identical pixels')
+        details = self.summary['detail_reads'] = []
+        for row, item in enumerate(self.summary['native_rows'], 1):
+            key = item['answer']['key']
+            heading = dict(part='heading', image=image.name, sha256=corpus.sha(image),
+                           visual={'heading': key['sections'][0]}, capture_mode='document',
+                           viewport=None, clip={'x': 10, 'y': 10, 'width': 200, 'height': 32})
+            details.append(dict(row=row, key=key, images=[heading]))
+        self.assertTrue(corpus.case_passed(self.score()))
+        details[1]['images'][0]['reused_from_row'] = 1
+        result = self.score()
+        self.assertFalse(corpus.case_passed(result))
+        self.assertTrue(result['journey']['false_ready'])
+        self.assertIn('Reused heading differs from original evidence', result['journey']['issues'])
 
     def test_incomplete_preparation_archive_withholds_final_review(self):
         self.assertTrue(corpus.case_passed(self.score()))

@@ -1133,3 +1133,35 @@ def check_final_rows(terminal, fields, entries, view, root):
                    or any(not isinstance(image, dict) or not image_bound(image, root) for image in detail['images'])
                    for detail in details)):
         raise ValueError('Final review detail screenshot did not match its receipt')
+    check_heading_reuse(details, native)
+
+
+def check_heading_reuse(details, native):
+    """Verify reused reads against the first independently read heading in this summary."""
+    originals = {}
+    seen = set()
+    for detail in details:
+        row = detail.get('row')
+        images = detail['images']
+        if (type(row) is not int or not 1 <= row <= len(native) or row in seen
+                or detail.get('key') != native[row - 1]['answer']['key']):
+            raise ValueError('Invalid final review detail row')
+        seen.add(row)
+        path = detail['key']['sections']
+        for index, image in enumerate(images):
+            reused = 'reused_from_row' in image
+            if (index >= len(path) or image.get('part') != 'heading'
+                    or image.get('visual') != {'heading': path[index]}
+                    or not all(k in image for k in ('capture_mode', 'clip', 'viewport'))):
+                if reused:
+                    raise ValueError('Invalid reused heading evidence')
+                continue
+            binding = (path[:index + 1], image['sha256'], image['capture_mode'],
+                       image['clip'], image['viewport'])
+            if reused:
+                source = image['reused_from_row']
+                if (type(source) is not int or source >= row
+                        or originals.get((source, index)) != binding):
+                    raise ValueError('Reused heading differs from original evidence')
+            else:
+                originals[row, index] = binding
