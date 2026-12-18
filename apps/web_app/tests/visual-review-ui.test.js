@@ -21,12 +21,20 @@ assert.equal(status(field, [field], [observed], true), 'transcription and live v
 assert.equal(status({...field,dom_status:'unconfirmed'}, [field], [observed], true), 'live field value not confirmed');
 assert.equal(status({...field,dom_status:undefined}, [field], [observed], true), 'live field value not confirmed');
 const earlier = {label:'Email',expected:field.expected,status:'unobserved'};
+for(const conflict of [{ambiguous:true},{expected:'changed'},{label:'Referee — Email'}]){
+ assert.equal(autoRetry([earlier],[],true,true,[{...earlier,...conflict}],
+  [{label:'Email',selector:'#email'}],[{value:'#email'}]).total,0);
+}
 const later = {label:'Email',expected:field.expected,status:'matches_transcription',dom_status:'matches'};
 assert.equal(status(earlier,[earlier],[observed],true,[later]), 'transcription and live value match reviewed answer');
 assert.equal(status(earlier,[earlier],[observed],true,[later,{...later,dom_status:'unconfirmed'}]), 'live field value not confirmed');
-assert.equal(status(earlier,[earlier],[observed],true,[{...later,expected:'different'}]), 'live field value not confirmed');
+assert.equal(status(earlier,[earlier],[observed],true,[{...later,expected:'different'}]), 'reviewed answer changed during inspection');
 assert.equal(status(earlier,[earlier],[observed],false,[later]), 'capture changed or freshness could not be confirmed');
 const ambiguous = {...field, ambiguous: true};
+assert.equal(status(earlier,[earlier],[observed],true,[later,ambiguous]),'not uniquely observed');
+assert.equal(status(earlier,[earlier],[observed],true,[later,{...earlier,status:'differs_from_transcription'}]),'transcription differs from reviewed answer');
+assert.equal(status(earlier,[earlier],[observed],true,[later,{...later,expected:'changed'}]),'reviewed answer changed during inspection');
+assert.equal(status(earlier,[earlier],[observed],true,[later,{...later,label:'Reference — Email'}]),'not uniquely observed');
 assert.equal(status(ambiguous, [ambiguous], [observed], true), 'not uniquely observed');
 assert.equal(status(ambiguous, [ambiguous], [observed], false), 'capture changed or freshness could not be confirmed');
 assert.equal(status(field, [field], [observed], false), 'capture changed or freshness could not be confirmed');
@@ -73,6 +81,16 @@ console.log('Typed native-display comparison requires exact source observation, 
 const nested = {label:'Applicant — Work history — E-mail',expected:'A@example.invalid',status:'matches_transcription',dom_status:'matches'};
 const reading = label => ({label,visible_value:nested.expected});
 const confirmed = 'transcription and live value match reviewed answer';
+for (const [first,second] of [
+ ['Applicant - Email','Applicant — Email'],
+ ['Applicant — Work - Email','Applicant - Work — Email'],
+ ['Email','Reference — Email']
+]){
+ const items=[first,second].map(label=>({...nested,label}));
+ for(const item of items){
+  assert.equal(status(item,items,[reading(item.label)],true),'not uniquely observed');
+ }
+}
 for(const label of ['Applicant—Work history—E-mail','Applicant – Work history - E-mail','Applicant -- Work history — E-mail']){
   assert.equal(status(nested,[nested],[reading(label)],true),confirmed);
 }

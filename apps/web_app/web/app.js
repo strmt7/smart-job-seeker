@@ -1692,10 +1692,15 @@ function showFitBadge(badge,text){badge.textContent=text;badge.hidden=false;if(b
  */
 function visualComparisonStatus(item,expected,observations,allFresh,segmentComparisons=[]){
  if(!allFresh)return 'capture changed or freshness could not be confirmed';
- if(item.ambiguous===true)return 'not uniquely observed';
- const {same,matches,checks}=visualFieldEvidence(item,expected,observations,segmentComparisons);
+ return classifyFreshVisualEvidence(item,visualFieldEvidence(item,expected,observations,segmentComparisons));
+}
+/** Classify a fresh comparison from the same evidence used for retry eligibility. */
+function classifyFreshVisualEvidence(item,{same,matches,checks,conflictingScope,changedAnswer}){
+ if(conflictingScope||checks.some(check=>check.ambiguous===true))return 'not uniquely observed';
+ if(changedAnswer)return 'reviewed answer changed during inspection';
  if(checks.some(check=>check.dom_status==='unconfirmed'))return 'live field value not confirmed';
  if(same.length!==1||matches.length!==1)return 'not uniquely observed';
+ if(checks.some(check=>check.status==='differs_from_transcription'))return 'transcription differs from reviewed answer';
  const nativeMatch=checks.some(check=>check.status==='matches_transcription'&&check.dom_status==='matches'&&check.normalization?.method==='native_display'&&['month','time','date_time_local'].includes(check.normalization.field_type)&&check.normalization.visible_value===matches[0].visible_value&&check.normalization.canonical_value===item.expected);
  return matches[0].visible_value===item.expected||nativeMatch?(checks.some(check=>check.dom_status==='matches')?'transcription and live value match reviewed answer':'live field value not confirmed'):'transcription differs from reviewed answer';
 }
@@ -1705,7 +1710,7 @@ function visualComparisonStatus(item,expected,observations,allFresh,segmentCompa
  * @param {object[]} expected Expected comparison inventory.
  * @param {object[]} observations Visual observations.
  * @param {object[]} segmentComparisons Optional retained detail comparisons.
- * @returns {object} Matching expected items, observed items and checks.
+ * @returns {object} Matching expected items, observations, checks and any scope or answer conflicts.
  */
 function visualFieldEvidence(item,expected,observations,segmentComparisons=[]){
  // Mirror the backend's scoped-label comparison. Alternate dash punctuation
@@ -1724,16 +1729,34 @@ function visualFieldEvidence(item,expected,observations,segmentComparisons=[]){
   }
   return name===leaf;
  };
- const same=expected.filter(other=>{
-  const name=normalize(other.label);
-  return scoped?matchesScope(name)||(!name.includes('—')&&name===leaf):name.split(' — ').at(-1)===leaf;
- });
+ // As in competing_labels, a possible collision can only withhold credit.
+ // A literal dash is interchangeable only with a section boundary.
+ const words=label.split(' ');
+ const competes=name=>{
+  if(name===label)return true;
+  const otherScoped=name.includes('—');
+  if(!scoped&&!otherScoped)return false;
+  if(scoped!==otherScoped&&name.split(' — ').at(-1)===leaf)return true;
+  const other=name.split(' ');
+  return words.length===other.length&&words.every((word,i)=>word===other[i]
+   ||(word==='—'&&['-','--','–'].includes(other[i]))
+   ||(other[i]==='—'&&['-','--','–'].includes(word)));
+ };
+ const same=expected.filter(other=>competes(normalize(other.label)));
  const matches=observations.filter(other=>{
   const name=normalize(other.label);
   return matchesScope(name)||(!scoped&&name.includes('—')&&name.split(' — ').at(-1)===label);
  });
- const checks=[item,...segmentComparisons.filter(other=>normalize(other.label)===label&&other.expected===item.expected)];
- return {same,matches,checks};
+ const checks=[item];
+ let conflictingScope=false,changedAnswer=false;
+ for(const other of segmentComparisons){
+  const name=normalize(other.label);
+  if(name!==label){
+   if(competes(name))conflictingScope=true;
+  }else if(other.expected!==item.expected)changedAnswer=true;
+  else checks.push(other);
+ }
+ return {same,matches,checks,conflictingScope,changedAnswer};
 }
 /**
  * Resolves a uniquely labelled retry field only among eligible selector options.
@@ -1758,8 +1781,9 @@ function visualAutoRetryCandidates(expected,observations,allFresh,coverage,segme
  const empty={selectors:[],remaining:0,total:0};
  if(!allFresh||coverage!==true||!Array.isArray(expected)||!expected.length)return empty;
  const checks=expected.map(item=>{
-  const status=visualComparisonStatus(item,expected,observations,allFresh,segmentComparisons),evidence=visualFieldEvidence(item,expected,observations,segmentComparisons);
-  const missing=status==='not uniquely observed'&&item.ambiguous!==true&&item.status==='unobserved'&&evidence.same.length===1&&evidence.matches.length===0&&evidence.checks.every(check=>check.status==='unobserved'&&check.ambiguous!==true&&check.dom_status!=='unconfirmed');
+  const evidence=visualFieldEvidence(item,expected,observations,segmentComparisons);
+  const status=classifyFreshVisualEvidence(item,evidence);
+  const missing=status==='not uniquely observed'&&!evidence.conflictingScope&&!evidence.changedAnswer&&item.status==='unobserved'&&evidence.same.length===1&&evidence.matches.length===0&&evidence.checks.every(check=>check.status==='unobserved'&&check.ambiguous!==true&&check.dom_status!=='unconfirmed');
   return {item,status,missing};
  });
  if(checks.some(check=>!check.missing&&!['transcription differs from reviewed answer','transcription and live value match reviewed answer'].includes(check.status)))return empty;
@@ -1772,7 +1796,15 @@ function visualAutoRetryCandidates(expected,observations,allFresh,coverage,segme
  * @param {object} item Saved comparison and native readback state.
  * @returns {string} Historical comparison notice.
  */
-function recoveredVisualComparisonLabel(item){if(item?.dom_status==='unconfirmed')return 'live field value was not confirmed; inspect it manually';if(item?.status==='matches_transcription'&&item?.dom_status==='matches')return 'transcription and live field value matched at the time of the check';if(item?.status==='matches_transcription')return 'transcription matched; live field value was not confirmed';if(item?.status==='differs_from_transcription')return 'transcription differed from the reviewed answer';if(item?.status==='unobserved')return 'not uniquely observed or not confirmed';return 'comparison unavailable';}
+function recoveredVisualComparisonLabel(item){
+ if(item?.ambiguous===true)return 'multiple fields could match this label. Check the section and value manually.';
+ if(item?.dom_status==='unconfirmed')return 'live field value was not confirmed; inspect it manually';
+ if(item?.status==='matches_transcription'&&item?.dom_status==='matches')return 'transcription and live field value matched at the time of the check';
+ if(item?.status==='matches_transcription')return 'transcription matched; live field value was not confirmed';
+ if(item?.status==='differs_from_transcription')return 'transcription differed from the reviewed answer';
+ if(item?.status==='unobserved')return 'not uniquely observed or not confirmed';
+ return 'comparison unavailable';
+}
 /**
  * Checks whether visual review reported a discrepancy or unconfirmed live value.
  * @param {object} review Visual review result.

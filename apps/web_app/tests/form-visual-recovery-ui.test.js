@@ -47,6 +47,15 @@ test('a recovered half segment uses exact capture scope and remains historical',
   assert.equal(f.saved.has(key),false);
 });
 
+test('a recovered ambiguous field cannot appear verified even with a matching readback',async()=>{
+  const comparison={label:'Email',status:'matches_transcription',dom_status:'matches',ambiguous:true};
+  const f=fixture(capture,[{...complete,visual_review:{observations:[],comparisons:[comparison]}}]);
+  await f.run();
+  assert.match(text(f.panels[0]),/Email: multiple fields could match/i);
+  assert.doesNotMatch(text(f.panels[0]),/matched at the time/);
+  assert.deepEqual(f.calls,[scope]);
+});
+
 test('recovery returns control after 240 running statuses and retries the original receipt',async()=>{
   const running={...complete,status:'running'};
   const f=fixture(capture,Array(240).fill(running));
