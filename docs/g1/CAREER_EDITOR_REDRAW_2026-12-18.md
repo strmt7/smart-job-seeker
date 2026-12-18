@@ -29,6 +29,23 @@ remains unconfirmed. The narrow selection screenshot had SHA-256
 in each run. Each recorded an AppContainer with zero capabilities, no
 loopback exemption and completed cleanup.
 
-These are repeated checks of two controlled changes using synthetic replies.
-They do not measure Qwen accuracy or replacement of an employer's native
-form during inference. Those scenarios remain open.
+## Reinspection notes
+
+The extended synthetic replay on 18 December passed all four cases at the
+same two widths. After the editor replacement, only the second section ID
+changed in the next schema. The summary identified field 2 even though both
+captions were identical. The prior edit appeared under the earlier section
+and both new inputs were empty. Neither viewport overflowed. The private
+result had SHA-256
+`dd134b365b3d5dd4d6afb1137d08ffe6eee1f10093641a355cc056634c53c714`.
+
+The workspace keeps typed, non-sensitive text and date edits for one explicit
+reinspection of the same job and origin. The notes do not accompany the
+server request. The new review requires fresh selections when notes appear.
+Suggestions, checkboxes, files and previous approvals are outside this feature.
+The notes are temporary and do not survive a reload.
+
+The synthetic replay exercises the production comparison and notes functions
+with a simulated next schema. It does not test the entire navigation task.
+The [native inference results](LIVE_CAREER_REDRAW_2026-12-18.md) cover
+invalidation before reinspection. The combined journey remains open.

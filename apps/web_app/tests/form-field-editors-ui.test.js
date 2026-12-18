@@ -127,4 +127,44 @@ const indexedSuggestions = indexedFields.slice().reverse().map(field=>({
 const indexed = ctx.appendFormFieldEditors(node('div'),{}, {fields:indexedFields,suggestions:indexedSuggestions,repeated_label_selectors:[]}, {profile:{}});
 assert.equal(selectorReads,200);
 assert.deepEqual(Array.from(indexed.selections,item=>item.box.value),indexedFields.map(field=>field.selector));
+function checkReinspectionNotes() {
+  const priorFields = ['Institution','Employer','Sensitive'].map((label,index)=>({
+    label,selector:'#'+index,field_type:'text',sensitive:index===2,context:{sections:[{id:'old',label:'Earlier role'}]}
+  }));
+  const priorInputs = priorFields.map(()=>node('input'));
+  const edits = new Map();
+  ctx.trackManualEdits(edits,priorFields,[{selector:'#0',input:priorInputs[0]},{selector:'#2',input:priorInputs[2]}],
+    [{box:{value:'#1'},input:priorInputs[1],original:'Original'}]);
+  assert.equal(priorInputs[2].listeners.input,undefined);
+  function edit(index,value,isTrusted=true) {
+    priorInputs[index].value=value;
+    priorInputs[index].listeners.input({isTrusted});
+  }
+  edit(0,'Model answer',false);
+  edit(1,'Original');
+  assert.equal(edits.size,0);
+  edit(0,'First correction');
+  edit(0,'');
+  edit(1,'Corrected');
+  edit(1,'Original');
+  assert.equal(edits.size,0);
+  edit(0,'<b>Manual correction</b>');
+  const prior={jobId:'original',origin:'https://fixture.invalid',manualEdits:edits,fields:priorFields};
+  const next={origin:prior.origin,review_mode:'active',fields:[]};
+  const notesPanel=node('div');
+  for (const [result,job] of [[next,'other'],[{...next,origin:'https://other.invalid'},'original'],
+    [{...next,review_mode:'inspect_again'},'original']]) {
+    assert.equal(ctx.appendEarlierEdits(notesPanel,prior,result,job),false);
+  }
+  assert.equal(notesPanel.children.length,0);
+  assert.equal(ctx.appendEarlierEdits(notesPanel,prior,next,'original'),true);
+  const notes=notesPanel.children[0];
+  assert.equal(notes.tag,'details');
+  assert.equal(notes.children[2].textContent,'Earlier field 1 · Earlier role › Institution');
+  assert.equal(notes.children[3].textContent,'<b>Manual correction</b>');
+  assert.deepEqual(next.fields,[]);
+  edit(0,'Automatic replacement',false);
+  assert.equal(edits.size,0);
+}
+checkReinspectionNotes();
 console.log('Form editor ownership, first-match suggestions, selection cap, filtering and ordered indexing passed.');

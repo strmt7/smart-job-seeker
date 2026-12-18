@@ -45,8 +45,11 @@ This mode loads the current history controls and styles directly. It needs no
 compiled application or model. Delayed synthetic replies allow replacement
 of a same-selector editor before suggestions arrive and after selection.
 Check the empty replacement, unchanged detached input, retained manual edit
-and disabled stale actions at both widths. Inspect the screenshots under
-the printed private evidence directory.
+and disabled stale actions at both widths. The synthetic reinspection also
+changes only the second section ID. Verify that the summary points to the
+second field, that the earlier edit appears as read-only text, and that both
+new controls are empty. Inspect the screenshots under the printed private
+evidence directory.
 
 For native control identity, run
 `py -3.13 -B tools/qualify_review_ui.py --browser-bundle $browser --native-career-redraw`

@@ -6,6 +6,15 @@ const path = require('node:path');
 
 async function checkCareer(browser, file, result) {
   const asset = name => fs.readFileSync(path.join(__dirname, '../web', name), 'utf8');
+  const app = asset('app.js');
+  const section = (start,end) => {
+    const from = app.indexOf(start), to = app.indexOf(end,from);
+    assert.ok(from>=0 && to>from);
+    return app.slice(from,to);
+  };
+  const review = [section('function element(', '\n'),
+    section('function formRescanDifference(', 'async function followFormNavigation('),
+    section('function trackManualEdits(', 'function createFormMultiSelect(')].join('\n');
   const context = await browser.newContext({viewport:{width:1440,height:844},serviceWorkers:'block'});
   try {
     await context.route('**/*', route => {
@@ -21,7 +30,7 @@ async function checkCareer(browser, file, result) {
     await page.setContent('<!doctype html><meta charset="utf-8"><style>'+asset('style.css')+
       '</style><style>'+asset('workspace-theme.css')+
       '</style><section style="max-width:620px;margin:auto;padding:16px"></section>'+
-      '<script>'+asset('history-mapping.js')+'</script>');
+      '<script>'+review+'</script><script>'+asset('history-mapping.js')+'</script>');
     for (const width of [1440, 390]) {
       if (page.viewportSize().width !== width) await page.setViewportSize({width,height:844});
       for (const phase of ['pending', 'selected']) {
@@ -32,7 +41,7 @@ async function checkCareer(browser, file, result) {
           delete window.release;
           delete window.original;
           const fields = ['first','second'].map(id => ({
-            selector:'#'+id, label:'Employer', field_type:'text',
+            selector:'#'+id, label:'Employer', field_type:'text', sensitive:false,
             context:{sections:[{id,label:'Employment'}]}
           }));
           const answers = fields.map(({selector}, i) => {
@@ -44,6 +53,9 @@ async function checkCareer(browser, file, result) {
             root.append(label);
             return {selector,input};
           });
+          const manualEdits = new Map();
+          trackManualEdits(manualEdits,fields,answers,[]);
+          window.earlier = {manualEdits,fields,jobId:'sample',origin:'https://fixture.invalid'};
           window.CandidateHistory = {parse:()=>({employment:[{id:'one',employer:'Oak Books',reviewed:true}],education:[]})};
           window.notify = message => {throw Error(message);};
           let calls = 0;
@@ -87,8 +99,28 @@ async function checkCareer(browser, file, result) {
         const values = await page.locator('#first,#second').evaluateAll(nodes=>nodes.map(el=>el.value));
         const retired = await page.locator('.history-proposal').count() === 0 &&
           await page.getByText('Check pending suggestions',{exact:true}).isDisabled();
-        result.cases.push({width,phase,values,retired});
         if (phase === 'selected') await page.screenshot({path:file(width+'-retired.png')});
+        await page.evaluate(() => {
+          const root = document.querySelector('section');
+          const current = {origin:earlier.origin,review_mode:'active',fields:structuredClone(earlier.fields)};
+          current.fields[1].context.sections[0].id = 'replacement';
+          root.replaceChildren(element('p',formRescanDifference(earlier,current)));
+          if (!appendEarlierEdits(root,earlier,current,'sample')) throw Error('Missing earlier edits');
+          for (const field of current.fields) {
+            const label=element('label',field.label);
+            label.append(document.createElement('input'));
+            root.append(label);
+          }
+        });
+        await page.getByText('Your edits from the previous inspection').click();
+        await page.getByText(/1 new or changed field\. 1 earlier field no longer matches/).waitFor();
+        await page.getByText(/Review Employment — Employer \(field 2\)/).waitFor();
+        await page.getByText('Earlier field 2 · Employment › Employer').waitFor();
+        assert.equal(await page.locator('.earlier-answer').innerText(),'Manual edit');
+        assert.deepEqual(await page.locator('input').evaluateAll(nodes=>nodes.map(el=>el.value)),['','']);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        if (phase === 'selected') await page.screenshot({path:file(width+'-notes.png')});
+        result.cases.push({width,phase,values,retired,referenceOnly:true});
       }
     }
   } finally {await context.close();}

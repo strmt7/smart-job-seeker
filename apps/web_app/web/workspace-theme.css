@@ -93,6 +93,7 @@ aside>#profile-section:has(.profile-editor[open]) { grid-column: 1 / -1; }
 .history-proposal:has(input:checked) { background: var(--accent-soft); }
 .history-proposal input { grid-column: 1; grid-row: 1; margin: 3px 0 0; }
 .history-proposal > :not(input) { grid-column: 2; white-space: pre-wrap; }
+.earlier-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
 .history-proposal-value { color: var(--ink); }
 .history-selection { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; justify-content: space-between; }
 .history-selection-count { color: var(--muted); font-variant-numeric: tabular-nums; }

@@ -113,7 +113,7 @@ def main():
     if args.career_redraw:
         inputs.append(script.with_name('qualify-career-redraw.cjs'))
         inputs.extend(REPO / 'apps/web_app/web' / name for name in
-                      ('history-mapping.js', 'style.css', 'workspace-theme.css'))
+                      ('app.js', 'history-mapping.js', 'style.css', 'workspace-theme.css'))
     elif args.contact_scope:
         inputs.extend([script.with_name('qualify-contact-scope.cjs'),
                        worker.with_name('field_label_context.js')])
@@ -156,12 +156,14 @@ def main():
                 or result['ready']['network_isolation']['loopback_exempt'] is not False):
             raise RuntimeError('Missing isolation or cleanup evidence')
         if args.career_redraw:
-            expected = [{'width': width, 'phase': phase, 'values': ['', 'Manual edit'], 'retired': True}
+            expected = [{'width': width, 'phase': phase, 'values': ['', 'Manual edit'],
+                         'retired': True, 'referenceOnly': True}
                         for width in (1440, 390) for phase in ('pending', 'selected')]
             if result['exits'] != [0] or result['cases'] != expected:
                 raise RuntimeError('Incomplete repeated career editor evidence')
             receipt['screenshots'] = {p.name: digest(p) for width in (1440, 390)
-                                      for p in (folder / f'{width}-choices.png', folder / f'{width}-retired.png')}
+                                      for p in (folder / f'{width}-choices.png', folder / f'{width}-retired.png',
+                                                folder / f'{width}-notes.png')}
         elif args.contact_scope:
             ids = ['contact-sections', 'contact-regions']
             if (result['exits'] != [0] or [case['id'] for case in result['cases']] != ids

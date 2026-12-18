@@ -18,4 +18,14 @@ const letter = {...resume,selector:'#letter',required:false};
 assert.match(difference({fields:[resume]},{fields:[letter]}),/1 new or changed field\. 1 earlier field no longer matches\. Review Upload document/);
 assert.match(difference({fields:[resume]},{fields:[{...resume,required:false}]}),/1 new or changed field\./);
 assert.match(difference({fields:[resume,letter]},{fields:[letter,resume]}),/0 new or changed fields\. 0 earlier fields no longer match/);
+const position = (id,label) => ({fields:[{selector:'#role',label:'Job title',field_type:'text',
+  context:{sections:[{id:'career',label:'Employment'},{id,label}]}}]});
+const first = position('row1','Current employer');
+assert.match(difference(first,position('row2','Current employer')),/1 new or changed field\. 1 earlier field no longer matches\. Review Current employer — Job title/);
+assert.match(difference(first,position('row1','Previous employer')),/Review Previous employer — Job title/);
+assert.match(difference(first,position('row1','Current employer')),/0 new or changed fields/);
+const moved = position('row1','Current employer');
+moved.fields[0].context.sections[0].id = 'reference';
+assert.match(difference(first,moved),/1 new or changed field\./);
+assert.match(difference({fields:[resume]},{fields:[{...resume,autocomplete:'email'}]}),/1 new or changed field\./);
 console.log('Form rescan comparison checks passed.');

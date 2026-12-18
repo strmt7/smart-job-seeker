@@ -38,6 +38,23 @@ async function exercise(message, visionFails=false, status={active:true,session_
   return {context,events,fill};
 }
 (async()=>{
+  const manualEdits = new Map([[0,'Local correction']]);
+  const requests = [];
+  let earlier;
+  const explicit = await exercise({code:'form_changed',message:'Changed'},false,undefined,{
+    document:{activeElement:null},manualEdits,
+    startFormReview:async(route,body)=>{requests.push([route,{...body}]);return 'explicit';},
+    followFormNavigation:async(task,job,previous)=>{earlier=previous;},
+  });
+  explicit.context.fillInProgress=false;
+  explicit.context.result.origin='https://fixture.invalid';
+  await explicit.context.inspectCurrentPage(false);
+  assert.deepEqual(requests,[['/api/form/rescan-start',{session_id:'fixture'}]]);
+  assert.equal(earlier.manualEdits,manualEdits);
+  assert.equal(earlier.fields,explicit.context.result.fields);
+  assert.equal(earlier.jobId,'saved');
+  assert.equal(earlier.origin,explicit.context.result.origin);
+  assert.equal(earlier.suggestions,undefined);
   const partial = await exercise('Autofill stopped after 1 successful field commands; review the browser.');
   assert.ok(partial.events.some(event=>event[0]==='warning'));
   assert.ok(partial.events.some(event=>event[0]==='inspect' && event[1]===false && event[2]===false));

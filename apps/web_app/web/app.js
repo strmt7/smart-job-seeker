@@ -10473,19 +10473,25 @@ function formRescanDifference(before, after) {
     const text = typeof field?.label === 'string' ? field.label.trim() : '';
     const label = text && text.length <= 200 ? text : 'Unidentified field';
     const selector = typeof field?.selector === 'string' && field.selector ? field.selector : null;
-    const identity = selector ? [selector, label, field.field_type, field.required === true, field.sensitive === true,
-      field.editing_mode, field.min_length_utf16, field.max_length_utf16, field.pattern] : [label];
-    return {label, key: JSON.stringify(identity)};
+    const sections = field?.context?.sections || [];
+    const identity = [selector, text, field?.field_type, field?.required === true, field?.sensitive === true,
+      field?.editing_mode, field?.min_length_utf16, field?.max_length_utf16, field?.pattern,
+      field?.autocomplete, field?.context?.select_prompt, sections.map(s => [s.id,s.label,s.inferred])];
+    const group = sections.at(-1)?.label?.trim();
+    const caption = group && !label.startsWith(group + ' — ') ? group + ' — ' + label : label;
+    return {label:caption.slice(0, 400), key: JSON.stringify(identity)};
   }
   const remaining = new Map(), added = [];
   for (const field of before.fields) {
     const {key} = describe(field);
     remaining.set(key, (remaining.get(key) || 0) + 1);
   }
-  for (const field of after.fields) {
-    const {label, key} = describe(field), count = remaining.get(key) || 0;
+  const current = after.fields.map(describe), captions = new Map();
+  for (const {label} of current) captions.set(label,(captions.get(label) || 0) + 1);
+  for (const [index,{label,key}] of current.entries()) {
+    const count = remaining.get(key) || 0;
     if (count) remaining.set(key, count - 1);
-    else added.push(label);
+    else added.push(captions.get(label)>1 ? `${label} (field ${index+1})` : label);
   }
   const removed = Array.from(remaining.values()).reduce((total, count) => total + count, 0);
   const shown = added.slice(0, 10);
@@ -10918,6 +10924,7 @@ function savedCoverLetterControl(job,input){
  * @returns {void} Rebuilds the review panel, session timer and guarded controls; does not itself submit an application.
  */
 function showFormPreview(job,result,previous,context){setWorkspaceView('applications');
+ const manualEdits = new Map();
  const root=document.querySelector('#form-preview'),panel=element('fieldset','','form-session-content');root.replaceChildren(panel);
  activeReviewSession=result.session_id;reviewSessionChecked=true;document.querySelector('#session-recovery').replaceChildren();
  const heading = element('h3', `Form review: ${job.title} · ${job.employer}`);
@@ -10939,6 +10946,9 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
   notice.id = 'form-rescan-difference';
   heading.setAttribute('aria-describedby', notice.id);
   panel.append(notice);
+ }
+ if (!stale && appendEarlierEdits(panel, previous, result, job.id)) {
+  result = {...result, requires_selection:true};
  }
  panel.append(element('p',`${result.visible ? 'Visible browser open. You can handle sign-in, CAPTCHA and other sections yourself.' : 'Headless browser open.'} Review actions do not intentionally submit an application. A website can still transmit or submit information as you type or interact; review mode cannot guarantee prevention.`, 'session-live'));
  const sessionEstimate=element('p','','session-estimate'),sessionAlert=element('p','','review-label');sessionAlert.setAttribute('role','status');panel.append(sessionEstimate,sessionAlert);let sessionTimer=null;
@@ -11577,9 +11587,10 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
  }
  visualButton.addEventListener('click',()=>inspectVisual());
  if (result.requires_selection === true) {
-   panel.append(element('p', 'Earlier answers were checked again. Select the fields you want to fill. Nothing is selected yet.', 'review-label'));
+   panel.append(element('p', 'Review the current questions and select the fields you want to fill. Nothing is selected yet.', 'review-label'));
  }
  const {selections,manualAnswers,desiredSelection}=appendFormFieldEditors(panel,job,result,context);
+ trackManualEdits(manualEdits, result.fields, manualAnswers, selections);
  const replacementApprovals=new Map();
 
  const attachmentFields = result.fields.filter(field => field.field_type === 'file' && !field.sensitive);
@@ -11634,7 +11645,10 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
    const task = await startFormReview('/api/form/rescan-start', body, job.id);
    // The task owns the browser now. Do not expose actions from the old session.
    panel.dataset.rescanning = 'true';
-   await followFormNavigation(task, job.id, result);
+   const earlier = automatic ? result : {
+    session_id:result.session_id, fields:result.fields, origin:result.origin, jobId:job.id, manualEdits
+   };
+   await followFormNavigation(task, job.id, earlier);
    if (ownedFocus && !panel.isConnected && document.activeElement === document.body) {
     root.querySelector('h3[aria-describedby="form-rescan-difference"], h3[aria-describedby="form-review-stale"]')?.focus();
    }
@@ -11740,6 +11754,59 @@ function createFormTextEditor(field, manual) {
  input.maxLength = 4000;
  if (manual) input.placeholder = 'Leave blank to handle manually';
  return input;
+}
+
+/**
+ * Remember typed corrections for one explicit reinspection, in memory only.
+ * @param {Map} edits Local notes indexed by position in the earlier form.
+ * @param {object[]} fields Earlier schema in display order.
+ * @param {object[]} answers Empty or manually editable controls.
+ * @param {object[]} selections Suggested controls with optional corrections.
+ * @returns {void} Attaches listeners without retaining editor references in notes.
+ */
+function trackManualEdits(edits, fields, answers, selections) {
+ const positions = new Map();
+ for (const [index,field] of fields.entries()) {
+  if (field.selector) positions.set(field.selector, positions.has(field.selector) ? null : index);
+ }
+ function watch(selector, input, original) {
+  const index = positions.get(selector), field = fields[index];
+  if (!field || field.sensitive !== false ||
+      !['text','text_area','email','date','month','time','date_time_local'].includes(field.field_type)) return;
+  input.addEventListener('input', event => {
+   edits.delete(index);
+   const value = input.value;
+   if (event.isTrusted && value.trim() && value !== original && value.length <= 4000) edits.set(index,value);
+  });
+ }
+ for (const item of answers) watch(item.selector, item.input, '');
+ for (const item of selections) watch(item.box.value, item.input, item.original);
+}
+
+/**
+ * Show previous manual text for comparison without binding it to a new control.
+ * @param {HTMLElement} panel New review panel.
+ * @param {object} previous Earlier inspection for this navigation.
+ * @param {object} result Current inspection.
+ * @param {string} jobId Verified job identifier.
+ * @returns {boolean} Whether fresh selection is needed to avoid overwriting corrections.
+ */
+function appendEarlierEdits(panel, previous, result, jobId) {
+ if (!previous?.manualEdits?.size || !jobId || previous.jobId !== jobId ||
+     !previous.origin || previous.origin !== result.origin || result.review_mode !== 'active') return false;
+ const notes = element('details','','review-label');
+ notes.append(element('summary','Your edits from the previous inspection'),
+  element('p','For reference only. Check the current section before reusing an answer. These notes disappear when you leave this review.'));
+ for (const [index,value] of previous.manualEdits) {
+  const field = previous.fields[index];
+  const sections = field.context?.sections?.map(section => section.label).filter(Boolean) || [];
+  const caption = field.label?.startsWith(sections[0] + ' — ') ? field.label :
+   [...sections,field.label].filter(Boolean).join(' › ');
+  const text = element('p',value,'earlier-answer');
+  notes.append(element('strong',`Earlier field ${index+1} · ${caption}`),text);
+ }
+ panel.append(notes);
+ return true;
 }
 
 /**
