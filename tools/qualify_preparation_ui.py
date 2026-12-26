@@ -1,5 +1,6 @@
 """Exercise a fictional saved preparation through the compiled Windows app."""
 import argparse
+from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
 import json
@@ -31,6 +32,7 @@ RECEIPT_NAME = "qualification.private.json"
 PANEL_RUN_NAME = "panel-run.private.json"
 PANEL_RECEIPT_BYTES = 32 * 1024**2
 PACKAGE_MANIFEST = "package-manifest.json"
+STRATA_PATHS = ("SJS_STRATA_PYTHON", "SJS_STRATA_ENGINE", "SJS_STRATA_PACK", "SJS_STRATA_VISION_DIR")
 PREPARATION_MANIFEST = 'preparation-manifest.json'
 PREPARATION_MANIFEST_BYTES = 512 * 1024
 PREPARATION_MAX_FILES = 2_000
@@ -420,13 +422,14 @@ def reviewed_model_matches(observed, *, minimum_completions=1):
             and observed["verified_completions"] >= minimum_completions)
 
 
-def grade_frozen_case(root, binding, terminal):
+def grade_frozen_case(root, binding, terminal, *, strata=False):
     """Independently grade the selected frozen form case and its retained terminal observation.
 
     Args:
         root: Private qualification evidence root.
         binding: Exact frozen case binding.
         terminal: Observed terminal result.
+        strata: Require a development-only Strata observation.
 
     Returns:
         Independent grade, checks and reviewed runtime identity result.
@@ -439,12 +442,21 @@ def grade_frozen_case(root, binding, terminal):
                          and not case["expected_fields"]
                          and case["workflow"]["terminal"]["reason"] == "no_editable_fields"
                          and not case["workflow"]["terminal"]["barriers"])
-    return {"passed": case_passed(evaluation)
-            and reviewed_model_matches(evaluation, minimum_completions=0 if empty_manual_stop else 1),
+    minimum = 0 if empty_manual_stop else 1
+    if strata:
+        # evaluate_saved_preview independently binds the private session,
+        # asset hashes, profile, image generations and candidate snapshot.
+        if (case["partition"] != "development" or case.get("source_kind") != "fictional"
+                or evaluation.get("model_engine") != "Strata" or evaluation.get("development_only") is not True):
+            raise ValueError("Strata requires a verified fictional development observation")
+        reviewed = evaluation["verified_completions"] >= minimum
+    else:
+        reviewed = reviewed_model_matches(evaluation, minimum_completions=minimum)
+    return {"passed": case_passed(evaluation) and reviewed,
             "case": evaluation, "memory": preview["model_admission"].get("memory")}
 
 
-def qualify_frozen_case(root, binding, terminal, snapshot, source_attempt):
+def qualify_frozen_case(root, binding, terminal, snapshot, source_attempt, *, strata=False):
     """Collect the selected frozen form case grade from the bound retained observations.
 
     Args:
@@ -453,12 +465,13 @@ def qualify_frozen_case(root, binding, terminal, snapshot, source_attempt):
         terminal: Observed terminal result.
         snapshot: Matching seeded candidate snapshot.
         source_attempt: Matching source archive attempt.
+        strata: Grade a fictional Strata development case.
 
     Returns:
         Evaluation and explicit issue if incomplete.
     """
     root = root.resolve(strict=True)
-    evaluation = grade_frozen_case(root, binding, terminal)
+    evaluation = grade_frozen_case(root, binding, terminal, strata=strata)
     issue = None
     if evaluation["case"]["workflow_completion"] == "verified_declared_final_review":
         issue = preparation_archive_issue(archive_record(root, terminal["attempt_id"]),
@@ -530,18 +543,24 @@ def copy_runtime(package, inventory, prefix, destination, owner=None):
             raise ValueError(f"Bundled bytes exceed the limit for {prefix}")
         target = destination / relative[len(prefix) + 1:]
         target.parent.mkdir(parents=True, exist_ok=True)
-        with original.open("rb") as source, target.open("xb") as staged:
-            remaining = size
-            while remaining:
-                chunk = source.read(min(remaining, 1024**2))
-                if not chunk:
-                    raise ValueError(f"Bundled file changed during staging in {prefix}")
-                staged.write(chunk)
-                remaining -= len(chunk)
-            if source.read(1):
-                raise ValueError(f"Bundled file grew during staging in {prefix}")
-        if owner is not None:
-            owner.track(target)
+        with original.open("rb") as source:
+            staged = target.open("xb")
+            try:
+                with staged:
+                    remaining = size
+                    while remaining:
+                        chunk = source.read(min(remaining, 1024**2))
+                        if not chunk:
+                            raise ValueError(f"Bundled file changed during staging in {prefix}")
+                        staged.write(chunk)
+                        remaining -= len(chunk)
+                    if source.read(1):
+                        raise ValueError(f"Bundled file grew during staging in {prefix}")
+            finally:
+                # Only a successful exclusive create confers ownership. Even
+                # an interrupted write can leave a substantial partial DLL.
+                if owner is not None:
+                    owner.track(target)
         if digest(target) != sha:
             raise ValueError(f"Staged file differs from its bundled inventory for {prefix}")
 
@@ -853,7 +872,7 @@ class PanelExecution:
     package_manifest_sha256: str | None = None
 
 
-def resume_after_receipt(path, cases, partition, corpus_digest, source_state, package_manifest_sha256):
+def resume_after_receipt(path, cases, partition, corpus_digest, source_state, package_manifest_sha256, *, strata=False):
     """Bind the next segment to the last allocated case's finalized receipt.
 
     Args:
@@ -874,6 +893,8 @@ def resume_after_receipt(path, cases, partition, corpus_digest, source_state, pa
     if path.name != RECEIPT_NAME:
         raise ValueError("Resume requires a finalized qualification receipt")
     path, receipt, _ = private_object(path, root)
+    if (receipt.get("receipt_version") == 5) != strata:
+        raise ValueError("Cannot change inference engine during panel continuation")
     original = receipt.get("original_case")
     case_id = original.get("id") if isinstance(original, dict) else None
     directory, planned = panel_segment_selection(path.parent.parent, root, cases, partition, corpus_digest)
@@ -915,6 +936,30 @@ def resume_after_receipt(path, cases, partition, corpus_digest, source_state, pa
     return case_id, PanelExecution(source_state, binaries, package_manifest_sha256)
 
 
+@contextmanager
+def panel_model(output, model_directory, case_count):
+    """Keep the original source or one verified cross-volume pair for the segment.
+
+    Individual case staging is disposable. Never use a finished case as the
+    source for another. Strata reads its selected files in place.
+    """
+    if (model_directory is None or case_count < 2
+            or model_directory.stat().st_dev == output.stat().st_dev):
+        yield model_directory
+        return
+    owner = StagedInputs(output)
+    stage_reviewed_model(output, model_directory, owner)
+    try:
+        revision = json.loads(CATALOGUE.read_bytes())["revision"]
+        yield output / "appdata/smart-job-seeker-control/native-models" / revision
+    finally:
+        cleanup = owner.finish()
+        with (output / "model-staging.private.json").open("x", encoding="utf-8") as file:
+            json.dump(cleanup, file)
+        if cleanup["retained"] and sys.exc_info()[0] is None:
+            raise RuntimeError("Segment model inputs retained. Inspect model-staging.private.json.")
+
+
 def run_panel(args, package, node, playwright, model_directory):
     """Run a bounded case selection and retain each independent attempt.
 
@@ -933,6 +978,7 @@ def run_panel(args, package, node, playwright, model_directory):
             identity changed.
     """
     root, corpus, cases, corpus_digest = frozen_panel_inputs(args.run_panel, args.corpus)
+    strata = getattr(args, "strata", False)
     package_manifest = package / PACKAGE_MANIFEST
     package_manifest_sha256 = digest(package_manifest)
     after_case = args.after_case
@@ -940,7 +986,7 @@ def run_panel(args, package, node, playwright, model_directory):
     if getattr(args, "after_receipt", None) is not None:
         after_case, execution = resume_after_receipt(args.after_receipt, cases, args.partition,
                                                       corpus_digest, preparation_source_state(),
-                                                      package_manifest_sha256)
+                                                      package_manifest_sha256, strata=strata)
     selected = selected_panel_cases(cases, args.partition, after_case, args.max_cases)
     verify_panel_inputs(root, corpus, cases, corpus_digest)
     output = Path(tempfile.mkdtemp(prefix="preparation-panel-", dir=REPO / "target"))
@@ -948,27 +994,24 @@ def run_panel(args, package, node, playwright, model_directory):
         json.dump({"partition": args.partition, "corpus_sha256": corpus_digest,
                    "after_case": after_case, "max_cases": args.max_cases, "cases": selected}, file)
     print(f"Preparation panel qualification: {output}", flush=True)
-    model_revision = json.loads(CATALOGUE.read_bytes())["revision"]
     unqualified = 0
-    for index, case_id in enumerate(selected, 1):
-        if digest(package_manifest) != package_manifest_sha256:
-            raise RuntimeError("Qualification package manifest changed between panel cases")
-        source_state = preparation_source_state()
-        if execution is None:
-            execution = PanelExecution(source_state, package_manifest_sha256=package_manifest_sha256)
-        elif execution.source_state != source_state:
-            raise RuntimeError("Qualification sources changed between panel cases")
-        case_args = argparse.Namespace(interrupt=False, **panel_case_arguments(root, corpus, case_id))
-        case_folder = panel_case_folder(output, case_id)
-        case_folder.mkdir()
-        print(f"{index}/{len(selected)} {case_id}: {case_folder}", flush=True)
-        passed = run_case(case_folder, case_args, package, node, playwright, model_directory,
-                          expected_binding=compiled_binding(cases[case_id], corpus_digest),
-                          execution=execution)
-        unqualified += not passed
-        # A first cross-volume copy is verified by staging. Subsequent cases
-        # can hard-link that managed pair, with native verification on each load.
-        model_directory = case_folder / "appdata/smart-job-seeker-control/native-models" / model_revision
+    with panel_model(output, model_directory, len(selected)) as source:
+        for index, case_id in enumerate(selected, 1):
+            if digest(package_manifest) != package_manifest_sha256:
+                raise RuntimeError("Qualification package manifest changed between panel cases")
+            source_state = preparation_source_state()
+            if execution is None:
+                execution = PanelExecution(source_state, package_manifest_sha256=package_manifest_sha256)
+            elif execution.source_state != source_state:
+                raise RuntimeError("Qualification sources changed between panel cases")
+            case_args = argparse.Namespace(interrupt=False, strata=strata, **panel_case_arguments(root, corpus, case_id))
+            case_folder = panel_case_folder(output, case_id)
+            case_folder.mkdir()
+            print(f"{index}/{len(selected)} {case_id}: {case_folder}", flush=True)
+            passed = run_case(case_folder, case_args, package, node, playwright, source,
+                              expected_binding=compiled_binding(cases[case_id], corpus_digest),
+                              execution=execution)
+            unqualified += not passed
     print(json.dumps({"attempted": len(selected), "unqualified": unqualified}), flush=True)
     return unqualified == 0
 
@@ -988,6 +1031,8 @@ def main():
     parser.add_argument("--playwright", type=Path, help="local playwright-core module")
     parser.add_argument("--model-directory", type=Path,
                         help="reviewed model cache pair for the complete fictional journey")
+    parser.add_argument("--strata", action="store_true",
+                        help="use shared Strata files for isolated fictional development cases")
     parser.add_argument("--strata-cancel", action="store_true",
                         help="cancel a verified Strata edit via API or use --node and --playwright for the isolated UI")
     parser.add_argument("--interrupt", action="store_true",
@@ -1023,7 +1068,12 @@ def main():
             parser.error("--strata-cancel requires its own fictional case")
         if bool(args.node) != bool(args.playwright):
             parser.error("Provide both --node and --playwright for rendered cancellation")
-        for key in ("SJS_STRATA_PYTHON", "SJS_STRATA_ENGINE", "SJS_STRATA_PACK", "SJS_STRATA_VISION_DIR"):
+    if args.strata and (args.strata_cancel or args.model_directory or args.interrupt or args.preflight_only
+                        or args.preflight_panel or not (args.fixture or args.run_panel)
+                        or args.run_panel and args.partition != "development"):
+        parser.error("--strata requires a frozen development case or development panel without another model")
+    if args.strata_cancel or args.strata:
+        for key in STRATA_PATHS:
             if not os.environ.get(key) or not Path(os.environ[key]).is_absolute() or not Path(os.environ[key]).exists():
                 parser.error(f"Provide an existing absolute {key}")
     if args.preflight_panel is not None:
@@ -1033,11 +1083,11 @@ def main():
             parser.error("--preflight-panel takes only the restored root and --corpus")
         print(json.dumps(preflight_panel(args.preflight_panel, args.corpus)))
         return
-    if args.run_panel is not None and (not all((args.partition, args.corpus, args.model_directory))
+    if args.run_panel is not None and (not all((args.partition, args.corpus, args.model_directory or args.strata))
                                       or any((args.fixture, args.case_id, args.source_directory,
                                               args.candidate_snapshot, args.candidate_documents,
                                               args.preflight_only, args.interrupt))):
-        parser.error("--run-panel requires --partition, --corpus and --model-directory without a single-case selection")
+        parser.error("--run-panel requires a partition, corpus and model without a single-case selection")
     if args.interrupt and not args.model_directory:
         parser.error("--interrupt requires a reviewed --model-directory")
     frozen_inputs = (args.fixture, args.corpus, args.case_id, args.candidate_snapshot)
@@ -1090,6 +1140,22 @@ def verify_backend_activity(case):
         raise RuntimeError("Missing or unexpected workspace backend activity")
 
 
+def verify_strata_workspace(root, receipt):
+    """Require one contained preparation, read-only restart and successful teardown."""
+    _, config, config_hash = private_object(root / "browser.private.json", root)
+    _, isolated, result_hash = private_object(root / "isolation.private.json", root)
+    ready = isolated["ready"]
+    if (config_hash != receipt["isolation_sha256"] or result_hash != receipt["isolation_result_sha256"]
+            or config["engine_files"]["chrome-headless-shell.exe"] != receipt["browser_sha256"]
+            or not SHA.fullmatch(receipt["playwright_sha256"])
+            or ready["appcontainer"] is not True or not exact_count(ready["capabilities"], 0)
+            or ready["network_isolation"]["loopback_exempt"] is not False
+            or isolated["closed"]["cleanup_complete"] is not True or isolated["errors"] != []
+            or not exact_count(isolated["starts"], 1) or not exact_count(isolated["stops"], 0)
+            or type(isolated["reopenedReads"]) is not int or isolated["reopenedReads"] < 1):
+        raise ValueError("Missing isolated Strata preparation or restart evidence")
+
+
 def run_case(root, args, package, node, playwright, model_directory, *, expected_binding=None, execution=None):
     """Stage and grade one compiled attempt inside its private directory.
 
@@ -1112,14 +1178,18 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
     shell = shutil.which("pwsh") or shutil.which("powershell")
     sources, qualifier = preparation_source_state() if execution is None else execution.source_state
     cancel = getattr(args, "strata_cancel", False)
-    rendered = cancel and node is not None
+    strata = getattr(args, "strata", False)
+    if strata and (cancel or not args.fixture or model_directory or not node or not playwright):
+        raise ValueError("Strata requires an isolated rendered development case")
+    rendered = (cancel or strata) and node is not None
+    with_model = bool(model_directory) or strata
     if cancel:
         scenario = "strata-cancel-ui" if rendered else "strata-cancel"
     elif args.fixture:
-        scenario = "history" if model_directory else "history-review"
+        scenario = "history" if with_model else "history-review"
     else:
         scenario = "interrupt" if args.interrupt else "complete" if model_directory else "stop"
-    receipt = {"receipt_version": 4 if args.fixture else 2, "complete": False, "scenario": scenario,
+    receipt = {"receipt_version": 5 if strata else 4 if args.fixture else 2, "complete": False, "scenario": scenario,
                "sources": qualifier, "steps": [],
                "source_sha256": preparation_source_digest(sources)}
     if expected_binding is not None:
@@ -1128,11 +1198,13 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
     try:
         if args.fixture:
             frozen, corpus, original = stage_frozen_case(root, args)
+            if strata and (frozen["case"]["partition"] != "development" or frozen["case"]["source_kind"] != "fictional"):
+                raise ValueError("Strata compiled qualification requires fictional development cases")
             if original.get("documents") or (original.get("contacts") and "history" in original):
-                scenario = "mixed" if model_directory else "mixed-review"
+                scenario = "mixed" if with_model else "mixed-review"
                 receipt["scenario"] = scenario
             elif original["schema"] == 5:
-                scenario = "contacts" if model_directory else "contacts-review"
+                scenario = "contacts" if with_model else "contacts-review"
                 receipt["scenario"] = scenario
             original_binding = compiled_binding(frozen["case"], frozen["corpus_sha256"])
             if expected_binding is not None and original_binding != expected_binding:
@@ -1143,7 +1215,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         expected_package = execution.package_manifest_sha256 if execution is not None else None
         browser, receipt["package_manifest_sha256"] = prepare_runtime(root, package, model_directory, expected_package, owner)
         env = {key: value for key, value in os.environ.items()
-               if not key.upper().startswith(("WAYPOINT_", "LLAMA_ARG_", "GGML_"))}
+               if not key.upper().startswith(("WAYPOINT_", "LLAMA_ARG_", "GGML_", "SJS_STRATA_"))}
         env.update(CARGO_NET_OFFLINE="true", CARGO_BUILD_JOBS="2", CARGO_TERM_COLOR="never",
                    WAYPOINT_PREPARATION_UI_ROOT=str(root),
                    WAYPOINT_PREPARATION_UI_CASE="interrupt" if cancel else scenario,
@@ -1164,24 +1236,31 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
             runtime_env[key] = str(directory)
         runtime_env["WAYPOINT_WORKSPACE_DIR"] = str(root / "workspace")
         ui_seconds = 3930 if args.fixture and model_directory else 1800 if model_directory else 150
-        if cancel:
+        if cancel or strata:
+            for key in STRATA_PATHS:
+                runtime_env[key] = os.environ[key]
             runtime_env.update(SJS_STRATA_REHEARSAL="1", WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY="1")
             if rendered:
-                runtime_env["WAYPOINT_OBSERVE_RECOVERY"] = "1"
+                if cancel:
+                    runtime_env["WAYPOINT_OBSERVE_RECOVERY"] = "1"
+                else:
+                    runtime_env["WAYPOINT_REHEARSAL_JOB_BYTES"] = str(17 * 2**30)
                 content = root / "ui-content"
                 content.mkdir()
                 entry = content / "index.html"
                 entry.write_text("<!doctype html><title>Offline preparation</title>", encoding="utf-8")
                 config = dict(schema=1, engine_root=str(browser.parent), engine_files=inventory(browser.parent),
                               content_root=str(content), content_files={entry.name: digest(entry)},
-                              entry=entry.name, seconds=1250)
+                              entry=entry.name, seconds=1250 if cancel else 3600)
                 configuration = root / "browser.private.json"
                 configuration.write_text(json.dumps(config), encoding="utf-8")
                 receipt["isolation_sha256"] = digest(configuration)
                 receipt["playwright_sha256"] = digest(playwright / "package.json")
-                steps.append(("rendered", [str(node), str(REPO / "apps/web_app/scripts/qualify-preparation-ui.cjs"),
-                             str(root), str(app), str(browser), str(playwright), "--strata-stop", sys.executable],
-                             runtime_env, 1300, 16))
+                mode = "--strata-stop" if cancel else "--strata-prepare"
+                steps.append(("rendered" if cancel else "ui",
+                              [str(node), str(REPO / "apps/web_app/scripts/qualify-preparation-ui.cjs"),
+                               str(root), str(app), str(browser), str(playwright), mode, sys.executable],
+                              runtime_env, 1300 if cancel else 3930, 16 if cancel else 20))
             else:
                 steps.append(("api", [sys.executable, "-B", str(REPO / "tools/strata_cancel_case.py")],
                               runtime_env, 1300, 16))
@@ -1190,14 +1269,14 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
                                  str(root), str(app), str(browser), str(playwright)], runtime_env,
                           ui_seconds, 22 if model_directory else 6))
         for name, command, environment, seconds, gib in steps:
-            reserve = 6 * 2**30
+            reserve = (8 if strata else 6) * 2**30
             memory_limit = gib * 2**30
-            if name in {"api", "rendered"}:
+            if name in {"api", "rendered"} or (name == "ui" and strata):
                 # Keep the outer app + browser Job within current headroom. The
                 # nested worker independently enforces its eight GiB reserve.
                 available = available_physical_bytes()
                 memory_limit = min(20 * 2**30, available - reserve - 512 * 2**20)
-                if memory_limit < 13 * 2**30:
+                if memory_limit < (18 if strata else 13) * 2**30:
                     raise RuntimeError("Insufficient headroom for the compiled Strata rehearsal")
             if name == "ui" and args.fixture and model_directory:
                 # The reviewed model needs a 17 GiB native Job. The shorter
@@ -1236,6 +1315,11 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         if digest(app) != app_sha or digest(browser) != browser_sha:
             raise RuntimeError("Qualification app or browser changed during execution")
         receipt["ui_sha256"] = digest(root / "recovery.private.json")
+        if strata:
+            receipt["isolation_result_sha256"] = digest(root / "isolation.private.json")
+            verify_strata_workspace(root, receipt)
+            if receipt["playwright_sha256"] != digest(playwright / "package.json"):
+                raise RuntimeError("Playwright changed while preparing the frozen case")
         if cancel:
             case = json.loads((root / "recovery.private.json").read_bytes())
             if rendered:
@@ -1260,8 +1344,8 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
                 receipt["evaluation"] = grade_journey(root)
             else:
                 retained = json.loads(terminal.read_bytes())
-                if model_directory:
-                    evaluation, issue = qualify_frozen_case(root, rebound, retained, original, source_attempt)
+                if with_model:
+                    evaluation, issue = qualify_frozen_case(root, rebound, retained, original, source_attempt, strata=strata)
                     receipt.update(evaluation=evaluation, preparation_archive_issue=issue)
                 else:
                     receipt["evaluation"] = grade_model_unavailable(root, retained)

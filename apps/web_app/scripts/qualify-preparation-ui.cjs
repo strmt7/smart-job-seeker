@@ -12,8 +12,9 @@ const [root, app, engine, playwright, mode] = process.argv.slice(2);
 const reopenOnly = mode === '--reopen-only';
 const recoverOnly = mode === '--recover-only';
 const renderedStop = mode === '--strata-stop';
-assert(mode === undefined || reopenOnly || recoverOnly || renderedStop);
-if (renderedStop) {
+const renderedPrepare = mode === '--strata-prepare';
+assert(mode === undefined || reopenOnly || recoverOnly || renderedStop || renderedPrepare);
+if (renderedStop || renderedPrepare) {
   assert.equal(process.env.SJS_STRATA_REHEARSAL, '1');
   assert.equal(process.env.WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY, '1');
   assert(path.isAbsolute(process.argv[7]));
@@ -32,6 +33,7 @@ const historyOnly = scenario === 'history' || scenario === 'history-review';
 const contactsOnly = scenario === 'contacts' || scenario === 'contacts-review';
 const mixed = scenario === 'mixed' || scenario === 'mixed-review';
 const withFrozenInputs = historyOnly || contactsOnly || mixed;
+if (renderedPrepare) assert(withFrozenInputs && !unavailableModel);
 const frozenInputs = fixture.candidate_inputs;
 if (mixed) assert(frozenInputs, 'Missing seeded mixed candidate inputs');
 const withHistory = frozenInputs?.history ?? historyOnly;
@@ -173,8 +175,9 @@ async function qualify() {
       capture:readOwner(path.join(record,'capture-owner.json')),
       model:readOwner(path.join(record,'model-session.json'))};
   }
-  const isolated = renderedStop
-    ? require('./isolated-preparation.cjs').controller(root, fixture, chromium, process.argv[7]) : null;
+  const isolated = renderedStop || renderedPrepare
+    ? require('./isolated-preparation.cjs').controller(root, fixture, chromium, process.argv[7],
+        renderedPrepare ? {withHistory, withContacts, documentSelections} : null) : null;
   let workspace = await launchWorkspace();
   let browser, evidence;
   const external = [], errors = [];
@@ -496,6 +499,7 @@ async function qualify() {
       const end = performance.now() + (unavailableModel ? 90000 : withFrozenInputs ? 3740000 : 1650000);
       let terminal = before;
       if (withFrozenInputs && !unavailableModel) {
+        if (isolated) await page.waitForLoadState('networkidle');
         await page.reload({waitUntil:'domcontentloaded'});
         await openJob();
         terminal = await status();
@@ -531,14 +535,26 @@ async function qualify() {
       const pending = await api('/api/job-source/pending', {include_last:false});
       assert.equal(pending.active,false);
       assert.equal(pending.cleanup,undefined);
+      if (isolated) {
+        await page.waitForLoadState('networkidle');
+        await page.unrouteAll({behavior:'wait'});
+      }
       await page.close();
       await workspace.close();
       workspace = null;
       workspace = await launchWorkspace();
-      page = await openPage(workspace);
+      page = await openPage(workspace,true);
       await openJob();
       const reopened = await verifyReopened(terminal);
       await page.locator('.source-copy').screenshot({path:path.join(root,'reopened-preparation.private.png')});
+      if (isolated) {
+        assert.equal(isolated.result.starts, 1);
+        assert.equal(isolated.result.stops, 0);
+        assert(isolated.result.reopenedReads > 0);
+        await page.waitForLoadState('networkidle');
+        await page.unrouteAll({behavior:'wait'});
+        await page.close();
+      }
       assert.deepEqual(external,[]);
       assert.deepEqual(errors,[]);
       evidence = {task_id:started.task_id,preparation:before.preparation,terminal:terminal.status,

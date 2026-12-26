@@ -18,6 +18,7 @@ corpus=importlib.util.module_from_spec(spec);spec.loader.exec_module(corpus)
 
 with patch.object(sys, 'path', [str(TOOLS), *sys.path]):
     import summarize_form_panel as panel
+    import qualify_preparation_ui as preparation
     from qualify_preparation_ui import CATALOGUE, qualify_frozen_case
 
 
@@ -755,6 +756,19 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             corpus.model_evidence(admission)
         with self.assertRaises(ValueError):
             corpus.evaluate_case(self.bind(), self.preview['rehearsal'], admission, evidence_root=self.root)
+
+    def test_strata_compiled_grade_needs_explicit_development_identity(self):
+        self.use_strata()
+        binding = self.bind()
+        terminal = dict(attempt_id='a' * 32, result=dict(preview=self.preview))
+        with (patch.object(preparation, 'archive_record', return_value=self.root.parent),
+              patch.object(preparation, 'evaluate_saved_preview', return_value=self.score()),
+              patch.dict(binding['case'], partition='development', source_kind='fictional')):
+            self.assertTrue(panel.grade_frozen_case(self.root, binding, terminal, strata=True)['passed'])
+            self.assertFalse(panel.grade_frozen_case(self.root, binding, terminal)['passed'])
+            for change in (dict(partition='held_out'), dict(source_kind='public')):
+                with patch.dict(binding['case'], change), self.assertRaises(ValueError):
+                    panel.grade_frozen_case(self.root, binding, terminal, strata=True)
 
     def test_strata_rejects_stale_profile_frames_and_unread_images(self):
         for key, value in [('profile_sha256', 'a' * 64), ('engine_sha256', '0' * 64),

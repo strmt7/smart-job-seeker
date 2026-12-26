@@ -138,6 +138,30 @@ The model session closed. Native result SHA-256
 `037bc4b5d5fdc606aac9c7d3c660b349e8dbb9ea3db652cf7dcc2939fc1f8db1`.
 This one repeat does not establish a general completion rate.
 
+## Compiled preparation and restart
+
+The compiled Windows workspace ran `region-refresh` from the revision 7
+corpus above through the default entry controller. This run used the same
+Qwen4-35B-A3B-Unbound-Compact Strata profile, xhigh reasoning and 65,536
+tokens of context. It retained the original snapshot separately from the
+job-bound inputs. The UI started one preparation, reloaded and reopened the
+workspace. The isolated browser reported no capabilities, no loopback
+exemption, no route errors, zero cancellation requests and 41 reads after
+restart. Engine and browser cleanup completed. All 2,009 staged inputs
+were released. The model reported at least 24.67 GiB of available host RAM
+at its sampling points.
+
+The independent compiled scorer verified all three fields, 18 generations
+and the declared final review. It recorded zero incorrect values, unexpected
+entries or false-ready outcomes. One of 13 eligible final cases has a
+receipt from this run. The other 12 and all seven manual cases remain
+unmeasured here. No held-out or external application was attempted.
+
+| Private evidence | SHA-256 |
+| --- | --- |
+| Version 5 receipt | `4f9d743c538e795baf00cc3ac5e6342e1da243ad29b7fcb500d74b01450cd68a` |
+| Terminal observation | `774879802800b1c85bd9fad1b99a19b066a30b0c69e22f1cd1ba0e483cdaf0fe` |
+
 ## Next implementation order
 
 1. **Extend native coverage to complete journeys.** Freeze cases with equal

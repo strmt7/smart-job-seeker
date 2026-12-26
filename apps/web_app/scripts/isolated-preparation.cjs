@@ -1,6 +1,6 @@
 'use strict';
 // The UI has no network capabilities. Forward only the fictional workspace's
-// read routes and the single, fixture-bound prepare / stop pair.
+// read routes and a single preparation. Only the stop scenario may cancel.
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
 const {once} = require('node:events');
@@ -14,7 +14,7 @@ const reads = new Set([...readRoutes, ...[
   'attempts/list', 'attempts/answers', 'attempts/source-page-details', 'attempts/screenshot',
 ].map(route => 'POST /api/' + route)]);
 
-function controller(root, fixture, chromium, python) {
+function controller(root, fixture, chromium, python, frozen = null) {
   const file = name => path.join(root, name);
   const result = {errors:[], starts:0, stops:0, reopenedReads:0};
   let child, task;
@@ -44,12 +44,14 @@ function controller(root, fixture, chromium, python) {
           assert(!reopened && result.starts === 0);
           const data = req.postDataJSON();
           assert(data.id === fixture.job_id && data.attempt_id === fixture.copy_id);
-          assert(data.rehearse === true && !data.public_research && data.use_saved_contacts === true);
-          assert.deepEqual(data.selected_documents, [{document_id:fixture.pdf_id, role:'cv',
-            purpose:'', visual_attempt:fixture.check_id}]);
+          assert(data.rehearse === true && !data.public_research);
+          assert.equal(data.use_saved_contacts ?? false, frozen ? frozen.withContacts : true);
+          assert.equal(data.use_saved_history ?? false, frozen ? frozen.withHistory : false);
+          assert.deepEqual(data.selected_documents ?? [], frozen ? frozen.documentSelections : [
+            {document_id:fixture.pdf_id, role:'cv', purpose:'', visual_attempt:fixture.check_id}]);
           result.starts++;
         } else if (key === 'POST /api/job-source/cancel') {
-          assert(!reopened && result.stops === 0 && task && req.postDataJSON().task_id === task);
+          assert(!frozen && !reopened && result.stops === 0 && task && req.postDataJSON().task_id === task);
           result.stops++;
         } else {
           assert(reads.has(key) || /^GET \/[a-z-]+\.(js|css)$/.test(key), key);

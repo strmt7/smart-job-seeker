@@ -420,10 +420,21 @@ The controller verifies the archived candidate, source and expected final
 review or manual handoff with the same independent evaluator. It retains the
 seed, compiled controller,
 reopened status and grade in the private preparation qualification directory.
-Supply `--model-directory` for a complete native workflow grade. Without that
-argument the app runs with a missing local model. That separate check requires
+Supply `--model-directory` for the reviewed native workflow or `--strata` for
+a fictional development case. With neither option the app runs with a
+missing local model. That separate check requires
 a visible review notice, an unchanged candidate record, no candidate entries
 and an isolated saved view after the workspace reopens.
+
+For `--strata`, set the absolute `SJS_STRATA_ENGINE`, `SJS_STRATA_PYTHON`,
+`SJS_STRATA_PACK` and `SJS_STRATA_VISION_DIR` paths as in the
+[runtime setup](RUNTIME_SETUP.md#strata-search-planning). The development
+runner reads them in place. It requires an isolated browser, one preparation
+of the frozen job, no cancellation, a read after restart and confirmed
+teardown. Use `--strata-cancel` separately to test stopping work.
+Version 5 receipts retain the isolation evidence. They are ineligible
+for held-out qualification. The scorer rechecks the isolation report and
+the native result when importing a completed run.
 
 ### Fictional development panel
 
@@ -507,9 +518,8 @@ On the Windows qualification PC, use `--run-panel` with the restored schema 6
 panel, reviewed model, verified package, Node and Playwright. The launcher
 verifies all frozen inputs before running the selected partition in sorted
 case ID order. Each case gets a fresh workspace and an independent owned
-runtime. Later cases in a segment hard-link the first staged model pair on
-the qualification volume. Keep space for each case's runtime files and
-retained archives.
+runtime. Keep space for one staged runtime, any cross-volume model pair
+and each case's retained evidence. Stop if worker teardown is uncertain.
 
 The runner binds the selected package manifest before the first case.
 Each case hashes the manifest bytes it uses to stage the listed files.
@@ -529,6 +539,13 @@ A CPU check used the compiled seeder for all 102 cases and verified the
 reopened source record for contacts, checked history and selected PDFs.
 Windows qualification uses the encrypted workspace path.
 [Seeder verification](architecture/SOURCE_AUDIT_2026-11-21.md#compiled-fixture-seeding-for-panel-runs)
+
+For multi-case runs using `--model-directory`, the source remains available
+throughout the segment. When it resides on another drive the controller
+stages one hash-verified model pair on the work drive, then releases it and
+records the result in `model-staging.private.json`. Every case releases its
+own links after worker exit. A later case never depends on files left by
+an earlier one.
 
 Use `--max-cases` to fit a segment into the available time or storage. A failed
 grade is recorded and the remaining cases run. A harness error or interruption

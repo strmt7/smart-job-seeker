@@ -42,6 +42,7 @@ class PreparationPanelTests(unittest.TestCase):
                                        after_case=None, max_cases=None)
         self.flags = [self.root / name for name in ("package", "node", "playwright", "model")]
         self.flags[0].mkdir()
+        self.flags[3].mkdir()
         self.package_manifest = self.flags[0] / "package-manifest.json"
         self.package_manifest.write_bytes(b'{"fixture":"original"}')
 
@@ -139,6 +140,35 @@ class PreparationPanelTests(unittest.TestCase):
             self.run_segment(unexpected)
         self.assertFalse(list(self.root.glob("preparation-panel-*")))
 
+    def test_interrupted_runtime_copy_releases_only_the_partial_file(self):
+        source = self.flags[0] / "runtime" / "browser.dll"
+        source.parent.mkdir()
+        source.write_bytes(b"fixture")
+        dest = self.root / "stage"
+        owner = preparation.StagedInputs(self.root)
+        original_open = Path.open
+
+        def truncated(path, *args, **kwargs):
+            if path == source:
+                from io import BytesIO
+                return BytesIO(b"fi")
+            return original_open(path, *args, **kwargs)
+
+        inputs = (self.flags[0], {"runtime/browser.dll": "0" * 64}, "runtime", dest)
+        with patch.object(Path, "open", truncated), self.assertRaisesRegex(ValueError, "changed during staging"):
+            preparation.copy_runtime(*inputs, owner)
+        target = dest / "browser.dll"
+        self.assertEqual(target.read_bytes(), b"fi")
+        self.assertEqual(owner.finish()["removed"], 1)
+        self.assertFalse(target.exists())
+        target.write_bytes(b"existing")
+        next_owner = preparation.StagedInputs(self.root)
+        with self.assertRaises(FileExistsError):
+            preparation.copy_runtime(*inputs, next_owner)
+        self.assertEqual(next_owner.finish()["tracked"], 0)
+        self.assertEqual(target.read_bytes(), b"existing")
+        self.assertEqual(source.read_bytes(), b"fixture")
+
     def test_runtime_staging_uses_the_verified_manifest_bytes(self):
         files = {
             "dependencies/python/python.exe": b"fictional-python",
@@ -221,7 +251,7 @@ class PreparationPanelTests(unittest.TestCase):
         first = launched[0]
         second = launched[1]
         self.assertEqual(first[2], self.flags[3])
-        self.assertTrue(second[2].is_relative_to(first[1]))
+        self.assertEqual(second[2], self.flags[3])
         self.assertIs(first[3], second[3])
         self.args.after_case = "second"
         self.assertTrue(self.run_segment(case))
@@ -241,6 +271,37 @@ class PreparationPanelTests(unittest.TestCase):
         [directory] = self.root.glob("preparation-panel-*")
         self.assertTrue((preparation.panel_case_folder(directory, "first") / preparation.RECEIPT_NAME).is_file())
         self.assertFalse(preparation.panel_case_folder(directory, "second").exists())
+
+    def test_cross_volume_pair_lives_through_cases_and_is_released_after_error(self):
+        source = SimpleNamespace(stat=lambda: SimpleNamespace(st_dev=-1))
+        revision = json.loads(preparation.CATALOGUE.read_bytes())["revision"]
+        cache = self.panel / "appdata/smart-job-seeker-control/native-models" / revision
+
+        def fake_stage(output, original, owner):
+            self.assertEqual(output, self.panel)
+            self.assertIs(original, source)
+            cache.mkdir(parents=True)
+            for name in ("weights", "projector"):
+                artifact = cache / name
+                artifact.write_bytes(name.encode())
+                owner.track(artifact)
+
+        with patch.object(preparation, "stage_reviewed_model", side_effect=fake_stage) as stage:
+            with self.assertRaisesRegex(RuntimeError, "case error"):
+                with preparation.panel_model(self.panel, source, 3) as pair:
+                    self.assertEqual(pair, cache)
+                    self.assertEqual((pair / "weights").read_bytes(), b"weights")
+                    raise RuntimeError("case error")
+            stage.assert_called_once()
+        self.assertEqual(list(cache.iterdir()), [])
+        cleanup = json.loads((self.panel / "model-staging.private.json").read_bytes())
+        self.assertEqual((cleanup["removed"], cleanup["retained"]), (2, 0))
+
+    def test_strata_panel_never_stages_a_model_copy(self):
+        with patch.object(preparation, "stage_reviewed_model") as stage:
+            with preparation.panel_model(self.panel, None, 20) as pair:
+                self.assertIsNone(pair)
+            stage.assert_not_called()
 
     def test_source_drift_between_cases_leaves_the_next_case_unallocated(self):
         launched = []
@@ -282,6 +343,9 @@ class PreparationPanelTests(unittest.TestCase):
                         preparation.verify_backend_activity({"backend_activity": [before, invalid]})
 
     def test_rendered_stop_requires_isolation_and_exact_operation_counts(self):
+        variables = patch.dict(preparation.os.environ, dict.fromkeys(preparation.STRATA_PATHS, str(self.root)))
+        variables.start()
+        self.addCleanup(variables.stop)
         args = argparse.Namespace(fixture=None, interrupt=False, strata_cancel=True)
         for key, value in (("stops", 2), ("starts", 0), ("loopback_exempt", True),
                            ("cleanup_complete", False), ("capabilities", 1), ("errors", ["blocked"]),
@@ -323,6 +387,42 @@ class PreparationPanelTests(unittest.TestCase):
                         preparation.run_case(work, args, *self.flags[:3], None)
                 receipt = json.loads((work / preparation.RECEIPT_NAME).read_bytes())
                 self.assertEqual(receipt["complete"], key == "valid")
+
+    def test_compiled_strata_requires_one_isolated_preparation_and_a_read_only_restart(self):
+        config = self.root / "browser.private.json"
+        result = self.root / "isolation.private.json"
+        config.write_text(json.dumps({"engine_files": {"chrome-headless-shell.exe": self.digest}}))
+        observed = dict(ready=dict(appcontainer=True, capabilities=0, network_isolation=dict(loopback_exempt=False)),
+                        closed=dict(cleanup_complete=True), starts=1, stops=0, reopenedReads=3, errors=[])
+
+        def verify(**changes):
+            result.write_text(json.dumps({**observed, **changes}))
+            receipt = dict(browser_sha256=self.digest, playwright_sha256="b" * 64,
+                           isolation_sha256=preparation.digest(config),
+                           isolation_result_sha256=preparation.digest(result))
+            preparation.verify_strata_workspace(self.root, receipt)
+            return receipt
+
+        valid = verify()
+        for key in valid:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                preparation.verify_strata_workspace(self.root, {**valid, key: "invalid"})
+        for change in (dict(starts=2), dict(starts=True), dict(stops=1), dict(reopenedReads=False),
+                       dict(reopenedReads=0), dict(errors=["blocked"]), dict(closed=dict(cleanup_complete=False)),
+                       dict(ready=dict(observed["ready"], capabilities=1)),
+                       dict(ready=dict(observed["ready"], network_isolation=dict(loopback_exempt=True)))):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                verify(**change)
+
+    def test_strata_refuses_unqualified_modes_before_launch(self):
+        for args in ([], ["--fixture", "example", "--strata-cancel"], ["--model-directory", "example"],
+                     ["--run-panel", "example", "--partition", "held_out"], ["--preflight-only"]):
+            with (self.subTest(args=args), patch.object(sys, "argv", ["qualify", "--strata", *args]),
+                  patch.object(preparation, "run") as runner, redirect_stderr(StringIO()),
+                  self.assertRaises(SystemExit) as failure):
+                preparation.main()
+            self.assertEqual(failure.exception.code, 2)
+            runner.assert_not_called()
 
     def test_build_source_drift_is_detected_before_starting_ui(self):
         work = self.root / "build-drift"
@@ -534,8 +634,7 @@ class PreparationPanelTests(unittest.TestCase):
 
     def test_operator_interrupt_returns_the_cli_interrupt_status(self):
         package, node, playwright, model = self.flags
-        for folder in (playwright, model):
-            folder.mkdir()
+        playwright.mkdir()
         node.touch()
         (playwright / "package.json").touch()
         stop = preparation.QualificationInterrupted("operator_interrupt", "Fictional operator interrupted")

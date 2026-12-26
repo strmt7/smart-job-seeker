@@ -16,7 +16,7 @@ from qualify_preparation_ui import (ORIGINAL_CANDIDATE_NAME, PANEL_RECEIPT_BYTES
                                     PANEL_RUN_NAME, PARTITIONS, PROFILE,
                                     RECEIPT_NAME, archive_record, compiled_binding, grade_frozen_case,
                                     panel_case_folder, panel_segment_selection, preparation_archive_issue,
-                                    private_file, private_object, verify_seeded_candidate)
+                                    private_file, private_object, verify_seeded_candidate, verify_strata_workspace)
 from qualify_rehearsal import INTERRUPTION_REASONS
 
 REPO = Path(__file__).resolve().parents[1]
@@ -418,8 +418,11 @@ def compiled_case_result(path, receipt, root, corpus, case):
         raise ValueError('Invalid compiled controller stages')
     evaluation = receipt.get('evaluation')
     version = receipt.get('receipt_version', 1)
-    if type(version) is not int or version not in (1, 2, 3, 4):
+    if type(version) is not int or version not in (1, 2, 3, 4, 5):
         raise ValueError('Unsupported compiled receipt version')
+    strata = version == 5
+    if strata and (case['partition'] != 'development' or case.get('source_kind') != 'fictional'):
+        raise ValueError('Compiled Strata receipts are limited to fictional development cases')
     should_regrade = evaluation is not None or receipt['complete']
     binary_keys = ('app_sha256', 'browser_sha256')
     identity_bound = any(key in receipt for key in binary_keys) or (
@@ -492,7 +495,9 @@ def compiled_case_result(path, receipt, root, corpus, case):
             raise ValueError('Compiled original candidate differs from the frozen snapshot')
         verify_seeded_candidate(original, snapshot, fixture['job_id'])
     binding = bind_case(truth_path, case['id'], manifest, PROFILE, candidate_snapshot=candidate_path)
-    regraded = grade_frozen_case(folder, binding, terminal)
+    if strata:
+        verify_strata_workspace(folder, receipt)
+    regraded = grade_frozen_case(folder, binding, terminal, strata=strata)
     grade = regraded['case']
     workflow = grade['workflow_completion']
     captured_issue = receipt.get('preparation_archive_issue') if version >= 4 else None
@@ -504,10 +509,15 @@ def compiled_case_result(path, receipt, root, corpus, case):
     if regraded != evaluation or receipt['complete'] is not qualified_at_collection:
         raise ValueError('Stored compiled grade disagrees with its native evidence')
     admission = terminal['result']['preview']['model_admission']
-    if admission['engine'] != 'llama.cpp' or admission['mode'] != 'private':
+    expected_engine = 'Strata' if strata else 'llama.cpp'
+    if admission['engine'] != expected_engine or admission['mode'] != 'private':
         raise ValueError('Compiled receipt lacks owned native inference')
-    model = {'engine': 'llama.cpp', 'model': admission['model'], 'digest': grade['model_digest']}
-    runtime = runtime_identity(admission)
+    model = {'engine': expected_engine, 'model': admission['model'], 'digest': grade['model_digest']}
+    if strata:
+        runtime = {key: admission[key] for key in ('engine', 'version', 'context_tokens', 'reasoning_effort',
+                   'profile_sha256', 'engine_sha256', 'vision_sha256', 'ram_budget_gib', 'ram_reserve_gib')}
+    else:
+        runtime = runtime_identity(admission)
     outcome = workflow if regraded['passed'] else 'not_qualified'
     issues = list(grade['journey']['issues'])
     if outcome != workflow:
