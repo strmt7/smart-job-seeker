@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="el-GR" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Διεύθυνση υποψηφίου</title>
+  <style>
+    body { font: 18px system-ui; margin: 24px; }
+    main { max-width: 36rem; }
+    fieldset { margin-block: 12px; }
+    label { display: block; margin-block: 8px 4px; }
+    input, select, button { font: inherit; padding: 6px; min-width: 16rem; }
+    p { margin-block: 6px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Διεύθυνση υποψηφίου</h1>
+    <form>
+      <fieldset>
+        <legend>Τρέχουσα διεύθυνση</legend>
+        <!-- field -->
+        <label for="city">Πόλη</label>
+        <input id="city" autocomplete="section-current address-level2" required>
+        <!-- field -->
+        <label for="country">Χώρα διαμονής</label>
+        <select id="country" autocomplete="section-current country-name" aria-describedby="hint" required>
+          <option value="" selected disabled>Επιλέξτε χώρα</option>
+          <option value="CY">Κύπρος</option>
+          <option value="GR">Ελλάδα</option>
+        </select>
+        <!-- field -->
+        <p id="hint">Η αλλαγή χώρας διαγράφει την πόλη από την τρέχουσα διεύθυνση.</p>
+        <div id="region"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Προηγούμενη διεύθυνση</legend>
+        <label for="former">Πόλη</label>
+        <input id="former" autocomplete="section-previous address-level2" aria-describedby="optional">
+        <p id="optional">Συμπληρώστε μόνο αν έχετε προηγούμενη διεύθυνση.</p>
+      </fieldset>
+      <button id="review" type="button">Έλεγχος αίτησης</button>
+    </form>
+  </main>
+  <template id="district">
+    <label for="area">Περιφέρεια</label>
+    <input id="area" autocomplete="section-current address-level1" required>
+  </template>
+  <script>
+    const form = document.querySelector('form');
+    const country = document.getElementById('country');
+    const city = document.getElementById('city');
+    const region = document.getElementById('region');
+    form.addEventListener('submit', event => event.preventDefault());
+    country.addEventListener('change', () => {
+      city.value = '';
+      region.replaceChildren();
+      if (country.value === 'GR') {
+        region.append(document.getElementById('district').content.cloneNode(true));
+      }
+    });
+    document.getElementById('review').addEventListener('click', () => {
+      if (!form.checkValidity()) return;
+      sessionStorage.setItem('address', JSON.stringify({
+        city: city.value, country: country.selectedOptions[0].label,
+        area: document.getElementById('area')?.value, former: document.getElementById('former').value
+      }));
+      location.assign('/review');
+    });
+  </script>
+</body>
+</html>

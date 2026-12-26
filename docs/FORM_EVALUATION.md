@@ -243,8 +243,23 @@ establish whether the case ran.
 
 `final_review_rates` pairs the verified final-review count with the planned
 eligible cases, scored eligible cases, and all received receipts. Each rate
-includes its denominator. Empty denominators have a null fraction. A two-sided
-95% Wilson interval is available when every eligible case has a score. The
+includes its denominator. `manual_review_rates` reports the verified handoffs
+among planned and scored manual cases separately. A stopped eligible form
+earns no handoff credit. In either Strata path, a manual result must also
+show that replay served at least one archived response. A missing or
+invalid count leaves the observed result visible but unqualified. A
+harness failure counts as received but remains unscored. Paired
+comparisons keep both sides' field counts for each case.
+Inspect the native evidence for individual answers. An improvement and a
+regression on different fields can leave the totals unchanged.
+The comparison lists changed model, runtime and build settings separately
+from unavailable evidence in `comparison.identity`. This covers recorded
+settings only. Unmeasured differences in queue load, caching or host
+contention can still affect timings.
+
+Empty denominators have a null fraction. Each endpoint gets a two-sided
+95% Wilson interval only when every planned case for that endpoint has a
+score and there is at least one such case. The
 interval describes binomial sampling uncertainty under independent outcomes.
 Shared environments and workflow families can affect that assumption.
 [NIST confidence intervals for proportions](https://www.itl.nist.gov/div898/handbook/prc/section2/prc241.htm)
@@ -363,6 +378,11 @@ underlying layout. [HTTP content negotiation and Vary](https://www.rfc-editor.or
 
 Before collecting release-candidate receipts, verify the held-out composition
 against the minimums in the stable release plan. [Release panel criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md#r02--independent-end-to-end-corpus-and-promotion-rules)
+
+When development has continued on a separate corpus, [check for overlap
+across both freezes](g1/FORM_INTAKE_COMPARISON_2026-12-26.md) before
+inference. Repeat for each supplemental development panel. Preserve the
+original split and investigate shared template ancestry.
 
 ```powershell
 py -3.13 -B tools/summarize_form_panel.py --release-intake `
@@ -534,6 +554,11 @@ the observations into paired comparisons. Timing never earns credit
 for an incomplete or incorrect workflow.
 
 ### Fictional development panel
+
+The [address ordering experiment](g1/MUSE_ENTRY_ORDER_2026-12-27.md)
+compares separate runs on the same form. For additional Greek and Arabic
+cases use the [four paired address forms](g1/ADDRESS_RESET_PAIRS_2026-12-27.md).
+Their receipts belong to a separate corpus.
 
 The generator builds an immutable input directory from the tracked fictional
 forms. Revision 7 is the default and contains 20 workflow families with 13

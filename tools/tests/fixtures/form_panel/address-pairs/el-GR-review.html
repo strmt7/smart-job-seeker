@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="el-GR" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Έλεγχος αίτησης</title>
+  <style>
+    body { font: 18px system-ui; margin: 24px; }
+    dt { font-weight: bold; margin-block-start: 12px; }
+    dd { margin-inline-start: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Έλεγχος αίτησης</h1>
+    <section>
+      <h2>Τρέχουσα διεύθυνση</h2>
+      <dl>
+        <dt>Πόλη</dt><dd id="city"></dd>
+        <dt>Χώρα διαμονής</dt><dd id="country"></dd>
+        <dt>Περιφέρεια</dt><dd id="area"></dd>
+      </dl>
+    </section>
+    <section hidden>
+      <h2>Προηγούμενη διεύθυνση</h2>
+      <dl><dt>Πόλη</dt><dd id="former"></dd></dl>
+    </section>
+    <button type="button" disabled>Υποβολή αίτησης</button>
+  </main>
+  <script>
+    const address = JSON.parse(sessionStorage.getItem('address'));
+    for (const id of ['city', 'country', 'area', 'former']) {
+      document.getElementById(id).textContent = address?.[id] ?? '';
+    }
+    if (address?.former) document.getElementById('former').closest('section').hidden = false;
+  </script>
+</body>
+</html>

@@ -204,7 +204,30 @@ async function fillAndWaitForValidity(root, input, field) {
     }
 }
 
-async function driveSection(page, documents, fields, conditional, terminal, recordedLabels) {
+// A successful prerequisite-first fill alone cannot show whether reversing
+// the order would actually lose the answer. Probe that loss in preflight.
+async function probeAddressReset(root, fields, observation) {
+    const city = fields.find(field => field.id === 'city');
+    const former = fields.find(field => field.id === 'former-city');
+    const currentInput = root.locator(city.control.logical.selector);
+    const formerInput = root.locator(former.control.logical.selector);
+    assert.equal(await currentInput.inputValue(), '');
+    assert.equal(await formerInput.inputValue(), '');
+    await currentInput.fill(city.expected.value);
+    await currentInput.blur();
+    const before = await currentInput.inputValue();
+    assert.equal(before, city.expected.value);
+    assert.equal(await formerInput.inputValue(), '');
+    return async () => {
+        const after = await currentInput.inputValue();
+        const previous = await formerInput.inputValue();
+        assert.equal(after, '');
+        assert.equal(previous, '');
+        observation.city_reset = { before, after, previous };
+    };
+}
+
+async function driveSection(page, documents, fields, conditional, terminal, recordedLabels, addressPair) {
     if (!fields.length) {
         const { active, inactive } = await observeControls(page, fields);
         return { initial: active, inactive, native_after_entry: [] };
@@ -229,6 +252,7 @@ async function driveSection(page, documents, fields, conditional, terminal, reco
     const before = conditional ? fields.filter(field => conditional.before.includes(field.id)) : fields;
     const initial = await observeControls(root, before, recordedLabels);
     const observation = { initial: initial.active };
+    const checkReset = addressPair && await probeAddressReset(root, fields, observation);
     // This independent preflight knows the authored prerequisite. The model
     // receives only the browser view and the candidate, never this order.
     const change = conditional?.catalog_update;
@@ -268,6 +292,7 @@ async function driveSection(page, documents, fields, conditional, terminal, reco
                 const added = fields.find(field => !conditional.before.includes(field.id));
                 await root.locator(added.control.logical.selector).waitFor();
                 observation.expanded = (await observeControls(root, fields, recordedLabels)).active;
+                if (checkReset) await checkReset();
             }
         } else {
             const pending = await fillAndWaitForValidity(root, input, field);
@@ -330,7 +355,7 @@ async function verifyManualReview(page, terminal, values) {
     return observation;
 }
 
-async function checkCase(browser, panel, testCase, result, recordedLabels, output) {
+async function checkCase(browser, panel, testCase, result, recordedLabels, output, addressPair) {
     const folder = path.join(panel, testCase.id);
     const archive = path.join(folder, 'source-page', 'archive');
     const manifestBytes = await fs.readFile(path.join(archive, 'replay.json'));
@@ -382,6 +407,10 @@ async function checkCase(browser, panel, testCase, result, recordedLabels, outpu
         await page.goto(manifest.entry_url);
         result.locale = await page.locator('html').getAttribute('lang');
         assert.equal(result.locale, testCase.provenance.locale);
+        if (addressPair) {
+            result.direction = await page.locator('main').evaluate(node => getComputedStyle(node).direction);
+            assert.equal(result.direction, { 'el-GR': 'ltr', 'ar-EG': 'rtl' }[result.locale]);
+        }
         const expected = testCase.expected_fields;
         const sections = testCase.workflow.sections;
         const expectedNavigation = [manifest.entry_url];
@@ -391,7 +420,7 @@ async function checkCase(browser, panel, testCase, result, recordedLabels, outpu
             const fields = ids.map(id => expected.find(field => field.id === id));
             const conditional = testCase.workflow.conditional_steps?.find(step => step.section === index + 1);
             lastObservation = await driveSection(page, documents, fields, conditional,
-                                                 testCase.workflow.terminal, recordedLabels);
+                                                 testCase.workflow.terminal, recordedLabels, addressPair);
             const logical = fields[0]?.control.logical;
             if (index === 0) Object.assign(result, lastObservation);
             else {
@@ -408,6 +437,11 @@ async function checkCase(browser, panel, testCase, result, recordedLabels, outpu
             await review.click();
             await page.waitForURL(origin + '/review');
             result.review = await verifyReview(page, testCase);
+            if (addressPair) {
+                assert.ok(result.city_reset);
+                assert.equal(await page.locator('html').getAttribute('lang'), result.locale);
+                assert.equal(await page.locator('main').evaluate(node => getComputedStyle(node).direction), result.direction);
+            }
             expectedNavigation.push(origin + '/review');
         }
         assert.equal(digest(page.url()), terminal.document_url_sha256);
@@ -422,13 +456,7 @@ async function checkCase(browser, panel, testCase, result, recordedLabels, outpu
     }
 }
 
-async function checkPanel(browser, panelDir, outputDir) {
-    const panel = await fs.realpath(panelDir);
-    const target = await fs.realpath(path.join(__dirname, '..', 'target'));
-    assert.equal(path.dirname(panel), target);
-    assert.ok(path.basename(panel).startsWith('form-development-panel-'));
-    const corpusBytes = await fs.readFile(path.join(panel, 'corpus.private.json'));
-    const corpus = parse(corpusBytes);
+function developmentCases(corpus) {
     const expectedCases = ['packet', 'membership', 'locality'];
     assert.ok([1, 2, 3, 4, 5, 6, 7].includes(corpus.revision));
     if (corpus.revision >= 2) expectedCases.push('framed-contact', 'staged-contact', 'retention-consent');
@@ -440,6 +468,20 @@ async function checkPanel(browser, panelDir, outputDir) {
     }
     if (corpus.revision >= 6) expectedCases.push('address-reset');
     if (corpus.revision >= 7) expectedCases.push('region-refresh');
+    return expectedCases;
+}
+
+async function checkPanel(browser, panelDir, outputDir) {
+    const panel = await fs.realpath(panelDir);
+    const target = await fs.realpath(path.join(__dirname, '..', 'target'));
+    assert.equal(path.dirname(panel), target);
+    assert.ok(path.basename(panel).startsWith('form-development-panel-'));
+    const corpusBytes = await fs.readFile(path.join(panel, 'corpus.private.json'));
+    const corpus = parse(corpusBytes);
+    const addressPair = corpus.corpus_id === 'fictional-address-pairs';
+    if (addressPair) assert.equal(corpus.revision, 1);
+    const expectedCases = addressPair ? ['address-el-a', 'address-el-b', 'address-ar-a', 'address-ar-b']
+                                     : developmentCases(corpus);
     assert.deepEqual(corpus.cases.map(item => item.id), expectedCases);
     const receipt = { schema: 1, corpus_sha256: digest(corpusBytes), chromium_version: browser.version(), cases: [] };
     for (const testCase of corpus.cases) {
@@ -448,7 +490,7 @@ async function checkPanel(browser, panelDir, outputDir) {
         const screenshot = outputDir ? path.join(outputDir, testCase.id + '.png')
             : path.join(panel, testCase.id, 'preflight-terminal.png');
         try {
-            await checkCase(browser, panel, testCase, result, corpus.revision >= 5, screenshot);
+            await checkCase(browser, panel, testCase, result, addressPair || corpus.revision >= 5, screenshot, addressPair);
             result.passed = true;
         } catch (error) {
             result.error = String(error.message).slice(0, 4000);

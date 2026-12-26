@@ -1926,7 +1926,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Follow docs/g1/MUSE_RECORDED_REVIEW_2026-12-26.md. Keep the two matched compiled pairs on bc824e9b and 1edc8f0d separate from the direct 51f7a7aa results and the failed earlier ordered-employment start. Resume the 8c58b5a4 compiled panel with 15 unscored cases. Start with address-reset, packet, missing-license-pdf and account-handoff. Check host and shared Muse capacity before each run. Preserve all starts and regrade native and visual evidence against the exact worker bytes. Collect 13 final reviews and seven manual stops on one build. Compare scale and ordering in separate matched trials. Keep revision 5 reproducible. Review 60 eligible and 24 manual held-out inputs across 13 families and seven locales before evaluating them.",
+      "next_action": "Follow docs/g1/MUSE_ENTRY_ORDER_2026-12-27.md. Keep the two matched compiled pairs on bc824e9b and 1edc8f0d separate from the direct 51f7a7aa results and the failed earlier ordered-employment start. Resume the 8c58b5a4 compiled panel with 11 unscored cases. Start with membership, locality and staged-contact. Preserve the address-reset default failure and keep model-ordered trials separate. Check host and shared Muse capacity before each run. Preserve all starts and regrade native and visual evidence against the exact worker bytes. Collect 13 final reviews and seven manual stops on one build. Compare scale and ordering in separate matched trials. Keep revision 5 reproducible. Recover the original private intake by its recorded digest. Compare development inputs with the 60 eligible and 24 manual held-out inputs for overlap and review provenance across 13 families and seven locales before evaluating them.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "2026-12-26: Compiled offline rehearsals measured native decode, stage time and resource denominators. The browser now observes temporary custom errors on the original input, ends progressive text editing and supplies current navigation images. Isolated checks rejected replacement, focus redirection, changed values and invalid entries. Experimental enlarged text and summary reads verified individual delayed email and formatted telephone workflows on separate revisions. The embedded destination remained uncertain. See docs/g1/FORM_VALIDATION_2026-12-26.md.",
@@ -3166,7 +3166,7 @@
       ]
     },
     "compiled_development": {
-      "date": "2026-12-26",
+      "date": "2026-12-27",
       "source": "8c58b5a407d811563810824c2b15ac16def8c678",
       "corpus_revision": 7,
       "corpus_sha256": "0f7237c442b3ff81466fca2c9eaf99eac4d784ae4d64689ff7c764a146235399",
@@ -3178,26 +3178,46 @@
       "app_sha256": "2cb0fe57cdc59f0a457477ad02f36972ccde4123e0328ce28666de699fd0615b",
       "scope": "Fictional saved forms. Separate Windows workspaces on the same build. No external delivery.",
       "planned": 20,
-      "scored": 5,
-      "missing_receipts": 15,
-      "verified_final_reviews": 4,
-      "verified_manual_reviews": 1,
+      "scored": 9,
+      "missing_receipts": 11,
+      "verified_final_reviews": 5,
+      "verified_manual_reviews": 3,
       "false_ready": 0,
-      "critical_entry_or_uncertainty": 0,
-      "answerable_fields": 10,
-      "verified_answerable_fields": 10,
-      "generations": 61,
-      "output_tokens": 52224,
-      "reasoning_tokens": 49987,
-      "decode_ms": 571311,
+      "critical_entry_or_uncertainty": 2,
+      "answerable_fields": 17,
+      "verified_answerable_fields": 14,
+      "generations": 94,
+      "output_tokens": 81151,
+      "reasoning_tokens": 77834,
+      "decode_ms": 880123.2,
       "minimum_sampled_available_bytes": 16745283584,
       "cases": [
         "ordered-employment",
         "region-refresh",
         "closed-vacancy",
         "framed-contact",
-        "role-documents"
-      ]
+        "role-documents",
+        "packet",
+        "missing-license-pdf",
+        "account-handoff",
+        "address-reset"
+      ],
+      "report": "docs/g1/MUSE_ENTRY_ORDER_2026-12-27.md",
+      "summary_sha256": "528de93dd3362d73a05fb995b836dc7864a27d3bc741fe2bb38e8969d73cbb32",
+      "unqualified_journeys": 1,
+      "manual_cases_scored": 3,
+      "eligible_final_cases_scored": 6,
+      "unknowns": 4,
+      "unknown_entered": 0,
+      "separate_experiment": {
+        "case": "address-reset",
+        "mode": "model_entry_order",
+        "verified_answerable_fields": 3,
+        "verified_final_reviews": 1,
+        "critical_entry_or_uncertainty": 0,
+        "generations": 19,
+        "paired_comparison_sha256": "110502914e5ce17d08f8fcbe130d9e50a6fb46cf1bb88f802b997e8c44fc195e"
+      }
     },
     "next": ["Continue R02 on Muse. Recheck rendered workflows, held-out journeys and cancellation before making workflow claims."]
   },

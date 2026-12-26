@@ -8,18 +8,22 @@ and `start_requirements` identify the next work. The
 implementation order. The [release status and implementation plan](RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
 links current results, reproducible checks and open gates.
 
-For Qwen4 work, start with the [Strata setup](RUNTIME_SETUP.md#strata-search-planning)
-and [screenshot results](g1/STRATA_VISION_2026-12-15.md). A checkout includes
+Use [Muse Glimmer through Strata](RUNTIME_SETUP.md#strata-workspace-profile)
+for all new project inference. Keep [earlier Qwen observations](g1/STRATA_VISION_2026-12-15.md)
+separate from [Muse results](g1/MUSE_ENTRY_ORDER_2026-12-27.md). A checkout includes
 fictional images and independent expected fields. It contains no local engine,
 model weights or private paths. On a CPU runner, exercise the protocol and
 setup with the Python tests below. Native measurements require the Windows
 hardware profile. Run one model workload at a time, separately from builds.
 
-The November 30 R02 development panel adds three reproducible fictional
-archives across an attachment workflow, a manual handoff and a delayed
-locality picker. Each passed independent Linux headless fixture checks.
-Run the staged cases through compiled Windows preparation for model evidence.
-Keep the earlier employment and résumé grades in their recorded partitions.
+The revision 7 development panel contains 20 fictional cases with 13
+expected final reviews and seven expected manual handoffs. Its inputs
+can be staged from a clean checkout. The separate historical intake
+combined 18 development cases with 84 held-out cases. Its private ZIP
+and native receipts are outside Git. Verify the [original transfer
+digests](RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md#pc-return-runbook)
+before using that intake. Keep its membership and annotations frozen.
+The current Strata launcher accepts fictional development cases only.
 [Form evaluation contract](FORM_EVALUATION.md) ·
 [Development panel](g1/FORM_DEVELOPMENT_PANEL_2026-11-30.md) ·
 [Cloud validation record](g6/CLOUD_VALIDATION_2026-11-30.md) ·
@@ -97,27 +101,42 @@ fixture passed all three fictional scenarios with a 21-character `TMPDIR`.
 
 ### Recreate Windows preparation fixtures
 
-On a dedicated Windows runner, use the [Windows build and packaging steps](../apps/web_app/README.md)
-to build and extract a new development ZIP. Use the
-[runtime setup](RUNTIME_SETUP.md) to provision the reviewed Qwen GGUF and
-projector through the app-owned llama.cpp runtime. Keep the reviewed
-model directory on the checkout's volume for the qualifier's hard links.
-The built-in synthetic preparation case can run directly from a clean
-checkout using the extracted `app` directory:
+Reuse the same frozen panel and verified package for matched comparisons.
+For a fresh checkout, create the private fixtures once and check all cases
+on CPU before starting inference.
 
 ```powershell
-npm install --prefix target/layout-qa --no-save --ignore-scripts playwright-core@1.65.0
-py -3.13 -B tools/qualify_preparation_ui.py --package $packageApp `
-  --node (Get-Command node).Source --playwright target/layout-qa/node_modules/playwright-core `
-  --model-directory $reviewedModelDirectory
+$panel = py -3.13 -B tools/freeze_form_development_panel.py --revision 7
+if ($LASTEXITCODE) { throw 'Could not freeze the development cases' }
+$corpus = Join-Path $panel 'corpus.private.json'
+py -3.13 -B tools/qualify_preparation_ui.py --preflight-panel $panel --corpus $corpus
+if ($LASTEXITCODE) { throw 'Frozen input verification failed' }
 ```
 
-Bind `$packageApp` to the extracted directory containing
-`package-manifest.json` and `$reviewedModelDirectory` to the installed
-reviewed model directory containing `catalogue.json`. For the next R02
-panel, author fresh fictional source archives and freeze independent
-schema 6 truth before inference. Use the same qualifier with the case,
-corpus and candidate arguments in [Form evaluation](FORM_EVALUATION.md).
-Keep interaction tests headless and isolated. Test final review with the
-delivery control disabled, and leave real application and email delivery
-disabled during development.
+On Windows set `$packageApp` to the verified extracted `app` directory
+containing `package-manifest.json`. Follow the [packaging steps](../apps/web_app/README.md)
+if no suitable build exists. Reuse the installed Muse profile and check
+[shared capacity](../AGENTS.md#required-scope-references) before each case.
+Set `$playwright` to the existing playwright-core module. On a clean runner
+install it once with `npm install --prefix target/layout-qa --no-save --ignore-scripts playwright-core@1.65.0`
+and use `target/layout-qa/node_modules/playwright-core`.
+
+```powershell
+$case = 'packet'
+$folder = Join-Path $panel $case
+$caseArgs = @('--strata', '--package', $packageApp,
+  '--node', (Get-Command node.exe -CommandType Application).Source,
+  '--playwright', $playwright, '--corpus', $corpus, '--case-id', $case,
+  '--source-directory', $folder, '--fixture', "$folder/fixture.private.json",
+  '--candidate-snapshot', "$folder/candidate.private.json")
+if (Test-Path -LiteralPath "$folder/pdfs" -PathType Container) {
+  $caseArgs += @('--candidate-documents', "$folder/pdfs")
+}
+py -3.13 -B tools/qualify_preparation_ui.py @caseArgs
+```
+
+Keep the printed directory even on failure. Confirm teardown before running
+another case. For a separate ordering trial on a multi-field form, reuse
+the same inputs and append `--model-entry-order`. [Regrade both runs](FORM_EVALUATION.md#compiled-windows-preparation)
+with separate receipt sets. Preserve the first failure. Keep interactions
+isolated and headless with application and email delivery disabled.

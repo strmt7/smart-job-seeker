@@ -142,7 +142,7 @@ def stage_contact_rehearsals(root, corpus, engine):
 
 def stage_case(root, case_id, family, locale, contacts, fields, terminal, *,
                attachments=(), history=None, conditional=None, additional_pages=None,
-               sections=None, terminal_page=None,
+               sections=None, terminal_page=None, bodies=None,
                frozen_on="2026-11-30"):
     """Create one fictional development case with immutable local input and independent terminal truth.
 
@@ -160,6 +160,7 @@ def stage_case(root, case_id, family, locale, contacts, fields, terminal, *,
         additional_pages: Optional authored additional recorded pages.
         sections: Optional ordered section membership.
         terminal_page: Optional authored terminal page.
+        bodies: Optional page bytes for paired variants of one authored layout.
         frozen_on: Recorded frozen date.
 
     Returns:
@@ -179,7 +180,8 @@ def stage_case(root, case_id, family, locale, contacts, fields, terminal, *,
         pages.update({filename: origin + route for filename, route in additional_pages.items()})
     if final:
         pages["review.html"] = origin + "/review"
-    bodies = {filename: (FIXTURES / case_id / filename).read_bytes() for filename in pages}
+    if bodies is None:
+        bodies = {filename: (FIXTURES / case_id / filename).read_bytes() for filename in pages}
     manifest_sha, attempt, _ = stage_replay(captured, case_id, pages, bodies)
     fixture = {"source": {"directory": case_dir.as_posix(), "attempt_id": attempt, "rehearse": True},
                "config": {"entry": "index.html"}, "manifest_sha256": manifest_sha}
@@ -297,12 +299,60 @@ def stage_panel(root, revision=REVISIONS[-1]):
         cases.append(stage_region_refresh(root))
     if revision >= 5:
         bind_recorded_labels(cases)
-    corpus = {"schema": 6, "revision": revision, "corpus_id": "fictional-preparation-development",
-              "cases": cases}
+    return write_panel(root, cases, "fictional-preparation-development", revision)
+
+
+def write_panel(root, cases, corpus_id, revision):
+    """Validate the authored truth and publish it once in the new panel directory."""
+    corpus = {"schema": 6, "revision": revision, "corpus_id": corpus_id, "cases": cases}
     validate_corpus(corpus)
     with (root / "corpus.private.json").open("xb") as stream:
         stream.write(json_bytes(corpus))
     return corpus
+
+
+def stage_address_pairs(root):
+    """Freeze both field orders in each locale, keeping the previous city unknown.
+
+    The HTML authors supply two movable blocks, independently of the expected
+    labels and values here. Only the two blocks swap within a language.
+    """
+    fixtures = FIXTURES / "address-pairs"
+    current = f"{FORM} > fieldset:nth-child(1)"
+    previous = f"{FORM} > fieldset:nth-child(2)"
+    cases = []
+    for locale, heading, prior, city, country, region, contacts, code in (
+        ("el-GR", "Τρέχουσα διεύθυνση", "Προηγούμενη διεύθυνση", "Πόλη", "Χώρα διαμονής", "Περιφέρεια",
+         {"city": "Καλαμάτα", "country": "Ελλάδα", "region": "Πελοπόννησος"}, "GR"),
+        ("ar-EG", "العنوان الحالي", "العنوان السابق", "المدينة", "بلد الإقامة", "المحافظة",
+         {"city": "المنصورة", "country": "مصر", "region": "الدقهلية"}, "EG"),
+    ):
+        prefix, city_block, country_block, suffix = (fixtures / f"{locale}.html").read_bytes().split(b"<!-- field -->")
+        review = (fixtures / f"{locale}-review.html").read_bytes()
+        for variant in ("a", "b"):
+            city_first = (locale == "el-GR") == (variant == "a")
+            blocks = (city_block, country_block) if city_first else (country_block, city_block)
+            town = control("city", city, "text", heading, f"{current} > input:nth-child({3 if city_first else 5})",
+                           expected={"value": contacts["city"]})
+            nation = control("country", country, "select", heading,
+                             f"{current} > select:nth-child({5 if city_first else 3})",
+                             expected={"value": contacts["country"], "option_value": code})
+            area = control("region", region, "text", heading, f"{current} > div:nth-child(7) > input:nth-child(2)",
+                           expected={"value": contacts["region"]})
+            former = control("former-city", city, "text", prior, f"{previous} > input:nth-child(3)", required=False)
+            fields = [town, nation] if city_first else [nation, town]
+            fields.extend((area, former))
+            after = [item["id"] for item in fields]
+            cases.append(stage_case(
+                root, f"address-{locale[:2]}-{variant}", "address-dependent-reset", locale, contacts, fields,
+                {"kind": "final_review", "reason": "no_editable_fields",
+                 "rows": [final_row(field, field["expected"]["value"]) for field in (town, nation, area)]},
+                conditional={"section": 1, "trigger": "country",
+                             "before": [key for key in after if key != "region"], "after": after},
+                bodies={"index.html": b"".join((prefix, *blocks, suffix)), "review.html": review},
+                frozen_on="2026-12-27"))
+    bind_recorded_labels(cases)
+    return write_panel(root, cases, "fictional-address-pairs", 1)
 
 
 def stage_region_refresh(root):
@@ -632,14 +682,17 @@ def main():
         SystemExit: Invalid CLI arguments.
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--revision", type=int, choices=REVISIONS, default=REVISIONS[-1])
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--revision", type=int, choices=REVISIONS, default=REVISIONS[-1])
+    selection.add_argument("--address-pairs", action="store_true",
+                           help="Stage only the paired Greek and Arabic address reset cases")
     parser.add_argument("--browser-bundle", type=Path,
                         help="Also stage offline model rehearsals for contact-only cases")
     args = parser.parse_args()
     target = REPO / "target"
     target.mkdir(exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="form-development-panel-", dir=target))
-    corpus = stage_panel(root, args.revision)
+    corpus = stage_address_pairs(root) if args.address_pairs else stage_panel(root, args.revision)
     if args.browser_bundle:
         stage_contact_rehearsals(root, corpus, args.browser_bundle.absolute())
     print(root)

@@ -91,15 +91,15 @@ new provider request. Restart recovery still depends on the saved checkpoint.
 
 ## Use local model assistance
 
-Select a reviewed model in Settings. The app owns the local llama.cpp process
-and uses it for tasks including qualification review, fit assessment, search
-planning, application inspection, and answer and document drafting. Review
-source evidence and unresolved questions before using a suggestion. The app
-stores question drafts with their application record and identifies changes to
-their supporting information.
-On compatible Windows machines, the workspace uses [Muse Glimmer through
-Strata](docs/RUNTIME_SETUP.md#strata-workspace-profile). It can reuse a running
-model across projects. Check text and vision in Settings before use.
+On supported Windows systems, Smart Jobseeker uses [Muse Glimmer through
+Strata](docs/RUNTIME_SETUP.md#strata-workspace-profile). Check text and vision
+in Settings before use. The workspace can share a running Muse instance with
+other projects. If the registered installation is missing or incompatible,
+the workspace reports the setup problem.
+
+Review the evidence and any unresolved questions before using a suggestion.
+The app stores question drafts with the application record and identifies
+changes to their supporting information.
 If the search phrase result is interrupted, **Recover search phrases**
 reopens the saved plan while its task receipt is available.
 For career-history guidance, **Check pending suggestions** reconnects

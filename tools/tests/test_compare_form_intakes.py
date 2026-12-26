@@ -1,0 +1,185 @@
+"""Compare separate fictional freezes without revealing case-level held-out inputs."""
+
+from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
+from io import StringIO
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+TOOLS = Path(__file__).resolve().parents[1]
+with patch.object(sys, 'path', [str(TOOLS), *sys.path]):
+    import compare_form_intakes as comparison
+    from form_corpus import sha
+    from freeze_form_development_panel import digest_bytes, json_bytes, stage_replay
+
+
+class CompareIntakesTests(unittest.TestCase):
+    def setUp(self):
+        target = TOOLS.parent / 'target'
+        target.mkdir(exist_ok=True)
+        directory = tempfile.TemporaryDirectory(dir=target, prefix='compare-form-intakes-')
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        self.current = self.root / 'development'
+        self.archives = self.root / 'archives'
+        self.new = self.case(self.current, 'new-layout', 'development')
+        self.old = self.case(self.archives, 'old-layout', 'development')
+        self.held = self.case(self.archives, 'private-case', 'held_out')
+        self.panel = self.freeze(self.current / 'current.json', [self.new])
+        self.intake = self.freeze(self.root / 'original.json', [self.held, self.old], self.archives)
+
+    @staticmethod
+    def case(root, name, partition, *, source=None, body=None):
+        source = source or name
+        url = f'https://{source}.fixture.invalid/entry'
+        manifest, _, _ = stage_replay(root / name / 'source-page', source, {'index.html': url},
+                                      {'index.html': body or f'<title>{source}</title>'.encode()})
+        terminal = dict(kind='manual_review', reason='no_editable_fields',
+                        document_url_sha256=digest_bytes(url.encode()), barriers=[])
+        provenance = dict(case_revision=1, locale='en', template_ancestors=[name + '-parent'],
+                          source_permission='fictional', fixture_kind='authored', route_class='saved',
+                          frozen_on='2026-12-26')
+        return dict(id=name, family=name + '-family', partition=partition, source_kind='fictional',
+                    used_for_tuning=False, input_manifest_sha256=manifest, profile_sha256='1' * 64,
+                    candidate_snapshot_sha256='2' * 64, coverage_scope='declared_form', expected_fields=[],
+                    workflow=dict(sections=[[]], terminal=terminal), provenance=provenance)
+
+    @staticmethod
+    def freeze(path, cases, archives=None):
+        path.write_bytes(json_bytes(dict(schema=6, revision=1, corpus_id='example', cases=cases)))
+        return comparison.Intake(path, sha(path), archives)
+
+    def test_valid_mixed_intake_allowing_repeated_development_inputs(self):
+        repeated = self.case(self.current, 'old-layout', 'development')
+        panel = self.freeze(self.panel.corpus, [self.new, repeated])
+        result = comparison.compare_intakes(panel, self.intake)
+        self.assertTrue(result['disjoint'])
+        self.assertEqual(result['overlapping_held_out_cases'], 0)
+        self.assertEqual(result['development']['development'], 2)
+        self.assertEqual(result['intake'], dict(corpus_sha256=self.intake.sha256, revision=1, development=1, held_out=1))
+        self.assertNotIn(self.held['id'], json.dumps(result))
+
+    def test_shared_family_template_and_cross_named_ancestor_each_block(self):
+        for change in (dict(family=self.new['family']), dict(provenance=self.new['provenance']),
+                       dict(family=self.new['provenance']['template_ancestors'][0])):
+            with self.subTest(change=change):
+                intake = self.freeze(self.intake.corpus, [dict(self.held, **change)], self.archives)
+                result = comparison.compare_intakes(self.panel, intake)
+                self.assertFalse(result['disjoint'])
+                self.assertEqual(result['held_out_cases_by_overlap']['family_or_template'], 1)
+
+    def test_manifest_and_case_id_overlap_count_each_held_out_case_once(self):
+        renamed = self.case(self.archives, 'renamed', 'held_out', source=self.new['id'])
+        same_id = self.case(self.archives, self.new['id'], 'held_out', source='different')
+        same_id['family'] = 'unrelated'
+        same_id['provenance']['template_ancestors'] = ['unrelated-parent']
+        intake = self.freeze(self.intake.corpus, [renamed, same_id], self.archives)
+        result = comparison.compare_intakes(self.panel, intake)
+        self.assertEqual(result['overlapping_held_out_cases'], 2)
+        self.assertEqual(result['held_out_cases_by_overlap'],
+                         dict(case_id=1, family_or_template=0, manifest=1, opening_body=1))
+
+    def test_exact_body_match_in_alternate_opening_with_an_unrelated_origin(self):
+        page = self.archives / self.held['id'] / 'source-page'
+        manifest = page / 'archive/replay.json'
+        inventory = page / 'inventory.json'
+        data, listing = json.loads(manifest.read_bytes()), json.loads(inventory.read_bytes())
+        data['schema'] = 2
+        first = data['resources'][0]
+        first['headers'].append(dict(name='Vary', value='Origin, Accept'))
+        first.update(request_origin_absent=True, request_accept='text/html')
+        alternate = manifest.with_name('alternate.html')
+        alternate.write_bytes((self.current / self.new['id'] / 'source-page/archive/index.html').read_bytes())
+        data['resources'].append(dict(first, request_accept='application/xhtml+xml',
+                                      body_file=alternate.name, body_sha256=sha(alternate)))
+        manifest.write_bytes(json_bytes(data))
+        listing['files'].update({alternate.name: sha(alternate), manifest.name: sha(manifest)})
+        inventory.write_bytes(json_bytes(listing))
+        self.held['input_manifest_sha256'] = sha(manifest)
+        intake = self.freeze(self.intake.corpus, [self.held], self.archives)
+        result = comparison.compare_intakes(self.panel, intake)
+        self.assertFalse(result['disjoint'])
+        self.assertEqual(result['held_out_cases_by_overlap'],
+                         dict(case_id=0, family_or_template=0, manifest=0, opening_body=1))
+
+    def test_historical_development_opening_still_matters_after_it_leaves_the_new_panel(self):
+        previous = self.case(self.archives, 'retired-layout', 'development', body=b'<title>private-case</title>')
+        intake = self.freeze(self.intake.corpus, [self.held, previous], self.archives)
+        self.assertEqual(comparison.compare_intakes(self.panel, intake)['overlapping_held_out_cases'], 1)
+
+    def test_missing_provenance_wrong_partitions_and_changed_freezes_cannot_pass(self):
+        for current, frozen in ((self.intake, self.panel), (self.panel, self.panel),
+                                (replace(self.panel, sha256='a' * 64), self.intake),
+                                (self.panel, replace(self.intake, sha256='b' * 64)),
+                                (replace(self.panel, corpus=TOOLS / 'compare_form_intakes.py'), self.intake),
+                                (self.panel, replace(self.intake, archives=TOOLS))):
+            with self.assertRaises(ValueError):
+                comparison.compare_intakes(current, frozen)
+        del self.held['provenance']
+        incomplete = self.freeze(self.intake.corpus, [self.held], self.archives)
+        with self.assertRaisesRegex(ValueError, 'provenance'):
+            comparison.compare_intakes(self.panel, incomplete)
+
+    def test_partial_archive_transfer_cannot_give_a_clean_result(self):
+        for root, case in ((self.current, self.new), (self.archives, self.old), (self.archives, self.held)):
+            path = root / case['id'] / 'source-page/inventory.json'
+            original = path.read_bytes()
+            path.unlink()
+            with self.subTest(case=case['id']), self.assertRaises(OSError):
+                comparison.compare_intakes(self.panel, self.intake)
+            path.write_bytes(original)
+
+    def test_cli_argument_errors_are_private_and_help_is_available(self):
+        private = 'target/private-sentinel/case.json'
+        argv = ['compare_form_intakes.py', '--development-corpus', private, '--development-sha256', '0' * 64,
+                '--intake-corpus', private, '--intake-sha256', '1' * 64]
+        for extra in (['--unknown', private], [f'--help={private}'], ['--intake-archives'], ['--help']):
+            out, err = StringIO(), StringIO()
+            with (self.subTest(extra=extra), patch.object(sys, 'argv', argv + extra),
+                  redirect_stdout(out), redirect_stderr(err), patch.object(comparison, 'compare_intakes') as verify):
+                with self.assertRaises(SystemExit) as stopped:
+                    comparison.main()
+                verify.assert_not_called()
+                self.assertNotIn(private, out.getvalue() + err.getvalue())
+                if extra == ['--help']:
+                    self.assertEqual(stopped.exception.code, 0)
+                    self.assertIn('--intake-corpus', out.getvalue())
+                    self.assertEqual(err.getvalue(), '')
+                else:
+                    self.assertEqual(stopped.exception.code, 2)
+                    self.assertEqual(out.getvalue(), '')
+                    self.assertEqual(err.getvalue(), 'Invalid arguments. Use --help for the expected options.\n')
+
+    def test_cli_fails_closed_without_case_or_path_disclosure(self):
+        def run():
+            argv = ['compare_form_intakes.py', '--development-corpus', str(self.panel.corpus),
+                    '--development-sha256', self.panel.sha256, '--intake-corpus', str(self.intake.corpus),
+                    '--intake-sha256', self.intake.sha256, '--intake-archives', str(self.archives)]
+            out, err = StringIO(), StringIO()
+            with patch.object(sys, 'argv', argv), redirect_stdout(out), redirect_stderr(err):
+                try:
+                    comparison.main()
+                except SystemExit as error:
+                    code = error.code
+                else:
+                    code = 0
+            for value in (self.held['id'], str(self.root), self.held['input_manifest_sha256']):
+                self.assertNotIn(value, out.getvalue() + err.getvalue())
+            return code, out.getvalue()
+
+        self.assertEqual(run()[0], 0)
+        self.held['family'] = self.new['family']
+        self.intake = self.freeze(self.intake.corpus, [self.held, self.old], self.archives)
+        code, result = run()
+        self.assertEqual(code, 1)
+        self.assertFalse(json.loads(result)['disjoint'])
+        (self.archives / self.held['id'] / 'source-page/archive/index.html').write_bytes(b'changed')
+        self.assertEqual(run(), (2, ''))
+
+
+if __name__ == '__main__':
+    unittest.main()

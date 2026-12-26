@@ -31,6 +31,7 @@ RELEASE_INTAKE_MINIMA = {'eligible': 60, 'manual': 24, 'families': 10, 'per_fami
 MISSING_RECEIPT_OUTCOMES = {'missing_receipt', 'collection_without_receipt'}
 UNSCORED_OUTCOMES = {*MISSING_RECEIPT_OUTCOMES, 'harness_failure'}
 VERIFIED_OUTCOMES = {'verified_declared_final_review', 'verified_declared_manual_review'}
+PANEL_OUTCOMES = {*UNSCORED_OUTCOMES, *VERIFIED_OUTCOMES, 'not_qualified'}
 PAIRED_OUTCOMES = {
     (True, True): 'both_verified',
     (True, False): 'baseline_only_verified',
@@ -244,7 +245,9 @@ def wilson_95(verified, total):
     weight = z * z / total
     center = (proportion + weight / 2) / (1 + weight)
     half_width = z * sqrt((proportion * (1 - proportion) + weight / 4) / total) / (1 + weight)
-    return {'lower': max(0.0, center - half_width), 'upper': min(1.0, center + half_width)}
+    # At either endpoint subtraction or addition can round toward the interior.
+    return {'lower': 0.0 if verified == 0 else max(0.0, center - half_width),
+            'upper': 1.0 if verified == total else min(1.0, center + half_width)}
 
 
 def stage_observations(steps):
@@ -329,6 +332,29 @@ def resource_summary(rows):
     return result
 
 
+def review_rates(prefix, verified, planned, scored, **additional):
+    """Report one declared endpoint. Only complete, nonempty samples get an interval."""
+    denominators = {f'{prefix}_planned': planned, f'{prefix}_scored': scored, **additional}
+    rates = {name: {'denominator': total, 'fraction': verified / total if total else None}
+             for name, total in denominators.items()}
+    rates[f'{prefix}_wilson_95'] = wilson_95(verified, scored) if planned and scored == planned else None
+    return rates
+
+
+def validated_outcome(row):
+    """Reject inconsistent case evidence before counting or pairing a panel."""
+    expected, outcome = row['expected'], row.get('outcome')
+    if expected not in ('final_review', 'manual_review'):
+        raise ValueError('Unknown declared terminal state')
+    if not isinstance(outcome, str) or outcome not in PANEL_OUTCOMES:
+        raise ValueError('Unknown panel outcome')
+    if outcome in VERIFIED_OUTCOMES and outcome != 'verified_declared_' + expected:
+        raise ValueError('Verified outcome differs from the declared terminal state')
+    if outcome in UNSCORED_OUTCOMES and row.get('fields'):
+        raise ValueError('Unscored case contains field counts')
+    return outcome
+
+
 def counts(rows):
     """Calculate outcomes and their denominators for a set of cases.
 
@@ -339,23 +365,20 @@ def counts(rows):
         Planned, collected and scored counts, error counts, and review rates.
         Rates with an empty denominator have a null fraction.
     """
-    outcomes = Counter(row['outcome'] for row in rows)
+    outcomes = Counter()
     facts = Counter()
     for row in rows:
+        outcomes[validated_outcome(row)] += 1
         facts.update(row.get('fields', {}))
     received = len(rows) - sum(outcomes[outcome] for outcome in MISSING_RECEIPT_OUTCOMES)
     collected = received + outcomes['collection_without_receipt']
+    scored = received - outcomes['harness_failure']
     eligible = [row for row in rows if row['expected'] == 'final_review']
     eligible_received = sum(row['outcome'] not in MISSING_RECEIPT_OUTCOMES for row in eligible)
     eligible_scored = sum(row['outcome'] not in UNSCORED_OUTCOMES for row in eligible)
     verified = outcomes['verified_declared_final_review']
-    denominators = {'eligible_planned': len(eligible), 'eligible_scored': eligible_scored,
-                    'all_received': received, 'all_with_collection_evidence': collected}
-    rates = {name: {'denominator': total, 'fraction': verified / total if total else None}
-             for name, total in denominators.items()}
-    rates['eligible_wilson_95'] = (
-        wilson_95(verified, eligible_scored) if eligible and eligible_scored == len(eligible) else None
-    )
+    manual = len(rows) - len(eligible)
+    verified_manual = outcomes['verified_declared_manual_review']
     resources = resource_summary(rows)
     return {
         **({'resources': resources} if resources else {}),
@@ -363,14 +386,18 @@ def counts(rows):
         'eligible_final_reviews': len(eligible),
         'eligible_final_receipts_received': eligible_received,
         'eligible_final_cases_scored': eligible_scored,
-        'expected_manual_reviews': sum(row['expected'] == 'manual_review' for row in rows),
+        'expected_manual_reviews': manual,
+        'manual_receipts_received': received - eligible_received,
+        'manual_cases_scored': scored - eligible_scored,
         'cases_with_collection_evidence': collected,
         'collections_without_receipt': outcomes['collection_without_receipt'],
         'receipts_received': received,
-        'scored': received - outcomes['harness_failure'],
+        'scored': scored,
         'verified_final_reviews': verified,
-        'final_review_rates': rates,
-        'verified_manual_reviews': outcomes['verified_declared_manual_review'],
+        'final_review_rates': review_rates('eligible', verified, len(eligible), eligible_scored,
+                                          all_received=received, all_with_collection_evidence=collected),
+        'verified_manual_reviews': verified_manual,
+        'manual_review_rates': review_rates('manual', verified_manual, manual, scored - eligible_scored),
         'unqualified_journeys': outcomes['not_qualified'],
         'harness_failures': outcomes['harness_failure'],
         'interruptions': dict(Counter(row['interruption_reason'] for row in rows if 'interruption_reason' in row)),
@@ -453,6 +480,27 @@ def comparison_counts(cases):
             'net_verified_cases': net if scored and scored == len(cases) else None}
 
 
+def comparison_identity(baseline, candidate):
+    """Distinguish changed settings from unavailable proof in two regraded reports."""
+    groups = ['candidate', 'runtime']
+    if candidate.get('execution') == 'compiled_windows_preparation':
+        groups.extend(('compiled_identity', 'binary_identity', 'package_manifest_sha256'))
+    changed, unavailable = [], []
+    for group in groups:
+        before, after = baseline.get(group), candidate.get(group)
+        if before is None or after is None:
+            unavailable.append(group)
+        elif isinstance(before, dict) and isinstance(after, dict):
+            for key in sorted(before.keys() | after.keys()):
+                if before.get(key) is None or after.get(key) is None:
+                    unavailable.append(f'{group}.{key}')
+                elif type(before[key]) is not type(after[key]) or before[key] != after[key]:
+                    changed.append(f'{group}.{key}')
+        elif before != after:
+            changed.append(group)
+    return {'changed': changed, 'unavailable': unavailable}
+
+
 def compare_panels(baseline, candidate):
     """Pair independently regraded panels by frozen case ID.
 
@@ -475,7 +523,7 @@ def compare_panels(baseline, candidate):
         raise ValueError('Paired panels contain different planned cases')
     require_independent_evidence([*baseline['cases'], *candidate['cases']])
 
-    evidence_keys = ('outcome', 'observed_workflow_completion', 'case_directory', 'receipt', 'receipt_sha256',
+    evidence_keys = ('outcome', 'observed_workflow_completion', 'fields', 'case_directory', 'receipt', 'receipt_sha256',
                      'package_manifest_sha256',
                      'native_evidence_sha256', 'native_attempt_id',
                      'interruption_reason', 'owned_tree_drained', 'false_ready', 'entry_order', 'model_unused',
@@ -483,13 +531,9 @@ def compare_panels(baseline, candidate):
     comparisons = []
     for row in candidate['cases']:
         previous = earlier[row['case']]
-        if (row['expected'] not in ('final_review', 'manual_review')
-                or any(previous[key] != row[key] for key in ('family', 'expected'))):
+        if any(previous[key] != row[key] for key in ('family', 'expected')):
             raise ValueError('Paired case truth differs')
-        outcomes = (previous['outcome'], row['outcome'])
-        if any(outcome in VERIFIED_OUTCOMES and outcome != 'verified_declared_' + row['expected']
-               for outcome in outcomes):
-            raise ValueError('Verified outcome differs from the declared terminal state')
+        outcomes = (validated_outcome(previous), validated_outcome(row))
         scored = tuple(outcome not in UNSCORED_OUTCOMES for outcome in outcomes)
         if all(scored):
             verified = tuple(outcome in VERIFIED_OUTCOMES for outcome in outcomes)
@@ -507,6 +551,7 @@ def compare_panels(baseline, candidate):
                      'package_manifest_sha256', 'counts')
     return {
         'baseline': {key: baseline[key] for key in baseline_keys if key in baseline},
+        'identity': comparison_identity(baseline, candidate),
         'counts': comparison_counts(comparisons),
         'by_expected': {kind: comparison_counts([row for row in comparisons if row['expected'] == kind])
                         for kind in ('final_review', 'manual_review')},
@@ -553,6 +598,17 @@ def verify_compiled_source(source, fixture, terminal, recovery, case):
             or terminal.get('source_page') != proof or recovery.get('saved_source') != proof
             or recovery.get('terminal') != terminal['status']):
         raise ValueError('Compiled source copy differs from the saved or reopened preparation')
+
+
+def check_manual_replay(row, preview):
+    """Withhold Strata manual credit without a served response, keeping the native grade intact."""
+    if row['outcome'] != 'verified_declared_manual_review':
+        return
+    served = preview['replay'].get('served')
+    if type(served) is not int or served < 1:
+        row['observed_workflow_completion'] = row['outcome']
+        row['outcome'] = 'not_qualified'
+        row['issues'] = [*row['issues'], 'Manual stop lacks evidence that replay served an archived response']
 
 
 def compiled_case_result(path, receipt, root, corpus, case):
@@ -697,11 +753,6 @@ def compiled_case_result(path, receipt, root, corpus, case):
     issues = list(grade['journey']['issues'])
     if outcome != workflow:
         issues.append('Observed workflow used a model configuration outside the reviewed profile')
-    if strata and outcome == 'verified_declared_manual_review':
-        served = terminal['result']['preview']['replay'].get('served')
-        if type(served) is not int or served < 1:
-            issues.append('Manual stop lacks evidence that replay served an archived response')
-            outcome = 'not_qualified'
     if workflow == 'verified_declared_final_review':
         current_issue = preparation_archive_issue(record, terminal, snapshot, fixture['copy_id'])
         for issue in dict.fromkeys((captured_issue, current_issue)):
@@ -714,6 +765,7 @@ def compiled_case_result(path, receipt, root, corpus, case):
                   binary_identity=binary, native_evidence_sha256=native_evidence_digest(terminal),
                   original_candidate_verified=version >= 3)
     if strata:
+        check_manual_replay(result, terminal['result']['preview'])
         result['model_unused'] = unused
         result['enlarged_text_details'] = grade.get('enlarged_text_details', 0)
         result['enlarged_readbacks'] = grade.get('enlarged_readbacks', 0)
@@ -1049,6 +1101,8 @@ def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, re
                    false_ready=regraded['journey']['false_ready'], issues=regraded['journey']['issues'],
                    critical_entry_or_uncertainty=regraded['critical_entry_or_uncertainty'],
                    native_evidence_sha256=native_evidence_digest(native))
+        if strata:
+            check_manual_replay(row, native)
 
     return panel_result(corpus, corpus_digest, partition, rows, candidate, runtime)
 

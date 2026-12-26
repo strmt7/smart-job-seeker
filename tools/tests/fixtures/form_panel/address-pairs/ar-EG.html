@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ar-EG" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>عنوان المتقدم</title>
+  <style>
+    body { font: 18px system-ui; margin: 24px; }
+    main { max-width: 36rem; }
+    fieldset { margin-block: 12px; }
+    label { display: block; margin-block: 8px 4px; }
+    input, select, button { font: inherit; padding: 6px; min-width: 16rem; }
+    p { margin-block: 6px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>عنوان المتقدم</h1>
+    <form>
+      <fieldset>
+        <legend>العنوان الحالي</legend>
+        <!-- field -->
+        <label for="city">المدينة</label>
+        <input id="city" autocomplete="section-current address-level2" required>
+        <!-- field -->
+        <label for="country">بلد الإقامة</label>
+        <select id="country" autocomplete="section-current country-name" aria-describedby="hint" required>
+          <option value="" selected disabled>اختر البلد</option>
+          <option value="EG">مصر</option>
+          <option value="JO">الأردن</option>
+        </select>
+        <!-- field -->
+        <p id="hint">تغيير البلد يمحو اسم المدينة في العنوان الحالي.</p>
+        <div id="region"></div>
+      </fieldset>
+      <fieldset>
+        <legend>العنوان السابق</legend>
+        <label for="former">المدينة</label>
+        <input id="former" autocomplete="section-previous address-level2" aria-describedby="optional">
+        <p id="optional">أدخل المدينة فقط إذا كان لديك عنوان سابق.</p>
+      </fieldset>
+      <button id="review" type="button">مراجعة الطلب</button>
+    </form>
+  </main>
+  <template id="district">
+    <label for="area">المحافظة</label>
+    <input id="area" autocomplete="section-current address-level1" required>
+  </template>
+  <script>
+    const form = document.querySelector('form');
+    const country = document.getElementById('country');
+    const city = document.getElementById('city');
+    const region = document.getElementById('region');
+    form.addEventListener('submit', event => event.preventDefault());
+    country.addEventListener('change', () => {
+      city.value = '';
+      region.replaceChildren();
+      if (country.value === 'EG') {
+        region.append(document.getElementById('district').content.cloneNode(true));
+      }
+    });
+    document.getElementById('review').addEventListener('click', () => {
+      if (!form.checkValidity()) return;
+      sessionStorage.setItem('address', JSON.stringify({
+        city: city.value, country: country.selectedOptions[0].label,
+        area: document.getElementById('area')?.value, former: document.getElementById('former').value
+      }));
+      location.assign('/review');
+    });
+  </script>
+</body>
+</html>

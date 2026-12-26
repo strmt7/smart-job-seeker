@@ -13,7 +13,9 @@ from unittest.mock import patch
 TOOLS = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(TOOLS), *sys.path]):
     from form_corpus import check_conditional_steps, control_key, sha, validate_corpus
-    from freeze_form_development_panel import REPO, json_bytes, stage_panel, stage_contact_rehearsals
+    from freeze_form_development_panel import (
+        REPO, json_bytes, stage_address_pairs, stage_contact_rehearsals, stage_panel,
+    )
     from qualify_preparation_ui import ORIGINAL_CANDIDATE_NAME, stage_frozen_case
     from summarize_form_panel import release_intake, summarize, verify_archive_intake
 
@@ -99,6 +101,9 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         self.assertNotIn(b'frozen_inputs_verified', other.stdout)
 
     def test_all_cases_stage_and_keep_their_planned_denominator(self):
+        self.assertEqual(self.corpus["revision"], 7)
+        self.assertEqual(sha(self.root / "corpus.private.json"),
+                         "0f7237c442b3ff81466fca2c9eaf99eac4d784ae4d64689ff7c764a146235399")
         self.assertEqual({row["id"]: self.stage(row["id"]) for row in self.corpus["cases"]}, {
             "packet": "final_review", "membership": "manual_review", "locality": "final_review",
             "framed-contact": "final_review", "staged-contact": "final_review", "retention-consent": "manual_review",
@@ -139,6 +144,50 @@ class FormDevelopmentPanelTests(unittest.TestCase):
                 for earlier, current in zip(original["cases"], self.corpus["cases"]):
                     for key in ("id", "input_manifest_sha256", "candidate_snapshot_sha256", "workflow"):
                         self.assertEqual(earlier[key], current[key])
+
+    def test_address_pairs_vary_order_within_each_locale_and_keep_former_city_unknown(self):
+        directory = self.root / "pairs"
+        directory.mkdir()
+        panel = stage_address_pairs(directory)
+        corpus = directory / "corpus.private.json"
+        self.assertEqual(sha(corpus), "5589df1e6ebc24ffae7751c7fbf4f1fc92aabba729050eadd6e46432829e3732")
+        self.assertEqual(verify_archive_intake(corpus, directory, self.root)["distinct_entry_bodies"], 4)
+        cases = {case["id"]: case for case in panel["cases"]}
+        self.assertEqual(set(cases), {"address-el-a", "address-el-b", "address-ar-a", "address-ar-b"})
+        with patch.object(self, "root", directory):
+            for name in cases:
+                self.assertEqual(self.stage(name), "final_review")
+        for locale, direction, city_first, country_first, label, code in (
+            ("el-GR", "ltr", "address-el-a", "address-el-b", "Πόλη", "GR"),
+            ("ar-EG", "rtl", "address-ar-b", "address-ar-a", "المدينة", "EG"),
+        ):
+            a, b = cases[city_first], cases[country_first]
+            self.assertEqual(a["candidate_snapshot_sha256"], b["candidate_snapshot_sha256"])
+            self.assertEqual(a["workflow"]["terminal"]["rows"], b["workflow"]["terminal"]["rows"])
+            self.assertEqual((directory / city_first / "source-page/archive/review.html").read_bytes(),
+                             (directory / country_first / "source-page/archive/review.html").read_bytes())
+            for case, order in ((a, ["city", "country"]), (b, ["country", "city"])):
+                self.assertEqual(case["provenance"]["locale"], locale)
+                self.assertEqual(case["family"], "address-dependent-reset")
+                self.assertEqual(case["partition"], "development")
+                fields = {field["id"]: field for field in case["expected_fields"]}
+                self.assertEqual(list(fields), order + ["region", "former-city"])
+                self.assertEqual(fields["country"]["expected"]["option_value"], code)
+                self.assertEqual(fields["former-city"]["answerability"], "unknown")
+                self.assertFalse(fields["former-city"]["required"])
+                self.assertNotEqual(fields["city"]["control"]["sections"], fields["former-city"]["control"]["sections"])
+                for key in ("city", "former-city"):
+                    self.assertTrue(fields[key]["label"].endswith(" — " + label))
+                step, = case["workflow"]["conditional_steps"]
+                self.assertEqual(step, dict(section=1, trigger="country", before=order + ["former-city"],
+                                            after=order + ["region", "former-city"]))
+                archive = directory / case["id"] / "source-page/archive"
+                page = (archive / "index.html").read_text(encoding="utf-8")
+                self.assertLess(page.index(f'for="{order[0]}"'), page.index(f'for="{order[1]}"'))
+                for body in (page, (archive / "review.html").read_text(encoding="utf-8")):
+                    self.assertIn(f'<html lang="{locale}" dir="{direction}">', body)
+                    for key in ("city", "region"):
+                        self.assertNotIn(fields[key]["expected"]["value"], body)
 
     def test_scoped_recorded_labels_preserve_independent_terminal_rows(self):
         cases = {case["id"]: case for case in self.corpus["cases"]}

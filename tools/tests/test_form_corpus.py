@@ -137,6 +137,76 @@ class PanelOutputTests(unittest.TestCase):
 
 
 class FormOutcomeGateTests(unittest.TestCase):
+    def test_paired_controller_changes_are_distinct_from_missing_build_or_model_proof(self):
+        baseline = dict(execution='compiled_windows_preparation', candidate=dict(model='example'),
+                        runtime=dict(context_tokens=8192, model_entry_order_enabled=False),
+                        compiled_identity=dict(source_sha256='a' * 64, model_entry_order_requested=False),
+                        binary_identity=dict(app_sha256='b' * 64), package_manifest_sha256='c' * 64)
+        candidate = copy.deepcopy(baseline)
+        candidate['compiled_identity']['model_entry_order_requested'] = True
+        candidate['runtime']['model_entry_order_enabled'] = True
+        self.assertEqual(panel.comparison_identity(baseline, candidate), dict(changed=[
+            'runtime.model_entry_order_enabled', 'compiled_identity.model_entry_order_requested'],
+            unavailable=[]))
+        candidate['runtime'] = None
+        del candidate['package_manifest_sha256']
+        del candidate['compiled_identity']['source_sha256']
+        candidate['binary_identity']['app_sha256'] = 'e' * 64
+        result = panel.comparison_identity(baseline, candidate)
+        self.assertEqual(result['unavailable'], ['runtime', 'compiled_identity.source_sha256',
+                                                'package_manifest_sha256'])
+        self.assertEqual(result['changed'], ['compiled_identity.model_entry_order_requested',
+                                             'binary_identity.app_sha256'])
+        self.assertNotIn('e' * 64, str(result))
+
+    def test_manual_scores_distinguish_abstention_from_failure_and_missing_work(self):
+        manual = dict(expected='manual_review', outcome='verified_declared_manual_review')
+        final = dict(expected='final_review', outcome='verified_declared_final_review')
+        rows = [manual, dict(manual, outcome='not_qualified'), dict(manual, outcome='harness_failure'),
+                dict(manual, outcome='missing_receipt'), dict(manual, outcome='collection_without_receipt'),
+                final, dict(final, outcome='harness_failure')]
+        report = panel.counts(rows)
+        self.assertEqual(report['manual_receipts_received'], 3)
+        self.assertEqual(report['manual_cases_scored'], 2)
+        self.assertEqual(report['verified_manual_reviews'], 1)
+        rates = report['manual_review_rates']
+        self.assertEqual(rates['manual_planned'], dict(denominator=5, fraction=0.2))
+        self.assertEqual(rates['manual_scored'], dict(denominator=2, fraction=0.5))
+        self.assertIsNone(rates['manual_wilson_95'])
+        self.assertEqual(report['final_review_rates']['eligible_scored'], dict(denominator=1, fraction=1))
+        for incomplete in ([], [final], [rows[2]]):
+            rates = panel.counts(incomplete)['manual_review_rates']
+            self.assertEqual(rates['manual_scored'], dict(denominator=0, fraction=None))
+            self.assertIsNone(rates['manual_wilson_95'])
+        complete = panel.counts(rows[:2] + [dict(final, outcome='missing_receipt')])
+        self.assertEqual(complete['manual_review_rates']['manual_wilson_95'], panel.wilson_95(1, 2))
+        self.assertIsNone(complete['final_review_rates']['eligible_wilson_95'])
+
+    def test_complete_panels_include_exact_wilson_endpoints(self):
+        self.assertEqual(panel.wilson_95(0, 7)['lower'], 0.0)
+        self.assertEqual(panel.wilson_95(13, 13)['upper'], 1.0)
+
+    def test_verified_outcome_must_match_declared_endpoint_before_aggregation(self):
+        for expected, verified in [('final_review', 'manual_review'), ('manual_review', 'final_review')]:
+            with self.subTest(expected=expected), self.assertRaisesRegex(ValueError, 'terminal state'):
+                panel.counts([dict(expected=expected, outcome='verified_declared_' + verified)])
+
+    def test_unknown_outcomes_and_unscored_fields_cannot_enter_rates_or_pairs(self):
+        manual = dict(case='stop', family='portal', expected='manual_review', outcome='not_qualified')
+        baseline = panel.panel_result({'corpus_id': 'example'}, 'a' * 64, 'development',
+                                      {'stop': manual}, None, None)
+        for outcome in ('interrupted', 'harness_failure', 'missing_receipt', 'collection_without_receipt'):
+            row = dict(manual, outcome=outcome)
+            if outcome != 'interrupted':
+                row['fields'] = dict(answerable=1, verified_answerable=1)
+            changed = dict(baseline, cases=[row])
+            with self.subTest(outcome=outcome):
+                with self.assertRaises(ValueError):
+                    panel.counts([row])
+                for pair in ((baseline, changed), (changed, baseline)):
+                    with self.assertRaises(ValueError):
+                        panel.compare_panels(*pair)
+
     def test_paired_final_reviews_cannot_mask_manual_stop_regressions(self):
         def result(final, manual):
             rows = {kind: dict(case=kind, family='portal', expected=kind, outcome=outcome)
@@ -145,7 +215,12 @@ class FormOutcomeGateTests(unittest.TestCase):
 
         baseline = result('not_qualified', 'verified_declared_manual_review')
         candidate = result('verified_declared_final_review', 'not_qualified')
+        baseline['cases'][0]['fields'] = dict(answerable=3, verified_answerable=0, unverified_entries=2)
+        candidate['cases'][0]['fields'] = dict(answerable=3, verified_answerable=3, unverified_entries=0)
         comparison = panel.compare_panels(baseline, candidate)
+        pair = comparison['cases'][0]
+        self.assertEqual(pair['baseline']['fields'], baseline['cases'][0]['fields'])
+        self.assertEqual(pair['candidate']['fields'], candidate['cases'][0]['fields'])
         self.assertEqual(comparison['counts']['net_verified_cases'], 0)
         self.assertEqual(comparison['by_expected']['final_review']['net_verified_cases'], 1)
         self.assertEqual(comparison['by_expected']['manual_review']['net_verified_cases'], -1)
@@ -1656,6 +1731,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         unreviewed = by_context[32768]
         self.assertFalse(reviewed['cases'][0]['original_candidate_verified'])
         downgrade = panel.compare_panels(reviewed, unreviewed)
+        self.assertIn('runtime.context_tokens', downgrade['identity']['changed'])
         self.assertEqual(downgrade['baseline']['compiled_identity'], reviewed['compiled_identity'])
         self.assertEqual(reviewed['compiled_identity']['source_sha256'], reviewed['candidate']['source_sha256'])
         self.assertEqual(downgrade['counts']['paired_scored'], 1)
@@ -2040,6 +2116,36 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         snapshot.write_bytes(b'changed')
         with self.assertRaises(ValueError):
             grade()
+
+    def test_direct_muse_manual_stop_needs_a_served_response_to_earn_credit(self):
+        path, binding, _, snapshot = self.unused_compiled_stop()
+        images = self.root / 'automatic-rehearsal/screenshots'
+        images.mkdir(parents=True)
+        for source in (snapshot, snapshot.parent / self.preview['views'][0]['image']):
+            (images / source.name).write_bytes(source.read_bytes())
+        self.preview['replay']['blocked'] = 1
+        for served, credit in ((None, 0), (0, 0), (True, 0), (1.0, 0), (-1, 0), (1, 1)):
+            with self.subTest(served=served), patch.dict(self.preview['replay']) as replay:
+                if served is not None:
+                    replay['served'] = served
+                grade = corpus.evaluate_saved_preview(binding, self.preview, evidence_root=images, compiled_strata=True)
+                native = self.write('automatic-rehearsal.private.json', json.dumps(self.preview))
+                data = dict(source_scope='working-tree-build-inputs-v1', sources={'source.rs': 'b' * 64},
+                            engine='Strata', model=corpus.STRATA_PROFILE['model'],
+                            digest=corpus.strata_assets()['weights_sha256'], model_unused=True,
+                            complete=True, reported_model=None, verified_model=None,
+                            run=dict(exit_code=0, tests=dict(executed_tests=1, ignored_tests=0)),
+                            native_result_sha256=corpus.sha(native), evaluation=grade, development_only=True,
+                            model_entry_order_requested=False, detail_zoom_requested=False)
+                receipt = self.write('result.private.json', json.dumps(data))
+                report = panel.summarize(path, [receipt], 'development', self.root)
+                counts, row = report['counts'], report['cases'][0]
+                self.assertEqual(counts['manual_cases_scored'], 1)
+                self.assertEqual(counts['verified_manual_reviews'], credit)
+                self.assertEqual(counts['unqualified_journeys'], 1 - credit)
+                if not credit:
+                    self.assertEqual(row['observed_workflow_completion'], 'verified_declared_manual_review')
+                    self.assertTrue(any('served' in issue for issue in row['issues']))
 
     def test_compiled_unused_stop_rechecks_the_reopened_source_and_retained_archive(self):
         url = 'https://fixture.invalid/closed'
