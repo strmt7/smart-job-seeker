@@ -1982,30 +1982,41 @@ fn single_text_detail(review: &Value, sections: &[String]) -> bool {
 }
 
 #[cfg(any(windows, test))]
-fn crowded_text_detail(review: &Value, sections: &[String]) -> bool {
-    let Some([item]) = review["comparisons"].as_array().map(Vec::as_slice) else {
-        return false;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CrowdedTextDetail {
+    Bare,
+    Matched,
+}
+
+/// Choose pixels for the required blind read. A prompted initial match is
+/// never evidence of what the independent detail will actually show.
+#[cfg(any(windows, test))]
+fn crowded_text_detail(
+    review: &Value,
+    sections: &[String],
+    grouped_readback: bool,
+) -> Option<CrowdedTextDetail> {
+    let [item] = review["comparisons"].as_array()?.as_slice() else {
+        return None;
     };
-    let Some(rows) = review["observations"].as_array() else {
-        return false;
-    };
+    let rows = review["observations"].as_array()?;
     if sections.is_empty()
         || sections.iter().any(|s| s.trim().is_empty())
         || rows.len() < 2
-        || item["status"] != "unobserved"
         || review["observation_limit_reached"] != false
-        || item["expected"]
-            .as_str()
-            .is_none_or(|value| value.trim().is_empty())
+        || item["expected"].as_str()?.trim().is_empty()
     {
-        return false;
+        return None;
     }
-    let prefix = format!("{} — ", sections.join(" — "));
-    let Some(leaf) = item["label"]
-        .as_str()
-        .and_then(|label| label.strip_prefix(&prefix))
-    else {
-        return false;
+    let path = item["label"].as_str()?;
+    let leaf = path.strip_prefix(&format!("{} — ", sections.join(" — ")))?;
+    if leaf.trim().is_empty() {
+        return None;
+    }
+    let (layout, required_label) = match item["status"].as_str()? {
+        "unobserved" => (CrowdedTextDetail::Bare, leaf),
+        "matches_transcription" if grouped_readback => (CrowdedTextDetail::Matched, path),
+        _ => return None,
     };
     let suffix = format!(" — {leaf}");
     let mut matching = rows.iter().filter(|row| {
@@ -2013,12 +2024,13 @@ fn crowded_text_detail(review: &Value, sections: &[String]) -> bool {
             || row["label"]
                 .as_str()
                 .is_some_and(|label| label.ends_with(&suffix))
+            || (layout == CrowdedTextDetail::Matched && row["visible_value"] == item["expected"])
     });
-    !leaf.trim().is_empty()
-        && matching
-            .next()
-            .is_some_and(|row| row["label"] == leaf && row["visible_value"] == item["expected"])
-        && matching.next().is_none()
+    let row = matching.next()?;
+    (row["label"] == required_label
+        && row["visible_value"] == item["expected"]
+        && matching.next().is_none())
+    .then_some(layout)
 }
 
 #[cfg(any(windows, test))]
@@ -2801,10 +2813,21 @@ pub(crate) fn review_recorded_field(
                 && crate::recorded_target_image::detail_zoom_enabled()
                 && capture.associated_label_detail()
                 && single_text_detail(&review, capture.control().sections());
-            let isolate_text = literal_text
-                && focus.is_some()
-                && matches!(kind, RecordedFieldKind::Text)
-                && (zoom_text || crowded_text_detail(&review, capture.control().sections()));
+            let text_focus =
+                literal_text && focus.is_some() && matches!(kind, RecordedFieldKind::Text);
+            let crowded = if text_focus {
+                crowded_text_detail(
+                    &review,
+                    capture.control().sections(),
+                    model.uses_strata()
+                        && crate::recorded_target_image::grouped_readback_enabled()
+                        && capture.value_comparison() == "exact",
+                )
+            } else {
+                None
+            };
+            let matched_text = crowded == Some(CrowdedTextDetail::Matched);
+            let isolate_text = text_focus && (zoom_text || crowded.is_some());
             let control_geometry = capture
                 .detail_focus()
                 .zip(capture.detail_label_focus())
@@ -2843,7 +2866,9 @@ pub(crate) fn review_recorded_field(
                             sections,
                             label_bounds,
                             bounds,
-                            if isolate_text || matches!(kind, RecordedFieldKind::File) {
+                            if matched_text {
+                                crate::recorded_target_image::Canvas::MatchedText
+                            } else if isolate_text || matches!(kind, RecordedFieldKind::File) {
                                 crate::recorded_target_image::Canvas::PatchAligned
                             } else {
                                 crate::recorded_target_image::Canvas::Original
@@ -2920,6 +2945,8 @@ pub(crate) fn review_recorded_field(
                         report["coverage_recheck"]["image_layout"] =
                             json!(if matches!(kind, RecordedFieldKind::File) {
                                 "separated_file_pixels"
+                            } else if matched_text {
+                                "matched_text_pixels_1x"
                             } else if isolate_text && zoom_text {
                                 "single_text_pixels_2x"
                             } else if isolate_text {
@@ -4116,9 +4143,14 @@ mod tests {
         ] {
             assert!(!single_text_detail(&compare(rows), &headings));
         }
-        assert!(crowded_text_detail(&review, &headings));
-        assert!(!crowded_text_detail(&review, &[]));
-        assert!(!crowded_text_detail(&review, &["Other".into()]));
+        for trial in [false, true] {
+            assert_eq!(
+                crowded_text_detail(&review, &headings, trial),
+                Some(CrowdedTextDetail::Bare)
+            );
+            assert!(crowded_text_detail(&review, &[], trial).is_none());
+            assert!(crowded_text_detail(&review, &["Other".into()], trial).is_none());
+        }
         for rows in [
             json!([bare]),
             json!([other, other]),
@@ -4126,7 +4158,83 @@ mod tests {
             json!([bare,{"label":"Reference — Name","visible_value":"Dara"}]),
             json!([other,{"label":"Name","visible_value":"Different"}]),
         ] {
-            assert!(!crowded_text_detail(&compare(rows), &headings));
+            assert!(crowded_text_detail(&compare(rows), &headings, false).is_none());
+        }
+    }
+
+    #[test]
+    fn grouped_readback_needs_one_exact_owner_and_value_and_blind_detail() {
+        let sections = ["Applicant".to_string(), "Current".to_string()];
+        let label = "Applicant — Current — Region";
+        let compare = |raw: &Value| {
+            compare_recorded_labels(
+                raw,
+                &[(label.into(), "East".into())],
+                false,
+                ValueComparison::Exact,
+                None,
+            )
+        };
+        let full = json!({"label":label,"visible_value":"East"});
+        let other = json!({"label":"Applicant — Current — City","visible_value":"Aster"});
+        let initial = compare(&json!({"observations":[other,full]}));
+        assert!(crowded_text_detail(&initial, &sections, false).is_none());
+        assert_eq!(
+            crowded_text_detail(&initial, &sections, true),
+            Some(CrowdedTextDetail::Matched)
+        );
+        assert!(crowded_text_detail(&initial, &[], true).is_none());
+        assert!(crowded_text_detail(&initial, &["Reference".into()], true).is_none());
+        let mut capped = initial.clone();
+        capped["observation_limit_reached"] = json!(true);
+        assert!(crowded_text_detail(&capped, &sections, true).is_none());
+        for rows in [
+            json!([full]),
+            json!([full, full]),
+            json!([full, {"label":"Region","visible_value":"West"}]),
+            json!([full, {"label":"Previous — Region","visible_value":"West"}]),
+            json!([full, {"label":"City","visible_value":"East"}]),
+            json!([other, {"label":label,"visible_value":"West"}]),
+            json!([other, {"label":"Applicant — Current — REGION","visible_value":"East"}]),
+        ] {
+            let overview = compare(&json!({"observations":rows}));
+            assert!(crowded_text_detail(&overview, &sections, true).is_none());
+        }
+        let exact = json!({"sections":sections,"label":"Region","visible_value":"East"});
+        for (observations, expected) in [
+            (json!([exact]), RecordedVisionOutcome::Matched),
+            (json!([]), RecordedVisionOutcome::Failed),
+            (json!([exact, exact]), RecordedVisionOutcome::Failed),
+            (
+                json!([{"sections":sections,"label":"Regiion","visible_value":"East"}]),
+                RecordedVisionOutcome::Failed,
+            ),
+            (
+                json!([{"sections":["Applicant","Previous"],"label":"Region","visible_value":"East"}]),
+                RecordedVisionOutcome::Failed,
+            ),
+            (
+                json!([{"sections":sections,"label":"Region","visible_value":"West"}]),
+                RecordedVisionOutcome::Failed,
+            ),
+        ] {
+            let raw = json!({"observations":observations});
+            let (outcome, report) = finish_detail_review_with(
+                initial.clone(),
+                "same_native_field_detail",
+                true,
+                None,
+                || Ok(exact_scoped_text_detail(&raw, &sections, label, "East")),
+                compare,
+            );
+            assert_eq!(outcome, expected);
+            let report = report.unwrap();
+            assert_eq!(report["initial_review"], initial);
+            assert_eq!(report["coverage_recheck"]["attempts"], 2);
+            assert_eq!(
+                report["coverage_recheck"]["status"] == "complete",
+                outcome == RecordedVisionOutcome::Matched
+            );
         }
     }
 

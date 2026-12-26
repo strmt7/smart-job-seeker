@@ -62,7 +62,7 @@ class PreparationPanelTests(unittest.TestCase):
     def previous_receipt(self, *, interruption=None):
         segment = self.root / "previous"
         segment.mkdir()
-        manifest = {"partition": "held_out", "corpus_sha256": self.digest, "after_case": None,
+        manifest = {"partition": self.args.partition, "corpus_sha256": self.digest, "after_case": None,
                     "max_cases": 2, "cases": ["first", "second"]}
         (segment / preparation.PANEL_RUN_NAME).write_text(json.dumps(manifest), encoding="utf-8")
         folder = preparation.panel_case_folder(segment, "first")
@@ -239,7 +239,8 @@ class PreparationPanelTests(unittest.TestCase):
     def test_scored_failure_continues_and_segment_can_resume_after_last_case(self):
         launched = []
 
-        def case(folder, args, package, node, playwright, model, *, expected_binding, execution):
+        def case(folder, args, package, node, playwright, model, *, expected_binding, execution, controller):
+            self.assertEqual(controller, preparation.EntryController(False, False))
             self.assertTrue(folder.is_dir())
             self.assertEqual(preparation.compiled_binding(self.cases[args.case_id], self.digest), expected_binding)
             launched.append((args.case_id, folder, model, execution))
@@ -472,6 +473,45 @@ class PreparationPanelTests(unittest.TestCase):
             preparation.main()
         self.assertIn("--strata-detail-zoom requires --strata", errors.getvalue())
 
+    def test_grouped_readback_is_independent_of_entry_order_and_detail_zoom(self):
+        request = dict(receipt_version=8, model_entry_order_requested=True, detail_zoom_requested=False,
+                       grouped_readback_requested=True)
+        grade = dict(model_ordered_views=1)
+        rehearsal = dict(model_entry_order_enabled=True, detail_zoom_enabled=False,
+                         grouped_readback_enabled=True, navigation_plans=[])
+        terminal = dict(result=dict(preview=dict(rehearsal=rehearsal)))
+        # A run without an eligible field still needs proof of its effective mode.
+        for n in (0, 1):
+            preparation.verify_entry_controller(request, terminal, dict(grade, matched_text_readbacks=n))
+        for invalid in (dict(request, receipt_version=7), dict(request, grouped_readback_requested=1),
+                        dict(request, detail_zoom_requested=True),
+                        {k: v for k, v in request.items() if k != 'grouped_readback_requested'}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                preparation.entry_controller(invalid)
+        for invalid in (1, False, None):
+            rehearsal['grouped_readback_enabled'] = invalid
+            with self.assertRaisesRegex(ValueError, 'Native grouped readback'):
+                preparation.verify_entry_controller(request, terminal, grade)
+        rehearsal['grouped_readback_enabled'] = False
+        disabled = dict(request, grouped_readback_requested=False)
+        for invalid in (True, 1, -1):
+            with self.assertRaisesRegex(ValueError, 'Native grouped readback'):
+                preparation.verify_entry_controller(disabled, terminal, dict(grade, matched_text_readbacks=invalid))
+        for flags in ([], ['--strata', '--strata-detail-zoom']):
+            with (patch.object(sys, 'argv', ['qualify', '--strata-grouped-readback', *flags]),
+                  redirect_stderr(StringIO()) as errors, self.assertRaises(SystemExit)):
+                preparation.main()
+            self.assertIn('--strata-grouped-readback', errors.getvalue())
+
+    def test_grouped_readback_requires_pixel_verification_before_fixture_or_model_setup(self):
+        with (patch.object(sys, 'argv', ['qualify', '--strata', '--strata-grouped-readback', '--fixture', 'case']),
+              patch.object(preparation, 'grouped_pixels_available', return_value=False),
+              patch.object(preparation, 'installed_directory') as setup,
+              redirect_stderr(StringIO()) as errors, self.assertRaises(SystemExit)):
+            preparation.main()
+        self.assertIn('Pillow==13.0.0', errors.getvalue())
+        setup.assert_not_called()
+
     def test_ordered_panel_requires_strata_and_rejects_controller_drift(self):
         with (patch.object(sys, "argv", ["qualify", "--model-entry-order"]),
               redirect_stderr(StringIO()) as errors, self.assertRaises(SystemExit)):
@@ -483,6 +523,47 @@ class PreparationPanelTests(unittest.TestCase):
         self.args.after_receipt.write_text(json.dumps(prior), encoding="utf-8")
         self.args.strata = True
         with self.assertRaisesRegex(ValueError, "Cannot change entry ordering"):
+            self.run_segment(lambda *_args, **_kwargs: self.fail("unexpected launch"))
+        self.assertFalse(list(self.root.glob("preparation-panel-*")))
+
+    def test_resumed_panel_preserves_one_grouped_controller_and_replaces_inherited_flags(self):
+        self.args.partition = "development"
+        self.cases.pop("frozen-dev")
+        for case in self.cases.values():
+            case.update(partition="development", used_for_tuning=True)
+        self.flags[3] = None
+        self.args.strata = self.args.model_entry_order = self.args.strata_grouped_readback = True
+        self.args.after_receipt = self.previous_receipt(
+            interruption={"reason": "operator_interrupt", "owned_tree_drained": True})
+        prior = json.loads(self.args.after_receipt.read_bytes())
+        prior.update(receipt_version=8, model_entry_order_requested=True, detail_zoom_requested=False,
+                     grouped_readback_requested=True)
+        self.args.after_receipt.write_text(json.dumps(prior), encoding="utf-8")
+        launched = []
+
+        def launch(*args, controller, **kwargs):
+            launched.append(controller)
+            self.args.strata_grouped_readback = False
+            return True
+
+        self.assertTrue(self.run_segment(launch))
+        first, second = launched
+        self.assertIs(first, second)
+        self.assertEqual(first, preparation.entry_controller(prior))
+        env = dict(SJS_STRATA_DETAIL_ZOOM="1", SJS_STRATA_ENTRY_ORDER="0", SJS_STRATA_INSTALL="keep")
+        first.apply_environment(env)
+        self.assertEqual(env, dict(SJS_STRATA_ENTRY_ORDER="1", SJS_STRATA_GROUPED_READBACK="1",
+                                   SJS_STRATA_INSTALL="keep"))
+        with self.assertRaisesRegex(ValueError, "Cannot change entry ordering"):
+            self.run_segment(lambda *_args, **_kwargs: self.fail("unexpected launch"))
+
+    def test_strata_cannot_resume_a_segment_without_grouped_readback_identity(self):
+        self.args.after_receipt = self.previous_receipt()
+        prior = json.loads(self.args.after_receipt.read_bytes())
+        prior.update(receipt_version=7, model_entry_order_requested=False, detail_zoom_requested=False)
+        self.args.after_receipt.write_text(json.dumps(prior), encoding="utf-8")
+        self.args.strata = True
+        with self.assertRaisesRegex(ValueError, "older Strata segment"):
             self.run_segment(lambda *_args, **_kwargs: self.fail("unexpected launch"))
         self.assertFalse(list(self.root.glob("preparation-panel-*")))
 

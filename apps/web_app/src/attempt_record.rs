@@ -1174,12 +1174,24 @@ pub(crate) enum ReviewImageIssue {
     Detail(usize),
 }
 
-/// Recheck every image used to verify the final review on disk. A reused
-/// transcription still refers to a separately captured, numbered image.
+/// Check the mixed-frame review before the rehearsal settings are serialized.
+#[cfg(any(windows, test))]
 pub(crate) fn verify_final_review_images(
     folder: &Path,
     views: &[Value],
     fields: &[Value],
+) -> Result<(), ReviewImageIssue> {
+    verify_review_images(folder, views, fields, None)
+}
+
+/// Recheck the retained review and its entry evidence under a single byte
+/// budget. Only a live review lacks a saved readback setting. Older saved
+/// rehearsals default to the original verification path.
+fn verify_review_images(
+    folder: &Path,
+    views: &[Value],
+    fields: &[Value],
+    saved_grouped_readback: Option<bool>,
 ) -> Result<(), ReviewImageIssue> {
     use crate::recorded_preview::{
         directory, fingerprint_file, MAX_SCREENSHOT_BYTES, SCREENSHOT_BUDGET_BYTES,
@@ -1206,9 +1218,9 @@ pub(crate) fn verify_final_review_images(
         }
         verify(overview).ok_or(Overview)?;
     }
-    if view["final_summary"].get("verified_parent_view").is_some()
-        || (view["kind"] == "frame" && views[0]["field_count"].as_u64().unwrap_or(0) > 0)
-    {
+    let mixed = view["final_summary"].get("verified_parent_view").is_some()
+        || (view["kind"] == "frame" && views[0]["field_count"].as_u64().unwrap_or(0) > 0);
+    if mixed {
         let summary = &view["final_summary"];
         if prior.len() < 2
             || prior[0]["verified_frame_view"] != 2
@@ -1224,28 +1236,53 @@ pub(crate) fn verify_final_review_images(
         {
             return Err(Overview);
         }
+    }
+    let grouped = saved_grouped_readback == Some(true);
+    if grouped && fields.is_empty() {
+        return Err(Overview);
+    }
+    if mixed || grouped {
         for page in prior {
             verify(page).ok_or(Overview)?;
         }
-        for field in fields {
-            if field["status"] != "visually_matched"
-                || field["native_verified"] != true
-                || !matches!(field["view"].as_u64(), Some(n) if n > 0 && n <= prior.len() as u64)
+    }
+    for field in fields {
+        let strips =
+            field["transcription"]["coverage_recheck"]["image_layout"] == "matched_text_pixels_1x";
+        if !mixed && !grouped && !strips {
+            continue;
+        }
+        if field["status"] != "visually_matched"
+            || field["native_verified"] != true
+            || !matches!(field["view"].as_u64(), Some(n) if n > 0 && n <= prior.len() as u64)
+        {
+            return Err(Overview);
+        }
+        // The blind read uses a separate image derived from the native
+        // detail. Neither that source nor the original entry can replace it.
+        if strips {
+            let focused = field.get("focused_image").ok_or(Overview)?;
+            if saved_grouped_readback == Some(false)
+                || field["kind"] != "text"
+                || field.get("horizontal_input").is_some()
+                || field.get("detail_image").is_none()
+                || focused["sha256"] == field["sha256"]
+                || focused["sha256"] == field["detail_sha256"]
             {
                 return Err(Overview);
             }
-            verify(field).ok_or(Overview)?;
-            if field.get("detail_image").is_some() || field.get("detail_sha256").is_some() {
-                verify(&json!({"image":field["detail_image"], "sha256":field["detail_sha256"]}))
-                    .ok_or(Overview)?;
-            }
-            if let Some(focused) = field.get("focused_image") {
-                verify(focused).ok_or(Overview)?;
-            }
-            if let Some(panes) = field.get("horizontal_input") {
-                verify(&panes["start"]).ok_or(Overview)?;
-                verify(&panes["end"]).ok_or(Overview)?;
-            }
+        }
+        verify(field).ok_or(Overview)?;
+        if field.get("detail_image").is_some() || field.get("detail_sha256").is_some() {
+            verify(&json!({"image":field["detail_image"], "sha256":field["detail_sha256"]}))
+                .ok_or(Overview)?;
+        }
+        if let Some(focused) = field.get("focused_image") {
+            verify(focused).ok_or(Overview)?;
+        }
+        if let Some(panes) = field.get("horizontal_input") {
+            verify(&panes["start"]).ok_or(Overview)?;
+            verify(&panes["end"]).ok_or(Overview)?;
         }
     }
     if let Some(details) = view["final_summary"].get("detail_reads") {
@@ -1411,12 +1448,24 @@ impl SourcePage {
             .and_then(|_| value.get("source_page").cloned());
         let final_review_image = final_review_view(&value).map(|_| {
             let preview = &value["result"]["preview"];
-            verify_final_review_images(
+            let rehearsal = &preview["rehearsal"];
+            let grouped = match rehearsal.get("grouped_readback_enabled") {
+                None => false,
+                Some(setting) => setting.as_bool().ok_or(ReviewImageIssue::Overview)?,
+            };
+            if grouped
+                && !matches!(
+                    rehearsal.get("detail_zoom_enabled"),
+                    None | Some(Value::Bool(false))
+                )
+            {
+                return Err(ReviewImageIssue::Overview);
+            }
+            verify_review_images(
                 &root.join("screenshots"),
                 preview["views"].as_array().unwrap(),
-                preview["rehearsal"]["fields"]
-                    .as_array()
-                    .map_or(&[], Vec::as_slice),
+                rehearsal["fields"].as_array().map_or(&[], Vec::as_slice),
+                Some(grouped),
             )
         });
         if let Some(preview) = clear_verified_projection(&mut value) {
@@ -3828,6 +3877,126 @@ mod tests {
             assert!(verify_final_review_images(&folder, std::slice::from_ref(&view), &[]).is_err());
         }
     }
+
+    #[test]
+    fn grouped_readback_pixels_are_rechecked_on_reopen_with_and_without_frames() {
+        let root = tempfile::tempdir().unwrap();
+        let source = SourcePage {
+            job: JobIdentityId::new("fictional-grouped-review").unwrap(),
+            attempt: "grouped".into(),
+            run: None,
+        };
+        let record = attempt_path(
+            &root.path().join("application-records"),
+            &source.job,
+            &source.attempt,
+        );
+        let folder = record.join("screenshots");
+        fs::create_dir_all(&folder).unwrap();
+        let identity = json!({"job_id":source.job.as_str(),"attempt_id":source.attempt});
+        fs::write(
+            record.join("attempt.json"),
+            serde_json::to_vec(&identity).unwrap(),
+        )
+        .unwrap();
+        let pixels = |n: u8| [b"\x89PNG\r\n\x1a\n".as_slice(), &[n]].concat();
+        let hash = |n| waypoint_domain::sha256_hex(&pixels(n));
+        for n in 1..=7 {
+            fs::write(folder.join(format!("{n:04}.png")), pixels(n)).unwrap();
+        }
+        let reopens = |preview: &Value| {
+            let mut report = identity.clone();
+            report["result"] = json!({"preview":preview});
+            let saved = record.join("source-page-summary.json");
+            let bytes = serde_json::to_vec(&report).unwrap();
+            fs::write(&saved, &bytes).unwrap();
+            let (_, reopened) = source.read(root.path()).unwrap();
+            assert_eq!(fs::read(saved).unwrap(), bytes);
+            reopened["result"]["preview"]["final_review_image_verified"]
+                .as_bool()
+                .unwrap()
+        };
+        let mut preview = json!({
+            "final_review_image_verified":true,
+            "views":[
+                {"kind":"page","field_count":1,"image":"0001.png","sha256":hash(1)},
+                {"kind":"page","final_review":true,"image":"0002.png","sha256":hash(2),
+                 "final_summary":{"status":"answers_verified","expected_count":1,"matched_count":1}}
+            ],
+            "rehearsal":{"grouped_readback_enabled":true,"detail_zoom_enabled":false,"fields":[{
+                "view":1,"kind":"text","status":"visually_matched","native_verified":true,
+                "image":"0003.png","sha256":hash(3),"detail_image":"0004.png","detail_sha256":hash(4),
+                "focused_image":{"image":"0005.png","sha256":hash(5)},
+                "transcription":{"coverage_recheck":{"image_layout":"matched_text_pixels_1x"}}
+            }]}
+        });
+        for (setting, value) in [
+            ("grouped_readback_enabled", json!(false)),
+            ("grouped_readback_enabled", json!(1)),
+            ("grouped_readback_enabled", Value::Null),
+            ("detail_zoom_enabled", json!(true)),
+        ] {
+            let mut changed = preview.clone();
+            changed["rehearsal"][setting] = value;
+            assert!(!reopens(&changed));
+        }
+        let mut legacy = preview.clone();
+        legacy["rehearsal"]
+            .as_object_mut()
+            .unwrap()
+            .remove("grouped_readback_enabled");
+        assert!(!reopens(&legacy));
+        legacy["rehearsal"]["fields"][0]["transcription"]["coverage_recheck"]["image_layout"] =
+            json!("separated_text_pixels");
+        fs::remove_file(folder.join("0005.png")).unwrap();
+        assert!(reopens(&legacy));
+        assert!(!reopens(&preview));
+        fs::write(folder.join("0005.png"), pixels(5)).unwrap();
+
+        for mixed in [false, true] {
+            if mixed {
+                preview["views"][0]["verified_frame_view"] = json!(2);
+                preview["views"].as_array_mut().unwrap().insert(
+                    1,
+                    json!({"kind":"frame","image":"0006.png","sha256":hash(6)}),
+                );
+                let review = &mut preview["views"][2];
+                review["kind"] = json!("frame");
+                review["scope_view"] = json!(2);
+                review["final_summary"] = json!({"status":"answers_verified","verified_parent_view":1,
+                    "expected_count":2,"matched_count":2});
+                let entries = preview["rehearsal"]["fields"].as_array_mut().unwrap();
+                entries[0]["view"] = json!(2);
+                entries.insert(
+                    0,
+                    json!({"view":1,"status":"visually_matched","native_verified":true,
+                    "image":"0007.png","sha256":hash(7)}),
+                );
+            }
+            let index = if mixed { 1 } else { 0 };
+            assert!(reopens(&preview));
+            for n in 3..=5 {
+                let file = folder.join(format!("{n:04}.png"));
+                fs::write(&file, pixels(1)).unwrap();
+                assert!(!reopens(&preview), "changed image {n}, mixed={mixed}");
+                fs::write(file, pixels(n)).unwrap();
+            }
+            for name in ["detail_image", "detail_sha256", "focused_image"] {
+                let mut missing = preview.clone();
+                missing["rehearsal"]["fields"][index]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(name);
+                assert!(!reopens(&missing), "missing {name}, mixed={mixed}");
+            }
+            let mut alias = preview.clone();
+            fs::write(folder.join("0008.png"), pixels(4)).unwrap();
+            alias["rehearsal"]["fields"][index]["focused_image"] =
+                json!({"image":"0008.png","sha256":hash(4)});
+            assert!(!reopens(&alias));
+        }
+    }
+
     #[test]
     fn page_capture_detects_navigation_and_dimension_changes() {
         let baseline = (1200.0, 3000.0);

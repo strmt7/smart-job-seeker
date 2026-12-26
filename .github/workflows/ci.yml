@@ -85,6 +85,13 @@ jobs:
       - name: Install pinned PDF dependencies
         run: |
           python -m pip install --only-binary=:all: pypdf==7.0.0 pypdfium2==5.15.0 Pillow==13.0.0
+      - name: Require the strict grouped readback decoder
+        run: |
+          python -B -c "from tools.verify_grouped_pixels import grouped_pixels_available; raise SystemExit(0 if grouped_pixels_available() else 'Strict Pillow 13.0.0 required')"
+      - name: Check grouped fields against the original screenshot pixels
+        run: python -B -m unittest tools.tests.test_verify_grouped_pixels
+      - name: Check grouped readback grading
+        run: python -B -m unittest -k grouped tools.tests.test_form_corpus
       - name: Check fictional PDF Unicode mapping
         run: python -B apps/web_app/tests/pdf-stream-charmap.test.py
       - name: Check fictional PDF passage selection

@@ -21,7 +21,9 @@ class VerificationTests(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=target))).resolve()
         self.enterContext(patch.object(probe, 'REPO', self.root))
         self.enterContext(patch.object(probe, 'installed_directory', return_value=str(self.root)))
-        self.enterContext(patch.dict(probe.os.environ, SJS_STRATA_MODEL=probe.control.MUSE))
+        # Rewriting the actual Windows environment drops empty values inherited
+        # by later subprocesses, including Git's per-command configuration.
+        self.enterContext(patch.object(probe.os, 'environ', {**probe.os.environ, 'SJS_STRATA_MODEL': probe.control.MUSE}))
 
     def invoke(self, *args, status=0):
         with redirect_stdout(io.StringIO()) as output:

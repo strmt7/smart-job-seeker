@@ -263,7 +263,8 @@ def main():
         elif args.saved_handoff:
             expected = [{'width': width, 'scenario': name, 'selected': view}
                         for width in (1440, 390) for name, view in
-                        [('required', 2), ('legacy', 2), ('final', 3), ('incomplete', 3)]]
+                        [('required', 2), ('legacy', 2), ('final', 3), ('incomplete', 3),
+                         ('image-check', 2), ('changed-entry', 2), ('image-rtl', 2), ('image-grouped', 2)]]
             if result['exits'] != [0] or result['cases'] != expected:
                 raise RuntimeError('Missing saved handoff evidence')
             receipt['screenshots'] = {p.name: digest(p) for case in expected

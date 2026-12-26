@@ -1251,7 +1251,8 @@ class StrataProtocolTests(unittest.TestCase):
                 with self.subTest(option=option), self.assertRaises(ValueError):
                     profile(**option)
             for key in (*paths, 'SJS_STRATA_VISION_DIR'):
-                with self.subTest(key=key), patch.dict(os.environ, {key: 'relative'}), self.assertRaises(ValueError):
+                with (self.subTest(key=key), patch.object(os, 'environ', {**os.environ, key: 'relative'}),
+                      self.assertRaises(ValueError)):
                     profile()
 
     def test_fit_allows_only_a_single_structured_answer_after_reasoning(self):

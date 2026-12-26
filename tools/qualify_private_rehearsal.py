@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 from urllib.parse import urlsplit
 
-from muse_profile import WORKER_GIB, installed_directory, qualification_budget
+from muse_profile import EntryController, WORKER_GIB, installed_directory, qualification_budget
 from owned_process import available_physical_bytes, physical_reserve_bytes
 from form_corpus import (STRATA_PROFILE, bind_case, case_passed, evaluate_saved_preview,
                          model_evidence, read_corpus, strata_assets)
@@ -51,12 +51,17 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
+def fictional_archive(case, url):
+    """Check both the frozen source declaration and the saved entry point."""
+    location = urlsplit(url)
+    return (case['source_kind'] == 'fictional' and location.scheme == 'https'
+            and (location.hostname or '').endswith('.invalid'))
+
+
 def stage_contacts(folder, candidate, binding, corpus, manifest, profile, job, url):
     """Bind the frozen contact facts to this job before the browser or model starts."""
     case = binding['case']
-    location = urlsplit(url)
-    if (case['source_kind'] != 'fictional' or location.scheme != 'https'
-            or not (location.hostname or '').endswith('.invalid')):
+    if not fictional_archive(case, url):
         raise ValueError('Contact staging requires a fictional offline archive')
     snapshot, snapshot_digest = read_corpus(candidate)
     if snapshot_digest != case['candidate_snapshot_sha256']:
@@ -248,7 +253,7 @@ def main():
                         help='Alternate local Chromium bundle with the exact engine inventory in the fixture')
     backend = parser.add_mutually_exclusive_group(required=True)
     backend.add_argument('--strata', action='store_true',
-                         help='Use the configured Strata rehearsal worker with a frozen schema 5 or 6 case')
+                         help='Use Strata with a frozen fictional development case (schema 5 or 6)')
     backend.add_argument('--native-appdata', type=Path,
                         help='Private APPDATA under target with the installed llama.cpp package and managed GGUF')
     parser.add_argument('--model-entry-order', action='store_true',
@@ -268,9 +273,10 @@ def main():
     parser.add_argument('--candidate-snapshot', type=Path,
                         help='Exact native candidate snapshot frozen for a schema 6 case')
     args = parser.parse_args()
-    if args.model_entry_order and not args.strata:
+    controller = EntryController.from_args(args)
+    if controller.model_entry_order and not args.strata:
         parser.error('--model-entry-order requires --strata')
-    if args.strata_detail_zoom and not args.strata:
+    if controller.detail_zoom and not args.strata:
         parser.error('--strata-detail-zoom requires --strata')
     if args.strata_seed is not None:
         parser.error('Installed Muse uses greedy sampling. Omit --strata-seed')
@@ -355,11 +361,17 @@ def main():
             parser.error('Strata requires schema 5 or 6 journey evidence')
         if value['manifest_sha256'] != binding['case']['input_manifest_sha256']:
             parser.error('Fixture has a different manifest from the frozen case')
-    folder = Path(tempfile.mkdtemp(prefix='private-rehearsal-qualification-', dir=REPO / 'target'))
     manifest_bytes = manifest.read_bytes()
     if hashlib.sha256(manifest_bytes).hexdigest() != value['manifest_sha256']:
         parser.error('The saved manifest differs from the requested archive')
     url = json.loads(manifest_bytes)['entry_url']
+    if args.strata:
+        case = binding['case']
+        if (case['partition'] != 'development' or not fictional_archive(case, url)
+                or value['source']['rehearse'] is not True
+                or value['source'].get('public_research', False) is not False):
+            parser.error('Strata requires a fictional development case with public research disabled')
+    folder = Path(tempfile.mkdtemp(prefix='private-rehearsal-qualification-', dir=REPO / 'target'))
     payload = {key: value[key] for key in ['source', 'python', 'config', 'manifest_sha256']}
     if args.browser_bundle:
         bundle = args.browser_bundle.resolve(strict=True)
@@ -404,14 +416,9 @@ def main():
         scratch.mkdir()
         # A shell used to launch the workspace must not change the comparison arm.
         environment.pop('SJS_STRATA_PROFILE', None)
-        environment.pop('SJS_STRATA_ENTRY_ORDER', None)
-        if args.model_entry_order:
-            environment['SJS_STRATA_ENTRY_ORDER'] = '1'
-        report['model_entry_order_requested'] = args.model_entry_order
-        environment.pop('SJS_STRATA_DETAIL_ZOOM', None)
-        if args.strata_detail_zoom:
-            environment['SJS_STRATA_DETAIL_ZOOM'] = '1'
-        report['detail_zoom_requested'] = args.strata_detail_zoom
+        controller.apply_environment(environment)
+        report['model_entry_order_requested'] = controller.model_entry_order
+        report['detail_zoom_requested'] = controller.detail_zoom
         environment.pop('WAYPOINT_STRATA_REHEARSAL_SEED', None)
         if args.strata:
             environment.pop('WAYPOINT_STRATA_FORM_BUDGET_GIB', None)
@@ -474,11 +481,15 @@ def main():
         if args.strata:
             if evaluation.get('development_only') is not True:
                 raise RuntimeError('Missing Strata development evidence')
+            rehearsal = result.get('rehearsal', {})
+            if (not isinstance(rehearsal, dict) or rehearsal.get('grouped_readback_enabled', False) is not False
+                    or 'matched_text_readbacks' in evaluation):
+                raise RuntimeError('Grouped readback requires a compiled receipt')
             ordered = evaluation.get('model_ordered_views', 0)
-            if type(ordered) is not int or ordered < 0 or bool(ordered) != args.model_entry_order:
+            if type(ordered) is not int or ordered < 0 or bool(ordered) != controller.model_entry_order:
                 raise RuntimeError('Observed model entry ordering differs from the requested trial')
             zooms = evaluation.get('enlarged_text_details', 0)
-            if type(zooms) is not int or zooms < 0 or bool(zooms) != args.strata_detail_zoom:
+            if type(zooms) is not int or zooms < 0 or bool(zooms) != controller.detail_zoom:
                 raise RuntimeError('Observed detail scaling differs from the requested trial')
         if unused:
             verify_unused_stop(evaluation)

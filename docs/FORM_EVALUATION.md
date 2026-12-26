@@ -454,7 +454,7 @@ Clear legacy Lite engine, Python, pack and vision overrides before running.
 The runner requires an isolated browser, one preparation
 of the frozen job, no cancellation, a read after restart and confirmed
 teardown. Use `--strata-cancel` separately to test stopping work.
-Versions 5 through 7 retain the isolation evidence and are ineligible for
+Versions 5 through 8 retain the isolation evidence and are ineligible for
 held-out qualification. The scorer rechecks the isolation report and
 the native result when importing a completed run. The source attempt, entry
 URL digest, archive contents, saved summary and reopened proof must agree.
@@ -532,6 +532,41 @@ declared single-page manual stop with no fields or barriers, a closed
 unused session and verified candidate, image and replay evidence can
 qualify this way. The report marks it `model_unused` and credits zero
 generations. It supplies no model identity or final-review evidence.
+
+#### Grouped text readback
+
+Use the [Greek address comparison](CLOUD_DEVELOPMENT.md#compare-grouped-text-on-the-greek-address-form)
+to exercise this compiled fictional development trial. Freeze the address
+pairs once and select `address-el-a`. Run it twice with `--strata` and
+`--model-entry-order` using the same inputs, build and package. Add
+`--strata-grouped-readback` only to the second run. Leave
+`--strata-detail-zoom` off in both. **Do not mix version 7 and 8 receipts.**
+Version 8 records `grouped_readback_requested` even when false and checks
+it against the native `grouped_readback_enabled` setting. Resume each run
+with its original settings.
+
+The trial changes the mandatory second read for a grouped text field
+when the first pass returns multiple observations with exactly one
+matching full label and value. A competing leaf label or repeated value
+rules out this layout. The browser's post-entry capture supplies the
+headings, printed label and input as separate strips at original scale.
+If the geometry is unavailable, the regions overlap or the padded canvas
+falls outside the model's scale budget, the ordinary detail path remains
+in effect. Muse must independently transcribe all three parts without
+seeing the expected text. A wrong glyph still fails the strip read.
+
+Check the regraded case for zero `matched_text_readbacks` in the baseline
+and at least one in the trial. The count includes failed strip reads.
+An enabled setting alone leaves the layout comparison inconclusive.
+Report field accuracy and the complete workflow outcome separately.
+
+The [CPU regrader](CLOUD_DEVELOPMENT.md#grouped-readback-cpu-checks)
+checks the pre-entry target, unique native control and value, both
+generations and the raw transcription against the frozen case. It
+reconstructs the strips in memory from nonoverlapping regions and checks
+every pixel, including padding. A failed second read earns no credit
+from the initial match. Missing pixels or generation evidence prevent
+verification. These checks alone establish no live workflow result.
 
 ### Measuring elapsed time and memory
 

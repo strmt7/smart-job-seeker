@@ -11,8 +11,14 @@ import json
 import math
 import re
 
+if __package__:
+    from .verify_grouped_pixels import grouped_png_size, verify_grouped_pixels
+else:
+    from verify_grouped_pixels import grouped_png_size, verify_grouped_pixels
+
 MAX_BYTES = 1024 * 1024
 MAX_CANDIDATE_BYTES = 96 * 1024
+GROUPED_LAYOUT = 'matched_text_pixels_1x'
 ID = re.compile(r"[a-z0-9][a-z0-9_.-]{0,95}\Z")
 SHA = re.compile(r"[0-9a-f]{64}\Z")
 LOCALE = re.compile(r"[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8}){0,3}\Z")
@@ -844,7 +850,8 @@ def check_neighbor_readback(field, transcription, check):
     label = field.get('label')
     comparisons = initial.get('comparisons')
     single = check.get('image_layout') == 'single_text_pixels_2x'
-    separated = single or check.get('image_layout') == 'separated_text_pixels'
+    matched = check.get('image_layout') == GROUPED_LAYOUT
+    separated = single or matched or check.get('image_layout') == 'separated_text_pixels'
     if separated != (field.get('kind') == 'text' and 'focused_image' in field):
         raise ValueError('Missing separated text evidence')
     if (not separated and 'same_value_neighbor' not in check and not (
@@ -861,7 +868,21 @@ def check_neighbor_readback(field, transcription, check):
         raise ValueError('Missing native neighbor identity')
     full = dict(label=label, visible_value=value)
     bare = dict(label=key['label'], visible_value=value)
-    if single:
+    if matched:
+        # The second pass confirms an exact, uniquely scoped initial match.
+        control = field.get('control')
+        if ('same_value_neighbor' in check or field.get('value_comparison') != 'exact'
+                or field.get('intended_value') != value or field.get('native_verified') is not True
+                or not isinstance(control, dict) or control.get('sections') != sections
+                or transcription.get('observation_limit_reached') is not False
+                or not isinstance(rows, list) or not 2 <= len(rows) < 20
+                or any(not isinstance(r, dict) or set(r) != {'label', 'visible_value'}
+                       or not isinstance(r['label'], str) or not r['label'].strip() or len(r['label'].encode()) > 1000
+                       or not isinstance(r['visible_value'], str) or len(r['visible_value'].encode()) > 1000 for r in rows)
+                or [r for r in rows if r['label'] == key['label'] or r['label'].endswith(' — ' + key['label'])] != [full]
+                or sum(r['visible_value'] == value for r in rows) != 1):
+            raise ValueError('Ambiguous matched text overview')
+    elif single:
         if ('same_value_neighbor' in check or not isinstance(rows, list) or len(rows) != 1
                 or not isinstance(rows[0], dict) or rows[0].get('visible_value') != value
                 or not isinstance(rows[0].get('label'), str) or rows[0]['label'] == label
@@ -874,14 +895,103 @@ def check_neighbor_readback(field, transcription, check):
             raise ValueError('Ambiguous separated text overview')
     elif check.get('same_value_neighbor') is not True or rows not in ([full, bare], [bare, full]):
         raise ValueError('Invalid same-value neighbor overview')
+    comparison = dict(label=label, expected=value, status='matches_transcription')
     if (check.get('scope') != 'same_native_field_detail'
             or check.get('native_associated_detail_required') is not True or check.get('value_mode') != 'literal_readback'
             or initial.get('observation_limit_reached') is not False
-            or comparisons != [dict(label=label, expected=value, status='unobserved')]
-            or transcription.get('literal_observations') != dict(observations=[dict(bare, sections=sections)])
-            or transcription.get('observations') != [full]
-            or transcription.get('comparisons') != [dict(label=label, expected=value, status='matches_transcription')]):
+            or comparisons != [comparison if matched else dict(comparison, status='unobserved')]):
         raise ValueError('Invalid scoped neighbor readback')
+    literal = dict(observations=[dict(bare, sections=sections)])
+    if matched and field.get('status') != 'visually_matched':
+        # finish_detail_review_with copies the initial result on failure. Those
+        # comparisons cannot establish that the independent read succeeded.
+        status = check.get('status')
+        reason = transcription.get('failure_reason')
+        if ((status, field.get('status')) not in (('failed', 'visual_review_failed'), ('stopped', 'visual_unavailable'))
+                or not isinstance(reason, str) or not reason.strip() or len(reason) > 512
+                or field.get('review_reason') != ''.join(c for c in reason if not (ord(c) < 32 or 127 <= ord(c) < 160))[:160]
+                or 'literal_observations' not in transcription or transcription['literal_observations'] == literal
+                or status == 'stopped' and transcription['literal_observations'] is not None
+                or transcription.get('observations') != rows or transcription.get('comparisons') != comparisons):
+            raise ValueError('Invalid failed grouped readback')
+        return
+    if (matched and (check.get('status') != 'complete' or 'failure_reason' in transcription)
+            or transcription.get('literal_observations') != literal
+            or transcription.get('observations') != [full]
+            or transcription.get('comparisons') != [comparison]):
+        raise ValueError('Invalid scoped neighbor readback')
+
+
+def check_grouped_capture_names(fields, views):
+    """Match verify_review_images' distinct screenshot numbers, even for identical pixels."""
+    seen = set()
+
+    def claim(row, key='image'):
+        # A stopped journey can lack a capture. Only check retained references
+        # here. The individual read checks still require their source images.
+        if not isinstance(row, dict) or key not in row:
+            return
+        name = row[key]
+        if (not isinstance(name, str) or not re.fullmatch(r'[0-9]{4}\.png', name)
+                or name == '0000.png' or name in seen):
+            raise ValueError('Invalid or repeated grouped review screenshot')
+        seen.add(name)
+
+    for field in fields:
+        claim(field)
+        claim(field, 'detail_image')
+        claim(field.get('focused_image'))
+        panes = field.get('horizontal_input')
+        if isinstance(panes, dict):
+            claim(panes.get('start'))
+            claim(panes.get('end'))
+    for view in views:
+        claim(view)
+        summary = view.get('final_summary')
+        if view.get('final_review') is True and isinstance(summary, dict):
+            claim(summary.get('overview_image'))
+            for detail in summary.get('detail_reads', []):
+                for image in detail['images']:
+                    claim(image)
+
+
+def matched_text_detail(field, proof, views, root):
+    """Reconstruct the native 1x strips and return the exact bytes for generation accounting."""
+    inventory = views[field['view'] - 1].get('fields') if 1 <= field['view'] <= len(views) else None
+    if not isinstance(inventory, list):
+        raise ValueError('Missing grouped readback view')
+    owners = [row for row in inventory if isinstance(row, dict) and row.get('label') == field['label']]
+    if (len(owners) != 1 or owners[0].get('kind') != 'text' or owners[0].get('label_truncated') is not False
+            or control_key(owners[0].get('control'), 5) != control_key(field['control'], 5)):
+        raise ValueError('Ambiguous grouped readback owner')
+    source = dict(image=field.get('detail_image'), sha256=field.get('detail_sha256'))
+    focused = field.get('focused_image')
+    regions = proof.get('bound_text_regions')
+    key = field.get('summary_key')
+    sections = key.get('sections') if isinstance(key, dict) else None
+    if (field.get('kind') != 'text' or 'horizontal_input' in field
+            or not isinstance(focused, dict) or not isinstance(regions, dict)
+            or not isinstance(sections, list) or not 1 <= len(sections) <= 16
+            or not isinstance(regions.get('captions'), list) or len(regions['captions']) != len(sections)
+            or focused.get('sha256') in (field.get('sha256'), source['sha256'])):
+        raise ValueError('Unbound matched text detail')
+
+    source_data = retained_image(source, root)
+    data = retained_image(focused, root)
+    if source_data is None or data is None:
+        raise ValueError('Missing grouped readback PNG')
+    width, height = grouped_png_size(source_data)
+    boxes = []
+    for bounds in [*regions['captions'], focused.get('label_bounds'), regions.get('control')]:
+        if (not isinstance(bounds, list) or len(bounds) != 4
+                or any(type(n) not in (float, int) or not 0 <= n <= 1 for n in bounds)
+                or bounds[0] >= bounds[2] or bounds[1] >= bounds[3]):
+            raise ValueError('Invalid matched text bounds')
+        left, top = math.floor(width * bounds[0]), math.floor(height * bounds[1])
+        right, bottom = math.ceil(width * bounds[2]), math.ceil(height * bounds[3])
+        boxes.append((left, top, right, bottom))
+    verify_grouped_pixels(source_data, data, boxes)
+    return data
 
 
 def check_zoom_grid(row, root):
@@ -954,7 +1064,10 @@ def check_entry_targets(rehearsal, consume, root):
         consume_recheck(target, proof, consume, root, 'target')
         verified[view, label] = kind
     for field in rehearsal['fields']:
-        if field.get('status') == 'visually_matched':
+        proof = field.get('transcription')
+        recheck = proof.get('coverage_recheck') if isinstance(proof, dict) else None
+        if (field.get('status') == 'visually_matched'
+                or isinstance(recheck, dict) and recheck.get('image_layout') == GROUPED_LAYOUT):
             kind = field.get('kind')
             expected = 'text' if kind in ('number', 'month') else kind
             if (type(field.get('view')) is not int or not isinstance(field.get('label'), str)
@@ -1015,8 +1128,9 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
         raise ValueError('Strata rehearsal model differs from admission')
     images = strata_frames(admission)
 
-    def consume(row):
-        data = retained_image(row, root) if isinstance(row, dict) else None
+    def consume(row, data=None):
+        if data is None:
+            data = retained_image(row, root) if isinstance(row, dict) else None
         if data is None:
             raise ValueError('Missing retained Strata screenshot')
         encoded = base64.b64encode(data)
@@ -1029,10 +1143,24 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
     ordering = check_entry_orders(rehearsal, views, consume)
     check_section_images(rehearsal, views, consume)
     enlarged = check_entry_targets(rehearsal, consume, root)
-    zoom_reads = 0
+    grouped = rehearsal.get('grouped_readback_enabled', False)
+    if type(grouped) is not bool or (grouped and (rehearsal.get('detail_zoom_enabled', False) is not False or enlarged)):
+        raise ValueError('Conflicting Strata readback settings')
+    zoom_reads = matched_reads = 0
     for field in rehearsal['fields']:
         transcription = field.get('transcription')
         recheck = transcription.get('coverage_recheck') if isinstance(transcription, dict) else None
+        if isinstance(recheck, dict) and recheck.get('image_layout') == GROUPED_LAYOUT:
+            if (not grouped or not exact_count(recheck.get('attempts'), 2)
+                    or recheck.get('overlap_conflict') is not False
+                    or not isinstance(transcription.get('initial_review'), dict)):
+                raise ValueError('Unexpected matched text readback')
+            check_neighbor_readback(field, transcription, recheck)
+            # Even an abstention must spend both generations.
+            consume(field)
+            consume(field.get('focused_image'), matched_text_detail(field, transcription, views, root))
+            matched_reads += 1
+            continue
         if isinstance(recheck, dict) and recheck.get('image_layout') == 'single_text_pixels_2x':
             if rehearsal.get('detail_zoom_enabled') is not True or 'horizontal_input' in field:
                 raise ValueError('Unexpected enlarged text readback')
@@ -1079,6 +1207,8 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
                 for row in reads:
                     if not isinstance(row, dict) or 'reused_from_row' not in row:
                         consume(row)
+    if grouped:
+        check_grouped_capture_names(rehearsal['fields'], views)
     return dict(model_engine='Strata', model_digest=expected['weights_sha256'], context_length=MUSE_CONTEXT,
                 projector_digest=expected['vision_sha256'], runtime_profile_digest=profile,
                 reasoning_effort='xhigh', verified_completions=admission['verified_completions'],
@@ -1086,6 +1216,7 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
                 **ordering,
                 enlarged_text_details=enlarged,
                 **({'enlarged_readbacks': zoom_reads} if zoom_reads else {}),
+                **({'matched_text_readbacks': matched_reads} if matched_reads else {}),
                 discarded_tokens=sum(item['tokens'] for item in admission.get('recoveries', [])),
                 development_only=True)
 

@@ -1,0 +1,119 @@
+"""Verify grouped text strips against the same post-entry PNG, without writing any images."""
+
+from io import BytesIO
+import struct
+import zlib
+
+
+_PILLOW = '13.0.0'
+_GUTTER = 24
+# recorded_target_image.rs limits the base64 input to 4 MiB and the raster to 16 MiB.
+_MAX_PNG = 3 * 1024**2
+_MAX_RASTER = 16 * 1024**2
+
+
+def _decoder():
+    """Load the pinned decoder only for the optional grouped readback trial."""
+    try:
+        from PIL import Image, ImageFile, __version__
+    except (ImportError, OSError):
+        raise ValueError(f'Grouped readback verification requires Pillow=={_PILLOW}') from None
+    if __version__ != _PILLOW or ImageFile.LOAD_TRUNCATED_IMAGES:
+        raise ValueError(f'Grouped readback verification requires strict Pillow=={_PILLOW}')
+    return Image
+
+
+def grouped_pixels_available() -> bool:
+    """Return whether the optional strict PNG decoder is available for this trial."""
+    try:
+        _decoder()
+    except ValueError:
+        return False
+    return True
+
+
+def grouped_png_size(data: bytes) -> tuple[int, int]:
+    """Read bounded dimensions for native-box conversion before decoding either raster."""
+    if (not isinstance(data, bytes) or not 57 <= len(data) <= _MAX_PNG
+            or data[:16] != b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'
+            or data[24] != 8 or data[25] not in (2, 6) or data[26:29] != bytes(3)
+            or data[-12:] != b'\0\0\0\0IEND\xaeB\x60\x82'):
+        raise ValueError('Invalid matched text PNG')
+    width, height = struct.unpack_from('>II', data, 16)
+    channels = 3 if data[25] == 2 else 4
+    if not width or not height or width * height * channels > _MAX_RASTER:
+        raise ValueError('Invalid matched text raster')
+    return width, height
+
+
+def _samples(data, image):
+    """Restrict the screenshot envelope before Pillow checks CRCs and decodes all samples."""
+    # Browser screenshots can carry fixed-size color and density metadata.
+    # Exclude animations, transparency keys and compressed ancillary payloads.
+    metadata = {b'sRGB': 1, b'gAMA': 4, b'cHRM': 32, b'pHYs': 9}
+    offset = 33
+    while offset < len(data) - 12:
+        length, tag = struct.unpack_from('>I4s', data, offset)
+        if tag != b'IDAT' and metadata.pop(tag, None) != length:
+            raise ValueError('Unsupported matched text PNG metadata')
+        offset += length + 12
+    if offset != len(data) - 12:
+        raise ValueError('Invalid matched text PNG framing')
+    try:
+        with image.open(BytesIO(data), formats=('PNG',)) as png:
+            png.verify()
+        # verify() checks the file structure without reading out the pixels.
+        with image.open(BytesIO(data), formats=('PNG',)) as png:
+            return png.tobytes()
+    except (OSError, EOFError, ValueError, SyntaxError, OverflowError, struct.error,
+            zlib.error, image.DecompressionBombError):
+        raise ValueError('Unable to decode matched text PNG') from None
+
+
+def verify_grouped_pixels(source_data: bytes, data: bytes, boxes: list[tuple[int, int, int, int]]) -> None:
+    """Require the exact native-scale RGB or RGBA strip canvas consumed by the model.
+
+    Args:
+        source_data: Retained post-entry detail PNG bytes.
+        data: Retained focused PNG bytes bound to the second generation.
+        boxes: Integer half-open rectangles in caption, label and control order.
+
+    Raises:
+        ValueError: Missing decoder, invalid images, ambiguous geometry or differing samples.
+    """
+    image = _decoder()
+    width, height = grouped_png_size(source_data)
+    size = grouped_png_size(data)
+    if not isinstance(boxes, (list, tuple)) or not 3 <= len(boxes) <= 18:
+        raise ValueError('Expected native caption, label and control regions')
+    for index, box in enumerate(boxes):
+        if (not isinstance(box, (list, tuple)) or len(box) != 4 or any(type(n) is not int for n in box)
+                or not 0 <= box[0] < box[2] <= width or not 0 <= box[1] < box[3] <= height):
+            raise ValueError('Invalid matched text bounds')
+        left, top, right, bottom = box
+        if any(left < r and l < right and top < b and t < bottom for l, t, r, b in boxes[:index]):
+            raise ValueError('Overlapping matched text regions')
+
+    # Match the 24-pixel gutters and trailing 32-pixel padding of the Rust
+    # canvas. Muse's 28-pixel merged patches have a separate scale envelope.
+    w = max(r - l for l, _, r, _ in boxes) + 2 * _GUTTER
+    h = sum(b - t + _GUTTER for _, t, _, b in boxes) + _GUTTER
+    w, h = (w + 31) // 32 * 32, (h + 31) // 32 * 32
+    if size != (w, h) or data[25] != source_data[25] or not 64 * 28**2 <= w * h <= 1024 * 28**2:
+        raise ValueError('Invalid matched text canvas')
+
+    background = b'\x80\x80\x80' if data[25] == 2 else b'\x80\x80\x80\xff'
+    channels = len(background)
+    source = memoryview(_samples(source_data, image))
+    expected = bytearray(background) * (w * h)
+    row = _GUTTER
+    for left, top, right, bottom in boxes:
+        length = (right - left) * channels
+        for y in range(top, bottom):
+            start = (y * width + left) * channels
+            dest = (row * w + _GUTTER) * channels
+            expected[dest:dest + length] = source[start:start + length]
+            row += 1
+        row += _GUTTER
+    if expected != _samples(data, image):
+        raise ValueError('Focused text pixels differ from the post-entry detail')

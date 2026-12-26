@@ -4,7 +4,6 @@ from io import StringIO
 from pathlib import Path
 import base64
 import hashlib
-import importlib.util
 import tempfile
 import unittest
 import json
@@ -12,15 +11,14 @@ import copy
 import sys
 from unittest.mock import patch
 
-TOOLS=Path(__file__).resolve().parents[1]
-spec=importlib.util.spec_from_file_location('form_corpus',TOOLS/'form_corpus.py')
-corpus=importlib.util.module_from_spec(spec);spec.loader.exec_module(corpus)
-
+TOOLS = Path(__file__).resolve().parents[1]
 with patch.object(sys, 'path', [str(TOOLS), *sys.path]):
+    import form_corpus as corpus
     import summarize_form_panel as panel
     import qualify_preparation_ui as preparation
     from freeze_form_development_panel import stage_replay
     from qualify_preparation_ui import CATALOGUE, qualify_frozen_case
+    from verify_grouped_pixels import grouped_pixels_available
 
 
 def native_admission(digest='a' * 64):
@@ -1160,6 +1158,177 @@ class SavedJourneyCorpusTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         corpus.check_entry_targets(run, reads.append, self.root)
 
+    def grouped_text_readback(self):
+        """Create a Greek grouped control and two independent retained reads."""
+        import struct
+        import zlib
+
+        def image(name, width, height, color=b'\x80'):
+            def chunk(tag, data):
+                return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data))
+            header = struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)
+            pixels = (b'\0' + color * (3 * width)) * height
+            data = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header)
+                    + chunk(b'IDAT', zlib.compress(pixels)) + chunk(b'IEND', b''))
+            (self.root / name).write_bytes(data)
+            return hashlib.sha256(data).hexdigest()
+
+        field = self.fields[0]
+        key = field['summary_key']
+        key['sections'][0] = 'Τρέχουσα διεύθυνση'
+        key['label'] = 'Πόλη'
+        label, value = 'Τρέχουσα διεύθυνση — Πόλη', 'Καλαμάτα'
+        self.case['expected_fields'][0].update(label=label, expected=dict(value=value))
+        self.case['workflow']['terminal']['rows'][0]['value'] = value
+        self.views[0]['fields'][0]['label'] = label
+        self.summary['visual']['observations'][0].update(key, visible_value=value)
+        self.summary['native_rows'][0]['answer']['value'] = value
+        raw = dict(copy.deepcopy(key), visible_value=value)
+        full = dict(label=label, visible_value=value)
+        comparison = dict(label=label, expected=value, status='matches_transcription')
+        other = dict(label='Χώρα', visible_value='Ελλάδα')
+        initial = dict(observations=[full, other], comparisons=[comparison], observation_limit_reached=False)
+        check = dict(image_layout='matched_text_pixels_1x', scope='same_native_field_detail',
+                     native_associated_detail_required=True, value_mode='literal_readback',
+                     attempts=2, overlap_conflict=False, status='complete')
+        regions = dict(captions=[[0, 0, .5, .25]], control=[0, .5, 1, .75])
+        proof = dict(initial_review=initial, observations=[full], comparisons=[comparison],
+                     literal_observations=dict(observations=[raw]), coverage_recheck=check,
+                     bound_text_regions=regions, observation_limit_reached=False)
+        focused = dict(image='0061.png', sha256=image('0061.png', 608, 288), label_bounds=[0, .25, .5, .5])
+        field.update(label=label, native_value=value, intended_value=value, value_comparison='exact',
+                     detail_image='0060.png', detail_sha256=image('0060.png', 560, 256),
+                     focused_image=focused, transcription=proof)
+        # Native capture assigns a new number even when the image is unchanged.
+        # The first field's entry and associated detail intentionally match.
+        self.views[0]['sha256'] = image(self.views[0]['image'], 560, 256)
+        for index, (entry, view) in enumerate(zip(self.fields, self.views), 50):
+            name = f'{index:04}.png'
+            (self.root / name).write_bytes((self.root / view['image']).read_bytes())
+            entry.update(image=name, sha256=view['sha256'])
+        admission = self.use_strata()
+        rehearsal = self.preview['rehearsal']
+        rehearsal.update(grouped_readback_enabled=True, detail_zoom_enabled=False)
+        encoded = base64.b64encode((self.root / focused['image']).read_bytes())
+        frames = admission['frames']
+        frames.insert(4, dict(frames[3], image_tokens=210, usage=dict(frames[3]['usage'], prompt_tokens=300),
+                              png_sha256=focused['sha256'], image_base64_sha256=hashlib.sha256(encoded).hexdigest()))
+        for i, frame in enumerate(frames, 1):
+            frame['sequence'] = i
+        admission['verified_completions'] += 1
+        admission['prompt_tokens'] += 300
+        admission['image_tokens'] += 210
+        admission['decode_timing']['tokens'] += 20
+        admission['decode_timing']['reasoning_tokens'] += 10
+        return field, proof, check, image
+
+    @unittest.skipUnless(grouped_pixels_available(), 'Requires pinned Pillow for grouped readback')
+    def test_grouped_capture_numbers_are_unique_even_with_identical_pixels(self):
+        field, _, _, _ = self.grouped_text_readback()
+        self.assertEqual(field['sha256'], field['detail_sha256'])
+        self.assertNotEqual(field['image'], field['detail_image'])
+        self.assertEqual(self.score()['workflow_completion'], 'verified_declared_final_review')
+        for alias in (field['image'], self.views[0]['image']):
+            with (self.subTest(alias=alias), patch.dict(field, detail_image=alias),
+                  self.assertRaisesRegex(ValueError, 'repeated grouped review screenshot')):
+                self.score()
+
+    @unittest.skipUnless(grouped_pixels_available(), 'Requires pinned Pillow for grouped readback')
+    def test_grouped_text_readback_needs_exact_native_scope_and_two_independent_reads(self):
+        field, proof, check, image = self.grouped_text_readback()
+        rehearsal = self.preview['rehearsal']
+        raw = proof['literal_observations']['observations'][0]
+        initial = proof['initial_review']
+        full, other = initial['observations']
+        value = field['native_value']
+        regions, focused = proof['bound_text_regions'], field['focused_image']
+        with patch.dict(rehearsal, grouped_readback_enabled=False), self.assertRaisesRegex(ValueError, 'Unexpected matched'):
+            self.score()
+        frame = self.preview['model_admission']['frames'][4]
+        with patch.dict(frame, png_sha256='0' * 64), self.assertRaisesRegex(ValueError, 'Missing Strata generation'):
+            self.score()
+        result = self.score()
+        self.assertEqual(result['workflow_completion'], 'verified_declared_final_review')
+        self.assertEqual(result['matched_text_readbacks'], 1)
+        self.assertNotIn('enlarged_readbacks', result)
+        with patch.dict(self.case['expected_fields'][0]['expected'], value='Άλλη πόλη'):
+            self.assertEqual(self.score()['workflow_completion'], 'not_qualified')
+        # A replacement source with an updated hash and matching dimensions
+        # cannot establish the exact pixels actually sent to the model.
+        changed = dict(detail_image='0065.png', detail_sha256=image('0065.png', 560, 256, b'\x81'))
+        with patch.dict(field, changed), self.assertRaisesRegex(ValueError, 'pixels differ'):
+            self.score()
+
+        for obj, change in (
+                (rehearsal, dict(grouped_readback_enabled=1)), (rehearsal, dict(detail_zoom_enabled=True)),
+                (check, dict(status='failed')), (check, dict(attempts=True)), (check, dict(same_value_neighbor=True)),
+                (check, dict(overlap_conflict=True)), (check, dict(scope='same_immutable_image')),
+                (check, dict(image_layout='separated_text_pixels')), (check, dict(image_layout='single_text_pixels_2x')),
+                (field, dict(value_comparison=corpus.PHONE_COMPARISON)), (field, dict(intended_value='Other')),
+                (field['control'], dict(sections=['Άλλο'])), (field, dict(horizontal_input={})),
+                (raw, dict(sections=['Τρέχουσα διεύθυνση '])), (raw, dict(label='Πολη')),
+                (raw, dict(visible_value='Καλαματα')), (proof, dict(literal_observations=dict(observations=[raw, raw]))),
+                (proof, dict(observations=[other])), (proof, dict(comparisons=[])),
+                (initial, dict(observation_limit_reached=True)), (initial, dict(comparisons=[])),
+                (initial, dict(observations=[full])), (initial, dict(observations=[full, dict(other, label='Πόλη')])),
+                (initial, dict(observations=[full, dict(other, visible_value=value)])),
+                (initial, dict(observations=[full, dict(other, label='Άλλη — Πόλη')])),
+                (regions, dict(captions=[])), (regions, dict(control=[0, .5, True, .75])),
+                (regions, dict(control=[0, .499, 1, .75])), (focused, dict(label_bounds=[0, -1, 1, .5])),
+                (field, dict(detail_sha256='0' * 64)), (focused, dict(sha256='0' * 64)),
+                (focused, dict(image='0062.png', sha256=image('0062.png', 640, 288)))):
+            with self.subTest(change=change), patch.dict(obj, change), self.assertRaises(ValueError):
+                self.score()
+
+        for w, h, out_w, out_h in ((16, 16, 64, 128), (1024, 1024, 1088, 864)):
+            source = dict(detail_image='0063.png', detail_sha256=image('0063.png', w, h))
+            canvas = dict(image='0064.png', sha256=image('0064.png', out_w, out_h))
+            with (self.subTest(size=(w, h)), patch.dict(field, source), patch.dict(focused, canvas),
+                  self.assertRaisesRegex(ValueError, 'Invalid matched text canvas')):
+                self.score()
+
+    def test_grouped_failure_still_requires_exact_initial_match_and_verified_owner(self):
+        field, proof, check, _ = self.grouped_text_readback()
+        initial = proof['initial_review']
+        full, other = initial['observations']
+        exact = proof['literal_observations']
+        # Native failure reports retain the initial observations, including
+        # their successful comparisons. Only the literal reading failed.
+        reason = 'The detail did not verify the exact section, label and value'
+        field.update(status='visual_review_failed', review_reason=reason)
+        check['status'] = 'failed'
+        proof.update(initial, failure_reason=reason, literal_observations=dict(observations=[]))
+        target = self.preview['rehearsal']['visual_gate']['targets'][0]
+        view = self.views[0]
+        for obj, change in (
+                (target, dict(status='visual_unobserved')), (target, dict(view=3)),
+                (view, dict(fields=view['fields'] * 2)), (field, dict(native_verified=False)),
+                (field, dict(native_value='Other')), (field, dict(status='before_entry_review_required')),
+                (check, dict(status='complete')), (proof, dict(failure_reason='')), (field, dict(review_reason='Changed')),
+                (proof, dict(literal_observations=exact)), (proof, dict(observations=[full])),
+                (initial, dict(observations=[full, dict(other, visible_value=field['native_value'])])),
+                (initial, dict(observations=[full, dict(other, label='Άλλη — Πόλη')]))):
+            with self.subTest(change=change), patch.dict(obj, change), self.assertRaises(ValueError):
+                self.score()
+        if not grouped_pixels_available():
+            with self.assertRaises(ValueError):
+                self.score()
+            return
+        frame = self.preview['model_admission']['frames'][4]
+        with patch.dict(frame, png_sha256='0' * 64), self.assertRaisesRegex(ValueError, 'Missing Strata generation'):
+            self.score()
+        wrong = dict(exact['observations'][0], visible_value='Καλαματα')
+        for status, read, raw in (('visual_review_failed', 'failed', dict(observations=[])),
+                                  ('visual_review_failed', 'failed', dict(observations=[wrong])),
+                                  ('visual_review_failed', 'failed', None),
+                                  ('visual_unavailable', 'stopped', None)):
+            field['status'], check['status'], proof['literal_observations'] = status, read, raw
+            with self.subTest(status=status, raw=raw):
+                result = self.score()
+                self.assertEqual(result['matched_text_readbacks'], 1)
+                self.assertEqual(result['fields']['unverified_entries'], 1)
+                self.assertEqual(result['workflow_completion'], 'not_qualified')
+
     def test_strata_second_read_requires_distinct_generation_and_retained_detail(self):
         admission = self.use_strata()
         field = self.fields[0]
@@ -2204,6 +2373,17 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.assertTrue(report['cases'][0]['model_unused'])
         self.assertIsNone(report['candidate'])
         self.assertIsNone(report['runtime'])
+        self.assertNotIn('grouped_readback_requested', report['compiled_identity'])
+        with (patch.dict(receipt, receipt_version=8, grouped_readback_requested=True),
+              patch.dict(self.preview['rehearsal'], grouped_readback_enabled=True),
+              patch.dict(receipt['sources'], {'tools/form_corpus.py': '9' * 64})):
+            with self.assertRaisesRegex(ValueError, 'outside compiled native preparation'):
+                summarize()
+            receipt['sources']['tools\\verify_grouped_pixels.py'] = '8' * 64
+            trial = summarize()
+            self.assertTrue(trial['compiled_identity']['grouped_readback_requested'])
+            self.assertEqual(trial['cases'][0]['matched_text_readbacks'], 0)
+            self.assertIsNone(trial['runtime'])
         other_url = hashlib.sha256(b'https://fixture.invalid/other').hexdigest()
         for obj, change in [(recovery, dict(saved_source=dict(proof, attempt_id='7'*32))),
                             (recovery, dict(terminal='cancelled')), (terminal, dict(source_page=None)),

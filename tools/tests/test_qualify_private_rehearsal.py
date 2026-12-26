@@ -1,6 +1,7 @@
 """Verify the private rehearsal launch contract without starting a model."""
 from __future__ import annotations
 
+import io
 import json
 import os
 from pathlib import Path
@@ -93,6 +94,49 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                     stage(snapshot, 'https://example.org/application')
                 bind.assert_called_once()
 
+    def test_strata_checks_frozen_scope_before_allocating_a_run(self):
+        target = launcher.REPO / 'target'
+        target.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=target) as directory:
+            root = Path(directory)
+            manifest = root / 'source-page/archive/replay.json'
+            manifest.parent.mkdir(parents=True)
+            fixture = root / 'fixture.json'
+            args = ['qualify_private_rehearsal', '--fixture', str(fixture), '--strata',
+                    '--corpus', str(fixture), '--case-id', 'test']
+            for schema, history in ((5, False), (6, False), (6, True)):
+                argv = args + (['--candidate-snapshot', str(fixture)] if schema == 6 else [])
+                for change in (dict(partition='held_out'), dict(source_kind='saved_public'),
+                               dict(url='https://example.org/'), dict(url='http://fixture.invalid/'),
+                               dict(public_research=True), dict(rehearse=1), {}):
+                    url = change.get('url', 'https://fixture.invalid/')
+                    manifest.write_bytes(json.dumps(dict(entry_url=url)).encode())
+                    digest = launcher.digest(manifest)
+                    case = dict(input_manifest_sha256=digest, partition=change.get('partition', 'development'),
+                                source_kind=change.get('source_kind', 'fictional'))
+                    source = dict(directory=directory, rehearse=change.get('rehearse', True),
+                                  public_research=change.get('public_research', False))
+                    data = dict(source=source, config=dict(seconds=1800), manifest_sha256=digest)
+                    if history:
+                        data['checked_history'] = {}
+                    fixture.write_bytes(json.dumps(data).encode())
+                    with (self.subTest(schema=schema, history=history, change=change),
+                          patch.object(sys, 'argv', argv), patch.object(sys, 'stderr', io.StringIO()) as errors,
+                          patch.object(launcher, 'installed_directory', return_value=directory),
+                          patch.object(launcher, 'physical_reserve_bytes', return_value=8 * launcher.GIB),
+                          patch.object(launcher, 'available_physical_bytes', return_value=36 * launcher.GIB),
+                          patch.object(launcher, 'bind_case', return_value=dict(schema=schema, case=case)),
+                          patch.object(launcher.tempfile, 'mkdtemp', side_effect=RuntimeError('allocate')) as allocate):
+                        if change:
+                            with self.assertRaises(SystemExit):
+                                launcher.main()
+                            self.assertIn('fictional development case', errors.getvalue())
+                            allocate.assert_not_called()
+                        else:
+                            with self.assertRaisesRegex(RuntimeError, 'allocate'):
+                                launcher.main()
+                            allocate.assert_called_once()
+
     def test_strata_uses_isolated_settings_and_requires_a_graded_journey(self):
         target = launcher.REPO / 'target'
         target.mkdir(exist_ok=True)
@@ -105,11 +149,12 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
             fixture = root / 'fixture.json'
             fixture.write_text(json.dumps(dict(source=dict(rehearse=True, directory=directory),
                 python=sys.executable, config=dict(seconds=1800), manifest_sha256=digest)), encoding='utf-8')
-            binding = dict(schema=5, case=dict(input_manifest_sha256=digest))
+            binding = dict(schema=5, case=dict(input_manifest_sha256=digest, partition='development',
+                                               source_kind='fictional'))
             assets = launcher.strata_assets()
-            grade = dict(development_only=True, model_engine='Strata', model_digest=assets['weights_sha256'],
-                         projector_digest=assets['vision_sha256'], context_length=524288,
-                         runtime_profile_digest='a' * 64, reasoning_effort='xhigh', verified_completions=4)
+            base_grade = dict(development_only=True, model_engine='Strata', model_digest=assets['weights_sha256'],
+                              projector_digest=assets['vision_sha256'], context_length=524288,
+                              runtime_profile_digest='a' * 64, reasoning_effort='xhigh', verified_completions=4)
             paths = {'SJS_STRATA_INSTALL': directory}
 
             def run(command, environment, log, seconds, **budget):
@@ -118,6 +163,7 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                 self.assertEqual(int(environment['WAYPOINT_REHEARSAL_JOB_BYTES']), budget['memory_limit_bytes'])
                 self.assertEqual(environment.get('SJS_STRATA_ENTRY_ORDER'), '1' if ordering else None)
                 self.assertEqual(environment.get('SJS_STRATA_DETAIL_ZOOM'), '1' if zoom else None)
+                self.assertNotIn('SJS_STRATA_GROUPED_READBACK', environment)
                 self.assertEqual(budget['memory_limit_bytes'], 23 * launcher.GIB)
                 self.assertEqual(Path(environment['APPDATA']), log.parent / 'scratch/appdata')
                 self.assertEqual(budget['host_reserve_bytes'], 8 * launcher.GIB)
@@ -126,7 +172,7 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                 self.assertNotIn('journey', payload)
                 log.write_text('test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out\n')
                 (log.parent / 'automatic-rehearsal.private.json').write_text(json.dumps(dict(
-                    manifest_sha256=digest, model_admission=dict(engine='Strata', mode='private',
+                    manifest_sha256=digest, rehearsal=rehearsal, model_admission=dict(engine='Strata', mode='private',
                     connection='owned', listener_closed=True, admission_limit=3,
                     session_closed=True, ram_budget_gib=22, ram_reserve_bytes=8 * launcher.GIB, model=launcher.STRATA_PROFILE['model']))))
                 return {'exit_code': 0}
@@ -135,16 +181,28 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                     '--corpus', str(fixture), '--case-id', 'test']
             paths['SJS_STRATA_ENTRY_ORDER'] = '1'
             paths['SJS_STRATA_DETAIL_ZOOM'] = '1'
+            paths['SJS_STRATA_GROUPED_READBACK'] = '1'
             paths['WAYPOINT_STRATA_FORM_BUDGET_GIB'] = '10'
-            for passed, ordering, observed, zoom, scaled in [
-                    (True, False, 0, False, 0), (False, False, 0, False, 0), (True, True, 1, False, 0),
-                    (True, True, 0, False, 0), (True, False, 1, False, 0), (True, False, 0, True, 1),
-                    (True, False, 0, True, 0), (True, False, 0, False, 1)]:
-                grade['model_ordered_views'] = observed
-                grade['enlarged_text_details'] = scaled
-                receipt = root / f'{passed}-{ordering}-{observed}-{zoom}-{scaled}'
+            trials = [
+                (True, False, 0, False, 0), (False, False, 0, False, 0), (True, True, 1, False, 0),
+                (True, True, 0, False, 0), (True, False, 1, False, 0), (True, False, 0, True, 1),
+                (True, False, 0, True, 0), (True, False, 0, False, 1)]
+            cases = [(trial, {}, {}, False) for trial in trials]
+            disabled = dict(grouped_readback_enabled=False)
+            cases.extend([
+                (trials[0], disabled, {}, False),
+                (trials[0], dict(grouped_readback_enabled=True), {}, True),
+                (trials[0], dict(grouped_readback_enabled=0), {}, True),
+                (trials[0], disabled, dict(matched_text_readbacks=1), True),
+                (trials[0], disabled, dict(matched_text_readbacks=0), True),
+            ])
+            for index, (trial, rehearsal, extra, reject_grouped) in enumerate(cases):
+                passed, ordering, observed, zoom, scaled = trial
+                grade = dict(base_grade, model_ordered_views=observed, enlarged_text_details=scaled, **extra)
+                receipt = root / str(index)
                 receipt.mkdir()
-                with (patch.object(os, 'environ', {**os.environ, **paths}),
+                with (self.subTest(trial=trial, rehearsal=rehearsal, extra=extra),
+                      patch.object(os, 'environ', {**os.environ, **paths}),
                       patch.object(sys, 'argv', argv + (['--model-entry-order'] if ordering else [])
                                    + (['--strata-detail-zoom'] if zoom else [])),
                       patch.object(launcher, 'physical_reserve_bytes', return_value=8 * launcher.GIB),
@@ -158,7 +216,10 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                       patch.object(launcher.shutil, 'which', return_value='pwsh'),
                       patch.object(launcher, 'run', side_effect=run)):
                     sampler.return_value.finish.return_value = {}
-                    if ordering != bool(observed):
+                    if reject_grouped:
+                        with self.assertRaisesRegex(RuntimeError, 'Grouped readback requires a compiled receipt'):
+                            launcher.main()
+                    elif ordering != bool(observed):
                         with self.assertRaisesRegex(RuntimeError, 'Observed model entry ordering'):
                             launcher.main()
                     elif zoom != bool(scaled):
@@ -173,7 +234,13 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                     self.assertTrue(evaluate.call_args.kwargs['compiled_strata'])
                     report = json.loads((receipt / 'result.private.json').read_bytes())
                     self.assertTrue(report['development_only'])
+                    self.assertIs(report['model_entry_order_requested'], ordering)
+                    self.assertIs(report['detail_zoom_requested'], zoom)
+                    self.assertNotIn('grouped_readback_requested', report)
                     self.assertEqual(report['evaluation'], grade)
+                    if reject_grouped:
+                        self.assertFalse(report['complete'])
+                        self.assertNotIn('verified_model', report)
 
     def test_budget_distinguishes_the_client_from_the_model(self):
         gib = launcher.GIB

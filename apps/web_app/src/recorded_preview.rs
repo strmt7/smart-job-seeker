@@ -2904,6 +2904,7 @@ impl<'a> Rehearsal<'a> {
         json!({"scope":if self.candidate_selected{self.candidate_metadata["scope"].as_str().unwrap_or("saved_candidate_materials")}else{"fictional_saved_form"},"candidate_source":self.candidate_metadata,"profile_sha256":self.candidate_metadata["profile_sha256"],"profile_error":self.profile.as_ref().err(),"time_limit_seconds":self.session_duration.as_secs(),"progress_checkpoints":self.progress_checkpoints,"halted":self.halted,"fields":self.fields,"fact_plans":self.fact_plans,"history_plans":self.history_plans,"qualification_plans":self.qualification_plans,"history_error":self.history.as_ref().err(),"attachment_plans":self.attachment_plans,"sections":self.sections,"navigation_plans":self.navigation_plans,"dialogs":self.dialogs,"vision_model":self.vision.identity,
             "model_entry_order_enabled":self.model_entry_order,
             "detail_zoom_enabled":crate::recorded_target_image::detail_zoom_enabled(),
+            "grouped_readback_enabled":crate::recorded_target_image::grouped_readback_enabled(),
             "conditional_replans":self.conditionals,"screenshot_bytes":screenshot_bytes,"screenshot_budget_bytes":SCREENSHOT_BUDGET_BYTES,
             "public_research_enabled":self.public_research,"public_research":self.research_notes,
             "visual_gate":{"required":true,"available":self.vision.model.is_some(),"targets":self.vision.targets}})

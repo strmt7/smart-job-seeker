@@ -158,6 +158,7 @@ fn image_channels(info: &OutputInfo) -> Result<usize, String> {
 pub(crate) enum Canvas {
     Original,
     PatchAligned,
+    MatchedText,
 }
 
 impl Canvas {
@@ -165,10 +166,10 @@ impl Canvas {
         // Qwen's reader merges 2x2 patches of 16 pixels. Pad the trailing
         // margins to spare small text a resize. A larger canvas would
         // trigger downsampling beyond the reader's 1024-token budget.
-        if matches!(self, Self::PatchAligned) {
+        if matches!(self, Self::PatchAligned | Self::MatchedText) {
             let columns = width.div_ceil(32);
             let rows = height.div_ceil(32);
-            if columns <= 1024 / rows {
+            if matches!(self, Self::MatchedText) || columns <= 1024 / rows {
                 return (columns * 32, rows * 32);
             }
         }
@@ -219,6 +220,16 @@ pub(crate) fn double_samples(source: &str) -> Result<String, String> {
 pub(crate) fn detail_zoom_enabled() -> bool {
     crate::strata_profile::selected(Some("SJS_STRATA_REHEARSAL")).unwrap_or(false)
         && std::env::var("SJS_STRATA_DETAIL_ZOOM").as_deref() == Ok("1")
+}
+
+/// Trial for the required blind read after a grouped text match. Keep the
+/// native-scale strips separate from the enlarged detail experiment.
+#[cfg(windows)]
+pub(crate) fn grouped_readback_enabled() -> bool {
+    std::env::var("SJS_STRATA_GROUPED_READBACK").as_deref() == Ok("1")
+        && std::env::var_os("SJS_STRATA_DETAIL_ZOOM").is_none()
+        && std::env::var_os("SJS_STRATA_REHEARSAL").is_some()
+        && crate::strata_profile::selected(Some("SJS_STRATA_REHEARSAL")).unwrap_or(false)
 }
 
 /// Keep every original sample in an optional second-scale trial. The native
@@ -333,6 +344,13 @@ fn render_regions(
         .sum::<usize>()
         + GUTTER;
     let (width, height) = canvas.dimensions(width, height);
+    // Use the original strip margins. The installed Muse projector uses
+    // 28 px merged patches. Stay inside installed_strata.muse_grid's unit-scale range.
+    if matches!(canvas, Canvas::MatchedText)
+        && !(64 * 28 * 28..=1024 * 28 * 28).contains(&(width as u64 * height as u64))
+    {
+        return Ok(None);
+    }
     let row_bytes = width * channels;
     let size = row_bytes
         .checked_mul(height)
@@ -480,6 +498,38 @@ mod tests {
         assert!(suffix_bounds(&image(true), bounds, 40, 40)
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn grouped_text_keeps_one_capture_at_native_scale_or_declines() {
+        let caption = [0.0, 0.0, 0.5, 0.1875];
+        let label = [0.0, 0.25, 0.5, 0.4375];
+        let control = [0.0, 0.5, 1.0, 0.8125];
+        let read = |source: &str, mode| separate(source, &[caption], label, control, mode).unwrap();
+        let image = |width: u32, height: u32, control_color: u8| {
+            let mut pixels = vec![75; (width * height * 3) as usize];
+            let offset = pixels.len() / 2;
+            pixels[offset..].fill(control_color);
+            write_image(&pixels, width, height, ColorType::Rgb).unwrap()
+        };
+        let before = image(544, 256, 150);
+        let after = image(544, 256, 180);
+        let strips = read(&after, Canvas::MatchedText).unwrap();
+        assert_eq!(Some(&strips), read(&after, Canvas::PatchAligned).as_ref());
+        assert_ne!(Some(&strips), read(&before, Canvas::MatchedText).as_ref());
+        let (samples, info) = read_image(&strips).unwrap();
+        assert_eq!((info.width, info.height), (608, 288));
+        let input = (3 * GUTTER + 96) * info.line_size + 3 * GUTTER;
+        assert_eq!(&samples[input..input + 3], &[180; 3]);
+        assert!(
+            separate(&after, &[label], label, control, Canvas::MatchedText)
+                .unwrap()
+                .is_none()
+        );
+        for source in [image(32, 32, 1), image(1024, 1024, 1)] {
+            assert!(read(&source, Canvas::MatchedText).is_none());
+            assert!(read(&source, Canvas::PatchAligned).is_some());
+        }
     }
 
     #[test]

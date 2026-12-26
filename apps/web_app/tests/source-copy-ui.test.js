@@ -755,8 +755,61 @@ function harness(api, onFinished, latest = () => null) {
   }});
   assert(button(detailSummary,'View heading 1 image'));
   assert(button(detailSummary,'View overview image'));
+  assert(!button(detailSummary,'View enlarged overview'));
   await button(detailSummary,'View answer image').listeners.click();
   assert.equal(find(detailSummary,node => node.tag==='img').alt,'Saved view of Contact · Email · Answer');
+  {
+    const zoom = {layout:'white_margin_2x', source_sha256:terminal.sha256,
+      image:'0006.png', sha256:'b'.repeat(64)};
+    const reads = [];
+    const image = {name:zoom.image, sha256:zoom.sha256, image_base64:'zoom'};
+    let reply = () => image;
+    const options = {jobId:'job',attemptId:'saved',api:async (route,body) => {
+      reads.push({route,...body});
+      return body.name === terminal.image
+        ? {name:terminal.image,sha256:terminal.sha256,image_base64:'original'} : reply();
+    }};
+    const saved = summaryPreview(false,{...summaryRecord,overview_image:zoom},options);
+    const enlarged = button(saved,'View enlarged overview');
+    const original = button(saved,'View overview image');
+    assert(enlarged && original && !reads.length);
+    await enlarged.listeners.click();
+    assert.deepEqual(reads,[{route:'/api/attempts/screenshot',id:'job',attempt_id:'saved',name:zoom.image}]);
+    const displayed = () => find(saved,node => node.tag==='img');
+    assert.equal(displayed().src,'data:image/png;base64,zoom');
+    assert.equal(displayed().alt,'Saved view of enlarged overview');
+    for (const change of [{name:terminal.image},{sha256:terminal.sha256}]) {
+      reply = () => ({...image,...change});
+      await enlarged.listeners.click();
+      assert(!displayed());
+      assert(find(saved,node => node.textContent==='The saved image differs from its record.'));
+    }
+    let resume;
+    reply = () => new Promise(resolve => { resume = resolve; });
+    const pending = enlarged.listeners.click();
+    await original.listeners.click();
+    resume(image);
+    await pending;
+    assert.equal(displayed().src,'data:image/png;base64,original');
+    assert(find(saved,node => node.textContent==='Summary needs review'));
+    const views = find(saved,node => node.tag==='select');
+    views.value='0';
+    views.listeners.change();
+    assert(!displayed() && !button(saved,'View enlarged overview') && button(saved,'View image'));
+    for (const change of [{layout:'unknown'},{image:terminal.image},{source_sha256:zoom.sha256},
+      {image:'../0006.png'},{image:'0000.png'},{image:'4294967296.png'},{sha256:[zoom.sha256]}]) {
+      const bad = summaryPreview(false,{...summaryRecord,overview_image:{...zoom,...change}},options);
+      assert(!button(bad,'View enlarged overview') && button(bad,'View overview image'));
+      assert(find(bad,node => node.textContent==='The enlarged overview could not be verified.'));
+    }
+    for (const imageVerified of [true,false]) {
+      const reopened = summaryPreview(true,{...verifiedRecord,overview_image:zoom},options,
+        isolatedReplay,inventory,{...boundInputs,imageVerified});
+      assert.equal(Boolean(button(reopened,'View enlarged overview')),imageVerified);
+      assert.equal(Boolean(find(reopened,node => node.textContent==='Summary answers verified')),imageVerified);
+      assert(button(reopened,'View overview image'));
+    }
+  }
   const unbound = harness(async () => {}).preview({views:[preview.views[0],{...terminal,observed_after_view:3}],rehearsal:{
     scope:'fictional_saved_form',sections:[{view:1,status:'stopped',reason:'no_editable_fields',review_view:2}],
   }},{});
@@ -932,8 +985,203 @@ function harness(api, onFinished, latest = () => null) {
         {view:2,status:'stopped',reason:'field_changed'}]},
   }, {});
   assert.equal(find(staleAnswer,node => node.tag==='select').value,'1');
-  assert(find(staleAnswer,node => node.textContent==='Contact · Field could not be reverified after entry'));
+  assert(find(staleAnswer,node => node.textContent==='Contact · This answer could no longer be verified. Check it again.'));
   assert(find(staleAnswer,node => node.textContent==='A field could not be reverified before continuing.'));
+
+  // A later entry can invalidate an earlier answer before a section stop is recorded.
+  const greek = {
+    views:[preview.views[0], {...preview.views[0], scope_view:1, section:1}],
+    rehearsal:{scope:'fictional_saved_form', halted:true,
+      sections:[{view:1, status:'conditional_reinspection', next_view:2}],
+      fields:[{view:1, label:'Χώρα', status:'visually_matched', native_verified:true},
+        {view:2, label:'Πόλη', summary_key:{sections:['Τρέχουσα διεύθυνση'], label:'Πόλη'},
+          kind:'text', status:'visual_unobserved', native_verified:true, image:'0009.png', sha256:digest}]},
+  };
+  const applyCheck = (state, native) => ({...greek, rehearsal:{...greek.rehearsal, fields:[
+    greek.rehearsal.fields[0], {...greek.rehearsal.fields[1], status:state, native_verified:native}]}});
+  const greekWarning = 'Τρέχουσα διεύθυνση · Πόλη · Text verified in form · Check the label and value in the image';
+  {
+    const saved = applyCheck('visual_review_failed', true);
+    const field = saved.rehearsal.fields[1];
+    saved.rehearsal.grouped_readback_enabled = true;
+    const focused = {image:'0011.png', sha256:'c'.repeat(64)};
+    const check = {scope:'same_native_field_detail', attempts:2, status:'failed', image_layout:'matched_text_pixels_1x'};
+    Object.assign(field, {detail_image:'0010.png', detail_sha256:'b'.repeat(64), focused_image:focused,
+      transcription:{coverage_recheck:check}});
+    const reads = [];
+    const pixels = {name:focused.image, sha256:focused.sha256, image_base64:'rechecked'};
+    let reply = () => pixels;
+    const panel = harness(async (route, body) => {
+      if (route === '/api/attempts/source-page-details') {
+        return {job_id:'job', attempt_id:'rehearsal', details:{kind:'recorded_preview', status:'complete', preview:saved}};
+      }
+      reads.push({route, ...body});
+      return reply();
+    }).saved('job', 'rehearsal');
+    panel.open = true;
+    await panel.listeners.toggle();
+    const stopped = () => find(panel, node =>
+      node.textContent === 'Τρέχουσα διεύθυνση · Πόλη · Text verified in form · image review failed');
+    const open = button(panel, 'View rechecked field');
+    assert(stopped() && open && button(panel, 'View field image') && button(panel, 'View detail image'));
+    assert(find(panel, node => node.textContent === 'The section, label and value came from one screenshot.'));
+    assert.equal(reads.length, 0);
+    await open.listeners.click();
+    assert.deepEqual(reads, [{route:'/api/attempts/screenshot', id:'job', attempt_id:'rehearsal', name:'0011.png'}]);
+    assert.equal(find(panel, node => node.tag === 'img').src, 'data:image/png;base64,rechecked');
+    assert(stopped());
+    reply = () => ({name:field.image, sha256:field.sha256, image_base64:'original'});
+    await button(panel, 'View field image').listeners.click();
+    assert.equal(find(panel, node => node.tag === 'img').src, 'data:image/png;base64,original');
+    reply = () => ({...pixels, sha256:field.detail_sha256});
+    await open.listeners.click();
+    assert(find(panel, node => node.textContent === 'The saved image differs from its record.'));
+    assert(!find(panel, node => node.tag === 'img'));
+    assert(stopped());
+    let release;
+    reply = () => new Promise(resolve => { release = resolve; });
+    const pending = open.listeners.click();
+    const views = find(panel, node => node.tag === 'select');
+    views.value = '0';
+    views.listeners.change();
+    release(pixels);
+    await pending;
+    assert(!button(panel, 'View rechecked field'));
+    assert(!find(panel, node => node.tag === 'img'));
+    views.value = '1';
+    views.listeners.change();
+    assert(stopped() && !find(panel, node => node.tag === 'img'));
+    assert.equal(saved.rehearsal.halted, true);
+    for (const invalid of [{focused_image:null}, {focused_image:{image:field.image, sha256:field.sha256}},
+      {transcription:{coverage_recheck:{...check, image_layout:'separated_text_pixels'}}}]) {
+      const other = harness(async () => {}).preview({...saved, rehearsal:{...saved.rehearsal,
+        fields:[{...field, ...invalid}]}}, {});
+      assert(!button(other, 'View rechecked field'));
+    }
+  }
+  for (const [result, expected] of [
+    [greek, greekWarning],
+    [applyCheck('visual_difference',true), 'Τρέχουσα διεύθυνση · Πόλη · Image transcription differs'],
+    [applyCheck('visual_review_failed',true), 'Τρέχουσα διεύθυνση · Πόλη · Text verified in form · image review failed'],
+    [applyCheck('visual_unavailable',true), 'Τρέχουσα διεύθυνση · Πόλη · Text verified in form · visual review unavailable'],
+    [applyCheck('before_entry_review_required'), 'Τρέχουσα διεύθυνση · Πόλη · Visual review stopped entry before any value was entered'],
+    [applyCheck('entry_unverified',false), 'Τρέχουσα διεύθυνση · Πόλη · Entry could not be verified'],
+  ]) {
+    const panel = harness(async () => {}).preview(result, {});
+    assert.equal(find(panel, node => node.tag === 'select').value, '1');
+    assert(panel.children.some(node => node.className === 'review-label' && node.textContent === expected));
+    let occurrences = 0;
+    find(panel, node => { if (node.textContent === expected) occurrences++; return false; });
+    assert.equal(occurrences, 1);
+    assert(!find(panel, node => node.textContent.includes('could not be reverified after entry')));
+  }
+  for (const result of [applyCheck('visually_matched',true), applyCheck('unknown',true),
+    applyCheck('visual_unobserved',false), applyCheck('visual_unobserved',1),
+    {...greek, rehearsal:{...greek.rehearsal, halted:false}},
+    {...greek, rehearsal:{...greek.rehearsal, fields:[...greek.rehearsal.fields,
+      {view:2, label:'Later', status:'visually_matched', native_verified:true}]}},
+    {...greek, rehearsal:{...greek.rehearsal, sections:[{view:2,status:'conditional_reinspection',next_view:3}]}},
+    {...greek, rehearsal:{...greek.rehearsal, sections:[{view:1,status:'stopped',reason:'required_fields_unverified'}]}},
+  ]) {
+    const panel = harness(async () => {}).preview(result, {});
+    assert.equal(find(panel, node => node.tag === 'select').value, '0');
+    assert.equal(find(panel, node => node.textContent === greekWarning), undefined);
+  }
+
+  const arabicWarning = (sections, label, fallback='المدينة') => {
+    const record = {...greek, rehearsal:{...greek.rehearsal, fields:[greek.rehearsal.fields[0],
+      {...greek.rehearsal.fields[1], label:fallback, summary_key:{sections,label}, native_value:'المنصورة'}]}};
+    const panel = harness(async () => {}).preview(record, {});
+    assert.equal(find(panel, node => node.tag === 'select').value, '1');
+    const warning = panel.children.find(node => node.className === 'review-label').textContent;
+    assert(!warning.includes('المنصورة'));
+    const suffix = ' · Text verified in form · Check the label and value in the image';
+    assert(warning.endsWith(suffix));
+    return warning.slice(0, -suffix.length);
+  };
+  assert.equal(arabicWarning(['العنوان الحالي'], 'المدينة'), 'العنوان الحالي · المدينة');
+  assert.equal(arabicWarning(['العنوان السابق'], 'المدينة'), 'العنوان السابق · المدينة');
+  const shared = 'A'.repeat(480);
+  for (const leaf of ['المدينة', 'المحافظة']) {
+    const heading = arabicWarning([shared, 'العنوان الحالي'], leaf);
+    assert(Array.from(heading).length <= 160);
+    assert(heading.includes('…') && heading.endsWith('العنوان الحالي · ' + leaf));
+  }
+  assert.equal(arabicWarning([null, ' '], 'City', 'Home — City'), 'Home — City');
+  assert.equal(arabicWarning(['Home\u202e'], '  City\nname  '), 'Home · City name');
+  const shortened = arabicWarning([], 'X'.repeat(159) + '👩 City', 'X'.repeat(159) + '👩');
+  assert(shortened.includes('…') && shortened.endsWith('👩 City'));
+
+  const changedAddress = {
+    views:[preview.views[0], {kind:'page', section:2, scope_view:1}],
+    rehearsal:{scope:'fictional_saved_form', halted:true, fields:[
+      {view:2, label:'City', summary_key:{sections:['Previous address'],label:'City'},
+        kind:'text', status:'visually_matched', native_verified:true},
+      {view:2, label:'City', summary_key:{sections:['Current address'],label:'City'},
+        kind:'text', status:'changed_after_entry',
+        native_verified:false, image:'0008.png', sha256:digest},
+      {view:2, label:'Country', status:'entry_unverified', native_verified:false},
+    ], sections:[{view:1, status:'advanced', to:2, control:'Continue'}]},
+  };
+  const lostAnswer = 'Current address · City · This answer could no longer be verified. Check it again.';
+  const changedFrame = {
+    views:[preview.views[0], {kind:'frame', section:1, scope_view:2}],
+    rehearsal:{...changedAddress.rehearsal, sections:[{view:1, status:'stopped', reason:'no_forward_control'}]},
+  };
+  const singlePage = {
+    views:[{...preview.views[0], fields:Array.from({length:40}, (_, i) => ({label:`Field ${i+1}`}))}],
+    rehearsal:{...changedAddress.rehearsal, sections:[],
+      fields:changedAddress.rehearsal.fields.map(field => ({...field, view:1}))},
+  };
+  for (const [saved, index] of [[changedAddress,'1'], [changedFrame,'1'], [singlePage,'0']]) {
+    const panel = harness(async () => {}).preview(saved, {});
+    const views = find(panel, node => node.tag === 'select');
+    assert.equal(views.value, index);
+    assert(!views.focused);
+    const warning = find(panel, node => node.textContent === lostAnswer);
+    assert(warning && panel.children.indexOf(warning) >= 0);
+    assert(panel.children.indexOf(warning) < panel.children.findIndex(node => node.tag === 'label'));
+    assert(find(panel, node => node.textContent === 'Country · Entry could not be verified'));
+    assert(button(panel,'View field image'));
+    if (index !== '0') {
+      views.value = '0';
+      views.listeners.change();
+      assert.equal(find(panel, node => node.textContent === lostAnswer), undefined);
+    }
+  }
+  const laterRecord = {job_id:'later-page', task_id:'d'.repeat(32), attempt_id:'d'.repeat(32),
+    status:'complete', kind:'recorded_preview', record_saved:true, result:{preview:changedAddress}};
+  for (const current_source of [true, false]) {
+    const panel = harness(async () => ({active:false}), undefined, () => ({...laterRecord, current_source}))
+      .create(laterRecord.job_id);
+    await settle();
+    assert.equal(status(panel).textContent, current_source
+      ? 'Preparation needs review. Recheck Current address · City in the saved copy.'
+      : 'Preparation needs review. This record belongs to the earlier job link.');
+  }
+  for (const [saved, expected] of [[changedAddress,lostAnswer],[greek,greekWarning]]) {
+    const reopened = harness(async route => {
+      assert.equal(route, '/api/attempts/source-page-details');
+      return {job_id:laterRecord.job_id, attempt_id:laterRecord.attempt_id,
+        details:{kind:'recorded_preview', status:'complete', preview:saved}};
+    }).saved(laterRecord.job_id, laterRecord.attempt_id);
+    reopened.open = true;
+    await reopened.listeners.toggle();
+    assert.equal(find(reopened, node => node.tag === 'select').value, '1');
+    assert(find(reopened, node => node.textContent === expected));
+  }
+  for (const blocked of [
+    {...changedAddress, model_admission:{mode:'unavailable',reason:'Startup stopped'}},
+    {...changedAddress, model_admission:{memory:{stop_reason:'host_memory'}}},
+    {...changedAddress, rehearsal:{...changedAddress.rehearsal,
+      sections:[{view:1, status:'stopped', reason:'required_fields_unverified'}]}},
+    {...changedAddress, rehearsal:{...changedAddress.rehearsal,
+      fields:[{...changedAddress.rehearsal.fields[1],view:'2'}]}},
+  ]) {
+    const panel = harness(async () => {}).preview(blocked, {});
+    assert.equal(find(panel, node => node.tag === 'select').value, '0');
+    assert.equal(find(panel, node => node.textContent === lostAnswer), undefined);
+  }
 
   const earlierFields = Array.from({length:8}, (_, index) => ({
     view:1,label:`Earlier field ${index+1}`,kind:'text',status:'visually_matched'

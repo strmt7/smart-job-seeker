@@ -62,6 +62,37 @@ Python scripts with `python3.13 -B`. Provision each provider in its own
 cache, verify the index against the current checkout, and keep queries
 and source captures free of private candidate data.
 
+### Grouped readback CPU checks
+
+Reuse a private Python environment with `Pillow==13.0.0`, the existing
+[PDF test pin](../.github/workflows/ci.yml). On a clean Linux runner
+without one, create it under the checkout.
+
+```bash
+python3.13 -m venv target/grouped-readback
+source target/grouped-readback/bin/activate
+python -m pip install --only-binary=:all: Pillow==13.0.0
+```
+
+Run these checks from the checkout root with that environment's Python.
+Stop if any command fails. The decoder check prevents a missing dependency
+from silently skipping coverage.
+
+```bash
+python -B -c "from tools.verify_grouped_pixels import grouped_pixels_available; raise SystemExit(0 if grouped_pixels_available() else 'Strict Pillow 13.0.0 required')"
+python -B -m unittest tools.tests.test_verify_grouped_pixels
+python -B -m unittest -k grouped tools.tests.test_form_corpus
+```
+
+On Windows use `py -3.13 -m venv target/grouped-readback` for a fresh
+environment and `target/grouped-readback/Scripts/python.exe` for the
+install, checks, [compiled trial](FORM_EVALUATION.md#grouped-text-readback)
+and regrading. The package's Python 3.15 runtime serves the application.
+The qualifier and regrader load Pillow from the interpreter that runs
+each script. Pixel checks use bounded in-memory images. Keep at least
+10% of Windows-visible physical RAM available before and during the run.
+Stop owned work on pressure. CPU tests require no Strata session or browser.
+
 ## Recreate native qualification inputs
 
 The published evidence identifies the source revision, fixture scope and
@@ -140,3 +171,62 @@ another case. For a separate ordering trial on a multi-field form, reuse
 the same inputs and append `--model-entry-order`. [Regrade both runs](FORM_EVALUATION.md#compiled-windows-preparation)
 with separate receipt sets. Preserve the first failure. Keep interactions
 isolated and headless with application and email delivery disabled.
+
+### Compare grouped text on the Greek address form
+
+Use the [pinned interpreter](#grouped-readback-cpu-checks), `$packageApp`
+and `$playwright` from above. Freeze the address pairs once, or reuse their
+verified directory as `$panel`. Keep the same source, package and model
+entry ordering for both runs. Leave `--strata-detail-zoom` off.
+
+```powershell
+$python = (Resolve-Path -LiteralPath 'target/grouped-readback/Scripts/python.exe').Path
+$panel = & $python -B tools/freeze_form_development_panel.py --address-pairs
+if ($LASTEXITCODE) { throw 'Could not freeze the address pairs' }
+$corpus = Join-Path $panel 'corpus.private.json'
+& $python -B tools/qualify_preparation_ui.py --preflight-panel $panel --corpus $corpus
+if ($LASTEXITCODE) { throw 'Address pair preflight failed' }
+$case = 'address-el-a'
+$folder = Join-Path $panel $case
+$ordered = @('--strata', '--model-entry-order', '--package', $packageApp,
+  '--node', (Get-Command node.exe -CommandType Application).Source,
+  '--playwright', $playwright, '--corpus', $corpus, '--case-id', $case,
+  '--source-directory', $folder, '--fixture', "$folder/fixture.private.json",
+  '--candidate-snapshot', "$folder/candidate.private.json")
+```
+
+Check [shared capacity](../AGENTS.md#required-scope-references) before
+each run. First collect the baseline with grouped readback off.
+
+```powershell
+& $python -B tools/qualify_preparation_ui.py @ordered
+```
+
+Retain the printed directory even on failure. Confirm teardown and recheck
+capacity before enabling the native-scale strips for the second run.
+
+```powershell
+& $python -B tools/qualify_preparation_ui.py @ordered --strata-grouped-readback
+```
+
+Set `$baseline` and `$trial` to the respective printed directories. Use
+two separate version 8 receipts and a fresh output path.
+
+```powershell
+$output = Join-Path $panel 'grouped-comparison.private.json'
+& $python -B tools/summarize_form_panel.py --compiled --partition development `
+  --corpus $corpus --baseline-receipt "$baseline/qualification.private.json" `
+  --receipt "$trial/qualification.private.json" --output $output
+if ($LASTEXITCODE) { throw 'Could not regrade the grouped comparison' }
+$report = Get-Content -LiteralPath $output -Raw -Encoding utf8 | ConvertFrom-Json
+$pair = $report.comparison.cases | Where-Object { $_.case -eq $case }
+if ($pair.baseline.matched_text_readbacks -ne 0 -or
+    -not ($pair.candidate.matched_text_readbacks -gt 0)) {
+  throw 'Inconclusive grouped readback comparison. Check layout use in both runs.'
+}
+```
+
+This checks that the trial actually used the layout. Failed reads count
+too. Inspect [eligibility and fallback](FORM_EVALUATION.md#grouped-text-readback)
+and the complete outcome of each run. Other address cases remain unscored
+when only this pair is supplied.

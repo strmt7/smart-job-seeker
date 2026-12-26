@@ -1,7 +1,7 @@
 """Exercise a fictional saved preparation through the compiled Windows app."""
 import argparse
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import hashlib
 import json
 import os
@@ -18,8 +18,9 @@ from form_corpus import (MAX_CANDIDATE_BYTES, SHA, archived_transition_binds, bi
 from json_input import decode_json
 from qualify_model_preferences import CATALOGUE, StagedInputs, stage_reviewed_model
 from qualify_private_rehearsal import source_snapshot
-from muse_profile import installed_directory, qualification_budget
+from muse_profile import EntryController, installed_directory, qualification_budget
 from owned_process import physical_reserve_bytes
+from verify_grouped_pixels import grouped_pixels_available
 from qualify_rehearsal import (INTERRUPTION_REASONS, QualificationInterrupted, available_physical_bytes,
                                digest, fictional_pdf, inventory, run)
 
@@ -31,6 +32,7 @@ PROFILE = REPO / "apps/web_app/data/rehearsal-profile.json"
 ORIGINAL_CANDIDATE_NAME = "frozen-original-candidate.private.json"
 PARTITIONS = ("development", "held_out")
 RECEIPT_NAME = "qualification.private.json"
+STRATA_RECEIPT_VERSION = 8
 PANEL_RUN_NAME = "panel-run.private.json"
 PANEL_RECEIPT_BYTES = 32 * 1024**2
 PACKAGE_MANIFEST = "package-manifest.json"
@@ -857,7 +859,8 @@ def preparation_source_state() -> tuple[dict[str, str], dict[str, str]]:
         REPO / "tools/strata_cancel_case.py", REPO / "tools/qualify_headless.py",
         REPO / "apps/web_app/scripts/isolated-playwright.cjs",
         REPO / "apps/web_app/scripts/isolated-preparation.cjs",
-        REPO / "tools/form_corpus.py", REPO / "apps/web_app/scripts/qualify-preparation-ui.cjs"
+        REPO / "tools/form_corpus.py", REPO / "tools/verify_grouped_pixels.py",
+        REPO / "apps/web_app/scripts/qualify-preparation-ui.cjs"
     )}
     return sources, qualifier
 
@@ -876,17 +879,10 @@ class PanelExecution:
     package_manifest_sha256: str | None = None
 
 
-@dataclass(frozen=True)
-class EntryController:
-    """Settings shared by every compiled case in one comparison arm."""
-    model_entry_order: bool
-    detail_zoom: bool
-
-
 def entry_controller(receipt):
     """Return the requested controller, preserving pre-experiment compiled receipts."""
     version = receipt.get("receipt_version", 1)
-    if type(version) is not int or version not in range(1, 8):
+    if type(version) is not int or not 1 <= version <= STRATA_RECEIPT_VERSION:
         raise ValueError("Unsupported compiled receipt version")
 
     def flag(name, minimum):
@@ -899,7 +895,8 @@ def entry_controller(receipt):
             raise ValueError("Missing or invalid compiled controller request")
         return requested
 
-    return EntryController(flag("model_entry_order_requested", 6), flag("detail_zoom_requested", 7))
+    return EntryController(flag("model_entry_order_requested", 6), flag("detail_zoom_requested", 7),
+                           flag("grouped_readback_requested", 8))
 
 
 def verify_entry_controller(receipt, terminal, grade):
@@ -917,6 +914,11 @@ def verify_entry_controller(receipt, terminal, grade):
     if (zoom is not requested.detail_zoom or type(enlarged) is not int or enlarged < 0
             or (enlarged and not zoom)):
         raise ValueError("Native detail scale disagrees with compiled controller")
+    grouped = rehearsal.get("grouped_readback_enabled", False if receipt["receipt_version"] < 8 else None)
+    reads = grade.get("matched_text_readbacks", 0)
+    if (grouped is not requested.grouped_readback or type(reads) is not int or reads < 0
+            or (reads and not grouped)):
+        raise ValueError("Native grouped readback disagrees with compiled controller")
     if receipt["receipt_version"] >= 7:
         plans = rehearsal.get("navigation_plans")
         if not isinstance(plans, list) or any(
@@ -931,7 +933,7 @@ def verify_entry_controller(receipt, terminal, grade):
 
 
 def resume_after_receipt(path, cases, partition, corpus_digest, source_state, package_manifest_sha256, *,
-                         strata=False, model_entry_order=False, detail_zoom=False):
+                         strata=False, model_entry_order=False, detail_zoom=False, grouped_readback=False):
     """Bind the next segment to the last allocated case's finalized receipt.
 
     Args:
@@ -944,6 +946,7 @@ def resume_after_receipt(path, cases, partition, corpus_digest, source_state, pa
         strata: Continue a compiled Strata segment.
         model_entry_order: Preserve the requested controller across segments.
         detail_zoom: Preserve the requested text-detail scale across segments.
+        grouped_readback: Keep the same post-entry pixel layout across segments.
 
     Returns:
         The previous case ID and bound execution identity for the continuation.
@@ -955,10 +958,12 @@ def resume_after_receipt(path, cases, partition, corpus_digest, source_state, pa
     if path.name != RECEIPT_NAME:
         raise ValueError("Resume requires a finalized qualification receipt")
     path, receipt, _ = private_object(path, root)
-    if entry_controller(receipt) != EntryController(model_entry_order, detail_zoom):
-        raise ValueError("Cannot change entry ordering or detail scale during panel continuation")
-    if (receipt.get("receipt_version") in (5, 6, 7)) != strata:
+    if entry_controller(receipt) != EntryController(model_entry_order, detail_zoom, grouped_readback):
+        raise ValueError("Cannot change entry ordering, scale or readback during panel continuation")
+    if (receipt.get("receipt_version", 1) >= 5) != strata:
         raise ValueError("Cannot change inference engine during panel continuation")
+    if strata and receipt["receipt_version"] != STRATA_RECEIPT_VERSION:
+        raise ValueError("Regrade the older Strata segment separately before starting a new panel")
     original = receipt.get("original_case")
     case_id = original.get("id") if isinstance(original, dict) else None
     directory, planned = panel_segment_selection(path.parent.parent, root, cases, partition, corpus_digest)
@@ -1043,8 +1048,7 @@ def run_panel(args, package, node, playwright, model_directory):
     """
     root, corpus, cases, corpus_digest = frozen_panel_inputs(args.run_panel, args.corpus)
     strata = getattr(args, "strata", False)
-    model_entry_order = getattr(args, "model_entry_order", False)
-    detail_zoom = getattr(args, "strata_detail_zoom", False)
+    controller = EntryController.from_args(args)
     package_manifest = package / PACKAGE_MANIFEST
     package_manifest_sha256 = digest(package_manifest)
     after_case = args.after_case
@@ -1052,8 +1056,7 @@ def run_panel(args, package, node, playwright, model_directory):
     if getattr(args, "after_receipt", None) is not None:
         after_case, execution = resume_after_receipt(args.after_receipt, cases, args.partition,
                                                       corpus_digest, preparation_source_state(),
-                                                      package_manifest_sha256, strata=strata,
-                                                      model_entry_order=model_entry_order, detail_zoom=detail_zoom)
+                                                      package_manifest_sha256, strata=strata, **asdict(controller))
     selected = selected_panel_cases(cases, args.partition, after_case, args.max_cases)
     verify_panel_inputs(root, corpus, cases, corpus_digest)
     output = Path(tempfile.mkdtemp(prefix="preparation-panel-", dir=REPO / "target"))
@@ -1071,15 +1074,14 @@ def run_panel(args, package, node, playwright, model_directory):
                 execution = PanelExecution(source_state, package_manifest_sha256=package_manifest_sha256)
             elif execution.source_state != source_state:
                 raise RuntimeError("Qualification sources changed between panel cases")
-            case_args = argparse.Namespace(interrupt=False, strata=strata, model_entry_order=model_entry_order,
-                                           strata_detail_zoom=detail_zoom,
+            case_args = argparse.Namespace(interrupt=False, strata=strata,
                                            **panel_case_arguments(root, corpus, case_id))
             case_folder = panel_case_folder(output, case_id)
             case_folder.mkdir()
             print(f"{index}/{len(selected)} {case_id}: {case_folder}", flush=True)
             passed = run_case(case_folder, case_args, package, node, playwright, source,
                               expected_binding=compiled_binding(cases[case_id], corpus_digest),
-                              execution=execution)
+                              execution=execution, controller=controller)
             unqualified += not passed
     print(json.dumps({"attempted": len(selected), "unqualified": unqualified}), flush=True)
     return unqualified == 0
@@ -1104,8 +1106,11 @@ def main():
                         help="use shared Strata files for isolated fictional development cases")
     parser.add_argument("--model-entry-order", action="store_true",
                         help="let Strata order supported answers in a fictional development rehearsal")
-    parser.add_argument("--strata-detail-zoom", action="store_true",
+    images = parser.add_mutually_exclusive_group()
+    images.add_argument("--strata-detail-zoom", action="store_true",
                         help="double eligible text detail images for Strata development comparisons")
+    images.add_argument("--strata-grouped-readback", action="store_true",
+                        help="separate the grouping, label and text box from one post-entry capture")
     parser.add_argument("--strata-cancel", action="store_true",
                         help="cancel a verified Strata edit via API or use --node and --playwright for the isolated UI")
     parser.add_argument("--interrupt", action="store_true",
@@ -1138,6 +1143,10 @@ def main():
         parser.error("--model-entry-order requires --strata")
     if args.strata_detail_zoom and not args.strata:
         parser.error("--strata-detail-zoom requires --strata")
+    if args.strata_grouped_readback and not args.strata:
+        parser.error("--strata-grouped-readback requires --strata")
+    if args.strata_grouped_readback and not grouped_pixels_available():
+        parser.error("--strata-grouped-readback needs Pillow==13.0.0 in the qualification interpreter")
     if args.strata_cancel:
         if any((args.fixture, args.corpus, args.case_id, args.source_directory,
                 args.candidate_snapshot, args.candidate_documents, args.preflight_only,
@@ -1234,7 +1243,8 @@ def verify_strata_workspace(root, receipt):
         raise ValueError("Missing isolated Strata preparation or restart evidence")
 
 
-def run_case(root, args, package, node, playwright, model_directory, *, expected_binding=None, execution=None):
+def run_case(root, args, package, node, playwright, model_directory, *, expected_binding=None, execution=None,
+             controller: EntryController | None = None):
     """Stage and grade one compiled attempt inside its private directory.
 
     Args:
@@ -1246,6 +1256,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         model_directory: Reviewed model cache, or None for manual-review fixtures.
         expected_binding: Original frozen case binding from panel preflight.
         execution: Source state, package manifest and executable pair to preserve.
+        controller: Frozen panel settings. Standalone cases use their own arguments.
 
     Returns:
         Whether the attempt met its independently graded outcome.
@@ -1257,10 +1268,10 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
     sources, qualifier = preparation_source_state() if execution is None else execution.source_state
     cancel = getattr(args, "strata_cancel", False)
     strata = getattr(args, "strata", False)
-    model_entry_order = getattr(args, "model_entry_order", False)
-    detail_zoom = getattr(args, "strata_detail_zoom", False)
-    if (model_entry_order or detail_zoom) and not strata:
-        raise ValueError("Model entry ordering and detail zoom require Strata")
+    if controller is None:
+        controller = EntryController.from_args(args)
+    if (controller.model_entry_order or controller.detail_zoom or controller.grouped_readback) and not strata:
+        raise ValueError("Entry and readback trials require Strata")
     if strata and (cancel or not args.fixture or model_directory or not node or not playwright):
         raise ValueError("Strata requires an isolated rendered development case")
     rendered = (cancel or strata) and node is not None
@@ -1271,12 +1282,15 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         scenario = "history" if with_model else "history-review"
     else:
         scenario = "interrupt" if args.interrupt else "complete" if model_directory else "stop"
-    receipt = {"receipt_version": 7 if strata else 4 if args.fixture else 2, "complete": False, "scenario": scenario,
+    receipt = {"receipt_version": STRATA_RECEIPT_VERSION if strata else 4 if args.fixture else 2,
+               "complete": False, "scenario": scenario,
                "sources": qualifier, "steps": [],
                "source_sha256": preparation_source_digest(sources)}
     if strata:
-        receipt["model_entry_order_requested"] = model_entry_order
-        receipt["detail_zoom_requested"] = detail_zoom
+        receipt["model_entry_order_requested"] = controller.model_entry_order
+        receipt["detail_zoom_requested"] = controller.detail_zoom
+        receipt["grouped_readback_requested"] = controller.grouped_readback
+        entry_controller(receipt)
     if expected_binding is not None:
         receipt["original_case"] = expected_binding
     owner = StagedInputs(root)
@@ -1328,10 +1342,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
                 if cancel:
                     runtime_env["WAYPOINT_OBSERVE_RECOVERY"] = "1"
                 else:
-                    if model_entry_order:
-                        runtime_env["SJS_STRATA_ENTRY_ORDER"] = "1"
-                    if detail_zoom:
-                        runtime_env["SJS_STRATA_DETAIL_ZOOM"] = "1"
+                    controller.apply_environment(runtime_env)
                 content = root / "ui-content"
                 content.mkdir()
                 entry = content / "index.html"

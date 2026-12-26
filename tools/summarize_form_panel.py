@@ -527,7 +527,8 @@ def compare_panels(baseline, candidate):
                      'package_manifest_sha256',
                      'native_evidence_sha256', 'native_attempt_id',
                      'interruption_reason', 'owned_tree_drained', 'false_ready', 'entry_order', 'model_unused',
-                     'critical_entry_or_uncertainty', 'stages', 'strata', 'enlarged_text_details', 'enlarged_readbacks')
+                     'critical_entry_or_uncertainty', 'stages', 'strata', 'enlarged_text_details',
+                     'enlarged_readbacks', 'matched_text_readbacks')
     comparisons = []
     for row in candidate['cases']:
         previous = earlier[row['case']]
@@ -637,7 +638,7 @@ def compiled_case_result(path, receipt, root, corpus, case):
     evaluation = receipt.get('evaluation')
     version = receipt.get('receipt_version', 1)
     controller = entry_controller(receipt)
-    strata = version in (5, 6, 7)
+    strata = version >= 5
     if strata and (case['partition'] != 'development' or case.get('source_kind') != 'fictional'):
         raise ValueError('Compiled Strata receipts are limited to fictional development cases')
     should_regrade = evaluation is not None or receipt['complete']
@@ -749,6 +750,8 @@ def compiled_case_result(path, receipt, root, corpus, case):
         if strata:
             runtime['model_entry_order_enabled'] = controller.model_entry_order
             runtime['detail_zoom_enabled'] = controller.detail_zoom
+            if version >= 8:
+                runtime['grouped_readback_enabled'] = controller.grouped_readback
     outcome = workflow if regraded['passed'] else 'not_qualified'
     issues = list(grade['journey']['issues'])
     if outcome != workflow:
@@ -769,6 +772,8 @@ def compiled_case_result(path, receipt, root, corpus, case):
         result['model_unused'] = unused
         result['enlarged_text_details'] = grade.get('enlarged_text_details', 0)
         result['enlarged_readbacks'] = grade.get('enlarged_readbacks', 0)
+        if version >= 8:
+            result['matched_text_readbacks'] = grade.get('matched_text_readbacks', 0)
         if not unused:
             result['strata'] = strata_observations(admission)
         result['entry_order'] = {key: grade[key] for key in (
@@ -805,16 +810,24 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
     if corpus['schema'] != 6:
         raise ValueError('Compiled panels require exact saved candidate inputs')
     source = qualifier = candidate = runtime = binary = package = controller = playwright = None
+    has_readback_setting = None
     for receipt_path in receipt_paths:
         path, receipt, receipt_digest = private_object(receipt_path, root)
         requested = entry_controller(receipt)
+        recorded = 'grouped_readback_requested' in receipt
+        if has_readback_setting is not None and recorded != has_readback_setting:
+            raise ValueError('Compiled panel receipts mix grouped and legacy controller records')
+        has_readback_setting = recorded
         if controller is not None and controller != requested:
             raise ValueError('Compiled panel receipts use different entry controllers')
         controller = requested
         sources = receipt['sources']
+        required_sources = {'tools/qualify_preparation_ui.py'}
+        if recorded:
+            required_sources.update(('tools/form_corpus.py', 'tools/verify_grouped_pixels.py'))
         if (receipt['scenario'] not in ('history', 'mixed', 'contacts')
                 or not isinstance(sources, dict)
-                or not any(name.replace('\\', '/') == 'tools/qualify_preparation_ui.py' for name in sources)
+                or not required_sources.issubset(name.replace('\\', '/') for name in sources)
                 or any(not isinstance(digest, str) or not SHA.fullmatch(digest) for digest in sources.values())):
             raise ValueError('Receipt is outside compiled native preparation')
         original = receipt['original_case']
@@ -866,6 +879,8 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
         report['compiled_identity'] = dict(source_sha256=source, qualifier_sha256=preparation_source_digest(qualifier),
                                            model_entry_order_requested=controller.model_entry_order,
                                            detail_zoom_requested=controller.detail_zoom)
+        if has_readback_setting:
+            report['compiled_identity']['grouped_readback_requested'] = controller.grouped_readback
         if playwright is not None:
             report['compiled_identity']['playwright_sha256'] = playwright
     if package is not None:
@@ -1083,6 +1098,9 @@ def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, re
         regraded = evaluate_saved_preview(binding, native, compiled_strata=strata,
                                           evidence_root=path.parent / 'automatic-rehearsal/screenshots')
         if strata:
+            if (native.get('rehearsal', {}).get('grouped_readback_enabled', False) is not False
+                    or 'matched_text_readbacks' in regraded):
+                raise ValueError('Grouped readback requires a compiled receipt')
             this_runtime = direct_muse_runtime(receipt, admission, regraded, row)
         else:
             observed = model_evidence(admission)
