@@ -217,7 +217,7 @@ pub(crate) fn double_samples(source: &str) -> Result<String, String> {
 /// Select the second scale only for an explicitly requested Strata rehearsal.
 #[cfg(windows)]
 pub(crate) fn detail_zoom_enabled() -> bool {
-    std::env::var("SJS_STRATA_REHEARSAL").as_deref() == Ok("1")
+    crate::strata_profile::selected(Some("SJS_STRATA_REHEARSAL"), None).unwrap_or(false)
         && std::env::var("SJS_STRATA_DETAIL_ZOOM").as_deref() == Ok("1")
 }
 

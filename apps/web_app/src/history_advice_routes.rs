@@ -127,10 +127,11 @@ fn start(
         .ok_or("Form session expired")?;
     let (input, digest) = history_inputs(ws, current, entry, &selectors)?;
     verify_history_page(current)?;
-    let model = match std::env::var_os("SJS_STRATA_HISTORY") {
-        Some(flag) if flag == "1" => local_advice::Backend::Strata,
-        Some(_) => return Err("Set SJS_STRATA_HISTORY to 1 or leave it unset".into()),
-        None => local_advice::Backend::Native(model_preferences::for_native(ws)?),
+    let choice = model_preferences::for_native(ws)?;
+    let model = if crate::strata_profile::selected(Some("SJS_STRATA_HISTORY"), choice.as_ref())? {
+        local_advice::Backend::Strata
+    } else {
+        local_advice::Backend::Native(choice)
     };
     let mut binding =
         json!({"session_id":id,"entry_id":entry,"selectors":selectors,"digest":digest});

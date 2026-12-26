@@ -78,11 +78,18 @@ pub(crate) fn reply(
 /// # Errors
 /// Rejects unknown runtime checks, invalid selection or unavailable worker.
 fn start_runtime(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
+    #[cfg(windows)]
+    let profile = crate::strata_profile::selected(None, None)?;
+    #[cfg(not(windows))]
+    let profile = false;
     let action = match body.get("engine") {
         None if body.get("selection").is_none() => {
             runtime_start::Action::CheckNative(model_preferences::current_native(ws)?)
         }
-        Some(engine) if engine == "llama.cpp" => match body.get("selection") {
+        Some(engine) if profile && engine == "Strata" && body.get("selection").is_none() => {
+            runtime_start::Action::CheckNative(model_preferences::current_native(ws)?)
+        }
+        Some(engine) if !profile && engine == "llama.cpp" => match body.get("selection") {
             Some(input) => runtime_start::Action::select(ws, input)?,
             None => runtime_start::Action::CheckNative(model_preferences::current_native(ws)?),
         },

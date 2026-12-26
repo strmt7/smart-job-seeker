@@ -1,5 +1,11 @@
 # Known limitations register (T050)
 
+The [Strata workspace profile](docs/RUNTIME_SETUP.md#strata-workspace-profile)
+is an explicit development selection. The new mixed document and answer
+routes need independent GPU qualification before a default change. The
+[eight recent rehearsal starts](docs/g1/RECORDED_CONTROL_CHANGES_2026-12-26.md)
+include a GPU headroom stop. They used the preceding build.
+
 The [Qwen4 runtime audit](docs/g1/QWEN_RUNTIME_2026-12-18.md) found that
 two seeded vision trials still missed a section heading. One also lost
 both close-up recoveries. The app keeps greedy decoding. Template
@@ -543,8 +549,8 @@ and the gap to published decode rates remain open.
 Current local vision has concrete raw transcription errors even on fictional
 controls. [The eight-condition review](docs/LOCAL_VISION_QUALIFICATION.md) passed
 with actual DOM checks and focused recapture, while raw transcription remained
-six of eight. Test-only runner cache limits do not cap a separately managed
-product Ollama service. Multilingual/unseen forms and full captured-site journeys
+six of eight. Test-only cache limits do not establish production memory
+use. Multilingual/unseen forms and full captured-site journeys
 remain unqualified. The final linked checks passed after the pre-existing Visual
 Studio update completed; its earlier build interruption remains in the evidence.
 These are distinct scopes, not universal model or resource guarantees.

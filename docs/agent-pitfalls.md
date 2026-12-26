@@ -216,8 +216,7 @@ Consult the entries relevant to the code or workflow under review. The linked ch
 - Keep test listeners on loopback. Exercise wildcard listener-table entries
   with synthetic native records rather than opening an all-interface socket.
 - A fully GPU-loaded model can still retain substantial host-memory prompt
-  checkpoints. The owned Ollama qualifier uses a 512 MiB saved-prompt cache and
-  one checkpoint per slot; verify backend acceptance in its native log. Retain
+  checkpoints. Verify each engine's effective settings in its own receipt. Retain
   incomplete native responses and distinguish runtime allocation failures from
   model mistakes or host RAM exhaustion. Never diagnose an output limit without
   its completion metadata. See `docs/LOCAL_VISION_QUALIFICATION.md`.
@@ -268,12 +267,9 @@ Consult the entries relevant to the code or workflow under review. The linked ch
   is not full semantic support, a tested repair or action authority. Preserve
   irrelevant-search stops and all earlier failures; see
   `docs/g1/PUBLIC_RESEARCH_DECISIONS_2026-11-14.md`.
-- **Ollama `think:true` + strict JSON/schema format silently returns an empty
-  `response`** while filling `thinking` (done_reason=length): structured generation
-  in `ollama.rs` therefore pins `think:false`. Reasoning probes check the separate
-  `thinking` field and verify a multi-step answer instead of requiring JSON.
-- Tiny `num_predict` under `think:true` yields an empty final answer → fake
-  "reasoning unavailable". Probe budgets are 768+ tokens.
+- Check the model's reasoning boundary and final answer separately. An
+  exhausted generation can contain reasoning without an answer. Preserve
+  its stop reason and token counts. Never treat that response as a decision.
 - Greenhouse/Ashby wrap payloads in `{"jobs": [...]}`; Lever uses a bare list; one
   board (netflix) 404s — live tests use vercel/ashby/spotify.
 - Zero/negative timestamps mean "unrecorded observation" (Unknown), never Fresh.

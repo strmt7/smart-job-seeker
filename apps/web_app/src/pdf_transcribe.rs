@@ -150,7 +150,7 @@ pub fn requested_region(value: Option<&Value>) -> Result<&str, String> {
 /// # Errors
 /// Reports rendering, inference, page binding or transcription validation failure.
 pub(crate) fn transcribe_native(
-    model: &mut waypoint_inference::llama_cpp::LlamaCppInference,
+    model: &mut dyn crate::workspace_inference::WorkspaceModel,
     bytes: &[u8],
     page: usize,
     region: &str,
@@ -166,12 +166,7 @@ pub(crate) fn transcribe_native(
         page,
         region,
         |bytes, page| crate::pdf_extract::render_page_region(bytes, page, region),
-        |image| {
-            model
-                .generate_png_structured(TRANSCRIBE_PROMPT, image, &schema, 4096)
-                .map(|(value, _)| value)
-                .map_err(|error| error.to_string())
-        },
+        |image| model.read_png(TRANSCRIBE_PROMPT, image, &schema, 4096),
     )
 }
 
@@ -182,10 +177,12 @@ fn run_native(
     page: usize,
     region: &str,
 ) -> Result<Value, String> {
-    let (mut result, inference) =
-        crate::llama_cpp_runtime::run_extended(choice, std::sync::Arc::new(|| Ok(())), |model| {
-            transcribe_native(model, bytes, page, region)
-        })?;
+    let (mut result, inference) = crate::workspace_inference::run(
+        choice,
+        crate::workspace_inference::Workflow::Transcription,
+        std::sync::Arc::new(|| Ok(())),
+        |model| transcribe_native(model, bytes, page, region),
+    )?;
     result["inference"] = inference;
     Ok(result)
 }

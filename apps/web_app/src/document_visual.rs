@@ -395,15 +395,13 @@ fn review_native(
     let schema: Value = serde_json::from_str(include_str!("document_visual.schema.json"))
         .map_err(|_| "Document visual schema is invalid")?;
     let stop = cancelled.clone();
-    let (mut report, inference) = crate::llama_cpp_runtime::run_document_workflow_until(
+    let (mut report, inference) = crate::workspace_inference::run(
         choice,
-        std::time::Instant::now() + crate::llama_cpp_runtime::DOCUMENT_WORKFLOW_TIMEOUT,
+        crate::workspace_inference::Workflow::document(true),
         Arc::new(move || ensure_not_cancelled(&stop)),
-        |client, _| {
+        |client| {
             inspect_recorded_pdf(id, bytes, cancelled, record, |image| {
-                let (value, _) = client
-                    .generate_png_structured(&prompt, image, &schema, 4096)
-                    .map_err(|error| error.to_string())?;
+                let value = client.read_png(&prompt, image, &schema, 4096)?;
                 let mut analysis = PageAnalysis::from_model(value)?;
                 adjudicate_content(client, &mut analysis, context);
                 Ok(analysis)

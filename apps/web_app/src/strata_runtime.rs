@@ -193,11 +193,28 @@ impl Session<'_> {
         })
     }
 
+    fn complete_text(
+        &mut self,
+        schema: &str,
+        prompt: &str,
+    ) -> Result<(Value, UsageReport), InferenceError> {
+        let pair = self.generate(schema, prompt).map_err(|error| {
+            self.failed = Some(error.clone());
+            InferenceError::RuntimeUnreachable(error)
+        })?;
+        if pair.0.is_null() {
+            return Err(InferenceError::StructuredOutputFailed(
+                "Expected one complete JSON object".into(),
+            ));
+        }
+        Ok(pair)
+    }
+
     fn generate(&mut self, schema: &str, prompt: &str) -> Result<(Value, UsageReport), String> {
         let start = Instant::now();
         let reply = self.exchange(&json!({"sequence":self.count+1, "prompt":prompt}))?;
         let usage = verify_generation(&reply, self.count + 1, start.elapsed(), false)?;
-        if self.task == "rehearsal" {
+        if matches!(self.task, "rehearsal" | "workspace" | "workspace_text") {
             if reply.get("png_sha256").is_some() || reply["timing"].get("image_tokens").is_some() {
                 return Err("Unexpected image acknowledgment on a text request".into());
             }
@@ -327,7 +344,14 @@ impl Inference for Session<'_> {
             return Err(InferenceError::RuntimeUnreachable(error.clone()));
         }
         let bound;
-        let prompt = if self.task == "history"
+        let prompt = if matches!(self.task, "workspace" | "workspace_text") {
+            if let Some(contract) = waypoint_inference::registered_schema(schema)? {
+                bound = structured_prompt(prompt, &contract);
+                &bound
+            } else {
+                prompt
+            }
+        } else if self.task == "history"
             || (self.task == "rehearsal" && schema.starts_with("history_"))
         {
             bound = history_prompt(schema, prompt)?;
@@ -335,16 +359,7 @@ impl Inference for Session<'_> {
         } else {
             prompt
         };
-        let pair = self.generate(schema, prompt).map_err(|error| {
-            self.failed = Some(error.clone());
-            InferenceError::RuntimeUnreachable(error)
-        })?;
-        if pair.0.is_null() {
-            return Err(InferenceError::StructuredOutputFailed(
-                "Expected one complete JSON object".into(),
-            ));
-        }
-        Ok(pair)
+        self.complete_text(schema, prompt)
     }
 
     fn generate_advice(
@@ -378,6 +393,12 @@ impl Inference for Session<'_> {
                 ));
             }
             return self.generate_structured(name, prompt, tokens);
+        }
+        if matches!(self.task, "workspace" | "workspace_text") {
+            if let Some(error) = &self.failed {
+                return Err(InferenceError::RuntimeUnreachable(error.clone()));
+            }
+            return self.complete_text(name, &structured_prompt(prompt, schema));
         }
         self.generate_structured(name, &structured_prompt(prompt, schema), tokens)
     }
@@ -467,6 +488,80 @@ impl FormSession for Session<'_> {
         }
         result
     }
+}
+
+impl crate::workspace_inference::WorkspaceModel for Session<'_> {
+    fn context(&mut self) -> Result<u32, String> {
+        (self.check)()?;
+        Ok(CONTEXT_TOKENS)
+    }
+
+    fn read_png(
+        &mut self,
+        prompt: &str,
+        image: &str,
+        schema: &Value,
+        _limit: u32,
+    ) -> Result<Value, String> {
+        // The worker reserves the complete reasoning and image budget, then
+        // the originating consumer verifies the extracted fields independently.
+        self.transcribe(prompt, image, schema)
+    }
+}
+
+/// Keep evidence selection, page reads and factual checks in one bounded
+/// session. Text-only jobs never open the projector.
+pub(crate) fn workspace<T>(
+    vision: bool,
+    guard: &dyn Fn() -> Result<(), String>,
+    operation: impl FnOnce(&mut dyn crate::workspace_inference::WorkspaceModel) -> Result<T, String>,
+) -> Result<(T, Value), String> {
+    guard()?;
+    let task = if vision {
+        "workspace"
+    } else {
+        "workspace_text"
+    };
+    run_session(task, None, guard, &|_, _| {}, |session| operation(session))
+}
+
+/// Verify independent text and visual responses in the same private worker.
+/// The result is session evidence only. It cannot certify a saved GGUF pair.
+pub(crate) fn check_workspace(guard: &dyn Fn() -> Result<(), String>) -> Result<Value, String> {
+    let ((), mut receipt) = workspace(true, guard, |client| {
+        let schema = json!({"type":"object","properties":{"reference":{"type":"string"}},
+            "required":["reference"],"additionalProperties":false});
+        let (value, _) = client.generate_structured_with_schema(
+            "workspace_probe", "Copy only the application reference from this fictional record into reference. Postal code 23456. Application reference F-318. Desk 712.", 128, &schema
+        ).map_err(|error| error.to_string())?;
+        if value != json!({"reference":"F-318"}) {
+            return Err(
+                "The model did not read the fictional application reference correctly".into(),
+            );
+        }
+        crate::workspace_inference::probe_image(client)
+    })?;
+    receipt["vision_verified"] = json!(true);
+    Ok(receipt)
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "Requires the explicit Windows HIP workspace profile and the pinned model pack"]
+fn workspace_text_and_image_check() {
+    assert!(crate::strata_profile::selected(None, None).unwrap());
+    let receipt = check_workspace(&|| Ok(())).unwrap();
+    assert_eq!(receipt["engine"], "Strata");
+    assert_eq!(receipt["context_tokens"], CONTEXT_TOKENS);
+    assert_eq!(receipt["verified_completions"], 2);
+    assert_eq!(receipt["frames"][0]["task"], "workspace_probe");
+    assert!(is_digest(&receipt["frames"][1]["png_sha256"]));
+    assert_eq!(receipt["vision_verified"], true);
+    assert_eq!(receipt["stopped"], true);
+    println!(
+        "Workspace check {} {} {} {}",
+        receipt["model"], receipt["version"], receipt["decode_timing"], receipt["profile_sha256"]
+    );
 }
 
 pub(crate) fn rehearsal<T>(
@@ -561,6 +656,9 @@ fn run_session<T>(
         + Duration::from_secs(match task {
             "search" | "vision" | "history" => 600,
             "mapping" => 900,
+            "workspace" | "workspace_text" => {
+                crate::llama_cpp_runtime::DOCUMENT_WORKFLOW_TIMEOUT.as_secs()
+            }
             "rehearsal" => crate::recorded_preview::REHEARSAL_SECONDS,
             "fit" => 1440,
             _ => return Err("Unsupported Strata task".into()),
@@ -568,7 +666,7 @@ fn run_session<T>(
     let python = path("SJS_STRATA_PYTHON")?;
     let engine = path("SJS_STRATA_ENGINE")?;
     let pack = path("SJS_STRATA_PACK")?;
-    let vision_dir = if matches!(task, "vision" | "rehearsal")
+    let vision_dir = if matches!(task, "vision" | "rehearsal" | "workspace")
         && std::env::var_os("SJS_STRATA_VISION_DIR").is_some()
     {
         path("SJS_STRATA_VISION_DIR")?
@@ -739,14 +837,14 @@ fn run_session<T>(
         // A setup failure must survive worker teardown, even with no turns.
         let value = result?;
         let reply = session.exchange(&json!({"finish":true}))?;
-        if task == "rehearsal" && session.count == 0 {
+        if matches!(task, "rehearsal" | "workspace" | "workspace_text") && session.count == 0 {
             if reply != json!({"unused":true}) {
                 return Err("Unexpected unused rehearsal acknowledgment".into());
             }
             return Ok((value, Value::Null));
         }
         let mut receipt = reply["inference"].clone();
-        if matches!(task, "vision" | "rehearsal") {
+        if matches!(task, "vision" | "rehearsal" | "workspace") {
             let recovered: Vec<_> = session
                 .frames
                 .iter()
@@ -768,6 +866,14 @@ fn run_session<T>(
                 || receipt["vision_device"] != "cpu"
             {
                 return Err("Visual generation evidence is incomplete".into());
+            }
+            receipt["frames"] = Value::Array(session.frames);
+        } else if task == "workspace_text" {
+            if session.frames.len() as u64 != session.count
+                || receipt.get("image_tokens").is_some()
+                || receipt.get("vision_sha256").is_some()
+            {
+                return Err("Unexpected Strata text session evidence".into());
             }
             receipt["frames"] = Value::Array(session.frames);
         }

@@ -90,6 +90,58 @@ listener, monitors host memory, and waits for shutdown and listener release.
 Saved-form rehearsal uses one owned session for its structured and visual
 checks. [Mixed workload and recovery evidence](g1/MIXED_NATIVE_REHEARSAL_2026-11-23.md)
 
+## Strata workspace profile
+
+The Windows development build can route model work through Qwen4-35B-A3B
+Unbound Compact in one session without changing saved preferences. It
+needs the verified HIP engine, tokenizer environment, pack and vision
+file described below. Strata Desktop is optional. The application starts
+its own private worker and does not connect to a desktop model server.
+
+Use the four paths in a fresh shell. The engine is the directory containing
+`engine-component.json`. The vision directory contains the projector itself.
+You can use the pack directory for both if the projector is already there.
+
+```powershell
+$env:SJS_STRATA_ENGINE = (Resolve-Path -LiteralPath $engine -ErrorAction Stop).Path
+$env:SJS_STRATA_PACK = (Resolve-Path -LiteralPath $pack -ErrorAction Stop).Path
+$env:SJS_STRATA_VISION_DIR = (Resolve-Path -LiteralPath $vision -ErrorAction Stop).Path
+$env:SJS_STRATA_PYTHON = (Resolve-Path -LiteralPath $python -ErrorAction Stop).Path
+$env:SJS_STRATA_PROFILE = '1'
+./target/debug/waypoint_web.exe --headless
+```
+
+In **Settings → Local tools**, check the native model. A successful check
+requires exact text and image answers from one worker and confirmed
+shutdown. This check is specific to the session. It does not certify the
+saved model or a complete application. A saved selection conflicts with
+the workspace override. Use a fresh shell without the override to return
+to that selection. Never clear a saved choice to run a test.
+
+The profile covers search, matching, advisory tasks, page and form checks,
+saved form rehearsal, answers, drafting, template work and PDF review.
+Each workflow keeps its own validation rules. Image-capable workflows load
+the pinned projector. Text-only jobs do not need it. A failure cannot start
+a second engine. The individual switches below remain available to isolate
+one workflow for comparison. Entry order and detail zoom remain independent
+experiments. Neither the profile nor the check grants delivery permission.
+
+See the [routing and qualification record](g1/STRATA_WORKSPACE_2026-12-26.md)
+before interpreting a result. The installer does not provision this profile.
+
+For isolated checks of a current Windows build, run these from the
+repository root. The first command checks missing-path behavior without
+starting a model. Run the others separately with the GPU available.
+The second compares the image digest with the source fixture. The third
+uploads a fictional bilingual document to the local workspace, checks the
+excerpts against the source and reopens the original task.
+
+```powershell
+py -3.13 -B tools/qualify_search_model.py --case workspace-unconfigured
+py -3.13 -B tools/qualify_search_model.py --case workspace --engine $engine --pack $pack --vision $vision --python $python
+py -3.13 -B tools/qualify_search_model.py --case workspace-document --engine $engine --pack $pack --python $python
+```
+
 ## Strata search planning
 
 The development profile runs Qwen4-35B-A3B Unbound Compact locally for **search

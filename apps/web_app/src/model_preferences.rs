@@ -334,6 +334,14 @@ pub(crate) fn current_native(ws: &Workspace) -> Result<NativeConfiguration, Stri
 /// Reports unavailable/invalid settings or unreadable verification receipt.
 pub(crate) fn runtime_status(ws: &Workspace, checking: bool) -> Result<Value, String> {
     let configuration = current_native(ws)?;
+    #[cfg(windows)]
+    if crate::strata_profile::selected(None, configuration.selection.as_ref())? {
+        return Ok(
+            json!({"engine":"Strata","model":crate::strata_profile::MODEL,
+            "display_name":"Qwen4 35B A3B Unbound Compact","requested_context_tokens":crate::strata_runtime::CONTEXT_TOKENS,
+            "checking":checking,"selection_required":false,"last_check":null}),
+        );
+    }
     let last_check = ws
         .native_model_check()
         .map_err(|error| error.to_string())?
@@ -402,6 +410,20 @@ pub(crate) fn record_check(
             "The native model selection changed during the check. Run the check again".into(),
         );
     }
+    #[cfg(windows)]
+    if crate::strata_profile::selected(None, current.selection.as_ref())? {
+        // This profile expires with the process. Its check must never replace
+        // a persisted result for a different engine or saved pair.
+        if receipt["engine"] != "Strata"
+            || receipt["stopped"] != true
+            || receipt["vision_verified"] != true
+            || receipt["verified_completions"] != 2
+            || receipt["model"] != crate::strata_profile::MODEL
+        {
+            return Err("The Strata workspace check is incomplete".into());
+        }
+        return Ok(());
+    }
     ws.save_native_model_check(&check_record(&current, receipt, checked_at)?)
         .map_err(|error| error.to_string())
 }
@@ -459,8 +481,12 @@ impl ModelSelection {
     ) -> Result<(T, Option<Value>), String> {
         #[cfg(windows)]
         {
-            let (result, receipt) =
-                crate::llama_cpp_runtime::run_guarded(self.0, check, |model| operation(model))?;
+            let (result, receipt) = crate::workspace_inference::run(
+                self.0,
+                crate::workspace_inference::Workflow::Advice,
+                check,
+                |model| operation(model),
+            )?;
             Ok((result, Some(receipt)))
         }
         #[cfg(not(windows))]
@@ -472,6 +498,10 @@ impl ModelSelection {
 
     /// Borrows the selected model name or the reviewed default name when no selection is retained.
     pub(crate) fn name(&self) -> &str {
+        #[cfg(windows)]
+        if crate::strata_profile::selected(None, self.0.as_ref()).unwrap_or(false) {
+            return crate::strata_profile::MODEL;
+        }
         self.0.as_ref().map_or(
             waypoint_inference::generation_profile::DEFAULT_MODEL,
             |choice| match choice {

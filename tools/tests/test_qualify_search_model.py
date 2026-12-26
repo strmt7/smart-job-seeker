@@ -23,11 +23,67 @@ with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path
 
 
 class StrataProtocolTests(unittest.TestCase):
+    def test_document_grade_requires_both_languages_and_exact_replay(self):
+        source = 'Implemented PostgreSQL backups for customer records.\nΣχεδίασα αναφορές πωλήσεων με SQL.'
+        admitted = {'document_id': 'doc', 'task_id': 'task',
+                    'document_sha256': hashlib.sha256(source.encode()).hexdigest()}
+        review = dict(admitted, status='complete', truncated=False, failed_sections=0, rejected_excerpts=0,
+                      excerpts=source.splitlines(), inference=dict(
+                          engine='Strata', model='Qwen4-35B-A3B-Unbound-Compact', context_tokens=65536,
+                          reasoning_effort='xhigh', reasoning_present=True, stopped=True,
+                          verified_completions=1, frames=[{'task': 'document_excerpts'}]))
+
+        def run(result, replay=None):
+            report = {}
+            request = unittest.mock.Mock(side_effect=[{'id': 'doc'}, admitted, result, admitted,
+                                                      replay if replay is not None else result])
+            search.check_document(request, report)
+            self.assertEqual(request.call_args_list[0].args[1], source.encode())
+            return report['grade']['passed']
+
+        self.assertTrue(run(review))
+        self.assertFalse(run(dict(review, excerpts=review['excerpts'][:1])))
+        self.assertFalse(run(dict(review, excerpts=[*review['excerpts'], 'Unsupported claim'])))
+        with self.assertRaises(RuntimeError):
+            run(review, dict(review, document_id='changed'))
+        with self.assertRaises(ValueError):
+            run(dict(review, inference=dict(review['inference'], vision_sha256='0' * 64)))
+
+    def test_workspace_grade_binds_both_frames_and_rejects_lost_exit(self):
+        image = search.digest(search.REPO / 'apps/web_app/tests/fictional-form.png')
+        status = {'engine': 'Strata', 'model': 'Qwen4-35B-A3B-Unbound-Compact',
+                  'requested_context_tokens': 65536, 'last_check': None, 'checking': False}
+        result = dict(engine='Strata', model=status['model'], context_tokens=65536, backend='HIP',
+                      reasoning_effort='xhigh', reasoning_present=True, stopped=True,
+                      vision_verified=True, verified_completions=2, invalid_completions=0,
+                      image_tokens=16, frames=[{'sequence': 1, 'task': 'workspace_probe'},
+                                               {'sequence': 2, 'png_sha256': image, 'image_tokens': 16}])
+
+        def run(terminal, unconfigured=False):
+            report = {}
+            request = unittest.mock.Mock(side_effect=[status, {'task_id': 'a'}, status])
+            with patch.object(search, 'wait_for_report', return_value=terminal):
+                search.check_profile(request, report, unconfigured=unconfigured)
+            self.assertEqual(request.call_args_list[1].args, ('/api/runtime-start/start', {'engine': 'Strata'}))
+            return report['grade']
+
+        self.assertEqual(run({'status': 'complete', 'result': result}), {'passed': True, 'model_checked': True})
+        bad_image = dict(result['frames'][1], png_sha256='0' * 64)
+        for change in (dict(stopped=False), dict(invalid_completions=1), dict(image_tokens=15),
+                       dict(frames=[result['frames'][0], bad_image])):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                run({'status': 'complete', 'result': {**result, **change}})
+        missing = {'status': 'failed', 'error': 'Set SJS_STRATA_PYTHON to an absolute local path'}
+        self.assertEqual(run(missing, True), {'passed': True, 'model_checked': False})
+        with self.assertRaises(ValueError):
+            run({**missing, 'result': result}, True)
+
     def test_idle_rehearsal_never_opens_assets_or_claims_model_evidence(self):
         with (patch.object(strata, 'receive', return_value={'finish': True}),
               patch.object(strata, 'verify') as verify,
               patch.object(strata, 'generate') as generate):
-            self.assertEqual(strata.execute({'task': 'rehearsal'}), {'unused': True})
+            for task in ('rehearsal', 'workspace', 'workspace_text'):
+                self.assertEqual(strata.execute({'task': task}), {'unused': True})
             verify.assert_not_called()
             generate.assert_not_called()
         for invalid in ({'finish': 1}, {'finish': True, 'sequence': 1}, {'sequence': 2, 'prompt': 'late'}):
@@ -176,6 +232,11 @@ class StrataProtocolTests(unittest.TestCase):
         self.assertTrue(strata.image_request('rehearsal', dict(image, sequence=2), 2))
         self.assertFalse(strata.image_request('rehearsal', dict(plain, sequence=3), 3))
         self.assertTrue(strata.image_request('vision', image, 1))
+        self.assertTrue(strata.image_request('workspace', image, 1))
+        self.assertFalse(strata.image_request('workspace', dict(plain, sequence=2), 2))
+        self.assertFalse(strata.image_request('workspace_text', plain, 1))
+        with self.assertRaises(ValueError):
+            strata.image_request('workspace_text', image, 1)
         for task, row in [('vision', plain), ('mapping', image), ('history', image),
                           ('rehearsal', dict(plain, png_bytes=123)),
                           ('rehearsal', dict(plain, sequence=True)),
@@ -230,10 +291,13 @@ class StrataProtocolTests(unittest.TestCase):
     def test_one_worker_alternates_text_image_text_without_leaking_a_frame(self):
         self.check_mixed_worker(recover=False)
 
+    def test_workspace_preserves_mixed_request_order_in_a_single_worker(self):
+        self.check_mixed_worker(recover=False, task='workspace')
+
     def test_recovered_image_retains_the_original_request_and_resets_the_sampler(self):
         self.check_mixed_worker(recover=True)
 
-    def check_mixed_worker(self, recover):
+    def check_mixed_worker(self, recover, task='rehearsal'):
         requests = [{'prompt': 'Plan', 'sequence': 1},
                     {'prompt': 'Read', 'sequence': 2, 'png_bytes': 120, 'png_sha256': 'a' * 64},
                     {'prompt': 'Plan again', 'sequence': 3}, {'finish': True}]
@@ -260,7 +324,7 @@ class StrataProtocolTests(unittest.TestCase):
             child.stdin = io.BytesIO()
             child.wait.return_value = child.poll.return_value = 0
             receipt = strata.generate(Path('engine'), ('w', 'p', 't'), ('version', 'digest'),
-                                      'rehearsal', 2304, 16, vision='projector', first=requests[0])['inference']
+                                      task, 2304, 16, vision='projector', first=requests[0])['inference']
             launch.assert_called_once()
             hold.assert_called_once()
             self.assertEqual(hold.call_args.args[2], 'frame-2.png')

@@ -12190,6 +12190,9 @@ function runtimeStartMessage(message){document.querySelector('#runtime-start-inf
  */
 function nativeRuntimeStatusText(status) {
   if (status.checking) return 'A native model check is in progress.';
+  if (status.engine === 'Strata') {
+    return 'Strata · Qwen4 35B A3B Unbound Compact · 65,536 tokens requested · xhigh. This session uses the Windows HIP profile. Check text and vision before use.';
+  }
   if (status.selection_required) return 'Choose a local GGUF pair or select reviewed Qwen to use native inference.';
   if (typeof status.display_name !== 'string' || !Number.isSafeInteger(status.requested_context_tokens)) return 'Native model status is unavailable.';
   const requested = status.requested_context_tokens.toLocaleString();
@@ -12225,6 +12228,7 @@ function nativeRuntimeStatusText(status) {
   return summary;
 }
 let nativeStatusRequest = 0;
+let workspaceEngine = 'llama.cpp';
 /**
  * Refreshes native model status while rejecting an older read response.
  * @returns {Promise<void>} Displays the newest status or read error.
@@ -12233,7 +12237,12 @@ async function refreshNativeRuntimeStatus() {
   const info = document.querySelector('#native-runtime-info');
   const request = ++nativeStatusRequest;
   let message;
-  try { message = nativeRuntimeStatusText(await api('/api/model-status')); }
+  try {
+    const status = await api('/api/model-status');
+    if (request !== nativeStatusRequest) return;
+    workspaceEngine = status.engine === 'Strata' ? 'Strata' : 'llama.cpp';
+    message = nativeRuntimeStatusText(status);
+  }
   catch (error) { message = error.message; }
   if (request === nativeStatusRequest) info.textContent = message;
 }
@@ -12257,12 +12266,17 @@ async function followRuntimeStart(task){
     sessionStorage.removeItem('waypoint-runtime-start');
     if(result.status!=='complete')throw new Error(result.error || 'Runtime startup failed');
     const runtime=result.result;
-    if(runtime?.engine!=='llama.cpp' || runtime.stopped!==true ||
+    const strata = runtime?.engine === 'Strata' && runtime.backend === 'HIP'
+      && runtime.context_tokens === 65536 && runtime.reasoning_effort === 'xhigh'
+      && runtime.reasoning_present === true && runtime.image_tokens > 0;
+    if((!strata && runtime?.engine!=='llama.cpp') || runtime.stopped!==true ||
       ![32768,65536].includes(runtime.context_tokens) || runtime.vision_verified!==true ||
       !Number.isSafeInteger(runtime.verified_completions) || runtime.verified_completions<2){
       throw new Error('The native runtime check is incomplete');
     }
-    if(Number.isSafeInteger(runtime.native_choice_revision)){
+    if(strata){
+      info.textContent='Strata verified the fictional record and form image. The worker has closed.';
+    }else if(Number.isSafeInteger(runtime.native_choice_revision)){
       info.textContent=`${runtime.model} passed the check and is selected.`;
     }else{
       info.textContent='The model passed both checks and the runtime has closed.';
@@ -12311,11 +12325,11 @@ async function startRuntimeTask(request, working){
   finally{runtimeStartRequesting=false;setRuntimeStartDisabled(runtimeStartFollowing);}
 }
 /**
- * Requests the explicit check of the selected native llama.cpp model.
+ * Requests a check of the active workspace engine.
  * @returns {Promise<void>} Admits or recovers the existing runtime check.
  */
 function startRuntime(){
-  return startRuntimeTask({engine:'llama.cpp'},'Checking the selected local model…');
+  return startRuntimeTask({engine:workspaceEngine},'Checking the selected local model…');
 }
 for(const button of document.querySelectorAll('[data-runtime-start]'))button.addEventListener('click',startRuntime);
 const nativeSelectionPanel=window.WaypointModelPreferences?.mountNative?.(document.querySelector('#native-model-form'),{

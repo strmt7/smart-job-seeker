@@ -59,10 +59,12 @@ fn remember_result(
 }
 #[cfg(windows)]
 fn run_native(choice: Option<NativeSelection>, input: Inputs) -> Result<Value, String> {
-    let (mut result, inference) =
-        crate::llama_cpp_runtime::run_extended(choice, std::sync::Arc::new(|| Ok(())), |model| {
-            suggest(model, input)
-        })?;
+    let (mut result, inference) = crate::workspace_inference::run(
+        choice,
+        crate::workspace_inference::Workflow::Suggestion,
+        std::sync::Arc::new(|| Ok(())),
+        |model| suggest(model, input),
+    )?;
     result["inference"] = inference;
     Ok(result)
 }

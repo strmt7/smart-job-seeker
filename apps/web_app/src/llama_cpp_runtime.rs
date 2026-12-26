@@ -1087,6 +1087,7 @@ pub(crate) fn run_extended<T>(
 
 /// Drafting can make several independent requests for selection, rewriting and
 /// factual review. Each request uses the remaining time in the same workflow.
+#[cfg(test)]
 pub(crate) fn run_document_workflow<T>(
     choice: Option<NativeSelection>,
     operation: impl FnOnce(&mut LlamaCppInference, Instant) -> Result<T, String>,
@@ -1425,20 +1426,7 @@ pub(crate) fn qualify(
 
 fn probe(client: &mut LlamaCppInference) -> Result<(), String> {
     client.probe().map_err(|error| error.to_string())?;
-    use base64::{engine::general_purpose::STANDARD, Engine};
-    let image = STANDARD.encode(include_bytes!("../tests/fictional-form.png"));
-    let schema = json!({"type":"object","properties":{"location":{"type":"string"}},
-        "required":["location"],"additionalProperties":false});
-    let (result, _) = client.generate_png_structured(
-        "Read the value shown in the Location control. Return the exact displayed text under location.",
-        &image, &schema, 128,
-    ).map_err(|error| format!("The native vision check failed. {error}"))?;
-    if result != json!({"location":"Berlin"}) {
-        return Err(
-            "The native vision check did not read the fictional form value correctly".into(),
-        );
-    }
-    Ok(())
+    crate::workspace_inference::probe_image(client)
 }
 
 #[cfg(test)]

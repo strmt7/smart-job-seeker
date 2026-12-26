@@ -367,12 +367,18 @@ fn transcribe(
         let schema = json!({"type":"object","properties":{"buttons":{"type":"array","maxItems":8,
             "items":{"type":"string","minLength":1,"maxLength":512}}},"required":["buttons"],"additionalProperties":false});
         let (observed, receipt) =
-            crate::llama_cpp_runtime::run_guarded(model, lifetime.request_guard(), |client| {
-                let (value, _) = client
-                    .generate_png_structured(prompt, image, &schema, 768)
-                    .map_err(|error| error.to_string())?;
-                validate(&value)
-            })?;
+            if crate::strata_profile::selected(Some("SJS_STRATA_VISION"), model.as_ref())? {
+                crate::strata_runtime::vision(&|| lifetime.check(), |read| {
+                    validate(&read(prompt, image, &schema)?)
+                })?
+            } else {
+                crate::llama_cpp_runtime::run_guarded(model, lifetime.request_guard(), |client| {
+                    let (value, _) = client
+                        .generate_png_structured(prompt, image, &schema, 768)
+                        .map_err(|error| error.to_string())?;
+                    validate(&value)
+                })?
+            };
         lifetime.check()?;
         Ok(Transcription {
             items: observed,

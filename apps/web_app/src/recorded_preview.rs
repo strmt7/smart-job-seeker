@@ -262,8 +262,8 @@ pub(crate) fn render(
         .parent()
         .ok_or("Model record folder is unavailable")?;
     let duration = std::time::Duration::from_secs(archive.config.seconds);
-    if let Some(enabled) = std::env::var_os("SJS_STRATA_REHEARSAL") {
-        if enabled != "1" || selection.native_choice.is_some() {
+    if crate::strata_profile::selected(Some("SJS_STRATA_REHEARSAL"), None)? {
+        if selection.native_choice.is_some() {
             return Err(
                 "Strata rehearsal requires SJS_STRATA_REHEARSAL=1 and no custom model selection"
                     .into(),
@@ -1854,7 +1854,8 @@ impl<'a> Rehearsal<'a> {
             candidate_selected,
             attachment_plans: Vec::new(),
             fact_plans: Vec::new(),
-            model_entry_order: std::env::var("SJS_STRATA_REHEARSAL").as_deref() == Ok("1")
+            model_entry_order: crate::strata_profile::selected(Some("SJS_STRATA_REHEARSAL"), None)
+                .unwrap_or(false)
                 && std::env::var("SJS_STRATA_ENTRY_ORDER").as_deref() == Ok("1"),
             progress_checkpoints: Vec::new(),
             public_research,

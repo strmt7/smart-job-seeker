@@ -310,7 +310,7 @@ pub fn requested_scanned_template_page(
 fn transcribe_scanned_template(
     bytes: &[u8],
     page: Option<usize>,
-    model: &mut waypoint_inference::llama_cpp::LlamaCppInference,
+    model: &mut dyn crate::workspace_inference::WorkspaceModel,
 ) -> Result<(String, Option<Value>, Value), String> {
     scanned_template(bytes, page, |bytes, page| {
         crate::pdf_transcribe::transcribe_native(model, bytes, page, "full")
@@ -361,13 +361,22 @@ pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), Str
 
 #[cfg(windows)]
 fn run_native(choice: Option<NativeSelection>, input: &Inputs) -> Result<Value, String> {
-    let (mut draft, inference) =
-        crate::llama_cpp_runtime::run_document_workflow(choice, |model, _| {
+    let (mut draft, inference) = crate::workspace_inference::run(
+        choice,
+        crate::workspace_inference::Workflow::document(
+            input
+                .template
+                .as_ref()
+                .is_some_and(|(name, _)| name.to_ascii_lowercase().ends_with(".pdf")),
+        ),
+        std::sync::Arc::new(|| Ok(())),
+        |model| {
             let template = prepare_template(input, |bytes, page| {
                 transcribe_scanned_template(bytes, page, model)
             })?;
             draft_from_template(model, input, template)
-        })?;
+        },
+    )?;
     draft["inference"] = inference;
     Ok(draft)
 }

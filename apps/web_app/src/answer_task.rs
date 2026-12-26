@@ -156,9 +156,12 @@ pub(crate) fn start(
             let result = std::panic::catch_unwind(|| -> Result<Value, String> {
                 #[cfg(windows)]
                 {
-                    let (mut answer, inference) = crate::llama_cpp_runtime::run(model, |client| {
-                        generate_with_selection(client, input)
-                    })?;
+                    let (mut answer, inference) = crate::workspace_inference::run(
+                        model,
+                        crate::workspace_inference::Workflow::Answer,
+                        std::sync::Arc::new(|| Ok(())),
+                        |client| generate_with_selection(client, input),
+                    )?;
                     answer["inference"] = inference;
                     Ok(answer)
                 }

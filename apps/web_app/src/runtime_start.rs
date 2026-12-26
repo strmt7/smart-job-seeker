@@ -129,10 +129,15 @@ impl Action {
         let (receipt, model) = match self {
             Action::CheckNative(configuration) => {
                 #[cfg(windows)]
-                let result = crate::llama_cpp_runtime::check(
-                    configuration.selection.clone(),
-                    native_guard(stop),
-                );
+                let result =
+                    if crate::strata_profile::selected(None, configuration.selection.as_ref())? {
+                        crate::strata_runtime::check_workspace(&*native_guard(stop))
+                    } else {
+                        crate::llama_cpp_runtime::check(
+                            configuration.selection.clone(),
+                            native_guard(stop),
+                        )
+                    };
                 #[cfg(not(windows))]
                 let result = {
                     let _ = stop;
@@ -147,7 +152,11 @@ impl Action {
                 candidate,
             } => {
                 #[cfg(windows)]
-                let result = crate::llama_cpp_runtime::qualify(candidate, native_guard(stop));
+                let result = if crate::strata_profile::selected(None, None)? {
+                    return Err("End the Strata session before checking a different model".into());
+                } else {
+                    crate::llama_cpp_runtime::qualify(candidate, native_guard(stop))
+                };
                 #[cfg(not(windows))]
                 let result = {
                     let _ = (candidate, stop);

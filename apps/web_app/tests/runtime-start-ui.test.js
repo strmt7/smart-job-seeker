@@ -68,5 +68,17 @@ const context = {
   assert.match(info.textContent, /incomplete/);
   assert.ok(buttons.every(button => !button.disabled));
   assert.equal(store.size, 0);
+  nativeStatus.engine = 'Strata';
+  await context.refreshNativeRuntimeStatus();
+  assert.match(nativeInfo.textContent, /Strata.*Qwen4.*65,536.*xhigh/);
+  assert.doesNotMatch(nativeInfo.textContent, /Last check/);
+  reply = {engine:'Strata',backend:'HIP',context_tokens:65536,stopped:true,vision_verified:true,
+    verified_completions:2,reasoning_effort:'xhigh',reasoning_present:true,image_tokens:38};
+  await buttons[0].click();
+  assert.equal(calls.at(-2)[1].engine, 'Strata');
+  assert.match(info.textContent, /Strata verified.*worker has closed/);
+  reply.image_tokens = 0;
+  await buttons[0].click();
+  assert.match(info.textContent, /incomplete/);
   console.log('Runtime startup UI checks passed.');
 })().catch(error => {console.error(error); process.exitCode = 1;});

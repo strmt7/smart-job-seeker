@@ -183,6 +183,7 @@ mod source_research_qualification;
 #[cfg(all(test, windows))]
 mod source_vision_qualification;
 mod storage_settings;
+mod strata_profile;
 #[cfg(windows)]
 mod strata_runtime;
 mod suggestions;
@@ -201,6 +202,8 @@ mod visual_review;
 mod web_search;
 mod web_search_batch;
 mod web_search_routes;
+#[cfg(windows)]
+mod workspace_inference;
 mod workspace_read;
 mod workspace_start;
 mod workspace_upload;

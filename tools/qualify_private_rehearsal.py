@@ -385,6 +385,8 @@ def main():
             'CARGO_BUILD_JOBS': '2', 'RUST_TEST_THREADS': '1', 'CARGO_TERM_COLOR': 'never'}
         scratch = folder / 'scratch'
         scratch.mkdir()
+        # A shell used to launch the workspace must not change the comparison arm.
+        environment.pop('SJS_STRATA_PROFILE', None)
         environment.pop('SJS_STRATA_ENTRY_ORDER', None)
         if args.model_entry_order:
             environment['SJS_STRATA_ENTRY_ORDER'] = '1'

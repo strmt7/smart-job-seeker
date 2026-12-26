@@ -170,11 +170,19 @@ static TASK: Mutex<Option<Task>> = Mutex::new(None);
 
 #[cfg(windows)]
 fn run_native(choice: Option<NativeSelection>, input: &Inputs) -> Result<Value, String> {
-    let (mut result, inference) =
-        crate::llama_cpp_runtime::run_document_workflow(choice, |model, deadline| {
-            let context = model.context_window_tokens().map_err(|e| e.to_string())?;
+    let deadline = Instant::now() + crate::llama_cpp_runtime::DOCUMENT_WORKFLOW_TIMEOUT;
+    let (mut result, inference) = crate::workspace_inference::run(
+        choice,
+        crate::workspace_inference::Workflow::Document {
+            deadline,
+            vision: false,
+        },
+        std::sync::Arc::new(|| Ok(())),
+        |model| {
+            let context = model.context()?;
             plan_until(model, input, context, deadline)
-        })?;
+        },
+    )?;
     result["inference"] = inference;
     Ok(result)
 }

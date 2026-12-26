@@ -45,10 +45,7 @@ fn run_native(
     instructions: &str,
     protected: &[String],
 ) -> Result<Option<GeneratedPlan>, String> {
-    if std::env::var_os("SJS_STRATA_SEARCH").is_some() {
-        if std::env::var("SJS_STRATA_SEARCH").as_deref() != Ok("1") {
-            return Err("Set SJS_STRATA_SEARCH to 1 or remove it".into());
-        }
+    if crate::strata_profile::selected(Some("SJS_STRATA_SEARCH"), choice.as_ref())? {
         let prompt = search_prompt(facts, instructions)?;
         let (response, receipt) = match crate::strata_runtime::search(&prompt, cancelled, STOPPED) {
             Err(error) if error == STOPPED => return Ok(None),

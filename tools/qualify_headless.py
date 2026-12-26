@@ -76,14 +76,14 @@ def wait_for_report(request, route, task, *, timeout=40):
     raise RuntimeError(f"No final report from {route}")
 
 
-def ready_address(child, output, *, wait_for_workspace=True):
-    """Read the child's loopback address at the requested startup stage.
+def ready_address(child, output, *, wait_for_workspace):
+    """Consume one announcement without reading past the line boundary.
 
     Args:
         child: The process that owns the loopback listener.
         output: Binary stream reading the child's private startup log.
-        wait_for_workspace: Wait for workspace readiness when true and for the
-            opening listener otherwise.
+        wait_for_workspace: Read the second stage when true, the opening
+            listener otherwise. The caller compares both identities.
 
     Returns:
         An integer loopback port and the workspace token from the announcement.
@@ -91,19 +91,24 @@ def ready_address(child, output, *, wait_for_workspace=True):
     Raises:
         RuntimeError: The process exits or fails to announce the requested stage.
     """
-    deadline = time.monotonic() + 30
+    # Encrypted schema creation on a busy mechanical disk can outlast the
+    # listener deadline. The caller's outer Job deadline always applies.
+    deadline = time.monotonic() + (120 if wait_for_workspace else 30)
     received = bytearray()
     prefix = b"Smart Jobseeker: " if wait_for_workspace else b"Smart Jobseeker opening: "
-    announced = re.compile(rb"(?m)^" + prefix + rb"http://127\.0\.0\.1:(\d+)/#([a-f0-9]{64})\r?\n")
+    announced = re.compile(prefix + rb"http://127\.0\.0\.1:([1-9]\d{0,4})/#([a-f0-9]{64})\r?\n")
     while len(received) < 65536 and time.monotonic() < deadline:
-        received.extend(output.read(65536 - len(received)))
-        match = announced.search(received)
-        if match and received.startswith(b"Smart Jobseeker opening: "):
+        received.extend(output.readline(65536 - len(received)))
+        if received.endswith(b"\n"):
+            match = announced.fullmatch(received)
+            if not match or int(match[1]) > 65535:
+                raise RuntimeError("Invalid private workspace announcement")
             return int(match[1]), match[2].decode("ascii")
         if child.poll() is not None:
             break
         time.sleep(.025)
-    raise RuntimeError("The private workspace failed to announce its loopback listener")
+    stage = "workspace readiness" if wait_for_workspace else "its loopback listener"
+    raise RuntimeError(f"The private workspace failed to announce {stage}")
 
 
 @contextmanager
@@ -141,8 +146,9 @@ def headless_workspace(executable, folder, env, log, observer, routes, *,
             port = None
             try:
                 with startup.open("rb") as output:
-                    port, token = ready_address(child, output,
-                                                wait_for_workspace=wait_for_workspace)
+                    port, token = ready_address(child, output, wait_for_workspace=False)
+                    if wait_for_workspace and ready_address(child, output, wait_for_workspace=True) != (port, token):
+                        raise RuntimeError("The private workspace changed listener identity during startup")
                 origin = f"http://127.0.0.1:{port}"
 
                 def request(route, data=None, *, method="POST", raw=False, headers=None,

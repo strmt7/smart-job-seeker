@@ -1,11 +1,13 @@
-"""Qualify Strata Qwen4 on fictional, loopback-only search and fit tasks."""
+"""Qualify Strata Qwen4 through loopback-only workspace, search and fit tasks."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import sys
 import tempfile
+import time
 
 from qualify_headless import headless_workspace, private_environment, wait_for_report
 from qualify_model_preferences import GIB, REPO, digest
@@ -15,6 +17,8 @@ ROUTES = frozenset({
     '/api/profile', '/api/facts', '/api/search-plan/start', '/api/search-plan/status',
     '/api/search-plan/current', '/api/search-plan/cancel',
 })
+PROFILE_ROUTES = frozenset({'/api/model-status', '/api/runtime-start/start', '/api/runtime-start/status'})
+DOCUMENT_ROUTES = frozenset({'/api/documents/upload', '/api/documents/suggest', '/api/documents/suggest-status'})
 # Development cases. The grade patterns stay outside every request to the app.
 CASES = {
     'backend': (
@@ -117,6 +121,87 @@ def assess(folder, app, env, report, lifecycle):
     fit.replay_case(folder, open_workspace, report, engine='Strata', with_model=True, check_licence=lifecycle)
 
 
+def check_profile(request, report, *, unconfigured):
+    """Verify the active session through Settings without changing a saved model.
+
+    The unconfigured case must fail before loading a model. A full success
+    requires distinct text and visual receipts and a confirmed worker exit.
+    """
+    status = request('/api/model-status', method='GET')
+    report['profile'] = status
+    if (status['engine'] != 'Strata' or status['model'] != 'Qwen4-35B-A3B-Unbound-Compact'
+            or status['requested_context_tokens'] != 65536 or status['last_check'] is not None
+            or status['checking'] is not False):
+        raise ValueError('Unexpected workspace profile')
+    task = request('/api/runtime-start/start', {'engine': 'Strata'})['task_id']
+    terminal = wait_for_report(request, '/api/runtime-start/status', task, timeout=630)
+    report['check'] = terminal
+    if unconfigured:
+        if (terminal.get('status') != 'failed' or 'result' in terminal
+                or terminal.get('error') != 'Set SJS_STRATA_PYTHON to an absolute local path'):
+            raise ValueError('The unconfigured profile did not fail before loading')
+    else:
+        if terminal.get('status') != 'complete':
+            raise RuntimeError('Workspace model check failed')
+        result = terminal['result']
+        frames = result['frames']
+        if (result['engine'] != 'Strata' or result['model'] != status['model']
+                or result['context_tokens'] != 65536 or result['backend'] != 'HIP'
+                or result['reasoning_effort'] != 'xhigh' or result['reasoning_present'] is not True
+                or result['stopped'] is not True or result['vision_verified'] is not True
+                or result['verified_completions'] != 2 or result['invalid_completions'] != 0
+                or len(frames) != 2 or frames[0]['task'] != 'workspace_probe'
+                or [frame['sequence'] for frame in frames] != [1, 2]
+                or 'png_sha256' in frames[0] or frames[1]['image_tokens'] != result['image_tokens']
+                or result['image_tokens'] <= 0
+                or frames[1]['png_sha256'] != digest(REPO / 'apps/web_app/tests/fictional-form.png')):
+            raise ValueError('Incomplete workspace generation evidence')
+    if request('/api/model-status', method='GET') != status:
+        raise ValueError('The session check changed the configured model status')
+    report['grade'] = {'passed': True, 'model_checked': not unconfigured}
+
+
+def check_document(request, report):
+    """Review a fictional bilingual document, retain the first outcome and verify replay."""
+    text = 'Implemented PostgreSQL backups for customer records.\nΣχεδίασα αναφορές πωλήσεων με SQL.'
+    data = text.encode('utf-8')
+    source = hashlib.sha256(data).hexdigest()
+    document = request('/api/documents/upload', data, headers={
+        'X-Document-Name': 'qualifications.txt', 'Content-Type': 'text/plain'})
+    start = {'id': document['id'], 'request_id': 'b-' + os.urandom(16).hex()}
+    admitted = request('/api/documents/suggest', start)
+    if admitted['document_id'] != document['id'] or admitted['document_sha256'] != source:
+        raise ValueError('The review did not bind the uploaded bytes')
+    scope = {'task_id': admitted['task_id'], 'document_id': document['id']}
+    deadline = time.monotonic() + 930
+    while True:
+        result = request('/api/documents/suggest-status', scope)
+        if result['status'] != 'running':
+            break
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Document check timed out')
+        time.sleep(1)
+    report['review'] = result
+    if result['status'] != 'complete':
+        raise RuntimeError('Document review did not complete')
+    inference = result['inference']
+    if (result['document_sha256'] != source or result['document_id'] != document['id']
+            or inference['engine'] != 'Strata' or inference['model'] != 'Qwen4-35B-A3B-Unbound-Compact'
+            or inference['context_tokens'] != 65536 or inference['reasoning_effort'] != 'xhigh'
+            or inference['reasoning_present'] is not True or inference['stopped'] is not True
+            or inference['verified_completions'] != 1 or 'vision_sha256' in inference
+            or inference['frames'][0]['task'] != 'document_excerpts'):
+        raise ValueError('Review lacks source or text-only generation evidence')
+    if request('/api/documents/suggest', start) != admitted or request('/api/documents/suggest-status', scope) != result:
+        raise RuntimeError('The original document review was not recovered exactly')
+    excerpts = result['excerpts']
+    report['grade'] = {'model_checked': True, 'passed': (
+        not result['truncated'] and not result['failed_sections'] and not result['rejected_excerpts']
+        and all(item and item in text for item in excerpts)
+        and all(any(phrase in item for item in excerpts)
+                for phrase in ('PostgreSQL backups', 'αναφορές πωλήσεων με SQL')))}
+
+
 def execute(folder, settings, report):
     """Run the active model probe and planner against one private fictional profile."""
     case = settings['case']
@@ -124,6 +209,20 @@ def execute(folder, settings, report):
     app = Path(settings['app'])
     if digest(app) != settings['app_sha256']:
         raise ValueError('Compiled build changed')
+    if case == 'workspace-document':
+        env.update(SJS_STRATA_PROFILE='1', SJS_STRATA_ENGINE=settings['engine'],
+                   SJS_STRATA_PYTHON=settings['python'], SJS_STRATA_PACK=settings['pack'])
+        with headless_workspace(app, folder, env, 'app', report, DOCUMENT_ROUTES) as request:
+            check_document(request, report)
+        return
+    if case in ('workspace', 'workspace-unconfigured'):
+        env['SJS_STRATA_PROFILE'] = '1'
+        if case == 'workspace':
+            env.update(SJS_STRATA_ENGINE=settings['engine'], SJS_STRATA_PACK=settings['pack'],
+                       SJS_STRATA_PYTHON=settings['python'], SJS_STRATA_VISION_DIR=settings['vision'])
+        with headless_workspace(app, folder, env, 'app', report, PROFILE_ROUTES) as request:
+            check_profile(request, report, unconfigured=case == 'workspace-unconfigured')
+        return
     env.update(SJS_STRATA_ENGINE=settings['engine'],
                SJS_STRATA_PYTHON=settings['python'], SJS_STRATA_PACK=settings['pack'])
     if case == 'fit':
@@ -171,7 +270,9 @@ def main():
     """Stage an isolated app and retain results including failed or interrupted runs."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build', type=Path, default=REPO / 'target/debug')
-    parser.add_argument('--case', choices=[*CASES, 'fit'], default='backend')
+    parser.add_argument('--case', choices=[*CASES, 'fit', 'workspace', 'workspace-unconfigured',
+                                           'workspace-document'], default='backend')
+    parser.add_argument('--vision', type=Path, help='Directory containing the verified workspace projector')
     parser.add_argument('--lifecycle', action='store_true', help='Verify search cancellation and stale inputs, or re-score the changed fit profile')
     parser.add_argument('--engine', type=Path)
     parser.add_argument('--pack', type=Path)
@@ -191,7 +292,9 @@ def main():
         finally:
             (folder / 'result.private.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
         return
-    if not all([args.engine, args.pack]):
+    if args.case.startswith('workspace') and args.lifecycle:
+        parser.error('Lifecycle comparisons require a search or fit case')
+    if args.case != 'workspace-unconfigured' and not all([args.engine, args.pack]):
         parser.error('Select --engine and --pack')
     app = (args.build / 'waypoint_web.exe').resolve(strict=True)
     build = json.loads((args.build / 'waypoint-build.json').read_text('utf-8-sig'))
@@ -199,13 +302,18 @@ def main():
         raise ValueError('Expected a current Windows SQLCipher build')
     folder = Path(tempfile.mkdtemp(prefix='search-model-', dir=REPO / 'target'))
     print(folder, flush=True)
-    inputs = dict(case=args.case, lifecycle=args.lifecycle, harness_sha256=digest(Path(__file__)), app=str(app),
-                  app_sha256=build['executable_sha256'], engine=str(args.engine.resolve(strict=True)),
-                  pack=str(args.pack.resolve(strict=True)),
-                  python=str(args.python.resolve(strict=True) if args.python else prepare_python(folder)))
+    inputs = dict(case=args.case, lifecycle=args.lifecycle, harness_sha256=digest(Path(__file__)),
+                  app=str(app), app_sha256=build['executable_sha256'])
+    if args.case != 'workspace-unconfigured':
+        inputs.update(engine=str(args.engine.resolve(strict=True)), pack=str(args.pack.resolve(strict=True)),
+                      python=str(args.python.resolve(strict=True) if args.python else prepare_python(folder)))
+    if args.case == 'workspace':
+        inputs['vision'] = str((args.vision or args.pack).resolve(strict=True))
     (folder / 'inputs.private.json').write_text(json.dumps(inputs, indent=2), encoding='utf-8')
     owner = {}
     deadline = (3060 if args.lifecycle else 1560) if args.case == "fit" else 720
+    if args.case == 'workspace-document':
+        deadline = 1140
     try:
         run_with_private_scratch([sys.executable, '-B', __file__, '--worker', str(folder)],
                                  {**os.environ, 'SJS_SEARCH_OWNER': folder.name},

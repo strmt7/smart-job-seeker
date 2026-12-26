@@ -14,7 +14,8 @@ CONTEXT = 65536
 OUTPUT = 4096
 VISION_OUTPUT = 8192
 MAX_IMAGE_TOKENS = 1024
-OBJECT_TASKS = ('fit', 'vision', 'mapping', 'history', 'rehearsal')
+OBJECT_TASKS = ('fit', 'vision', 'mapping', 'history', 'rehearsal', 'workspace', 'workspace_text')
+IMAGE_TASKS = ('vision', 'rehearsal', 'workspace')
 GIB = 1024**3
 MANIFEST = '12f3aa36131ee6397a84ecdf6d004a83d3fa28cb8f6b38b165f49512b53067ad'
 ENGINE = '4a63b26929ccc57ca4b42111050ae387de784a7e14020a37ce5cb51b928d3fd2'
@@ -302,7 +303,7 @@ def image_request(task, request, sequence):
     if (not isinstance(request, dict) or type(request.get('sequence')) is not int
             or request['sequence'] != sequence or not isinstance(request.get('prompt'), str)):
         raise ValueError('Invalid Strata request sequence')
-    if task in ('vision', 'rehearsal') and set(request) == picture:
+    if task in IMAGE_TASKS and set(request) == picture:
         return True
     if task != 'vision' and set(request) == plain:
         return False
@@ -483,13 +484,13 @@ def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=
 def execute(request):
     """Admit one local workflow from the Rust owner, without a network listener."""
     first = None
-    if request.get('task') == 'rehearsal':
-        # A browser can refuse an archive or reach a manual wall without a
-        # single generation. Do not load weights or initialize HIP for that.
+    if request.get('task') in ('rehearsal', 'workspace', 'workspace_text'):
+        # Input validation and manual walls may need no generation.
+        # Wait for the first real request before hashing weights or loading HIP.
         first = receive()
         if set(first) == {'finish'} and first['finish'] is True:
             return {'unused': True}
-        image_request('rehearsal', first, 1)
+        image_request(request['task'], first, 1)
     from local_model_worker import root
     try:
         import tokenizers
@@ -504,7 +505,7 @@ def execute(request):
     with contextlib.ExitStack() as stack:
         engine = root(request['engine'])
         paths, identity = verify(stack, engine, root(request['pack']))
-        vision = hold(stack, root(request['vision_dir']), *VISION) if request['task'] in ('vision', 'rehearsal') else None
+        vision = hold(stack, root(request['vision_dir']), *VISION) if request['task'] in IMAGE_TASKS else None
         return generate(engine, paths, identity, request['task'], request['reserve_mib'], ram_gib, vision,
                         request.get('vision_seed'), first)
 
