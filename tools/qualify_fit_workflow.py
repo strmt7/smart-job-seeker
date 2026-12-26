@@ -12,7 +12,7 @@ import time
 
 from grade_fit_panel import read_json
 from qualify_headless import headless_workspace, private_environment
-from owned_process import available_physical_bytes
+from owned_process import available_physical_bytes, physical_reserve_bytes
 from qualify_model_preferences import prepare
 from qualify_private_rehearsal import digest, source_snapshot
 from qualify_rehearsal import QualificationInterrupted, run
@@ -299,7 +299,7 @@ def main():
     folder = Path(tempfile.mkdtemp(prefix="native-fit-workflow-", dir=target))
     print("Fit workflow qualification:", folder, flush=True)
     _, _, binding = frozen_case()
-    reserve = 6 * GIB
+    reserve = physical_reserve_bytes()
     sources = source_snapshot(REPO)
     qualifier = {str(path.relative_to(REPO)): digest(path) for path in (
         Path(__file__).resolve(), REPO / "tools/qualify_headless.py",

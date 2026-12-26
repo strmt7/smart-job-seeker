@@ -84,48 +84,58 @@ shutdown as tray **Exit**. The flag suppresses the browser, tray and startup
 dialogs. The opening and ready URLs are written to stdout.
 [Windows shutdown qualification](g1/GRACEFUL_WORKSPACE_EXIT_2026-11-23.md)
 
-The default model workflows start llama.cpp as needed through the same app-owned Windows
-Job and loopback connection. The owner verifies the process identity and
-listener, monitors host memory, and waits for shutdown and listener release.
-Saved-form rehearsal uses one owned session for its structured and visual
-checks. [Mixed workload and recovery evidence](g1/MIXED_NATIVE_REHEARSAL_2026-11-23.md)
-
 ## Strata workspace profile
 
-On Windows a workspace without a saved selection discovers the registered
-Qwen4-35B-A3B Unbound Compact profile in `%LOCALAPPDATA%\Strata\install`.
-For a relocated registration, set `SJS_STRATA_INSTALL` to the directory
-containing `strata-qwen4-35b-a3b-compact.json`. Keep the original model and
-PLE files in place. The converted model references the original experts.
-The installed route needs Control 0.1.96, the 0.1.94 Windows HIP component,
-the Compact pack, matching MTP, and the CPU projector for visual work.
-It uses the bundled interpreter and preserves the user's Desktop settings.
-No extra engine or model downloads are required for an existing installation.
+Smart Jobseeker uses **Muse Glimmer 1.5 30B** on the qualified Windows HIP
+system. Earlier Qwen measurements and saved model choices remain intact.
+The app stops if the registered Muse installation is missing or incompatible.
 
-The worker checks the profile, engine inventory, model files and prepared
-weights before loading. Control runs offline under the same Windows Job,
-with an ephemeral authenticated loopback listener. The client verifies
-the process that accepted each connection before sending data. The app
-requests 65,536 tokens, xhigh reasoning, automatic MTP, CPU vision, INT8
-KV and a 2,048 MiB GPU reserve. Admission requires at least 30 GiB of
-available RAM and commit capacity for the 22 GiB Job and 8 GiB reserve.
-An active Strata engine blocks another load. Close its model before using
-the workspace check. A failed check never switches to another engine.
+Strata Desktop 0.2.44 provides Control 0.1.96 and the Windows HIP 0.1.94
+Glimmer component. The app reads `strata-glimmer-gsq-rco-iq3_xxs.json` in
+`%LOCALAPPDATA%\Strata\install`. For a relocated installation, set
+`SJS_STRATA_INSTALL` to the registration directory before launch. Clear
+earlier Lite path overrides. The bundled Python, engine, weights, DFlash
+drafter, tokenizer, template and CPU projector are checked locally.
 
-Run `python tools/qualify_search_model.py --installed --case workspace`
-against a current Windows SQLCipher build to check text and images in
-one session. Use `--case backend --lifecycle` for search, `--case fit
---lifecycle` for changed evidence and `--case workspace-document` for
-English and Greek excerpt extraction. Run one at a time.
+Use a single Strata instance per computer. For multiple projects, start the
+named Muse profile through Strata Control before using the workspace.
+The saved offline profile must use the registered loopback port, one serving
+slot, `max_queue=2` and a 524,288-token maximum. The workspace checks the
+listener, user, executable, launch arguments and live service identity.
+It checks server admission before each turn and reports a busy server at
+three total reservations. Strata handles competing arrivals. A shared
+server remains available when the workspace closes. The tested profile
+unloads idle weights after 900 seconds and can reload on demand.
 
-Desktop lists available models, installed models and running instances
-separately. A catalog entry can appear before any weights are present.
-Check **Manage models** for installation status. A command-line benchmark
-or private workspace session does not populate Desktop's running list.
-Leave the model unloaded in Desktop during those runs to avoid a second
-allocation. The [installed model comparison](g1/STRATA_INSTALLED_2026-12-26.md)
-identifies the versions and settings tested. The 0.1.94 main executable
-cannot replace the older Lite binary in the commands below.
+When the registered port is free and no engine is active, the workspace
+can run its own isolated offline session. It uses a temporary authenticated
+loopback listener under its Windows Job and verifies shutdown. Other projects
+should use the named shared profile. The app never takes ownership of a
+running external server. Inspect the receipt's `connection`, `stopped` and
+`listener_closed` fields separately. The client can finish while the shared
+listener stays open.
+
+The tested profile uses xhigh reasoning, Q8_0 KV, elastic allocation from
+4,096 tokens, DFlash Q4_K and CPU vision. The app requests greedy decoding.
+Physical RAM usage must stay at or below 90% of the total Windows reports.
+The host guard samples available bytes and rounds the 10% reserve up.
+Cold admission budgets the model separately. An already-loaded shared
+model only needs client headroom. The 22 GiB process Job cap and system
+commit checks serve different purposes. A sampled check cannot prevent
+instantaneous spikes or govern other programs.
+
+Check the compiled Settings workflow with
+`python tools/qualify_search_model.py --installed --case workspace`.
+Use `--case workspace-unconfigured` for the missing-profile control and
+`--case backend` for a fictional search plan. The
+[qualification report](g1/STRATA_QUEUE_2026-12-26.md) distinguishes observed
+results from the remaining work.
+
+> **Historical reference below.** The earlier Lite, Qwen and native GGUF
+> instructions record previous workflows. Do not apply their model choices,
+> path overrides, queue or memory settings to the current project. For current
+> Strata checks use the installed profile above. PDF and browser setup are
+> independent of the model.
 
 ### Replaying the earlier Lite measurements
 
@@ -175,6 +185,9 @@ py -3.13 -B tools/qualify_search_model.py --case workspace-document --engine $en
 ```
 
 ## Strata search planning
+
+For the active configuration see [Muse Glimmer](#strata-workspace-profile).
+The following sections document earlier comparison runs.
 
 The development profile runs Qwen4-35B-A3B Unbound Compact locally for **search
 phrases**, **job-fit assessments**, **contact mapping** and **form screenshot review** on Windows

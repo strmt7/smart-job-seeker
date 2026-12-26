@@ -9,7 +9,8 @@ import re
 import shutil
 import sys
 import tempfile
-from owned_process import available_physical_bytes
+from muse_profile import CONTEXT, MODEL, WORKER_GIB, installed_directory
+from owned_process import available_physical_bytes, physical_reserve_bytes
 from native_qualification_profile import NativeQualificationProfile, add_profile_arguments, select_profile
 from qualify_history_ui import RamSamples
 from qualify_private_rehearsal import digest, source_snapshot
@@ -80,15 +81,12 @@ def strata_profile(args, parser):
     history = args.suite == 'history-advice'
     env = {'WAYPOINT_PDF_PYTHON': sys.executable}
     env['SJS_STRATA_HISTORY' if history else 'SJS_STRATA_VISION'] = '1'
-    for key in ('SJS_STRATA_ENGINE', 'SJS_STRATA_PACK', 'SJS_STRATA_PYTHON', 'SJS_STRATA_VISION_DIR'):
-        selected = os.environ.get(key)
-        if not selected and key == 'SJS_STRATA_VISION_DIR':
-            continue
-        if not selected or not Path(selected).is_absolute():
-            parser.error(f'Set {key} to an absolute path')
-        env[key] = selected
+    try:
+        env['SJS_STRATA_INSTALL'] = installed_directory()
+    except ValueError as error:
+        parser.error(str(error))
     expected = {
-        'engine': 'Strata', 'backend': 'HIP', 'context_tokens': 65536,
+        'engine': 'Strata', 'backend': 'HIP', 'context_tokens': CONTEXT, 'model': MODEL, 'admission_limit': 3,
         'reasoning_effort': 'xhigh', 'stopped': True,
     }
     if not history and not args.cancel_rescan:
@@ -125,7 +123,7 @@ def verify_visual_chain(profile, planner, reviews):
         if (visual.get('verified_completions') != 1
                 or not 1 <= visual.get('image_tokens', 0) <= 1024
                 or any(not planner.get(key) or planner[key] != visual.get(key)
-                       for key in ('engine_sha256', 'weights_sha256', 'ple_sha256', 'tokenizer_sha256'))):
+                       for key in ('engine_sha256', 'weights_sha256', 'draft_sha256', 'tokenizer_sha256'))):
             raise RuntimeError('Incomplete focused image or inconsistent model pack')
 
 
@@ -364,7 +362,7 @@ def verify_rescan(profile, result, key, *, stopped, change=None, recovered=False
     if (expanded['applicant_matches'] is not True or expanded['referee_held'] is not True
             or ui['expanded_session'] == ui['session'] or not ui['expanded_session']
             or any(expanded['runtime'][k] != result['mapping']['runtime'][k]
-                   for k in ('engine_sha256', 'weights_sha256', 'ple_sha256', 'tokenizer_sha256'))
+                   for k in ('engine_sha256', 'weights_sha256', 'draft_sha256', 'tokenizer_sha256'))
             or rendered['expanded'] is not True or negative['status'] != 'differs_from_transcription'):
         raise RuntimeError('Missing independent new review or wrong answer accepted')
     verify_live_workspace(profile, result, key)
@@ -700,11 +698,7 @@ def rendered_job_limits(available, reserve):
     Returning the minimum below admission lets the caller report the gap.
     """
     usable = (available - reserve) // 1024**3
-    if usable >= 20:
-        return 16, 20
-    if usable >= 14:
-        return 12, min(16, usable)
-    return 10, max(12, usable)
+    return WORKER_GIB, max(WORKER_GIB + 2, min(WORKER_GIB + 4, usable))
 
 
 def verify_heading_probe(result, native, scenario, scale=1):
@@ -1001,7 +995,7 @@ def main():
             parser.error('Select a bounded paired image fixture under target')
         pair_bytes = original_pair.read_bytes()
     gib = 1024**3
-    reserve = (8 if args.strata else 6) * gib
+    reserve = physical_reserve_bytes()
     available = available_physical_bytes()
     if device_only:
         budget = 6 * gib
@@ -1009,7 +1003,7 @@ def main():
         form_budget, job_budget = rendered_job_limits(available, reserve)
         budget = job_budget * gib
     elif args.strata:
-        budget = 20 * gib
+        budget = (WORKER_GIB + 2) * gib
     elif args.suite == 'grounded-answers':
         # Prior compiled answer runs peaked below 17 GiB. The measured
         # device-local replay peaked at 17.40 GiB of native Job commit.
@@ -1017,7 +1011,7 @@ def main():
     else:
         budget = min(22, (available - reserve) // gib) * gib
         if budget < 20 * gib:
-            parser.error('The model qualification needs a 20 GiB job and 6 GiB host reserve')
+            parser.error('The model qualification needs a 20 GiB job and 10% host reserve')
     if available < budget + reserve:
         parser.error(f'This qualification needs a {budget // gib} GiB job and '
                      f'{reserve // gib} GiB host reserve ({available / gib:.2f} GiB available)')
@@ -1058,7 +1052,6 @@ def main():
             receipt['form_worker_budget_gib'] = form_budget
             receipt['form_job_budget_gib'] = job_budget
             receipt['admission_available_bytes'] = available
-            env['WAYPOINT_STRATA_FORM_BUDGET_GIB'] = str(form_budget)
         if mapping:
             env['SJS_STRATA_MAPPING'] = '1'
         if args.cross_site:

@@ -11,7 +11,7 @@ use std::{
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader, DuplexStream};
 use waypoint_inference::{CapabilityReport, Inference, InferenceError, UsageReport};
 
-pub(crate) const CONTEXT_TOKENS: u32 = 65_536;
+pub(crate) const CONTEXT_TOKENS: u32 = 524_288;
 const GIB: u64 = 1024u64.pow(3);
 const MIB: u64 = 1024u64.pow(2);
 
@@ -36,7 +36,7 @@ fn path(key: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-fn device(sample: &Value) -> Result<(u64, u64), String> {
+fn device(sample: &Value, native_placement: bool) -> Result<(u64, u64), String> {
     let card = &sample["adapters"][0];
     if sample["state"] != "sampled"
         || sample["reported_adapters"] != 1
@@ -51,7 +51,10 @@ fn device(sample: &Value) -> Result<(u64, u64), String> {
         .as_u64()
         .ok_or("Missing dedicated memory capacity")?
         .min(16 * GIB);
-    if used.saturating_add(GIB) > total {
+    if used > total || total == 0 {
+        return Err("Invalid dedicated memory measurement".into());
+    }
+    if !native_placement && used.saturating_add(GIB) > total {
         return Err(format!(
             "Strata requires 1 GiB of dedicated memory in reserve ({} MiB available)",
             total.saturating_sub(used) / MIB
@@ -74,7 +77,7 @@ struct WorkerSource {
 }
 
 fn worker_source(task: &str) -> Result<WorkerSource, String> {
-    if let Some(profile) = crate::strata_profile::installed_config() {
+    if let Some(profile) = crate::strata_profile::installed_config()? {
         use crate::llama_cpp_runtime::{canonical_local_dir, hold_verified};
         use std::io::Read;
         if !profile.is_absolute()
@@ -87,9 +90,13 @@ fn worker_source(task: &str) -> Result<WorkerSource, String> {
         let mut bytes = Vec::new();
         std::fs::File::open(&profile)
             .and_then(|f| f.take(65537).read_to_end(&mut bytes))
-            .map_err(|_| "Cannot open the installed Qwen4 Compact profile")?;
+            .map_err(|_| "Cannot open the selected Strata profile")?;
         let settings: Value = serde_json::from_slice(&bytes)
-            .map_err(|_| "Cannot read the installed Qwen4 Compact profile")?;
+            .map_err(|_| "Cannot read the selected Strata profile")?;
+        let family = crate::strata_profile::family()?;
+        if settings["model_name"] != family.registration() {
+            return Err("The installed Strata profile identifies a different model".into());
+        }
         let control = canonical_local_dir(std::path::Path::new(
             settings["cwd"]
                 .as_str()
@@ -102,7 +109,8 @@ fn worker_source(task: &str) -> Result<WorkerSource, String> {
         ];
         return Ok(WorkerSource {
             python,
-            config: json!({"installed":profile, "config_sha256":waypoint_domain::sha256_hex(&bytes)}),
+            config: json!({"installed":profile, "registration":family.registration(),
+                "config_sha256":waypoint_domain::sha256_hex(&bytes)}),
             _held: Some(held),
         });
     }
@@ -321,7 +329,9 @@ fn screenshot(image: &str) -> Result<Vec<u8>, String> {
 fn valid_recovery(recovery: &Value, frame: &Value) -> bool {
     let prompt = frame["usage"]["prompt_tokens"].as_u64().unwrap_or_default();
     let image = frame["image_tokens"].as_u64().unwrap_or_default();
-    if !(1..=1024).contains(&image) || !(image + 1..=61440 - (1024 - image)).contains(&prompt) {
+    if !(1..=1024).contains(&image)
+        || !(image + 1..=u64::from(CONTEXT_TOKENS) - 4096 - (1024 - image)).contains(&prompt)
+    {
         return false;
     }
     let limit = (u64::from(CONTEXT_TOKENS) - prompt - (1024 - image)).min(8192);
@@ -654,8 +664,22 @@ pub(crate) fn vision<T>(
 /// Leave the worker's eight GiB reserve and one GiB for startup variance.
 /// The worker checks physical and commit headroom again before loading weights.
 /// An idle session can still close without needing inference capacity.
-fn rehearsal_budget_gib(available: u64, job_cap: u64) -> u64 {
-    let room = available.saturating_sub(8 * GIB).min(job_cap);
+fn physical_headroom(total: u64, free: u64) -> bool {
+    total > 0 && (total.div_ceil(10)..=total).contains(&free)
+}
+
+fn valid_memory_receipt(receipt: &Value, total: u64) -> bool {
+    let reserve = total.div_ceil(10);
+    total > 0
+        && receipt["total_physical_bytes"] == total
+        && receipt["ram_reserve_bytes"] == reserve
+        && receipt["minimum_free_ram"]
+            .as_u64()
+            .is_some_and(|free| physical_headroom(total, free))
+}
+
+fn rehearsal_budget_gib(available: u64, total: u64, job_cap: u64) -> u64 {
+    let room = available.saturating_sub(total.div_ceil(10)).min(job_cap);
     if room >= 17 * GIB {
         16
     } else if room >= 13 * GIB {
@@ -700,7 +724,11 @@ fn worker_budget_gib(task: &str) -> Result<u64, String> {
     let job_cap = u64::MAX;
     let mut system = sysinfo::System::new().map_err(|_| "Cannot sample rehearsal memory")?;
     system.refresh_memory();
-    Ok(rehearsal_budget_gib(system.available_memory(), job_cap))
+    Ok(rehearsal_budget_gib(
+        system.available_memory(),
+        system.total_memory(),
+        job_cap,
+    ))
 }
 
 fn run_session<T>(
@@ -746,17 +774,28 @@ fn run_session<T>(
     };
     #[cfg(not(test))]
     let vision_seed: Option<std::num::NonZeroU32> = None;
-    let (baseline, total) = device(&crate::gpu_resources::sample())?;
-    // A rehearsal keeps the browser alive while the engine places experts.
-    // Leave room for changing desktop allocations without relaxing either
-    // the live GPU floor or the worker's independent host-memory limits.
-    let reserve = if installed {
+    let (baseline, total) = device(&crate::gpu_resources::sample(), installed)?;
+    // Installed Strata placement accounts for display use. Monitor physical RAM separately.
+    let family = crate::strata_profile::family()?;
+    let reserve = if family == crate::strata_profile::Family::Glimmer {
+        // The native Glimmer planner owns placement. No manual reserve flag.
+        0
+    } else if installed {
         2048
     } else {
         baseline.div_ceil(MIB) + if task == "rehearsal" { 3072 } else { 2304 }
     };
     let last = Cell::new(Instant::now());
     let peak = Cell::new(baseline);
+    // Keep a shared server outside this Job. Drop our own client on pressure
+    // even if its HTTP read is still waiting for a different project's turn.
+    let mut system = sysinfo::System::new().map_err(|_| "Cannot read total RAM")?;
+    system.refresh_memory();
+    let host_total = system.total_memory();
+    if !physical_headroom(host_total, system.available_memory()) {
+        return Err("Insufficient RAM to keep 10% of physical memory available".into());
+    }
+    let system = std::cell::RefCell::new(system);
     let check = || {
         crate::runtime_start::check_shutting_down()?;
         guard()?;
@@ -764,7 +803,14 @@ fn run_session<T>(
             return Err("Strata workflow deadline reached".into());
         }
         if last.get().elapsed() >= Duration::from_millis(500) {
-            let (used, capacity) = device(&crate::gpu_resources::sample())?;
+            let mut sample = system.borrow_mut();
+            sample.refresh_memory();
+            if sample.total_memory() != host_total
+                || !physical_headroom(host_total, sample.available_memory())
+            {
+                return Err("Strata client stopped at the 90% physical RAM ceiling or a change in total RAM".into());
+            }
+            let (used, capacity) = device(&crate::gpu_resources::sample(), installed)?;
             if total != capacity {
                 return Err("GPU capacity changed during inference".into());
             }
@@ -950,9 +996,17 @@ fn run_session<T>(
         if installed
             && (receipt["version"] != "0.1.94"
                 || receipt["control_version"] != "0.1.96"
-                || receipt["listener_closed"] != true
+                || receipt["admission_limit"] != 3
+                || !matches!(
+                    (
+                        receipt["connection"].as_str(),
+                        receipt["listener_closed"].as_bool()
+                    ),
+                    (Some("owned"), Some(true)) | (Some("shared"), Some(false))
+                )
                 || receipt["backend"] != "HIP"
-                || !is_digest(&receipt["mtp_sha256"])
+                || receipt["model"] != family.name()
+                || !is_digest(&receipt["draft_sha256"])
                 || !is_digest(&receipt["template_sha256"]))
         {
             return Err("Installed Strata session evidence was incomplete".into());
@@ -965,7 +1019,7 @@ fn run_session<T>(
             || receipt["engine"] != "Strata"
             || receipt["ram_budget_gib"] != ram_gib
             || receipt["vram_reserve_mib"] != reserve
-            || receipt["ram_reserve_gib"] != 8
+            || !valid_memory_receipt(&receipt, host_total)
             || receipt["context_tokens"] != CONTEXT_TOKENS
             || receipt["reasoning_effort"] != "xhigh"
             || receipt["reasoning_present"] != true
@@ -1032,7 +1086,7 @@ fn run_session<T>(
     if installed {
         identity["control"] = json!(waypoint_domain::Sha256Digest::of(CONTROL).as_str());
         identity["template"] = receipt["template_sha256"].clone();
-        identity["mtp"] = receipt["mtp_sha256"].clone();
+        identity["draft"] = receipt["draft_sha256"].clone();
     }
     receipt["profile_sha256"] =
         json!(waypoint_domain::Sha256Digest::of(&identity.to_string()).as_str());
@@ -1046,6 +1100,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn memory_evidence_is_bound_to_the_actual_host_and_rounds_up() {
+        let mut receipt =
+            json!({"total_physical_bytes":101,"ram_reserve_bytes":11,"minimum_free_ram":11});
+        assert!(valid_memory_receipt(&receipt, 101));
+        assert!(!valid_memory_receipt(&receipt, 100));
+        receipt["minimum_free_ram"] = json!(10);
+        assert!(!valid_memory_receipt(&receipt, 101));
+    }
+
+    #[test]
     fn rehearsal_budget_tracks_available_memory_without_changing_other_workflows() {
         for (free, expected) in [
             (0, 10),
@@ -1055,12 +1119,15 @@ mod tests {
             (25 * GIB, 16),
             (u64::MAX, 16),
         ] {
-            assert_eq!(rehearsal_budget_gib(free, u64::MAX), expected);
+            assert_eq!(rehearsal_budget_gib(free, 80 * GIB, u64::MAX), expected);
         }
         for (cap, expected) in [(11, 10), (12, 10), (13, 12), (16, 12), (17, 16)] {
-            assert_eq!(rehearsal_budget_gib(36 * GIB, cap * GIB), expected);
+            assert_eq!(
+                rehearsal_budget_gib(36 * GIB, 80 * GIB, cap * GIB),
+                expected
+            );
         }
-        assert_eq!(rehearsal_budget_gib(20 * GIB, 17 * GIB), 10);
+        assert_eq!(rehearsal_budget_gib(20 * GIB, 80 * GIB, 17 * GIB), 10);
         assert_eq!(worker_budget_gib("search").unwrap(), 16);
         assert_eq!(worker_budget_gib("fit").unwrap(), 16);
     }
@@ -1292,8 +1359,8 @@ mod tests {
             assert!(!valid_recovery(&changed, &frame), "{key}");
         }
         let mut expanded = frame;
-        expanded["usage"]["prompt_tokens"] = json!(60659);
-        recovery["prompt_tokens"] = json!(60659);
+        expanded["usage"]["prompt_tokens"] = json!(CONTEXT_TOKENS - 4096 - (1024 - 243));
+        recovery["prompt_tokens"] = json!(CONTEXT_TOKENS - 4096 - (1024 - 243));
         recovery["tokens"] = json!(4096);
         recovery["repeated_tail"] = json!(3000);
         assert!(valid_recovery(&recovery, &expanded));
@@ -1307,7 +1374,7 @@ mod tests {
             ("sequence", json!(1)),
             ("response", Value::Null),
             ("reasoning_present", json!(false)),
-            ("prompt_tokens", json!(61441)),
+            ("prompt_tokens", json!(CONTEXT_TOKENS - 4095)),
             ("timing", json!({"tokens":4097,"reasoning_tokens":90})),
             ("timing", json!({"tokens":128})),
             ("timing", json!({"tokens":128,"reasoning_tokens":0})),
@@ -1319,9 +1386,9 @@ mod tests {
         }
         let mut visual = reply;
         visual["timing"] = json!({"tokens":8192,"image_tokens":512,"reasoning_tokens":8000});
-        visual["prompt_tokens"] = json!(56832);
+        visual["prompt_tokens"] = json!(CONTEXT_TOKENS - 8192 - 512);
         assert!(verify_generation(&visual, 2, Duration::ZERO, true).is_ok());
-        visual["prompt_tokens"] = json!(56833);
+        visual["prompt_tokens"] = json!(CONTEXT_TOKENS - 8192 - 511);
         assert!(verify_generation(&visual, 2, Duration::ZERO, true).is_err());
         visual["prompt_tokens"] = json!(1024);
         visual["timing"]["tokens"] = json!(8193);
@@ -1330,11 +1397,12 @@ mod tests {
     #[test]
     fn device_requires_a_known_single_adapter_and_headroom() {
         let mut sample = json!({"state":"sampled","reported_adapters":1,"adapters":[{"name":"AMD Radeon RX 9070 XT","total_bytes":16*GIB,"used_bytes":15*GIB}]});
-        assert!(device(&sample).is_ok());
+        assert!(device(&sample, false).is_ok());
         sample["adapters"][0]["used_bytes"] = json!(15 * GIB + 1);
-        assert!(device(&sample).is_err());
+        assert!(device(&sample, false).is_err());
+        assert!(device(&sample, true).is_ok());
         sample["adapters"][0]["used_bytes"] = json!(0);
         sample["reported_adapters"] = json!(2);
-        assert!(device(&sample).is_err());
+        assert!(device(&sample, false).is_err());
     }
 }

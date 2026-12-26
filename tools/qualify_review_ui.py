@@ -7,6 +7,7 @@ import shutil
 import sys
 import tempfile
 
+from owned_process import physical_reserve_bytes
 from qualify_rehearsal import REPO, digest, inventory, run, run_with_private_scratch, test_denominator
 from qualify_private_rehearsal import source_snapshot
 
@@ -70,7 +71,7 @@ def native_review(engine, *, embedded=False, origin=False):
                test, '-Ignored', '-NoCapture']
     receipt = {'complete': False, 'sources': source_snapshot(REPO), 'engine': inventory(engine)}
     try:
-        run_with_private_scratch(command, env, log, receipt, 900, 8 * 1024**3, 6 * 1024**3)
+        run_with_private_scratch(command, env, log, receipt, 900, 8 * 1024**3, physical_reserve_bytes())
         if receipt['run']['exit_code']:
             raise RuntimeError('Native review probe failed. See the retained log.')
         receipt['tests'] = test_denominator(log.read_text(encoding='utf-8'), 'rust', 1)
@@ -135,7 +136,7 @@ def stage_restart(folder, environment, observation):
                str(REPO / 'apps/web_app/scripts/build-windows.ps1'), '-Test',
                '-TestFilter', 'stage_visual_restart', '-Ignored', '-NoCapture']
     log = folder / 'stage.private.log'
-    run_with_private_scratch(command, env, log, evidence, 900, 8 * 1024**3, 6 * 1024**3)
+    run_with_private_scratch(command, env, log, evidence, 900, 8 * 1024**3, physical_reserve_bytes())
     if evidence['run']['exit_code'] or not (workspace / 'jobs.encrypted.sqlite3').is_file():
         raise RuntimeError('Restart fixture did not leave an encrypted workspace')
     evidence['tests'] = test_denominator(log.read_text(encoding='utf-8'), 'rust', 1)

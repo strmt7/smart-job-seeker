@@ -604,7 +604,8 @@ def compiled_case_result(path, receipt, root, corpus, case):
         model = {'engine': expected_engine, 'model': admission['model'], 'digest': grade['model_digest']}
         if strata:
             runtime = {key: admission[key] for key in ('engine', 'version', 'context_tokens', 'reasoning_effort',
-                       'profile_sha256', 'engine_sha256', 'vision_sha256', 'ram_budget_gib', 'ram_reserve_gib')}
+                       'profile_sha256', 'engine_sha256', 'vision_sha256', 'ram_budget_gib', 'ram_reserve_gib',
+                       'ram_reserve_bytes', 'total_physical_bytes')}
             runtime['model_entry_order_enabled'] = controller.model_entry_order
             runtime['detail_zoom_enabled'] = controller.detail_zoom
         else:

@@ -140,7 +140,7 @@ def admit_child_memory_bytes(requested_bytes: int | None = None) -> int:
     return budget_bytes if requested_bytes is None else requested_bytes
 
 
-def available_physical_bytes() -> int:
+def _physical_memory_status() -> _MemoryStatus:
     """Read current whole-host available RAM; unknown counters never pass."""
     if os.name != "nt":
         raise RuntimeError("Windows physical RAM observation is required")
@@ -152,7 +152,17 @@ def available_physical_bytes() -> int:
         raise OSError(ctypes.get_last_error(), "available physical RAM query failed")
     if status.total_physical == 0 or status.available_physical > status.total_physical:
         raise RuntimeError("Invalid physical RAM observation")
-    return status.available_physical
+    return status
+
+
+def available_physical_bytes() -> int:
+    """Return available physical bytes across Windows, including standby memory."""
+    return _physical_memory_status().available_physical
+
+
+def physical_reserve_bytes() -> int:
+    """Keep usage at or below 90% of OS-visible RAM, rounding free bytes up."""
+    return (_physical_memory_status().total_physical + 9) // 10
 
 
 def resume_owned_child(process: subprocess.Popen[bytes]) -> None:

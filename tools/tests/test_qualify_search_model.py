@@ -24,6 +24,18 @@ with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path
 
 
 class InstalledControlTests(unittest.TestCase):
+    def test_installed_mtp_modes_respect_explicit_selection(self):
+        auto = dict(qwen4_mtp_mode='auto', drafting='auto')
+        on = dict(qwen4_mtp_mode='on', drafting='mtp', mtp=True)
+        self.assertEqual(control.draft_settings(auto), auto)
+        for cfg in [on, dict(auto, mtp=True), dict(auto, drafting='mtp'), dict(qwen4_mtp_mode='on')]:
+            with self.subTest(cfg=cfg):
+                self.assertEqual(control.draft_settings(cfg), on)
+        for bad in [dict(mtp=False), dict(mtp='true'), dict(qwen4_loop='adapter'),
+                    dict(qwen4_mtp_mode='off'), dict(drafting='dflash2'), dict(drafting='off')]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                control.draft_settings({**on, **bad})
+
     def test_receipt_requires_one_complete_answer_and_matching_counters(self):
         body = dict(model=control.MODEL, choices=[dict(finish_reason='stop', message=dict(
             role='assistant', reasoning_content='fictional', content='{"value":"Αθήνα"}'))],
@@ -65,10 +77,10 @@ class InstalledControlTests(unittest.TestCase):
 
     def test_admission_preserves_physical_and_commit_headroom(self):
         gib = 1024**3
-        strata.check_headroom((30*gib, 30*gib), 22)
+        strata.check_headroom((30*gib, 30*gib, 80*gib), 22)
         for sample in [(30*gib-1, 30*gib), (30*gib, 30*gib-1)]:
             with self.assertRaises(ValueError):
-                strata.check_headroom(sample, 22)
+                strata.check_headroom((*sample, 80*gib), 22)
 
 
 class StrataProtocolTests(unittest.TestCase):
@@ -78,7 +90,7 @@ class StrataProtocolTests(unittest.TestCase):
                     'document_sha256': hashlib.sha256(source.encode()).hexdigest()}
         review = dict(admitted, status='complete', truncated=False, failed_sections=0, rejected_excerpts=0,
                       excerpts=source.splitlines(), inference=dict(
-                          engine='Strata', model='Qwen4-35B-A3B-Unbound-Compact', context_tokens=65536,
+                          engine='Strata', model='Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS', context_tokens=524288,
                           reasoning_effort='xhigh', reasoning_present=True, stopped=True,
                           verified_completions=1, frames=[{'task': 'document_excerpts'}]))
 
@@ -100,9 +112,9 @@ class StrataProtocolTests(unittest.TestCase):
 
     def test_workspace_grade_binds_both_frames_and_rejects_lost_exit(self):
         image = search.digest(search.REPO / 'apps/web_app/tests/fictional-form.png')
-        status = {'engine': 'Strata', 'model': 'Qwen4-35B-A3B-Unbound-Compact',
-                  'requested_context_tokens': 65536, 'last_check': None, 'checking': False}
-        result = dict(engine='Strata', model=status['model'], context_tokens=65536, backend='HIP',
+        status = {'engine': 'Strata', 'model': 'Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS',
+                  'requested_context_tokens': 524288, 'last_check': None, 'checking': False}
+        result = dict(engine='Strata', model=status['model'], context_tokens=524288, backend='HIP',
                       reasoning_effort='xhigh', reasoning_present=True, stopped=True,
                       vision_verified=True, verified_completions=2, invalid_completions=0,
                       image_tokens=16, frames=[{'sequence': 1, 'task': 'workspace_probe'},
@@ -122,7 +134,7 @@ class StrataProtocolTests(unittest.TestCase):
                        dict(frames=[result['frames'][0], bad_image])):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 run({'status': 'complete', 'result': {**result, **change}})
-        missing = {'status': 'failed', 'error': 'Set SJS_STRATA_PYTHON to an absolute local path'}
+        missing = {'status': 'failed', 'error': 'Cannot open the selected Strata profile'}
         self.assertEqual(run(missing, True), {'passed': True, 'model_checked': False})
         with self.assertRaises(ValueError):
             run({**missing, 'result': result}, True)
@@ -364,7 +376,7 @@ class StrataProtocolTests(unittest.TestCase):
               patch.object(strata, 'receive', side_effect=requests[1:]),
               patch.object(strata, 'send') as send,
               patch.object(strata, 'hold') as hold,
-              patch.object(strata, 'available', return_value=(32 * strata.GIB, 48 * strata.GIB))):
+              patch.object(strata, 'available', return_value=(32 * strata.GIB, 48 * strata.GIB, 64 * strata.GIB))):
             tokenizer = sys.modules['tokenizers'].Tokenizer.from_file.return_value
             tokenizer.encode.return_value.ids = [1, 2, 3]
             tokenizer.decode.return_value = 'reason</think>{"ok":true}'
@@ -863,7 +875,7 @@ class StrataProtocolTests(unittest.TestCase):
     def test_workspace_closeups_require_two_visual_receipts_and_the_planners_pack(self):
         profile = drafts.NativeQualificationProfile({}, {'engine': 'Strata', 'vision_device': 'cpu'}, None)
         planner = {'engine': 'Strata', 'verified_completions': 1, 'requests': [{'task': 'form_mapping'}],
-                   'engine_sha256': 'a', 'weights_sha256': 'b', 'ple_sha256': 'c', 'tokenizer_sha256': 'd'}
+                   'engine_sha256': 'a', 'weights_sha256': 'b', 'draft_sha256': 'c', 'tokenizer_sha256': 'd'}
         visual = dict(planner, vision_device='cpu', image_tokens=405)
 
         def row(receipt):
@@ -882,10 +894,10 @@ class StrataProtocolTests(unittest.TestCase):
         for budget in (10, 12, 16):
             floor = (budget + 8) * 1024**3
             commit = 24 * 1024**3
-            strata.check_headroom((floor, commit), budget)
+            strata.check_headroom((floor, commit, 80*1024**3), budget)
             for sample in ((floor - 1, commit), (floor, commit - 1)):
                 with self.assertRaises(ValueError):
-                    strata.check_headroom(sample, budget)
+                    strata.check_headroom((*sample, 80*1024**3), budget)
         for invalid in (False, 12.0, 0, 8, 17):
             with self.assertRaises(ValueError):
                 strata.check_headroom((64 * 1024**3,) * 2, invalid)
@@ -893,27 +905,63 @@ class StrataProtocolTests(unittest.TestCase):
     def test_rendered_jobs_preserve_worker_limits_and_host_reserve(self):
         gib = 1024**3
         reserve = 8*gib
-        for free, expected in [(20*gib-1, (10, 12)), (20*gib, (10, 12)),
-                               (22*gib-1, (10, 13)), (22*gib, (12, 14)),
-                               (24*gib-1, (12, 15)), (24*gib, (12, 16)),
-                               (28*gib-1, (12, 16)), (28*gib, (16, 20)), (64*gib, (16, 20))]:
+        for free, expected in [(32*gib-1, (22, 24)), (32*gib, (22, 24)),
+                               (33*gib, (22, 25)), (34*gib, (22, 26)), (64*gib, (22, 26))]:
             worker, job = drafts.rendered_job_limits(free, reserve)
             self.assertEqual((worker, job), expected)
             self.assertGreaterEqual(job-worker, 2)
-            self.assertEqual(free >= job*gib + reserve, free >= 20*gib)
-        self.assertEqual(drafts.rendered_job_limits(24*gib, 10*gib), (12, 14))
+            self.assertEqual(free >= job*gib + reserve, free >= 32*gib)
 
     def test_strata_keeps_commit_guard_independent_of_physical_job_limit(self):
         gib = 1024**3
-        start = (24 * gib, 40 * gib)
-        self.assertIsNone(strata.memory_stop((24 * gib, 60 * gib), (16 * gib, 24 * gib), 12))
-        self.assertIn('physical RAM', strata.memory_stop((24 * gib, 60 * gib),
-                                                        (11 * gib, 40 * gib), 12))
-        self.assertIsNone(strata.memory_stop(start, (12 * gib, 24 * gib), 12))
-        self.assertIn('physical RAM', strata.memory_stop(start, (12 * gib - 1, 40 * gib), 12))
-        self.assertIn('system commit', strata.memory_stop(start, (20 * gib, 24 * gib - 1), 12))
-        for sample in ((7 * gib, 10 * gib), (9 * gib, 7 * gib)):
-            self.assertIn('under 8 GiB', strata.memory_stop((20 * gib, 24 * gib), sample, 12))
+        start = (24 * gib, 40 * gib, 64 * gib)
+        self.assertIsNone(strata.memory_stop(start, (12 * gib, 24 * gib, 64 * gib), 12))
+        self.assertIn('physical RAM', strata.memory_stop(start, (12 * gib - 1, 40 * gib, 64 * gib), 12))
+        self.assertIn('system commit', strata.memory_stop(start, (20 * gib, 24 * gib - 1, 64 * gib), 12))
+        self.assertIn('under 8 GiB', strata.memory_stop(start, (20 * gib, 7 * gib, 64 * gib), 12))
+
+    def test_dynamic_physical_reserve_rounds_up_and_refuses_a_one_byte_shortfall(self):
+        for total in (32 * strata.GIB, 64 * strata.GIB + 3, 128 * strata.GIB):
+            reserve = (total + 9) // 10
+            floor = 10 * strata.GIB + reserve
+            sample = (floor, 40 * strata.GIB, total)
+            strata.check_headroom(sample, 10)
+            self.assertEqual(strata.memory_receipt(sample)['ram_reserve_bytes'], reserve)
+            with self.assertRaises(ValueError):
+                strata.check_headroom((floor - 1, *sample[1:]), 10)
+            low = (reserve, *sample[1:])
+            self.assertIsNone(strata.memory_stop(low, low, 10))
+            self.assertIn('90%', strata.memory_stop(low, (reserve - 1, *low[1:]), 10))
+        for bad in (0, -1, True):
+            with self.assertRaises(ValueError):
+                strata.ram_reserve(bad)
+
+    def test_shared_runtime_client_does_not_require_a_second_model_allocation(self):
+        for total, free, admitted in ((64, 32, 23), (64, 20, 13), (128, 16, 3)):
+            reserve = (total * search.GIB + 9) // 10
+            budget = search.qualification_budget(free * search.GIB, reserve)
+            self.assertEqual(budget, admitted * search.GIB)
+            self.assertLessEqual(budget + reserve, free * search.GIB)
+        with self.assertRaises(RuntimeError):
+            search.qualification_budget(2 * search.GIB - 1, search.GIB)
+
+    def test_global_admission_includes_other_projects_and_declines_unknown_limits(self):
+        work = dict(slots_effective=1, max_queue=2, admission_limit=3, admission_reserved=0)
+        for reserved in range(4):
+            self.assertEqual(control.queue_room(dict(work, admission_reserved=reserved)), 3 - reserved)
+        for change in (dict(slots_effective=2), dict(max_queue=3), dict(admission_limit=None),
+                       dict(admission_reserved=True), dict(admission_reserved=-1), dict(admission_reserved=4)):
+            with self.assertRaises(ValueError):
+                control.queue_room({**work, **change})
+
+    def test_muse_prompt_binds_the_projector_grid_and_one_image_placeholder(self):
+        png = (search.REPO / 'apps/web_app/tests/fictional-form.png').read_bytes()
+        self.assertEqual(control.muse_grid(png), 660)
+        reply = dict(count=3, tokens=[15, 200092, 34], max_model_len=524288)
+        self.assertEqual(control.prompt_evidence(strata, reply, True, control.MUSE, 660)[:2], (664, 660))
+        for update in (dict(tokens=[1, 2, 3]), dict(tokens=[200092, 200092, 3]), dict(max_model_len=65536)):
+            with self.assertRaises(ValueError):
+                control.prompt_evidence(strata, {**reply, **update}, True, control.MUSE, 660)
 
     def test_progressive_archive_rejects_replayed_review_wrong_address_and_lost_zeros(self):
         def batch(*entries, final=False):
@@ -1007,7 +1055,7 @@ class StrataProtocolTests(unittest.TestCase):
     def test_isolated_vision_uses_only_the_requested_backend_and_task(self):
         options = dict(suite='rendered-form-vision', rocm_candidate=None, vulkan_device_local=False,
                        embedded_mtp=False, cancel_rescan=False)
-        paths = {f'SJS_STRATA_{name}': str(search.REPO / name) for name in ('ENGINE', 'PACK', 'PYTHON')}
+        paths = {'SJS_STRATA_INSTALL': str(search.REPO)}
 
         def reject(message):
             raise ValueError(message)
@@ -1179,6 +1227,7 @@ class SearchModelTests(unittest.TestCase):
                 self.assertIn('--isolated', command)
 
         with tempfile.TemporaryDirectory() as directory, patch.object(sys, 'version_info', (3, 13)), \
+                patch.object(search, 'physical_reserve_bytes', return_value=6 * search.GIB), \
                 patch.object(search, 'run_with_private_scratch', side_effect=fake_step) as run:
             root = Path(directory).resolve()
             folder = root / 'evidence'

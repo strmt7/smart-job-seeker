@@ -21,11 +21,10 @@ import sys
 import tempfile
 import time
 
-from owned_process import ChildContainment, CREATE_SUSPENDED, admit_child_memory_bytes, resume_owned_child, available_physical_bytes, windows_session_id
+from owned_process import ChildContainment, CREATE_SUSPENDED, admit_child_memory_bytes, resume_owned_child, available_physical_bytes, physical_reserve_bytes, windows_session_id
 from internet_canary import InternetCanary
 
 REPO = Path(__file__).resolve().parents[1]
-HOST_RESERVE_BYTES = 3 * 1024**3
 LOG_LIMIT_BYTES = 8 * 1024**2
 INTERRUPTION_REASONS = frozenset({
     'host_ram_reserve', 'host_ram_unavailable', 'deadline', 'native_log_limit',
@@ -113,8 +112,10 @@ class QualificationInterrupted(RuntimeError):
         self.result: dict | None = None
 
 
-def ensure_host_reserve(required_bytes: int = HOST_RESERVE_BYTES):
+def ensure_host_reserve(required_bytes: int | None = None):
     """Stop only our contained qualification when external RAM pressure rises."""
+    if required_bytes is None:
+        required_bytes = physical_reserve_bytes()
     available = available_physical_bytes()
     if available < required_bytes:
         raise QualificationInterrupted(
@@ -152,13 +153,15 @@ def run(command: list[str], environment: dict[str, str], log: Path, seconds: int
         raise ValueError('Command timeout must be a positive integer')
     if host_reserve_bytes is None:
         budget = admit_child_memory_bytes(memory_limit_bytes)
+        reserve = physical_reserve_bytes()
     else:
-        if (type(host_reserve_bytes) is not int or host_reserve_bytes < HOST_RESERVE_BYTES
+        if (type(host_reserve_bytes) is not int or host_reserve_bytes <= 0
                 or type(memory_limit_bytes) is not int or memory_limit_bytes <= 0):
             raise ValueError('Invalid production-profile RAM budget')
-        if memory_limit_bytes + host_reserve_bytes > available_physical_bytes():
-            raise AdmissionRefused('Insufficient host RAM for the requested app job and reserve')
+        reserve = max(host_reserve_bytes, physical_reserve_bytes())
         budget = memory_limit_bytes
+    if budget + reserve > available_physical_bytes():
+        raise AdmissionRefused('Insufficient host RAM for the requested app job and reserve')
     if os.name == 'nt' and windows_session_id() != 0:
         environment = {**environment, 'WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY': '1'}
     containment = None
@@ -167,7 +170,6 @@ def run(command: list[str], environment: dict[str, str], log: Path, seconds: int
     interruption = None
     cleanup_error = None
     code = None
-    reserve = host_reserve_bytes if host_reserve_bytes is not None else HOST_RESERVE_BYTES
     started = time.monotonic()
     with log.open('xb') as output:
         process = subprocess.Popen(command, cwd=REPO, env=environment, stdin=subprocess.DEVNULL,

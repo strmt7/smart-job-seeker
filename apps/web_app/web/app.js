@@ -12191,7 +12191,8 @@ function runtimeStartMessage(message){document.querySelector('#runtime-start-inf
 function nativeRuntimeStatusText(status) {
   if (status.checking) return 'A native model check is in progress.';
   if (status.engine === 'Strata') {
-    return 'Strata · Qwen4 35B A3B Unbound Compact · 65,536 tokens requested · xhigh. This session uses the Windows HIP profile. Check text and vision before use.';
+    if (!Number.isSafeInteger(status.requested_context_tokens) || !status.model) return 'Strata model status is unavailable.';
+    return `Strata · ${status.display_name || status.model} · ${status.requested_context_tokens.toLocaleString("en-US")} tokens maximum · xhigh. This session uses the Windows HIP profile. Check text and vision before use.`;
   }
   if (status.selection_required) return 'Choose a local GGUF pair or select reviewed Qwen to use native inference.';
   if (typeof status.display_name !== 'string' || !Number.isSafeInteger(status.requested_context_tokens)) return 'Native model status is unavailable.';
@@ -12267,15 +12268,19 @@ async function followRuntimeStart(task){
     if(result.status!=='complete')throw new Error(result.error || 'Runtime startup failed');
     const runtime=result.result;
     const strata = runtime?.engine === 'Strata' && runtime.backend === 'HIP'
-      && runtime.context_tokens === 65536 && runtime.reasoning_effort === 'xhigh'
+      && runtime.context_tokens === 524288 && runtime.reasoning_effort === 'xhigh'
+      && runtime.admission_limit === 3 && ((runtime.connection === 'shared' && runtime.listener_closed === false)
+        || (runtime.connection === 'owned' && runtime.listener_closed === true))
       && runtime.reasoning_present === true && runtime.image_tokens > 0;
     if((!strata && runtime?.engine!=='llama.cpp') || runtime.stopped!==true ||
-      ![32768,65536].includes(runtime.context_tokens) || runtime.vision_verified!==true ||
+      (!strata && ![32768,65536].includes(runtime.context_tokens)) || runtime.vision_verified!==true ||
       !Number.isSafeInteger(runtime.verified_completions) || runtime.verified_completions<2){
       throw new Error('The native runtime check is incomplete');
     }
     if(strata){
-      info.textContent='Strata verified the fictional record and form image. The worker has closed.';
+      info.textContent = runtime.connection === 'shared'
+        ? 'Strata verified text and vision. The shared model remains available.'
+        : 'Strata verified text and vision. The private worker has closed.';
     }else if(Number.isSafeInteger(runtime.native_choice_revision)){
       info.textContent=`${runtime.model} passed the check and is selected.`;
     }else{

@@ -1,4 +1,4 @@
-"""Qualify Strata Qwen4 through loopback-only workspace, search and fit tasks."""
+"""Qualify installed Strata Muse through loopback-only workspace, search and fit tasks."""
 import argparse
 import hashlib
 import json
@@ -11,6 +11,8 @@ import time
 
 from qualify_headless import headless_workspace, private_environment, wait_for_report
 from qualify_model_preferences import GIB, REPO, digest
+from muse_profile import CONTEXT, MODEL, WORKER_GIB, installed_directory
+from owned_process import available_physical_bytes, physical_reserve_bytes
 from qualify_rehearsal import run_with_private_scratch
 
 ROUTES = frozenset({
@@ -66,7 +68,7 @@ def prepare_python(folder):
         receipt = {}
         try:
             run_with_private_scratch(command, dict(os.environ), folder / f'{name}.private.log',
-                                     receipt, 180, 2 * GIB, 8 * GIB)
+                                     receipt, 180, 2 * GIB, physical_reserve_bytes())
         finally:
             (folder / f'{name}.private.json').write_text(json.dumps(receipt), encoding='utf-8')
         return receipt['run']['exit_code'] == 0
@@ -130,8 +132,8 @@ def check_profile(request, report, *, unconfigured):
     """
     status = request('/api/model-status', method='GET')
     report['profile'] = status
-    if (status['engine'] != 'Strata' or status['model'] != 'Qwen4-35B-A3B-Unbound-Compact'
-            or status['requested_context_tokens'] != 65536 or status['last_check'] is not None
+    if (status['engine'] != 'Strata' or status['model'] != MODEL
+            or status['requested_context_tokens'] != CONTEXT or status['last_check'] is not None
             or status['checking'] is not False):
         raise ValueError('Unexpected workspace profile')
     task = request('/api/runtime-start/start', {'engine': 'Strata'})['task_id']
@@ -139,7 +141,7 @@ def check_profile(request, report, *, unconfigured):
     report['check'] = terminal
     if unconfigured:
         if (terminal.get('status') != 'failed' or 'result' in terminal
-                or terminal.get('error') != 'Set SJS_STRATA_PYTHON to an absolute local path'):
+                or terminal.get('error') != 'Cannot open the selected Strata profile'):
             raise ValueError('The unconfigured profile did not fail before loading')
     else:
         if terminal.get('status') != 'complete':
@@ -147,7 +149,7 @@ def check_profile(request, report, *, unconfigured):
         result = terminal['result']
         frames = result['frames']
         if (result['engine'] != 'Strata' or result['model'] != status['model']
-                or result['context_tokens'] != 65536 or result['backend'] != 'HIP'
+                or result['context_tokens'] != CONTEXT or result['backend'] != 'HIP'
                 or result['reasoning_effort'] != 'xhigh' or result['reasoning_present'] is not True
                 or result['stopped'] is not True or result['vision_verified'] is not True
                 or result['verified_completions'] != 2 or result['invalid_completions'] != 0
@@ -187,8 +189,8 @@ def check_document(request, report):
         raise RuntimeError('Document review did not complete')
     inference = result['inference']
     if (result['document_sha256'] != source or result['document_id'] != document['id']
-            or inference['engine'] != 'Strata' or inference['model'] != 'Qwen4-35B-A3B-Unbound-Compact'
-            or inference['context_tokens'] != 65536 or inference['reasoning_effort'] != 'xhigh'
+            or inference['engine'] != 'Strata' or inference['model'] != MODEL
+            or inference['context_tokens'] != CONTEXT or inference['reasoning_effort'] != 'xhigh'
             or inference['reasoning_present'] is not True or inference['stopped'] is not True
             or inference['verified_completions'] != 1 or 'vision_sha256' in inference
             or inference['frames'][0]['task'] != 'document_excerpts'):
@@ -214,13 +216,6 @@ def execute(folder, settings, report):
         # Keep the application profile and candidate workspace isolated. Only
         # expose the location of the existing read-only Control profile.
         env['SJS_STRATA_INSTALL'] = settings['install']
-    elif case != 'workspace-unconfigured':
-        env.update(SJS_STRATA_ENGINE=settings['engine'], SJS_STRATA_PACK=settings['pack'],
-                   SJS_STRATA_PYTHON=settings['python'])
-        if case.startswith('workspace'):
-            env['SJS_STRATA_PROFILE'] = '1'
-        if case == 'workspace':
-            env['SJS_STRATA_VISION_DIR'] = settings['vision']
     else:
         env['SJS_STRATA_PROFILE'] = '1'
     if case == 'workspace-document':
@@ -233,13 +228,14 @@ def execute(folder, settings, report):
             if 'install' in settings:
                 evidence = report['check']['result']
                 if (evidence.get('version') != '0.1.94' or evidence.get('control_version') != '0.1.96'
-                        or evidence.get('listener_closed') is not True):
+                        or (evidence.get('connection'), evidence.get('listener_closed')) not in
+                            {('shared', False), ('owned', True)}
+                        or evidence.get('admission_limit') != 3
+                        or evidence.get('ram_reserve_bytes') != physical_reserve_bytes()):
                     raise ValueError('The installed Strata worker was not verified')
         return
     if case == 'fit':
         return assess(folder, app, env, report, settings["lifecycle"])
-    if 'install' not in settings:
-        env['SJS_STRATA_SEARCH'] = '1'
     facts, instruction, _, _ = CASES[case]
     with headless_workspace(app, folder, env, 'app', report, ROUTES) as request:
         profile = request('/api/profile', method='GET')
@@ -262,8 +258,8 @@ def execute(folder, settings, report):
         if plan['status'] != 'complete':
             raise RuntimeError('Search planning failed')
         observed = plan['inference']
-        if (observed['engine'] != 'Strata' or observed['stopped'] is not True
-                or observed['context_tokens'] != 65536 or observed['reasoning_effort'] != 'xhigh'
+        if (observed['engine'] != 'Strata' or observed['model'] != MODEL or observed['stopped'] is not True
+                or observed['context_tokens'] != CONTEXT or observed['reasoning_effort'] != 'xhigh'
                 or observed['reasoning_present'] is not True or observed['verified_completions'] != 1):
             raise ValueError('Missing Strata runtime evidence')
         if not request('/api/search-plan/current', {'input_digest': plan['input_digest']})['current']:
@@ -276,6 +272,14 @@ def execute(folder, settings, report):
             if (current['current'] is not False or report['stale']['status'] != 'stale'
                     or 'queries' in report['stale']):
                 raise RuntimeError('An outdated plan remained available after a fact change')
+
+
+def qualification_budget(available, reserve):
+    """Cap this Windows Job by remaining headroom. The worker admits cold loads separately."""
+    room = (available - reserve) // GIB
+    if room < 1:
+        raise RuntimeError('Insufficient physical RAM for the qualification client and host reserve')
+    return min(WORKER_GIB + 1, room) * GIB
 
 
 def main():
@@ -307,10 +311,11 @@ def main():
         return
     if args.case.startswith('workspace') and args.lifecycle:
         parser.error('Lifecycle comparisons require a search or fit case')
-    if args.installed and (args.engine or args.pack or args.vision or args.python or args.case == 'workspace-unconfigured'):
-        parser.error('Installed Control uses only its registered model profile')
-    if not args.installed and args.case != 'workspace-unconfigured' and not all([args.engine, args.pack]):
-        parser.error('Select --engine and --pack')
+    if args.engine or args.pack or args.vision or args.python:
+        parser.error('Installed Muse uses only its registered Strata Control profile')
+    if args.installed and args.case == 'workspace-unconfigured':
+        parser.error('The unconfigured probe must run without an installed profile')
+    args.installed = args.case != 'workspace-unconfigured'
     app = (args.build / 'waypoint_web.exe').resolve(strict=True)
     build = json.loads((args.build / 'waypoint-build.json').read_text('utf-8-sig'))
     if digest(app) != build['executable_sha256'] or not build['sqlcipher']:
@@ -320,23 +325,19 @@ def main():
     inputs = dict(case=args.case, lifecycle=args.lifecycle, harness_sha256=digest(Path(__file__)),
                   app=str(app), app_sha256=build['executable_sha256'])
     if args.installed:
-        install = Path(os.environ.get('SJS_STRATA_INSTALL') or Path(os.environ['LOCALAPPDATA']) / 'Strata/install')
-        inputs['install'] = str(install.resolve(strict=True))
-    elif args.case != 'workspace-unconfigured':
-        inputs.update(engine=str(args.engine.resolve(strict=True)), pack=str(args.pack.resolve(strict=True)),
-                      python=str(args.python.resolve(strict=True) if args.python else prepare_python(folder)))
-    if args.case == 'workspace' and not args.installed:
-        inputs['vision'] = str((args.vision or args.pack).resolve(strict=True))
+        inputs['install'] = installed_directory()
     (folder / 'inputs.private.json').write_text(json.dumps(inputs, indent=2), encoding='utf-8')
     owner = {}
     deadline = (3060 if args.lifecycle else 1560) if args.case == "fit" else 720
     if args.case == 'workspace-document':
         deadline = 1140
     try:
+        reserve = physical_reserve_bytes()
+        budget = qualification_budget(available_physical_bytes(), reserve)
         run_with_private_scratch([sys.executable, '-B', __file__, '--worker', str(folder)],
                                  {**os.environ, 'SJS_SEARCH_OWNER': folder.name},
                                  folder / 'worker.private.log', owner, deadline,
-                                 (23 if args.installed else 18) * GIB, 8 * GIB)
+                                 budget, reserve)
     finally:
         (folder / 'owner.private.json').write_text(json.dumps(owner, indent=2), encoding='utf-8')
     if owner['run']['exit_code'] or digest(app) != inputs['app_sha256']:

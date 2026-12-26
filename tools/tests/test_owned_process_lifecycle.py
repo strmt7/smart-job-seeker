@@ -44,7 +44,8 @@ def fixture(mode, folder):
                 signal.raise_signal(signal.SIGINT)
             return reserve - 1
 
-        with patch.object(qualify_rehearsal, 'available_physical_bytes', side_effect=available):
+        with patch.object(qualify_rehearsal, 'physical_reserve_bytes', return_value=reserve), \
+                patch.object(qualify_rehearsal, 'available_physical_bytes', side_effect=available):
             try:
                 qualify_rehearsal.run(
                     [sys.executable, '-B', str(Path(__file__).resolve()), '--branch', str(folder)],
@@ -180,7 +181,8 @@ os._exit(7)
             folder = Path(temp)
             receipt = {}
             log = folder / 'native.log'
-            with patch.object(qualify_rehearsal, 'available_physical_bytes', return_value=8 * 1024**3):
+            with patch.object(qualify_rehearsal, 'physical_reserve_bytes', return_value=6 * 1024**3), \
+                    patch.object(qualify_rehearsal, 'available_physical_bytes', return_value=8 * 1024**3):
                 qualify_rehearsal.run_with_private_scratch(
                     [sys.executable, '-B', '-c', script], os.environ, log, receipt,
                     seconds=10, budget=128 * 1024**2, reserve=6 * 1024**3,

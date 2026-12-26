@@ -94,16 +94,15 @@ and `docs/g6/` for release audits and the SBOM.
   tools, reasoning/validation, bounded internet-assisted repair, validated learning
   and recovery should improve any compatible local model. Qualify capabilities
   explicitly; do not tie the architecture to one model or pretend unavailable
-  vision/tools work. The user-selected default family is Qwen; optimize and
-  qualify its current suitable local release, while preserving explicit custom
-  selections and generic adapters for other and future models. Do not silently
-  fall back to an older model. A default choice is not evidence of superiority;
-  retain all comparative failures and qualify actual workflow outcomes.
-- Prefer the shared [Strata profile](RUNTIME_SETUP.md#strata-search-planning) for Qwen4
-  experiments. Use the owned, verified runtime for each task. Strata uses private pipes with a
-  32,768-token target. The current llama.cpp profile targets 65,536 tokens. Verify effective
-  context, generation and shutdown separately. Compare the same input on both paths before
-  switching a workflow. Never silently substitute models or claim text probes verify vision.
+  vision/tools work. Use only the installed [Muse Glimmer profile](RUNTIME_SETUP.md#strata-workspace-profile)
+  for new work until the maintainer changes the selection. Keep the Qwen
+  installation and its historical results intact. Record workload failures.
+- Check the shared server's effective model, context, reasoning, image support
+  and admission. No more than three tasks can be outstanding, counting all
+  clients. One generates at a time. Use only the native queue. Leave shared
+  instances running. Verify teardown of owned workers and listeners. Retain
+  10% of the physical RAM Windows reports and monitor it during inference.
+  The process commit limit and the GPU placement policy are separate.
   Run the [frozen assessment and changed-fact control](RUNTIME_SETUP.md#job-fit-assessments)
   after fit changes. Keep the independent scorer shared across runtimes and preserve failed
   first attempts. Check saved assessments after restart as well as the generation response.

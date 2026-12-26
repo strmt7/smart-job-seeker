@@ -378,6 +378,7 @@ class PreparationPanelTests(unittest.TestCase):
                   patch.object(preparation, "preparation_source_state", return_value=({}, {})),
                   patch.object(preparation, "digest", return_value="a" * 64),
                   patch.object(preparation, "inventory", return_value={}),
+                  patch.object(preparation, "physical_reserve_bytes", return_value=6 * 2**30),
                   patch.object(preparation, "available_physical_bytes", return_value=32 * 2**30),
                   patch.object(preparation, "prepare_runtime", return_value=(work / "browser", "f" * 64)),
                   patch.object(preparation, "run", side_effect=run), redirect_stdout(StringIO())):

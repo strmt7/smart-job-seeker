@@ -3104,6 +3104,18 @@
     "R13/R14: complete source-bound line review alongside development and assess exact-candidate evidence for the user's release decision"
   ],
   "current_model_integration_checkpoint": {
+    "date": "2026-12-26",
+    "scope": "Windows HIP on the tested RX 9070 XT. Muse only for project inference. Qwen retained independently.",
+    "model": "Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS",
+    "engine": "Strata Control 0.1.96 and HIP 0.1.94",
+    "context_tokens": 524288,
+    "reasoning_effort": "xhigh",
+    "setup": "docs/RUNTIME_SETUP.md#strata-workspace-profile",
+    "reports": ["docs/g1/STRATA_QUEUE_2026-12-26.md"],
+    "whole_workflow_qualification": false,
+    "next": ["Continue R02 on Muse. Recheck held-out journeys and cancellation before making workflow claims."]
+  },
+  "model_integration_checkpoint_2026_12_18": {
     "date": "2026-12-18",
     "scope": "Development overrides on one Windows x64 RX 9070 XT. Saved model defaults and package selection unchanged.",
     "model": "Qwen4-35B-A3B-Unbound-Compact",

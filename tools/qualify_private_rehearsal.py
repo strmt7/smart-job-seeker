@@ -16,7 +16,8 @@ import subprocess
 import tempfile
 from urllib.parse import urlsplit
 
-from owned_process import available_physical_bytes
+from muse_profile import WORKER_GIB, installed_directory
+from owned_process import available_physical_bytes, physical_reserve_bytes
 from form_corpus import (STRATA_PROFILE, bind_case, case_passed, evaluate_saved_preview,
                          model_evidence, read_corpus, strata_assets)
 from qualify_rehearsal import QualificationInterrupted, run, test_denominator
@@ -33,7 +34,7 @@ SOURCE_INPUTS = (
     'apps/web_app', 'crates', 'third_party/libsqlite3-sys',
     'tools/qualify_private_rehearsal.py', 'tools/owned_process.py',
     'tools/qualify_rehearsal.py', 'tools/qualify_history_ui.py', 'tools/form_corpus.py',
-    'tools/native_qualification_profile.py', 'tools/strata-rehearsal.sha256',
+    'tools/native_qualification_profile.py', 'tools/muse_profile.py', 'tools/muse-rehearsal.sha256',
 )
 
 
@@ -215,7 +216,8 @@ def default_job_budget(available_budget, strata):
         return min(22 * GIB, available_budget)
     # The supervisor samples again after staging. Requesting every last
     # available byte makes ordinary fluctuations look like admission failures.
-    return next((size * GIB for size in (17, 13, 11) if size * GIB <= available_budget), 0)
+    required = (WORKER_GIB + 1) * GIB
+    return required if available_budget >= required else 0
 
 
 def main():
@@ -241,11 +243,11 @@ def main():
     parser.add_argument('--strata-detail-zoom', action='store_true',
                         help='Double aligned pre-entry text details that fit the vision budget (development only)')
     parser.add_argument('--strata-seed', type=int,
-                        help='Use seeded Qwen sampling for every Strata rehearsal turn (default greedy)')
+                        help='Reserved for earlier Lite reproductions. Installed Muse uses greedy sampling')
     parser.add_argument('--job-memory-gib', type=int,
                         help='Override the aggregate test-job limit, subject to host admission')
-    parser.add_argument('--host-reserve-gib', type=int, default=6,
-                        help='Keep this much physical memory available during the test (minimum 3)')
+    parser.add_argument('--host-reserve-gib', type=int, default=0,
+                        help='Optional larger reserve in GiB. Always retain 10% of visible physical RAM.')
     parser.add_argument('--timeout-seconds', type=int,
                         help='Override the outer timeout for setup, rehearsal and cleanup')
     parser.add_argument('--corpus', type=Path, help='Private frozen case truth under target')
@@ -257,15 +259,16 @@ def main():
         parser.error('--model-entry-order requires --strata')
     if args.strata_detail_zoom and not args.strata:
         parser.error('--strata-detail-zoom requires --strata')
-    if args.strata_seed is not None and (not args.strata or not 1 <= args.strata_seed < 2**32):
-        parser.error('--strata-seed requires --strata and a positive 32-bit integer')
+    if args.strata_seed is not None:
+        parser.error('Installed Muse uses greedy sampling. Omit --strata-seed')
     if os.name != 'nt': parser.error('Windows native qualification only')
     if args.strata:
         if not args.corpus or not args.case_id:
             parser.error('Strata requires a frozen journey with --corpus and --case-id')
-        for key in ('SJS_STRATA_ENGINE', 'SJS_STRATA_PACK', 'SJS_STRATA_PYTHON', 'SJS_STRATA_VISION_DIR'):
-            if not os.environ.get(key) or not Path(os.environ[key]).is_absolute():
-                parser.error(f'Select an absolute path for {key}')
+        try:
+            install = installed_directory()
+        except ValueError as error:
+            parser.error(str(error))
         engine = 'Strata'
         model_name = STRATA_PROFILE['model']
         assets = strata_assets()
@@ -283,8 +286,8 @@ def main():
         parser.error('--corpus and --case-id are required together')
     if args.candidate_snapshot is not None and args.corpus is None:
         parser.error('--candidate-snapshot requires --corpus and --case-id')
-    if args.host_reserve_gib < 3 or (args.job_memory_gib is not None and args.job_memory_gib < 1):
-        parser.error('Set a positive job allocation and a host reserve of at least 3 GiB')
+    if args.host_reserve_gib < 0 or (args.job_memory_gib is not None and args.job_memory_gib < 1):
+        parser.error('Set a positive job allocation and a nonnegative host reserve')
     if args.timeout_seconds is not None and args.timeout_seconds < 1:
         parser.error('The outer timeout must be a positive number of seconds')
     fixture = args.fixture.resolve(strict=True)
@@ -297,14 +300,12 @@ def main():
     if type(seconds) is not int or not 5 <= seconds <= 3600:
         parser.error('Invalid saved rehearsal duration')
     timeout = args.timeout_seconds or max(1000, seconds + 300)
-    reserve_bytes = args.host_reserve_gib * GIB
-    if args.strata:
-        reserve_bytes = max(8 * GIB, reserve_bytes)
+    reserve_bytes = max(physical_reserve_bytes(), args.host_reserve_gib * GIB)
     available_budget = available_physical_bytes() - reserve_bytes
     job_budget = (default_job_budget(available_budget, args.strata)
                   if args.job_memory_gib is None else args.job_memory_gib * GIB)
-    if args.strata and job_budget < 11 * GIB:
-        parser.error('Strata rehearsal needs 10 GiB for inference and 1 GiB for the browser and wrapper')
+    if args.strata and job_budget < (WORKER_GIB + 1) * GIB:
+        parser.error('Strata rehearsal needs 22 GiB for inference and 1 GiB for the browser and wrapper')
     if not 0 < job_budget <= available_budget:
         parser.error('Available physical RAM cannot accommodate the requested job and host reserve')
     source = Path(value['source']['directory']).resolve(strict=True)
@@ -402,6 +403,7 @@ def main():
             report['strata_seed'] = args.strata_seed
             if args.strata_seed is not None:
                 environment['WAYPOINT_STRATA_REHEARSAL_SEED'] = str(args.strata_seed)
+            environment['SJS_STRATA_INSTALL'] = install
             environment['SJS_STRATA_REHEARSAL'] = '1'
             native_appdata = scratch / 'appdata'
             native_appdata.mkdir()
@@ -455,8 +457,8 @@ def main():
             if evaluation.get('development_only') is not True:
                 raise RuntimeError('Missing Strata development evidence')
             worker_budget = admission.get('ram_budget_gib')
-            if (type(worker_budget) is not int or worker_budget not in (10, 12, 16)
-                    or (worker_budget + 1) * GIB > job_budget or admission.get('ram_reserve_gib') != 8):
+            if (type(worker_budget) is not int or worker_budget != WORKER_GIB
+                    or (worker_budget + 1) * GIB > job_budget or admission.get('ram_reserve_bytes') != physical_reserve_bytes()):
                 raise RuntimeError('Unverified Strata rehearsal memory budget')
             report['worker_budget_gib'] = worker_budget
             ordered = evaluation.get('model_ordered_views', 0)

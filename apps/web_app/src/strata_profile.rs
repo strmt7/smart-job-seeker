@@ -1,20 +1,74 @@
-//! Prefer the installed Qwen profile for a new workspace. Explicit Lite
-//! paths are reserved for reproducing earlier measurements.
+//! Use the installed Muse Glimmer profile. Preserve prior choices in storage.
 use crate::model_preferences::NativeSelection;
 use std::ffi::OsStr;
 
-#[cfg(windows)]
-pub(crate) const MODEL: &str = "Qwen4-35B-A3B-Unbound-Compact";
 const PROFILE: &str = "SJS_STRATA_PROFILE";
 
-#[cfg(windows)]
-pub(crate) fn explicit() -> Result<bool, String> {
-    choose(std::env::var_os(PROFILE).as_deref(), None, false)
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Family {
+    Qwen,
+    Glimmer,
+}
+
+#[cfg(any(windows, test))]
+impl Family {
+    fn parse(value: Option<&OsStr>) -> Result<Self, String> {
+        match value {
+            None => Ok(Self::Glimmer),
+            Some(id) if id == "qwen4-35b-a3b-compact" => Ok(Self::Qwen),
+            Some(id) if id == "glimmer-gsq-rco-iq3_xxs" => Ok(Self::Glimmer),
+            _ => Err("Unknown SJS_STRATA_MODEL. Select the installed Muse Glimmer profile".into()),
+        }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn registration(self) -> &'static str {
+        match self {
+            Self::Qwen => "qwen4-35b-a3b-compact",
+            Self::Glimmer => "glimmer-gsq-rco-iq3_xxs",
+        }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Qwen => "Qwen4-35B-A3B-Unbound-Compact",
+            Self::Glimmer => "Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS",
+        }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn display(self) -> &'static str {
+        match self {
+            Self::Qwen => "Qwen4 35B A3B Unbound Compact",
+            Self::Glimmer => "Muse Glimmer 1.5 30B",
+        }
+    }
 }
 
 #[cfg(windows)]
-pub(crate) fn installed_config() -> Option<std::path::PathBuf> {
+pub(crate) fn family() -> Result<Family, String> {
+    let family = Family::parse(std::env::var_os("SJS_STRATA_MODEL").as_deref())?;
+    if family != Family::Glimmer {
+        return Err(
+            "This workspace requires Muse Glimmer. Clear SJS_STRATA_MODEL to use the default."
+                .into(),
+        );
+    }
+    Ok(family)
+}
+
+#[cfg(windows)]
+pub(crate) fn explicit() -> Result<bool, String> {
+    selected(None, None)
+}
+
+#[cfg(windows)]
+pub(crate) fn installed_config() -> Result<Option<std::path::PathBuf>, String> {
     use std::path::PathBuf;
+    let family = family()?;
+    let explicit = std::env::var_os("SJS_STRATA_INSTALL");
     if [
         "SJS_STRATA_ENGINE",
         "SJS_STRATA_PYTHON",
@@ -24,50 +78,45 @@ pub(crate) fn installed_config() -> Option<std::path::PathBuf> {
     .iter()
     .any(|key| std::env::var_os(key).is_some())
     {
-        return None;
+        return Err("Muse needs its installed Strata profile. Remove legacy Lite paths".into());
     }
-    let explicit = std::env::var_os("SJS_STRATA_INSTALL");
     let directory = if let Some(path) = &explicit {
         PathBuf::from(path)
+    } else if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        PathBuf::from(local).join("Strata/install")
     } else {
-        PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Strata/install")
+        return Err("Cannot locate the selected Strata installation".into());
     };
-    let file = directory.join("strata-qwen4-35b-a3b-compact.json");
-    (explicit.is_some() || file.try_exists().unwrap_or(true)).then_some(file)
+    let file = directory.join(format!("strata-{}.json", family.registration()));
+    Ok(Some(file))
 }
 
-fn choose(
-    profile: Option<&OsStr>,
-    task: Option<(&str, &OsStr)>,
-    saved: bool,
-) -> Result<bool, String> {
+fn choose(profile: Option<&OsStr>, task: Option<(&str, &OsStr)>) -> Result<bool, String> {
     for (name, value) in profile.map(|v| (PROFILE, v)).into_iter().chain(task) {
         if value != "1" {
             return Err(format!("Set {name} to 1 or leave it unset"));
         }
     }
-    if saved && profile.is_some() {
-        return Err("The Strata workspace profile conflicts with a saved model selection".into());
-    }
     Ok(profile.is_some() || task.is_some())
 }
 
-/// The global profile respects stored preferences. Individual overrides
-/// retain their existing behavior for isolated model comparisons.
+/// Keep historical selections in storage. Never switch models when Muse is missing.
 pub(crate) fn selected(
     task: Option<&str>,
-    choice: Option<&NativeSelection>,
+    _choice: Option<&NativeSelection>,
 ) -> Result<bool, String> {
     let flag = task.and_then(|key| std::env::var_os(key).map(|value| (key, value)));
     let requested = choose(
         std::env::var_os(PROFILE).as_deref(),
         flag.as_ref().map(|(key, value)| (*key, value.as_os_str())),
-        choice.is_some(),
     )?;
     #[cfg(windows)]
-    if !requested && choice.is_none() {
-        return Ok(installed_config().is_some());
+    {
+        let _ = requested;
+        family()?;
+        Ok(true)
     }
+    #[cfg(not(windows))]
     Ok(requested)
 }
 
@@ -76,16 +125,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn one_profile_is_explicit_and_never_ignores_invalid_or_saved_settings() {
+    fn rejects_invalid_flags_and_keeps_muse_as_the_windows_default() {
         let on = OsStr::new("1");
         let bad = OsStr::new("0");
-        assert!(!choose(None, None, false).unwrap());
-        assert!(!choose(None, None, true).unwrap());
-        assert!(choose(Some(on), None, false).unwrap());
-        assert!(choose(None, Some(("task", on)), false).unwrap());
-        assert!(choose(Some(on), Some(("task", on)), false).unwrap());
-        assert!(choose(Some(on), None, true).is_err());
-        assert!(choose(Some(on), Some(("task", bad)), false).is_err());
-        assert!(choose(Some(bad), Some(("task", on)), false).is_err());
+        assert!(!choose(None, None).unwrap());
+        assert!(choose(Some(on), None).unwrap());
+        assert!(choose(None, Some(("task", on))).unwrap());
+        assert!(choose(Some(on), Some(("task", bad))).is_err());
+        assert!(choose(Some(bad), Some(("task", on))).is_err());
+        #[cfg(windows)]
+        assert!(selected(None, None).unwrap());
+    }
+
+    #[test]
+    fn family_rejects_empty_or_unknown_ids_and_never_uses_them_as_paths() {
+        assert_eq!(Family::parse(None).unwrap(), Family::Glimmer);
+        assert_eq!(
+            Family::parse(Some(OsStr::new("glimmer-gsq-rco-iq3_xxs"))).unwrap(),
+            Family::Glimmer
+        );
+        for id in ["", "../profile", "glimmer", "qwen4-35b-a3b-compact.json"] {
+            assert!(Family::parse(Some(OsStr::new(id))).is_err());
+        }
     }
 }

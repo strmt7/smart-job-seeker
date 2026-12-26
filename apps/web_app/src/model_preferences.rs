@@ -336,11 +336,10 @@ pub(crate) fn runtime_status(ws: &Workspace, checking: bool) -> Result<Value, St
     let configuration = current_native(ws)?;
     #[cfg(windows)]
     if crate::strata_profile::selected(None, configuration.selection.as_ref())? {
-        return Ok(
-            json!({"engine":"Strata","model":crate::strata_profile::MODEL,
-            "display_name":"Qwen4 35B A3B Unbound Compact","requested_context_tokens":crate::strata_runtime::CONTEXT_TOKENS,
-            "checking":checking,"selection_required":false,"last_check":null}),
-        );
+        let family = crate::strata_profile::family()?;
+        return Ok(json!({"engine":"Strata","model":family.name(),
+            "display_name":family.display(),"requested_context_tokens":crate::strata_runtime::CONTEXT_TOKENS,
+            "checking":checking,"selection_required":false,"last_check":null}));
     }
     let last_check = ws
         .native_model_check()
@@ -418,7 +417,7 @@ pub(crate) fn record_check(
             || receipt["stopped"] != true
             || receipt["vision_verified"] != true
             || receipt["verified_completions"] != 2
-            || receipt["model"] != crate::strata_profile::MODEL
+            || receipt["model"] != crate::strata_profile::family()?.name()
         {
             return Err("The Strata workspace check is incomplete".into());
         }
@@ -500,7 +499,7 @@ impl ModelSelection {
     pub(crate) fn name(&self) -> &str {
         #[cfg(windows)]
         if crate::strata_profile::selected(None, self.0.as_ref()).unwrap_or(false) {
-            return crate::strata_profile::MODEL;
+            return crate::strata_profile::family().map_or("Strata", |model| model.name());
         }
         self.0.as_ref().map_or(
             waypoint_inference::generation_profile::DEFAULT_MODEL,

@@ -41,7 +41,8 @@ class ReviewedModelStagingTests(unittest.TestCase):
         staged = self.root / "staged.dll"
         staged.write_bytes(b"fixture")
         owner.track(staged)
-        with patch("qualify_rehearsal.available_physical_bytes", return_value=0), \
+        with patch("qualify_rehearsal.physical_reserve_bytes", return_value=8 * models.GIB), \
+                patch("qualify_rehearsal.available_physical_bytes", return_value=0), \
                 self.assertRaises(models.AdmissionRefused):
             owner.supervise(models.run, ["unused"], {}, self.root / "unused.log",
                             memory_limit_bytes=models.GIB, host_reserve_bytes=8 * models.GIB)

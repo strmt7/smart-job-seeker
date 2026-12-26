@@ -8,7 +8,7 @@ import shutil
 import tempfile
 
 from grade_fit_panel import FIXTURES, grade_report, load_panel, read_native_panel
-from owned_process import available_physical_bytes
+from owned_process import available_physical_bytes, physical_reserve_bytes
 from qualify_headless import private_environment
 from qualify_model_preferences import CATALOGUE
 from qualify_preparation_ui import prepare_native_model
@@ -119,7 +119,7 @@ def main():
         env.update(WAYPOINT_NATIVE_FIT_SEMANTIC_FIXTURE=str(fixture),
                    WAYPOINT_NATIVE_FIT_SEMANTIC_SHA256=oracle["fixture_sha256"],
                    CARGO_BUILD_JOBS="2", RUST_TEST_THREADS="1", CARGO_TERM_COLOR="never")
-        reserve = 6 * GIB
+        reserve = physical_reserve_bytes()
         budget = min(22, (available_physical_bytes() - reserve) // GIB) * GIB
         if budget < 20 * GIB:
             raise RuntimeError("The fit panel needs a 20 GiB job and a 6 GiB host reserve")

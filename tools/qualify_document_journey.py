@@ -9,7 +9,7 @@ import tempfile
 
 from qualification_email import verify_pdf_draft
 from native_qualification_profile import add_profile_arguments, select_profile
-from owned_process import available_physical_bytes
+from owned_process import available_physical_bytes, physical_reserve_bytes
 from qualify_history_ui import RamSamples
 from qualify_private_rehearsal import digest, source_snapshot
 from qualify_rehearsal import run_with_private_scratch, test_denominator
@@ -149,7 +149,7 @@ def main():
     appdata = private_directory(args.native_appdata) if with_model else None
     paths = office_and_pdf(control, include_office=args.flow != 'scanned-pdf')
     profile = select_profile(args, parser, REPO / 'target')
-    reserve = 6 * GIB
+    reserve = physical_reserve_bytes()
 
     folder = Path(tempfile.mkdtemp(prefix='document-journey-run-', dir=REPO / 'target'))
     print('Document journey qualification:', folder, flush=True)

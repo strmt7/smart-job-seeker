@@ -18,6 +18,8 @@ from form_corpus import (MAX_CANDIDATE_BYTES, SHA, archived_transition_binds, bi
 from json_input import decode_json
 from qualify_model_preferences import CATALOGUE, StagedInputs, stage_reviewed_model
 from qualify_private_rehearsal import source_snapshot
+from muse_profile import WORKER_GIB, installed_directory
+from owned_process import physical_reserve_bytes
 from qualify_rehearsal import (INTERRUPTION_REASONS, QualificationInterrupted, available_physical_bytes,
                                digest, fictional_pdf, inventory, run)
 
@@ -32,7 +34,7 @@ RECEIPT_NAME = "qualification.private.json"
 PANEL_RUN_NAME = "panel-run.private.json"
 PANEL_RECEIPT_BYTES = 32 * 1024**2
 PACKAGE_MANIFEST = "package-manifest.json"
-STRATA_PATHS = ("SJS_STRATA_PYTHON", "SJS_STRATA_ENGINE", "SJS_STRATA_PACK", "SJS_STRATA_VISION_DIR")
+STRATA_PATHS = ("SJS_STRATA_INSTALL",)
 PREPARATION_MANIFEST = 'preparation-manifest.json'
 PREPARATION_MANIFEST_BYTES = 512 * 1024
 PREPARATION_MAX_FILES = 2_000
@@ -1148,9 +1150,10 @@ def main():
                         or args.run_panel and args.partition != "development"):
         parser.error("--strata requires a frozen development case or development panel without another model")
     if args.strata_cancel or args.strata:
-        for key in STRATA_PATHS:
-            if not os.environ.get(key) or not Path(os.environ[key]).is_absolute() or not Path(os.environ[key]).exists():
-                parser.error(f"Provide an existing absolute {key}")
+        try:
+            installed_directory()
+        except ValueError as error:
+            parser.error(str(error))
     if args.preflight_panel is not None:
         if not args.corpus or any((args.fixture, args.case_id, args.source_directory, args.candidate_snapshot,
                                   args.candidate_documents, args.preflight_only, args.run_panel, args.package, args.node,
@@ -1319,14 +1322,13 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         runtime_env["WAYPOINT_WORKSPACE_DIR"] = str(root / "workspace")
         ui_seconds = 3930 if args.fixture and model_directory else 1800 if model_directory else 150
         if cancel or strata:
-            for key in STRATA_PATHS:
-                runtime_env[key] = os.environ[key]
+            runtime_env['SJS_STRATA_INSTALL'] = installed_directory()
             runtime_env.update(SJS_STRATA_REHEARSAL="1", WAYPOINT_ISOLATED_BROWSER_TESTS_ONLY="1")
             if rendered:
                 if cancel:
                     runtime_env["WAYPOINT_OBSERVE_RECOVERY"] = "1"
                 else:
-                    runtime_env["WAYPOINT_REHEARSAL_JOB_BYTES"] = str(17 * 2**30)
+                    runtime_env["WAYPOINT_REHEARSAL_JOB_BYTES"] = str((WORKER_GIB + 1) * 2**30)
                     if model_entry_order:
                         runtime_env["SJS_STRATA_ENTRY_ORDER"] = "1"
                     if detail_zoom:
@@ -1355,14 +1357,14 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
                                  str(root), str(app), str(browser), str(playwright)], runtime_env,
                           ui_seconds, 22 if model_directory else 6))
         for name, command, environment, seconds, gib in steps:
-            reserve = (8 if strata else 6) * 2**30
+            reserve = physical_reserve_bytes()
             memory_limit = gib * 2**30
             if name in {"api", "rendered"} or (name == "ui" and strata):
                 # Keep the outer app + browser Job within current headroom. The
-                # nested worker independently enforces its eight GiB reserve.
+                # nested worker independently checks Windows physical RAM.
                 available = available_physical_bytes()
-                memory_limit = min(20 * 2**30, available - reserve - 512 * 2**20)
-                if memory_limit < (18 if strata else 13) * 2**30:
+                memory_limit = min((WORKER_GIB + 4) * 2**30, available - reserve - 512 * 2**20)
+                if memory_limit < (WORKER_GIB + 2) * 2**30:
                     raise RuntimeError("Insufficient headroom for the compiled Strata rehearsal")
             if name == "ui" and args.fixture and model_directory:
                 # The reviewed model needs a 17 GiB native Job. The shorter
@@ -1372,7 +1374,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
                 available_gib = (available_physical_bytes() - reserve) // 2**30
                 memory_limit = min(gib, available_gib) * 2**30
                 if memory_limit < minimum_gib * 2**30:
-                    raise RuntimeError(f"The frozen-case run needs a {minimum_gib} GiB job and 6 GiB host reserve")
+                    raise RuntimeError(f"The frozen-case run needs a {minimum_gib} GiB job and 10% host reserve")
             try:
                 result = owner.supervise(run, command, environment, root / f"{name}.private.log", seconds,
                              memory_limit, host_reserve_bytes=reserve)

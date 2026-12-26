@@ -42,7 +42,7 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   browser identity separately. Start with the shared eligibility check and the nearest existing
   scenario in [rendered qualification](docs/LOCAL_VISION_QUALIFICATION.md#automatic-review-in-the-rendered-workspace)
   before adding a new harness.
-- For every problem, including Qwen4 capability, performance and integration issues,
+- For every problem, including Muse capability, performance and integration issues,
   check recent authoritative online sources and compare discussions across multiple
   relevant forums or issue trackers. Verify version, platform and workload against
   the checkout. Treat community advice as hypotheses. Test locally and report gaps
@@ -145,20 +145,25 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
 
 ## Required scope references
 
-- **Models and learned procedures.** Prioritize the shared Qwen4 Strata profile for search,
-  fit, contact mapping, career history and screenshot review. Follow the [case selection guide](docs/LOCAL_VISION_QUALIFICATION.md#choose-a-check)
-  for the smallest test that reaches the changed behavior. A passing integrated run can
-  cover overlapping checks with identical inputs. Keep independent and negative cases.
-  Run GPU qualification separately from builds and other model workloads.
-  Qualify workflows before promotion. Report transcription, native agreement
-  and complete journeys separately. Use
-  [the runtime contract](docs/RUNTIME_SETUP.md#strata-search-planning) to distinguish each
-  backend's qualified tasks and memory limits. The existing multimodal runtime remains available
-  for workflows awaiting replacement. Use the current suitable Qwen release as the
-  selected default and preserve explicit custom selections and generic adapters. Older models
-  require explicit choice. Bind effective context, native renderer/parser, real visual/tool
-  responses and the highest advertised reasoning effort for each generation. Preserve user-owned
-  models, selections and records. Follow the [native evidence
+- **Models and learned procedures.** Use only Muse Glimmer 1.5 30B through Strata
+  for new Smart Jobseeker inference, development and qualification until the
+  maintainer changes that choice. Preserve Qwen profiles, history, measurements
+  and stored selections. Never switch models to hide a failure. Keep the
+  architecture generic. See the [runtime contract](docs/RUNTIME_SETUP.md#strata-workspace-profile)
+  and [case selection guide](docs/LOCAL_VISION_QUALIFICATION.md#choose-a-check).
+  Check native rendering, actual context, xhigh reasoning and real text, vision
+  and tool responses separately. Run GPU checks apart from other GPU workloads
+  and builds. Report transcription, native agreement and completed journeys separately.
+- **Sharing Strata.** Reuse the verified local instance. One model copy, one
+  generating task and at most two waiting tasks across all projects. Read
+  `/v1/telemetry` before sending. Count every reservation, including other clients.
+  With 0, 1, 2 or 3 reservations, send at most 3, 2, 1 or 0 new tasks respectively.
+  Require one effective slot, `max_queue=2` and `admission_limit=3`. Only Strata
+  admits requests atomically. Respect a busy response. Never add a queue, start
+  a competing server or unload someone else's instance. Keep at least 10% of
+  Windows-visible physical RAM available, rounded up to whole bytes. Read actual
+  available and total bytes before and during work. Stop owned work on pressure.
+  Keep process commit, system commit and GPU observations separate. Follow the [native evidence
   requirements](docs/agent-tools.md#native-inference-and-form-qualification) and [runtime
   setup](docs/RUNTIME_SETUP.md). See the optional [local model
   qualification skill](.agents/skills/local-model-qualification/SKILL.md).

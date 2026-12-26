@@ -608,33 +608,36 @@ def model_evidence(admission):
 
 
 # Independent pins for the development grader. Never import or execute the worker here.
+MUSE_MODEL = 'Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS'
+MUSE_CONTEXT = 524288
 STRATA_PROFILE = {
-    'engine': 'Strata', 'version': '0.1.83', 'backend': 'HIP', 'vision_device': 'cpu',
-    'model': 'Qwen4-35B-A3B-Unbound-Compact', 'context_tokens': 65536,
+    'engine': 'Strata', 'version': '0.1.94', 'control_version': '0.1.96', 'backend': 'HIP',
+    'vision_device': 'cpu', 'model': MUSE_MODEL, 'context_tokens': MUSE_CONTEXT,
     'sampling': {'temperature': 0}, 'reasoning_effort': 'xhigh', 'reasoning_present': True,
-    'kv': 'int8', 'ple_io': 'mmap', 'invalid_completions': 0, 'mode': 'private',
+    'kv': 'q8_0', 'invalid_completions': 0, 'mode': 'private', 'admission_limit': 3,
     'session_closed': True, 'stopped': True,
 }
 
 
 def strata_assets():
-    """Load independently reviewed Lite and Compact asset checksums by filename."""
+    """Independently pinned Muse assets for grading. Earlier Lite hashes remain archived."""
     names = {
-        'strata-q4-lite.exe': 'engine_sha256',
-        'Qwen4-35B-A3B-Unbound-Compact.strata': 'weights_sha256',
-        'Qwen4-35B-A3B-PLE-Q4.gguf': 'ple_sha256',
+        'strata-glimmer.exe': 'engine_sha256',
+        'Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS.gguf': 'weights_sha256',
+        'dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf': 'draft_sha256',
         'tokenizer/tokenizer.json': 'tokenizer_sha256',
-        'Qwen4-35B-A3B-Vision.strata': 'vision_sha256',
+        'tokenizer/chat_template.jinja': 'template_sha256',
+        'mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf': 'vision_sha256',
     }
     hashes = {}
-    manifest = Path(__file__).with_name('strata-rehearsal.sha256')
+    manifest = Path(__file__).with_name('muse-rehearsal.sha256')
     for line in manifest.read_text(encoding='ascii').splitlines():
         digest, _, name = line.partition('  ')
         if name not in names or not SHA.fullmatch(digest):
-            raise ValueError('Invalid Strata checksum entry')
+            raise ValueError('Invalid Muse checksum entry')
         hashes[names.pop(name)] = digest
     if names:
-        raise ValueError('Incomplete Strata checksum manifest')
+        raise ValueError('Incomplete Muse checksum manifest')
     return hashes
 
 
@@ -653,7 +656,8 @@ def strata_rehearsal_digest(assets, seed=None):
     identity = {'worker': sha(worker), 'task': 'rehearsal', 'sampling': rehearsal_sampling(seed),
                 'schema_header': 'Return exactly one JSON object conforming to this JSON Schema. '
                                  'Preserve the property names and enum values exactly.'}
-    for key in ('engine', 'weights', 'ple', 'tokenizer', 'vision'):
+    identity.update(ple=None, control=sha(worker.with_name('installed_strata.py')))
+    for key in ('engine', 'weights', 'draft', 'template', 'tokenizer', 'vision'):
         identity['model' if key == 'weights' else key] = assets[key + '_sha256']
     return hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
@@ -662,7 +666,7 @@ def check_image_recovery(frame):
     """Validate a discarded greedy length stop independently of the credited answer."""
     row = frame['recovery']
     prompt = frame['usage']['prompt_tokens']
-    limit = min(8192, 65536 - prompt - (1024 - frame['image_tokens']))
+    limit = min(8192, MUSE_CONTEXT - prompt - (1024 - frame['image_tokens']))
     expected = {key: frame[key] for key in ('sequence', 'image_tokens', 'png_sha256', 'rendered_sha256')}
     expected.update(prompt_tokens=prompt, tokens=limit, retry_sampling=rehearsal_sampling(137))
     if (not isinstance(row, dict) or set(row) != set(expected) | {'repeated_tail', 'period', 'prefill_ms', 'elapsed_ms'}
@@ -704,7 +708,7 @@ def strata_frames(admission):
         spare = 1024 - image if image else 0
         if (any(type(n) is not int for n in (prompt, output, reasoning))
                 or not image < prompt <= 61440 - spare or not 1 <= reasoning <= output - 3
-                or output > (8192 if image else 4096) or prompt + output + spare > 65536):
+                or output > (8192 if image else 4096) or prompt + output + spare > MUSE_CONTEXT):
             raise ValueError('Invalid Strata generation budget')
         if 'recovery' in frame:
             if not image or admission.get('sampling') != {'temperature': 0}:
@@ -1053,7 +1057,7 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
                 for row in reads:
                     if not isinstance(row, dict) or 'reused_from_row' not in row:
                         consume(row)
-    return dict(model_engine='Strata', model_digest=expected['weights_sha256'], context_length=65536,
+    return dict(model_engine='Strata', model_digest=expected['weights_sha256'], context_length=MUSE_CONTEXT,
                 projector_digest=expected['vision_sha256'], runtime_profile_digest=profile,
                 reasoning_effort='xhigh', verified_completions=admission['verified_completions'],
                 recovered_reads=len(admission.get('recoveries', [])),

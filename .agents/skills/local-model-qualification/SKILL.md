@@ -10,6 +10,15 @@ This optional guide covers changing the local actor or comparing models, prompts
 profiles or reusable lessons. Follow repository `AGENTS.md`; this skill grants
 no new browser, network, submission, process or delegation authority.
 
+## Current project model
+
+Use the installed Muse Glimmer profile exclusively for new project work.
+Retain earlier Qwen results as historical evidence. Follow the
+[Strata contract](../../../docs/RUNTIME_SETUP.md#strata-workspace-profile) for
+profile verification, the three-task total and the 90% physical RAM ceiling.
+Measure reservations across projects on the server. Keep one model copy.
+Verify that private servers exit and shared servers survive the client check.
+
 ## Check the effective model, not its label
 
 Check for an existing pinned local runtime, pack, tokenizer and matching projector before

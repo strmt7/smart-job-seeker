@@ -43,6 +43,20 @@ class TestDocumentNativeProof(unittest.TestCase):
 
 
 class TestQualificationDenominators(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.object(qualification, 'physical_reserve_bytes', return_value=3 * 1024**3))
+        self.enterContext(patch.object(qualification, 'available_physical_bytes', return_value=24 * 1024**3))
+
+    def test_explicit_reserve_cannot_lower_machine_minimum(self):
+        gib = 1024**3
+        with patch.object(qualification, 'physical_reserve_bytes', return_value=8 * gib), \
+                patch.object(qualification, 'available_physical_bytes', return_value=12 * gib - 1), \
+                patch.object(qualification.subprocess, 'Popen') as launch:
+            with self.assertRaises(qualification.AdmissionRefused):
+                qualification.run(['unused'], {}, Path('unused'), memory_limit_bytes=4 * gib,
+                                  host_reserve_bytes=6 * gib)
+            launch.assert_not_called()
+
     def test_long_form_rejects_network_controls_even_in_session_zero(self):
         for flag in ('--network-controls', '--public-egress'):
             with self.subTest(flag=flag), \

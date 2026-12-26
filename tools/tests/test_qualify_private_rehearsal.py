@@ -108,10 +108,9 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
             binding = dict(schema=5, case=dict(input_manifest_sha256=digest))
             assets = launcher.strata_assets()
             grade = dict(development_only=True, model_engine='Strata', model_digest=assets['weights_sha256'],
-                         projector_digest=assets['vision_sha256'], context_length=65536,
+                         projector_digest=assets['vision_sha256'], context_length=524288,
                          runtime_profile_digest='a' * 64, reasoning_effort='xhigh', verified_completions=4)
-            paths = dict.fromkeys(('SJS_STRATA_ENGINE', 'SJS_STRATA_PACK', 'SJS_STRATA_VISION_DIR'), directory)
-            paths['SJS_STRATA_PYTHON'] = sys.executable
+            paths = {'SJS_STRATA_INSTALL': directory}
 
             def run(command, environment, log, seconds, **budget):
                 self.assertEqual(environment['SJS_STRATA_REHEARSAL'], '1')
@@ -119,7 +118,7 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                 self.assertEqual(int(environment['WAYPOINT_REHEARSAL_JOB_BYTES']), budget['memory_limit_bytes'])
                 self.assertEqual(environment.get('SJS_STRATA_ENTRY_ORDER'), '1' if ordering else None)
                 self.assertEqual(environment.get('SJS_STRATA_DETAIL_ZOOM'), '1' if zoom else None)
-                self.assertEqual(budget['memory_limit_bytes'], 17 * launcher.GIB)
+                self.assertEqual(budget['memory_limit_bytes'], 23 * launcher.GIB)
                 self.assertEqual(Path(environment['APPDATA']), log.parent / 'scratch/appdata')
                 self.assertEqual(budget['host_reserve_bytes'], 8 * launcher.GIB)
                 payload = json.loads(Path(environment['WAYPOINT_AUTO_MODEL_FIXTURE']).read_bytes())
@@ -128,7 +127,7 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                 log.write_text('test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out\n')
                 (log.parent / 'automatic-rehearsal.private.json').write_text(json.dumps(dict(
                     manifest_sha256=digest, model_admission=dict(engine='Strata', mode='private',
-                    session_closed=True, ram_budget_gib=16, ram_reserve_gib=8, model=launcher.STRATA_PROFILE['model']))))
+                    session_closed=True, ram_budget_gib=22, ram_reserve_bytes=8 * launcher.GIB, model=launcher.STRATA_PROFILE['model']))))
                 return {'exit_code': 0}
 
             argv = ['qualify_private_rehearsal', '--fixture', str(fixture), '--strata',
@@ -147,7 +146,8 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                 with (patch.object(os, 'environ', {**os.environ, **paths}),
                       patch.object(sys, 'argv', argv + (['--model-entry-order'] if ordering else [])
                                    + (['--strata-detail-zoom'] if zoom else [])),
-                      patch.object(launcher, 'available_physical_bytes', return_value=30 * launcher.GIB),
+                      patch.object(launcher, 'physical_reserve_bytes', return_value=8 * launcher.GIB),
+                      patch.object(launcher, 'available_physical_bytes', return_value=36 * launcher.GIB),
                       patch.object(launcher, 'RamSamples') as sampler,
                       patch.object(launcher, 'source_snapshot', return_value={}),
                       patch.object(launcher, 'bind_case', return_value=binding),
@@ -175,8 +175,7 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
 
     def test_automatic_job_admission_requests_only_usable_worker_tiers(self):
         gib = launcher.GIB
-        for room, tier in [(11*gib-1, 0), (11*gib, 11), (13*gib-1, 11), (13*gib, 13),
-                           (17*gib-1, 13), (17*gib, 17), (18*gib+512, 17), (30*gib, 17)]:
+        for room, tier in [(11*gib-1, 0), (23*gib-1, 0), (23*gib, 23), (30*gib, 23)]:
             self.assertEqual(launcher.default_job_budget(room, True), tier*gib)
             self.assertEqual(launcher.default_job_budget(room, False), min(room, 22*gib))
 
@@ -285,6 +284,7 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                     receipt = root / ('receipt-' + mutation)
                     receipt.mkdir()
                     with (patch.object(sys, 'argv', argv),
+                          patch.object(launcher, 'physical_reserve_bytes', return_value=6 * launcher.GIB),
                           patch.object(launcher, 'available_physical_bytes', return_value=20 * launcher.GIB),
                           patch.object(launcher, 'RamSamples') as sampler,
                           patch.object(launcher.tempfile, 'mkdtemp', return_value=str(receipt)),

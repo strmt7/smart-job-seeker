@@ -1,4 +1,4 @@
-"""Read-only Qwen4 Compact inference over private Strata child pipes."""
+"""Read-only local inference over private Strata child pipes."""
 import contextlib
 import ctypes
 import hashlib
@@ -94,9 +94,9 @@ def reasoning_tokens(tokens):
     return tokens.index(248069)
 
 
-def generation_budget(prompt_size, image):
+def generation_budget(prompt_size, image, context=CONTEXT):
     """Reserve the largest possible image expansion before issuing GEN."""
-    room = CONTEXT - prompt_size - (MAX_IMAGE_TOKENS - 1 if image else 0)
+    room = context - prompt_size - (MAX_IMAGE_TOKENS - 1 if image else 0)
     if prompt_size < 1 or room < OUTPUT:
         raise ValueError('The complete prompt exceeds the Strata context')
     return min(room, VISION_OUTPUT if image else OUTPUT)
@@ -260,26 +260,42 @@ def available():
     perf = PerformanceInfo()
     if not ctypes.WinDLL('psapi').GetPerformanceInfo(ctypes.byref(perf), ctypes.sizeof(perf)):
         raise ValueError('Could not measure Windows memory')
+    if not perf.page_size or not 0 < perf.physical_total or perf.physical_available > perf.physical_total:
+        raise ValueError('Invalid physical RAM measurement')
     return (perf.physical_available * perf.page_size,
-            (perf.commit_limit - perf.commit_total) * perf.page_size)
+            (perf.commit_limit - perf.commit_total) * perf.page_size,
+            perf.physical_total * perf.page_size)
+
+
+def ram_reserve(total):
+    """Minimum free bytes for a whole-host physical RAM ceiling of 90%."""
+    if type(total) is not int or total <= 0:
+        raise ValueError('Invalid total physical memory')
+    return (total + 9) // 10
+
+
+def memory_receipt(sample):
+    return dict(total_physical_bytes=sample[2], ram_reserve_bytes=ram_reserve(sample[2]))
 
 
 def check_headroom(sample, ram_gib):
     """Reserve physical headroom and the original system commit allowance independently."""
     if type(ram_gib) is not int or ram_gib not in (10, 12, 16, 22):
         raise ValueError('Invalid Strata memory budget')
-    ram, commit = sample
-    if ram < (ram_gib + 8) * GIB:
-        raise ValueError(f'Strata needs {ram_gib + 8} GiB free physical RAM to start')
+    ram, commit, total = sample
+    if ram < ram_gib * GIB + ram_reserve(total):
+        raise ValueError('Insufficient physical RAM for this worker while keeping 10% available')
     if commit < max(24, ram_gib + 8) * GIB:
         raise ValueError(f'Strata needs {max(24, ram_gib + 8)} GiB free system commit capacity to start')
 
 
 def memory_stop(before, current, ram_gib):
     """Identify a breached host limit without attributing global totals to one process."""
+    if before[2] != current[2] or current[0] < ram_reserve(current[2]):
+        return 'Strata stopped at the 90% physical RAM ceiling or a change in total RAM'
     for label, start, free, ceiling in zip(('physical RAM', 'system commit'),
-                                           before, current, (ram_gib, 16), strict=True):
-        if free < 8 * GIB:
+                                           before[:2], current[:2], (ram_gib, 16), strict=True):
+        if label == 'system commit' and free < 8 * GIB:
             return f'Strata stopped with under 8 GiB available {label}'
         # Windows commit includes GPU reservations and other processes. If
         # enough remains to admit another full worker, the global delta alone
@@ -348,6 +364,9 @@ def supervise(child, before, ram_gib):
     finished = threading.Event()
     stop_reason = None
     minima = list(before)
+    initial = memory_stop(before, before, ram_gib)
+    if initial:
+        raise ValueError(initial)
 
     def watch():
         nonlocal stop_reason
@@ -362,7 +381,8 @@ def supervise(child, before, ram_gib):
         except Exception:
             stop_reason = 'Strata stopped because host memory could not be measured'
         if stop_reason:
-            child.kill()
+            if child is not None:
+                child.kill()
 
     monitor = threading.Thread(target=watch)
     monitor.start()
@@ -371,7 +391,7 @@ def supervise(child, before, ram_gib):
     finally:
         finished.set()
         monitor.join()
-        if child.poll() is None:
+        if child is not None and child.poll() is None:
             child.kill()
             child.wait(timeout=5)
         if stop_reason:
@@ -501,7 +521,7 @@ def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=
         'sampling': sampling,
         **stats,
         'reasoning_effort': 'xhigh', 'reasoning_present': True, 'kv': 'int8', 'ple_io': 'mmap',
-        'ram_budget_gib': ram_gib, 'ram_reserve_gib': 8,
+        'ram_budget_gib': ram_gib, **memory_receipt(before),
         'initial_free_ram': before[0], 'initial_free_commit': before[1],
         'vram_reserve_mib': reserve, 'minimum_free_ram': minima[0], 'minimum_free_commit': minima[1],
         'stopped': True}}

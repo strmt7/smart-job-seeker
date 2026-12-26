@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 
+from owned_process import physical_reserve_bytes
 from qualify_rehearsal import AdmissionRefused, QualificationInterrupted, run
 
 REPO = Path(__file__).resolve().parents[1]
@@ -350,7 +351,7 @@ def main():
         (folder / 'fixture.private.json').write_text(json.dumps(fixture), encoding='utf-8')
         result = staged.supervise(run, [sys.executable, '-B', __file__, '--worker', str(folder)], config,
                      folder / 'worker.private.log', 280 if fixture['gpu_check'] else 75,
-                     (22 if fixture['gpu_check'] else 4) * GIB, host_reserve_bytes=6 * GIB)
+                     (22 if fixture['gpu_check'] else 4) * GIB, host_reserve_bytes=physical_reserve_bytes())
         if fixture['app_sha256'] != digest(folder / 'SmartJobseeker.exe'):
             raise RuntimeError('Staged application changed during qualification')
     except QualificationInterrupted as error:

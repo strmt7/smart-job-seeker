@@ -1,7 +1,7 @@
 """Run installed Strata Control under the workspace's private Windows Job.
 
-Control owns the chat template, vision expansion and engine settings. The
-workspace owns the server lifetime, local listener and task evidence.
+Prefer a verified shared Strata runtime. Only a private fallback server
+belongs to the workspace. Both rely on Strata's native request admission.
 """
 import base64
 import contextlib
@@ -12,6 +12,7 @@ import math
 import os
 from pathlib import Path
 import secrets
+import struct
 import subprocess
 import sys
 import time
@@ -19,6 +20,23 @@ import time
 from local_model_worker import reader, root, under
 
 MODEL = 'qwen4-35b-a3b-compact'
+MUSE_CONTEXT = 524288
+MUSE = 'glimmer-gsq-rco-iq3_xxs'
+MUSE_MANIFEST = 'd6af1b22366adb2e1bde5fb5e736a94918485f7766a40080e54bdaaa5ad1747a'
+MUSE_ENGINE = '863de348fa240c32f6cf08bf1a998f0ced02c133a8478c04058a7aafe14c5ab1'
+MUSE_WEIGHTS = ('Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS.gguf', 12627774976,
+                '744d7b43e7b256047920671588dc3e6ad6fb23b99f5cc68e512cfc856c620762')
+DFLASH = ('dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf', 1645665280,
+          'c3e5501f312c505bd77debe4094e45a192aa7b06ec0d7e3a7a3ce0492b15d076')
+MUSE_PROJECTOR = ('mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf', 2055298080,
+                  '8934867026bc5c3a34ae42a2fc56b122c30c4e3e8c6724c3ec5ab598371dc107')
+MUSE_PACK = (
+    ('chat_template.jinja', 17034, 'ea996e9c9830d740c1527fbd51a3dd88ef2633bbfce9a6e969b2d617af5f5be3'),
+    ('tokenizer.json', 194, '97e9cf4e8fb2b90cde3973cb44abbf21ec9830294710f2b431df422b116e7b80'),
+    ('merges.txt', 5431038, 'e935595488cc6907d88cc4498cd6dc6f3c4bdafb873d0391640b44327f5fddda'),
+    ('token_type.json', 404097, 'dd3c620b0fbaa9a04ecd67d26ed2f9796983990b05266748ae714c6266f49ebf'),
+    ('vocab.json', 4038325, 'be0aca617431b2c46733e65d0482d24f4f9bd0c3671f20bdce26371caad916d5'),
+)
 LOOPBACK = '127.0.0.1'
 MANIFEST = '8c643c72028927258e6e57493637c8ebdec4701c9ba5494ddba5ab8139fee047'
 ENGINE = 'b8ccf0ce0fa76358beba5b15cde29f7df6592af23dae57aa03fadc81836e7016'
@@ -74,25 +92,87 @@ def checked_json(raw, digest, api):
     return json.loads(raw, object_pairs_hook=api.unique)
 
 
-def prepare(api, request, stack, images):
-    """Bind the installed paths and build an offline invocation without inheriting user commands."""
-    profile = stack.enter_context(reader(local_file(request['installed'])))
-    cfg = checked_json(profile.read(65537), request['config_sha256'], api)
-    if (cfg.get('model_name') != MODEL or cfg.get('backend') != 'hip'
-            or cfg.get('arch') != 'qwen4exp_q4_lite' or cfg.get('exe') != 'component:strata-q4-lite'
-            or cfg.get('qwen4_loop') or cfg.get('qwen4_mtp_mode') != 'auto'
-            or cfg.get('before_load') or cfg.get('mcp_servers')):
-        raise ValueError('Select the Strata Qwen4 Compact HIP profile with automatic MTP and Loop off')
-    control = root(cfg['cwd'])
-    if not os.path.samefile(sys.executable, under(control, 'python/python.exe')):
-        raise ValueError('Strata Control interpreter changed')
-    vision = cfg['vision']
-    engine = local_file(vision['exe']).parent
+def plain(path):
+    return str(path).removeprefix('\\\\?\\')
+
+
+def verify_engine(api, stack, engine, digest):
     manifest = stack.enter_context(reader(under(engine, 'engine-component.json')))
-    inventory = checked_json(manifest.read(1024**2), MANIFEST, api)['files']
+    inventory = checked_json(manifest.read(1024**2), digest, api)['files']
     api.check_inventory(engine, {entry['path']: entry for entry in inventory})
     for entry in inventory:
         api.hold(stack, engine, entry['path'], entry['bytes'], entry['sha256'])
+
+
+def prepare_muse(api, stack, cfg, directory, control, images):
+    """Resolve the registered HIP shape and hold the original GGUF, drafter and optional projector."""
+    if cfg.get('arch') != 'muse-glimmer' or cfg.get('exe') != 'component:strata-glimmer':
+        raise ValueError('Expected the Muse Glimmer HIP component')
+    engine = root(directory.parent / 'components/shapes/glimmer/engine/0.1.94-windows-x86_64-hip')
+    verify_engine(api, stack, engine, MUSE_MANIFEST)
+    tokenizer = root(cfg['tokenizer'])
+    for artifact in MUSE_PACK:
+        api.hold(stack, tokenizer, *artifact)
+
+    def checked_file(flag, artifact):
+        args = cfg['args']
+        if args.count(flag) != 1 or args[-1] == flag:
+            raise ValueError('Incomplete Muse Glimmer model configuration')
+        path = local_file(args[args.index(flag) + 1])
+        if path.name != artifact[0]:
+            raise ValueError('Unexpected Muse Glimmer artifact')
+        return plain(api.hold(stack, path.parent, *artifact))
+
+    draft = checked_file('--draft', DFLASH)
+    args = ['--model', checked_file('--model', MUSE_WEIGHTS), '--ctx', str(MUSE_CONTEXT),
+            '--parallel', '1', '--kv', 'q8_0', '--draft', draft, '--elastic', '1', '--kv-init', '4096']
+    profile = dict(exe=plain(engine / 'strata-glimmer.exe'), cwd=plain(control), model_name=MUSE,
+                   family='glimmer', arch='muse-glimmer', backend='hip', tokenizer=plain(tokenizer),
+                   reasoning_effort='xhigh', glimmer_draft=draft, drafting='off', lib_dirs=[],
+                   args=args, open_browser=False)
+    if images:
+        projector = checked_file('--mmproj', MUSE_PROJECTOR)
+        args.extend(['--mmproj', projector, '--vision-mode', 'cpu'])
+        profile.update(glimmer_mmproj=projector, glimmer_vision_device='cpu')
+        api.hold(stack, control, 'serve/frontend.py', 266144,
+                 'dfcb8212a2647058d617d6db1b614733725d7df7f7a1999fec9cd9132a46f9bf')
+        api.hold(stack, control, 'serve/structured.py', 13996,
+                 '5db3e6d894c58f37bd1cdd65a06bc2b7e5d168bed6025ecfc6e9cad80ceae09c')
+    return profile
+
+
+def draft_settings(cfg):
+    """Preserve the installed MTP choice without forwarding arbitrary options."""
+    mode = cfg.get('qwen4_mtp_mode')
+    enabled = cfg.get('mtp')
+    if (mode not in ('auto', 'on') or (enabled is not None and enabled is not True)
+            or cfg.get('drafting', 'auto') not in ('auto', 'mtp') or cfg.get('qwen4_loop')):
+        raise ValueError('Select Qwen4 MTP On or Auto with Loop off')
+    if mode == 'on' or enabled or cfg.get('drafting') == 'mtp':
+        return dict(mtp=True, qwen4_mtp_mode='on', drafting='mtp')
+    return dict(qwen4_mtp_mode='auto', drafting='auto')
+
+
+def prepare(api, request, stack, images):
+    """Bind the installed paths and build an offline invocation without inheriting user commands."""
+    path = local_file(request['installed'])
+    profile = stack.enter_context(reader(path))
+    cfg = checked_json(profile.read(65537), request['config_sha256'], api)
+    if (cfg.get('model_name') != request['registration'] or cfg.get('backend') != 'hip'
+            or cfg.get('before_load') or cfg.get('mcp_servers')):
+        raise ValueError('Expected the selected offline Strata HIP profile')
+    control = root(cfg['cwd'])
+    if not os.path.samefile(sys.executable, under(control, 'python/python.exe')):
+        raise ValueError('Strata Control interpreter changed')
+    if request['registration'] == MUSE:
+        result = prepare_muse(api, stack, cfg, path.parent, control, images)
+        return result, cfg.get('port')
+    if (cfg.get('model_name') != MODEL or cfg.get('arch') != 'qwen4exp_q4_lite'
+            or cfg.get('exe') != 'component:strata-q4-lite'):
+        raise ValueError('Select the Strata Qwen4 Compact HIP profile with automatic MTP and Loop off')
+    vision = cfg['vision']
+    engine = local_file(vision['exe']).parent
+    verify_engine(api, stack, engine, MANIFEST)
 
     base = local_file(vision['model']).parent
     native = under(base, 'Compact.gguf')
@@ -118,16 +198,13 @@ def prepare(api, request, stack, images):
     placement_file = stack.enter_context(reader(placement))
     if os.fstat(placement_file.fileno()).st_size != 81944:
         raise ValueError('Unexpected Qwen4 placement profile')
-    def plain(path):
-        return str(path).removeprefix('\\\\?\\')
-
     args = ['--pack', plain(base / 'pack'), '--native', plain(native),
             '--native-dense-gguf', plain(native), '--ple-gguf', plain(ple),
             '--expert-profile', plain(placement), '--ple-io', 'direct', '--expert-cache', 'auto',
             '--kv-grow', '--prefill', '4096', '--kv', 'int8']
     result = dict(exe=plain(engine / 'strata.exe'), cwd=plain(control), arch=cfg['arch'],
                   backend='hip', model_name=MODEL, tokenizer=plain(base / 'pack/tokenizer'),
-                  drafting='auto', qwen4_mtp=plain(base / 'mtp/rt'), qwen4_mtp_mode='auto',
+                  qwen4_mtp=plain(base / 'mtp/rt'), **draft_settings(cfg),
                   qwen4_mtp_sidecar=plain(mtp), qwen4_mtp_spec=2, effort='xhigh', thinking='on',
                   env={'STRATA_PREFILL_CPU_SHARE': 'auto'}, lib_dirs=[], open_browser=False)
     if images:
@@ -138,7 +215,7 @@ def prepare(api, request, stack, images):
                                 gpu=False, max_tokens=api.MAX_IMAGE_TOKENS)
     result['args'] = args + ['--spec', '2', '--max-context', str(api.CONTEXT),
                              '--vram-reserve-mib', str(request['reserve_mib'])]
-    return result
+    return result, cfg.get('port')
 
 
 def check_listener(owner, port):
@@ -159,8 +236,13 @@ def post(api, owner, port, key, route, payload):
                 row.status == 'ESTABLISHED' and row.laddr == (LOOPBACK, port) and row.raddr == peer
                 for row in owner.net_connections('tcp')):
             raise ValueError('The private Strata connection changed owner')
-        client.request('POST', route, body=json.dumps(payload, allow_nan=False).encode(),
-                       headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
+        headers = {'Content-Type': 'application/json'}
+        if key:
+            headers['Authorization'] = 'Bearer ' + key
+        if payload is None:
+            client.request('GET', route, headers=headers)
+        else:
+            client.request('POST', route, body=json.dumps(payload, allow_nan=False).encode(), headers=headers)
         response = client.getresponse()
         if response.status != 200:
             raise ValueError(f'Strata rejected {route} (HTTP {response.status})')
@@ -176,13 +258,68 @@ def post(api, owner, port, key, route, payload):
         client.close()
 
 
-def prompt_evidence(api, result, image):
+def muse_grid(png):
+    """Count merged image patches for the pinned 896px Glimmer projector."""
+    if len(png) < 24 or png[:8] != b'\x89PNG\r\n\x1a\n' or png[12:16] != b'IHDR':
+        raise ValueError('Missing PNG image dimensions')
+    width, height = struct.unpack_from('>II', png, 16)
+    if not width or not height:
+        raise ValueError('Invalid PNG dimensions')
+    if width == height:
+        return min(32, max(8, math.ceil(width / 28))) ** 2
+    x, y = width / 28, height / 28
+    scale = math.sqrt(min(1024, max(64, x * y)) / (x * y))
+
+    def neighbors(side):
+        return (max(1, math.floor(side * scale)), max(1, math.ceil(side * scale)))
+
+    # The engine rounds the rectangular grid to preserve aspect ratio.
+    # Prefer the larger grid on a tie. A very thin strip saturates one axis.
+    error, area = math.inf, 0
+    for columns in neighbors(x):
+        for rows in neighbors(y):
+            if columns * rows > 1024:
+                continue
+            delta = abs(math.log((columns / rows) / (width / height)))
+            if delta < error - 1e-12 or (abs(delta - error) <= 1e-12 and columns * rows > area):
+                error, area = delta, columns * rows
+    return area or 1024
+
+
+def muse_renderer(profile):
+    """Use the installed Control template before the integrated projector expands the patch."""
+    control = Path(profile['cwd'])
+    sys.path[:0] = [str(control / 'tools'), str(control)]
+    try:
+        from serve.frontend import ChatTemplate, openai_to_messages
+        from serve.structured import prepare_format
+        template = ChatTemplate(Path(profile['tokenizer']) / 'chat_template.jinja')
+    finally:
+        del sys.path[:2]
+
+    def render(payload):
+        messages, tools, options = openai_to_messages(payload)
+        messages, _ = prepare_format(payload['response_format'], messages, with_tools=False)
+        return template.render(messages, tools=tools, **options)
+
+    return render
+
+
+def prompt_evidence(api, result, image, model=MODEL, patches=0):
     """Verify the actual rendered context and one ordered image expansion."""
     ids = result['tokens']
-    if (result.get('max_model_len') != api.CONTEXT or not isinstance(ids, list)
+    context = MUSE_CONTEXT if model == MUSE else api.CONTEXT
+    if (result.get('max_model_len') != context or not isinstance(ids, list)
             or not ids or result.get('count') != len(ids)
-            or any(type(i) is not int or not 0 <= i < 248320 for i in ids)):
+            or any(type(i) is not int or not 0 <= i < (202048 if model == MUSE else 248320) for i in ids)):
         raise ValueError('Strata did not confirm the rendered context')
+    digest = hashlib.sha256(json.dumps(ids, separators=(',', ':')).encode()).hexdigest()
+    if model == MUSE:
+        if (ids.count(200092) != int(image) or any(t in ids for t in (200080, 200081, 200090))
+                or not int(image) <= patches <= (api.MAX_IMAGE_TOKENS if image else 0)):
+            raise ValueError('Unexpected Glimmer image placeholder')
+        # Native generation replaces one placeholder with two boundaries and the grid.
+        return len(ids) + patches + int(image), patches, digest
     count = ids.count(248056)
     if (not int(image) <= count <= (api.MAX_IMAGE_TOKENS if image else 0)
             or ids.count(248053) != int(image) or ids.count(248054) != int(image)):
@@ -191,13 +328,12 @@ def prompt_evidence(api, result, image):
         start = ids.index(248053)
         if ids[start+1:start+2+count] != [248056] * count + [248054]:
             raise ValueError('The image tokens are out of sequence')
-    digest = hashlib.sha256(json.dumps(ids, separators=(',', ':')).encode()).hexdigest()
     return len(ids), count, digest
 
 
-def answer(body, size, pixels, limit):
+def answer(body, size, pixels, limit, model=MODEL):
     """Require one natural stop, nonempty reasoning and matching native token counters."""
-    if body.get('model') != MODEL or len(body.get('choices', [])) != 1:
+    if body.get('model') != model or len(body.get('choices', [])) != 1:
         raise ValueError('Unexpected Strata response identity')
     choice = body['choices'][0]
     message = choice['message']
@@ -229,22 +365,28 @@ def answer(body, size, pixels, limit):
     return message['content'], timing
 
 
-def turn(api, task, directory, send, prompt, name, marker):
+def turn(api, task, directory, send, prompt, name, marker, model=MODEL, render=None):
     if marker:
         raise ValueError('First-token tests require a streaming observer')
     if not prompt.strip() or '<|' in prompt or '|>' in prompt:
         raise ValueError('Unsupported token delimiter in the model input')
     parts = []
+    patches = 0
     if name:
-        image = base64.b64encode((directory / name).read_bytes()).decode('ascii')
+        png = (directory / name).read_bytes()
+        if model == MUSE:
+            patches = muse_grid(png)
+        image = base64.b64encode(png).decode('ascii')
         parts.append({'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + image}})
     parts.append({'type': 'text', 'text': prompt})
-    payload = dict(model=MODEL, messages=[dict(role='user', content=parts)], stream=False,
+    payload = dict(model=model, messages=[dict(role='user', content=parts)], stream=False,
                    reasoning_effort='xhigh', temperature=0, response_format={'type': 'json_object'})
-    size, pixels, digest = prompt_evidence(api, send('/tokenize', payload), bool(name))
-    limit = api.generation_budget(size - pixels + int(bool(name)), bool(name))
+    token_input = {'prompt': render(payload), 'parse_special': True} if patches else payload
+    size, pixels, digest = prompt_evidence(api, send('/tokenize', token_input), bool(name), model, patches)
+    limit = api.generation_budget(size - pixels + int(bool(name)), bool(name),
+                                  MUSE_CONTEXT if model == MUSE else api.CONTEXT)
     payload['max_tokens'] = limit
-    content, timing = answer(send('/v1/chat/completions', payload), size, pixels, limit)
+    content, timing = answer(send('/v1/chat/completions', payload), size, pixels, limit, model)
     return lambda: api.parse_final(content, task), timing, None, size, digest
 
 
@@ -257,17 +399,65 @@ def wait_ready(child, owner, ready, profile):
     record = json.loads(ready.read_bytes())
     port = record.get('bound_port')
     if (type(port) is not int or not 1 <= port <= 65535 or record.get('pid') != child.pid
-            or record.get('model_id') != MODEL or record.get('bound_host') != LOOPBACK
+            or record.get('model_id') != profile['model_name'] or record.get('bound_host') != LOOPBACK
             or record.get('model_state') != 'ready' or record.get('api_state') != 'ready'):
         raise ValueError('Unexpected Strata readiness record')
     check_listener(owner, port)
-    engines = [p for p in owner.children(recursive=True) if p.name().lower() == 'strata.exe']
+    verify_engine_process(owner, profile)
+    return port
+
+
+def verify_engine_process(owner, profile):
+    engines = [p for p in owner.children(recursive=True)
+               if p.name().lower() in ('strata.exe', 'strata-glimmer.exe')]
     if len(engines) != 1 or not os.path.samefile(engines[0].exe(), profile['exe']):
         raise ValueError('Expected exactly one installed HIP engine')
     args = engines[0].cmdline()
-    if '--serve' not in args or '--mtp' not in args or '--loop-adapter' in args:
-        raise ValueError('The installed engine did not enable MTP')
-    return port
+    draft = '--draft' if profile['model_name'] == MUSE else '--mtp'
+    if '--serve' not in args or draft not in args or '--loop-adapter' in args:
+        raise ValueError('The installed engine did not enable the expected drafter')
+    if profile['model_name'] == MUSE:
+        for option in ('--model', '--ctx', '--parallel', '--draft', '--kv', '--mmproj', '--vision-mode'):
+            if option in profile['args'] and argument(args, option) != argument(profile['args'], option):
+                raise ValueError('The running Glimmer model differs from its verified assets')
+
+
+def argument(args, key):
+    if args.count(key) != 1 or args[-1] == key:
+        raise ValueError('Invalid Strata launch parameters')
+    return args[args.index(key) + 1]
+
+
+def queue_room(work):
+    """One generating plus two waiting. Strata handles competing reservations atomically."""
+    reserved = work.get('admission_reserved')
+    if (any(type(work.get(k)) is not int or work[k] != expected for k, expected in
+            (('slots_effective', 1), ('max_queue', 2), ('admission_limit', 3)))
+            or type(reserved) is not int or not 0 <= reserved <= 3):
+        raise ValueError('Expected Strata admission for one active task and two waiting tasks')
+    return 3 - reserved
+
+
+def shared_owner(psutil, port, installed):
+    """Accept only the local user's official offline profile and its exact Control binary."""
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError('Invalid registered Strata port')
+    listeners = [row for row in psutil.net_connections('tcp') if row.status == 'LISTEN'
+                 and row.laddr.port == port and row.laddr.ip in (LOOPBACK, '0.0.0.0', '::')]
+    if not listeners:
+        return None
+    if len(listeners) != 1 or listeners[0].laddr.ip != LOOPBACK or not listeners[0].pid:
+        raise ValueError('The Strata port does not belong to one loopback server')
+    owner = psutil.Process(listeners[0].pid)
+    args = owner.cmdline()
+    if (not os.path.samefile(owner.exe(), sys.executable) or owner.username() != psutil.Process().username()
+            or args[1:3] != ['-m', 'serve.server'] or '--offline' not in args
+            or not os.path.samefile(argument(args, '--config'), installed)
+            or argument(args, '--host') != LOOPBACK or argument(args, '--port') != str(port)
+            or argument(args, '--max-queue') != '2' or argument(args, '--engine') != 'strata'):
+        raise ValueError('The registered port is busy. Start the verified offline Strata profile')
+    check_listener(owner, port)
+    return owner
 
 
 def run(api, request, first):
@@ -279,56 +469,91 @@ def run(api, request, first):
     images = task in api.IMAGE_TASKS
     directory = Path(__file__).resolve().parent
     with contextlib.ExitStack() as stack:
-        api.check_headroom(api.available(), budget)
-        profile = prepare(api, request, stack, images)
-        config = directory / 'profile.json'
-        with config.open('x', encoding='utf-8') as output:
-            json.dump(profile, output)
-        ready = directory / 'ready.json'
-        key = secrets.token_hex(32)
-        win = Path(os.environ['SystemRoot'])
-        engine = Path(profile['exe']).parent
-        env = dict(SystemRoot=str(win), WINDIR=str(win), TEMP=str(directory), TMP=str(directory),
-                   USERPROFILE=str(directory), APPDATA=str(directory), LOCALAPPDATA=str(directory),
-                   HIP_VISIBLE_DEVICES='0', STRATA_HOME=str(directory),
-                   STRATA_KEEP_LEFTOVERS='1', STRATA_API_KEY=key, STRATA_OWNER_ATTEST_KEY=secrets.token_hex(32),
-                   PATH=os.pathsep.join(map(str, (engine, engine / 'rocm/bin', win / 'System32', win))))
-        args = [sys.executable, '-I', '-B', str(Path(profile['cwd']) / 'serve/server.py'),
-                '--engine', 'strata', '--config', str(config), '--offline', '--owner-fd', '0',
-                '--host', LOOPBACK, '--port', '0', '--ready-file', str(ready),
-                '--no-fit-max-tokens', '--shutdown-timeout', '8']
-        if any((p.info['name'] or '').lower() in ('strata.exe', 'strata-glimmer.exe', 'strata-q4-lite.exe')
-               for p in psutil.process_iter(['name'])):
-            raise ValueError('A Strata engine is already running. Unload the active model before checking.')
+        profile, port = prepare(api, request, stack, images)
+        muse = profile['model_name'] == MUSE
+        context = MUSE_CONTEXT if muse else api.CONTEXT
+        render = muse_renderer(profile) if muse and images else None
+        shared = shared_owner(psutil, port, request['installed'])
         before = api.available()
-        api.check_headroom(before, budget)
-        with subprocess.Popen(args, cwd=directory, env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW) as child:
-            with api.supervise(child, before, budget) as minima:
-                owner = psutil.Process(child.pid)
-                try:
-                    port = wait_ready(child, owner, ready, profile)
 
-                    def send(route, data):
-                        return post(api, owner, port, key, route, data)
+        def workflow(owner, bound_port, key):
+            def send(route, data=None):
+                return post(api, owner, bound_port, key, route, data)
 
-                    def infer(prompt, name, marker):
-                        return turn(api, task, directory, send, prompt, name, marker)
+            def infer(prompt, name, marker):
+                status = send('/v1/status')
+                if (status['model'] != profile['model_name'] or status['cache_max_tokens'] != context
+                        or (images and status['vision']['available'] is not True)):
+                    raise ValueError('Unexpected effective Strata profile or vision support')
+                if not queue_room(send('/v1/telemetry')['work']):
+                    raise ValueError('Strata is busy with three tasks. Try again when a task finishes')
+                if status['loaded']:
+                    verify_engine_process(owner, profile)
+                else:
+                    api.check_headroom(api.available(), budget)
+                result = turn(api, task, directory, send, prompt, name, marker, profile['model_name'], render)
+                verify_engine_process(owner, profile)
+                return result
 
-                    stats = api.serve_workflow(task, first, directory, infer)
-                finally:
-                    child.stdin.close()
-                    child.wait(timeout=45)
-                if child.returncode != 0 or ready.exists() or owner.is_running():
-                    raise ValueError('Strata shutdown was not confirmed')
+            return api.serve_workflow(task, first, directory, infer)
+
+        if shared:
+            with api.supervise(None, before, budget) as minima:
+                stats = workflow(shared, port, None)
+                check_listener(shared, port)
+        else:
+            api.check_headroom(before, budget)
+            config = directory / 'profile.json'
+            with config.open('x', encoding='utf-8') as output:
+                json.dump(profile, output)
+            ready = directory / 'ready.json'
+            key = secrets.token_hex(32)
+            win = Path(os.environ['SystemRoot'])
+            engine = Path(profile['exe']).parent
+            env = dict(SystemRoot=str(win), WINDIR=str(win), TEMP=str(directory), TMP=str(directory),
+                       USERPROFILE=str(directory), APPDATA=str(directory), LOCALAPPDATA=str(directory),
+                       HIP_VISIBLE_DEVICES='0', STRATA_HOME=str(directory),
+                       STRATA_KEEP_LEFTOVERS='1', STRATA_API_KEY=key, STRATA_OWNER_ATTEST_KEY=secrets.token_hex(32),
+                       PATH=os.pathsep.join(map(str, (engine, engine / 'rocm/bin', win / 'System32', win))))
+            args = [sys.executable, '-I', '-B', str(Path(profile['cwd']) / 'serve/server.py'),
+                    '--engine', 'strata', '--config', str(config), '--offline', '--owner-fd', '0',
+                    '--host', LOOPBACK, '--port', '0', '--ready-file', str(ready),
+                    '--no-fit-max-tokens', '--max-queue', '2', '--shutdown-timeout', '8']
+            if any((p.info['name'] or '').lower() in ('strata.exe', 'strata-glimmer.exe', 'strata-q4-lite.exe')
+                   for p in psutil.process_iter(['name'])):
+                raise ValueError('A Strata engine is already running. Unload the active model before checking.')
+            before = api.available()
+            api.check_headroom(before, budget)
+            with subprocess.Popen(args, cwd=directory, env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW) as child:
+                with api.supervise(child, before, budget) as minima:
+                    owner = psutil.Process(child.pid)
+                    try:
+                        port = wait_ready(child, owner, ready, profile)
+
+                        stats = workflow(owner, port, key)
+                    finally:
+                        child.stdin.close()
+                        child.wait(timeout=45)
+                    if child.returncode != 0 or ready.exists() or owner.is_running():
+                        raise ValueError('Strata shutdown was not confirmed')
+    if muse:
+        identity = dict(model=MUSE_WEIGHTS[0].removesuffix('.gguf'), engine_sha256=MUSE_ENGINE,
+                        kv='q8_0', weights_sha256=MUSE_WEIGHTS[2], draft_sha256=DFLASH[2],
+                        template_sha256=MUSE_PACK[0][2], tokenizer_sha256=MUSE_PACK[1][2])
+    else:
+        identity = dict(model='Qwen4-35B-A3B-Unbound-Compact', engine_sha256=ENGINE,
+                        kv='int8', ple_io='direct', weights_sha256=api.ARTIFACTS[0][2],
+                        ple_sha256=api.ARTIFACTS[1][2], mtp_sha256=MTP[2], draft_sha256=MTP[2],
+                        template_sha256=TEMPLATE[2], tokenizer_sha256=PACK[1][2])
+    if images:
+        identity.update(vision_sha256=(MUSE_PROJECTOR if muse else PROJECTOR)[2], vision_device='cpu')
     return {'inference': {
-        'engine': 'Strata', 'version': '0.1.94', 'control_version': '0.1.96', 'engine_sha256': ENGINE,
-        'model': 'Qwen4-35B-A3B-Unbound-Compact', 'backend': 'HIP', 'context_tokens': api.CONTEXT,
-        'reasoning_effort': 'xhigh', 'reasoning_present': True, 'kv': 'int8', 'ple_io': 'direct',
-        'weights_sha256': api.ARTIFACTS[0][2], 'ple_sha256': api.ARTIFACTS[1][2], 'mtp_sha256': MTP[2],
-        'template_sha256': TEMPLATE[2], 'tokenizer_sha256': PACK[1][2], 'sampling': {'temperature': 0},
-        **({'vision_sha256': PROJECTOR[2], 'vision_device': 'cpu'} if images else {}), **stats,
-        'ram_budget_gib': budget, 'ram_reserve_gib': 8, 'vram_reserve_mib': request['reserve_mib'],
+        'engine': 'Strata', 'version': '0.1.94', 'control_version': '0.1.96', **identity,
+        'backend': 'HIP', 'context_tokens': context, 'reasoning_effort': 'xhigh',
+        'reasoning_present': True, 'sampling': {'temperature': 0}, **stats,
+        'ram_budget_gib': budget, **api.memory_receipt(before), 'vram_reserve_mib': request['reserve_mib'],
         'initial_free_ram': before[0], 'initial_free_commit': before[1],
         'minimum_free_ram': minima[0], 'minimum_free_commit': minima[1],
-        'listener_closed': True, 'stopped': True}}
+        'connection': 'shared' if shared else 'owned', 'admission_limit': 3,
+        'listener_closed': shared is None, 'stopped': True}}
