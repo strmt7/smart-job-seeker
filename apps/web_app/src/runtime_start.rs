@@ -152,7 +152,7 @@ impl Action {
                 candidate,
             } => {
                 #[cfg(windows)]
-                let result = if crate::strata_profile::selected(None, None)? {
+                let result = if crate::strata_profile::explicit()? {
                     return Err("End the Strata session before checking a different model".into());
                 } else {
                     crate::llama_cpp_runtime::qualify(candidate, native_guard(stop))

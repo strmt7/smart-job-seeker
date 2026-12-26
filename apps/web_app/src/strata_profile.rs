@@ -1,12 +1,40 @@
-//! One explicit development profile, plus individual task switches for
-//! comparison runs. Never interpret malformed configuration as permission
-//! to load another engine.
+//! Prefer the installed Qwen profile for a new workspace. Explicit Lite
+//! paths are reserved for reproducing earlier measurements.
 use crate::model_preferences::NativeSelection;
 use std::ffi::OsStr;
 
 #[cfg(windows)]
 pub(crate) const MODEL: &str = "Qwen4-35B-A3B-Unbound-Compact";
 const PROFILE: &str = "SJS_STRATA_PROFILE";
+
+#[cfg(windows)]
+pub(crate) fn explicit() -> Result<bool, String> {
+    choose(std::env::var_os(PROFILE).as_deref(), None, false)
+}
+
+#[cfg(windows)]
+pub(crate) fn installed_config() -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    if [
+        "SJS_STRATA_ENGINE",
+        "SJS_STRATA_PYTHON",
+        "SJS_STRATA_PACK",
+        "SJS_STRATA_VISION_DIR",
+    ]
+    .iter()
+    .any(|key| std::env::var_os(key).is_some())
+    {
+        return None;
+    }
+    let explicit = std::env::var_os("SJS_STRATA_INSTALL");
+    let directory = if let Some(path) = &explicit {
+        PathBuf::from(path)
+    } else {
+        PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Strata/install")
+    };
+    let file = directory.join("strata-qwen4-35b-a3b-compact.json");
+    (explicit.is_some() || file.try_exists().unwrap_or(true)).then_some(file)
+}
 
 fn choose(
     profile: Option<&OsStr>,
@@ -31,11 +59,16 @@ pub(crate) fn selected(
     choice: Option<&NativeSelection>,
 ) -> Result<bool, String> {
     let flag = task.and_then(|key| std::env::var_os(key).map(|value| (key, value)));
-    choose(
+    let requested = choose(
         std::env::var_os(PROFILE).as_deref(),
         flag.as_ref().map(|(key, value)| (*key, value.as_os_str())),
         choice.is_some(),
-    )
+    )?;
+    #[cfg(windows)]
+    if !requested && choice.is_none() {
+        return Ok(installed_config().is_some());
+    }
+    Ok(requested)
 }
 
 #[cfg(test)]

@@ -92,11 +92,31 @@ checks. [Mixed workload and recovery evidence](g1/MIXED_NATIVE_REHEARSAL_2026-11
 
 ## Strata workspace profile
 
-The Windows development build can route model work through Qwen4-35B-A3B
-Unbound Compact in one session without changing saved preferences. It
-needs the verified HIP engine, tokenizer environment, pack and vision
-file described below. Strata Desktop is optional. The application starts
-its own private worker and does not connect to a desktop model server.
+On Windows a workspace without a saved selection discovers the registered
+Qwen4-35B-A3B Unbound Compact profile in `%LOCALAPPDATA%\Strata\install`.
+For a relocated registration, set `SJS_STRATA_INSTALL` to the directory
+containing `strata-qwen4-35b-a3b-compact.json`. Keep the original model and
+PLE files in place. The converted model references the original experts.
+The installed route needs Control 0.1.96, the 0.1.94 Windows HIP component,
+the Compact pack, matching MTP, and the CPU projector for visual work.
+It uses the bundled interpreter and preserves the user's Desktop settings.
+No extra engine or model downloads are required for an existing installation.
+
+The worker checks the profile, engine inventory, model files and prepared
+weights before loading. Control runs offline under the same Windows Job,
+with an ephemeral authenticated loopback listener. The client verifies
+the process that accepted each connection before sending data. The app
+requests 65,536 tokens, xhigh reasoning, automatic MTP, CPU vision, INT8
+KV and a 2,048 MiB GPU reserve. Admission requires at least 30 GiB of
+available RAM and commit capacity for the 22 GiB Job and 8 GiB reserve.
+An active Strata engine blocks another load. Close its model before using
+the workspace check. A failed check never switches to another engine.
+
+Run `python tools/qualify_search_model.py --installed --case workspace`
+against a current Windows SQLCipher build to check text and images in
+one session. Use `--case backend --lifecycle` for search, `--case fit
+--lifecycle` for changed evidence and `--case workspace-document` for
+English and Greek excerpt extraction. Run one at a time.
 
 Desktop lists available models, installed models and running instances
 separately. A catalog entry can appear before any weights are present.
@@ -107,7 +127,10 @@ allocation. The [installed model comparison](g1/STRATA_INSTALLED_2026-12-26.md)
 identifies the versions and settings tested. The 0.1.94 main executable
 cannot replace the older Lite binary in the commands below.
 
-Use the four paths in a fresh shell. The engine is the directory containing
+### Replaying the earlier Lite measurements
+
+The following explicit paths select the earlier Lite worker. Leave them
+unset for the installed profile. The engine is the directory containing
 `engine-component.json`. The vision directory contains the projector itself.
 You can use the pack directory for both if the projector is already there.
 

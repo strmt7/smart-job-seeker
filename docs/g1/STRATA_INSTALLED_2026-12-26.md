@@ -82,11 +82,62 @@ answer lengths and one pass per row preclude a precise speedup estimate.
   [Drafter discussion](https://huggingface.co/ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF/discussions/6)
   and [Qwen MTP comparisons](https://huggingface.co/strata-engine/Qwen4-35B-A3B-Strata/discussions/22)
   use different conditions. Neither provides an accuracy guarantee here.
-* The [workspace worker](STRATA_WORKSPACE_2026-12-26.md) still speaks
-  the older Lite pipe protocol. The installed main engine has different
-  arguments, image handling and lifecycle. Reuse the installed Control
-  profile through one session owner. Verify model identity, request
-  accounting, cancellation, memory pressure, cleanup, exact visual readback
-  and complete held-out journeys before retiring the old path. Never load a
-  second model to silently retry a failed answer. Keep disagreements pending
-  review. These measurements do not qualify automatic submission.
+* The earlier [workspace worker](STRATA_WORKSPACE_2026-12-26.md) used the
+  Lite pipe protocol. The integrated measurements below use the installed
+  Control runtime. Neither set qualifies automatic submission.
+
+## Reverse-order comparisons
+
+The same eight cases ran in reverse **configuration** order. The order
+of the questions and the expected objects stayed fixed. The sampled
+Qwen trial used the model's generation settings of temperature 1, top-k
+20, top-p 0.95 and a fixed seed of 137. Other rows used temperature zero.
+
+| Profile | Exact | Decode tokens/s | Request seconds | Minimum free RAM MiB | Peak GPU MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Muse DFlash, draft length 4 | 8/8 | 71.60 | 61.44 | 17,258 | 15,792 |
+| Muse DFlash, default | 8/8 | 84.86 | 53.61 | 16,833 | 15,786 |
+| Qwen saved Auto | 7/8 | 123.50 | 13.86 | 12,560 | 14,939 |
+| Qwen Auto, parked cache off, 2,048 MiB reserve | 6/8 | 126.70 | 17.33 | 14,904 | 15,027 |
+| Qwen saved Auto with sampling | 6/8 | 122.76 | 18.12 | 15,017 | 14,923 |
+
+Retain default DFlash. Its speed ranking changed when tested second.
+Background GPU occupancy also changed between passes. Both Qwen cache
+configurations scored 13/16 across two runs. One failure with caching
+disabled contained a correct unknown plus unwanted prose. Sampling moved
+the spelling error to the other view and repeated the unsupported denial.
+The evidence supports neither changing the sampling default nor disabling
+conversation caching. These are repeated cases, not independent samples.
+
+## Installed Control through the compiled workspace
+
+The [Windows qualification commands](../RUNTIME_SETUP.md#strata-workspace-profile)
+used an isolated workspace with only the installation directory supplied.
+The app ran the existing model, validated the native tokenizer and stopped
+the listener after each workflow. Times below exclude startup and teardown.
+
+| Workspace case | Verified generations | Decode tokens | Decode tokens/s | Minimum free RAM GiB | Peak GPU GiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Settings text and image | 2 | 73 | 110.6 | 12.80 | 14.70 |
+| Search plan | 1 | 455 | 122.5 | 14.26 | 14.62 |
+| Document excerpts | 1 | 112 | 110.2 | 14.30 | 14.73 |
+| Fit, original | 8 | 4,228 | 138.2 | 14.90 | 14.67 |
+| Fit, additional licence evidence | 6 | 3,169 | 141.9 | 14.85 | 14.66 |
+| Settings after selection changes | 2 | 71 | 97.6 | 10.73 | 14.64 |
+
+On build SHA-256 prefix `ca26ed14fac6`, Settings returned both exact
+answers with 513 image tokens. The cancelled search published no queries.
+The next search returned seven distinct relevant phrases without private
+or unsupported terms. The document check recovered both English and Greek
+excerpts and replayed the saved result. The first fit run stopped on its
+fourth generation during a grouped support check. The original error
+combined several response checks and cannot identify the precise cause.
+
+Build `3e749f60c0ca` separated the response diagnostics and preserved
+saved model selections. The fit rerun passed the original, reopened and
+changed-evidence grades. The score was 55 on reopen. A new licence fact
+made the old assessment stale and changed the score to 70 on reassessment.
+The rebuilt Settings check again verified both answers, 513 image tokens
+and listener closure. A separate unconfigured workspace failed before
+loading a model, as expected. The initial fit failure remains unresolved.
+Complete form journeys and Muse as an application backend remain unqualified.

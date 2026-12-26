@@ -61,7 +61,67 @@ fn device(sample: &Value) -> Result<(u64, u64), String> {
 }
 
 const WORKER: &str = include_str!("strata_runtime.py");
+const CONTROL: &str = include_str!("installed_strata.py");
+const CONTROL_PYTHON: &str = "5d4228a6447fbd60653132ca692fbcf1da95c8229b05ad50176f5046b2401e90";
+const CONTROL_SERVER: &str = "fcdfdf92f283631ed0a1d45506085e4f5b51239c9e7ec7efbea267fc44ae45d1";
 const FRAME: u64 = 256 * 1024;
+
+struct WorkerSource {
+    python: PathBuf,
+    config: Value,
+    // Keep Control's entry points read-only through Job teardown.
+    _held: Option<[std::fs::File; 2]>,
+}
+
+fn worker_source(task: &str) -> Result<WorkerSource, String> {
+    if let Some(profile) = crate::strata_profile::installed_config() {
+        use crate::llama_cpp_runtime::{canonical_local_dir, hold_verified};
+        use std::io::Read;
+        if !profile.is_absolute()
+            || !profile.has_root()
+            || !matches!(profile.components().next(), Some(std::path::Component::Prefix(p))
+                if matches!(p.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)))
+        {
+            return Err("Select a local Strata install directory".into());
+        }
+        let mut bytes = Vec::new();
+        std::fs::File::open(&profile)
+            .and_then(|f| f.take(65537).read_to_end(&mut bytes))
+            .map_err(|_| "Cannot open the installed Qwen4 Compact profile")?;
+        let settings: Value = serde_json::from_slice(&bytes)
+            .map_err(|_| "Cannot read the installed Qwen4 Compact profile")?;
+        let control = canonical_local_dir(std::path::Path::new(
+            settings["cwd"]
+                .as_str()
+                .ok_or("Missing Strata Control folder")?,
+        ))?;
+        let python = control.join("python/python.exe");
+        let held = [
+            hold_verified(&python, CONTROL_PYTHON)?,
+            hold_verified(&control.join("serve/server.py"), CONTROL_SERVER)?,
+        ];
+        return Ok(WorkerSource {
+            python,
+            config: json!({"installed":profile, "config_sha256":waypoint_domain::sha256_hex(&bytes)}),
+            _held: Some(held),
+        });
+    }
+    let python = path("SJS_STRATA_PYTHON")?;
+    let engine = path("SJS_STRATA_ENGINE")?;
+    let pack = path("SJS_STRATA_PACK")?;
+    let vision = if matches!(task, "vision" | "rehearsal" | "workspace")
+        && std::env::var_os("SJS_STRATA_VISION_DIR").is_some()
+    {
+        path("SJS_STRATA_VISION_DIR")?
+    } else {
+        pack.clone()
+    };
+    Ok(WorkerSource {
+        python,
+        config: json!({"engine":engine,"pack":pack,"vision_dir":vision}),
+        _held: None,
+    })
+}
 
 // Windows may briefly retain a child's working directory after its Job drains.
 // Retry only inside the task-bound namespace. Never recursively remove the
@@ -663,16 +723,9 @@ fn run_session<T>(
             "fit" => 1440,
             _ => return Err("Unsupported Strata task".into()),
         });
-    let python = path("SJS_STRATA_PYTHON")?;
-    let engine = path("SJS_STRATA_ENGINE")?;
-    let pack = path("SJS_STRATA_PACK")?;
-    let vision_dir = if matches!(task, "vision" | "rehearsal" | "workspace")
-        && std::env::var_os("SJS_STRATA_VISION_DIR").is_some()
-    {
-        path("SJS_STRATA_VISION_DIR")?
-    } else {
-        pack.clone()
-    };
+    let source = worker_source(task)?;
+    let installed = source.config.get("installed").is_some();
+    let python = source.python;
     #[cfg(test)]
     let vision_seed = if matches!(task, "vision" | "rehearsal") {
         let key = if task == "vision" {
@@ -697,7 +750,11 @@ fn run_session<T>(
     // A rehearsal keeps the browser alive while the engine places experts.
     // Leave room for changing desktop allocations without relaxing either
     // the live GPU floor or the worker's independent host-memory limits.
-    let reserve = baseline.div_ceil(MIB) + if task == "rehearsal" { 3072 } else { 2304 };
+    let reserve = if installed {
+        2048
+    } else {
+        baseline.div_ceil(MIB) + if task == "rehearsal" { 3072 } else { 2304 }
+    };
     let last = Cell::new(Instant::now());
     let peak = Cell::new(baseline);
     let check = || {
@@ -735,6 +792,7 @@ fn run_session<T>(
     let scratch = root.path().join("model-runtime");
     let script = scratch.join("strata_runtime.py");
     std::fs::write(&script, WORKER)
+        .and_then(|()| std::fs::write(scratch.join("installed_strata.py"), CONTROL))
         .and_then(|_| {
             std::fs::write(
                 scratch.join("local_model_worker.py"),
@@ -747,7 +805,11 @@ fn run_session<T>(
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    let ram_gib = worker_budget_gib(task)?;
+    let ram_gib = if installed {
+        22
+    } else {
+        worker_budget_gib(task)?
+    };
     let group =
         ProcessGroup::with_options(ProcessGroupOptions::default().max_memory(ram_gib * GIB))
             .map_err(|e| e.to_string())?;
@@ -811,8 +873,11 @@ fn run_session<T>(
             crate::private_inference::begin_session(&record, &metadata)?;
             ownership = Some((record, metadata));
         }
-        let config = json!({"engine":engine,"pack":pack,"task":task,"reserve_mib":reserve,
-            "ram_budget_gib":ram_gib,"vision_dir":vision_dir,"vision_seed":vision_seed});
+        let mut config = source.config;
+        config["task"] = json!(task);
+        config["reserve_mib"] = json!(reserve);
+        config["ram_budget_gib"] = json!(ram_gib);
+        config["vision_seed"] = json!(vision_seed);
         runtime
             .block_on(input.write_line(&config.to_string()))
             .map_err(|_| "Cannot start Strata worker")?;
@@ -882,6 +947,16 @@ fn run_session<T>(
             Some(seed) => json!({"temperature":1,"top_k":20,"top_p":0.95,"min_p":0,
                 "penalty_repeat":1,"penalty_present":0,"seed":seed}),
         };
+        if installed
+            && (receipt["version"] != "0.1.94"
+                || receipt["control_version"] != "0.1.96"
+                || receipt["listener_closed"] != true
+                || receipt["backend"] != "HIP"
+                || !is_digest(&receipt["mtp_sha256"])
+                || !is_digest(&receipt["template_sha256"]))
+        {
+            return Err("Installed Strata session evidence was incomplete".into());
+        }
         if receipt["sampling"] != sampling
             || session.count == session.invalid
             || receipt["invalid_completions"] != session.invalid
@@ -951,9 +1026,14 @@ fn run_session<T>(
     if receipt.is_null() {
         return Ok((value, json!({"mode":"unused","session_closed":true})));
     }
-    let identity = json!({"worker":waypoint_domain::Sha256Digest::of(WORKER).as_str(),
+    let mut identity = json!({"worker":waypoint_domain::Sha256Digest::of(WORKER).as_str(),
         "task":task,"sampling":receipt["sampling"],"schema_header":SCHEMA_HEADER,"engine":receipt["engine_sha256"],"model":receipt["weights_sha256"],
         "ple":receipt["ple_sha256"],"tokenizer":receipt["tokenizer_sha256"],"vision":receipt["vision_sha256"]});
+    if installed {
+        identity["control"] = json!(waypoint_domain::Sha256Digest::of(CONTROL).as_str());
+        identity["template"] = receipt["template_sha256"].clone();
+        identity["mtp"] = receipt["mtp_sha256"].clone();
+    }
     receipt["profile_sha256"] =
         json!(waypoint_domain::Sha256Digest::of(&identity.to_string()).as_str());
     receipt["baseline_gpu_bytes"] = json!(baseline);

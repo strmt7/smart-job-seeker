@@ -187,7 +187,7 @@ fn held_file_sha256(mut file: &File) -> Result<String, String> {
         .collect())
 }
 
-fn hold_verified(path: &Path, digest: &str) -> Result<File, String> {
+pub(crate) fn hold_verified(path: &Path, digest: &str) -> Result<File, String> {
     let file = hold_file(path, 64 * 1024 * 1024, false)?;
     if held_file_sha256(&file)? != digest {
         return Err("A local inference file failed verification. Repair it in Settings".into());

@@ -60,6 +60,11 @@ def parse_completion(text, task="search"):
     reasoning, boundary, final = text.partition('</think>')
     if not boundary or not reasoning.strip() or '<think>' in text or '<|' in final:
         raise ValueError('Missing Qwen4 reasoning or final-answer boundary')
+    return parse_final(final, task)
+
+
+def parse_final(final, task):
+    """Check the final channel independently from the backend's reasoning format."""
     final = final.strip()
     if task in OBJECT_TASKS and final.startswith('```json\n') and final.endswith('\n```'):
         final = final[8:-4]
@@ -261,13 +266,13 @@ def available():
 
 def check_headroom(sample, ram_gib):
     """Reserve physical headroom and the original system commit allowance independently."""
-    if type(ram_gib) is not int or ram_gib not in (10, 12, 16):
+    if type(ram_gib) is not int or ram_gib not in (10, 12, 16, 22):
         raise ValueError('Invalid Strata memory budget')
     ram, commit = sample
     if ram < (ram_gib + 8) * GIB:
         raise ValueError(f'Strata needs {ram_gib + 8} GiB free physical RAM to start')
-    if commit < 24 * GIB:
-        raise ValueError('Strata needs 24 GiB free system commit capacity to start')
+    if commit < max(24, ram_gib + 8) * GIB:
+        raise ValueError(f'Strata needs {max(24, ram_gib + 8)} GiB free system commit capacity to start')
 
 
 def memory_stop(before, current, ram_gib):
@@ -337,6 +342,105 @@ def generate_turn(child, ids, attachment, sampling, marker, recover):
     return tokens, timing, evidence
 
 
+@contextlib.contextmanager
+def supervise(child, before, ram_gib):
+    """Sample host capacity while the outer Job bounds the whole process tree."""
+    finished = threading.Event()
+    stop_reason = None
+    minima = list(before)
+
+    def watch():
+        nonlocal stop_reason
+        try:
+            while not finished.wait(.5):
+                current = available()
+                for i, value in enumerate(current):
+                    minima[i] = min(minima[i], value)
+                stop_reason = memory_stop(before, current, ram_gib)
+                if stop_reason:
+                    break
+        except Exception:
+            stop_reason = 'Strata stopped because host memory could not be measured'
+        if stop_reason:
+            child.kill()
+
+    monitor = threading.Thread(target=watch)
+    monitor.start()
+    try:
+        yield minima
+    finally:
+        finished.set()
+        monitor.join()
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
+        if stop_reason:
+            raise ValueError(stop_reason)
+
+
+def serve_workflow(task, first, directory, infer):
+    """Bind each turn to its frame and aggregate only verified responses."""
+    count = invalid = 0
+    totals = {'tokens': 0, 'reasoning_tokens': 0, 'elapsed_ms': 0., 'prefill_ms': 0.}
+    prompts = 0
+    image_total = 0
+    recoveries = []
+    while True:
+        request = first if first is not None else receive()
+        first = None
+        if set(request) == {'finish'} and request['finish'] is True:
+            break
+        if task == 'search' and count:
+            raise ValueError('Search accepts one generation only')
+        image = image_request(task, request, count + 1)
+        prompt = request['prompt']
+        if task in OBJECT_TASKS:
+            prompt += ('\nAfter reasoning, return one valid JSON object in the requested shape. '
+                       'Use double quotes, no comments, no Markdown and no surrounding prose.')
+        with contextlib.ExitStack() as frame:
+            name = None
+            if image:
+                name = f'frame-{count + 1}.png'
+                hold(frame, directory, name, request['png_bytes'], request['png_sha256'])
+            marker = None
+            if task in ('mapping', 'history') and not count and sys.argv[1:] == ['--observe-first-token']:
+                marker = (directory / 'generation.started').touch
+            try:
+                decode, timing, recovery, prompt_size, rendered_hash = infer(prompt, name, marker)
+            except ValueError as error:
+                raise ValueError(f'Generation {count + 1}: {error}') from None
+            if marker and task == 'history':
+                (directory / 'generation.finished').touch()
+        image_total += timing.get('image_tokens', 0)
+        count += 1
+        if recovery:
+            recovery.update(sequence=count, png_sha256=request['png_sha256'],
+                            rendered_sha256=rendered_hash)
+            recoveries.append(recovery)
+        prompts += prompt_size
+        for key in totals:
+            totals[key] += timing[key]
+        try:
+            parsed = decode()
+        except InvalidAnswer:
+            if task != 'fit':
+                raise
+            # Only the existing application validator can decide to repair.
+            invalid += 1
+            parsed = None
+        send({'sequence': count, 'response': parsed, 'prompt_tokens': prompt_size,
+              **({'recovery': recovery} if recovery else {}),
+              **({'png_sha256': request['png_sha256'],
+                  'rendered_sha256': rendered_hash} if image else {}),
+              'invalid_answer': parsed is None, 'timing': timing, 'reasoning_present': True})
+    if not count:
+        raise ValueError('Strata finished without a generation')
+    return dict(prompt_tokens=prompts, verified_completions=count - invalid,
+                invalid_completions=invalid, decode_timing=totals,
+                **({'image_tokens': image_total} if task in IMAGE_TASKS else {}),
+                **({'recoveries': recoveries} if recoveries else {}))
+
+
 def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=None, first=None):
     """Run one private HIP child inside the application-owned Windows Job."""
     from tokenizers import Tokenizer
@@ -358,95 +462,29 @@ def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=
     check_headroom(before, ram_gib)
     with subprocess.Popen(args, cwd=directory, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW) as child:
-        finished = threading.Event()
-        stop_reason = None
-        minima = list(before)
-
-        def watch():
-            nonlocal stop_reason
-            try:
-                while not finished.wait(.5):
-                    current = available()
-                    for i, value in enumerate(current):
-                        minima[i] = min(minima[i], value)
-                    stop_reason = memory_stop(before, current, ram_gib)
-                    if stop_reason:
-                        break
-            except Exception:
-                stop_reason = 'Strata stopped because host memory could not be measured'
-            if stop_reason:
-                child.kill()
-
-        monitor = threading.Thread(target=watch)
-        monitor.start()
-        try:
+        with supervise(child, before, ram_gib) as minima:
             info = child.stdout.readline(4097)
             if (not info.startswith(b'INFO engine=strata-q4-lite-serve-0 ')
                     or b'arch=qwen4exp_q4_lite' not in info
                     or (vision and b'images=1' not in info.split())
                     or child.stdout.readline(256).split() != [b'READY', str(CONTEXT).encode(), b'stop']):
                 raise ValueError('Strata did not confirm its Qwen4 context')
-            count = invalid = 0
-            totals = {'tokens': 0, 'reasoning_tokens': 0, 'elapsed_ms': 0., 'prefill_ms': 0.}
-            prompts = 0
-            image_total = 0
-            recoveries = []
-            while True:
-                request = first if first is not None else receive()
-                first = None
-                if set(request) == {'finish'} and request['finish'] is True:
-                    break
-                if task == 'search' and count:
-                    raise ValueError('Search accepts one generation only')
-                image = image_request(task, request, count + 1)
-                prompt = request['prompt']
-                if task in OBJECT_TASKS:
-                    prompt += ('\nAfter reasoning, return one valid JSON object in the requested shape. '
-                               'Use double quotes, no comments, no Markdown and no surrounding prose.')
+
+            def infer(prompt, name, marker):
+                image = name is not None
                 rendered = render(prompt, image)
                 ids = tokenizer.encode(rendered, add_special_tokens=False).ids
-                with contextlib.ExitStack() as frame:
-                    attachment = ''
-                    if image:
-                        name = f'frame-{count + 1}.png'
-                        hold(frame, directory, name, request['png_bytes'], request['png_sha256'])
-                        attachment = f'image={name} '
-                    # Isolated tests need a real generation boundary,
-                    # without exposing prompt, token or candidate contents.
-                    marker = None
-                    if task in ('mapping', 'history') and not count and sys.argv[1:] == ['--observe-first-token']:
-                        marker = (directory / 'generation.started').touch
-                    try:
-                        tokens, timing, recovery = generate_turn(
-                            child, ids, attachment, sampling, marker, task == 'rehearsal')
-                    except ValueError as error:
-                        raise ValueError(f'Generation {count + 1}: {error}') from None
-                    if marker and task == 'history':
-                        (directory / 'generation.finished').touch()
-                prompt_size = len(ids) + (timing['image_tokens'] - 1 if image else 0)
-                image_total += timing.get('image_tokens', 0)
+                tokens, timing, recovery = generate_turn(
+                    child, ids, f'image={name} ' if image else '', sampling, marker, task == 'rehearsal')
                 timing['reasoning_tokens'] = reasoning_tokens(tokens)
-                count += 1
-                if recovery:
-                    recovery.update(sequence=count, png_sha256=request['png_sha256'],
-                                    rendered_sha256=hashlib.sha256(rendered.encode()).hexdigest())
-                    recoveries.append(recovery)
-                prompts += prompt_size
-                for key in totals:
-                    totals[key] += timing[key]
-                try:
-                    parsed = parse_completion(tokenizer.decode(tokens, skip_special_tokens=False), task)
-                except InvalidAnswer:
-                    if task != 'fit':
-                        raise
-                    # Only the existing application validator can decide to repair.
-                    invalid += 1
-                    parsed = None
-                send({'sequence': count, 'response': parsed, 'prompt_tokens': prompt_size,
-                      **({'recovery': recovery} if recovery else {}),
-                      **({'png_sha256': request['png_sha256'],
-                          'rendered_sha256': hashlib.sha256(rendered.encode()).hexdigest()} if image else {}),
-                      'invalid_answer': parsed is None, 'timing': timing, 'reasoning_present': True})
+                size = len(ids) + (timing['image_tokens'] - 1 if image else 0)
+
+                def decode():
+                    return parse_completion(tokenizer.decode(tokens, skip_special_tokens=False), task)
+
+                return decode, timing, recovery, size, hashlib.sha256(rendered.encode()).hexdigest()
+
+            stats = serve_workflow(task, first, directory, infer)
             child.stdin.write(b'QUIT\n')
             child.stdin.flush()
             try:
@@ -455,26 +493,14 @@ def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=
                 raise ValueError('Strata shutdown timed out') from None
             if status != 0:
                 raise ValueError('Strata did not exit normally')
-        finally:
-            finished.set()
-            monitor.join()
-            if child.poll() is None:
-                child.kill()
-                child.wait(timeout=5)
-            if stop_reason:
-                raise ValueError(stop_reason)
-    if not count:
-        raise ValueError('Strata finished without a generation')
     return {'inference': {
         'engine': 'Strata', 'version': identity[0], 'engine_sha256': identity[1], 'backend': 'HIP',
-        **({'vision_sha256': VISION[2], 'image_tokens': image_total, 'vision_device': 'cpu'} if vision else {}),
+        **({'vision_sha256': VISION[2], 'vision_device': 'cpu'} if vision else {}),
         'weights_sha256': ARTIFACTS[0][2], 'ple_sha256': ARTIFACTS[1][2], 'tokenizer_sha256': ARTIFACTS[2][2],
         'model': 'Qwen4-35B-A3B-Unbound-Compact', 'context_tokens': CONTEXT,
         'sampling': sampling,
-        **({'recoveries': recoveries} if recoveries else {}),
+        **stats,
         'reasoning_effort': 'xhigh', 'reasoning_present': True, 'kv': 'int8', 'ple_io': 'mmap',
-        'prompt_tokens': prompts, 'verified_completions': count - invalid,
-        'invalid_completions': invalid, 'decode_timing': totals,
         'ram_budget_gib': ram_gib, 'ram_reserve_gib': 8,
         'initial_free_ram': before[0], 'initial_free_commit': before[1],
         'vram_reserve_mib': reserve, 'minimum_free_ram': minima[0], 'minimum_free_commit': minima[1],
@@ -482,7 +508,7 @@ def generate(engine, paths, identity, task, reserve, ram_gib, vision=None, seed=
 
 
 def execute(request):
-    """Admit one local workflow from the Rust owner, without a network listener."""
+    """Admit one local workflow from the Rust owner, using one supervised engine."""
     first = None
     if request.get('task') in ('rehearsal', 'workspace', 'workspace_text'):
         # Input validation and manual walls may need no generation.
@@ -491,6 +517,9 @@ def execute(request):
         if set(first) == {'finish'} and first['finish'] is True:
             return {'unused': True}
         image_request(request['task'], first, 1)
+    if 'installed' in request:
+        import installed_strata
+        return installed_strata.run(sys.modules[__name__], request, first)
     from local_model_worker import root
     try:
         import tokenizers
@@ -527,7 +556,7 @@ def failure_summary(error):
     sites = []
     while trace is not None:
         code = trace.tb_frame.f_code
-        if code.co_filename == __file__ and code.co_name != '<module>':
+        if Path(code.co_filename).name in ('strata_runtime.py', 'installed_strata.py') and code.co_name != '<module>':
             sites.append(f'{code.co_name}:{trace.tb_lineno}')
         trace = trace.tb_next
     location = ' / '.join(sites[-3:]) or 'startup'

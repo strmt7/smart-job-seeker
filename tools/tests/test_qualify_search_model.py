@@ -20,6 +20,55 @@ with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.p
 
 with patch.object(sys, 'path', [str(search.REPO / 'apps/web_app/src'), *sys.path]):
     import strata_runtime as strata
+    import installed_strata as control
+
+
+class InstalledControlTests(unittest.TestCase):
+    def test_receipt_requires_one_complete_answer_and_matching_counters(self):
+        body = dict(model=control.MODEL, choices=[dict(finish_reason='stop', message=dict(
+            role='assistant', reasoning_content='fictional', content='{"value":"Αθήνα"}'))],
+            usage=dict(prompt_tokens=30, completion_tokens=12, total_tokens=42,
+                       completion_tokens_details=dict(reasoning_tokens=5)),
+            timings=dict(predicted_n=12, predicted_ms=93, prompt_ms=120))
+        content, timing = control.answer(body, 30, 7, 16)
+        self.assertEqual(strata.parse_final(content, 'workspace'), {'value': 'Αθήνα'})
+        self.assertEqual(timing['image_tokens'], 7)
+        choice = body['choices'][0]
+        for field, key, wrong in [
+                (body, 'model', 'different'), (choice, 'finish_reason', 'length'),
+                (choice['message'], 'reasoning_content', ' '), (choice['message'], 'tool_calls', [{}]),
+                (body['usage'], 'total_tokens', 41), (body['usage'], 'prompt_tokens', 31),
+                (body['usage']['completion_tokens_details'], 'reasoning_tokens', 0),
+                (body['timings'], 'predicted_n', 10), (body['timings'], 'predicted_ms', float('nan'))]:
+            with self.subTest(key=key), patch.dict(field, {key: wrong}), self.assertRaises(ValueError):
+                control.answer(body, 30, 7, 16)
+
+    def test_image_tokens_are_ordered_and_bound_to_the_actual_context(self):
+        def verify(ids, image=True, context=65536):
+            return control.prompt_evidence(strata, dict(tokens=ids, count=len(ids), max_model_len=context), image)
+        valid = [1, 248053, 248056, 248056, 248054, 8]
+        self.assertEqual(verify(valid)[:2], (6, 2))
+        self.assertEqual(verify([10, 11], False)[:2], (2, 0))
+        for args in [(valid, False), (valid, True, 32768), ([1],), (valid + valid,),
+                     ([248053, 248056, 248054, 248056],), ([248053] + [248056]*1025 + [248054],)]:
+            with self.assertRaises(ValueError):
+                verify(*args)
+
+    def test_changed_profile_and_invalid_listener_fail_before_transmission(self):
+        data = b'{"a":1,"a":2}'
+        for digest in ['a'*64, hashlib.sha256(data).hexdigest()]:
+            with self.assertRaises(ValueError):
+                control.checked_json(data, digest, strata)
+        with patch.object(control.http.client, 'HTTPConnection') as connect, self.assertRaises(ValueError):
+            control.post(strata, SimpleNamespace(is_running=lambda: False), 9, 'example', '/tokenize', {})
+        connect.assert_not_called()
+
+    def test_admission_preserves_physical_and_commit_headroom(self):
+        gib = 1024**3
+        strata.check_headroom((30*gib, 30*gib), 22)
+        for sample in [(30*gib-1, 30*gib), (30*gib, 30*gib-1)]:
+            with self.assertRaises(ValueError):
+                strata.check_headroom(sample, 22)
 
 
 class StrataProtocolTests(unittest.TestCase):

@@ -113,7 +113,8 @@ def grade(case, queries):
 def assess(folder, app, env, report, lifecycle):
     """Reuse the frozen fit workflow and optionally repeat with changed evidence."""
     import qualify_fit_workflow as fit
-    env['SJS_STRATA_FIT'] = '1'
+    if 'SJS_STRATA_INSTALL' not in env:
+        env['SJS_STRATA_FIT'] = '1'
 
     def open_workspace(log, observer):
         return headless_workspace(app, folder, env, log, observer, fit.ROUTES)
@@ -209,25 +210,36 @@ def execute(folder, settings, report):
     app = Path(settings['app'])
     if digest(app) != settings['app_sha256']:
         raise ValueError('Compiled build changed')
+    if 'install' in settings:
+        # Keep the application profile and candidate workspace isolated. Only
+        # expose the location of the existing read-only Control profile.
+        env['SJS_STRATA_INSTALL'] = settings['install']
+    elif case != 'workspace-unconfigured':
+        env.update(SJS_STRATA_ENGINE=settings['engine'], SJS_STRATA_PACK=settings['pack'],
+                   SJS_STRATA_PYTHON=settings['python'])
+        if case.startswith('workspace'):
+            env['SJS_STRATA_PROFILE'] = '1'
+        if case == 'workspace':
+            env['SJS_STRATA_VISION_DIR'] = settings['vision']
+    else:
+        env['SJS_STRATA_PROFILE'] = '1'
     if case == 'workspace-document':
-        env.update(SJS_STRATA_PROFILE='1', SJS_STRATA_ENGINE=settings['engine'],
-                   SJS_STRATA_PYTHON=settings['python'], SJS_STRATA_PACK=settings['pack'])
         with headless_workspace(app, folder, env, 'app', report, DOCUMENT_ROUTES) as request:
             check_document(request, report)
         return
     if case in ('workspace', 'workspace-unconfigured'):
-        env['SJS_STRATA_PROFILE'] = '1'
-        if case == 'workspace':
-            env.update(SJS_STRATA_ENGINE=settings['engine'], SJS_STRATA_PACK=settings['pack'],
-                       SJS_STRATA_PYTHON=settings['python'], SJS_STRATA_VISION_DIR=settings['vision'])
         with headless_workspace(app, folder, env, 'app', report, PROFILE_ROUTES) as request:
             check_profile(request, report, unconfigured=case == 'workspace-unconfigured')
+            if 'install' in settings:
+                evidence = report['check']['result']
+                if (evidence.get('version') != '0.1.94' or evidence.get('control_version') != '0.1.96'
+                        or evidence.get('listener_closed') is not True):
+                    raise ValueError('The installed Strata worker was not verified')
         return
-    env.update(SJS_STRATA_ENGINE=settings['engine'],
-               SJS_STRATA_PYTHON=settings['python'], SJS_STRATA_PACK=settings['pack'])
     if case == 'fit':
         return assess(folder, app, env, report, settings["lifecycle"])
-    env['SJS_STRATA_SEARCH'] = '1'
+    if 'install' not in settings:
+        env['SJS_STRATA_SEARCH'] = '1'
     facts, instruction, _, _ = CASES[case]
     with headless_workspace(app, folder, env, 'app', report, ROUTES) as request:
         profile = request('/api/profile', method='GET')
@@ -275,6 +287,7 @@ def main():
     parser.add_argument('--vision', type=Path, help='Directory containing the verified workspace projector')
     parser.add_argument('--lifecycle', action='store_true', help='Verify search cancellation and stale inputs, or re-score the changed fit profile')
     parser.add_argument('--engine', type=Path)
+    parser.add_argument('--installed', action='store_true', help='Use the installed Strata Control profile')
     parser.add_argument('--pack', type=Path)
     parser.add_argument('--python', type=Path, help='Use an existing tokenizer interpreter instead of private setup')
     parser.add_argument('--worker', type=Path, help=argparse.SUPPRESS)
@@ -294,7 +307,9 @@ def main():
         return
     if args.case.startswith('workspace') and args.lifecycle:
         parser.error('Lifecycle comparisons require a search or fit case')
-    if args.case != 'workspace-unconfigured' and not all([args.engine, args.pack]):
+    if args.installed and (args.engine or args.pack or args.vision or args.python or args.case == 'workspace-unconfigured'):
+        parser.error('Installed Control uses only its registered model profile')
+    if not args.installed and args.case != 'workspace-unconfigured' and not all([args.engine, args.pack]):
         parser.error('Select --engine and --pack')
     app = (args.build / 'waypoint_web.exe').resolve(strict=True)
     build = json.loads((args.build / 'waypoint-build.json').read_text('utf-8-sig'))
@@ -304,10 +319,13 @@ def main():
     print(folder, flush=True)
     inputs = dict(case=args.case, lifecycle=args.lifecycle, harness_sha256=digest(Path(__file__)),
                   app=str(app), app_sha256=build['executable_sha256'])
-    if args.case != 'workspace-unconfigured':
+    if args.installed:
+        install = Path(os.environ.get('SJS_STRATA_INSTALL') or Path(os.environ['LOCALAPPDATA']) / 'Strata/install')
+        inputs['install'] = str(install.resolve(strict=True))
+    elif args.case != 'workspace-unconfigured':
         inputs.update(engine=str(args.engine.resolve(strict=True)), pack=str(args.pack.resolve(strict=True)),
                       python=str(args.python.resolve(strict=True) if args.python else prepare_python(folder)))
-    if args.case == 'workspace':
+    if args.case == 'workspace' and not args.installed:
         inputs['vision'] = str((args.vision or args.pack).resolve(strict=True))
     (folder / 'inputs.private.json').write_text(json.dumps(inputs, indent=2), encoding='utf-8')
     owner = {}
@@ -318,7 +336,7 @@ def main():
         run_with_private_scratch([sys.executable, '-B', __file__, '--worker', str(folder)],
                                  {**os.environ, 'SJS_SEARCH_OWNER': folder.name},
                                  folder / 'worker.private.log', owner, deadline,
-                                 18 * GIB, 8 * GIB)
+                                 (23 if args.installed else 18) * GIB, 8 * GIB)
     finally:
         (folder / 'owner.private.json').write_text(json.dumps(owner, indent=2), encoding='utf-8')
     if owner['run']['exit_code'] or digest(app) != inputs['app_sha256']:

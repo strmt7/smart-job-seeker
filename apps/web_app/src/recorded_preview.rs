@@ -262,12 +262,10 @@ pub(crate) fn render(
         .parent()
         .ok_or("Model record folder is unavailable")?;
     let duration = std::time::Duration::from_secs(archive.config.seconds);
-    if crate::strata_profile::selected(Some("SJS_STRATA_REHEARSAL"), None)? {
+    let model = selection.native_selection();
+    if crate::strata_profile::selected(Some("SJS_STRATA_REHEARSAL"), model.as_ref())? {
         if selection.native_choice.is_some() {
-            return Err(
-                "Strata rehearsal requires SJS_STRATA_REHEARSAL=1 and no custom model selection"
-                    .into(),
-            );
+            return Err("The Strata rehearsal override conflicts with a saved custom model".into());
         }
         let deadline = std::time::Instant::now()
             .checked_add(duration)
@@ -303,7 +301,6 @@ pub(crate) fn render(
     }
     let namespace = crate::private_inference::checked_namespace(attempt, task)?;
     let mut archive = Some(archive);
-    let model = selection.native_selection();
     let runtime = run_rehearsal(model, &namespace, duration, |native| {
         let prepared = archive.take().ok_or("Saved replay is unavailable")?;
         // Keep admission and browser outcomes separate. Once the actor starts,
