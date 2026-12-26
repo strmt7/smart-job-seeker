@@ -432,9 +432,26 @@ For `--strata`, set the absolute `SJS_STRATA_ENGINE`, `SJS_STRATA_PYTHON`,
 runner reads them in place. It requires an isolated browser, one preparation
 of the frozen job, no cancellation, a read after restart and confirmed
 teardown. Use `--strata-cancel` separately to test stopping work.
-Version 5 receipts retain the isolation evidence. They are ineligible
-for held-out qualification. The scorer rechecks the isolation report and
+Versions 5 and 6 retain the isolation evidence and are ineligible for
+held-out qualification. The scorer rechecks the isolation report and
 the native result when importing a completed run.
+
+Add `--model-entry-order` to `--strata` to ask the model to order supported
+answers in the current view. Omit it for the default order. Version 6
+records the request and checks the native setting separately. Continue
+the same panel with the same setting. Compare different settings in
+separate panels. Version 5 represents the default order.
+
+Inspect `entry_order` for the number of views with a plan, changes to
+the attempted order, planned entries, attempts, verified entries and
+choices discarded on refresh. Enabling the option does not imply the
+model made a choice. A page may have just one supported answer.
+
+An empty fictional page can stop before the first inference. Only a
+declared single-page manual stop with no fields or barriers, a closed
+unused session and verified candidate, image and replay evidence can
+qualify this way. The report marks it `model_unused` and credits zero
+generations. It supplies no model identity or final-review evidence.
 
 ### Fictional development panel
 

@@ -986,7 +986,39 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
                 development_only=True)
 
 
-def evaluate_case(binding, rehearsal, admission, *, evidence_root=None, _views=None, strata_seed=None):
+def unused_session_evidence(binding, rehearsal, admission, views):
+    """Recognize only a closed, idle worker on a declared empty development page."""
+    case = binding['case']
+    workflow = case['workflow']
+    terminal = workflow['terminal']
+    empty_lists = ('fields', 'fact_plans', 'history_plans', 'qualification_plans', 'attachment_plans',
+                   'navigation_plans', 'progress_checkpoints', 'dialogs', 'public_research')
+    if (binding['schema'] != 6 or case.get('source_kind') != 'fictional' or case['partition'] != 'development'
+            or case['expected_fields'] != [] or workflow['sections'] != [[]]
+            or terminal['kind'] != 'manual_review' or terminal['reason'] != 'no_editable_fields'
+            or terminal['barriers'] != [] or set(admission) != {'mode', 'session_closed'}
+            or admission['mode'] != 'unused' or admission['session_closed'] is not True
+            or any(rehearsal.get(key) != [] for key in empty_lists)
+            or rehearsal.get('public_research_enabled') is not False
+            or not exact_count(rehearsal.get('conditional_replans'), 0)
+            or 'vision_model' not in rehearsal or rehearsal['vision_model'] is not None
+            or rehearsal.get('visual_gate') != dict(required=True, available=False, targets=[])
+            or rehearsal.get('sections') != [dict(status='stopped', view=1, reason='no_editable_fields')]
+            or not isinstance(views, list) or len(views) != 1 or not isinstance(views[0], dict)):
+        raise ValueError('Unused session requires an empty fictional manual stop')
+    page = views[0]
+    if (page.get('kind') != 'page' or page.get('fields') != [] or page.get('walls') != []
+            or page.get('independent_entry') != dict(barrier_count=0, barriers=[], blocked=False)
+            or any(not exact_count(page.get(key), 0)
+                   for key in ('field_count', 'wall_count', 'omitted_fields', 'omitted_walls'))
+            or 'final_summary' in page or page.get('final_review', False) is not False):
+        raise ValueError('Unused session has unexpected page evidence')
+    return dict(model_engine=None, model_unused=True, development_only=True, verified_completions=0,
+                **check_entry_orders(rehearsal, views, None))
+
+
+def evaluate_case(binding, rehearsal, admission, *, evidence_root=None, _views=None, strata_seed=None,
+                  compiled_strata=False):
     """Account for observed entries against the independently bound frozen case and runtime evidence.
 
     Args:
@@ -996,6 +1028,7 @@ def evaluate_case(binding, rehearsal, admission, *, evidence_root=None, _views=N
         evidence_root: Optional owned evidence directory required by applicable schema.
         _views: Saved journey views supplied only by the whole-journey grader.
         strata_seed: Independently requested rehearsal sampler seed, absent for greedy decoding.
+        compiled_strata: Permit a closed unused session on a bound empty page.
 
     Returns:
         Case scoring result retaining field gate and uncertainty; not submission evidence.
@@ -1028,6 +1061,8 @@ def evaluate_case(binding, rehearsal, admission, *, evidence_root=None, _views=N
         model = strata_rehearsal_evidence(admission, rehearsal, _views, root, strata_seed)
     elif strata_seed is not None:
         raise ValueError('A seeded Strata trial requires Strata evidence')
+    elif compiled_strata and isinstance(admission, dict) and admission.get('mode') == 'unused':
+        model = unused_session_evidence(binding, rehearsal, admission, _views)
     else:
         model = model_evidence(admission)
     if binding['schema'] >= 2:
@@ -1166,11 +1201,11 @@ def evaluate_values(binding, rehearsal, model, actual, evidence_root):
             'scope': f"Independent schema-{binding['schema']} value/control truth and native image identity; declared scope only, no submission claim"}
 
 
-def evaluate_saved_preview(binding, preview, *, evidence_root, strata_seed=None):
+def evaluate_saved_preview(binding, preview, *, evidence_root, strata_seed=None, compiled_strata=False):
     """Grade the collected result of the real saved-form flow against frozen truth."""
     rehearsal, admission = preview['rehearsal'], preview['model_admission']
     result = evaluate_case(binding, rehearsal, admission, evidence_root=evidence_root,
-                           _views=preview.get('views'), strata_seed=strata_seed)
+                           _views=preview.get('views'), strata_seed=strata_seed, compiled_strata=compiled_strata)
     if binding['schema'] < 5:
         return result
     case = binding['case']

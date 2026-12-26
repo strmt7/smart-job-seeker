@@ -1767,6 +1767,80 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.assertFalse(result['passed'])
         self.assertTrue(result['case']['journey']['false_ready'])
 
+    def test_unused_session_only_proves_an_empty_compiled_development_stop(self):
+        attempt = '2' * 32
+        evidence = self.root / 'workspace/application-records' / f'fixture-{attempt}' / 'screenshots'
+        evidence.mkdir(parents=True)
+        snapshot = evidence / 'rehearsal-candidate.json'
+        snapshot.write_bytes(b'{}')
+        view = self.view(1, 1, [], self.current)
+        view.update(kind='page', walls=[])
+        view['independent_entry']['blocked'] = False
+        (evidence / view['image']).write_bytes((self.root / view['image']).read_bytes())
+        stop = dict(kind='manual_review', reason='no_editable_fields', document_url_sha256=self.current, barriers=[])
+        self.case.update(expected_fields=[], workflow=dict(sections=[[]], terminal=stop),
+                         candidate_snapshot_sha256=corpus.sha(snapshot), partition='development')
+        rehearsal = self.preview['rehearsal']
+        rehearsal.update(fields=[], sections=[dict(status='stopped', view=1, reason='no_editable_fields')],
+                         candidate_source=dict(profile_sha256=self.case['profile_sha256'],
+                                               snapshot_sha256=corpus.sha(snapshot)),
+                         fact_plans=[], history_plans=[], qualification_plans=[], attachment_plans=[],
+                         navigation_plans=[], progress_checkpoints=[], dialogs=[], public_research=[],
+                         public_research_enabled=False, conditional_replans=0, vision_model=None,
+                         visual_gate=dict(required=True, available=False, targets=[]))
+        admission = dict(mode='unused', session_closed=True)
+        self.preview.update(views=[view], model_admission=admission)
+        path = self.write('corpus.json', json.dumps(dict(schema=6, corpus_id='idle', revision=1, cases=[self.case])))
+        binding = corpus.bind_case(path, 'complete', self.manifest, self.profile, candidate_snapshot=snapshot)
+        terminal = dict(attempt_id=attempt, result=dict(preview=self.preview))
+
+        def grade():
+            return panel.grade_frozen_case(self.root, binding, terminal, strata=True)
+
+        result = grade()
+        self.assertTrue(result['passed'])
+        self.assertIsNone(result['case']['model_engine'])
+        self.assertTrue(result['case']['model_unused'])
+        self.assertEqual(result['case']['verified_completions'], 0)
+        with self.assertRaises(ValueError):
+            panel.grade_frozen_case(self.root, binding, terminal)
+        case = binding['case']
+        for obj, change in ((case, dict(partition='held_out')), (case, dict(expected_fields=[{}])),
+                            (case['workflow']['terminal'], dict(kind='final_review')), (view, dict(omitted_fields=1)),
+                            (view, dict(final_review=True)), (view, dict(sha256='0' * 64)),
+                            (rehearsal, dict(fact_plans=[{}])), (admission, dict(session_closed=1)),
+                            (admission, dict(verified_completions=1)), (self.preview, dict(truncated=True))):
+            previous = obj.copy()
+            obj.update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                grade()
+            obj.clear()
+            obj.update(previous)
+        snapshot.write_bytes(b'changed')
+        with self.assertRaises(ValueError):
+            grade()
+
+    def test_interrupted_development_receipts_cannot_mix_ordering_modes(self):
+        cases = [dict(self.case, partition='development', candidate_snapshot_sha256='d' * 64,
+                      id=name, family=name, input_manifest_sha256=digit * 64)
+                 for name, digit in [('first', '1'), ('second', '2')]]
+        path = self.write('corpus.json', json.dumps(dict(schema=6, corpus_id='order', revision=1, cases=cases)))
+        receipts = []
+        for case in cases:
+            receipt = dict(complete=False, source_sha256='6' * 64, scenario='mixed',
+                           sources={'tools/qualify_preparation_ui.py': '7' * 64},
+                           original_case=panel.compiled_binding(case, corpus.sha(path)),
+                           receipt_version=6, model_entry_order_requested=True,
+                           steps=[dict(name='seed', interruption=dict(reason='operator_interrupt',
+                                                                       owned_tree_drained=True))])
+            receipts.append(self.write(case['id'] + '.json', json.dumps(receipt)))
+        result = panel.summarize(path, receipts, 'development', self.root, compiled=True)
+        self.assertEqual(result['counts']['harness_failures'], 2)
+        receipt['model_entry_order_requested'] = False
+        receipts[-1].write_text(json.dumps(receipt), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'different entry controllers'):
+            panel.summarize(path, receipts, 'development', self.root, compiled=True)
+
     def test_terminal_document_requires_the_matching_archived_transition(self):
         stop = self.preview['rehearsal']['sections'][-1]
         receipt = stop.pop('document_transition')

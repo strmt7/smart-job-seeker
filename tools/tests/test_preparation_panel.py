@@ -414,6 +414,44 @@ class PreparationPanelTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 verify(**change)
 
+    def test_strata_order_requires_native_selection_and_separate_plan_evidence(self):
+        grade = {"model_ordered_views": 0}
+        rehearsal = {}
+        terminal = {"result": {"preview": {"rehearsal": rehearsal}}}
+        legacy = {"receipt_version": 5}
+        request = {"receipt_version": 6, "model_entry_order_requested": True}
+        preparation.verify_entry_controller(legacy, terminal, grade)
+        for invalid in ({"receipt_version": 6}, dict(request, model_entry_order_requested=1),
+                        dict(legacy, model_entry_order_requested=True), {"receipt_version": 7}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                preparation.entry_controller(invalid)
+        with self.assertRaisesRegex(ValueError, "Native entry ordering"):
+            preparation.verify_entry_controller(request, terminal, grade)
+        rehearsal["model_entry_order_enabled"] = True
+        # A one-field view has no ordering opportunity even when enabled.
+        preparation.verify_entry_controller(request, terminal, grade)
+        grade["model_ordered_views"] = 1
+        preparation.verify_entry_controller(request, terminal, grade)
+        for disabled in (legacy, dict(request, model_entry_order_requested=False)):
+            for enabled in (False, True, 0):
+                rehearsal["model_entry_order_enabled"] = enabled
+                with self.subTest(enabled=enabled), self.assertRaises(ValueError):
+                    preparation.verify_entry_controller(disabled, terminal, grade)
+
+    def test_ordered_panel_requires_strata_and_rejects_controller_drift(self):
+        with (patch.object(sys, "argv", ["qualify", "--model-entry-order"]),
+              redirect_stderr(StringIO()) as errors, self.assertRaises(SystemExit)):
+            preparation.main()
+        self.assertIn("--model-entry-order requires --strata", errors.getvalue())
+        self.args.after_receipt = self.previous_receipt()
+        prior = json.loads(self.args.after_receipt.read_bytes())
+        prior.update(receipt_version=6, model_entry_order_requested=True)
+        self.args.after_receipt.write_text(json.dumps(prior), encoding="utf-8")
+        self.args.strata = True
+        with self.assertRaisesRegex(ValueError, "Cannot change entry ordering"):
+            self.run_segment(lambda *_args, **_kwargs: self.fail("unexpected launch"))
+        self.assertFalse(list(self.root.glob("preparation-panel-*")))
+
     def test_strata_refuses_unqualified_modes_before_launch(self):
         for args in ([], ["--fixture", "example", "--strata-cancel"], ["--model-directory", "example"],
                      ["--run-panel", "example", "--partition", "held_out"], ["--preflight-only"]):

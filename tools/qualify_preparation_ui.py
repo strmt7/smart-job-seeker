@@ -436,7 +436,7 @@ def grade_frozen_case(root, binding, terminal, *, strata=False):
     """
     preview = terminal["result"]["preview"]
     record = archive_record(root, terminal["attempt_id"])
-    evaluation = evaluate_saved_preview(binding, preview, evidence_root=record / "screenshots")
+    evaluation = evaluate_saved_preview(binding, preview, evidence_root=record / "screenshots", compiled_strata=strata)
     case = binding["case"]
     empty_manual_stop = (evaluation["workflow_completion"] == "verified_declared_manual_review"
                          and not case["expected_fields"]
@@ -446,8 +446,10 @@ def grade_frozen_case(root, binding, terminal, *, strata=False):
     if strata:
         # evaluate_saved_preview independently binds the private session,
         # asset hashes, profile, image generations and candidate snapshot.
+        unused = empty_manual_stop and evaluation.get("model_unused") is True
         if (case["partition"] != "development" or case.get("source_kind") != "fictional"
-                or evaluation.get("model_engine") != "Strata" or evaluation.get("development_only") is not True):
+                or (not unused and evaluation.get("model_engine") != "Strata")
+                or evaluation.get("development_only") is not True):
             raise ValueError("Strata requires a verified fictional development observation")
         reviewed = evaluation["verified_completions"] >= minimum
     else:
@@ -872,7 +874,34 @@ class PanelExecution:
     package_manifest_sha256: str | None = None
 
 
-def resume_after_receipt(path, cases, partition, corpus_digest, source_state, package_manifest_sha256, *, strata=False):
+def entry_controller(receipt):
+    """Return the requested controller, preserving pre-experiment compiled receipts."""
+    version = receipt.get("receipt_version", 1)
+    if type(version) is not int or version not in range(1, 7):
+        raise ValueError("Unsupported compiled receipt version")
+    if version < 6:
+        if "model_entry_order_requested" in receipt:
+            raise ValueError("Unexpected entry order request on a legacy receipt")
+        return False
+    requested = receipt.get("model_entry_order_requested")
+    if type(requested) is not bool:
+        raise ValueError("Missing or invalid compiled entry order request")
+    return requested
+
+
+def verify_entry_controller(receipt, terminal, grade):
+    """Check native controller selection independently of how often it could act."""
+    requested = entry_controller(receipt)
+    rehearsal = terminal["result"]["preview"]["rehearsal"]
+    enabled = rehearsal.get("model_entry_order_enabled", False if receipt["receipt_version"] == 5 else None)
+    ordered = grade["model_ordered_views"]
+    if (enabled is not requested or type(ordered) is not int or ordered < 0
+            or (ordered and not requested)):
+        raise ValueError("Native entry ordering disagrees with compiled controller")
+
+
+def resume_after_receipt(path, cases, partition, corpus_digest, source_state, package_manifest_sha256, *,
+                         strata=False, model_entry_order=False):
     """Bind the next segment to the last allocated case's finalized receipt.
 
     Args:
@@ -882,6 +911,8 @@ def resume_after_receipt(path, cases, partition, corpus_digest, source_state, pa
         corpus_digest: Digest of the frozen corpus.
         source_state: Current build inputs and qualification tools.
         package_manifest_sha256: Digest of the selected runtime package manifest.
+        strata: Continue a compiled Strata segment.
+        model_entry_order: Preserve the requested controller across segments.
 
     Returns:
         The previous case ID and bound execution identity for the continuation.
@@ -893,7 +924,9 @@ def resume_after_receipt(path, cases, partition, corpus_digest, source_state, pa
     if path.name != RECEIPT_NAME:
         raise ValueError("Resume requires a finalized qualification receipt")
     path, receipt, _ = private_object(path, root)
-    if (receipt.get("receipt_version") == 5) != strata:
+    if entry_controller(receipt) != model_entry_order:
+        raise ValueError("Cannot change entry ordering during panel continuation")
+    if (receipt.get("receipt_version") in (5, 6)) != strata:
         raise ValueError("Cannot change inference engine during panel continuation")
     original = receipt.get("original_case")
     case_id = original.get("id") if isinstance(original, dict) else None
@@ -979,6 +1012,7 @@ def run_panel(args, package, node, playwright, model_directory):
     """
     root, corpus, cases, corpus_digest = frozen_panel_inputs(args.run_panel, args.corpus)
     strata = getattr(args, "strata", False)
+    model_entry_order = getattr(args, "model_entry_order", False)
     package_manifest = package / PACKAGE_MANIFEST
     package_manifest_sha256 = digest(package_manifest)
     after_case = args.after_case
@@ -986,7 +1020,8 @@ def run_panel(args, package, node, playwright, model_directory):
     if getattr(args, "after_receipt", None) is not None:
         after_case, execution = resume_after_receipt(args.after_receipt, cases, args.partition,
                                                       corpus_digest, preparation_source_state(),
-                                                      package_manifest_sha256, strata=strata)
+                                                      package_manifest_sha256, strata=strata,
+                                                      model_entry_order=model_entry_order)
     selected = selected_panel_cases(cases, args.partition, after_case, args.max_cases)
     verify_panel_inputs(root, corpus, cases, corpus_digest)
     output = Path(tempfile.mkdtemp(prefix="preparation-panel-", dir=REPO / "target"))
@@ -1004,7 +1039,8 @@ def run_panel(args, package, node, playwright, model_directory):
                 execution = PanelExecution(source_state, package_manifest_sha256=package_manifest_sha256)
             elif execution.source_state != source_state:
                 raise RuntimeError("Qualification sources changed between panel cases")
-            case_args = argparse.Namespace(interrupt=False, strata=strata, **panel_case_arguments(root, corpus, case_id))
+            case_args = argparse.Namespace(interrupt=False, strata=strata, model_entry_order=model_entry_order,
+                                           **panel_case_arguments(root, corpus, case_id))
             case_folder = panel_case_folder(output, case_id)
             case_folder.mkdir()
             print(f"{index}/{len(selected)} {case_id}: {case_folder}", flush=True)
@@ -1033,6 +1069,8 @@ def main():
                         help="reviewed model cache pair for the complete fictional journey")
     parser.add_argument("--strata", action="store_true",
                         help="use shared Strata files for isolated fictional development cases")
+    parser.add_argument("--model-entry-order", action="store_true",
+                        help="let Strata order supported answers in a fictional development rehearsal")
     parser.add_argument("--strata-cancel", action="store_true",
                         help="cancel a verified Strata edit via API or use --node and --playwright for the isolated UI")
     parser.add_argument("--interrupt", action="store_true",
@@ -1061,6 +1099,8 @@ def main():
     if (args.partition or args.after_case is not None or args.after_receipt is not None
             or args.max_cases is not None) and args.run_panel is None:
         parser.error("--partition, --after-case, --after-receipt and --max-cases require --run-panel")
+    if args.model_entry_order and not args.strata:
+        parser.error("--model-entry-order requires --strata")
     if args.strata_cancel:
         if any((args.fixture, args.corpus, args.case_id, args.source_directory,
                 args.candidate_snapshot, args.candidate_documents, args.preflight_only,
@@ -1179,6 +1219,9 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
     sources, qualifier = preparation_source_state() if execution is None else execution.source_state
     cancel = getattr(args, "strata_cancel", False)
     strata = getattr(args, "strata", False)
+    model_entry_order = getattr(args, "model_entry_order", False)
+    if model_entry_order and not strata:
+        raise ValueError("Model entry ordering requires Strata")
     if strata and (cancel or not args.fixture or model_directory or not node or not playwright):
         raise ValueError("Strata requires an isolated rendered development case")
     rendered = (cancel or strata) and node is not None
@@ -1189,9 +1232,11 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         scenario = "history" if with_model else "history-review"
     else:
         scenario = "interrupt" if args.interrupt else "complete" if model_directory else "stop"
-    receipt = {"receipt_version": 5 if strata else 4 if args.fixture else 2, "complete": False, "scenario": scenario,
+    receipt = {"receipt_version": 6 if strata else 4 if args.fixture else 2, "complete": False, "scenario": scenario,
                "sources": qualifier, "steps": [],
                "source_sha256": preparation_source_digest(sources)}
+    if strata:
+        receipt["model_entry_order_requested"] = model_entry_order
     if expected_binding is not None:
         receipt["original_case"] = expected_binding
     owner = StagedInputs(root)
@@ -1245,6 +1290,8 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
                     runtime_env["WAYPOINT_OBSERVE_RECOVERY"] = "1"
                 else:
                     runtime_env["WAYPOINT_REHEARSAL_JOB_BYTES"] = str(17 * 2**30)
+                    if model_entry_order:
+                        runtime_env["SJS_STRATA_ENTRY_ORDER"] = "1"
                 content = root / "ui-content"
                 content.mkdir()
                 entry = content / "index.html"
@@ -1346,6 +1393,8 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
                 retained = json.loads(terminal.read_bytes())
                 if with_model:
                     evaluation, issue = qualify_frozen_case(root, rebound, retained, original, source_attempt, strata=strata)
+                    if strata:
+                        verify_entry_controller(receipt, retained, evaluation["case"])
                     receipt.update(evaluation=evaluation, preparation_archive_issue=issue)
                 else:
                     receipt["evaluation"] = grade_model_unavailable(root, retained)

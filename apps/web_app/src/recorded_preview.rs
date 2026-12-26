@@ -764,9 +764,10 @@ fn record_scope(
     loop {
         let view = views.len() + 1;
         let ordering = if item_list.is_none()
-            && rehearsal.is_some()
+            && rehearsal
+                .as_deref()
+                .is_some_and(|run| run.model_entry_order)
             && form.schema.fields.len() > 1
-            && std::env::var("SJS_STRATA_ENTRY_ORDER").as_deref() == Ok("1")
         {
             Some(
                 driver
@@ -1725,6 +1726,7 @@ struct Rehearsal<'a> {
     candidate_selected: bool,
     attachment_plans: Vec<Value>,
     fact_plans: Vec<Value>,
+    model_entry_order: bool,
     progress_checkpoints: Vec<Value>,
     public_research: bool,
     research_notes: Vec<Value>,
@@ -1798,6 +1800,8 @@ impl<'a> Rehearsal<'a> {
             candidate_selected,
             attachment_plans: Vec::new(),
             fact_plans: Vec::new(),
+            model_entry_order: std::env::var("SJS_STRATA_REHEARSAL").as_deref() == Ok("1")
+                && std::env::var("SJS_STRATA_ENTRY_ORDER").as_deref() == Ok("1"),
             progress_checkpoints: Vec::new(),
             public_research,
             research_notes: Vec::new(),
@@ -2848,6 +2852,7 @@ impl<'a> Rehearsal<'a> {
 
     fn finish(self, screenshot_bytes: usize) -> Value {
         json!({"scope":if self.candidate_selected{self.candidate_metadata["scope"].as_str().unwrap_or("saved_candidate_materials")}else{"fictional_saved_form"},"candidate_source":self.candidate_metadata,"profile_sha256":self.candidate_metadata["profile_sha256"],"profile_error":self.profile.as_ref().err(),"time_limit_seconds":self.session_duration.as_secs(),"progress_checkpoints":self.progress_checkpoints,"halted":self.halted,"fields":self.fields,"fact_plans":self.fact_plans,"history_plans":self.history_plans,"qualification_plans":self.qualification_plans,"history_error":self.history.as_ref().err(),"attachment_plans":self.attachment_plans,"sections":self.sections,"navigation_plans":self.navigation_plans,"dialogs":self.dialogs,"vision_model":self.vision.identity,
+            "model_entry_order_enabled":self.model_entry_order,
             "conditional_replans":self.conditionals,"screenshot_bytes":screenshot_bytes,"screenshot_budget_bytes":SCREENSHOT_BUDGET_BYTES,
             "public_research_enabled":self.public_research,"public_research":self.research_notes,
             "visual_gate":{"required":true,"available":self.vision.model.is_some(),"targets":self.vision.targets}})

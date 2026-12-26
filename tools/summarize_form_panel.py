@@ -14,7 +14,8 @@ from form_corpus import (MAX_BYTES, MAX_CANDIDATE_BYTES, SHA, bind_case, evaluat
                          model_evidence, read_corpus, validate_corpus)
 from qualify_preparation_ui import (ORIGINAL_CANDIDATE_NAME, PANEL_RECEIPT_BYTES as RECEIPT_BYTES,
                                     PANEL_RUN_NAME, PARTITIONS, PROFILE,
-                                    RECEIPT_NAME, archive_record, compiled_binding, grade_frozen_case,
+                                    RECEIPT_NAME, archive_record, compiled_binding, entry_controller, grade_frozen_case,
+                                    verify_entry_controller,
                                     panel_case_folder, panel_segment_selection, preparation_archive_issue,
                                     private_file, private_object, verify_seeded_candidate, verify_strata_workspace)
 from qualify_rehearsal import INTERRUPTION_REASONS
@@ -356,7 +357,7 @@ def compare_panels(baseline, candidate):
     evidence_keys = ('outcome', 'observed_workflow_completion', 'case_directory', 'receipt', 'receipt_sha256',
                      'package_manifest_sha256',
                      'native_evidence_sha256', 'native_attempt_id',
-                     'interruption_reason', 'owned_tree_drained', 'false_ready',
+                     'interruption_reason', 'owned_tree_drained', 'false_ready', 'entry_order', 'model_unused',
                      'critical_entry_or_uncertainty')
     comparisons = []
     for row in candidate['cases']:
@@ -418,9 +419,8 @@ def compiled_case_result(path, receipt, root, corpus, case):
         raise ValueError('Invalid compiled controller stages')
     evaluation = receipt.get('evaluation')
     version = receipt.get('receipt_version', 1)
-    if type(version) is not int or version not in (1, 2, 3, 4, 5):
-        raise ValueError('Unsupported compiled receipt version')
-    strata = version == 5
+    requested_order = entry_controller(receipt)
+    strata = version in (5, 6)
     if strata and (case['partition'] != 'development' or case.get('source_kind') != 'fictional'):
         raise ValueError('Compiled Strata receipts are limited to fictional development cases')
     should_regrade = evaluation is not None or receipt['complete']
@@ -510,14 +510,20 @@ def compiled_case_result(path, receipt, root, corpus, case):
         raise ValueError('Stored compiled grade disagrees with its native evidence')
     admission = terminal['result']['preview']['model_admission']
     expected_engine = 'Strata' if strata else 'llama.cpp'
-    if admission['engine'] != expected_engine or admission['mode'] != 'private':
-        raise ValueError('Compiled receipt lacks owned native inference')
-    model = {'engine': expected_engine, 'model': admission['model'], 'digest': grade['model_digest']}
     if strata:
-        runtime = {key: admission[key] for key in ('engine', 'version', 'context_tokens', 'reasoning_effort',
-                   'profile_sha256', 'engine_sha256', 'vision_sha256', 'ram_budget_gib', 'ram_reserve_gib')}
-    else:
-        runtime = runtime_identity(admission)
+        verify_entry_controller(receipt, terminal, grade)
+    unused = strata and grade.get('model_unused') is True
+    model = runtime = None
+    if not unused:
+        if admission.get('engine') != expected_engine or admission.get('mode') != 'private':
+            raise ValueError('Compiled receipt lacks owned native inference')
+        model = {'engine': expected_engine, 'model': admission['model'], 'digest': grade['model_digest']}
+        if strata:
+            runtime = {key: admission[key] for key in ('engine', 'version', 'context_tokens', 'reasoning_effort',
+                       'profile_sha256', 'engine_sha256', 'vision_sha256', 'ram_budget_gib', 'ram_reserve_gib')}
+            runtime['model_entry_order_enabled'] = requested_order
+        else:
+            runtime = runtime_identity(admission)
     outcome = workflow if regraded['passed'] else 'not_qualified'
     issues = list(grade['journey']['issues'])
     if outcome != workflow:
@@ -533,6 +539,11 @@ def compiled_case_result(path, receipt, root, corpus, case):
                   critical_entry_or_uncertainty=grade['critical_entry_or_uncertainty'],
                   binary_identity=binary, native_evidence_sha256=native_evidence_digest(terminal),
                   original_candidate_verified=version >= 3)
+    if strata:
+        result['model_unused'] = unused
+        result['entry_order'] = {key: grade[key] for key in (
+            'model_ordered_views', 'reordered_prefix_views', 'planned_entries',
+            'attempted_plan_entries', 'verified_plan_entries', 'discarded_after_refresh')}
     if version >= 3:
         result['native_attempt_id'] = terminal['attempt_id']
     return result, model, runtime
@@ -562,9 +573,13 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
     """
     if corpus['schema'] != 6:
         raise ValueError('Compiled panels require exact saved candidate inputs')
-    source = qualifier = candidate = runtime = binary = package = None
+    source = qualifier = candidate = runtime = binary = package = controller = None
     for receipt_path in receipt_paths:
         path, receipt, receipt_digest = private_object(receipt_path, root)
+        requested = entry_controller(receipt)
+        if controller is not None and controller != requested:
+            raise ValueError('Compiled panel receipts use different entry controllers')
+        controller = requested
         sources = receipt['sources']
         if (receipt['scenario'] not in ('history', 'mixed', 'contacts')
                 or not isinstance(sources, dict)
