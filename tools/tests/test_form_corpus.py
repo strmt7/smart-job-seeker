@@ -668,18 +668,26 @@ class SavedJourneyCorpusTests(unittest.TestCase):
 
     def test_model_order_requires_one_matching_view_and_preserves_every_entry(self):
         keys = [dict(label=label, sections=['Location']) for label in ('City', 'Country')]
+        controls = [dict(origin='https://fixture.invalid', sections=key['sections'],
+                         logical=dict(schema=1, document_url='https://fixture.invalid/apply',
+                                      selector='#' + key['label'], scopes=[])) for key in keys]
         view = dict(schema_sha256='1' * 64, fields=[
             dict(label='Location — ' + key['label'], label_truncated=False,
-                 control=dict(sections=key['sections'])) for key in keys])
+                 control=control) for key, control in zip(keys, controls)])
         plan = dict(view=1, schema_sha256='1' * 64, offered=keys, order=[2, 1], image_base64_sha256='2' * 64)
         facts = dict(view=1, schema_sha256='1' * 64, entry_plan=plan)
-        rows = [dict(view=1, summary_key=key, status='visually_matched') for key in reversed(keys)]
+        rows = [dict(view=1, summary_key=key, status='visually_matched', native_verified=True, control=control)
+                for key, control in zip(reversed(keys), reversed(controls))]
         run = dict(fact_plans=[facts], fields=rows, halted=True)
 
         def grade():
             return corpus.check_entry_orders(run, [view], lambda current: '2' * 64 if current == view else '')
 
-        self.assertEqual(grade(), 1)
+        self.assertEqual(grade(), dict(model_ordered_views=1, reordered_prefix_views=1,
+                                       planned_entries=2, attempted_plan_entries=2,
+                                       verified_plan_entries=2, discarded_after_refresh=0))
+        with patch.dict(plan, order=[1, 2]), patch.dict(run, fields=rows[::-1]):
+            self.assertEqual(grade()['reordered_prefix_views'], 0)
         for key, bad in [('order', [1, 2]), ('order', [2, True]), ('order', [2, 2]),
                          ('offered', [keys[0], keys[0]]), ('schema_sha256', '3' * 64),
                          ('image_base64_sha256', '4' * 64), ('review_reason', 'deferred')]:
@@ -687,13 +695,34 @@ class SavedJourneyCorpusTests(unittest.TestCase):
                 grade()
         with patch.dict(view['fields'][0], label='Missing'), self.assertRaises(ValueError):
             grade()
+        # A matching caption is insufficient if the execution receipt names a sibling control.
+        with patch.dict(rows[0], control=controls[0]), self.assertRaises(ValueError):
+            grade()
+        with patch.dict(view['fields'][0], control=controls[1]), self.assertRaises(ValueError):
+            grade()
+        with patch.dict(rows[0], caused_reinspection=True), self.assertRaises(ValueError):
+            grade()
         with patch.dict(run, fact_plans=[facts, facts]), self.assertRaises(ValueError):
             grade()
         with patch.dict(run, fields=rows[:1]):
             with self.assertRaises(ValueError):
                 grade()
             with patch.dict(rows[0], caused_reinspection=True):
-                self.assertEqual(grade(), 1)
+                self.assertEqual(grade(), dict(model_ordered_views=1, reordered_prefix_views=1,
+                                               planned_entries=2, attempted_plan_entries=1,
+                                               verified_plan_entries=1, discarded_after_refresh=1))
+            with patch.dict(rows[0], status='before_entry_review_required', native_verified=False):
+                counts = grade()
+                self.assertEqual(counts['verified_plan_entries'], 0)
+                self.assertEqual(counts['discarded_after_refresh'], 0)
+        third = dict(label='District', sections=['Location'])
+        extra = dict(label='Location — District', label_truncated=False,
+                     control=dict(controls[0], logical=dict(controls[0]['logical'], selector='#district')))
+        with (patch.dict(plan, offered=[*keys, third], order=[1, 3, 2]),
+              patch.dict(view, fields=[*view['fields'], extra]),
+              patch.dict(run, fields=[dict(rows[1], caused_reinspection=True)])):
+            self.assertEqual(grade()['reordered_prefix_views'], 0)
+            self.assertEqual(grade()['discarded_after_refresh'], 2)
 
     def test_strata_journey_is_development_only(self):
         admission = self.use_strata()

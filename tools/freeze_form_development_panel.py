@@ -14,7 +14,7 @@ REPO = Path(__file__).resolve().parents[1]
 FIXTURES = REPO / "tools/tests/fixtures/form_panel"
 MAIN = "html:nth-child(1) > body:nth-child(2) > main:nth-child(1)"
 FORM = f"{MAIN} > form:nth-child(2)"
-REVISIONS = (1, 2, 3, 4, 5, 6)
+REVISIONS = (1, 2, 3, 4, 5, 6, 7)
 
 
 def json_bytes(value):
@@ -293,6 +293,8 @@ def stage_panel(root, revision=REVISIONS[-1]):
         cases.extend(stage_extended_cases(root))
     if revision >= 6:
         cases.append(stage_address_reset(root))
+    if revision >= 7:
+        cases.append(stage_region_refresh(root))
     if revision >= 5:
         bind_recorded_labels(cases)
     corpus = {"schema": 6, "revision": revision, "corpus_id": "fictional-preparation-development",
@@ -301,6 +303,28 @@ def stage_panel(root, revision=REVISIONS[-1]):
     with (root / "corpus.private.json").open("xb") as stream:
         stream.write(json_bytes(corpus))
     return corpus
+
+
+def stage_region_refresh(root):
+    """Freeze a remounted empty region selector with the same label and position."""
+    location = f"{FORM} > fieldset:nth-child(2)"
+    fields = [
+        control("given", "First name", "text", "Applicant",
+                f"{FORM} > fieldset:nth-child(1) > input:nth-child(3)", expected={"value": "Robin"}),
+        control("nation", "Country of residence", "select", "Current address",
+                f"{location} > select:nth-child(3)", expected={"value": "Canada", "option_value": "CA"}),
+        control("region", "State or province", "select", "Current address",
+                f"{location} > select:nth-child(5)", expected={"value": "Ontario", "option_value": "ON"}),
+    ]
+    return stage_case(root, "region-refresh", "empty-dependent-catalog-remount", "en-CA",
+                      {"first_name": "Robin", "country": "Canada", "region": "Ontario"}, fields,
+                      {"kind": "final_review", "reason": "no_editable_fields",
+                       "rows": [final_row(field, field["expected"]["value"]) for field in fields]},
+                      conditional={"section": 1, "trigger": "nation",
+                                   "before": ["given", "nation", "region"], "after": ["given", "nation", "region"],
+                                   "catalog_update": {"field": "region", "before": ["Queensland", "Victoria"],
+                                                      "after": ["Alberta", "Ontario", "Quebec"]}},
+                      frozen_on="2026-12-26")
 
 
 def stage_address_reset(root):

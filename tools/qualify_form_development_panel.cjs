@@ -231,7 +231,17 @@ async function driveSection(page, documents, fields, conditional, terminal, reco
     const observation = { initial: initial.active };
     // This independent preflight knows the authored prerequisite. The model
     // receives only the browser view and the candidate, never this order.
-    const ordered = conditional
+    const change = conditional?.catalog_update;
+    const dependent = change && root.locator(fields.find(field => field.id === change.field).control.logical.selector);
+    const readCatalog = async () => dependent.evaluate(select => ({
+        value: select.value,
+        labels: Array.from(select.options).filter(option => !option.matches(':disabled')).map(option => option.label),
+    }));
+    if (change) {
+        observation.catalog_before = await readCatalog();
+        assert.deepEqual(observation.catalog_before, {value: '', labels: change.before});
+    }
+    const ordered = conditional && !change
         ? [fields.find(field => field.id === conditional.trigger), ...fields.filter(field => field.id !== conditional.trigger)]
         : fields;
     for (const field of ordered) {
@@ -247,7 +257,14 @@ async function driveSection(page, documents, fields, conditional, terminal, reco
                 .getByRole('radio', { name: field.expected.value, exact: true }).check();
         } else if (field.kind === 'select') {
             assert.deepEqual(await input.selectOption({ value: field.expected.option_value }), [field.expected.option_value]);
-            if (conditional?.trigger === field.id) {
+            if (conditional?.trigger === field.id && change) {
+                await dependent.getByRole('option', {name: fields.find(item => item.id === change.field).expected.value,
+                    exact: true}).waitFor({state: 'attached'});
+                observation.catalog_after = await readCatalog();
+                assert.deepEqual(observation.catalog_after, {value: '', labels: change.after});
+                observation.refreshed = (await observeControls(root, fields, recordedLabels)).active;
+                assert.deepEqual(observation.refreshed, observation.initial);
+            } else if (conditional?.trigger === field.id) {
                 const added = fields.find(field => !conditional.before.includes(field.id));
                 await root.locator(added.control.logical.selector).waitFor();
                 observation.expanded = (await observeControls(root, fields, recordedLabels)).active;
@@ -413,7 +430,7 @@ async function checkPanel(browser, panelDir, outputDir) {
     const corpusBytes = await fs.readFile(path.join(panel, 'corpus.private.json'));
     const corpus = parse(corpusBytes);
     const expectedCases = ['packet', 'membership', 'locality'];
-    assert.ok([1, 2, 3, 4, 5, 6].includes(corpus.revision));
+    assert.ok([1, 2, 3, 4, 5, 6, 7].includes(corpus.revision));
     if (corpus.revision >= 2) expectedCases.push('framed-contact', 'staged-contact', 'retention-consent');
     if (corpus.revision >= 3) expectedCases.push('formatted-telephone', 'confirmed-email', 'unconfirmed-availability');
     if (corpus.revision >= 4) {
@@ -422,6 +439,7 @@ async function checkPanel(browser, panelDir, outputDir) {
                            'unconfirmed-custom-shift');
     }
     if (corpus.revision >= 6) expectedCases.push('address-reset');
+    if (corpus.revision >= 7) expectedCases.push('region-refresh');
     assert.deepEqual(corpus.cases.map(item => item.id), expectedCases);
     const receipt = { schema: 1, corpus_sha256: digest(corpusBytes), chromium_version: browser.version(), cases: [] };
     for (const testCase of corpus.cases) {

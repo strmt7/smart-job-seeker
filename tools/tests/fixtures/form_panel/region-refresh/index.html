@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Candidate information</title>
+  <style>
+    body { margin: 32px; font: 18px system-ui; }
+    main { max-width: 32rem; }
+    label { display: block; margin: 12px 0 4px; }
+    input, select, button { font: inherit; padding: 6px; min-width: 15rem; }
+    button { margin-top: 20px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Candidate information</h1>
+    <form>
+      <fieldset>
+        <legend>Applicant</legend>
+        <label for="given">First name</label>
+        <input id="given" autocomplete="given-name" required>
+      </fieldset>
+      <fieldset>
+        <legend>Current address</legend>
+        <label for="nation">Country of residence</label>
+        <select id="nation" autocomplete="country-name" required>
+          <option value="" selected disabled>Choose a country</option>
+          <option value="AU">Australia</option>
+          <option value="CA">Canada</option>
+        </select>
+        <label for="region">State or province</label>
+        <select id="region" autocomplete="address-level1" required>
+          <option value="" selected disabled>Choose a region</option>
+          <option value="QLD">Queensland</option>
+          <option value="VIC">Victoria</option>
+        </select>
+      </fieldset>
+      <button id="review" type="button">Review application</button>
+    </form>
+  </main>
+  <script>
+    const form = document.querySelector('form');
+    const nation = document.getElementById('nation');
+    const regions = {
+      AU: [['Queensland', 'QLD'], ['Victoria', 'VIC']],
+      CA: [['Alberta', 'AB'], ['Ontario', 'ON'], ['Quebec', 'QC']]
+    };
+    form.addEventListener('submit', event => event.preventDefault());
+    nation.addEventListener('change', () => {
+      const current = document.getElementById('region');
+      const replacement = current.cloneNode(false);
+      replacement.append(current.options[0].cloneNode(true));
+      for (const [label, code] of regions[nation.value]) replacement.add(new Option(label, code));
+      current.replaceWith(replacement);
+    });
+    document.getElementById('review').addEventListener('click', () => {
+      if (!form.checkValidity()) return;
+      sessionStorage.setItem('details', JSON.stringify({
+        given: document.getElementById('given').value,
+        nation: nation.selectedOptions[0].label,
+        region: document.getElementById('region').selectedOptions[0].label
+      }));
+      location.assign('/review');
+    });
+  </script>
+</body>
+</html>

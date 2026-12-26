@@ -328,7 +328,8 @@ def validate_conditional_steps(steps, sections, fields):
     answerable = {field['id'] for field in fields if field['answerability'] == 'answerable'}
     previous_section = 1
     for step in steps:
-        if not isinstance(step, dict) or set(step) != {'section', 'trigger', 'before', 'after'}:
+        base = {'section', 'trigger', 'before', 'after'}
+        if not isinstance(step, dict) or set(step) not in (base, base | {'catalog_update'}):
             raise ValueError('Invalid conditional step truth')
         section, trigger = step['section'], step['trigger']
         if (type(section) is not int or not previous_section <= section <= len(sections)
@@ -341,7 +342,23 @@ def validate_conditional_steps(steps, sections, fields):
                     or any(not isinstance(field, str) or field not in members for field in inventory)
                     or len(set(inventory)) != len(inventory) or trigger not in inventory):
                 raise ValueError('Invalid conditional control inventory')
-        if set(step['before']) == set(step['after']):
+        if 'catalog_update' in step:
+            change = step['catalog_update']
+            if (not isinstance(change, dict) or set(change) != {'field', 'before', 'after'}
+                    or step['before'] != step['after'] or change['field'] not in step['before']
+                    or change['field'] == trigger or change['field'] not in answerable):
+                raise ValueError('Invalid conditional catalog identity')
+            field = next(field for field in fields if field['id'] == change['field'])
+            for choices in (change['before'], change['after']):
+                if (not isinstance(choices, list) or len(choices) > 1000
+                        or any(not bounded_value(choice) or not choice.strip() for choice in choices)
+                        or len(set(choices)) != len(choices)):
+                    raise ValueError('Invalid conditional option labels')
+            if (field['kind'] != 'select' or 'option_value' not in field['expected']
+                    or field['expected']['value'] in change['before']
+                    or field['expected']['value'] not in change['after']):
+                raise ValueError('Conditional catalog must introduce the expected choice')
+        elif set(step['before']) == set(step['after']):
             raise ValueError('Conditional inventory must change')
 
 
@@ -708,8 +725,13 @@ def strata_frames(admission):
 
 
 def check_entry_orders(rehearsal, views, consume):
-    """Bind each executed permutation to one view read and the actual entry prefix."""
+    """Bind plans to saved controls and count attempted and verified prefixes separately.
+
+    An attempt includes a stopped pre-entry check. A changed order counts only
+    when it affected the attempted prefix. A redraw cancels its unused tail.
+    """
     seen = set()
+    changed = planned = attempted = verified = discarded = 0
     plans = rehearsal.get('fact_plans', [])
     if not isinstance(plans, list):
         raise ValueError('Invalid fact plans')
@@ -735,6 +757,7 @@ def check_entry_orders(rehearsal, views, consume):
                 or not isinstance(order, list) or any(type(i) is not int for i in order)
                 or sorted(order) != list(range(1, len(offered) + 1)) or 'review_reason' in plan):
             raise ValueError('Invalid or deferred entry order')
+        identities = []
         for key in offered:
             matches = [row for row in view['fields'] if isinstance(row, dict)
                        and row.get('label_truncated') is False and isinstance(row.get('control'), dict)
@@ -743,13 +766,30 @@ def check_entry_orders(rehearsal, views, consume):
                        and (row['label'] == key['label'] or row['label'].endswith(' — ' + key['label']))]
             if len(matches) != 1:
                 raise ValueError('Entry order names an ambiguous or missing field')
+            identities.append(control_key(matches[0]['control'], 5))
+        if len(set(identities)) != len(identities):
+            raise ValueError('Entry order repeats a control under different labels')
         entered = [row for row in rehearsal['fields'] if row.get('view') == number]
-        if (not entered or [row.get('summary_key') for row in entered] != [offered[i-1] for i in order[:len(entered)]]
+        if (not entered or len(entered) > len(order)
+                or any(row.get('caused_reinspection') is True for row in entered[:-1])
                 or (len(entered) < len(order) and entered[-1].get('caused_reinspection') is not True
                     and entered[-1].get('status') == 'visually_matched')):
             raise ValueError('Observed entries differ from the planned order')
+        for row, index in zip(entered, order):
+            if (not exact_count(row.get('view'), number) or row.get('summary_key') != offered[index - 1]
+                    or control_key(row.get('control'), 5) != identities[index - 1]):
+                raise ValueError('Observed control differs from the planned order')
+        planned += len(order)
+        attempted += len(entered)
+        changed += order[:len(entered)] != list(range(1, len(entered) + 1))
+        verified += sum(row.get('native_verified') is True and row.get('status') == 'visually_matched'
+                        for row in entered)
+        if entered[-1].get('caused_reinspection') is True:
+            discarded += len(order) - len(entered)
         seen.add(number)
-    return len(seen)
+    return dict(model_ordered_views=len(seen), reordered_prefix_views=changed,
+                planned_entries=planned, attempted_plan_entries=attempted,
+                verified_plan_entries=verified, discarded_after_refresh=discarded)
 
 
 def check_neighbor_readback(field, transcription, check):
@@ -905,7 +945,7 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
         images[pair] -= 1
         return pair[1]
 
-    ordered_views = check_entry_orders(rehearsal, views, consume)
+    ordering = check_entry_orders(rehearsal, views, consume)
     enlarged = check_entry_targets(rehearsal, consume, root)
     for field in rehearsal['fields']:
         if field.get('status') != 'visually_matched':
@@ -940,7 +980,7 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
                 projector_digest=expected['vision_sha256'], runtime_profile_digest=profile,
                 reasoning_effort='xhigh', verified_completions=admission['verified_completions'],
                 recovered_reads=len(admission.get('recoveries', [])),
-                model_ordered_views=ordered_views,
+                **ordering,
                 enlarged_text_details=enlarged,
                 discarded_tokens=sum(item['tokens'] for item in admission.get('recoveries', [])),
                 development_only=True)
@@ -1270,6 +1310,25 @@ def archived_transition_binds(receipt, source_view, target_view):
                     for key in ('frame', 'loader', 'network_request')))
 
 
+def check_catalog_update(change, source, destination, end, entries, controls):
+    """Verify a dependent selection against both archived lists and its fresh readback."""
+    targets = [key for key, field in controls.items() if field['id'] == change['field']]
+    if len(targets) != 1:
+        raise ValueError('Missing or ambiguous dependent control')
+    expected = targets[0]
+    for view, labels in ((source, change['before']), (destination, change['after'])):
+        rows = [row for row in view['fields'] if control_key(row.get('control'), 5) == expected]
+        encoded = json.dumps(labels, ensure_ascii=False, separators=(',', ':')).encode()
+        if (len(rows) != 1 or rows[0].get('kind') != 'select'
+                or rows[0].get('option_labels_sha256') != hashlib.sha256(encoded).hexdigest()):
+            raise ValueError('Conditional choice list differs from the declared catalog')
+    selections = [row for row in entries if control_key(row.get('control'), 5) == expected]
+    if (len(selections) != 1 or not exact_count(selections[0].get('view'), end)
+            or selections[0].get('status') != 'visually_matched' or selections[0].get('native_verified') is not True
+            or not expected_value_matches(controls[expected], selections[0])):
+        raise ValueError('Missing fresh selection from the refreshed catalog')
+
+
 def check_conditional_steps(expected_steps, steps, views, inventories, entries, controls):
     """Verify observed conditional inventory changes against independent declared triggers.
 
@@ -1313,6 +1372,8 @@ def check_conditional_steps(expected_steps, steps, views, inventories, entries, 
                 or not exact_count(entry.get('view'), start)
                 or entry.get('status') != 'visually_matched' or entry.get('native_verified') is not True):
             raise ValueError('Conditional reinspection lacks its verified triggering entry')
+        if 'catalog_update' in truth:
+            check_catalog_update(truth['catalog_update'], source, destination, end, entries, controls)
 
 
 def check_frame_host(host, child, root, *, mixed=False):

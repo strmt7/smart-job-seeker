@@ -397,9 +397,9 @@ and an isolated saved view after the workspace reopens.
 ### Fictional development panel
 
 The generator builds an immutable input directory from the tracked fictional
-forms. Revision 6 is the default and contains 19 workflow families with 12
+forms. Revision 7 is the default and contains 20 workflow families with 13
 declared final reviews and seven declared manual reviews. Use `--revision`
-with a value from `1` to `5` to reproduce the earlier corpora and their
+with a value from `1` to `6` to reproduce the earlier corpora and their
 published digests. The independent headless verifier checks rendered control
 inventories, frame ownership, document transitions, native values after each
 section, terminal rows and retained PDF bytes. Revision 5 uses the compiled
@@ -410,6 +410,16 @@ clears the city and can reveal a province. The independent preflight knows
 the prerequisite. The model must infer it from the rendered form. Preserve
 the original first attempt, the refreshed inventory and the final values.
 See the [revision 6 comparison](g1/CONDITIONAL_ENTRY_2026-12-26.md).
+
+Revision 7 adds a dependent dropdown with no written hint. Its selectable
+options change while the section, field identifiers and labels stay the
+same. A declared `catalog_update` binds both ordered sets of labels to the
+same control. Each view records the SHA-256 of the compact UTF-8 JSON array
+of native option labels. The grader requires both fingerprints, a verified
+trigger and one verified selection in the new view with the expected label
+and submitted value. The preflight separately checks the dropdown is empty
+on both sides of the redraw. See the [paired observations](g1/DEPENDENT_CHOICES_2026-12-26.md).
+
 [Fictional forms](../tools/tests/fixtures/form_panel) · [Revision 1](g1/FORM_DEVELOPMENT_PANEL_2026-11-30.md) · [Revision 2](PRODUCT_DIFFERENTIATION_PLAN_2026-11-30.md#development-panel-revision-2) · [Revision 3](g1/FORM_DEVELOPMENT_PANEL_REVISION_3_2026-12-01.md) · [Revisions 4–5](g1/FORM_DEVELOPMENT_PANEL_REVISION_4_2026-12-01.md)
 
 On Windows, reuse the verified isolated engine. The checker uses private

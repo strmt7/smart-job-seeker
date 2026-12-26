@@ -1,5 +1,6 @@
 """Reproduce the fictional panel through compiled preparation input staging."""
 
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -11,7 +12,7 @@ from unittest.mock import patch
 
 TOOLS = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(TOOLS), *sys.path]):
-    from form_corpus import sha, validate_corpus
+    from form_corpus import check_conditional_steps, control_key, sha, validate_corpus
     from freeze_form_development_panel import REPO, json_bytes, stage_panel, stage_contact_rehearsals
     from qualify_preparation_ui import ORIGINAL_CANDIDATE_NAME, stage_frozen_case
     from summarize_form_panel import release_intake, summarize, verify_archive_intake
@@ -66,8 +67,8 @@ class FormDevelopmentPanelTests(unittest.TestCase):
                    str(self.root), "--corpus", str(self.root / "corpus.private.json")]
         response = subprocess.run(command, capture_output=True, check=True, timeout=30)
         receipt = json.loads(response.stdout)
-        self.assertEqual(receipt["partitions"], {"development": 19})
-        self.assertEqual(receipt["verified_cases"], 19)
+        self.assertEqual(receipt["partitions"], {"development": 20})
+        self.assertEqual(receipt["verified_cases"], 20)
         self.assertEqual(receipt["corpus_sha256"], sha(self.root / "corpus.private.json"))
         self.assertRegex(receipt["bindings_sha256"], r"^[0-9a-f]{64}$")
         (self.root / "packet/candidate.private.json").write_bytes(b"{}")
@@ -108,15 +109,16 @@ class FormDevelopmentPanelTests(unittest.TestCase):
             "inactive-contact": "final_review", "deferred-validity": "final_review",
             "account-handoff": "manual_review", "closed-vacancy": "manual_review",
             "unconfirmed-custom-shift": "manual_review", "address-reset": "final_review",
+            "region-refresh": "final_review",
         })
         report = summarize(self.root / "corpus.private.json", [], "development", self.root, compiled=True)
-        self.assertEqual(report["counts"]["eligible_final_reviews"], 12)
+        self.assertEqual(report["counts"]["eligible_final_reviews"], 13)
         self.assertEqual(report["counts"]["eligible_final_receipts_received"], 0)
         self.assertEqual(report["counts"]["eligible_final_cases_scored"], 0)
         self.assertEqual(report["counts"]["expected_manual_reviews"], 7)
-        self.assertEqual(report["counts"]["missing_receipts"], 19)
+        self.assertEqual(report["counts"]["missing_receipts"], 20)
         self.assertEqual(report["counts"]["scored"], 0)
-        self.assertEqual(len(report["by_family"]), 19)
+        self.assertEqual(len(report["by_family"]), 20)
         self.assertEqual(report["by_locale"]["fr"]["expected_manual_reviews"], 1)
 
     def test_earlier_revisions_reproduce_their_published_digests(self):
@@ -126,6 +128,7 @@ class FormDevelopmentPanelTests(unittest.TestCase):
             (3, 9, "0176a57b94ee6176328b206723bf450f8a328b3a211b70c5a9c609ef18b6deeb"),
             (4, 18, "03158acf5b97330ec2410f5ed45f54ef7aaac90fb892332819996ed8da87ca90"),
             (5, 18, "f0a0b9513eb2b2a38fcfec10c6213387866fc3412d4c1911137d986ee116d3bf"),
+            (6, 19, "a0220512ff64ef393ec3e92b38e713b1f0474da4bcdcbc4120dc475ef20b39c6"),
         ):
             with self.subTest(revision=revision):
                 previous = self.root / f"revision-{revision}"
@@ -148,6 +151,64 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         self.assertEqual(radio["expected_fields"][0]["control"]["sections"], ["Country of residence"])
         self.assertEqual(radio["workflow"]["terminal"]["rows"][0]["key"]["sections"], ["Country of residence"])
 
+    def test_catalog_truth_requires_a_new_answer_on_a_distinct_control(self):
+        case = next(row for row in self.corpus["cases"] if row["id"] == "region-refresh")
+        step = case["workflow"]["conditional_steps"][0]
+        change = step["catalog_update"]
+        for bad in ({"field": step["trigger"]}, {"field": "given"}, {"field": []},
+                    {"before": ["Ontario"]}, {"after": ["Quebec"]}, {"before": ["", "Victoria"]},
+                    {"after": ["Ontario", "Ontario"]}):
+            with self.subTest(bad=bad), patch.dict(change, bad), self.assertRaises(ValueError):
+                validate_corpus(self.corpus)
+        with patch.dict(step), self.assertRaisesRegex(ValueError, "inventory must change"):
+            del step["catalog_update"]
+            validate_corpus(self.corpus)
+        with patch.dict(case["expected_fields"][2]["expected"]), self.assertRaises(ValueError):
+            del case["expected_fields"][2]["expected"]["option_value"]
+            validate_corpus(self.corpus)
+
+    def test_catalog_grading_requires_both_observations_and_one_fresh_selection(self):
+        case = next(row for row in self.corpus["cases"] if row["id"] == "region-refresh")
+        fields = case["expected_fields"]
+        controls = {control_key(field["control"], 5): field for field in fields}
+        truth = case["workflow"]["conditional_steps"]
+        change = truth[0]["catalog_update"]
+        inventories = {1: set(truth[0]["before"]), 2: set(truth[0]["after"])}
+
+        def digest(labels):
+            return hashlib.sha256(json.dumps(labels, separators=(",", ":")).encode()).hexdigest()
+
+        def observation(phase, token):
+            row = dict(control=fields[2]["control"], kind="select", option_labels_sha256=digest(change[phase]))
+            return dict(section=1, schema_sha256=token * 64, fields=[row])
+
+        views = [observation("before", "c"), observation("after", "d")]
+        step = dict(view=1, next_view=2, status="conditional_reinspection", schema_sha256="d" * 64,
+                    previous_fields=3, inspected_fields=3)
+        trigger = dict(view=1, status="visually_matched", native_verified=True,
+                       control=fields[1]["control"], caused_reinspection=True)
+        choice = dict(view=2, status="visually_matched", native_verified=True, control=fields[2]["control"],
+                      native_value="Ontario", native_choice=dict(index=2, label="Ontario", value="ON"))
+
+        def grade(*selections):
+            check_conditional_steps(truth, [step], views, inventories, [trigger, *selections], controls)
+
+        grade(choice)
+        for view, phase in zip(views, ("before", "after")):
+            row = view["fields"][0]
+            for bad in ({"option_labels_sha256": digest(change[phase][::-1])},
+                        {"kind": "text"}, {"control": trigger["control"]}):
+                with self.subTest(phase=phase, bad=bad), patch.dict(row, bad), self.assertRaises(ValueError):
+                    grade(choice)
+        with self.assertRaises(ValueError):
+            grade()
+        with self.assertRaises(ValueError):
+            grade(dict(choice, view=1), choice)
+        for bad in ({"view": 1}, {"native_verified": False}, {"status": "manual_review"},
+                    {"native_choice": dict(choice["native_choice"], value="QC")}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                grade(dict(choice, **bad))
+
     def test_partition_cannot_rename_a_shared_template_or_drop_its_ancestry(self):
         packet, membership = self.corpus["cases"][:2]
         membership["partition"] = "held_out"
@@ -164,9 +225,9 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         corpus = self.root / "corpus.private.json"
         corpus.write_bytes(json_bytes(self.corpus))
         report = verify_archive_intake(corpus, self.root, self.root)
-        self.assertEqual(report["entries_checked"], 19)
-        self.assertEqual(report["distinct_entry_bodies"], 19)
-        self.assertEqual(report["partitions"], {"development": 18, "held_out": 1})
+        self.assertEqual(report["entries_checked"], 20)
+        self.assertEqual(report["distinct_entry_bodies"], 20)
+        self.assertEqual(report["partitions"], {"development": 19, "held_out": 1})
         self.assertEqual(report["reused_entries"], [])
 
         captured = self.root / "closed-vacancy/source-page"
@@ -189,7 +250,7 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         case["partition"] = "development"
         corpus.write_bytes(json_bytes(self.corpus))
         report = verify_archive_intake(corpus, self.root, self.root)
-        self.assertEqual(report["distinct_entry_bodies"], 18)
+        self.assertEqual(report["distinct_entry_bodies"], 19)
         reused, = report["reused_entries"]
         self.assertEqual(reused["partition"], "development")
         self.assertEqual(set(reused["cases"]), {"closed-vacancy", "membership"})
@@ -230,13 +291,13 @@ class FormDevelopmentPanelTests(unittest.TestCase):
 
         bind_alternate(b"<!doctype html><title>Distinct alternate fixture</title>")
         report = verify_archive_intake(corpus, self.root, self.root)
-        self.assertEqual(report["entries_checked"], 19)
-        self.assertEqual(report["distinct_entry_bodies"], 20)
+        self.assertEqual(report["entries_checked"], 20)
+        self.assertEqual(report["distinct_entry_bodies"], 21)
         self.assertEqual(report["reused_entries"], [])
 
         bind_alternate((captured / "archive/index.html").read_bytes())
         report = verify_archive_intake(corpus, self.root, self.root)
-        self.assertEqual(report["distinct_entry_bodies"], 19)
+        self.assertEqual(report["distinct_entry_bodies"], 20)
         self.assertEqual(report["reused_entries"], [])
 
     def test_release_intake_checks_eligible_family_and_locale_coverage(self):

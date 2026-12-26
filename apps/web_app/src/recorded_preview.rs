@@ -2975,7 +2975,7 @@ fn save_view(
         .fields
         .iter()
         .take(VIEW_FIELD_LIMIT)
-        .map(|field| {
+        .map(|field| -> Result<Value, String> {
             use waypoint_applications::form_mapping::FormFieldType;
             let kind = match field.field_type {
                 FormFieldType::Text | FormFieldType::Email | FormFieldType::TextArea => "text",
@@ -2992,9 +2992,18 @@ fn save_view(
                 .filter(|character| !character.is_control())
                 .nth(160)
                 .is_some();
-            json!({"label":bounded_text(&field.label),"label_truncated":label_truncated,"required":field.required,"kind":kind})
+            let mut row = json!({"label":bounded_text(&field.label),"label_truncated":label_truncated,"required":field.required,"kind":kind});
+            // An empty dependent choice can remount with new options without
+            // changing its logical identity or the number of fields. Retain
+            // the ordered label fingerprint without copying the entire menu.
+            if let FormFieldType::Select { options } = &field.field_type {
+                row["option_labels_sha256"] = json!(waypoint_domain::sha256_hex(
+                    &serde_json::to_vec(options).map_err(|error| error.to_string())?,
+                ));
+            }
+            Ok(row)
         })
-        .collect();
+        .collect::<Result<_, _>>()?;
     let walls: Vec<_> = form
         .walls
         .iter()
