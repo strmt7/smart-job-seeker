@@ -169,8 +169,11 @@ change or the full-panel success rate.
 
 ## Next comparison
 
-1. Rerun the delayed case on the same final executable, then continue
-   through the embedded and inactive controls. Record whether a failed
+1. The final telephone run used commit `cd6a46a0`. After a source
+   change, including the test directory lifecycle update, start a new
+   segment with `--after-case confirmed-email --max-cases 4` and the
+   switches above. Cover delayed validation, the formatted telephone,
+   the embedded contact and the inactive controls. Record whether a failed
    decision came before or after a verified change in available actions.
    Never authorize navigation from an enabled state alone.
 2. Compare the experimental and default scales on unchanged inputs.

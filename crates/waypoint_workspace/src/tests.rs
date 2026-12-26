@@ -2129,12 +2129,12 @@ fn live_discovery_end_to_end() {
 
 #[test]
 fn facts_are_sealed_on_disk_and_survive_reopen() {
-    let dir = std::env::temp_dir().join(format!("wp-ws-seal-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let directory = tempfile::tempdir().unwrap();
+    let dir = directory.path();
     let secret = "Zx9 confidential: negotiating a notice-period waiver with a competitor";
 
     {
-        let mut ws = crate::Workspace::open(&dir).unwrap();
+        let mut ws = crate::Workspace::open(dir).unwrap();
         ws.add_fact(secret, crate::work::FactOrigin::UserAttested)
             .unwrap();
         assert_eq!(ws.facts().unwrap()[0].text, secret);
@@ -2142,7 +2142,7 @@ fn facts_are_sealed_on_disk_and_survive_reopen() {
 
     // Reopening must find the fact itself, not an empty string left behind by
     // a sealed column nobody unseals.
-    let ws = crate::Workspace::open(&dir).unwrap();
+    let ws = crate::Workspace::open(dir).unwrap();
     let facts = ws.facts().unwrap();
     assert_eq!(facts.len(), 1);
     assert_eq!(
@@ -2167,7 +2167,8 @@ fn facts_are_sealed_on_disk_and_survive_reopen() {
         eprintln!("no sealing backend on this host; absence assertion skipped");
     }
 
-    let _ = std::fs::remove_dir_all(&dir);
+    drop(ws);
+    directory.close().unwrap();
 }
 
 #[test]

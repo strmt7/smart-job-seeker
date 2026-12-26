@@ -15,12 +15,29 @@ use crate::{JournalRow, Store, StoredPacket};
 const SECRET: &str = "Zx9 candidate fact: waived notice period in Basel (confidential)";
 const SECRET_PACKET: &str = "Zx9 prepared document body: my resignation reason (confidential)";
 
-fn temp_db(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("wp-seal-tests-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(format!("{tag}.sqlite3"));
-    let _ = std::fs::remove_file(&path);
-    path
+/// Bind the directory before opening a Store so SQLite closes first on Windows.
+/// A fresh directory also isolates journal files from prior or parallel runs.
+fn temp_db() -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::Builder::new()
+        .prefix("wp-seal-tests-")
+        .tempdir()
+        .unwrap();
+    let path = dir.path().join("store.sqlite3");
+    (dir, path)
+}
+
+#[test]
+fn temporary_databases_are_isolated_and_removed_after_close() {
+    let (other, other_path) = temp_db();
+    let original = {
+        let (_dir, path) = temp_db();
+        let _store = Store::open(&path).unwrap();
+        assert!(path.is_file());
+        assert_ne!(path, other_path);
+        path
+    };
+    assert!(!original.parent().unwrap().try_exists().unwrap());
+    assert!(other.path().is_dir());
 }
 
 fn file_contains(path: &std::path::Path, needle: &str) -> bool {
@@ -68,7 +85,7 @@ fn real_sealer() -> Option<Arc<dyn Sealer>> {
 fn the_test_can_actually_detect_plaintext_in_the_file() {
     // Control: without sealing, the secret IS in the file. If this fails, the
     // absence assertions below would be meaningless.
-    let path = temp_db("control");
+    let (_dir, path) = temp_db();
     {
         let mut store = Store::open(&path).unwrap();
         store.insert_claim(&claim("c1", SECRET)).unwrap();
@@ -86,7 +103,7 @@ fn an_existing_plaintext_store_can_be_sealed_and_the_plaintext_disappears() {
         eprintln!("no platform sealer here; skipping the absence assertion");
         return;
     };
-    let path = temp_db("migrate");
+    let (_dir, path) = temp_db();
 
     // Written before sealing existed.
     {
@@ -125,7 +142,7 @@ fn rows_written_after_sealing_is_enabled_are_never_plaintext() {
     let Some(sealer) = real_sealer() else {
         return;
     };
-    let path = temp_db("fresh");
+    let (_dir, path) = temp_db();
     {
         let mut store = Store::open(&path).unwrap().with_sealer(sealer);
         store.insert_claim(&claim("c1", SECRET)).unwrap();
@@ -143,7 +160,7 @@ fn prepared_documents_are_sealed_too() {
     let Some(sealer) = real_sealer() else {
         return;
     };
-    let path = temp_db("packets");
+    let (_dir, path) = temp_db();
     {
         let mut store = Store::open(&path).unwrap().with_sealer(sealer);
         // jobs are required by the packets foreign key
@@ -167,7 +184,7 @@ fn a_value_sealed_by_another_backend_is_refused_not_silently_misread() {
     let Some(real) = real_sealer() else {
         return;
     };
-    let path = temp_db("foreign");
+    let (_dir, path) = temp_db();
     {
         // Sealed with the pass-through backend (i.e. not really sealed).
         let mut store = Store::open(&path)
@@ -193,7 +210,7 @@ fn sealing_is_recorded_in_metadata_and_survives_reopen() {
     let Some(sealer) = real_sealer() else {
         return;
     };
-    let path = temp_db("meta");
+    let (_dir, path) = temp_db();
     {
         let store = Store::open(&path).unwrap().with_sealer(sealer);
         assert_eq!(store.sealing_kind(), Some(SealerKind::Dpapi));
@@ -216,7 +233,8 @@ fn the_journal_and_job_tables_stay_searchable() {
     let Some(sealer) = real_sealer() else {
         return;
     };
-    let mut store = Store::open(&temp_db("jobs")).unwrap().with_sealer(sealer);
+    let (_dir, path) = temp_db();
+    let mut store = Store::open(&path).unwrap().with_sealer(sealer);
     store.upsert_job(&crate::tests_support::job("j1")).unwrap();
     store
         .append_journal("j1", ApplicationState::Submitting, "100", "write_started")
@@ -234,7 +252,7 @@ fn sealing_the_same_store_twice_changes_nothing_the_second_time() {
     let Some(sealer) = real_sealer() else {
         return;
     };
-    let path = temp_db("idempotent");
+    let (_dir, path) = temp_db();
     {
         let mut store = Store::open(&path).unwrap();
         store.insert_claim(&claim("c1", SECRET)).unwrap();
