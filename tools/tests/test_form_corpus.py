@@ -19,6 +19,7 @@ corpus=importlib.util.module_from_spec(spec);spec.loader.exec_module(corpus)
 with patch.object(sys, 'path', [str(TOOLS), *sys.path]):
     import summarize_form_panel as panel
     import qualify_preparation_ui as preparation
+    from freeze_form_development_panel import stage_replay
     from qualify_preparation_ui import CATALOGUE, qualify_frozen_case
 
 
@@ -1655,6 +1656,8 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         unreviewed = by_context[32768]
         self.assertFalse(reviewed['cases'][0]['original_candidate_verified'])
         downgrade = panel.compare_panels(reviewed, unreviewed)
+        self.assertEqual(downgrade['baseline']['compiled_identity'], reviewed['compiled_identity'])
+        self.assertEqual(reviewed['compiled_identity']['source_sha256'], reviewed['candidate']['source_sha256'])
         self.assertEqual(downgrade['counts']['paired_scored'], 1)
         self.assertEqual(downgrade['counts']['baseline_only_verified'], 1)
         self.assertEqual(downgrade['counts']['neither_scored'], 1)
@@ -1967,12 +1970,12 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.assertFalse(result['passed'])
         self.assertTrue(result['case']['journey']['false_ready'])
 
-    def test_unused_session_only_proves_an_empty_compiled_development_stop(self):
+    def unused_compiled_stop(self):
         attempt = '2' * 32
         evidence = self.root / 'workspace/application-records' / f'fixture-{attempt}' / 'screenshots'
         evidence.mkdir(parents=True)
         snapshot = evidence / 'rehearsal-candidate.json'
-        snapshot.write_bytes(b'{}')
+        snapshot.write_bytes(b'{"job_id":"seeded"}')
         view = self.view(1, 1, [], self.current)
         view.update(kind='page', walls=[])
         view['independent_entry']['blocked'] = False
@@ -1993,6 +1996,24 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         path = self.write('corpus.json', json.dumps(dict(schema=6, corpus_id='idle', revision=1, cases=[self.case])))
         binding = corpus.bind_case(path, 'complete', self.manifest, self.profile, candidate_snapshot=snapshot)
         terminal = dict(attempt_id=attempt, result=dict(preview=self.preview))
+        return path, binding, terminal, snapshot
+
+    def test_unused_session_rejects_numeric_flags_and_noninteger_counts(self):
+        _, binding, _, _ = self.unused_compiled_stop()
+        rehearsal, views = self.preview['rehearsal'], self.preview['views']
+        gate = rehearsal['visual_gate']
+        entry = views[0]['independent_entry']
+        stop, = rehearsal['sections']
+        for obj, change in ((gate, dict(required=1)), (gate, dict(available=0)),
+                            (entry, dict(blocked=0)), (entry, dict(barrier_count=False)),
+                            (entry, dict(barrier_count=0.0)), (stop, dict(view=True)), (stop, dict(view=1.0))):
+            with self.subTest(change=change), patch.dict(obj, change), self.assertRaises(ValueError):
+                corpus.unused_session_evidence(binding, rehearsal, self.preview['model_admission'], views)
+
+    def test_unused_session_only_proves_an_empty_compiled_development_stop(self):
+        _, binding, terminal, snapshot = self.unused_compiled_stop()
+        view, = self.preview['views']
+        rehearsal, admission = self.preview['rehearsal'], self.preview['model_admission']
 
         def grade():
             return panel.grade_frozen_case(self.root, binding, terminal, strata=True)
@@ -2020,6 +2041,116 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             grade()
 
+    def test_compiled_unused_stop_rechecks_the_reopened_source_and_retained_archive(self):
+        url = 'https://fixture.invalid/closed'
+        self.current = hashlib.sha256(url.encode()).hexdigest()
+        source = self.root / 'workspace/application-records' / ('fixture-' + hashlib.sha256(b'idle').hexdigest()[:32])
+        manifest, attempt, _ = stage_replay(source / 'source-page', 'idle', {'index.html': url},
+                                            {'index.html': b'<!doctype html><title>Closed</title>'})
+        self.manifest = source / 'source-page/archive/replay.json'
+        self.case['input_manifest_sha256'] = self.preview['manifest_sha256'] = manifest
+        self.preview['replay']['isolation_recheck']['manifest_sha256'] = manifest
+        self.preview['source_attempt'] = attempt
+        self.preview['replay']['served'] = 1
+        path, binding, terminal, snapshot = self.unused_compiled_stop()
+        self.preview['rehearsal'].update(model_entry_order_enabled=True, detail_zoom_enabled=False)
+        summary = source / 'source-page-summary.json'
+        inventory = source / 'source-page/inventory.json'
+        inventory_sha = corpus.sha(inventory)
+        result = dict(task_id=attempt, archive_written=True, archive_inventory_sha256=inventory_sha)
+        saved = dict(job_id='seeded', task_id=attempt, attempt_id=attempt, source_url_sha256=self.current,
+                     status='complete', record_saved=True, result=result)
+        self.write(summary, json.dumps(saved))
+        proof = dict(attempt_id=attempt, inventory_sha256=inventory_sha, summary_sha256=corpus.sha(summary))
+        self.write('fixture.private.json', json.dumps(dict(job_id='seeded', copy_id=attempt, manifest_sha256=manifest,
+            archive_inventory_sha256=inventory_sha, candidate_snapshot_sha256=corpus.sha(snapshot),
+            candidate_profile_sha256=self.case['profile_sha256'])))
+        (self.root / panel.ORIGINAL_CANDIDATE_NAME).write_bytes(snapshot.read_bytes())
+        (self.root / 'frozen-truth.private.json').write_bytes(path.read_bytes())
+        terminal.update(status='complete', kind='recorded_preview', record_saved=True,
+                        job_id='seeded', source_page=proof, task_id=terminal['attempt_id'],
+                        source_url_sha256=self.current, candidate_snapshot_sha256=corpus.sha(snapshot))
+        recovery = dict(terminal='complete', saved_source=proof, task_id=terminal['attempt_id'], app_closed=True,
+                        workspace_reopened=True, candidate_snapshot_sha256=corpus.sha(snapshot),
+                        rendered_external_requests=0, page_errors=0)
+        config = self.write('browser.private.json', json.dumps({'engine_files': {'chrome-headless-shell.exe': 'a'*64}}))
+        isolation = self.write('isolation.private.json', json.dumps(dict(
+            ready=dict(appcontainer=True, capabilities=0, network_isolation=dict(loopback_exempt=False)),
+            closed=dict(cleanup_complete=True), starts=1, stops=0, reopenedReads=1, errors=[])))
+        original = panel.compiled_binding(self.case, corpus.sha(path))
+        receipt = dict(
+            receipt_version=7, complete=True, scenario='contacts', original_case=original, seeded_case=original.copy(),
+            sources={'tools/qualify_preparation_ui.py': '1'*64}, source_sha256='2'*64, package_manifest_sha256='3'*64,
+            app_sha256='4'*64, browser_sha256='a'*64, playwright_sha256='5'*64,
+            isolation_sha256=corpus.sha(config), isolation_result_sha256=corpus.sha(isolation),
+            model_entry_order_requested=True, detail_zoom_requested=False,
+            steps=[dict(name=name, exit_code=0) for name in ('seed', 'build', 'ui')], preparation_archive_issue=None,
+            evaluation=panel.grade_frozen_case(self.root, binding, terminal, strata=True))
+
+        def summarize():
+            receipt['terminal_sha256'] = corpus.sha(self.write('terminal.private.json', json.dumps(terminal)))
+            receipt['ui_sha256'] = corpus.sha(self.write('recovery.private.json', json.dumps(recovery)))
+            collected = self.write(panel.RECEIPT_NAME, json.dumps(receipt))
+            return panel.summarize(path, [collected], 'development', self.root, compiled=True)
+
+        report = summarize()
+        self.assertEqual(report['counts']['verified_manual_reviews'], 1)
+        self.assertTrue(report['cases'][0]['model_unused'])
+        self.assertIsNone(report['candidate'])
+        self.assertIsNone(report['runtime'])
+        other_url = hashlib.sha256(b'https://fixture.invalid/other').hexdigest()
+        for obj, change in [(recovery, dict(saved_source=dict(proof, attempt_id='7'*32))),
+                            (recovery, dict(terminal='cancelled')), (terminal, dict(source_page=None)),
+                            (terminal, dict(source_url_sha256=other_url)),
+                            (self.preview, dict(source_attempt=terminal['attempt_id'])),
+                            (proof, dict(attempt_id='8'*32)), (proof, dict(summary_sha256='9'*64)),
+                            (proof, dict(inventory_sha256='b'*64))]:
+            with self.subTest(change=change), patch.dict(obj, change), self.assertRaises(ValueError):
+                summarize()
+        # Both records can agree with each other while disagreeing with the frozen URL.
+        self.write(summary, json.dumps(dict(saved, source_url_sha256=other_url)))
+        with patch.dict(proof, summary_sha256=corpus.sha(summary)):
+            for url_sha in (self.current, other_url):
+                with (self.subTest(terminal_url=url_sha), patch.dict(terminal, source_url_sha256=url_sha),
+                      self.assertRaises(ValueError)):
+                    summarize()
+        self.write(summary, json.dumps(saved))
+        for count in (None, 0, True, 1.0, -1):
+            with self.subTest(served=count), patch.dict(self.preview['replay']) as replay:
+                if count is None:
+                    del replay['served']
+                else:
+                    replay['served'] = count
+                rejected = summarize()
+                self.assertEqual(rejected['counts']['verified_manual_reviews'], 0)
+                self.assertEqual(rejected['counts']['unqualified_journeys'], 1)
+                self.assertTrue(any('served' in issue for issue in rejected['cases'][0]['issues']))
+        with patch.dict(self.preview['replay'], blocked=1):
+            self.assertEqual(summarize()['counts']['verified_manual_reviews'], 1)
+        for retained in (summary, inventory, self.manifest.with_name('index.html')):
+            data = retained.read_bytes()
+            retained.write_bytes(data + b'\n')
+            with self.subTest(retained=retained.name), self.assertRaises(ValueError):
+                summarize()
+            retained.write_bytes(data)
+        self.assertEqual(report['compiled_identity']['source_sha256'], receipt['source_sha256'])
+        self.assertEqual(report['compiled_identity']['playwright_sha256'], receipt['playwright_sha256'])
+        self.assertTrue(report['compiled_identity']['model_entry_order_requested'])
+        for obj, change in [(original, dict(used_for_tuning=0)), (receipt['seeded_case'], dict(used_for_tuning=0)),
+                            (receipt['evaluation']['case'], dict(model_unused=1))]:
+            with self.subTest(change=change), patch.dict(obj, change), self.assertRaises(ValueError):
+                summarize()
+        for version in (6, 5):
+            with (self.subTest(version=version), patch.dict(receipt, receipt_version=version),
+                  patch.dict(self.preview['rehearsal'])):
+                del receipt['detail_zoom_requested'], self.preview['rehearsal']['detail_zoom_enabled']
+                if version == 5:
+                    del receipt['model_entry_order_requested'], self.preview['rehearsal']['model_entry_order_enabled']
+                self.assertEqual(summarize()['counts']['verified_manual_reviews'], 1)
+        del receipt['package_manifest_sha256']
+        with self.assertRaisesRegex(ValueError, 'package manifest'):
+            summarize()
+
     def test_interrupted_development_receipts_cannot_mix_ordering_modes(self):
         cases = [dict(self.case, partition='development', candidate_snapshot_sha256='d' * 64,
                       id=name, family=name, input_manifest_sha256=digit * 64)
@@ -2030,12 +2161,23 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             receipt = dict(complete=False, source_sha256='6' * 64, scenario='mixed',
                            sources={'tools/qualify_preparation_ui.py': '7' * 64},
                            original_case=panel.compiled_binding(case, corpus.sha(path)),
-                           receipt_version=6, model_entry_order_requested=True,
+                           receipt_version=6, model_entry_order_requested=True, playwright_sha256='8' * 64,
                            steps=[dict(name='seed', interruption=dict(reason='operator_interrupt',
                                                                        owned_tree_drained=True))])
             receipts.append(self.write(case['id'] + '.json', json.dumps(receipt)))
         result = panel.summarize(path, receipts, 'development', self.root, compiled=True)
         self.assertEqual(result['counts']['harness_failures'], 2)
+        self.assertIsNone(result['candidate'])
+        self.assertIsNone(result['runtime'])
+        self.assertEqual(result['compiled_identity'], dict(
+            source_sha256=receipt['source_sha256'],
+            qualifier_sha256=preparation.preparation_source_digest(receipt['sources']),
+            playwright_sha256=receipt['playwright_sha256'], model_entry_order_requested=True,
+            detail_zoom_requested=False))
+        for changed in ('a' * 64, 'malformed'):
+            receipts[-1].write_text(json.dumps(dict(receipt, playwright_sha256=changed)), encoding='utf-8')
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, 'Playwright'):
+                panel.summarize(path, receipts, 'development', self.root, compiled=True)
         receipt['model_entry_order_requested'] = False
         receipts[-1].write_text(json.dumps(receipt), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'different entry controllers'):

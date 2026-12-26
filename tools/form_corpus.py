@@ -1095,6 +1095,8 @@ def unused_session_evidence(binding, rehearsal, admission, views):
     case = binding['case']
     workflow = case['workflow']
     terminal = workflow['terminal']
+    gate = rehearsal.get('visual_gate')
+    sections = rehearsal.get('sections')
     empty_lists = ('fields', 'fact_plans', 'history_plans', 'qualification_plans', 'attachment_plans',
                    'navigation_plans', 'progress_checkpoints', 'dialogs', 'public_research')
     if (binding['schema'] != 6 or case.get('source_kind') != 'fictional' or case['partition'] != 'development'
@@ -1106,13 +1108,17 @@ def unused_session_evidence(binding, rehearsal, admission, views):
             or rehearsal.get('public_research_enabled') is not False
             or not exact_count(rehearsal.get('conditional_replans'), 0)
             or 'vision_model' not in rehearsal or rehearsal['vision_model'] is not None
-            or rehearsal.get('visual_gate') != dict(required=True, available=False, targets=[])
-            or rehearsal.get('sections') != [dict(status='stopped', view=1, reason='no_editable_fields')]
+            or not isinstance(gate, dict) or set(gate) != {'required', 'available', 'targets'}
+            or gate['required'] is not True or gate['available'] is not False or gate['targets'] != []
+            or sections != [dict(status='stopped', view=1, reason='no_editable_fields')]
+            or not exact_count(sections[0]['view'], 1)
             or not isinstance(views, list) or len(views) != 1 or not isinstance(views[0], dict)):
         raise ValueError('Unused session requires an empty fictional manual stop')
     page = views[0]
+    entry = page.get('independent_entry')
     if (page.get('kind') != 'page' or page.get('fields') != [] or page.get('walls') != []
-            or page.get('independent_entry') != dict(barrier_count=0, barriers=[], blocked=False)
+            or not isinstance(entry, dict) or set(entry) != {'barrier_count', 'barriers', 'blocked'}
+            or not exact_count(entry['barrier_count'], 0) or entry['barriers'] != [] or entry['blocked'] is not False
             or any(not exact_count(page.get(key), 0)
                    for key in ('field_count', 'wall_count', 'omitted_fields', 'omitted_walls'))
             or 'final_summary' in page or page.get('final_review', False) is not False):

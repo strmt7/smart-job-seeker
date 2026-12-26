@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+from functools import lru_cache
 import hashlib
 import json
 from math import fsum, isfinite, sqrt
@@ -18,10 +19,13 @@ from qualify_preparation_ui import (ORIGINAL_CANDIDATE_NAME, PANEL_RECEIPT_BYTES
                                     RECEIPT_NAME, archive_record, compiled_binding, entry_controller, grade_frozen_case,
                                     verify_entry_controller,
                                     panel_case_folder, panel_segment_selection, preparation_archive_issue,
+                                    preparation_source_digest,
                                     private_file, private_object, verify_seeded_candidate, verify_strata_workspace)
 from qualify_rehearsal import INTERRUPTION_REASONS
 
 REPO = Path(__file__).resolve().parents[1]
+# Match waypoint_store::source_runs::SOURCE_SUMMARY_BYTES.
+SOURCE_SUMMARY_BYTES = 8 * 1024**2 + 16 * 1024
 # Held-out composition from the stable release execution plan.
 RELEASE_INTAKE_MINIMA = {'eligible': 60, 'manual': 24, 'families': 10, 'per_family': 4, 'locales': 2}
 MISSING_RECEIPT_OUTCOMES = {'missing_receipt', 'collection_without_receipt'}
@@ -69,6 +73,50 @@ def runtime_identity(admission):
     return identity
 
 
+@lru_cache(maxsize=1)
+def replay_archive_type(repo: Path) -> type:
+    """Load the offline replay parser once per checkout without caching any evidence."""
+    return runpy.run_path(str(repo / 'crates/waypoint_browser/src/rehearsal_replay.py'))['Archive']
+
+
+def verified_archive(captured, root, case):
+    """Verify one frozen replay against its independent manifest digest.
+
+    Args:
+        captured: Saved source-page directory.
+        root: Resolved private evidence root.
+        case: Frozen case that identifies the expected replay manifest.
+
+    Returns:
+        Validated replay archive, source attempt if present and inventory digest.
+
+    Raises:
+        ValueError: A path, inventory or replay body differs from its declared identity.
+        OSError: A required file cannot be read.
+    """
+    case_id = case['id']
+    source = captured / 'inventory.json'
+    resolved, inventory, digest = private_object(source, root, 128 * 1024)
+    if resolved != source:
+        raise ValueError(f'Redirected archive inventory for {case_id}')
+    files = inventory.get('files')
+    entry = inventory.get('entry')
+    name = 'replay.json'
+    if (not exact_count(inventory.get('schema'), 1) or not isinstance(files, dict) or len(files) > 516
+            or not isinstance(entry, str) or entry == name or entry not in files
+            or files.get(name) != case['input_manifest_sha256']):
+        raise ValueError(f'Archive inventory differs from frozen case {case_id}')
+    path = captured / 'archive' / name
+    if private_file(path, root) != path:
+        raise ValueError(f'Redirected archive manifest for {case_id}')
+    try:
+        archive_type = replay_archive_type(REPO)
+        archive = archive_type(path.parent, name, files, entry)
+    except (ValueError, OSError) as error:
+        raise ValueError(f'Archive validation failed for {case_id}: {error}') from error
+    return archive, inventory.get('task_id'), digest
+
+
 def verify_archive_intake(corpus_path, archive_root, root):
     """Verify the opening-page bytes for each case in the corpus.
 
@@ -93,28 +141,10 @@ def verify_archive_intake(corpus_path, archive_root, root):
         raise ValueError('Keep panel archives under the private root')
     corpus, corpus_digest = read_corpus(private_file(corpus_path, root))
     cases, partitions = validate_corpus(corpus)
-    archive_type = runpy.run_path(str(REPO / 'crates/waypoint_browser/src/rehearsal_replay.py'))['Archive']
     bodies = {}
     for case_id, case in cases.items():
         captured = archives / case_id / 'source-page'
-        source = captured / 'inventory.json'
-        resolved, inventory, _ = private_object(source, archives, 128 * 1024)
-        if resolved != source:
-            raise ValueError(f'Redirected archive inventory for {case_id}')
-        files = inventory.get('files')
-        entry = inventory.get('entry')
-        name = 'replay.json'
-        if (not exact_count(inventory.get('schema'), 1) or not isinstance(files, dict) or len(files) > 516
-                or not isinstance(entry, str) or entry == name or entry not in files
-                or files.get(name) != case['input_manifest_sha256']):
-            raise ValueError(f'Archive inventory differs from frozen case {case_id}')
-        path = captured / 'archive' / name
-        if private_file(path, archives) != path:
-            raise ValueError(f'Redirected archive manifest for {case_id}')
-        try:
-            archive = archive_type(path.parent, name, files, entry)
-        except (ValueError, OSError) as error:
-            raise ValueError(f'Archive validation failed for {case_id}: {error}') from error
+        archive, _, _ = verified_archive(captured, archives, case)
         partition = case['partition']
         for digest in sorted(archive.entry_document_sha256s):
             previous_partition, matching = bodies.setdefault(digest, (partition, []))
@@ -473,7 +503,8 @@ def compare_panels(baseline, candidate):
             'candidate': {key: row[key] for key in evidence_keys if key in row},
         })
 
-    baseline_keys = ('candidate', 'runtime', 'binary_identity', 'package_manifest_sha256', 'counts')
+    baseline_keys = ('candidate', 'runtime', 'compiled_identity', 'binary_identity',
+                     'package_manifest_sha256', 'counts')
     return {
         'baseline': {key: baseline[key] for key in baseline_keys if key in baseline},
         'counts': comparison_counts(comparisons),
@@ -483,6 +514,45 @@ def compare_panels(baseline, candidate):
                       for family in candidate['by_family']},
         'cases': comparisons,
     }
+
+
+def verify_compiled_source(source, fixture, terminal, recovery, case):
+    """Bind the compiled Strata preview and reopened workspace to the retained source copy.
+
+    Args:
+        source: Source-copy attempt directory beside the preparation attempt.
+        fixture: Seeded job and source-copy identity.
+        terminal: Saved native preparation result.
+        recovery: UI evidence collected after the app reopened.
+        case: Independent frozen case containing the replay manifest digest.
+
+    Raises:
+        ValueError: The copy, retained archive, terminal or reopened identity disagrees.
+        OSError: A required source file cannot be read.
+    """
+    if source.resolve(strict=True) != source:
+        raise ValueError('Redirected compiled source record')
+    _, summary, summary_sha = private_object(source / 'source-page-summary.json', source, SOURCE_SUMMARY_BYTES)
+    archive, attempt, inventory_sha = verified_archive(source / 'source-page', source, case)
+    # The fictional seeder uses the exact frozen entry URL, even if later navigation changes it.
+    url_sha = hashlib.sha256(archive.entry_url.encode('utf-8')).hexdigest()
+    preview = terminal['result']['preview']
+    if (summary.get('source_url_sha256') != url_sha or terminal.get('source_url_sha256') != url_sha
+            or not isinstance(preview, dict) or preview.get('source_attempt') != attempt):
+        raise ValueError('Compiled preview does not match the frozen source URL or copy attempt')
+    result = summary.get('result')
+    proof = dict(attempt_id=attempt, inventory_sha256=inventory_sha, summary_sha256=summary_sha)
+    if (attempt != fixture['copy_id'] or attempt == terminal['attempt_id']
+            or fixture.get('archive_inventory_sha256') != inventory_sha
+            or fixture.get('manifest_sha256') != case['input_manifest_sha256']
+            or summary.get('job_id') != fixture['job_id'] or summary.get('status') != 'complete'
+            or summary.get('record_saved') is not True or summary.get('attempt_id') != attempt
+            or summary.get('task_id') != attempt or not isinstance(result, dict)
+            or result.get('task_id') != attempt or result.get('archive_written') is not True
+            or result.get('archive_inventory_sha256') != inventory_sha
+            or terminal.get('source_page') != proof or recovery.get('saved_source') != proof
+            or recovery.get('terminal') != terminal['status']):
+        raise ValueError('Compiled source copy differs from the saved or reopened preparation')
 
 
 def compiled_case_result(path, receipt, root, corpus, case):
@@ -539,6 +609,8 @@ def compiled_case_result(path, receipt, root, corpus, case):
         return unfinished, None, None
     if not should_regrade:
         return unfinished, None, None
+    if strata and 'package_manifest_sha256' not in receipt:
+        raise ValueError('Scored compiled Strata receipt lacks a package manifest')
     if len(steps) != len(planned_steps) or not all(exact_count(step.get('exit_code'), 0) for step in steps):
         raise ValueError('Scored compiled receipt lacks completed build and UI stages')
     if identity_bound and (not isinstance(receipt.get('ui_sha256'), str)
@@ -551,7 +623,10 @@ def compiled_case_result(path, receipt, root, corpus, case):
     rebound = dict(case, candidate_snapshot_sha256=fixture['candidate_snapshot_sha256'])
     expected_truth = dict(corpus, cases=[rebound if item['id'] == case['id'] else item
                                         for item in corpus['cases']])
-    if truth != expected_truth or receipt['seeded_case'] != compiled_binding(rebound, truth_sha):
+    seeded = compiled_binding(rebound, truth_sha)
+    # Python container equality conflates JSON booleans with 0 and 1.
+    if (native_evidence_digest(truth) != native_evidence_digest(expected_truth)
+            or native_evidence_digest(receipt['seeded_case']) != native_evidence_digest(seeded)):
         raise ValueError('Compiled seeded truth differs beyond its candidate identity')
     profile = case['profile_sha256']
     if fixture.get('candidate_profile_sha256', profile if version < 3 else None) != profile:
@@ -574,7 +649,11 @@ def compiled_case_result(path, receipt, root, corpus, case):
     if record.resolve(strict=True) != record:
         raise ValueError('Redirected compiled application record')
     saved_source = archive_record(folder, fixture['copy_id'])
-    manifest, _, _ = private_object(saved_source / 'source-page/archive/replay.json', root, MAX_BYTES)
+    manifest = saved_source / 'source-page/archive/replay.json'
+    if strata:
+        verify_compiled_source(saved_source, fixture, terminal, recovery, case)
+    else:
+        manifest, _, _ = private_object(manifest, root, MAX_BYTES)
     candidate_path, snapshot, _ = private_object(record / 'screenshots/rehearsal-candidate.json',
                                                   root, MAX_CANDIDATE_BYTES)
     if snapshot['job_id'] != fixture['job_id']:
@@ -597,7 +676,8 @@ def compiled_case_result(path, receipt, root, corpus, case):
             or not isinstance(captured_issue, str) or not 1 <= len(captured_issue) <= 256))):
         raise ValueError('Compiled grade lacks a valid saved preparation check')
     qualified_at_collection = regraded['passed'] and captured_issue is None
-    if regraded != evaluation or receipt['complete'] is not qualified_at_collection:
+    if (native_evidence_digest(regraded) != native_evidence_digest(evaluation)
+            or receipt['complete'] is not qualified_at_collection):
         raise ValueError('Stored compiled grade disagrees with its native evidence')
     admission = terminal['result']['preview']['model_admission']
     expected_engine = 'Strata' if strata else 'llama.cpp'
@@ -617,6 +697,11 @@ def compiled_case_result(path, receipt, root, corpus, case):
     issues = list(grade['journey']['issues'])
     if outcome != workflow:
         issues.append('Observed workflow used a model configuration outside the reviewed profile')
+    if strata and outcome == 'verified_declared_manual_review':
+        served = terminal['result']['preview']['replay'].get('served')
+        if type(served) is not int or served < 1:
+            issues.append('Manual stop lacks evidence that replay served an archived response')
+            outcome = 'not_qualified'
     if workflow == 'verified_declared_final_review':
         current_issue = preparation_archive_issue(record, terminal, snapshot, fixture['copy_id'])
         for issue in dict.fromkeys((captured_issue, current_issue)):
@@ -657,8 +742,9 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
         expected_paths: Case ID expected for each receipt collected by directory.
 
     Returns:
-        Panel report with the retained package and executable identities and
-        any scored model identity.
+        Panel report with build and controller identity for any received case,
+        retained package and executable identities, and any scored model identity.
+        The optional Playwright digest covers its package.json manifest.
 
     Raises:
         ValueError: Receipts repeat a case or use incompatible evidence or identities.
@@ -666,7 +752,7 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
     """
     if corpus['schema'] != 6:
         raise ValueError('Compiled panels require exact saved candidate inputs')
-    source = qualifier = candidate = runtime = binary = package = controller = None
+    source = qualifier = candidate = runtime = binary = package = controller = playwright = None
     for receipt_path in receipt_paths:
         path, receipt, receipt_digest = private_object(receipt_path, root)
         requested = entry_controller(receipt)
@@ -685,13 +771,19 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
             raise ValueError('Compiled panel receipt belongs to a different case directory')
         case = selected.get(identity)
         if (case is None or rows[identity]['outcome'] != 'missing_receipt'
-                or original != compiled_binding(case, corpus_digest)):
+                or native_evidence_digest(original) != native_evidence_digest(compiled_binding(case, corpus_digest))):
             raise ValueError('Compiled receipt binding is outside the frozen partition or repeats a case')
         digest = receipt['source_sha256']
         if (not SHA.fullmatch(digest) or (source is not None and source != digest)
                 or (qualifier is not None and qualifier != sources)):
             raise ValueError('Compiled panel receipts use different or invalid build inputs')
         source, qualifier = digest, sources
+        if 'playwright_sha256' in receipt:
+            observed = receipt['playwright_sha256']
+            if (not isinstance(observed, str) or not SHA.fullmatch(observed)
+                    or (playwright is not None and playwright != observed)):
+                raise ValueError('Compiled panel receipts use a different or invalid Playwright manifest')
+            playwright = observed
         if 'package_manifest_sha256' in receipt:
             observed_package = receipt['package_manifest_sha256']
             if (not isinstance(observed_package, str) or not SHA.fullmatch(observed_package)
@@ -717,6 +809,13 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
     report = panel_result(corpus, corpus_digest, partition, rows, candidate, runtime)
     report['execution'] = 'compiled_windows_preparation'
     report['binary_identity'] = binary
+    if source is not None:
+        # A manual stop or interrupted collection can have build evidence without any inference.
+        report['compiled_identity'] = dict(source_sha256=source, qualifier_sha256=preparation_source_digest(qualifier),
+                                           model_entry_order_requested=controller.model_entry_order,
+                                           detail_zoom_requested=controller.detail_zoom)
+        if playwright is not None:
+            report['compiled_identity']['playwright_sha256'] = playwright
     if package is not None:
         report['package_manifest_sha256'] = package
     return report

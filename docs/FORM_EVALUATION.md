@@ -426,15 +426,22 @@ missing local model. That separate check requires
 a visible review notice, an unchanged candidate record, no candidate entries
 and an isolated saved view after the workspace reopens.
 
-For `--strata`, set the absolute `SJS_STRATA_ENGINE`, `SJS_STRATA_PYTHON`,
-`SJS_STRATA_PACK` and `SJS_STRATA_VISION_DIR` paths as in the
-[runtime setup](RUNTIME_SETUP.md#strata-search-planning). The development
-runner reads them in place. It requires an isolated browser, one preparation
+For `--strata`, use the installed [Muse profile](RUNTIME_SETUP.md#strata-search-planning).
+The runner resolves the registered install directory before substituting
+the test workspace's private Windows folders. Set `SJS_STRATA_INSTALL` to
+an existing absolute install directory only if discovery needs an override.
+Clear legacy Lite engine, Python, pack and vision overrides before running.
+The runner requires an isolated browser, one preparation
 of the frozen job, no cancellation, a read after restart and confirmed
 teardown. Use `--strata-cancel` separately to test stopping work.
 Versions 5 through 7 retain the isolation evidence and are ineligible for
 held-out qualification. The scorer rechecks the isolation report and
-the native result when importing a completed run.
+the native result when importing a completed run. The source attempt, entry
+URL digest, archive contents, saved summary and reopened proof must agree.
+A declared manual stop must show that the browser actually replayed a resource.
+The compiled report retains source and controller identity even if no model
+was called. A worker change also changes the inference identity. Regrade
+older results against their exact worker revision and keep them separate.
 
 Add `--model-entry-order` to `--strata` to ask the model to order supported
 answers in the current view. Omit it for the default order. Version 6 onward
@@ -479,7 +486,9 @@ image together with the eligible choices. The report binds each
 observation to the current view, schema and retained image generation.
 Regrading checks for a corresponding proposal on every advanced section.
 The browser still checks document identity, control identity, intent and
-the selected target independently before a transition. A page may
+the selected target independently before a transition. After the pointer
+moves, it checks the document, scope, verified answers, available controls
+and native button again before pressing. A page may
 show only part of a long form. The viewport alone cannot establish
 destination or delivery safety.
 
