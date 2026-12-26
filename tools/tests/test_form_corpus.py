@@ -29,6 +29,64 @@ def native_admission(digest='a' * 64):
             'mode': 'private', 'stopped': True, 'session_closed': True}
 
 
+class PanelResourceTests(unittest.TestCase):
+    def test_native_rate_uses_only_timed_output_and_excludes_retry_work(self):
+        def session(tokens, ms):
+            timing = dict(tokens=tokens, reasoning_tokens=1)
+            if ms is not None:
+                timing.update(elapsed_ms=ms, prefill_ms=40)
+            return dict(verified_completions=1, decode_timing=timing)
+
+        first = session(40, 1000)
+        first.update(minimum_free_ram=300, peak_sampled_gpu_bytes=500,
+                     recoveries=[dict(tokens=64, elapsed_ms=4000, prefill_ms=30)])
+        second = dict(session(30, 3000), minimum_free_ram=200, peak_sampled_gpu_bytes=400)
+        rows = [dict(strata=panel.strata_observations(item)) for item in (first, second, session(100, None))]
+        rows.extend([dict(model_unused=True), {}, dict(stages={'ui': {'seconds': 10}})])
+        summary = panel.resource_summary(rows)['strata']
+        self.assertEqual((summary['cases'], summary['timed_cases']), (3, 2))
+        self.assertEqual((summary['output_tokens'], summary['timed_output_tokens']), (170, 70))
+        self.assertEqual(summary['decode_tokens_per_second'], 17.5)
+        self.assertEqual(summary['prefill_ms'], 80)
+        self.assertEqual(summary['discarded_tokens'], 64)
+        self.assertEqual(summary['discarded_decode_ms'], 4000)
+        self.assertEqual(summary['minimum_free_ram'], dict(cases=2, bytes=200))
+        self.assertEqual(summary['peak_sampled_gpu_bytes'], dict(cases=2, bytes=500))
+        self.assertEqual(summary['minimum_free_commit'], dict(cases=0, bytes=None))
+        self.assertNotIn('strata', panel.resource_summary(rows[3:]))
+        self.assertNotIn('decode_tokens_per_second', panel.resource_summary(rows[2:])['strata'])
+
+    def test_stage_metrics_include_failures_without_inventing_missing_measurements(self):
+        stages = panel.stage_observations([dict(name='seed'), dict(name='build', seconds=0),
+            dict(name='ui', seconds=2.5, job_memory_observation_error='private message')])
+        self.assertNotIn('private message', str(stages))
+        rows = [dict(outcome='harness_failure', expected='manual_review', stages=stages),
+                dict(outcome='not_qualified', expected='final_review', stages=panel.stage_observations([
+                    dict(name='ui', seconds=3, peak_job_commit_bytes=120)])),
+                dict(outcome='missing_receipt', expected='manual_review')]
+        result = panel.counts(rows)
+        self.assertEqual(result['scored'], 1)
+        resources = result['resources']
+        self.assertNotIn('seed', resources)
+        self.assertEqual(resources['ui'], dict(timed_cases=2, seconds=5.5, memory_cases=1,
+                                              max_job_commit_bytes=120, memory_errors=1))
+        self.assertEqual(resources['build']['seconds'], 0)
+        self.assertIsNone(resources['build']['max_job_commit_bytes'])
+
+    def test_invalid_measurements_never_become_performance_evidence(self):
+        for value in (True, -1, '12', float('nan'), float('inf'), 2**64):
+            for key in ('peak_job_commit_bytes', 'seconds'):
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    panel.stage_observations([{'name': 'ui', key: value}])
+            timing = dict(tokens=8, reasoning_tokens=4, elapsed_ms=1, prefill_ms=1)
+            for change in (dict(minimum_free_ram=value), dict(decode_timing=dict(timing, elapsed_ms=value)),
+                           dict(decode_timing=dict(timing, prefill_ms=value))):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    panel.strata_observations(dict(dict(verified_completions=1, decode_timing=timing), **change))
+        with self.assertRaises(ValueError):
+            panel.stage_observations([dict(name='ui', peak_job_commit_bytes=9, job_memory_observation_error='error')])
+
+
 class PanelOutputTests(unittest.TestCase):
     def setUp(self):
         private_repo = tempfile.TemporaryDirectory()
@@ -644,6 +702,47 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             digest=admission['weights_sha256'], profile_sha256=admission['profile_sha256'])
         return admission
 
+    def test_zoom_summary_needs_original_and_its_own_bound_generation(self):
+        admission = self.use_strata()
+        data = b'\x89PNG\r\n\x1a\n\0\0\0\rIHDR' + (256).to_bytes(4) * 2
+        (self.root / '0099.png').write_bytes(data)
+        zoom = dict(image='0099.png', sha256=hashlib.sha256(data).hexdigest(),
+                    layout='white_margin_2x', source_sha256=self.final_view['sha256'])
+        self.summary['overview_image'] = zoom
+        with self.assertRaisesRegex(ValueError, 'Unbound enlarged'):
+            self.score()
+        self.preview['rehearsal']['detail_zoom_enabled'] = True
+        with self.assertRaisesRegex(ValueError, 'Missing Strata generation'):
+            self.score()
+        admission['frames'][-1].update(png_sha256=zoom['sha256'],
+            image_base64_sha256=hashlib.sha256(base64.b64encode(data)).hexdigest())
+        self.assertEqual(self.score()['workflow_completion'], 'verified_declared_final_review')
+        for field in ('source_sha256', 'layout', 'image'):
+            with self.subTest(field=field), patch.dict(zoom, {field: self.final_view['image']}), self.assertRaises(ValueError):
+                self.score()
+
+    def test_section_context_needs_its_own_image_generation_and_current_view(self):
+        admission = self.use_strata()
+        self.views[0]['schema_sha256'] = '4' * 64
+        image = dict(image=self.views[0]['image'], sha256=self.views[0]['sha256'])
+        plan = dict(view=1, schema_sha256='4' * 64, observation={}, decision_image=image)
+        self.preview['rehearsal']['navigation_plans'] = [plan]
+        with self.assertRaisesRegex(ValueError, 'Missing Strata generation'):
+            self.score()
+        frames = admission['frames']
+        frames.append(dict(frames[1], sequence=len(frames) + 1))
+        admission['verified_completions'] += 1
+        admission['image_tokens'] += 64
+        admission['prompt_tokens'] += 150
+        admission['decode_timing']['tokens'] += 20
+        admission['decode_timing']['reasoning_tokens'] += 10
+        self.assertEqual(self.score()['workflow_completion'], 'verified_declared_final_review')
+        for invalid in ([plan, plan], [dict(plan, view=True)], [dict(plan, schema_sha256='7' * 64)],
+                        [dict(plan, decision_image=dict(image, sha256='9' * 64))]):
+            self.preview['rehearsal']['navigation_plans'] = invalid
+            with self.assertRaises(ValueError):
+                self.score()
+
     def test_recovered_image_retains_discarded_tokens_and_never_credits_an_extra_read(self):
         admission = self.use_strata()
         frame = admission['frames'][-1]
@@ -827,6 +926,19 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         for extra in [bare, full, dict(bare, label='Other — Address')]:
             with patch.dict(overview, observations=overview['observations'] + [extra]), self.assertRaises(ValueError):
                 corpus.check_neighbor_readback(focused, read, separated)
+
+        enlarged = dict(separated, image_layout='single_text_pixels_2x')
+        overview['observations'] = [dict(bare, label='Clipped titl — Address')]
+        corpus.check_neighbor_readback(focused, read, enlarged)
+        for rows in ([bare, bare], [], [full], [dict(bare, visible_value='Wrong')],
+                     [dict(bare, label='Unrelated')]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                corpus.check_neighbor_readback(focused, dict(read, initial_review=dict(overview, observations=rows)),
+                                               enlarged)
+        wrong = copy.deepcopy(read)
+        wrong['literal_observations']['observations'][0]['sections'] = ['First']
+        with self.assertRaises(ValueError):
+            corpus.check_neighbor_readback(focused, wrong, enlarged)
 
     def test_pre_entry_requires_a_separate_read_bound_to_each_scoped_target(self):
         self.use_strata()

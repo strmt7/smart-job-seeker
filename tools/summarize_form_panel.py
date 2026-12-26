@@ -4,7 +4,7 @@ import argparse
 from collections import Counter
 import hashlib
 import json
-from math import sqrt
+from math import fsum, isfinite, sqrt
 import os
 from pathlib import Path
 import runpy
@@ -210,6 +210,88 @@ def wilson_95(verified, total):
     return {'lower': max(0.0, center - half_width), 'upper': min(1.0, center + half_width)}
 
 
+def stage_observations(steps):
+    """Keep measured stages, including interrupted attempts, separate from model work."""
+    stages = {}
+    for step in steps:
+        observed = {}
+        if 'seconds' in step:
+            seconds = step['seconds']
+            if type(seconds) not in (int, float) or not 0 <= seconds < 2**64:
+                raise ValueError('Invalid compiled stage duration')
+            observed['seconds'] = seconds
+        peak = step.get('peak_job_commit_bytes')
+        if peak is not None:
+            if (type(peak) is not int or not 0 <= peak < 2**64
+                    or step.get('job_memory_observation_error') is not None):
+                raise ValueError('Invalid compiled stage memory observation')
+            observed['peak_job_commit_bytes'] = peak
+        elif step.get('job_memory_observation_error') is not None:
+            observed['memory_unavailable'] = True
+        if observed:
+            stages[step['name']] = observed
+    return stages
+
+
+def strata_observations(admission):
+    """Read accepted generations after regrading. Keep discarded retries separate."""
+    timing = admission['decode_timing']
+    observations = {'generations': admission['verified_completions'],
+                    'output_tokens': timing['tokens'], 'reasoning_tokens': timing['reasoning_tokens']}
+    for key in ('minimum_free_ram', 'minimum_free_commit', 'peak_sampled_gpu_bytes'):
+        if key in admission:
+            value = admission[key]
+            if type(value) is not int or not 0 <= value < 2**64:
+                raise ValueError('Invalid Strata memory observation')
+            observations[key] = value
+    if 'elapsed_ms' in timing or 'prefill_ms' in timing:
+        decode, prefill = timing.get('elapsed_ms'), timing.get('prefill_ms')
+        if any(type(ms) not in (float, int) or not 0 < ms < 2**64 for ms in (decode, prefill)):
+            raise ValueError('Invalid Strata generation timing')
+        observations.update(decode_ms=decode, prefill_ms=prefill)
+    retries = admission.get('recoveries', [])
+    if retries:
+        observations.update(discarded_generations=len(retries),
+                            discarded_tokens=sum(item['tokens'] for item in retries),
+                            discarded_decode_ms=fsum(item['elapsed_ms'] for item in retries),
+                            discarded_prefill_ms=fsum(item['prefill_ms'] for item in retries))
+    return observations
+
+
+def resource_summary(rows):
+    """Aggregate only observed values. Weight native decode speed by measured time."""
+    result = {}
+    for name in ('seed', 'build', 'ui'):
+        stages = [row['stages'][name] for row in rows if name in row.get('stages', {})]
+        if stages:
+            durations = [s['seconds'] for s in stages if 'seconds' in s]
+            peaks = [s['peak_job_commit_bytes'] for s in stages if 'peak_job_commit_bytes' in s]
+            result[name] = dict(timed_cases=len(durations), seconds=fsum(durations) if durations else None,
+                                memory_cases=len(peaks), max_job_commit_bytes=max(peaks, default=None),
+                                memory_errors=sum(s.get('memory_unavailable', False) for s in stages))
+    sessions = [row['strata'] for row in rows if 'strata' in row]
+    if sessions:
+        timed = [item for item in sessions if 'decode_ms' in item]
+        model = dict(cases=len(sessions), timed_cases=len(timed))
+        for key in ('generations', 'output_tokens', 'reasoning_tokens', 'discarded_generations', 'discarded_tokens'):
+            model[key] = sum(item.get(key, 0) for item in sessions)
+        for key in ('discarded_decode_ms', 'discarded_prefill_ms'):
+            model[key] = fsum(item.get(key, 0) for item in sessions)
+        if timed:
+            model['decode_ms'] = fsum(item['decode_ms'] for item in timed)
+            model['prefill_ms'] = fsum(item['prefill_ms'] for item in timed)
+            model['timed_output_tokens'] = sum(item['output_tokens'] for item in timed)
+            speed = model['timed_output_tokens'] * 1000 / model['decode_ms']
+            if not isfinite(speed):
+                raise ValueError('Non-finite Strata decode speed')
+            model['decode_tokens_per_second'] = speed
+        for key, reduce in (('minimum_free_ram', min), ('minimum_free_commit', min), ('peak_sampled_gpu_bytes', max)):
+            values = [item[key] for item in sessions if key in item]
+            model[key] = dict(cases=len(values), bytes=reduce(values, default=None))
+        result['strata'] = model
+    return result
+
+
 def counts(rows):
     """Calculate outcomes and their denominators for a set of cases.
 
@@ -237,7 +319,9 @@ def counts(rows):
     rates['eligible_wilson_95'] = (
         wilson_95(verified, eligible_scored) if eligible and eligible_scored == len(eligible) else None
     )
+    resources = resource_summary(rows)
     return {
+        **({'resources': resources} if resources else {}),
         'planned': len(rows),
         'eligible_final_reviews': len(eligible),
         'eligible_final_receipts_received': eligible_received,
@@ -358,7 +442,7 @@ def compare_panels(baseline, candidate):
                      'package_manifest_sha256',
                      'native_evidence_sha256', 'native_attempt_id',
                      'interruption_reason', 'owned_tree_drained', 'false_ready', 'entry_order', 'model_unused',
-                     'critical_entry_or_uncertainty')
+                     'critical_entry_or_uncertainty', 'stages', 'strata', 'enlarged_text_details', 'enlarged_readbacks')
     comparisons = []
     for row in candidate['cases']:
         previous = earlier[row['case']]
@@ -419,8 +503,8 @@ def compiled_case_result(path, receipt, root, corpus, case):
         raise ValueError('Invalid compiled controller stages')
     evaluation = receipt.get('evaluation')
     version = receipt.get('receipt_version', 1)
-    requested_order = entry_controller(receipt)
-    strata = version in (5, 6)
+    controller = entry_controller(receipt)
+    strata = version in (5, 6, 7)
     if strata and (case['partition'] != 'development' or case.get('source_kind') != 'fictional'):
         raise ValueError('Compiled Strata receipts are limited to fictional development cases')
     should_regrade = evaluation is not None or receipt['complete']
@@ -521,7 +605,8 @@ def compiled_case_result(path, receipt, root, corpus, case):
         if strata:
             runtime = {key: admission[key] for key in ('engine', 'version', 'context_tokens', 'reasoning_effort',
                        'profile_sha256', 'engine_sha256', 'vision_sha256', 'ram_budget_gib', 'ram_reserve_gib')}
-            runtime['model_entry_order_enabled'] = requested_order
+            runtime['model_entry_order_enabled'] = controller.model_entry_order
+            runtime['detail_zoom_enabled'] = controller.detail_zoom
         else:
             runtime = runtime_identity(admission)
     outcome = workflow if regraded['passed'] else 'not_qualified'
@@ -541,6 +626,10 @@ def compiled_case_result(path, receipt, root, corpus, case):
                   original_candidate_verified=version >= 3)
     if strata:
         result['model_unused'] = unused
+        result['enlarged_text_details'] = grade.get('enlarged_text_details', 0)
+        result['enlarged_readbacks'] = grade.get('enlarged_readbacks', 0)
+        if not unused:
+            result['strata'] = strata_observations(admission)
         result['entry_order'] = {key: grade[key] for key in (
             'model_ordered_views', 'reordered_prefix_views', 'planned_entries',
             'attempted_plan_entries', 'verified_plan_entries', 'discarded_after_refresh')}
@@ -607,6 +696,9 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
             package = observed_package
             rows[identity]['package_manifest_sha256'] = package
         outcome, model, effective_runtime = compiled_case_result(path, receipt, root, corpus, case)
+        stages = stage_observations(receipt['steps'])
+        if stages:
+            outcome['stages'] = stages
         observed_binary = outcome.get('binary_identity')
         if observed_binary is not None:
             if binary is not None and binary != observed_binary:

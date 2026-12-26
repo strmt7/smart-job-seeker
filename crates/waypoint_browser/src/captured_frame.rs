@@ -162,10 +162,13 @@ pub struct RecordedSectionOption {
 /// An advisory planner and an independent visual check of the selected button.
 #[cfg(windows)]
 pub trait RecordedSectionReviewer {
+    /// Capture the current viewport on demand, after entries and option discovery.
+    /// A proposal still requires fresh native and visual target verification.
     fn choose(
         &mut self,
         form: &LiveForm,
         options: &[RecordedSectionOption],
+        capture: &mut dyn FnMut() -> Result<String, DriverError>,
     ) -> Result<Option<RecordedSectionChoice>, DriverError>;
     fn verify(&mut self, target: &RecordedTargetCapture) -> Result<(), DriverError>;
 }
@@ -1220,7 +1223,9 @@ impl CdpDriver {
                         eligible: backend.is_some(),
                     })
                     .collect::<Vec<_>>();
-                let Some(choice) = reviewer.choose(before, &options)? else {
+                let Some(choice) =
+                    reviewer.choose(before, &options, &mut || self.screenshot_base64())?
+                else {
                     return Ok(Stopped(NavigationNeedsReview));
                 };
                 if (list.is_some() && choice.intent != RecordedSectionIntent::Advance)
@@ -2097,6 +2102,51 @@ impl CdpDriver {
         }
     }
 
+    /// Finish editing the reviewed native input in an offline replay. Some
+    /// forms validate, format or enable navigation only on change or blur.
+    /// Never pick the next focus target, send Tab or synthesize a click.
+    /// The caller rechecks transport, the value and the form after this step.
+    fn finish_recorded_text(
+        &mut self,
+        selector: &str,
+        backend: u64,
+        network_before: u64,
+    ) -> Result<(), DriverError> {
+        let node = self.node_id(selector)?.ok_or_else(review)?;
+        if self.backend_node_id(node)? != backend {
+            return Err(review());
+        }
+        let resolved = self
+            .cdp
+            .call("DOM.resolveNode", json!({"nodeId":node}))
+            .map_err(derr)?;
+        let object = resolved["object"]["objectId"].as_str().ok_or_else(review)?;
+        self.ensure_text_focus(node, object)?;
+        self.stop_if_non_read_request_observed(network_before)?;
+        let result = self.cdp.call("Runtime.callFunctionOn", json!({
+            "objectId":object, "returnByValue":true,
+            "functionDeclaration":r#"function() {
+                if (!this.isConnected || this.getRootNode().activeElement !== this) return false;
+                if (!(this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement))
+                    return this.isContentEditable;
+                const doc = this.ownerDocument;
+                HTMLElement.prototype.blur.call(this);
+                return this.isConnected && this.ownerDocument === doc && doc.activeElement === doc.body
+                    && this.getRootNode().activeElement !== this;
+            }"#
+        })).map_err(derr)?;
+        self.stop_if_non_read_request_observed(network_before)?;
+        if result.get("exceptionDetails").is_some()
+            || result["result"]["value"] != true
+            || self.recorded_field_backend(selector)? != backend
+        {
+            return Err(DriverError(
+                "The saved input changed or redirected focus at the end of editing".into(),
+            ));
+        }
+        Ok(())
+    }
+
     fn rehearse_recorded_field_inner(
         &mut self,
         form: &LiveForm,
@@ -2281,6 +2331,27 @@ impl CdpDriver {
                     BrowserDriver::check_text_candidate(self, selector, value)?;
                 }
                 self.execute(&command)?;
+                if progressive {
+                    if self.recorded_document()? != document {
+                        return Err(review());
+                    }
+                    #[cfg(windows)]
+                    if self
+                        .verify_recorded_transport_activity(Some(transport_before))?
+                        .blocked_requests
+                        != transport_before.blocked_requests
+                    {
+                        return Err(review());
+                    }
+                    self.finish_recorded_text(
+                        selector,
+                        backend.ok_or_else(review)?,
+                        network_before,
+                    )?;
+                    if self.recorded_document()? != document {
+                        return Err(review());
+                    }
+                }
             }
             RecordedFieldKind::Month => {
                 self.ensure_text_replaceable(selector, value)?;
@@ -2421,7 +2492,15 @@ impl CdpDriver {
         }
         self.stop_if_non_read_request_observed(network_before)?;
         #[cfg(windows)]
-        self.verify_recorded_transport_activity(Some(transport_before))?;
+        {
+            let after = self.verify_recorded_transport_activity(Some(transport_before))?;
+            if progressive
+                && matches!(kind, RecordedFieldKind::Text | RecordedFieldKind::Number)
+                && after.blocked_requests != transport_before.blocked_requests
+            {
+                return Err(review());
+            }
+        }
         if selection.is_none() && matches!(kind, RecordedFieldKind::Select) {
             let snapshot = match reviewed_option {
                 Some(expected) => expected,

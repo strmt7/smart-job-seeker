@@ -59,6 +59,7 @@ struct VisualAnswer {
 struct ExpectedAnswer<'a> {
     key: SummaryKey,
     value: &'a str,
+    displayed_phone: Option<&'a str>,
     attachment: bool,
     native_month: bool,
 }
@@ -72,6 +73,26 @@ impl<'a> ExpectedAnswer<'a> {
             .as_str()
             .ok_or("A prior entry has no prepared answer")?;
         let native_month = entry["kind"] == "month";
+        // Only a native tel entry can supply this comparison. Carry its exact
+        // verified presentation forward. Do not normalize arbitrary summary
+        // rows or relax the visual comparison against the native row.
+        let displayed_phone = if entry["value_comparison"] == "international_telephone_presentation"
+        {
+            Some(
+                entry["native_value"]
+                    .as_str()
+                    .filter(|display| {
+                        entry["kind"] == "text"
+                            && *display != value
+                            && waypoint_domain::telephone::same_international(value, display)
+                    })
+                    .ok_or(
+                        "The verified telephone presentation differs from the intended answer",
+                    )?,
+            )
+        } else {
+            None
+        };
         if native_month
             && (entry["native_value"] != value
                 || !waypoint_applications::form_mapping::valid_iso_month(value))
@@ -82,6 +103,7 @@ impl<'a> ExpectedAnswer<'a> {
             key: serde_json::from_value(entry["summary_key"].clone())
                 .map_err(|_| "A prior entry has no scoped label")?,
             value,
+            displayed_phone,
             attachment: entry["kind"] == "file",
             native_month,
         })
@@ -89,6 +111,7 @@ impl<'a> ExpectedAnswer<'a> {
 
     fn matches_native_value(&self, value: &str) -> bool {
         self.value == value
+            || self.displayed_phone == Some(value)
             || (self.native_month && crate::native_month::equivalent(value, self.value))
     }
 }
@@ -687,6 +710,54 @@ mod tests {
     }
 
     #[test]
+    fn summary_accepts_only_the_verified_phone_display_or_the_prepared_answer() {
+        let key = SummaryKey {
+            sections: vec!["Contact".into()],
+            label: "Phone".into(),
+        };
+        let mut entry = json!({"summary_key":key,"kind":"text","status":"visually_matched",
+            "native_verified":true,"intended_value":"+302105550101","native_value":"+30 210 555 0101",
+            "value_comparison":"international_telephone_presentation"});
+        let expected = [ExpectedAnswer::from_entry(&entry).unwrap()];
+        for (native, visual, status) in [
+            ("+30 210 555 0101", "+30 210 555 0101", "matched"),
+            ("+302105550101", "+302105550101", "matched"),
+            ("+30 210 555 0101", "+302105550101", "visual_value_differs"),
+            (
+                "+30 210 555 0102",
+                "+30 210 555 0102",
+                "native_value_differs",
+            ),
+            (
+                "+30-210-555-0101",
+                "+30-210-555-0101",
+                "native_value_differs",
+            ),
+        ] {
+            let native = SummaryAnswer {
+                key: key.clone(),
+                value: native.into(),
+            };
+            let visual = VisualAnswer {
+                sections: key.sections.clone(),
+                label: key.label.clone(),
+                visible_value: visual.into(),
+            };
+            let (checks, _, _, _) = compare_answers(&expected, &[(&native, true)], &[visual]);
+            assert_eq!(checks[0]["status"], status);
+        }
+        entry["kind"] = json!("number");
+        assert!(ExpectedAnswer::from_entry(&entry).is_err());
+        entry["kind"] = json!("text");
+        entry["native_value"] = json!("+30 210 555 0102");
+        assert!(ExpectedAnswer::from_entry(&entry).is_err());
+        entry["value_comparison"] = json!("exact");
+        assert!(!ExpectedAnswer::from_entry(&entry)
+            .unwrap()
+            .matches_native_value("+30 210 555 0102"));
+    }
+
+    #[test]
     fn month_summary_requires_typed_readback_and_visual_agreement_with_the_native_row() {
         let key = SummaryKey {
             sections: vec!["Previous employment".into()],
@@ -734,12 +805,14 @@ mod tests {
                 value: "Anvil & Co.",
                 attachment: false,
                 native_month: false,
+                displayed_phone: None,
             },
             ExpectedAnswer {
                 key: second.clone(),
                 value: "Anchor GmbH",
                 attachment: false,
                 native_month: false,
+                displayed_phone: None,
             },
         ];
         let first = SummaryAnswer {
@@ -800,6 +873,7 @@ mod tests {
             value: "Resume.pdf",
             attachment: true,
             native_month: false,
+            displayed_phone: None,
         }];
         let row = json!({"sections":[],"label":"Résumé","visible_value":"Resume.pdf"});
         let wrong = json!({"sections":[],"label":"Résumé","visible_value":"resume.pdf"});
@@ -835,6 +909,7 @@ mod tests {
             value: "Engineer",
             attachment: false,
             native_month: false,
+            displayed_phone: None,
         }];
         let native = SummaryAnswer {
             key,

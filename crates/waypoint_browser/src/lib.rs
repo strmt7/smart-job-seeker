@@ -51,6 +51,12 @@ mod recorded_number_qualification;
 mod review_identity;
 use waypoint_applications::driver::SelectSnapshot;
 
+enum TextReadback {
+    Valid,
+    Changed,
+    Invalid { reason: &'static str, custom: bool },
+}
+
 enum SingleChoice<'a> {
     Preview,
     Apply(Option<&'a SelectSnapshot>),
@@ -5078,13 +5084,31 @@ impl CdpDriver {
                 }))
     }
 
-    fn native_text_validation_reason(
-        &mut self,
-        object: &str,
-        expected: &str,
-    ) -> Option<&'static str> {
+    /// One same-object observation. Never read or echo the site's validation message.
+    fn text_readback(&mut self, object: &str, expected: &str) -> Result<TextReadback, DriverError> {
         let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function(expected) {
-            if (!this.isConnected || !(this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) || this.value !== expected || !this.willValidate || this.validity.valid) return null;
+            if (!this.isConnected || !this.getClientRects().length ||
+                this.closest('[aria-disabled="true" i], [aria-readonly="true" i]')) return 'changed';
+            for (let node = this, depth = 0; node; node = node.parentElement) {
+                if (++depth > 64) return 'changed';
+                const style = getComputedStyle(node);
+                if (style.visibility === 'hidden' || style.visibility === 'collapse' ||
+                    Number(style.opacity) === 0) return 'changed';
+            }
+            const editable = this.getAttribute('contenteditable')?.toLowerCase();
+            const role = this.getAttribute('role')?.toLowerCase();
+            if (editable === 'plaintext-only' || (['', 'true'].includes(editable) && role === 'textbox' &&
+                (this.getAttribute('aria-label')?.trim() || this.getAttribute('aria-labelledby')?.trim()))) {
+                return this.isContentEditable && !this.querySelector('input,textarea,select,button,[contenteditable]')
+                    && this.innerText === expected ? 'valid' : 'changed';
+            }
+            if (!(this instanceof HTMLTextAreaElement || (this instanceof HTMLInputElement &&
+                ['text','email','tel','url','search','number','date','month','time','datetime-local'].includes(this.type))) ||
+                this.matches(':disabled') || this.readOnly || this.hasAttribute('list') || role === 'combobox' ||
+                ['list','both','inline'].includes(this.getAttribute('aria-autocomplete')?.toLowerCase()) ||
+                this.value !== expected) return 'changed';
+            if (this.validity.valid) return 'valid';
+            if (!this.willValidate) return 'changed';
             const v = this.validity;
             if (v.valueMissing) return 'missing';
             if (v.typeMismatch) return 'type';
@@ -5097,24 +5121,73 @@ impl CdpDriver {
             if (v.badInput) return 'input';
             if (v.customError) return 'custom';
             return 'other';
-        }"#, "arguments":[{"value":expected}], "returnByValue":true})).ok()?;
+        }"#, "arguments":[{"value":expected}], "returnByValue":true})).map_err(derr)?;
         if result.get("exceptionDetails").is_some() {
-            return None;
+            return Err(DriverError("Cannot verify the entered text".into()));
         }
-        match result.pointer("/result/value").and_then(Value::as_str)? {
-            "missing" => Some("a value is required"),
-            "type" => Some("the value does not match the expected type"),
-            "pattern" => Some("the value does not match the required format"),
-            "short" => Some("the value is too short"),
-            "long" => Some("the value is too long"),
-            "under" => Some("the value is below the allowed minimum"),
-            "over" => Some("the value is above the allowed maximum"),
-            "step" => Some("the value does not match the allowed increment"),
-            "input" => Some("the browser cannot interpret the value"),
-            "custom" => Some("the site supplied a custom validation error"),
-            "other" => Some("the browser reports invalid input"),
-            _ => None,
+        let reason = match result.pointer("/result/value").and_then(Value::as_str) {
+            Some("valid") => return Ok(TextReadback::Valid),
+            Some("changed") => return Ok(TextReadback::Changed),
+            Some("custom") => {
+                return Ok(TextReadback::Invalid {
+                    reason: "the site supplied a custom validation error",
+                    custom: true,
+                })
+            }
+            Some("missing") => "a value is required",
+            Some("type") => "the value does not match the expected type",
+            Some("pattern") => "the value does not match the required format",
+            Some("short") => "the value is too short",
+            Some("long") => "the value is too long",
+            Some("under") => "the value is below the allowed minimum",
+            Some("over") => "the value is above the allowed maximum",
+            Some("step") => "the value does not match the allowed increment",
+            Some("input") => "the browser cannot interpret the value",
+            Some("other") => "the browser reports invalid input",
+            _ => return Err(DriverError("Cannot interpret the text readback".into())),
+        };
+        Ok(TextReadback::Invalid {
+            reason,
+            custom: false,
+        })
+    }
+
+    /// The page can clear a temporary custom error after async validation.
+    /// Only observe the original focused field. Never retype or clear an error.
+    fn verify_entered_text(
+        &mut self,
+        node: u64,
+        object: &str,
+        expected: &str,
+        network_before: u64,
+    ) -> Result<(), DriverError> {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut interval = Duration::from_millis(32);
+        let mut waiting = false;
+        loop {
+            self.ensure_text_focus(node, object)?;
+            self.stop_if_non_read_request_observed(network_before)?;
+            let state = self.text_readback(object, expected)?;
+            self.stop_if_non_read_request_observed(network_before)?;
+            match state {
+                TextReadback::Valid => break,
+                TextReadback::Changed if !waiting && self.retained_international_telephone(object, expected)? => break,
+                TextReadback::Changed => return Err(DriverError(
+                    "Text was not retained exactly or the field is invalid; review it manually".into(),
+                )),
+                TextReadback::Invalid { custom: true, .. } if Instant::now() < deadline => {
+                    let wait = interval.min(deadline.saturating_duration_since(Instant::now()));
+                    self.cdp.pump_checked(wait).map_err(derr)?;
+                    interval = (interval * 2).min(Duration::from_millis(128));
+                    waiting = true;
+                }
+                TextReadback::Invalid { reason, .. } => return Err(DriverError(format!(
+                    "The field retained the text but failed a browser constraint: {reason}. Review it manually"
+                ))),
+            }
         }
+        self.verify_aria_validity(node, false)?;
+        self.stop_if_non_read_request_observed(network_before)
     }
 
     fn fill(&mut self, selector: &str, value: &PacketValue) -> Result<(), DriverError> {
@@ -5258,24 +5331,7 @@ impl CdpDriver {
                 // The final input event can itself hide or replace the control,
                 // move focus, or display an overlay. Do not report a completed
                 // fill until the same field is still visible and focused.
-                self.ensure_text_focus(node, object)?;
-                self.stop_if_non_read_request_observed(network_before)?;
-                let retained = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":"function(value) { return (this.isConnected && !this.closest('[aria-disabled=\"true\" i], [aria-readonly=\"true\" i]')) && ((this.getAttribute('contenteditable')?.toLowerCase() === 'plaintext-only' || (['','true'].includes(this.getAttribute('contenteditable')?.toLowerCase()) && this.getAttribute('role')?.toLowerCase() === 'textbox' && (this.getAttribute('aria-label')?.trim() || this.getAttribute('aria-labelledby')?.trim()))) ? this.isContentEditable && !this.querySelector('input,textarea,select,button,[contenteditable]') && this.getAttribute('aria-disabled') !== 'true' && this.getAttribute('aria-readonly') !== 'true' && this.innerText === value : !this.matches(':disabled') && !this.readOnly && !this.hasAttribute('list') && this.getAttribute('role')?.toLowerCase() !== 'combobox' && !['list','both','inline'].includes(this.getAttribute('aria-autocomplete')?.toLowerCase()) && this.value === value && this.validity.valid); }","arguments":[{"value":t}],"returnByValue":true})).map_err(derr)?;
-                if (retained.get("exceptionDetails").is_some()
-                    || retained.pointer("/result/value").and_then(Value::as_bool) != Some(true))
-                    && !self.retained_international_telephone(object, t)?
-                {
-                    if let Some(reason) = self.native_text_validation_reason(object, t) {
-                        return Err(DriverError(format!("The field retained the text but failed a browser constraint: {reason}. Review it manually")));
-                    }
-                    return Err(DriverError(
-                        "Text was not retained exactly or the field is invalid; review it manually"
-                            .into(),
-                    ));
-                }
-                // Sites can report an error through ARIA even when native
-                // constraint validation succeeds and the value is retained.
-                self.verify_aria_validity(node, false)?;
+                self.verify_entered_text(node, object, t, network_before)?;
                 self.trace
                     .push(format!("typed {} chars into {selector}", t.chars().count()));
                 Ok(())
@@ -6448,19 +6504,19 @@ impl BrowserDriver for CdpDriver {
             .pointer("/object/objectId")
             .and_then(Value::as_str)
             .ok_or_else(|| DriverError("Cannot inspect previously filled field".into()))?;
-        let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":"function(value) { if (!this.getClientRects().length) return false; for (let node = this, depth = 0; node; node = node.parentElement) { if (++depth > 64) return false; const style = getComputedStyle(node); if (style.visibility === 'hidden' || style.visibility === 'collapse' || Number(style.opacity) === 0) return false; } return (this.isConnected && !this.closest('[aria-disabled=\"true\" i], [aria-readonly=\"true\" i]')) && ((this.getAttribute('contenteditable')?.toLowerCase() === 'plaintext-only' || (['','true'].includes(this.getAttribute('contenteditable')?.toLowerCase()) && this.getAttribute('role')?.toLowerCase() === 'textbox' && (this.getAttribute('aria-label')?.trim() || this.getAttribute('aria-labelledby')?.trim()))) ? this.isContentEditable && !this.querySelector('input,textarea,select,button,[contenteditable]') && this.getAttribute('aria-disabled') !== 'true' && this.getAttribute('aria-readonly') !== 'true' && this.innerText === value : (this instanceof HTMLTextAreaElement || (this instanceof HTMLInputElement && ['text','email','tel','url','search','number','date','month','time','datetime-local'].includes(this.type))) && !this.matches(':disabled') && !this.readOnly && !this.hasAttribute('list') && this.getAttribute('role')?.toLowerCase() !== 'combobox' && !['list','both','inline'].includes(this.getAttribute('aria-autocomplete')?.toLowerCase()) && this.value === value && this.validity.valid); }","arguments":[{"value":expected}],"returnByValue":true})).map_err(derr)?;
-        if (result.get("exceptionDetails").is_some()
-            || result.pointer("/result/value").and_then(Value::as_bool) != Some(true))
-            && !self.retained_international_telephone(object, expected)?
-        {
-            if let Some(reason) = self.native_text_validation_reason(object, expected) {
+        match self.text_readback(object, expected)? {
+            TextReadback::Valid => {}
+            TextReadback::Changed if self.retained_international_telephone(object, expected)? => {}
+            TextReadback::Changed => {
+                return Err(DriverError(
+                    "A previously filled field changed or became invalid".into(),
+                ))
+            }
+            TextReadback::Invalid { reason, .. } => {
                 return Err(DriverError(format!(
                     "A previously filled field failed a browser constraint: {reason}"
-                )));
+                )))
             }
-            return Err(DriverError(
-                "A previously filled field changed or became invalid".into(),
-            ));
         }
         self.verify_aria_validity(node, false)
     }

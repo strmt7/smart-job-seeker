@@ -874,19 +874,30 @@ class PanelExecution:
     package_manifest_sha256: str | None = None
 
 
+@dataclass(frozen=True)
+class EntryController:
+    """Settings shared by every compiled case in one comparison arm."""
+    model_entry_order: bool
+    detail_zoom: bool
+
+
 def entry_controller(receipt):
     """Return the requested controller, preserving pre-experiment compiled receipts."""
     version = receipt.get("receipt_version", 1)
-    if type(version) is not int or version not in range(1, 7):
+    if type(version) is not int or version not in range(1, 8):
         raise ValueError("Unsupported compiled receipt version")
-    if version < 6:
-        if "model_entry_order_requested" in receipt:
-            raise ValueError("Unexpected entry order request on a legacy receipt")
-        return False
-    requested = receipt.get("model_entry_order_requested")
-    if type(requested) is not bool:
-        raise ValueError("Missing or invalid compiled entry order request")
-    return requested
+
+    def flag(name, minimum):
+        if version < minimum:
+            if name in receipt:
+                raise ValueError("Unexpected controller request on a legacy receipt")
+            return False
+        requested = receipt.get(name)
+        if type(requested) is not bool:
+            raise ValueError("Missing or invalid compiled controller request")
+        return requested
+
+    return EntryController(flag("model_entry_order_requested", 6), flag("detail_zoom_requested", 7))
 
 
 def verify_entry_controller(receipt, terminal, grade):
@@ -895,13 +906,30 @@ def verify_entry_controller(receipt, terminal, grade):
     rehearsal = terminal["result"]["preview"]["rehearsal"]
     enabled = rehearsal.get("model_entry_order_enabled", False if receipt["receipt_version"] == 5 else None)
     ordered = grade["model_ordered_views"]
-    if (enabled is not requested or type(ordered) is not int or ordered < 0
-            or (ordered and not requested)):
+    if (enabled is not requested.model_entry_order or type(ordered) is not int or ordered < 0
+            or (ordered and not enabled)):
         raise ValueError("Native entry ordering disagrees with compiled controller")
+    default = False if receipt["receipt_version"] < 7 else None
+    zoom = rehearsal.get("detail_zoom_enabled", default)
+    enlarged = grade.get("enlarged_text_details", 0)
+    if (zoom is not requested.detail_zoom or type(enlarged) is not int or enlarged < 0
+            or (enlarged and not zoom)):
+        raise ValueError("Native detail scale disagrees with compiled controller")
+    if receipt["receipt_version"] >= 7:
+        plans = rehearsal.get("navigation_plans")
+        if not isinstance(plans, list) or any(
+                not isinstance(plan, dict) or (("observation" in plan or plan.get("status") == "proposed")
+                    and ("observation" not in plan or not isinstance(plan.get("decision_image"), dict)))
+                for plan in plans):
+            raise ValueError("Missing compiled navigation image evidence")
+        advanced = {s["view"] for s in rehearsal.get("sections", []) if s.get("status") == "advanced"}
+        proposed = {p["view"] for p in plans if p.get("status") == "proposed"}
+        if not advanced.issubset(proposed):
+            raise ValueError("Missing visual decision for a section change")
 
 
 def resume_after_receipt(path, cases, partition, corpus_digest, source_state, package_manifest_sha256, *,
-                         strata=False, model_entry_order=False):
+                         strata=False, model_entry_order=False, detail_zoom=False):
     """Bind the next segment to the last allocated case's finalized receipt.
 
     Args:
@@ -913,6 +941,7 @@ def resume_after_receipt(path, cases, partition, corpus_digest, source_state, pa
         package_manifest_sha256: Digest of the selected runtime package manifest.
         strata: Continue a compiled Strata segment.
         model_entry_order: Preserve the requested controller across segments.
+        detail_zoom: Preserve the requested text-detail scale across segments.
 
     Returns:
         The previous case ID and bound execution identity for the continuation.
@@ -924,9 +953,9 @@ def resume_after_receipt(path, cases, partition, corpus_digest, source_state, pa
     if path.name != RECEIPT_NAME:
         raise ValueError("Resume requires a finalized qualification receipt")
     path, receipt, _ = private_object(path, root)
-    if entry_controller(receipt) != model_entry_order:
-        raise ValueError("Cannot change entry ordering during panel continuation")
-    if (receipt.get("receipt_version") in (5, 6)) != strata:
+    if entry_controller(receipt) != EntryController(model_entry_order, detail_zoom):
+        raise ValueError("Cannot change entry ordering or detail scale during panel continuation")
+    if (receipt.get("receipt_version") in (5, 6, 7)) != strata:
         raise ValueError("Cannot change inference engine during panel continuation")
     original = receipt.get("original_case")
     case_id = original.get("id") if isinstance(original, dict) else None
@@ -1013,6 +1042,7 @@ def run_panel(args, package, node, playwright, model_directory):
     root, corpus, cases, corpus_digest = frozen_panel_inputs(args.run_panel, args.corpus)
     strata = getattr(args, "strata", False)
     model_entry_order = getattr(args, "model_entry_order", False)
+    detail_zoom = getattr(args, "strata_detail_zoom", False)
     package_manifest = package / PACKAGE_MANIFEST
     package_manifest_sha256 = digest(package_manifest)
     after_case = args.after_case
@@ -1021,7 +1051,7 @@ def run_panel(args, package, node, playwright, model_directory):
         after_case, execution = resume_after_receipt(args.after_receipt, cases, args.partition,
                                                       corpus_digest, preparation_source_state(),
                                                       package_manifest_sha256, strata=strata,
-                                                      model_entry_order=model_entry_order)
+                                                      model_entry_order=model_entry_order, detail_zoom=detail_zoom)
     selected = selected_panel_cases(cases, args.partition, after_case, args.max_cases)
     verify_panel_inputs(root, corpus, cases, corpus_digest)
     output = Path(tempfile.mkdtemp(prefix="preparation-panel-", dir=REPO / "target"))
@@ -1040,6 +1070,7 @@ def run_panel(args, package, node, playwright, model_directory):
             elif execution.source_state != source_state:
                 raise RuntimeError("Qualification sources changed between panel cases")
             case_args = argparse.Namespace(interrupt=False, strata=strata, model_entry_order=model_entry_order,
+                                           strata_detail_zoom=detail_zoom,
                                            **panel_case_arguments(root, corpus, case_id))
             case_folder = panel_case_folder(output, case_id)
             case_folder.mkdir()
@@ -1071,6 +1102,8 @@ def main():
                         help="use shared Strata files for isolated fictional development cases")
     parser.add_argument("--model-entry-order", action="store_true",
                         help="let Strata order supported answers in a fictional development rehearsal")
+    parser.add_argument("--strata-detail-zoom", action="store_true",
+                        help="double eligible text detail images for Strata development comparisons")
     parser.add_argument("--strata-cancel", action="store_true",
                         help="cancel a verified Strata edit via API or use --node and --playwright for the isolated UI")
     parser.add_argument("--interrupt", action="store_true",
@@ -1101,6 +1134,8 @@ def main():
         parser.error("--partition, --after-case, --after-receipt and --max-cases require --run-panel")
     if args.model_entry_order and not args.strata:
         parser.error("--model-entry-order requires --strata")
+    if args.strata_detail_zoom and not args.strata:
+        parser.error("--strata-detail-zoom requires --strata")
     if args.strata_cancel:
         if any((args.fixture, args.corpus, args.case_id, args.source_directory,
                 args.candidate_snapshot, args.candidate_documents, args.preflight_only,
@@ -1220,8 +1255,9 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
     cancel = getattr(args, "strata_cancel", False)
     strata = getattr(args, "strata", False)
     model_entry_order = getattr(args, "model_entry_order", False)
-    if model_entry_order and not strata:
-        raise ValueError("Model entry ordering requires Strata")
+    detail_zoom = getattr(args, "strata_detail_zoom", False)
+    if (model_entry_order or detail_zoom) and not strata:
+        raise ValueError("Model entry ordering and detail zoom require Strata")
     if strata and (cancel or not args.fixture or model_directory or not node or not playwright):
         raise ValueError("Strata requires an isolated rendered development case")
     rendered = (cancel or strata) and node is not None
@@ -1232,11 +1268,12 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         scenario = "history" if with_model else "history-review"
     else:
         scenario = "interrupt" if args.interrupt else "complete" if model_directory else "stop"
-    receipt = {"receipt_version": 6 if strata else 4 if args.fixture else 2, "complete": False, "scenario": scenario,
+    receipt = {"receipt_version": 7 if strata else 4 if args.fixture else 2, "complete": False, "scenario": scenario,
                "sources": qualifier, "steps": [],
                "source_sha256": preparation_source_digest(sources)}
     if strata:
         receipt["model_entry_order_requested"] = model_entry_order
+        receipt["detail_zoom_requested"] = detail_zoom
     if expected_binding is not None:
         receipt["original_case"] = expected_binding
     owner = StagedInputs(root)
@@ -1292,6 +1329,8 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
                     runtime_env["WAYPOINT_REHEARSAL_JOB_BYTES"] = str(17 * 2**30)
                     if model_entry_order:
                         runtime_env["SJS_STRATA_ENTRY_ORDER"] = "1"
+                    if detail_zoom:
+                        runtime_env["SJS_STRATA_DETAIL_ZOOM"] = "1"
                 content = root / "ui-content"
                 content.mkdir()
                 entry = content / "index.html"

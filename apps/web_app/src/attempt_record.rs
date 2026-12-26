@@ -1200,6 +1200,12 @@ pub(crate) fn verify_final_review_images(
         (bytes >= 8 && image["sha256"] == digest).then_some(())
     };
     verify(view).ok_or(Overview)?;
+    if let Some(overview) = view["final_summary"].get("overview_image") {
+        if overview["source_sha256"] != view["sha256"] || overview["layout"] != "white_margin_2x" {
+            return Err(Overview);
+        }
+        verify(overview).ok_or(Overview)?;
+    }
     if view["final_summary"].get("verified_parent_view").is_some()
         || (view["kind"] == "frame" && views[0]["field_count"].as_u64().unwrap_or(0) > 0)
     {
@@ -3800,6 +3806,16 @@ mod tests {
             {"images":[{"image":"0002.png","sha256":hash},{"image":"0003.png","sha256":hash}]}
         ]}});
         verify_final_review_images(&folder, std::slice::from_ref(&view), &[]).unwrap();
+        let mut zoom = view.clone();
+        fs::write(folder.join("0005.png"), data).unwrap();
+        zoom["final_summary"]["overview_image"] = json!({"image":"0005.png","sha256":hash,
+            "source_sha256":hash,"layout":"white_margin_2x"});
+        verify_final_review_images(&folder, std::slice::from_ref(&zoom), &[]).unwrap();
+        for key in ["layout", "source_sha256", "sha256", "image"] {
+            let mut changed = zoom.clone();
+            changed["final_summary"]["overview_image"][key] = json!("0001.png");
+            assert!(verify_final_review_images(&folder, &[changed], &[]).is_err());
+        }
         for invalid in ["0001.png", "0002.png", "../0003.png", "0004.png"] {
             view["final_summary"]["detail_reads"][0]["images"][1]["image"] = json!(invalid);
             assert!(matches!(

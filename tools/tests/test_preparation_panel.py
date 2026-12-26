@@ -438,6 +438,38 @@ class PreparationPanelTests(unittest.TestCase):
                 with self.subTest(enabled=enabled), self.assertRaises(ValueError):
                     preparation.verify_entry_controller(disabled, terminal, grade)
 
+    def test_compiled_detail_scale_is_bound_separately_from_enlarged_views(self):
+        request = dict(receipt_version=7, model_entry_order_requested=False, detail_zoom_requested=True)
+        grade = dict(model_ordered_views=0, enlarged_text_details=1)
+        rehearsal = dict(model_entry_order_enabled=False, detail_zoom_enabled=True, navigation_plans=[])
+        terminal = dict(result=dict(preview=dict(rehearsal=rehearsal)))
+        preparation.verify_entry_controller(request, terminal, grade)
+        # A page with a large grid can stay at original size.
+        preparation.verify_entry_controller(request, terminal, dict(grade, enlarged_text_details=0))
+        rehearsal["sections"] = [dict(view=1, status="advanced")]
+        plan = dict(status="proposed", view=1, observation={})
+        for plans in ([], [plan], [dict(plan, view=2, decision_image={})]):
+            rehearsal["navigation_plans"] = plans
+            with self.assertRaises(ValueError):
+                preparation.verify_entry_controller(request, terminal, grade)
+        rehearsal["navigation_plans"] = [dict(plan, decision_image={})]
+        preparation.verify_entry_controller(request, terminal, grade)
+        for invalid in (dict(request, receipt_version=6), dict(request, detail_zoom_requested=1),
+                        dict(receipt_version=7, model_entry_order_requested=False)):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                preparation.entry_controller(invalid)
+        for value in (False, 1, None):
+            rehearsal["detail_zoom_enabled"] = value
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "Native detail scale"):
+                preparation.verify_entry_controller(request, terminal, grade)
+        rehearsal["detail_zoom_enabled"] = False
+        with self.assertRaisesRegex(ValueError, "Native detail scale"):
+            preparation.verify_entry_controller(dict(request, detail_zoom_requested=False), terminal, grade)
+        with (patch.object(sys, "argv", ["qualify", "--strata-detail-zoom"]),
+              redirect_stderr(StringIO()) as errors, self.assertRaises(SystemExit)):
+            preparation.main()
+        self.assertIn("--strata-detail-zoom requires --strata", errors.getvalue())
+
     def test_ordered_panel_requires_strata_and_rejects_controller_drift(self):
         with (patch.object(sys, "argv", ["qualify", "--model-entry-order"]),
               redirect_stderr(StringIO()) as errors, self.assertRaises(SystemExit)):

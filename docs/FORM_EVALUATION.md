@@ -432,15 +432,56 @@ For `--strata`, set the absolute `SJS_STRATA_ENGINE`, `SJS_STRATA_PYTHON`,
 runner reads them in place. It requires an isolated browser, one preparation
 of the frozen job, no cancellation, a read after restart and confirmed
 teardown. Use `--strata-cancel` separately to test stopping work.
-Versions 5 and 6 retain the isolation evidence and are ineligible for
+Versions 5 through 7 retain the isolation evidence and are ineligible for
 held-out qualification. The scorer rechecks the isolation report and
 the native result when importing a completed run.
 
 Add `--model-entry-order` to `--strata` to ask the model to order supported
-answers in the current view. Omit it for the default order. Version 6
+answers in the current view. Omit it for the default order. Version 6 onward
 records the request and checks the native setting separately. Continue
 the same panel with the same setting. Compare different settings in
 separate panels. Version 5 represents the default order.
+
+Version 7 also records whether `--strata-detail-zoom` was requested.
+This optional comparison keeps the overview and doubles both dimensions
+of an aligned text detail only when every sample fits the native image
+budget. `enlarged_text_details` counts enlarged pre-entry reads.
+`enlarged_readbacks` counts enlarged filled-field reads. The second
+count is absent on older reports and can be zero on a valid new run.
+Only compare scales where the corresponding images exist. Preserve
+the same setting when resuming and keep comparison arms separate.
+
+An unobserved section can trigger the experimental filled-field read
+when the overview contains exactly one answer with the right leaf label
+and exact retained value. The second image must show the bound caption,
+label and input. Its independent transcription must recover the entire
+expected identity and displayed value. Preserve both observations.
+An ambiguous row, missing geometry or conflicting value cannot earn credit.
+
+In progressive offline replay the browser ends native text editing after
+checking the focused field. This lets the page run change and blur handlers
+before the retained-value screenshot. A changed digit, a replacement input,
+redirected focus or an invalid field stops the attempt. The scorer checks
+the original intended value and the displayed telephone presentation
+separately. See the [development comparisons](g1/FORM_VALIDATION_2026-12-26.md).
+
+On a final summary, the same experimental switch can enlarge all content
+when removing only pure-white outer margins leaves enough room for the
+complete doubled image. The original viewport stays on the view. When
+present, `final_summary.overview_image` records the derived PNG, its digest,
+the original digest and `white_margin_2x`. The app checks both files on
+reopen. The scorer requires the model generation for the derived PNG.
+Final labels and values still require exact agreement with native evidence.
+
+Before a Strata navigation proposal, the browser captures the current
+viewport after entry and control discovery. The model receives this
+image together with the eligible choices. The report binds each
+observation to the current view, schema and retained image generation.
+Regrading checks for a corresponding proposal on every advanced section.
+The browser still checks document identity, control identity, intent and
+the selected target independently before a transition. A page may
+show only part of a long form. The viewport alone cannot establish
+destination or delivery safety.
 
 Inspect `entry_order` for the number of views with a plan, changes to
 the attempted order, planned entries, attempts, verified entries and
@@ -452,6 +493,26 @@ declared single-page manual stop with no fields or barriers, a closed
 unused session and verified candidate, image and replay evidence can
 qualify this way. The report marks it `model_unused` and credits zero
 generations. It supplies no model identity or final-review evidence.
+
+### Measuring elapsed time and memory
+
+The compiled summary includes `counts.resources` when measurements exist.
+Family and locale totals use the same rules. Each stage reports the sum
+of its recorded durations, the largest observed Windows Job commit and
+the number of cases contributing each measurement. The UI stage includes
+startup, inference, browser work and reopening. Failed and interrupted
+stages still cost time. Missing measurements stay out of the denominator.
+The commit peak covers the owned job. It differs from resident memory.
+
+For scored Strata sessions, divide total timed output tokens by total
+native decode seconds. This includes reasoning tokens. Prompt processing
+and discarded retries have separate totals. An untimed session still
+contributes its recorded generation and token counts. The minimum free
+RAM and commit describe the host. Peak sampled GPU usage includes other
+activity on the selected device. Inspect each measurement's case count
+before comparing runs. The per-case `stages` and `strata` objects carry
+the observations into paired comparisons. Timing never earns credit
+for an incomplete or incorrect workflow.
 
 ### Fictional development panel
 

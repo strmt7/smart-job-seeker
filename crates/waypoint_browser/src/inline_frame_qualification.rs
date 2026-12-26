@@ -17,6 +17,7 @@ fn recorded_embedded_entry_can_reach_container_review() {
             &mut self,
             _: &LiveForm,
             options: &[RecordedSectionOption],
+            _: &mut dyn FnMut() -> Result<String, DriverError>,
         ) -> Result<Option<RecordedSectionChoice>, DriverError> {
             let eligible: Vec<_> = options.iter().filter(|option| option.eligible).collect();
             assert_eq!(eligible.len(), 1);

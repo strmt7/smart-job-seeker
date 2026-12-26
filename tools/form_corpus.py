@@ -724,6 +724,27 @@ def strata_frames(admission):
     return images
 
 
+def check_section_images(rehearsal, views, consume):
+    """Bind each visual navigation decision to one current schema and generation."""
+    seen = set()
+    plans = rehearsal.get('navigation_plans', [])
+    if not isinstance(plans, list) or len(plans) > len(views):
+        raise ValueError('Invalid navigation plan inventory')
+    for plan in plans:
+        if not isinstance(plan, dict):
+            raise ValueError('Invalid navigation plan')
+        if 'decision_image' not in plan or 'observation' not in plan:
+            continue
+        view = plan.get('view')
+        schema = plan.get('schema_sha256')
+        if (type(view) is not int or not 1 <= view <= len(views) or view in seen
+                or not isinstance(schema, str) or not SHA.fullmatch(schema)
+                or schema != views[view - 1].get('schema_sha256')):
+            raise ValueError('Navigation image is not bound to a unique view')
+        consume(plan['decision_image'])
+        seen.add(view)
+
+
 def check_entry_orders(rehearsal, views, consume):
     """Bind plans to saved controls and count attempted and verified prefixes separately.
 
@@ -798,7 +819,8 @@ def check_neighbor_readback(field, transcription, check):
     rows = initial.get('observations')
     label = field.get('label')
     comparisons = initial.get('comparisons')
-    separated = check.get('image_layout') == 'separated_text_pixels'
+    single = check.get('image_layout') == 'single_text_pixels_2x'
+    separated = single or check.get('image_layout') == 'separated_text_pixels'
     if separated != (field.get('kind') == 'text' and 'focused_image' in field):
         raise ValueError('Missing separated text evidence')
     if (not separated and 'same_value_neighbor' not in check and not (
@@ -815,7 +837,13 @@ def check_neighbor_readback(field, transcription, check):
         raise ValueError('Missing native neighbor identity')
     full = dict(label=label, visible_value=value)
     bare = dict(label=key['label'], visible_value=value)
-    if separated:
+    if single:
+        if ('same_value_neighbor' in check or not isinstance(rows, list) or len(rows) != 1
+                or not isinstance(rows[0], dict) or rows[0].get('visible_value') != value
+                or not isinstance(rows[0].get('label'), str) or rows[0]['label'] == label
+                or not (rows[0]['label'] == key['label'] or rows[0]['label'].endswith(' — ' + key['label']))):
+            raise ValueError('Ambiguous enlarged text overview')
+    elif separated:
         if ('same_value_neighbor' in check or not isinstance(rows, list) or len(rows) < 2
                 or not all(isinstance(r, dict) and isinstance(r.get('label'), str) for r in rows)
                 or [r for r in rows if r['label'] == key['label'] or r['label'].endswith(' — ' + key['label'])] != [bare]):
@@ -830,6 +858,24 @@ def check_neighbor_readback(field, transcription, check):
             or transcription.get('observations') != [full]
             or transcription.get('comparisons') != [dict(label=label, expected=value, status='matches_transcription')]):
         raise ValueError('Invalid scoped neighbor readback')
+
+
+def check_zoom_grid(row, root):
+    """Require the retained aligned pixel grid to fit without another resize."""
+    if row.get('kind') != 'text':
+        raise ValueError('Missing enlarged Strata text detail')
+    check_zoom_image(row.get('focused_image'), root)
+
+
+def check_zoom_image(image, root):
+    """Validate the shared second-scale image envelope before charging a generation."""
+    data = retained_image(image, root) if isinstance(image, dict) else None
+    if (not data or data[:8] != b'\x89PNG\r\n\x1a\n'
+            or data[12:16] != b'IHDR' or len(data) < 24):
+        raise ValueError('Missing enlarged Strata text detail')
+    width, height = int.from_bytes(data[16:20]), int.from_bytes(data[20:24])
+    if not width or not height or width % 64 or height % 64 or width * height > 1024 * 32**2:
+        raise ValueError('Invalid enlarged Strata pixel grid')
 
 
 def check_entry_targets(rehearsal, consume, root):
@@ -848,14 +894,9 @@ def check_entry_targets(rehearsal, consume, root):
         focused = proof.get('focused_control_read') if isinstance(proof, dict) else None
         zoom = isinstance(focused, dict) and focused.get('view') == 'separated_pixels_2x'
         if zoom:
-            image = target.get('focused_image')
-            data = retained_image(image, root) if isinstance(image, dict) else None
-            if (phase != 'before_entry' or target.get('kind') != 'text' or not data
-                    or data[:8] != b'\x89PNG\r\n\x1a\n' or data[12:16] != b'IHDR' or len(data) < 24):
+            if phase != 'before_entry':
                 raise ValueError('Missing enlarged Strata text detail')
-            width, height = int.from_bytes(data[16:20]), int.from_bytes(data[20:24])
-            if not width or not height or width % 64 or height % 64 or width * height > 1024 * 32**2:
-                raise ValueError('Invalid enlarged Strata pixel grid')
+            check_zoom_grid(target, root)
             enlarged += 1
         if target.get('status') != 'visually_matched':
             if zoom:
@@ -946,8 +987,20 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
         return pair[1]
 
     ordering = check_entry_orders(rehearsal, views, consume)
+    check_section_images(rehearsal, views, consume)
     enlarged = check_entry_targets(rehearsal, consume, root)
+    zoom_reads = 0
     for field in rehearsal['fields']:
+        transcription = field.get('transcription')
+        recheck = transcription.get('coverage_recheck') if isinstance(transcription, dict) else None
+        if isinstance(recheck, dict) and recheck.get('image_layout') == 'single_text_pixels_2x':
+            if rehearsal.get('detail_zoom_enabled') is not True or 'horizontal_input' in field:
+                raise ValueError('Unexpected enlarged text readback')
+            check_zoom_grid(field, root)
+            zoom_reads += 1
+            if field.get('status') != 'visually_matched':
+                consume(field)
+                consume(field.get('focused_image'))
         if field.get('status') != 'visually_matched':
             continue
         if 'horizontal_input' in field:
@@ -964,8 +1017,18 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
             consume_recheck(field, transcription, consume, root, 'field')
     for view in views:
         if view.get('final_review') is True:
-            consume(view)
             summary = view.get('final_summary')
+            if isinstance(summary, dict) and 'overview_image' in summary:
+                overview = summary['overview_image']
+                if (rehearsal.get('detail_zoom_enabled') is not True or not isinstance(overview, dict)
+                        or overview.get('layout') != 'white_margin_2x'
+                        or overview.get('source_sha256') != view.get('sha256')
+                        or overview.get('image') == view.get('image') or not image_bound(view, root)):
+                    raise ValueError('Unbound enlarged final review')
+                check_zoom_image(overview, root)
+                consume(overview)
+            else:
+                consume(view)
             details = summary.get('detail_reads', []) if isinstance(summary, dict) else None
             if not isinstance(details, list) or len(details) > 128:
                 raise ValueError('Invalid Strata final review')
@@ -982,6 +1045,7 @@ def strata_rehearsal_evidence(admission, rehearsal, views, root, seed=None):
                 recovered_reads=len(admission.get('recoveries', [])),
                 **ordering,
                 enlarged_text_details=enlarged,
+                **({'enlarged_readbacks': zoom_reads} if zoom_reads else {}),
                 discarded_tokens=sum(item['tokens'] for item in admission.get('recoveries', [])),
                 development_only=True)
 

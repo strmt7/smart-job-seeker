@@ -994,10 +994,26 @@ fn record_scope(
                             if mixed {
                                 transition["rechecked_parent_view"] = json!(1);
                             }
-                            let report = crate::recorded_summary::inspect(
+                            let zoom = if summary.is_ok()
+                                && crate::recorded_target_image::detail_zoom_enabled()
+                                && rehearsal
+                                    .vision
+                                    .model
+                                    .as_ref()
+                                    .is_some_and(|model| model.uses_strata())
+                            {
+                                crate::recorded_target_image::zoom_summary(&image)?
+                            } else {
+                                None
+                            };
+                            let overview = zoom
+                                .as_deref()
+                                .map(|pixels| evidence.save(pixels))
+                                .transpose()?;
+                            let mut report = crate::recorded_summary::inspect(
                                 driver,
                                 &form,
-                                &image,
+                                zoom.as_deref().unwrap_or(&image),
                                 summary,
                                 crate::recorded_summary::PreparedSummary {
                                     entries: &rehearsal.fields[first_entry..],
@@ -1007,6 +1023,10 @@ fn record_scope(
                                 |image| evidence.save(image),
                                 |input| rehearsal.vision.read_summary(input),
                             );
+                            if let Some((image, sha256)) = overview {
+                                report["overview_image"] = json!({"image":image,"sha256":sha256,
+                                    "layout":"white_margin_2x","source_sha256":captured["sha256"]});
+                            }
                             captured["final_review"] =
                                 json!(!mixed && report["status"] == "answers_verified");
                             captured["final_summary"] = report;
@@ -1128,6 +1148,7 @@ impl waypoint_browser::RecordedSectionReviewer for RehearsalSectionReview<'_, '_
         &mut self,
         form: &waypoint_applications::driver::LiveForm,
         options: &[waypoint_browser::RecordedSectionOption],
+        capture: &mut dyn FnMut() -> Result<String, waypoint_applications::driver::DriverError>,
     ) -> Result<
         Option<waypoint_browser::RecordedSectionChoice>,
         waypoint_applications::driver::DriverError,
@@ -1144,12 +1165,16 @@ impl waypoint_browser::RecordedSectionReviewer for RehearsalSectionReview<'_, '_
                 .model
                 .as_mut()
                 .ok_or("The local model needs review")?;
-            crate::visual_review::propose_recorded_section(
-                model,
-                form,
-                options,
-                self.item_list_image,
-            )
+            let current;
+            let page = if model.uses_strata() {
+                current = capture().map_err(|error| error.to_string())?;
+                let (image, sha256) = self.evidence.save(&current)?;
+                receipt["decision_image"] = json!({"image":image,"sha256":sha256});
+                Some(current.as_str())
+            } else {
+                self.item_list_image
+            };
+            crate::visual_review::propose_recorded_section(model, form, options, page)
         });
         let choice = match plan {
             Ok(plan) => {
@@ -2853,6 +2878,7 @@ impl<'a> Rehearsal<'a> {
     fn finish(self, screenshot_bytes: usize) -> Value {
         json!({"scope":if self.candidate_selected{self.candidate_metadata["scope"].as_str().unwrap_or("saved_candidate_materials")}else{"fictional_saved_form"},"candidate_source":self.candidate_metadata,"profile_sha256":self.candidate_metadata["profile_sha256"],"profile_error":self.profile.as_ref().err(),"time_limit_seconds":self.session_duration.as_secs(),"progress_checkpoints":self.progress_checkpoints,"halted":self.halted,"fields":self.fields,"fact_plans":self.fact_plans,"history_plans":self.history_plans,"qualification_plans":self.qualification_plans,"history_error":self.history.as_ref().err(),"attachment_plans":self.attachment_plans,"sections":self.sections,"navigation_plans":self.navigation_plans,"dialogs":self.dialogs,"vision_model":self.vision.identity,
             "model_entry_order_enabled":self.model_entry_order,
+            "detail_zoom_enabled":crate::recorded_target_image::detail_zoom_enabled(),
             "conditional_replans":self.conditionals,"screenshot_bytes":screenshot_bytes,"screenshot_budget_bytes":SCREENSHOT_BUDGET_BYTES,
             "public_research_enabled":self.public_research,"public_research":self.research_notes,
             "visual_gate":{"required":true,"available":self.vision.model.is_some(),"targets":self.vision.targets}})
@@ -3729,6 +3755,7 @@ pub(crate) mod tests {
                 &mut self,
                 _: &LiveForm,
                 options: &[RecordedSectionOption],
+                _: &mut dyn FnMut() -> Result<String, DriverError>,
             ) -> Result<Option<RecordedSectionChoice>, DriverError> {
                 let mut matching = options
                     .iter()

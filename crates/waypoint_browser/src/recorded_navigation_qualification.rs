@@ -15,6 +15,7 @@ impl RecordedSectionReviewer for Reviewer {
         &mut self,
         _: &LiveForm,
         options: &[RecordedSectionOption],
+        _: &mut dyn FnMut() -> Result<String, DriverError>,
     ) -> Result<Option<RecordedSectionChoice>, DriverError> {
         self.inventory = options
             .iter()
@@ -271,6 +272,151 @@ fn archived_choices_wait_for_separate_catalog_updates() {
 #[ignore = "explicit contained engine; formerly selectable options can become stale"]
 fn archived_choices_wait_when_previous_options_remain_selectable() {
     qualify_archived_choice_readiness(true);
+}
+
+#[test]
+#[ignore = "explicit isolated archive with native change and blur handlers"]
+fn recorded_text_finishes_editing_before_readback() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let url = "https://fictional.invalid/end-editing";
+    let html = r#"<!doctype html><meta charset=utf-8><link rel=icon href=data:,>
+        <form>
+        <label for="contact">Τηλέφωνο</label><input id="contact" type="tel" required>
+        <label for="other">Other</label><input id="other">
+        <button id="review" type="button" disabled>Review</button></form>
+        <script>
+        let changes=0, blurs=0, clicks=0;
+        const field=document.querySelector('#contact');
+        const button=document.querySelector('#review');
+        button.onclick=()=>clicks++;
+        field.onchange=()=>changes++;
+        field.onblur=()=>{
+            blurs++;
+            switch(field.value.slice(-1)) {
+                case '1': field.value='+30 210 555 0101'; button.disabled=false; break;
+                case '2': field.value='+30 210 555 0109'; break;
+                case '3': field.setCustomValidity('invalid'); break;
+                case '4': document.querySelector('#other').focus(); break;
+                case '5': field.replaceWith(field.cloneNode(true)); break;
+            }
+        };
+        </script>"#;
+    let mut driver = launch_conditional_archive(
+        config,
+        &python,
+        &folder.join("end-editing"),
+        url,
+        html,
+        None,
+        None,
+    );
+    let form = driver.open(url).unwrap();
+    for suffix in 1..=5 {
+        let value = format!("+30210555010{suffix}");
+        let outcome =
+            driver.rehearse_recorded_field_progressive(&form, "#contact", &value, &[], |_| Ok(()));
+        if suffix == 1 {
+            let capture = outcome.unwrap();
+            assert_eq!(capture.observed_value(), "+30 210 555 0101");
+            assert_eq!(
+                capture.value_comparison(),
+                "international_telephone_presentation"
+            );
+            driver.verify_recorded_field(&capture).unwrap();
+        } else {
+            assert!(outcome.is_err(), "unexpected acceptance for case {suffix}");
+        }
+        let result = driver
+            .cdp
+            .call(
+                "Runtime.evaluate",
+                json!({
+                    "expression": "[changes, blurs, clicks, button.disabled]", "returnByValue":true
+                }),
+            )
+            .unwrap();
+        assert_eq!(
+            result["result"]["value"],
+            json!([suffix, suffix, 0, suffix != 1])
+        );
+        if suffix < 5 {
+            let reset = driver.cdp.call("Runtime.evaluate", json!({
+                "expression": "button.disabled=true; field.setCustomValidity(''); field.value='';"
+            })).unwrap();
+            assert!(reset.get("exceptionDetails").is_none());
+        }
+    }
+    let replay = driver.rehearsal_replay_report().unwrap();
+    assert_eq!(replay["blocked"], 0);
+    assert_eq!(replay["cached_non_read_replies"], 0);
+    assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+}
+
+#[test]
+#[ignore = "explicit isolated archive with asynchronous native validation"]
+fn recorded_text_waits_for_the_same_unchanged_control_to_become_valid() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let url = "https://fictional.invalid/contact-check";
+    let html = r#"<!doctype html><meta charset=utf-8><link rel=icon href=data:,>
+        <form><label for="contact">Διεύθυνση</label>
+        <input id="contact" required><input id="other"></form>
+        <script>
+        let writes = 0;
+        const field = document.getElementById('contact');
+        const other = document.getElementById('other');
+        field.addEventListener('input', () => {
+            if (!field.value.endsWith('!')) return;
+            writes++;
+            field.setCustomValidity('Private validation detail');
+            if (field.value === 'never!') return;
+            setTimeout(() => {
+                if (field.value === 'rewrite!') field.value = 'changed';
+                if (field.value === 'blur!') other.focus();
+                if (field.value === 'aria!') field.setAttribute('aria-invalid', 'true');
+                if (field.value === 'replace!') field.replaceWith(field.cloneNode(true));
+                field.setCustomValidity('');
+            }, 240);
+        });
+        </script>"#;
+    let mut driver = launch_conditional_archive(
+        config,
+        &python,
+        &folder.join("pending-validation"),
+        url,
+        html,
+        None,
+        None,
+    );
+    driver.open(url).unwrap();
+    let fill = |driver: &mut CdpDriver, value: &str| {
+        driver.fill("#contact", &PacketValue::Text(value.into()))
+    };
+    fill(&mut driver, "έγκυρο!").unwrap();
+    driver.verify_text_value("#contact", "έγκυρο!").unwrap();
+    let error = fill(&mut driver, "never!").unwrap_err().to_string();
+    assert!(error.contains("custom validation error"));
+    assert!(!error.contains("Private validation detail"));
+    for value in ["rewrite!", "blur!", "aria!", "replace!"] {
+        let reset = driver.cdp.call("Runtime.evaluate", json!({
+            "expression": "field.removeAttribute('aria-invalid'); field.setCustomValidity(''); field.value = '';"
+        })).unwrap();
+        assert!(reset.get("exceptionDetails").is_none());
+        assert!(fill(&mut driver, value).is_err(), "{value}");
+    }
+    let result = driver
+        .cdp
+        .call(
+            "Runtime.evaluate",
+            json!({
+                "expression":"[writes, other.value, field.isConnected]", "returnByValue":true
+            }),
+        )
+        .unwrap();
+    assert_eq!(result["result"]["value"], json!([6, "", false]));
+    let replay = driver.rehearsal_replay_report().unwrap();
+    assert_eq!(replay["blocked"], 0);
+    assert_eq!(replay["cached_non_read_replies"], 0);
+    assert_eq!(replay["external_delivery"], "not_performed_by_replay");
 }
 
 #[test]

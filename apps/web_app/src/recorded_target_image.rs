@@ -214,9 +214,15 @@ pub(crate) fn double_samples(source: &str) -> Result<String, String> {
     double_pixels(&pixels, &info)
 }
 
+/// Select the second scale only for an explicitly requested Strata rehearsal.
+#[cfg(windows)]
+pub(crate) fn detail_zoom_enabled() -> bool {
+    std::env::var("SJS_STRATA_REHEARSAL").as_deref() == Ok("1")
+        && std::env::var("SJS_STRATA_DETAIL_ZOOM").as_deref() == Ok("1")
+}
+
 /// Keep every original sample in an optional second-scale trial. The native
 /// vision budget must accommodate the entire double-size patch grid.
-#[cfg(test)]
 pub(crate) fn zoom_aligned_detail(source: &str) -> Result<Option<String>, String> {
     let (pixels, info) = read_image(source)?;
     if !info.width.is_multiple_of(32)
@@ -228,7 +234,45 @@ pub(crate) fn zoom_aligned_detail(source: &str) -> Result<Option<String>, String
     double_pixels(&pixels, &info).map(Some)
 }
 
-#[cfg(test)]
+/// Make small summary text legible without selecting rows or guessing labels.
+/// Only entirely white outside margins may be trimmed. Include every other
+/// sample, even a single near-white pixel, and retain the original separately.
+pub(crate) fn zoom_summary(source: &str) -> Result<Option<String>, String> {
+    let (pixels, mut info) = read_image(source)?;
+    let channels = image_channels(&info)?;
+    let (mut left, mut top) = (info.width as usize, info.height as usize);
+    let (mut right, mut bottom) = (0, 0);
+    for (y, row) in pixels.chunks_exact(info.line_size).enumerate() {
+        for (x, pixel) in row.chunks_exact(channels).enumerate() {
+            if pixel.iter().any(|&v| v != 255) {
+                left = left.min(x);
+                top = top.min(y);
+                right = right.max(x + 1);
+                bottom = y + 1;
+            }
+        }
+    }
+    if right == 0 {
+        return Ok(None);
+    }
+    let width = (right - left + 2 * GUTTER).next_multiple_of(32);
+    let height = (bottom - top + 2 * GUTTER).next_multiple_of(32);
+    if width / 32 * (height / 32) > 1024 / 4 {
+        return Ok(None);
+    }
+    let mut aligned = vec![255; width * height * channels];
+    for y in top..bottom {
+        let start = y * info.line_size + left * channels;
+        let dest = ((y - top + GUTTER) * width + GUTTER) * channels;
+        let len = (right - left) * channels;
+        aligned[dest..dest + len].copy_from_slice(&pixels[start..start + len]);
+    }
+    info.width = width as u32;
+    info.height = height as u32;
+    info.line_size = width * channels;
+    double_pixels(&aligned, &info).map(Some)
+}
+
 fn double_pixels(pixels: &[u8], info: &OutputInfo) -> Result<String, String> {
     let channels = image_channels(info)?;
     let size = pixels
@@ -319,6 +363,23 @@ fn render_regions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn summary_zoom_keeps_every_nonwhite_sample_or_uses_the_original() {
+        let mut pixels = vec![255; 800 * 600 * 4];
+        let encode = |pixels: &[u8]| write_image(pixels, 800, 600, ColorType::Rgba).unwrap();
+        assert!(zoom_summary(&encode(&pixels)).unwrap().is_none());
+        pixels[4 * (10 * 800 + 40)] = 254;
+        pixels[4 * (12 * 800 + 44) + 3] = 0;
+        let zoom = zoom_summary(&encode(&pixels)).unwrap().unwrap();
+        let (output, info) = read_image(&zoom).unwrap();
+        assert_eq!((info.width, info.height), (128, 128));
+        assert_eq!(output[4 * (48 * 128 + 48)], 254);
+        assert_eq!(output[4 * (53 * 128 + 57) + 3], 0);
+        assert_eq!(output.iter().filter(|&&c| c != 255).count(), 8);
+        *pixels.last_mut().unwrap() = 254;
+        assert!(zoom_summary(&encode(&pixels)).unwrap().is_none());
+    }
 
     #[test]
     fn zoom_requires_alignment_and_preserves_every_sample_within_budget() {

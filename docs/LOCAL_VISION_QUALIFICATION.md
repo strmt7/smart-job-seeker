@@ -215,7 +215,11 @@ source detail and bound regions remain available. Look for
 `focused_control_read.view = separated_pixels_2x` in the private result.
 The launcher rejects an unused switch. Compare the actual field, section
 and terminal outcome, including any earlier stop. This experiment and
-model-selected ordering are independent. See the [paired results and next
+model-selected ordering are independent. The [compiled development
+runner](FORM_EVALUATION.md#saved-candidate-cases-in-the-compiled-app)
+also accepts this switch. Unlike the single-case comparison, a compiled
+panel can include manual stops and controls with no eligible text detail.
+Inspect the recorded enlargement count on each case. See the [paired results and next
 cases](g1/FORM_REHEARSAL_2026-12-26.md).
 
 ## Saved handoffs across frames
